@@ -19,6 +19,7 @@ final class PadView extends View {
     private final Paint knob = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Map<Integer, String> stickOf = new HashMap<>();
     private final Mouse mouse;
+    Runnable captureChanged; // set by MainActivity: pointer capture began or ended
 
     /** A real mouse (Chromebook, DeX, a USB mouse): pointer position in window px, GLFW buttons, wheel. */
     interface Mouse {
@@ -81,6 +82,23 @@ final class PadView extends View {
         for (int[] b : MOUSE_BUTTONS) {
             boolean was = (mouseHeld & b[0]) != 0, is = (now & b[0]) != 0;
             if (was != is) mouse.button(b[1], is, x, y);
+        }
+        mouseHeld = now;
+        return true;
+    }
+
+    @Override
+    public void onPointerCaptureChange(boolean hasCapture) {
+        if (captureChanged != null) captureChanged.run();
+    }
+
+    // While captured, a mouse gives relative moves (to the pointer delta) and its buttons (as clicks, unchanged).
+    boolean onCaptured(MotionEvent e, Mouse delta) {
+        delta.move(e.getX(), e.getY());
+        int now = e.getButtonState();
+        for (int[] b : MOUSE_BUTTONS) {
+            boolean was = (mouseHeld & b[0]) != 0, is = (now & b[0]) != 0;
+            if (was != is) mouse.button(b[1], is, 0, 0);
         }
         mouseHeld = now;
         return true;

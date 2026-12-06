@@ -6,6 +6,13 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <!-- the phone's motor and gamepad rumble (Haptics.java); granted at install, no prompt -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- asked at run time, only when the game opens them (os_dev_camera_open, os_dev_mic_open) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
     <application android:label="Ludens" android:hasCode="true" android:theme="@style/Theme.Ludens"
         android:appCategory="game">
         <activity android:name=".MainActivity" android:exported="true"

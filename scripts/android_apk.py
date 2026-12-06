@@ -44,7 +44,18 @@ WGPU_ANDROID = {  # ABI -> (release asset, sha256)
 }
 SDK_PACKAGES = ["platforms;android-36", "build-tools;36.0.0", "platform-tools", "ndk;30.0.16248370"]
 APP_ID = "dev.ludens.shell"
-ANDROID_C = ROOT / "shell/native/w2c_android.c"
+ANDROID_C = [ROOT / "shell/native/w2c_android.c", ROOT / "shell/native/w2c_android_dev.c"]
+
+
+def build_probe(out: Path) -> None:
+    """app/device_probe.mojo (scripts/test_device.py builds it) through wasm2c as the module "probe": the APK runs it
+    against the Android device imports when launched with the extra ludens_device_probe."""
+    import test_device
+    test_device.build()
+    out.mkdir(parents=True, exist_ok=True)
+    sh([str(w2c_host.wabt_prefix() / "bin/wasm2c"), "--enable-memory64", "--enable-tail-call", "-n", "probe",
+        str(ROOT / "build/device_probe.wasm"), "-o", str(out / "probe.c")])
+    w2c_host.fix_w2c_decls(out / "probe.c")
 ACTIVITY = f"{APP_ID}/.MainActivity"
 
 
@@ -128,9 +139,10 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
     w2c = w2c_host.OUT / "gpu"
     if not (reuse and (w2c / "app.c").is_file() and (w2c / "wgpu_imports.c").is_file()):
         w2c_host.build(wasm, False, w2c_host.HOST_C, w2c, gpu=True)
-    # The Android entry point defines imports of its own (os_dev_* haptics): stubs only for what none of the sources has.
-    w2c_host.write_stubs(w2c / "app.h", [w2c_host.HOST_C, w2c_host.WGPU_C, w2c / "wgpu_imports.c", ANDROID_C],
+    # The Android entry point defines the os_dev_* imports itself: stubs only for what none of the sources has.
+    w2c_host.write_stubs(w2c / "app.h", [w2c_host.HOST_C, w2c_host.WGPU_C, w2c / "wgpu_imports.c", *ANDROID_C],
                          w2c / "stubs_android.c")
+    build_probe(w2c / "probe")
     sdk, gradle, libs = fetch_sdk(), fetch_gradle(), fetch_wgpu()
     wabt = w2c_host.wabt_prefix()
     env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk)}
@@ -269,10 +281,62 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
         problems.append("no frames after coming back from the background")
     if r["stats"].get("inputs", 0) == 0:
         problems.append("no input reached the app")
+    r["deviceProbe"] = run_device_probe(adb, problems)
     for p_ in problems:
         print("FAIL:", p_)
     r["equal"] = r["equal"] and not problems
     return r
+
+
+def png(width: int, height: int, rgb: bytes) -> bytes:
+    """A PNG of 8-bit RGB rows, standard library only."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = b"".join(b"\0" + rgb[y * width * 3:(y + 1) * width * 3] for y in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def run_device_probe(adb: str, problems: list[str]) -> dict | None:
+    """app/device_probe.mojo on the device (launch extra ludens_device_probe): every os_dev_* import against the real
+    sensors, camera, microphone, screen and pointer capture. The camera and microphone are granted first, as a player
+    who said yes; the rest need no permission."""
+    sh([adb, "shell", "am", "force-stop", APP_ID])
+    for perm in ("android.permission.CAMERA", "android.permission.RECORD_AUDIO"):
+        sh([adb, "shell", "pm", "grant", APP_ID, perm])
+    sh([adb, "logcat", "-c"])
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_device_probe", "true"])
+    t0, line = time.time(), ""
+    while time.time() - t0 < 300 and not line:
+        m = re.search(r"LUDENS_DEVICE (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+        line = m.group(1) if m else ""
+        time.sleep(2)
+    log = sh([adb, "logcat", "-d"])
+    (BUILD / "logcat_device.txt").write_text(log)
+    if not line:
+        problems.append("the device probe wrote no LUDENS_DEVICE line in 300 s (build/android/logcat_device.txt)")
+        return None
+    d = json.loads(line)
+    d["seconds"] = time.time() - t0
+    print("device probe:", json.dumps(d))
+    ppm = subprocess.run([adb, "exec-out", "run-as", APP_ID, "cat", "files/camera.ppm"], capture_output=True, check=False).stdout
+    m = re.match(rb"P6\n(\d+) (\d+)\n255\n", ppm)
+    if m:
+        w, h = int(m.group(1)), int(m.group(2))
+        (BUILD / "camera.png").write_bytes(png(w, h, ppm[m.end():m.end() + w * h * 3]))
+        print(f"  camera frame {w}x{h}: build/android/camera.png")
+    if "FATAL EXCEPTION" in log or "Fatal signal" in log:
+        problems.append("the app crashed in the device probe (build/android/logcat_device.txt)")
+    scr = d.get("screen", {})
+    if len(scr.get("requests", [])) != 6 or any(st != 0 for _, st, _ in scr.get("requests", [])):
+        problems.append(f"screen requests did not all succeed: {scr.get('requests')}")
+    mot = d.get("motion", {})
+    if mot.get("caps", 0) & 1 and not (mot.get("seq", 0) > 0 and 8.0 < mot.get("gravity", 0) < 11.5):
+        problems.append(f"the accelerometer gave no gravity reading: {mot}")
+    return d
 
 
 def main() -> int:
