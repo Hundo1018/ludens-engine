@@ -5,7 +5,9 @@ wgpu-native drawing to the activity's window through Vulkan.
     pixi run -e wasm android-apk                 # build/android/ludens-debug.apk (arm64-v8a, x86_64)
     pixi run -e wasm android-apk -- --run --expect build/w2c/report.json
                                                  # install on the device adb sees, wait for the scripted 240 frames,
-                                                 # compare meshHash and game hash with node, save a screenshot
+                                                 # compare meshHash and game hash with node, then screenshot the HUD
+                                                 # and pad, send touches and keys, go to the background and back,
+                                                 # and read the input and sound counts from logcat
 
 Everything it needs is fetched into build/ and checked against a pinned hash: the Android SDK command-line tools
 (then platform 36, build-tools 36.0.0, platform-tools, NDK r30 through sdkmanager), Gradle, and wgpu-native's Android
@@ -26,6 +28,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_audio_asset  # noqa: E402
+import check_font_asset  # noqa: E402
 import w2c_host  # noqa: E402
 
 ROOT = w2c_host.ROOT
@@ -40,6 +44,22 @@ WGPU_ANDROID = {  # ABI -> (release asset, sha256)
 }
 SDK_PACKAGES = ["platforms;android-36", "build-tools;36.0.0", "platform-tools", "ndk;30.0.16248370"]
 APP_ID = "dev.ludens.shell"
+ACTIVITY = f"{APP_ID}/.MainActivity"
+
+
+def stage_assets() -> Path:
+    """The APK's assets/: the HUD font and the sounds as build_web.py puts them in the site, with their licences."""
+    out = BUILD / "assets"
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    shutil.copy(ROOT / "assets/fonts/NotoSansTC-Regular-24.lfont", out / "font.lfont")
+    check_font_asset.write_built_license(out)
+    check_audio_asset.copy_to_build(out)
+    problems = check_font_asset.check_built(out) + check_audio_asset.check_built(out)
+    if problems:
+        sys.exit("; ".join(problems))
+    return out
 
 
 def sh(cmd: list[str], **kw) -> str:
@@ -112,7 +132,7 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
     env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk)}
     props = {"ludens.ndkVersion": ndk_version(), "ludens.w2c": w2c, "ludens.wabt": wabt,
              "ludens.native": ROOT / "shell/native", "ludens.wgpuInclude": w2c_host.DEPS / "wgpu-mojo/ffi/include",
-             "ludens.wgpuLibs": libs}
+             "ludens.wgpuLibs": libs, "ludens.assets": stage_assets()}
     t0 = time.perf_counter()
     sh([str(gradle), "-p", str(PROJECT), "--no-daemon", "--console=plain",
         *(f"-P{k}={v}" for k, v in props.items()), "assembleDebug"], env=env)
@@ -145,34 +165,104 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
     return info
 
 
+def stats_lines(log: str) -> list[dict]:
+    return [json.loads(m) for m in re.findall(r"LUDENS_STATS (\{.*\})", log)]
+
+
 def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
+
+    def logcat() -> str:
+        return sh([adb, "logcat", "-d", "-s", "ludens:*", "wgpu:*", "AndroidRuntime:E"])
+
+    def wait_for(pattern: str, after: int, secs: int) -> re.Match | None:
+        t = time.time()
+        while time.time() - t < secs:
+            m = re.compile(pattern).search(logcat(), after)
+            if m:
+                return m
+            time.sleep(1)
+        return None
+
+    def shot(name: str) -> int:
+        png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
+        (BUILD / name).write_bytes(png)
+        return len(png)
+
     sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
-    sh([adb, "shell", "am", "start", "-W", "-n", f"{APP_ID}/com.google.androidgamesdk.GameActivity"])
-    t0, line = time.time(), ""
-    while time.time() - t0 < timeout_s:
-        log = sh([adb, "logcat", "-d", "-s", "ludens:*", "wgpu:*"])
-        m = re.search(r"LUDENS_RESULT (\{.*\})", log)
-        if m:
-            line = m.group(1)
-            break
-        time.sleep(2)
-    log = sh([adb, "logcat", "-d"])
-    (BUILD / "logcat.txt").write_text(log)
-    if not line:
+    # Android shows "Viewing full screen" over an immersive app the first time; a player taps it away once. Here it
+    # would take the focus (and the touches) from the game, so it is marked as seen.
+    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true"])
+    t0 = time.time()
+    m = wait_for(r"LUDENS_RESULT (\{.*\})", 0, timeout_s)
+    if not m:
+        log = sh([adb, "logcat", "-d"])
+        (BUILD / "logcat.txt").write_text(log)
         print("\n".join(ln for ln in log.splitlines() if "ludens" in ln or "wgpu" in ln or "FATAL" in ln or "DEBUG" in ln)[-4000:])
         sys.exit(f"no LUDENS_RESULT in logcat within {timeout_s} s (build/android/logcat.txt)")
-    r = json.loads(line)
+    r = json.loads(m.group(1))
     r["seconds_to_result"] = time.time() - t0
-    time.sleep(3)  # a few more frames on the real clock, then the picture
-    png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
-    (BUILD / "screen.png").write_bytes(png)
-    r["screenshot_bytes"] = len(png)
-    r["device"] = sh([adb, "shell", "getprop ro.product.model; getprop ro.build.version.sdk; getprop ro.product.cpu.abi"]).split()
-    print(f"device {' '.join(r['device'])}: result after {r['seconds_to_result']:.0f} s; screenshot build/android/screen.png "
-          f"({len(png):,} bytes)")
     r["equal"] = w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True
+
+    # The assets load after the script; a few seconds of play, then the picture: HUD text and the on-screen pad.
+    time.sleep(4)
+    r["screenshot_bytes"] = shot("screen.png")
+
+    # Input, as a player gives it: the jump button, a drag of the move stick, a drag on the open screen (camera),
+    # then a keyboard key. Positions from the window size and density, as PadView places the controls.
+    w, h = map(int, re.search(r"(\d+)x(\d+)", sh([adb, "shell", "wm", "size"]).splitlines()[-1]).groups())
+    if w < h:
+        w, h = h, w  # the activity is landscape
+    dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
+    mark = len(logcat())
+    jump = (w - (32 + 42) * dp, h - (40 + 42) * dp)
+    stick = (36 * dp + 56 * dp, h - 36 * dp - 56 * dp)
+    sh([adb, "shell", "input", "tap", str(int(jump[0])), str(int(jump[1]))])
+    sh([adb, "shell", "input", "swipe", str(int(stick[0])), str(int(stick[1])), str(int(stick[0] + 60 * dp)),
+        str(int(stick[1])), "600"])
+    sh([adb, "shell", "input", "swipe", str(w // 2), str(h // 3), str(w // 2 + 200), str(h // 3), "400"])
+    sh([adb, "shell", "input", "keyevent", "KEYCODE_D"])
+    time.sleep(6)  # two LUDENS_STATS at 60 fps; fewer on a slow emulator, so wait for one
+    wait_for(r"LUDENS_STATS", mark, 30)
+    log = logcat()
+    r["padKeys"] = re.findall(r"pad key (\d+ (?:down|up))", log[mark:])
+    before = stats_lines(log)
+
+    # Background and back: the window goes away and comes back, the app has to draw again.
+    mark = len(log)
+    sh([adb, "shell", "input", "keyevent", "KEYCODE_HOME"])
+    time.sleep(3)
+    sh([adb, "shell", "monkey", "-p", APP_ID, "-c", "android.intent.category.LAUNCHER", "1"])
+    after_resume = wait_for(r"LUDENS_STATS", len(logcat()), 60)
+    time.sleep(2)
+    r["screenshot_resumed_bytes"] = shot("screen_resumed.png")
+    log = sh([adb, "logcat", "-d"])
+    (BUILD / "logcat.txt").write_text(log)
+    tail = logcat()
+    r["lifecycle"] = re.findall(r"(paused at frame \d+|resumed|new window \d+x\d+)", tail[mark:])
+    r["stats"] = stats_lines(tail)[-1] if stats_lines(tail) else {}
+    r["statsBeforeBackground"] = before[-1] if before else {}
+    r["crashed"] = "FATAL EXCEPTION" in log or "Fatal signal" in log
+    r["device"] = sh([adb, "shell", "getprop ro.product.model; getprop ro.build.version.sdk; getprop ro.product.cpu.abi"]).split()
+    print(f"device {' '.join(r['device'])}: result after {r['seconds_to_result']:.0f} s")
+    print(f"  pad keys {r['padKeys']}")
+    print(f"  lifecycle {r['lifecycle']}")
+    print(f"  stats before background {r['statsBeforeBackground']}")
+    print(f"  stats after {r['stats']}")
+    problems = []
+    if r["crashed"]:
+        problems.append("the app crashed (build/android/logcat.txt)")
+    if not any(k.startswith(str(400 + 20 * 3)) for k in r["padKeys"]):
+        problems.append("the jump button's tap sent no key")
+    if not after_resume or "resumed" not in r["lifecycle"]:
+        problems.append("no frames after coming back from the background")
+    if r["stats"].get("inputs", 0) == 0:
+        problems.append("no input reached the app")
+    for p_ in problems:
+        print("FAIL:", p_)
+    r["equal"] = r["equal"] and not problems
     return r
 
 

@@ -1,0 +1,133 @@
+package dev.ludens.shell;
+
+import android.content.res.Configuration;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.google.androidgamesdk.GameActivity;
+import java.util.Arrays;
+import java.util.Locale;
+
+/**
+ * The game's activity: GameActivity (the window, the native thread, keys and gamepads go to w2c_android.c) plus what
+ * the web shell does in the page: the screen without system bars, the on-screen pad (PadView), a real mouse, the back
+ * button as Escape, and the safe area, text size and language the HUD uses (app_set_ui).
+ *
+ * Launched with the boolean extra {@code ludens_script}, the native side first replays scripts/game_node.mjs's 240
+ * frames and logs the hashes for CI (scripts/android_apk.py --run).
+ */
+public class MainActivity extends GameActivity {
+    static {
+        System.loadLibrary("ludens"); // before onCreate, so nativeConfig can run first; GameActivity loads it again
+    }
+
+    // app_input kinds (shell/web/keys.ts EV) and two of the host's own: a camera turn by (x, y) dp, and its end.
+    static final int EV_KEY = 1, EV_MOUSE_BUTTON = 2, EV_CURSOR_POS = 3, EV_SCROLL = 4, EV_AXIS = 5;
+    static final int LOOK = 100, LOOK_END = 101;
+    static final int UP = 0, DOWN = 1, KEY_ESCAPE = 256;
+    // shell/web/pad.ts: on-screen pad buttons are key codes 400 + 20 * device + button, device 3.
+    static final int VPAD_DEVICE = 3;
+    static int vpadButton(int b) { return 400 + 20 * VPAD_DEVICE + b; }
+
+    static native void nativeConfig(boolean script);
+    static native void nativeInput(int kind, int key, int action, float x, float y);
+    static native void nativeUi(float textScale, float left, float top, float right, float bottom, int zh);
+
+    private PadView padView;
+    private Insets cutout = Insets.NONE;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        nativeConfig(getIntent().getBooleanExtra("ludens_script", false));
+        super.onCreate(state);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        hideBars();
+
+        // shell/web/app.ts DEFAULT_PAD: a move stick, Jump, pause and restart; a drag on no control turns the camera.
+        VirtualPad pad = new VirtualPad(
+            Arrays.asList(new VirtualPad.StickSpec("move", 56, 0, 0, 1, new VirtualPad.Placement(36, Float.NaN, Float.NaN, 36))),
+            Arrays.asList(
+                new VirtualPad.ButtonSpec("jump", vpadButton(0), "Jump", 84, new VirtualPad.Placement(Float.NaN, 32, Float.NaN, 40)),
+                new VirtualPad.ButtonSpec("pause", vpadButton(9), "II", 44, new VirtualPad.Placement(Float.NaN, 12, 12, Float.NaN)),
+                new VirtualPad.ButtonSpec("restart", vpadButton(3), "R", 44, new VirtualPad.Placement(Float.NaN, 68, 12, Float.NaN))),
+            true,
+            new VirtualPad.Sink() {
+                @Override public void key(int code, boolean down) {
+                    Log.i("ludens", "pad key " + code + (down ? " down" : " up"));
+                    nativeInput(EV_KEY, code, down ? DOWN : UP, 0, 0);
+                }
+                @Override public void look(float dx, float dy) { nativeInput(LOOK, 0, 0, dx, dy); }
+                @Override public void lookEnd() { nativeInput(LOOK_END, 0, 0, 0, 0); }
+                @Override public void axis(int axis, float value) { nativeInput(EV_AXIS, axis, VPAD_DEVICE, value, 0); }
+            });
+        padView = new PadView(this, pad, new PadView.Mouse() {
+            @Override public void move(float x, float y) { nativeInput(EV_CURSOR_POS, 0, 0, x, y); }
+            @Override public void button(int b, boolean down, float x, float y) { nativeInput(EV_MOUSE_BUTTON, b, down ? DOWN : UP, x, y); }
+            @Override public void scroll(float dy) { nativeInput(EV_SCROLL, 0, 0, 0, dy); }
+        });
+        addContentView(padView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ViewCompat.setOnApplyWindowInsetsListener(padView, (v, insets) -> {
+            cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+            sendUi();
+            return insets;
+        });
+
+        // Back (the button or the edge swipe) is Escape: the demo game's pause (game/data/demo.actions).
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                nativeInput(EV_KEY, KEY_ESCAPE, DOWN, 0, 0);
+                nativeInput(EV_KEY, KEY_ESCAPE, UP, 0, 0);
+            }
+        });
+        sendUi();
+    }
+
+    private void hideBars() {
+        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        c.hide(WindowInsetsCompat.Type.systemBars());
+    }
+
+    // Safe area (the camera cutout) in window px, the system font size as the HUD's text scale, Chinese or not.
+    private void sendUi() {
+        Configuration cfg = getResources().getConfiguration();
+        Locale l = cfg.getLocales().get(0);
+        nativeUi(cfg.fontScale, cutout.left, cutout.top, cutout.right, cutout.bottom, "zh".equals(l.getLanguage()) ? 1 : 0);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration cfg) {
+        super.onConfigurationChanged(cfg);
+        sendUi();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) hideBars();
+    }
+
+    // A gamepad or a keyboard in use hides the on-screen pad; the next touch shows it again.
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) padView.setPadShown(false);
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if (e.isFromSource(InputDevice.SOURCE_JOYSTICK)) padView.setPadShown(false);
+        return super.dispatchGenericMotionEvent(e);
+    }
+}

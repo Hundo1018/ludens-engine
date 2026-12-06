@@ -2,28 +2,446 @@
  * android_main; the imports are w2c_host.c's (included, without its main) and w2c_wgpu.c's, which draws to the
  * activity's window through wgpu-native (Vulkan).
  *
- * The first 240 frames replay the script of scripts/game_node.mjs (D held, Space at frame 10) with a fixed 1/60 s
- * step, then logcat gets one line `LUDENS_RESULT {"meshHash":...,"hash":...}` that CI compares with node. After that
- * the game runs on the real clock and a touch drag is a left-button mouse drag (camera turn).
+ * What the web shell's page does, done here: the HUD font and the sounds and music from the APK's assets, sound out
+ * through AAudio, keyboard, gamepad, on-screen pad, mouse and back button as app_input events, the safe area, text
+ * size and language through app_set_ui, and the app paused while it is in the background.
+ *
+ * Launched with the extra ludens_script (MainActivity), the first 240 frames replay the script of
+ * scripts/game_node.mjs (D held, Space at frame 10) with a fixed 1/60 s step and no assets, then logcat gets one line
+ * `LUDENS_RESULT {"meshHash":...,"hash":...}` that CI compares with node. Then the assets load and the game goes on
+ * as in a normal launch. Every 300 frames logcat gets `LUDENS_STATS {...}`: input, sound and frame counts.
  */
 #define W2C_NO_MAIN
 #include "w2c_host.c"
 
+#include <aaudio/AAudio.h>
+#include <android/asset_manager.h>
 #include <android/log.h>
 #include <game-activity/native_app_glue/android_native_app_glue.h>
+#include <jni.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 /* from w2c_wgpu.c (its header repeats struct w2c_env, which w2c_host.c already defined) */
 extern void* w2c_native_window;
 void w2c_wgpu_present(void);
+void w2c_wgpu_window_lost(void);
+void w2c_wgpu_window_new(u32 width, u32 height);
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "ludens", __VA_ARGS__)
 
-enum { EV_KEY = 1, EV_MOUSE_BUTTON = 2, EV_CURSOR_POS = 3, UP = 0, DOWN = 1, SCRIPT_FRAMES = 240 };
+/* app_input kinds (shell/web/keys.ts EV) and MainActivity's own two: a camera turn by (x, y) dp, and its end */
+enum { EV_KEY = 1, EV_MOUSE_BUTTON = 2, EV_CURSOR_POS = 3, EV_SCROLL = 4, EV_AXIS = 5, EV_LOOK = 100, EV_LOOK_END = 101 };
+enum { UP = 0, DOWN = 1, SCRIPT_FRAMES = 240, STATS_EVERY = 300 };
 
 static struct w2c_env g_env;
-static u64 g_id;      /* the app, 0 until the window exists */
+static u64 g_id;      /* the app, 0 until the first window exists */
 static int g_frames;  /* frames run so far */
-static u64 g_last_ns; /* clock at the previous frame, for dt after the script */
+static u64 g_last_ns; /* clock at the previous frame, for dt */
+static u64 g_start_ns; /* clock when the app started */
+static f64 g_last_dt;  /* the last frame's step, s */
+static int g_paused;  /* in the background or without a window: no frames, no sound */
+static int g_script;  /* this launch replays the CI script first (set by MainActivity before the window) */
+static u64 g_inputs;  /* app_input events sent, all sources */
+
+/* ---- input from the Java side (UI thread) ------------------------------------------------------------------- */
+
+typedef struct {
+  int kind, key, action;
+  float x, y;
+} Ev;
+#define QUEUE 1024
+static Ev q[QUEUE];
+static int qn;
+static u64 q_dropped;
+static pthread_mutex_t q_lock = PTHREAD_MUTEX_INITIALIZER;
+static float ui_scale = 1, ui_l, ui_t, ui_r, ui_b;
+static int ui_zh, ui_dirty;
+
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeConfig(JNIEnv* env, jclass c, jboolean script) {
+  (void)env, (void)c;
+  g_script = script ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeInput(JNIEnv* env, jclass c, jint kind, jint key,
+                                                                      jint action, jfloat x, jfloat y) {
+  (void)env, (void)c;
+  pthread_mutex_lock(&q_lock);
+  if (qn < QUEUE)
+    q[qn++] = (Ev){kind, key, action, x, y};
+  else
+    q_dropped++;
+  pthread_mutex_unlock(&q_lock);
+}
+
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeUi(JNIEnv* env, jclass c, jfloat scale, jfloat l,
+                                                                   jfloat t, jfloat r, jfloat b, jint zh) {
+  (void)env, (void)c;
+  pthread_mutex_lock(&q_lock);
+  ui_scale = scale, ui_l = l, ui_t = t, ui_r = r, ui_b = b, ui_zh = zh, ui_dirty = 1;
+  pthread_mutex_unlock(&q_lock);
+}
+
+static void send(int kind, int key, int action, int mods, float x, float y) {
+  w2c_app_app_input(&g_app, g_id, (u32)kind, (u32)key, (u32)action, (u32)mods, x, y);
+  g_inputs++;
+}
+
+/* Camera turns from the on-screen pad and the right stick: a drag of a virtual cursor with the left button held, as
+ * the web shell's sink in shell/web/app.ts. */
+static float look_x, look_y;
+static int turning;
+
+static void look(float dx, float dy) {
+  if (!turning) turning = 1, send(EV_MOUSE_BUTTON, 0, DOWN, 0, look_x, look_y);
+  look_x += dx, look_y += dy;
+  send(EV_CURSOR_POS, 0, 0, 0, look_x, look_y);
+}
+
+static void look_end(void) {
+  if (turning) turning = 0, send(EV_MOUSE_BUTTON, 0, UP, 0, look_x, look_y);
+}
+
+static void drain_java(void) {
+  static Ev local[QUEUE];
+  pthread_mutex_lock(&q_lock);
+  int n = qn;
+  memcpy(local, q, (size_t)n * sizeof *q);
+  qn = 0;
+  int dirty = ui_dirty;
+  float s = ui_scale, l = ui_l, t = ui_t, r = ui_r, b = ui_b;
+  int zh = ui_zh;
+  ui_dirty = 0;
+  pthread_mutex_unlock(&q_lock);
+  if (dirty) w2c_app_app_set_ui(&g_app, g_id, s, l, t, r, b, (u32)zh, 0);
+  for (int i = 0; i < n; i++) {
+    Ev e = local[i];
+    if (e.kind == EV_LOOK)
+      look(e.x, e.y);
+    else if (e.kind == EV_LOOK_END)
+      look_end();
+    else {
+      if (e.kind == EV_CURSOR_POS) look_x = e.x, look_y = e.y; /* a turn after a mouse move starts where it is */
+      send(e.kind, e.key, e.action, 0, e.x, e.y);
+    }
+  }
+}
+
+/* ---- keyboard and gamepads (GameActivity's input buffer) ------------------------------------------------------ */
+
+/* Android key code -> GLFW key code, the table of shell/web/keys.ts (letters, digits and the named keys there). */
+static int glfw_key(int k) {
+  if (k >= AKEYCODE_A && k <= AKEYCODE_Z) return 'A' + (k - AKEYCODE_A);
+  if (k >= AKEYCODE_0 && k <= AKEYCODE_9) return '0' + (k - AKEYCODE_0);
+  if (k >= AKEYCODE_F1 && k <= AKEYCODE_F12) return 290 + (k - AKEYCODE_F1);
+  switch (k) {
+    case AKEYCODE_SPACE: return 32;
+    case AKEYCODE_ESCAPE: return 256;
+    case AKEYCODE_ENTER: return 257;
+    case AKEYCODE_TAB: return 258;
+    case AKEYCODE_DEL: return 259;
+    case AKEYCODE_DPAD_RIGHT: return 262;
+    case AKEYCODE_DPAD_LEFT: return 263;
+    case AKEYCODE_DPAD_DOWN: return 264;
+    case AKEYCODE_DPAD_UP: return 265;
+    case AKEYCODE_GRAVE: return 96;
+    case AKEYCODE_MINUS: return 45;
+    case AKEYCODE_PERIOD: return 46;
+    case AKEYCODE_SHIFT_LEFT: return 340;
+    case AKEYCODE_CTRL_LEFT: return 341;
+    case AKEYCODE_ALT_LEFT: return 342;
+    default: return -1;
+  }
+}
+
+/* Android gamepad key -> button of the W3C standard gamepad (the layout shell/web/pad.ts reads), -1 for none. */
+static int pad_button(int k) {
+  switch (k) {
+    case AKEYCODE_BUTTON_A: return 0;
+    case AKEYCODE_BUTTON_B: return 1;
+    case AKEYCODE_BUTTON_X: return 2;
+    case AKEYCODE_BUTTON_Y: return 3;
+    case AKEYCODE_BUTTON_L1: return 4;
+    case AKEYCODE_BUTTON_R1: return 5;
+    case AKEYCODE_BUTTON_L2: return 6;
+    case AKEYCODE_BUTTON_R2: return 7;
+    case AKEYCODE_BUTTON_SELECT: return 8;
+    case AKEYCODE_BUTTON_START: return 9;
+    case AKEYCODE_BUTTON_THUMBL: return 10;
+    case AKEYCODE_BUTTON_THUMBR: return 11;
+    case AKEYCODE_DPAD_UP: return 12;
+    case AKEYCODE_DPAD_DOWN: return 13;
+    case AKEYCODE_DPAD_LEFT: return 14;
+    case AKEYCODE_DPAD_RIGHT: return 15;
+    case AKEYCODE_BUTTON_MODE: return 16;
+    default: return -1;
+  }
+}
+
+/* shell/web/pad.ts: devices 0..2 are gamepads; button b of device d is key 400 + 20 d + b. */
+enum { GAMEPADS = 3, PAD_BASE = 400, PAD_STRIDE = 20, PAD_BUTTONS = 17, PAD_AXES = 4 };
+#define DEADZONE 0.3f
+#define LOOK_PX_PER_S 900.0f
+
+typedef struct {
+  int32_t device; /* Android device id, -1 = free slot */
+  int keys[PAD_BUTTONS];   /* held through key events */
+  int analog[PAD_BUTTONS]; /* held through axes (triggers, hat) */
+  int held[PAD_BUTTONS];   /* what the app was last told */
+  float axes[PAD_AXES], sent[PAD_AXES];
+  int looking;
+} Pad;
+static Pad pads[GAMEPADS] = {{-1}, {-1}, {-1}};
+
+static int pad_slot(int32_t device) {
+  for (int i = 0; i < GAMEPADS; i++)
+    if (pads[i].device == device) return i;
+  for (int i = 0; i < GAMEPADS; i++)
+    if (pads[i].device == -1) {
+      memset(&pads[i], 0, sizeof pads[i]);
+      pads[i].device = device;
+      return i;
+    }
+  return -1; /* a fourth gamepad is ignored, as on the web */
+}
+
+static int from_pad(int32_t source) {
+  return (source & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD ||
+         (source & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK;
+}
+
+static float dead(float v) { return fabsf(v) < DEADZONE ? 0 : v; }
+
+/* Once a frame, as PadInput.poll: button edges as keys, changed axes as AXIS events, the right stick as a turn. */
+static void poll_pads(f64 dt) {
+  for (int d = 0; d < GAMEPADS; d++) {
+    Pad* p = &pads[d];
+    if (p->device == -1) continue;
+    for (int b = 0; b < PAD_BUTTONS; b++) {
+      int on = p->keys[b] || p->analog[b];
+      if (on != p->held[b]) p->held[b] = on, send(EV_KEY, PAD_BASE + PAD_STRIDE * d + b, on ? DOWN : UP, 0, 0, 0);
+    }
+    for (int a = 0; a < PAD_AXES; a++)
+      if (p->axes[a] != p->sent[a]) p->sent[a] = p->axes[a], send(EV_AXIS, a, d, 0, p->axes[a], 0);
+    float k = LOOK_PX_PER_S * (float)dt, dx = dead(p->axes[2]) * k, dy = dead(p->axes[3]) * k;
+    if (dx != 0 || dy != 0)
+      p->looking = 1, look(dx, dy);
+    else if (p->looking)
+      p->looking = 0, look_end();
+  }
+}
+
+static void release_pads(void) {
+  for (int d = 0; d < GAMEPADS; d++) {
+    memset(pads[d].keys, 0, sizeof pads[d].keys), memset(pads[d].analog, 0, sizeof pads[d].analog);
+    memset(pads[d].axes, 0, sizeof pads[d].axes);
+  }
+  poll_pads(0);
+}
+
+static void read_input(struct android_app* a) {
+  struct android_input_buffer* ib = android_app_swap_input_buffers(a);
+  if (!ib) return;
+  for (uint64_t i = 0; i < ib->keyEventsCount; i++) {
+    GameActivityKeyEvent* e = &ib->keyEvents[i];
+    if (e->action != AKEY_EVENT_ACTION_DOWN && e->action != AKEY_EVENT_ACTION_UP) continue;
+    int down = e->action == AKEY_EVENT_ACTION_DOWN, b = pad_button(e->keyCode);
+    if (from_pad(e->source) && b >= 0) {
+      int s = pad_slot(e->deviceId);
+      if (s >= 0) pads[s].keys[b] = down;
+      continue;
+    }
+    int k = glfw_key(e->keyCode);
+    if (k < 0) continue;
+    int mods = ((e->modifiers & AMETA_SHIFT_ON) ? 1 : 0) | ((e->modifiers & AMETA_CTRL_ON) ? 2 : 0) |
+               ((e->modifiers & AMETA_ALT_ON) ? 4 : 0);
+    send(EV_KEY, k, down ? (e->repeatCount > 0 ? 2 : DOWN) : UP, mods, 0, 0);
+  }
+  for (uint64_t i = 0; i < ib->motionEventsCount; i++) {
+    GameActivityMotionEvent* e = &ib->motionEvents[i];
+    if (!from_pad(e->source) || e->pointerCount == 0) continue;
+    int s = pad_slot(e->deviceId);
+    if (s < 0) continue;
+    Pad* p = &pads[s];
+    GameActivityPointerAxes* ax = &e->pointers[0];
+    p->axes[0] = GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_X);
+    p->axes[1] = GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_Y);
+    p->axes[2] = GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_Z);
+    p->axes[3] = GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_RZ);
+    float lt = fmaxf(GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_LTRIGGER),
+                     GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_BRAKE));
+    float rt = fmaxf(GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_RTRIGGER),
+                     GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_GAS));
+    float hx = GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_HAT_X);
+    float hy = GameActivityPointerAxes_getAxisValue(ax, AMOTION_EVENT_AXIS_HAT_Y);
+    p->analog[6] = lt > 0.5f, p->analog[7] = rt > 0.5f;
+    p->analog[12] = hy < -0.5f, p->analog[13] = hy > 0.5f, p->analog[14] = hx < -0.5f, p->analog[15] = hx > 0.5f;
+  }
+  android_app_clear_motion_events(ib);
+  android_app_clear_key_events(ib);
+}
+
+/* Keys: all but Back, which MainActivity turns into Escape (GameActivity hands a refused key to the activity). */
+static bool key_filter(const GameActivityKeyEvent* e) { return e->keyCode != AKEYCODE_BACK; }
+
+/* Motion: gamepads and joysticks only; touches and the mouse go to MainActivity's pad view. */
+static bool motion_filter(const GameActivityMotionEvent* e) { return from_pad(e->source); }
+
+/* ---- sound: app_audio_render on this thread into a ring, AAudio's callback reads it (shell/web/app.ts startAudio) */
+
+/* The ring holds up to CAPACITY frames. The game thread keeps TARGET_FRAMES (the web's 128 ms) in it, more when its
+ * frames are slow: a frame of dt seconds must leave enough to play until the next one (1.5 dt plus 2048), up to the
+ * ring's size. A slow software-rendered emulator runs at 8 to 40 frames a second. */
+enum { RATE = 48000, CAPACITY = 16384, TARGET_FRAMES = 6144, BLOCK = 128 };
+static float ring[CAPACITY * 2];
+static atomic_uint ring_w, ring_r;     /* frames written and read, counting up (u32 wrap is fine: capacity is 2^13) */
+static atomic_uint underruns, played;  /* callbacks short of frames; frames played */
+static atomic_int stream_lost;         /* the device went away (headphones out): reopen */
+static AAudioStream* stream;
+static u64 rendered, audio_scratch;
+static int audio_on;                   /* the game has its assets and may play */
+static unsigned audio_target = TARGET_FRAMES; /* frames kept in the ring, from the last frame's length */
+static aaudio_result_t audio_error;
+
+static aaudio_data_callback_result_t on_audio(AAudioStream* s, void* user, void* data, int32_t frames) {
+  (void)s, (void)user;
+  float* out = data;
+  unsigned r = atomic_load_explicit(&ring_r, memory_order_relaxed);
+  unsigned w = atomic_load_explicit(&ring_w, memory_order_acquire);
+  unsigned have = w - r, n = have < (unsigned)frames ? have : (unsigned)frames;
+  for (unsigned i = 0; i < n; i++) {
+    unsigned at = (r + i) % CAPACITY;
+    out[2 * i] = ring[2 * at], out[2 * i + 1] = ring[2 * at + 1];
+  }
+  if (n < (unsigned)frames) {
+    memset(out + 2 * n, 0, (size_t)(frames - (int32_t)n) * 2 * sizeof *out);
+    if (audio_on) atomic_fetch_add(&underruns, 1);
+  }
+  atomic_store_explicit(&ring_r, r + n, memory_order_release);
+  atomic_fetch_add(&played, n);
+  return AAUDIO_CALLBACK_RESULT_CONTINUE;
+}
+
+static void on_audio_error(AAudioStream* s, void* user, aaudio_result_t err) {
+  (void)s, (void)user;
+  if (err == AAUDIO_ERROR_DISCONNECTED) atomic_store(&stream_lost, 1);
+}
+
+static void audio_close(void) {
+  if (!stream) return;
+  AAudioStream_requestStop(stream);
+  AAudioStream_close(stream);
+  stream = NULL;
+}
+
+static void audio_open(void) {
+  if (stream || !audio_on) return;
+  AAudioStreamBuilder* b;
+  if ((audio_error = AAudio_createStreamBuilder(&b)) != AAUDIO_OK) return;
+  AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
+  AAudioStreamBuilder_setChannelCount(b, 2);
+  AAudioStreamBuilder_setSampleRate(b, RATE);
+  AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+  if (__builtin_available(android 28, *)) { /* minSdk is 26 */
+    AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_GAME);
+    AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_SONIFICATION);
+  }
+  AAudioStreamBuilder_setDataCallback(b, on_audio, NULL);
+  AAudioStreamBuilder_setErrorCallback(b, on_audio_error, NULL);
+  audio_error = AAudioStreamBuilder_openStream(b, &stream);
+  AAudioStreamBuilder_delete(b);
+  if (audio_error != AAUDIO_OK) {
+    LOG("AAudio open failed: %s", AAudio_convertResultToText(audio_error));
+    stream = NULL;
+    return;
+  }
+  if (AAudioStream_getSampleRate(stream) != RATE) /* the mixer renders 48 kHz; AAudio resamples when asked to */
+    LOG("AAudio stream at %d Hz", AAudioStream_getSampleRate(stream));
+  audio_error = AAudioStream_requestStart(stream);
+  LOG("AAudio %s: %d Hz, burst %d frames", audio_error == AAUDIO_OK ? "started" : "start failed",
+      AAudioStream_getSampleRate(stream), AAudioStream_getFramesPerBurst(stream));
+}
+
+static void audio_fill(void) {
+  if (!stream) return;
+  if (atomic_exchange(&stream_lost, 0)) {
+    audio_close();
+    audio_open();
+    if (!stream) return;
+  }
+  if (!audio_scratch) audio_scratch = w2c_app_mw_alloc(&g_app, BLOCK * 2 * 4, 16);
+  unsigned w = atomic_load_explicit(&ring_w, memory_order_relaxed);
+  while (w - atomic_load_explicit(&ring_r, memory_order_acquire) + BLOCK <= audio_target) {
+    if (w2c_app_app_audio_render(&g_app, g_id, audio_scratch, BLOCK) != 0) {
+      LOG("app_audio_render failed");
+      audio_close();
+      return;
+    }
+    const float* block = (const float*)at(audio_scratch); /* memory may have grown: read the address each time */
+    for (int i = 0; i < BLOCK; i++) {
+      unsigned at_ = (w + (unsigned)i) % CAPACITY;
+      ring[2 * at_] = block[2 * i], ring[2 * at_ + 1] = block[2 * i + 1];
+    }
+    w += BLOCK;
+    rendered += BLOCK;
+    atomic_store_explicit(&ring_w, w, memory_order_release);
+  }
+}
+
+/* ---- assets: the HUD font and the sounds, as shell/web/app.ts loads them ------------------------------------- */
+
+static u64 asset_in(AAssetManager* m, const char* name, u64* len) {
+  AAsset* as = AAssetManager_open(m, name, AASSET_MODE_BUFFER);
+  if (!as) return 0;
+  off_t n = AAsset_getLength(as);
+  u64 p = w2c_app_mw_alloc(&g_app, n ? (u64)n : 1, 16);
+  memcpy(at(p), AAsset_getBuffer(as), (size_t)n);
+  AAsset_close(as);
+  *len = (u64)n;
+  return p;
+}
+
+static void load_assets(struct android_app* a) {
+  AAssetManager* m = a->activity->assetManager;
+  u64 n, p = asset_in(m, "font.lfont", &n);
+  if (!p || w2c_app_app_load_font(&g_app, g_id, p, n) != 0)
+    LOG("HUD font not loaded, text is not drawn");
+  else
+    LOG("font.lfont loaded, %llu bytes", (unsigned long long)n);
+  if (p) w2c_app_mw_free(&g_app, p);
+  u64 ln, lp = asset_in(m, "audio/index.txt", &ln);
+  int sounds = 0;
+  if (lp) {
+    char list[1024];
+    size_t cut = ln < sizeof list - 1 ? (size_t)ln : sizeof list - 1;
+    memcpy(list, at(lp), cut);
+    list[cut] = 0;
+    w2c_app_mw_free(&g_app, lp);
+    for (char* name = strtok(list, "\n"); name; name = strtok(NULL, "\n")) {
+      char path[300];
+      snprintf(path, sizeof path, "audio/%s", name);
+      u64 dn, dp = asset_in(m, path, &dn);
+      if (!dp) {
+        LOG("%s missing", path);
+        continue;
+      }
+      u64 np = str_in(name);
+      if (w2c_app_app_load_audio(&g_app, g_id, np, strlen(name), dp, dn) != 0)
+        LOG("app_load_audio(%s) failed", name);
+      else
+        sounds++;
+      w2c_app_mw_free(&g_app, np), w2c_app_mw_free(&g_app, dp);
+    }
+  }
+  u64 mp = str_in("calm");
+  u32 music = w2c_app_app_music(&g_app, g_id, mp, 4);
+  w2c_app_mw_free(&g_app, mp);
+  LOG("%d sound files loaded, music %s", sounds, music == 0 ? "playing" : "not started");
+  audio_on = 1;
+  audio_open();
+}
+
+/* ---- life cycle ------------------------------------------------------------------------------------------------ */
 
 static void start(struct android_app* a) {
   w2c_native_window = a->window;
@@ -36,66 +454,142 @@ static void start(struct android_app* a) {
     g_id = 0;
     return;
   }
-  w2c_app_app_input(&g_app, g_id, EV_KEY, 68, DOWN, 0, 0, 0); /* D, as in game_node.mjs */
-  LOG("window %dx%d, app started", w, h);
+  look_x = (float)w / 2, look_y = (float)h / 2;
+  LOG("window %dx%d, app started%s", w, h, g_script ? ", script first" : "");
+  if (g_script)
+    send(EV_KEY, 68, DOWN, 0, 0, 0); /* D, as in game_node.mjs */
+  else
+    load_assets(a);
+  g_last_ns = g_start_ns = mono_ns();
+}
+
+/* Into the background: let go of every held input (its release would never arrive), stop the sound. */
+static int in_script(void) { return g_script && g_frames < SCRIPT_FRAMES; }
+
+static void pause_app(void) {
+  if (g_paused || !g_id) return;
+  g_paused = 1;
+  if (in_script()) return; /* the script holds D: releasing it would change the hash CI compares */
+  look_end();
+  release_pads();
+  w2c_app_app_release_input(&g_app, g_id);
+  audio_close();
+}
+
+static void resume_app(struct android_app* a) {
+  if (!g_paused || !g_id || !a->window) return;
+  g_paused = 0;
+  g_last_ns = mono_ns(); /* the time away is not game time */
+  audio_open();
 }
 
 static void on_cmd(struct android_app* a, int32_t cmd) {
-  if (cmd == APP_CMD_INIT_WINDOW && a->window && !g_id) start(a);
-  if (cmd == APP_CMD_WINDOW_RESIZED && g_id && a->window)
-    w2c_app_app_resize(&g_app, g_id, (u32)ANativeWindow_getWidth(a->window), (u32)ANativeWindow_getHeight(a->window));
+  switch (cmd) {
+    case APP_CMD_INIT_WINDOW:
+      if (!a->window) break;
+      if (!g_id) {
+        start(a);
+      } else {
+        w2c_native_window = a->window;
+        u32 w = (u32)ANativeWindow_getWidth(a->window), h = (u32)ANativeWindow_getHeight(a->window);
+        w2c_wgpu_window_new(w, h);
+        w2c_app_app_resize(&g_app, g_id, w, h);
+        LOG("new window %ux%u", w, h);
+      }
+      if (a->activityState == APP_CMD_RESUME) resume_app(a);
+      break;
+    case APP_CMD_TERM_WINDOW:
+      pause_app();
+      w2c_wgpu_window_lost();
+      w2c_native_window = NULL;
+      break;
+    case APP_CMD_WINDOW_RESIZED:
+    case APP_CMD_CONFIG_CHANGED:
+      if (g_id && a->window)
+        w2c_app_app_resize(&g_app, g_id, (u32)ANativeWindow_getWidth(a->window), (u32)ANativeWindow_getHeight(a->window));
+      break;
+    case APP_CMD_PAUSE:
+      pause_app();
+      LOG("paused at frame %d", g_frames);
+      break;
+    case APP_CMD_RESUME:
+      resume_app(a);
+      LOG("resumed");
+      break;
+    case APP_CMD_LOST_FOCUS: /* a system dialog or the notification shade: keys held now are never released */
+      LOG("focus lost at frame %d", g_frames);
+      if (g_id && !in_script()) look_end(), release_pads(), w2c_app_app_release_input(&g_app, g_id);
+      break;
+    default:
+      break;
+  }
 }
 
-static void touches(struct android_app* a) {
-  struct android_input_buffer* ib = android_app_swap_input_buffers(a);
-  if (!ib) return;
-  for (uint64_t i = 0; i < ib->motionEventsCount; i++) {
-    GameActivityMotionEvent* e = &ib->motionEvents[i];
-    if (e->pointerCount == 0) continue;
-    float x = GameActivityPointerAxes_getX(&e->pointers[0]), y = GameActivityPointerAxes_getY(&e->pointers[0]);
-    int act = e->action & AMOTION_EVENT_ACTION_MASK;
-    w2c_app_app_input(&g_app, g_id, EV_CURSOR_POS, 0, 0, 0, x, y);
-    if (act == AMOTION_EVENT_ACTION_DOWN) w2c_app_app_input(&g_app, g_id, EV_MOUSE_BUTTON, 0, DOWN, 0, x, y);
-    if (act == AMOTION_EVENT_ACTION_UP || act == AMOTION_EVENT_ACTION_CANCEL)
-      w2c_app_app_input(&g_app, g_id, EV_MOUSE_BUTTON, 0, UP, 0, x, y);
-  }
-  android_app_clear_motion_events(ib);
-  android_app_clear_key_events(ib);
+static void stats(void) {
+  LOG("LUDENS_STATS {\"frames\":%d,\"inputs\":%llu,\"inputsDropped\":%llu,\"audioRendered\":%llu,\"audioPlayed\":%u,"
+      "\"underruns\":%u,\"audioOpen\":%d,\"audioError\":\"%s\",\"audioTarget\":%u,\"lastFrameMs\":%.1f,"
+      "\"uptimeMs\":%llu,\"hash\":\"%llu\"}",
+      g_frames, (unsigned long long)g_inputs, (unsigned long long)q_dropped, (unsigned long long)rendered,
+      atomic_load(&played), atomic_load(&underruns), stream != NULL, AAudio_convertResultToText(audio_error),
+      audio_target, g_last_dt * 1000, (unsigned long long)((mono_ns() - g_start_ns) / 1000000),
+      (unsigned long long)w2c_app_app_game_hash(&g_app, g_id));
 }
 
 static void step(struct android_app* a) {
   f64 dt = 1.0 / 60;
   u64 now = mono_ns();
-  if (g_frames < SCRIPT_FRAMES) {
-    if (g_frames == 10) w2c_app_app_input(&g_app, g_id, EV_KEY, 32, DOWN, 0, 0, 0); /* Space */
+  int scripted = g_script && g_frames < SCRIPT_FRAMES;
+  if (scripted) {
+    if (g_frames == 10) send(EV_KEY, 32, DOWN, 0, 0, 0); /* Space */
+    read_input(a); /* emptied, not used: the script's input only */
+    pthread_mutex_lock(&q_lock), qn = 0, pthread_mutex_unlock(&q_lock);
   } else {
-    touches(a);
     dt = (f64)(now - g_last_ns) / 1e9;
     if (dt > 0.1) dt = 0.1;
+    read_input(a);
+    poll_pads(dt);
+    drain_java();
   }
   g_last_ns = now;
+  g_last_dt = dt;
+  if (!scripted) {
+    unsigned want = (unsigned)(1.5 * dt * RATE) + 2048;
+    audio_target = want < TARGET_FRAMES ? TARGET_FRAMES : want > CAPACITY - BLOCK ? CAPACITY - BLOCK : want;
+  }
   frame(g_id, dt);
   w2c_wgpu_present();
-  if (g_frames == 10) {
-    w2c_app_app_input(&g_app, g_id, EV_KEY, 32, UP, 0, 0, 0);
+  if (scripted && g_frames == 10) {
+    send(EV_KEY, 32, UP, 0, 0, 0);
     u64 buf = w2c_app_mw_alloc(&g_app, 4800 * 2 * 4, 16); /* game_node.mjs renders 4800 frames of audio here */
     w2c_app_app_audio_render(&g_app, g_id, buf, 4800);
   }
-  if (++g_frames == SCRIPT_FRAMES) {
+  ++g_frames;
+  if (g_script && g_frames == SCRIPT_FRAMES) {
     LOG("LUDENS_RESULT {\"meshHash\":\"%llu\",\"hash\":\"%llu\",\"frames\":%d}",
         (unsigned long long)w2c_app_app_mesh_hash(&g_app), (unsigned long long)w2c_app_app_game_hash(&g_app, g_id),
         g_frames);
-    w2c_app_app_input(&g_app, g_id, EV_KEY, 68, UP, 0, 0, 0);
+    send(EV_KEY, 68, UP, 0, 0, 0);
+    load_assets(a);
   }
+  audio_fill();
+  if (g_frames % STATS_EVERY == 0) stats();
 }
 
 void android_main(struct android_app* a) {
   a->onAppCmd = on_cmd;
+  android_app_set_key_event_filter(a, key_filter);
+  android_app_set_motion_event_filter(a, motion_filter);
+  static const int32_t axes[] = {AMOTION_EVENT_AXIS_Z,        AMOTION_EVENT_AXIS_RZ,    AMOTION_EVENT_AXIS_HAT_X,
+                                 AMOTION_EVENT_AXIS_HAT_Y,    AMOTION_EVENT_AXIS_LTRIGGER, AMOTION_EVENT_AXIS_RTRIGGER,
+                                 AMOTION_EVENT_AXIS_BRAKE,    AMOTION_EVENT_AXIS_GAS};
+  for (size_t i = 0; i < sizeof axes / sizeof *axes; i++) GameActivityPointerAxes_enableAxis(axes[i]);
   while (!a->destroyRequested) {
     struct android_poll_source* src = NULL;
-    int r = ALooper_pollOnce(g_id ? 0 : -1, NULL, NULL, (void**)&src);
+    int running = g_id && a->window && !g_paused;
+    int r = ALooper_pollOnce(running ? 0 : -1, NULL, NULL, (void**)&src);
     if (r == ALOOPER_POLL_ERROR) break;
     if (src) src->process(a, src);
-    if (g_id && a->window) step(a);
+    if (g_id && a->window && !g_paused) step(a);
   }
+  audio_close();
 }
