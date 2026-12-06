@@ -193,7 +193,7 @@ def android_build(range_check: bool) -> dict:
             objs.append(d / (src.stem + ".o"))
             sh([*cc, "-c", str(src), "-o", str(objs[-1])])
         exe = d / "app_native"
-        sh([*cc, *map(str, objs), "-lm", "-o", str(exe)])
+        sh([*cc, *map(str, objs), "-lm", "-llog", "-o", str(exe)])  # -llog: host_write goes to logcat
         aligns = re.findall(r"^\s*LOAD\s.*\s(0x[0-9a-f]+)$", sh([str(bin_ / "llvm-readelf"), "-lW", str(exe)]), re.M)
         res[abi] = {"exe_bytes": exe.stat().st_size, "compile_s": time.perf_counter() - t0,
                     "load_align": sorted({int(x, 16) for x in aligns})}
