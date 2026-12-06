@@ -4,6 +4,8 @@
     <!-- played with a gamepad, a keyboard or the on-screen pad: a touch screen is not required (TV, Chromebook) -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <!-- the phone's motor and gamepad rumble (Haptics.java); granted at install, no prompt -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <application android:label="Ludens" android:hasCode="true" android:theme="@style/Theme.Ludens"
         android:appCategory="game">
         <activity android:name=".MainActivity" android:exported="true"

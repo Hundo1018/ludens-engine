@@ -110,11 +110,21 @@ console.log("Haptics");
   rt_bytes(t, 4).set([0x70, 0x17, 0x71, 0x17]); // 6000, 6001
   check(os.env.os_dev_vibrate(t.buf, 1n) === -3 && os.env.os_dev_vibrate(t.buf, 33) === -3 && t.f.log.vibrate.length === before, "called without the Mojo backend, the host also refuses an entry over 5000 and 33 entries");
   check(t.call("p_hap_cancel") === 0 && t.f.log.vibrate.at(-1) === 0 && t.f.log.rumble.at(-1)[0] === "reset", "cancel stops navigator.vibrate and resets the actuator");
+  // Waves: [u16 LE ms][u8 strength][u8 0] per step. A browser has no strength, so the step pattern goes to navigator.vibrate.
+  const wave = (...v) => { const b = rt_bytes(t, v.length * 2); b.fill(0); for (let i = 0; i < v.length / 2; i++) { b[4 * i] = v[2 * i] & 255; b[4 * i + 1] = v[2 * i] >> 8; b[4 * i + 2] = v[2 * i + 1]; } return t.buf; };
+  check((t.call("p_hap_caps") & 4) === 0, "no browser reports HAP_AMPLITUDE");
+  check(t.call("p_hap_wave", wave(30, 255, 40, 0, 60, 90), 3) === 0 && JSON.stringify(t.f.log.vibrate.at(-1)) === "[30,40,60]", "a wave of 30 ms at 255, 40 off, 60 at 90 reaches navigator.vibrate as [30,40,60]");
+  check(t.call("p_hap_wave", wave(20, 100, 30, 200, 50, 0, 10, 0, 40, 50), 5) === 0 && JSON.stringify(t.f.log.vibrate.at(-1)) === "[50,60,40]", "steps in the same state are joined: [50,60,40]");
+  check(t.call("p_hap_wave", wave(100, 0, 50, 255, 70, 0), 3) === 0 && JSON.stringify(t.f.log.vibrate.at(-1)) === "[0,100,50]", "a wave that starts off: [0,100,50], the last off step dropped");
+  const nWave = t.f.log.vibrate.length;
+  check(t.call("p_hap_wave", wave(6000, 10), 1) === -3 && t.call("p_hap_wave", wave(10, 10), 0) === -3 && t.f.log.vibrate.length === nWave, "a step over 5000 ms and 0 steps are DEV_INVALID and reach nothing");
+  check(os.env.os_dev_vibrate_wave(t.buf, 1) === -5, "the host refuses a wave itself: it has no strength control");
 }
 {
   const t = await boot({ vibrate: false, pad: true });
   check(t.call("p_hap_caps") === 2 && t.call("p_hap_vibrate", 10) === -5 && t.call("p_hap_vibrate", 0) === -5, "iOS Safari (no navigator.vibrate): vibrate is DEV_UNSUPPORTED, also before argument checks");
   check(t.call("p_hap_rumble", 0, 1, 1, 10) === 0, "the gamepad still rumbles");
+  check(t.call("p_hap_wave", t.buf, 1) === -5, "a wave without navigator.vibrate is DEV_UNSUPPORTED");
   const u = await boot({ vibrate: false, pad: false });
   check(u.call("p_hap_avail") === UNSUP && u.call("p_hap_cancel") === -5 && u.call("p_hap_rumble", 0, 1, 1, 10) === -5, "no haptics at all: AVAIL_UNSUPPORTED, every call DEV_UNSUPPORTED");
   const ph = await boot({ pad: false });

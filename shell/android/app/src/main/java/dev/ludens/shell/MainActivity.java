@@ -44,11 +44,13 @@ public class MainActivity extends GameActivity {
     static native void nativeUi(float textScale, float left, float top, float right, float bottom, int zh);
 
     private PadView padView;
+    private Haptics haptics;
     private Insets cutout = Insets.NONE;
 
     @Override
     protected void onCreate(Bundle state) {
         nativeConfig(getIntent().getBooleanExtra("ludens_script", false));
+        haptics = new Haptics(this); // before super.onCreate: the game thread may ask for it as soon as it starts
         super.onCreate(state);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -92,6 +94,14 @@ public class MainActivity extends GameActivity {
         });
         sendUi();
     }
+
+    // Called by w2c_android.c on the game thread (os_dev_* haptics imports). Vibrator is thread-safe.
+    int hapticCaps() { return haptics.caps(); }
+    int hapticPattern(long[] onOff) { return haptics.pattern(onOff); }
+    int hapticWave(long[] ms, int[] strength) { return haptics.wave(ms, strength); }
+    int hapticRumble(int deviceId, int strong, int weak, int ms) { return haptics.rumble(deviceId, strong, weak, ms); }
+    int hapticCancel() { return haptics.cancel(); }
+    int hapticPlayed() { return haptics.played; }
 
     private void hideBars() {
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());

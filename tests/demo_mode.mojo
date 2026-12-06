@@ -111,8 +111,11 @@ def main() raises:
     var jump_y = Float32(9.0)
     var impacts = 0
     var impact_near_ball = False
+    var buzzes = List[List[Int]]()
     for t in range(180):
         m.step(script(t), 1.0 / 60.0)
+        for w in m.haptics():
+            buzzes.append(w.copy())
         var b = m.world.state(m.ball).pos
         for cue in m.cues():
             cues += 1000  # a plain cue would be a second source of the jump
@@ -125,6 +128,7 @@ def main() raises:
                 if abs(pc.x - Float32(b[0])) < 0.6 and abs(pc.z - Float32(b[2])) < 0.6 and pc.y < 0.15 and t > 30:
                     impact_near_ball = True
                 c.ok(not pc.logged and pc.gain_db >= -30.0 and pc.gain_db <= 0.0 and t >= 30, "an impact is not logged, is -30 .. 0 dB and not in the settling ticks (frame " + String(t) + ")")
+    c.ok(len(buzzes) == 1 and buzzes[0] == [18, 255, 30, 0, 60, 70] and len(m.haptics()) == 0, "the jump raises one vibration: 18 ms at 255, 30 off, 60 ms at 70, taken once")
     c.ok(cues == 1 and m.jumps == 1, "one jump from one Space press (" + String(cues) + " cue, " + String(m.jumps) + " jumps)")
     c.ok(abs(jump_y - 0.4) < 0.05, "the jump cue is at the ball on the floor: y = " + String(jump_y))
     c.ok(impacts == 1 and impact_near_ball, "the ball's landing raises one impact, at the contact point under it; resting contacts raise none (" + String(impacts) + " impacts)")

@@ -8,7 +8,7 @@ find_package(game-activity REQUIRED CONFIG)
 add_library(ludens SHARED
     ${LUDENS_W2C}/app.c
     ${LUDENS_W2C}/wgpu_imports.c
-    ${LUDENS_W2C}/stubs.c
+    ${LUDENS_W2C}/stubs_android.c
     ${LUDENS_WABT}/share/wabt/wasm2c/wasm-rt-impl.c
     ${LUDENS_WABT}/share/wabt/wasm2c/wasm-rt-mem-impl.c
     ${LUDENS_NATIVE}/w2c_android.c

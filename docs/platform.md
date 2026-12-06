@@ -192,8 +192,24 @@ these seams yet, like the identity and cloud save seams before them.
 Shared pieces are in `platform/device.mojo`: the device ids, `AVAIL_*` states, `DEV_*` return codes, the packet kinds and
 `PermissionGate` (the permission state of an in-memory device).
 
-Planned for the native Android shell (phase 3, not built): `VibratorManager` (amplitude and waveforms, which `vibrate_pattern` cannot
-express today), `SensorManager`, Camera2 and `AudioRecord`. Phase 4 (geolocation, Web Share, notifications) has no trait yet.
+**Waves with a strength per step (2026-12-07).** `vibrate_wave(ptr, count)` takes steps of `[u16 LE ms][u8 strength][u8 0]`
+(`pack_wave([ms, strength, ...])` writes them). Where the motor can vary its strength the backend reports `HAP_AMPLITUDE` (4)
+and plays the steps as they are: the Android shell (`shell/native/w2c_android.c` over `Haptics.java`,
+`VibrationEffect.createWaveform(timings, amplitudes)`). Where it cannot, `wave_to_pattern` turns the wave into on / off
+milliseconds (steps with a strength are on, 0 steps off, neighbours joined): the web, where `navigator.vibrate` has no
+strength. A game raises waves from `GameMode.haptics()`; `app/main.mojo` plays each on the vibration motor, or as a rumble
+of the first gamepad (strongest step, weak motor at half, the wave's length) where there is no motor. The demo game buzzes
+`[18, 255, 30, 0, 60, 70]` on a jump.
+
+| Android shell (haptics) | |
+|---|---|
+| `capabilities()` | `HAP_VIBRATE` if the default vibrator has a motor, `HAP_AMPLITUDE` if it has amplitude control, `HAP_RUMBLE` if a connected input device has a vibrator |
+| `vibrate` / `vibrate_pattern` | `VibrationEffect.createWaveform` with a leading 0 ms wait (Android's waveform starts off) |
+| `rumble(pad, ...)` | pad n is the gamepad in input slot n; two vibrators: strong and weak motor in parallel (`CombinedVibration`), one: the stronger value |
+| permission | `VIBRATE` in the manifest, granted at install; `request_permission` answers at once |
+
+Planned for the native Android shell (phase 3, not built): `SensorManager`, Camera2 and `AudioRecord`. Phase 4
+(geolocation, Web Share, notifications) has no trait yet.
 
 **Availability.** `availability()` is `AVAIL_UNSUPPORTED` (no such API here, or an insecure page), `AVAIL_PROMPT` (usable
 after a request), `AVAIL_GRANTED` or `AVAIL_DENIED`. `request_permission(id)` (haptics, motion, camera, microphone) answers
@@ -233,7 +249,7 @@ text: no Firefox or Safari was available to check it.
 | Layer | Test | What it shows | What it does not |
 |---|---|---|---|
 | In-memory backends | `tests/platform_device.mojo`, 89 checks, in `pixi run -e wasm test-transport` | the contract above on each fake: limits and their order, permission states and packets, reads that return 0, drop-and-count, one-shot gestures | that a browser agrees |
-| Web backends, fake browser objects | `tests/test_device.mjs`, 91 checks, `pixi run -e wasm test-device`: `app/device_probe.mojo` compiled to wasm64, booted through `scripts/node_app.mjs`, over the real `os_dev_*` imports and `shell/web/device_host.mjs` | the Mojo to JS to browser-API path: argument limits, packets and ids, the router giving each seam its own result when four are in flight, the unsupported / prompt / denied paths (iOS-style `requestPermission`, no `getUserMedia`, no vibrate, an insecure page) | that a real browser behaves like the fakes |
+| Web backends, fake browser objects | `tests/test_device.mjs`, 99 checks, `pixi run -e wasm test-device`: `app/device_probe.mojo` compiled to wasm64, booted through `scripts/node_app.mjs`, over the real `os_dev_*` imports and `shell/web/device_host.mjs` | the Mojo to JS to browser-API path: argument limits, packets and ids, the router giving each seam its own result when four are in flight, the unsupported / prompt / denied paths (iOS-style `requestPermission`, no `getUserMedia`, no vibrate, an insecure page) | that a real browser behaves like the fakes |
 | Real Chrome 158, headless, Linux container | `scripts/device_web_check.py`, 47 checks, `pixi run -e wasm device-web`, with a synthetic camera and microphone, DevTools sensor overrides and a user activation | `navigator.vibrate` accepts a call; motion samples carry the overridden accelerometer, gyroscope and orientation values; the camera opens at 640 x 480 and 1280 x 720 and its frames have colour and alpha 255; the microphone opens at 48000 Hz and delivers about one second of non-silent samples; fullscreen, the wake lock and pointer lock are granted from a gesture and a mouse move reaches `take_delta`; release works | any hardware, see below |
 
 Not verified on real hardware, by anyone, for any backend:

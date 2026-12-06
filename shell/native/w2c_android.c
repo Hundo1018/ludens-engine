@@ -9,7 +9,10 @@
  * Launched with the extra ludens_script (MainActivity), the first 240 frames replay the script of
  * scripts/game_node.mjs (D held, Space at frame 10) with a fixed 1/60 s step and no assets, then logcat gets one line
  * `LUDENS_RESULT {"meshHash":...,"hash":...}` that CI compares with node. Then the assets load and the game goes on
- * as in a normal launch. Every 300 frames logcat gets `LUDENS_STATS {...}`: input, sound and frame counts.
+ * as in a normal launch. Every 300 frames logcat gets `LUDENS_STATS {...}`: input, sound, vibration and frame counts.
+ *
+ * The haptics imports (os_dev_state / caps / permission_request / vibrate / vibrate_wave / rumble) call Haptics.java
+ * through MainActivity: the phone's motor with its strength per step where it has amplitude control, gamepad rumble.
  */
 #define W2C_NO_MAIN
 #include "w2c_host.c"
@@ -20,6 +23,7 @@
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include <jni.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 
 /* from w2c_wgpu.c (its header repeats struct w2c_env, which w2c_host.c already defined) */
@@ -435,6 +439,106 @@ static void load_assets(struct android_app* a) {
   audio_open();
 }
 
+/* ---- device imports (os_dev_*, shell/web/device_host.mjs for the web): haptics through MainActivity / Haptics.java -- */
+
+enum { DEV_HAPTICS = 1, AVAIL_UNSUPPORTED = 0, AVAIL_GRANTED = 2, KIND_PERMISSION = 32 };
+enum { HAP_OK = 0, HAP_INVALID = -3, HAP_UNSUPPORTED = -5, MAX_VIBRATE_MS = 5000, MAX_STEPS = 32 };
+
+static JNIEnv* jenv;      /* the game thread's, attached in android_main */
+static jobject jactivity; /* MainActivity */
+static jmethodID m_caps, m_pattern, m_wave, m_rumble, m_cancel, m_played;
+static u64 haptic_calls;
+
+static void jni_init(struct android_app* a) {
+  (*a->activity->vm)->AttachCurrentThread(a->activity->vm, &jenv, NULL);
+  jactivity = a->activity->javaGameActivity;
+  jclass c = (*jenv)->GetObjectClass(jenv, jactivity);
+  m_caps = (*jenv)->GetMethodID(jenv, c, "hapticCaps", "()I");
+  m_pattern = (*jenv)->GetMethodID(jenv, c, "hapticPattern", "([J)I");
+  m_wave = (*jenv)->GetMethodID(jenv, c, "hapticWave", "([J[I)I");
+  m_rumble = (*jenv)->GetMethodID(jenv, c, "hapticRumble", "(IIII)I");
+  m_cancel = (*jenv)->GetMethodID(jenv, c, "hapticCancel", "()I");
+  m_played = (*jenv)->GetMethodID(jenv, c, "hapticPlayed", "()I");
+  (*jenv)->DeleteLocalRef(jenv, c);
+}
+
+static int jcall_int(jmethodID m, ...) {
+  if (!jenv || !m) return HAP_UNSUPPORTED;
+  va_list ap;
+  va_start(ap, m);
+  jint r = (*jenv)->CallIntMethodV(jenv, jactivity, m, ap);
+  va_end(ap);
+  if ((*jenv)->ExceptionCheck(jenv)) {
+    (*jenv)->ExceptionDescribe(jenv);
+    (*jenv)->ExceptionClear(jenv);
+    return HAP_UNSUPPORTED;
+  }
+  return r;
+}
+
+static int haptic_caps(void) { return jcall_int(m_caps); }
+
+u32 w2c_env_os_dev_state(struct w2c_env* env, u32 dev) {
+  (void)env;
+  return dev == DEV_HAPTICS && haptic_caps() > 0 ? AVAIL_GRANTED : AVAIL_UNSUPPORTED;
+}
+
+u32 w2c_env_os_dev_caps(struct w2c_env* env, u32 dev) {
+  (void)env;
+  return dev == DEV_HAPTICS ? (u32)haptic_caps() : 0;
+}
+
+/* Haptics needs no prompt on Android (VIBRATE is granted at install): the answer is queued at once, as on the web. */
+u32 w2c_env_os_dev_permission_request(struct w2c_env* env, u32 dev, u32 id) {
+  u8 payload[2] = {(u8)dev, (u8)w2c_env_os_dev_state(env, dev)};
+  queue(KIND_PERMISSION, id, 0, payload, 2);
+  return HAP_OK;
+}
+
+u32 w2c_env_os_dev_vibrate(struct w2c_env* env, u64 ptr, u32 count) {
+  (void)env;
+  haptic_calls++;
+  if (count == 0) return (u32)jcall_int(m_cancel);
+  if ((int)count < 0 || count > MAX_STEPS || !in_bounds(ptr, 2 * (u64)count)) return (u32)HAP_INVALID;
+  jlong ms[MAX_STEPS];
+  const u8* b = at(ptr);
+  for (u32 i = 0; i < count; i++) ms[i] = b[2 * i] | (b[2 * i + 1] << 8);
+  jlongArray arr = (*jenv)->NewLongArray(jenv, (jsize)count);
+  (*jenv)->SetLongArrayRegion(jenv, arr, 0, (jsize)count, ms);
+  int r = jcall_int(m_pattern, arr);
+  (*jenv)->DeleteLocalRef(jenv, arr);
+  return (u32)r;
+}
+
+/* Steps of [u16 LE ms][u8 strength][u8 0] (platform/haptics.mojo vibrate_wave). */
+u32 w2c_env_os_dev_vibrate_wave(struct w2c_env* env, u64 ptr, u32 count) {
+  (void)env;
+  haptic_calls++;
+  if (count < 1 || count > MAX_STEPS || !in_bounds(ptr, 4 * (u64)count)) return (u32)HAP_INVALID;
+  jlong ms[MAX_STEPS];
+  jint strength[MAX_STEPS];
+  const u8* b = at(ptr);
+  for (u32 i = 0; i < count; i++) {
+    ms[i] = b[4 * i] | (b[4 * i + 1] << 8), strength[i] = b[4 * i + 2];
+    if (ms[i] > MAX_VIBRATE_MS || b[4 * i + 3] != 0) return (u32)HAP_INVALID;
+  }
+  jlongArray ja = (*jenv)->NewLongArray(jenv, (jsize)count);
+  jintArray jb = (*jenv)->NewIntArray(jenv, (jsize)count);
+  (*jenv)->SetLongArrayRegion(jenv, ja, 0, (jsize)count, ms);
+  (*jenv)->SetIntArrayRegion(jenv, jb, 0, (jsize)count, strength);
+  int r = jcall_int(m_wave, ja, jb);
+  (*jenv)->DeleteLocalRef(jenv, ja), (*jenv)->DeleteLocalRef(jenv, jb);
+  return (u32)r;
+}
+
+/* Pad n is the gamepad in input slot n (pads[], the same numbering the key codes use). */
+u32 w2c_env_os_dev_rumble(struct w2c_env* env, u32 pad, u32 strong, u32 weak, u32 ms) {
+  (void)env;
+  haptic_calls++;
+  int device = pad < GAMEPADS ? pads[pad].device : -1;
+  return (u32)jcall_int(m_rumble, (jint)device, (jint)strong, (jint)weak, (jint)ms);
+}
+
 /* ---- life cycle ------------------------------------------------------------------------------------------------ */
 
 static void start(struct android_app* a) {
@@ -517,9 +621,11 @@ static void on_cmd(struct android_app* a, int32_t cmd) {
 
 static void stats(void) {
   LOG("LUDENS_STATS {\"frames\":%d,\"inputs\":%llu,\"inputsDropped\":%llu,\"audioRendered\":%llu,\"audioPlayed\":%u,"
-      "\"underruns\":%u,\"audioOpen\":%d,\"audioError\":\"%s\",\"hash\":\"%llu\"}",
+      "\"underruns\":%u,\"audioOpen\":%d,\"audioError\":\"%s\",\"hapticCaps\":%d,\"hapticCalls\":%llu,"
+      "\"hapticPlayed\":%d,\"hash\":\"%llu\"}",
       g_frames, (unsigned long long)g_inputs, (unsigned long long)q_dropped, (unsigned long long)rendered,
       atomic_load(&played), atomic_load(&underruns), stream != NULL, AAudio_convertResultToText(audio_error),
+      haptic_caps(), (unsigned long long)haptic_calls, jcall_int(m_played),
       (unsigned long long)w2c_app_app_game_hash(&g_app, g_id));
 }
 
@@ -560,6 +666,7 @@ static void step(struct android_app* a) {
 
 void android_main(struct android_app* a) {
   a->onAppCmd = on_cmd;
+  jni_init(a);
   android_app_set_key_event_filter(a, key_filter);
   android_app_set_motion_event_filter(a, motion_filter);
   static const int32_t axes[] = {AMOTION_EVENT_AXIS_Z,        AMOTION_EVENT_AXIS_RZ,    AMOTION_EVENT_AXIS_HAT_X,
@@ -575,4 +682,5 @@ void android_main(struct android_app* a) {
     if (g_id && a->window && !g_paused) step(a);
   }
   audio_close();
+  (*a->activity->vm)->DetachCurrentThread(a->activity->vm);
 }
