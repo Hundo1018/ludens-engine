@@ -65,7 +65,7 @@ change that adds the feature.
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
 | In-app purchases and ads | no issue yet |
 | Store SDKs (Steam, Google Play) | `platform/` has the traits (achievements, cloud save, identity) with local implementations only |
-| Native desktop and mobile shells | only `shell/web/`; Safari has no memory64, so no iOS |
+| Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md` is a Linux probe (wasm2c + wgpu-native, headless, no window); Safari has no memory64, so no iOS |
 | Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
 | Extension API for built-ins | issue #18 |
 | Occlusion, reverb, HRTF | issue #137 |
