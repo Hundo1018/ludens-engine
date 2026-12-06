@@ -93,6 +93,11 @@ sampled). `scripts/build_web.py` copies them to `build/web/audio/` with `index.t
 them, and `scripts/check_audio_asset.py --built` fails the build if audio ships without it. The page loads them for the
 game (not for `?demo` or `?selftest`) through `app_load_audio`; `?nomusic` skips starting the music.
 
+Your own sound effects: `python3 scripts/assets/convert_wav.py in.wav out.lsound` turns a PCM WAV (8 to 32-bit, any
+channel count; also a member of a zip) into a `.lsound` clip (48 kHz mono int16; format in the script's docstring), and
+`app/audio_assets.mojo` `lsound_to_mono` reads it back. A game that needs no file returns its clips as samples from
+`GameMode.sounds`.
+
 ## Checks
 
 | Command | What |

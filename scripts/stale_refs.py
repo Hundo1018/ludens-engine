@@ -33,8 +33,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOW = "scripts/stale_refs_allow.txt"
-DOC_GLOBS = ["README.md", "docs/*.md"]
-DOC_SKIP = {"docs/scene-format.md"}
+DOC_GLOBS = ["README.md", "AGENT.md", "docs/*.md", ".claude/skills/*/SKILL.md"]
+DOC_SKIP = {"docs/scene-format.md", "docs/FEATURES.md"}
+GENERATED = {"docs/features.json", "docs/FEATURES.md", "llms.txt"}  # scripts/features.py copies docstrings: not code, not prose to check
 SKIP_DIRS = {".git", ".pixi", "build", "build64", "node_modules", "__pycache__"}
 CODE_EXT = (".mojo", ".py", ".sh", ".toml", ".ts", ".mjs", ".js", ".yml", ".html", ".json")
 JS_EXT = (".ts", ".mjs", ".js")
@@ -172,7 +173,7 @@ def index(root: Path):
     """Names that appear in code, the names of each local .mojo module, and the prose to check."""
     words, per_module, prose = set(), {}, {}
     for p, rel in walk(root):
-        if p.suffix not in CODE_EXT:
+        if p.suffix not in CODE_EXT or rel in GENERATED:
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")
         if p.suffix == ".mojo":

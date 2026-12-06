@@ -62,6 +62,11 @@ check-layout = "python3 scripts/check_layout.py"
 # Fast static checks: ruff, shellcheck, stale names in comments and docs, Mojo code rules (scripts/lint.py).
 lint = "python3 scripts/lint.py"
 stale-refs = "python3 scripts/stale_refs.py"
+# The feature index for agents and people: docs/FEATURES.md, docs/features.json, llms.txt (scripts/features.py; `-- --check` in lint).
+features = "python3 scripts/features.py"
+doc-links = "python3 scripts/doc_links.py"
+# git runs .githooks/ (commit-msg: Conventional Commits; pre-commit: lint and check-layout). Rules: scripts/hooks.py.
+install-hooks = "git config core.hooksPath .githooks"
 code-rules = "python3 scripts/code_rules.py"
 test-editor = "python3 scripts/test_editor.py"
 # #11 (E6): the native editor core, the `ludens` command line, and its test.

@@ -12,3 +12,8 @@ docs/platform.md:VibratorManager  # Android platform API named in the device-sea
 docs/platform.md:SensorManager  # Android platform API named in the device-seam plan (#135)
 docs/platform.md:AudioRecord  # Android platform API named in the device-seam plan (#135)
 docs/audio.md:ma_rsqrtf  # miniaudio's C function (vendored in miniaudio-mojo), a dependency
+CLAUDE.md  # the file Claude Code reads, which imports AGENT.md; a file name, not code
+CharacterController  # ludens-core gameplay/character.mojo
+SaveWriter  # ludens-core gameplay/save.mojo
+save_bodies  # ludens-core gameplay/save.mojo
+load_bodies  # ludens-core gameplay/save.mojo
