@@ -1,17 +1,48 @@
 name: parity
 
+# A pull request runs every job. main is checked by a nightly run instead of on every push (2026-12-06): the PR
+# already ran these jobs on its merge result, and the nightly skips a commit it has already run.
 on:
-  push:
-    branches: [main]
   pull_request:
+  schedule:
+    - cron: "11 19 * * *"  # 03:11 Asia/Taipei
+  workflow_dispatch:
 
 # One job, three comparisons (world hash, PCM hash, pixels), run by scripts/web_check.py.
 # Pixels render on Mesa lavapipe (software Vulkan) natively and in the runner's Firefox / Chrome.
 # Needs deps.lock revs to be reachable on GitHub (the clone fallback in scripts/deps.sh).
 jobs:
-  parity:
-    name: native vs web parity
+  # The nightly runs only on a commit no successful nightly of this workflow has run on yet.
+  fresh:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.f.outputs.run }}
+    steps:
+      - id: f
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last="$(gh api "repos/${{ github.repository }}/actions/workflows/parity.yml/runs?event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')"
+          echo "last successful nightly: ${last:-none}, now: ${{ github.sha }}"
+          if [ "$last" = "${{ github.sha }}" ]; then echo "run=false"; else echo "run=true"; fi >> "$GITHUB_OUTPUT"
+
+  parity:
+    needs: fresh
+    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
+    name: native vs web parity (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    # Three runners (2026-12-06): one ran every step in ~26 min. a: lavapipe passes and stages; b: lavapipe
+    # features, frame budgets, two headless-Chrome checks; c: the headless-Chrome checks that share the web build.
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [a, b, c]
     steps:
       - uses: actions/checkout@v5
 
@@ -35,31 +66,39 @@ jobs:
           pixi run -e wasm bash -c 'CONDA_PREFIX="$CONDA_PREFIX" bash build/deps/wgpu-mojo/scripts/setup-native.sh'
 
       - name: Skinning parity (B1 CPU and GPU, B2 GPU against CPU) on lavapipe
+        if: matrix.group == 'a'
         run: pixi run -e wasm test-skinning
 
       - name: Centre probe on native wgpu (rigid and skinned, lavapipe)
+        if: matrix.group == 'a'
         run: pixi run -e wasm test-scene-probe
       - name: Whole scene frame, every pass and option on (#90), on lavapipe
+        if: matrix.group == 'a'
         run: pixi run -e wasm test-scene-frame
       - name: Render pipelines (a user-defined one, the 53 style pipelines, their listing) on lavapipe
+        if: matrix.group == 'a'
         run: |
           pixi run -e wasm python3 scripts/test_native.py style_own custom_pipeline_native
           pixi run -e wasm style-gallery --doc --check
       - name: Lights (colour temperature, photometric units, IES, cookies), camera (orthographic, culling, viewports) and lens stages on lavapipe
+        if: matrix.group == 'a'
         run: pixi run -e wasm test-lights-camera
 
       - name: Particle pass (#121) on lavapipe
+        if: matrix.group == 'b'
         run: pixi run -e wasm test-particles-native
       - name: Frame ring, counters and GPU timestamp timer (#123), on lavapipe
+        if: matrix.group == 'b'
         run: |
           pixi run -e wasm test-frame-stats
           pixi run -e wasm test-frame-counters
       - name: Frame budgets (#123), the scripted scene native and wasm64 against budgets.toml; the gate's own test
+        if: matrix.group == 'b'
         run: |
           pixi run -e wasm perf-gate --runs 3
           pixi run -e wasm test-perf-gate
       - name: Frame trace of the scripted scene
-        if: always()
+        if: always() && matrix.group == 'b'
         uses: actions/upload-artifact@v4
         with:
           name: perf-gate-trace
@@ -67,52 +106,67 @@ jobs:
           if-no-files-found: ignore
 
       - name: FXAA, bloom, colour-grading LUT and MSAA (#139) on lavapipe
+        if: matrix.group == 'a'
         run: pixi run -e wasm test-post-fx
 
       - name: "Photo mode (#146): pipeline, exposure, depth of field, bloom, capture PNG on lavapipe"
+        if: matrix.group == 'b'
         run: pixi run -e wasm test-photo
 
       - name: "Terrain, decals, trails (#140): CPU, lavapipe, native against wasm64"
+        if: matrix.group == 'b'
         run: |
           pixi run -e wasm test-tier2
           pixi run -e wasm test-tier2-native
           pixi run -e wasm tier2-same
       - name: Mesh LOD, volumetric fog and irradiance probes (#141) on lavapipe
+        if: matrix.group == 'a'
         run: pixi run -e wasm test-tier3
 
       - name: "Screen-space effects and lens shapes: bokeh, anamorphic streak, reflections, ambient occlusion, on lavapipe"
+        if: matrix.group == 'a'
         run: pixi run -e wasm test-tier4
 
       - name: "Accessibility stages (#118): colour-blind, flash limiter, reduce motion, on lavapipe"
+        if: matrix.group == 'b'
         run: pixi run -e wasm test-access-gpu
 
       - name: Texture checks (mip levels and triplanar, exact texels) on lavapipe
+        if: matrix.group == 'b'
         run: pixi run -e wasm test-texture
 
       - name: Triplanar box face (C3) on lavapipe
+        if: matrix.group == 'b'
         run: pixi run -e wasm test-texture-c3
 
       - name: Web check
+        if: matrix.group == 'c'
         run: |
           export GECKODRIVER="${GECKOWEBDRIVER:+$GECKOWEBDRIVER/geckodriver}"
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm web-check
 
       - name: Demo game in headless Chrome (software WebGPU), frames checked
+        if: matrix.group == 'c'
         run: pixi run -e wasm game-shot
       - name: HUD text at 100 and 200 %, en and zh-TW, pseudo-localized, safe area (#116), headless Chrome
+        if: matrix.group == 'c'
         run: pixi run -e wasm text-shot --no-build
 
       - name: window.game, ?seed / ?scene / ?manual in headless Chrome, hash equal to node (#115)
+        if: matrix.group == 'b'
         run: pixi run -e wasm hook-web
 
       - name: Device seams in headless Chrome (synthetic camera and microphone, sensor overrides, user activation), camera copy time (#135)
+        if: matrix.group == 'b'
         run: |
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm device-web
 
       - name: Live tuning panel in headless Chrome (F2, a slider drag, Export)
+        if: matrix.group == 'c'
         run: pixi run -e wasm tuning-web
 
       - name: Frame-time overlay (F3) and frame counters in headless Chrome (#123)
+        if: matrix.group == 'c'
         run: pixi run -e wasm perf-overlay-web
