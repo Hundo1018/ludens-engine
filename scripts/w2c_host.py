@@ -213,14 +213,14 @@ def adb_run(abi: str, frames: int) -> dict:
     return r
 
 
-def check_expect(results: list[dict], expect: Path) -> bool:
+def check_expect(results: list[dict], expect: Path, fields: tuple[str, ...] = ("meshHash", "hash", "rmsAfterJump")) -> bool:
     """The three result fields against the node runs of a report.json written by a full run on another machine."""
     node = json.loads(expect.read_text())["node"]
     want = next(iter(node.values()))[0]
     ok = True
     print("| field | node (report) | this run | equal |")
     print("|---|---:|---:|:---:|")
-    for k in ("meshHash", "hash", "rmsAfterJump"):
+    for k in fields:
         same = all(str(r[k]) == str(want[k]) for r in results)
         ok &= same
         print(f"| {k} | {want[k]} | {results[0][k]} | {'yes' if same else 'NO'} |")

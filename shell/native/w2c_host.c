@@ -21,6 +21,9 @@
 #include <unistd.h>
 
 #include "app.h"
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 struct w2c_env {
   int unused;
@@ -49,8 +52,12 @@ u64 w2c_env_host_now_ns(struct w2c_env* env) {
 void w2c_env_host_write(struct w2c_env* env, u32 fd, u64 ptr, u64 n) {
   (void)env;
   if (in_bounds(ptr, n)) {
+#ifdef __ANDROID__
+    __android_log_print(fd == 2 ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "ludens", "%.*s", (int)n, (const char*)at(ptr));
+#else
     ssize_t r = write(fd == 2 ? 2 : 1, at(ptr), (size_t)n);
     (void)r;
+#endif
   }
 }
 
@@ -215,6 +222,7 @@ static u32 frame(u64 app, f64 dt) {
   return r;
 }
 
+#ifndef W2C_NO_MAIN /* shell/native/w2c_android.c includes this file for the imports and has its own entry point */
 int main(int argc, char** argv) {
   int stats_frames = argc > 1 ? atoi(argv[1]) : 0;
   wasm_rt_init();
@@ -330,3 +338,4 @@ int main(int argc, char** argv) {
   wasm_rt_free();
   return 0;
 }
+#endif

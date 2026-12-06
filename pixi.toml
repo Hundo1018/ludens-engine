@@ -33,6 +33,8 @@ test-web = { cmd = "bash scripts/test_web.sh", depends-on = ["build-web"] }
 bench = "python3 scripts/bench.py"
 # Native shell probe: the same app.wasm through wasm2c + clang, hashes against node; --gpu draws through wgpu-native (scripts/w2c_host.py)
 w2c-host = "python3 scripts/w2c_host.py"
+# Android APK of the wasm2c host (GameActivity, wgpu-native on Vulkan); --run installs it and compares hashes (scripts/android_apk.py)
+android-apk = "python3 scripts/android_apk.py"
 # E31 (#126): step pattern at 60-240 Hz displays and physics cost against a 144 Hz frame (scripts/frame_pacing.py)
 frame-pacing = "python3 scripts/frame_pacing.py"
 # #123: per-segment frame breakdown (net, step, physics, scene, push, HUD, draw, present) against a 144 Hz frame (scripts/frame_budget.py)

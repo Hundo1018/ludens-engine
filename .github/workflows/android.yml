@@ -3,14 +3,15 @@ name: android
 on:
   push:
     branches: [main]
-    paths: ["scripts/w2c_host.py", "shell/native/**", ".github/workflows/android.yml", "deps.lock", "app/**", "game/**"]
+    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "deps.lock", "app/**", "game/**"]
   pull_request:
-    paths: ["scripts/w2c_host.py", "shell/native/**", ".github/workflows/android.yml"]
+    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 # The native shell probe (docs/native-shell.md) on the targets of the Android shell: the same app.wasm, wasm2c, then
 # (1) arm64 Linux with the runner's clang and (2) the NDK executable on an x86_64 Android emulator through adb.
-# Both compare meshHash, game hash and audio RMS with node's results from the first job.
+# Both compare meshHash, game hash and audio RMS with node's results from the first job. (3) The APK
+# (shell/android/, GameActivity + wgpu-native on Vulkan) on the emulator: hashes after the scripted frames and a screenshot.
 jobs:
   build:
     name: app.wasm, node results, NDK executables
@@ -73,3 +74,49 @@ jobs:
           target: google_apis
           disable-animations: true
           script: python3 scripts/w2c_host.py --adb x86_64 --expect build/w2c/report.json --frames 600 --reps 1
+
+  apk:
+    name: APK on an Android emulator (GameActivity, Vulkan), hashes against node, screenshot
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: w2c
+          path: build
+      - uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          cache: true
+          environments: wasm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build the APK (SDK, Gradle and wgpu-native fetched and hash-checked by the script)
+        run: |
+          bash scripts/deps.sh
+          pixi run -e wasm android-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: pixi run -e wasm android-apk -- --no-build --run --expect build/w2c/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apk
+          path: |
+            build/android/ludens-debug.apk
+            build/android/screen.png
+            build/android/logcat.txt
+            build/android/report.json
+          if-no-files-found: ignore
