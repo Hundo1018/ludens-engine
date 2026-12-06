@@ -66,9 +66,29 @@ wgpu-native build, 6000 frames: step 25.2 µs, draw (encode + submit) 562 µs, f
 CPU, so the draw figure says nothing about a real GPU; the step is slower than the headless build's 9.9 µs with
 lavapipe's threads on the same 4 cores (not investigated).
 
+## Android (2026-12-06)
+
+`--android` compiles the same `build/w2c/app.c` with the Android NDK r30 (LTS; downloaded to `build/ndk/` and checked
+against the SHA-1 Google publishes) into executables for arm64-v8a and x86_64, API 26. Each is about 7.0 MB, takes
+87–91 s to compile in this container, and every LOAD segment is 16 KB aligned (Play's rule for native code from
+2027-02-01). simd128 goes through simde to NEON on arm64.
+
+`.github/workflows/android.yml` checks them where this container cannot (no KVM, no arm64):
+
+| Job | Runs | Compared with |
+|---|---|---|
+| `build` | app.wasm, wasm2c on x86-64 against node, the NDK executables | node |
+| `arm64-linux` | wasm2c output compiled by the arm64 runner's clang (`--expect`) | node's results from `build` |
+| `android-emulator` | the x86_64 NDK executable on an API 35 emulator through adb (`--adb x86_64`) | node's results from `build` |
+
+An arm64 Android device is still untested: the emulator job is x86_64, and the arm64 job is Linux (glibc) rather than
+Android (bionic). The C maths functions the compiled module (build/w2c/app.o) imports are `sqrt`, `sqrtf`, `floor`, `floorf`, `ceil` and `trunc`
+(`nm -u`), which IEEE 754 defines exactly, so bionic and glibc give the same bits; the difference left is the compiler
+target, which the arm64 job covers.
+
 ## Not done
 
 - A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
-- Android: the same C through the NDK, GameActivity, Vulkan. Not tried.
+- Android APK: GameActivity, a Vulkan surface from the window, the Kotlin side (Play Billing, AdMob). Not started.
 - Store SDKs (Steamworks, Play Billing): host imports on top of this, not started.
 - Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.

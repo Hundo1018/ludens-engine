@@ -8,6 +8,13 @@ Probe for the shared native shell (docs/native-shell.md).
     pixi run -e wasm w2c-host -- --reuse         # keep build/w2c/app_native if it exists
     pixi run -e wasm w2c-host -- --gpu           # also build/w2c/gpu/app_native on wgpu-native: draw on the first Vulkan
                                                  # adapter (lavapipe on a machine without a GPU), write one frame as PPM
+    pixi run -e wasm w2c-host -- --android       # also the same C with the Android NDK (pinned, downloaded to build/ndk/):
+                                                 # build/w2c/android/<abi>/app_native for arm64-v8a and x86_64
+    python3 scripts/w2c_host.py --expect build/w2c/report.json --frames 600 --reps 1
+                                                 # no node and no pixi env (an arm64 runner): build with this machine's
+                                                 # clang, compare with the node results in a report from another machine
+    python3 scripts/w2c_host.py --adb x86_64 --expect build/w2c/report.json
+                                                 # run build/w2c/android/x86_64/app_native on the device adb sees
 
 Steps: wasm2c --enable-memory64 --enable-tail-call; fix the split local declarations WABT 1.0.41 emits (same fix as
 ludens-core scripts/wasm_probe_platform.py); generate build/w2c/stubs.c for every import w2c_host.c does not define (the
@@ -19,7 +26,9 @@ Needs `pixi run -e wasm build-wasm` first. WABT and simde (wasm2c lowers simd128
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import platform
 import re
 import shutil
 import statistics
@@ -35,7 +44,13 @@ DEPS = ROOT / "build" / "deps"
 WABT_VERSION = "1.0.41"
 WGPU_NATIVE_VERSION = "29.0.1.1"  # same pin as wgpu-mojo pixi.toml
 WGPU_C = ROOT / "shell" / "native" / "w2c_wgpu.c"
-CFLAGS = ["-O3", "-march=x86-64", "-ffp-contract=off", "-w"]
+# -march=x86-64: the reference build's target (no FMA); on arm64 the default target. -ffp-contract=off on both.
+CFLAGS = ["-O3", *(["-march=x86-64"] if platform.machine() == "x86_64" else []), "-ffp-contract=off", "-w"]
+# Android NDK LTS r30 (developer.android.com/ndk/downloads, SHA-1 as published there). r28+ aligns LOAD segments at
+# 16 KB by default, which Play requires of native code from 2027-02-01 (target API 35+).
+NDK_VERSION, NDK_SHA1 = "r30", "5107f898313790e449e87eee2183d9a20602dee9"
+ANDROID_API = 26  # minSdk of the probe executables (Vulkan 1.0 and AAudio are both API 26)
+ANDROID_ABIS = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android"}
 
 
 def sh(cmd: list[str], **kw) -> str:
@@ -45,9 +60,9 @@ def sh(cmd: list[str], **kw) -> str:
     return p.stdout
 
 
-def wabt_prefix() -> Path:
-    out = sh(["pixi", "exec", "-s", f"wabt=={WABT_VERSION}", "-s", "simde", "-s", f"wgpu-native=={WGPU_NATIVE_VERSION}",
-              "--", "sh", "-c", "echo $CONDA_PREFIX"])
+def wabt_prefix(gpu: bool = False) -> Path:
+    extra = ["-s", f"wgpu-native=={WGPU_NATIVE_VERSION}"] if gpu else []
+    out = sh(["pixi", "exec", "-s", f"wabt=={WABT_VERSION}", "-s", "simde", *extra, "--", "sh", "-c", "echo $CONDA_PREFIX"])
     return Path(out.strip().splitlines()[-1])
 
 
@@ -109,7 +124,7 @@ def build(wasm: Path, range_check: bool, host_c: Path = HOST_C, out: Path = OUT,
     """gpu: also compile shell/native/w2c_wgpu.c and the generated build/w2c/.../wgpu_imports.c (scripts/w2c_wgpu_gen.py)
     and link wgpu-native, so the wgpu* imports reach a real adapter instead of the stubs."""
     out.mkdir(parents=True, exist_ok=True)
-    wabt = wabt_prefix()
+    wabt = wabt_prefix(gpu)
     c, h = out / "app.c", out / "app.h"
     t0 = time.perf_counter()
     sh([str(wabt / "bin/wasm2c"), "--enable-memory64", "--enable-tail-call", "-n", "app", str(wasm), "-o", str(c)])
@@ -142,6 +157,74 @@ def build(wasm: Path, range_check: bool, host_c: Path = HOST_C, out: Path = OUT,
             "exe_bytes": exe.stat().st_size, "fixed_decls": fixed, "stubbed_imports": stubbed,
             "imports": len(imports(h)), "range_check": range_check, "clang": sh([clang, "--version"]).splitlines()[0],
             "wasm2c": WABT_VERSION}
+
+
+def fetch_ndk() -> Path:
+    d = ROOT / "build" / "ndk" / f"android-ndk-{NDK_VERSION}"
+    if d.is_dir():
+        return d
+    d.parent.mkdir(parents=True, exist_ok=True)
+    z = d.parent / f"android-ndk-{NDK_VERSION}-linux.zip"
+    if not z.is_file():
+        sh(["curl", "-sSfL", "-o", str(z), f"https://dl.google.com/android/repository/{z.name}"])
+    h = hashlib.sha1(z.read_bytes()).hexdigest()
+    if h != NDK_SHA1:
+        z.unlink()
+        sys.exit(f"{z.name}: SHA-1 {h}, expected {NDK_SHA1}")
+    sh(["unzip", "-q", "-o", str(z), "-d", str(d.parent)])  # unzip keeps the tools' exec bits; zipfile does not
+    z.unlink()
+    return d
+
+
+def android_build(range_check: bool) -> dict:
+    """The C that build() wrote (build/w2c/app.c, stubs.c), host w2c_host.c, compiled with the NDK's clang for each ABI.
+    Executables, not an APK: adb runs them from /data/local/tmp. Checks that every LOAD segment is 16 KB aligned."""
+    ndk = fetch_ndk()
+    bin_ = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+    wabt = wabt_prefix()
+    rt = wabt / "share/wabt/wasm2c"
+    res = {"ndk": NDK_VERSION, "api": ANDROID_API, "clang": sh([str(bin_ / "clang"), "--version"]).splitlines()[0]}
+    for abi, triple in ANDROID_ABIS.items():
+        d = OUT / "android" / abi
+        d.mkdir(parents=True, exist_ok=True)
+        cc = [str(bin_ / f"{triple}{ANDROID_API}-clang"), "-O3", "-ffp-contract=off", "-w", f"-I{OUT}", f"-I{wabt / 'include'}"]
+        objs, t0 = [], time.perf_counter()
+        for src in (OUT / "app.c", rt / "wasm-rt-impl.c", rt / "wasm-rt-mem-impl.c", HOST_C, OUT / "stubs.c"):
+            objs.append(d / (src.stem + ".o"))
+            sh([*cc, "-c", str(src), "-o", str(objs[-1])])
+        exe = d / "app_native"
+        sh([*cc, *map(str, objs), "-lm", "-o", str(exe)])
+        aligns = re.findall(r"^\s*LOAD\s.*\s(0x[0-9a-f]+)$", sh([str(bin_ / "llvm-readelf"), "-lW", str(exe)]), re.M)
+        res[abi] = {"exe_bytes": exe.stat().st_size, "compile_s": time.perf_counter() - t0,
+                    "load_align": sorted({int(x, 16) for x in aligns})}
+        if not aligns or min(int(x, 16) for x in aligns) < 16384:
+            sys.exit(f"{exe}: LOAD alignment {aligns}, Play needs 16 KB")
+        print(f"android {abi}: {exe.relative_to(ROOT)} {res[abi]['exe_bytes']:,} bytes, "
+              f"{res[abi]['compile_s']:.0f} s, LOAD align {res[abi]['load_align']}")
+    return res
+
+
+def adb_run(abi: str, frames: int) -> dict:
+    exe = OUT / "android" / abi / "app_native"
+    sh(["adb", "push", str(exe), "/data/local/tmp/app_native"])
+    out = sh(["adb", "shell", f"chmod 755 /data/local/tmp/app_native && /data/local/tmp/app_native {frames}"])
+    r = json.loads(out.strip().splitlines()[-1])
+    r["device"] = sh(["adb", "shell", "getprop ro.product.model; getprop ro.build.version.sdk; uname -m"]).split()
+    return r
+
+
+def check_expect(results: list[dict], expect: Path) -> bool:
+    """The three result fields against the node runs of a report.json written by a full run on another machine."""
+    node = json.loads(expect.read_text())["node"]
+    want = next(iter(node.values()))[0]
+    ok = True
+    print("| field | node (report) | this run | equal |")
+    print("|---|---:|---:|:---:|")
+    for k in ("meshHash", "hash", "rmsAfterJump"):
+        same = all(str(r[k]) == str(want[k]) for r in results)
+        ok &= same
+        print(f"| {k} | {want[k]} | {results[0][k]} | {'yes' if same else 'NO'} |")
+    return ok
 
 
 def run_native(frames: int) -> dict:
@@ -226,7 +309,25 @@ def main() -> int:
     ap.add_argument("--reuse", action="store_true")
     ap.add_argument("--bench", action="store_true", help="also the B3 bench (app/bench.mojo): native Mojo serial, node, wasm2c")
     ap.add_argument("--gpu", action="store_true", help="also the wgpu-native build: draw, capture a frame, time the frame")
+    ap.add_argument("--android", action="store_true", help="also the NDK executables (arm64-v8a, x86_64)")
+    ap.add_argument("--expect", type=Path, help="no node: compare with the node results in this report.json")
+    ap.add_argument("--adb", choices=sorted(ANDROID_ABIS), help="with --expect: run that ABI's executable through adb")
     a = ap.parse_args()
+    if a.adb:
+        if not a.expect:
+            sys.exit("--adb needs --expect")
+        rs = [adb_run(a.adb, f) for f in a.frames for _ in range(a.reps)]
+        print(f"adb device {' '.join(rs[0]['device'])}, {a.adb}, {len(rs)} run(s)\n")
+        ok = check_expect(rs, a.expect)
+        (OUT / f"report_adb_{a.adb}.json").write_text(json.dumps(rs, indent=1))
+        return 0 if ok else 1
+    if a.expect:
+        b = build(a.wasm, a.range_check)
+        rs = [run_native(f) for f in a.frames for _ in range(a.reps)]
+        print(f"{platform.machine()}, {b['clang']}, executable {b['exe_bytes']:,} bytes, clang -O3 {b['clang_module_s']:.0f} s\n")
+        ok = check_expect(rs, a.expect)
+        (OUT / f"report_{platform.machine()}.json").write_text(json.dumps({"build": b, "native": rs}, indent=1))
+        return 0 if ok else 1
     if not a.wasm.is_file():
         sys.exit(f"{a.wasm} missing: run `pixi run -e wasm build-wasm` first")
     rep_path = OUT / "report.json"
@@ -287,6 +388,8 @@ def main() -> int:
             p95 = statistics.median(r["stats"][s_][2] for r in g) / 1e3
             rep["gpu"]["us"][name] = [av, p95]
             print(f"| {name} | {av:.1f} | {p95:.1f} |")
+    if a.android:
+        rep["android"] = android_build(a.range_check)
     if a.bench:
         rep["bench"] = bench(a.reps, a.range_check)
         ok &= rep["bench"]["equal"]
