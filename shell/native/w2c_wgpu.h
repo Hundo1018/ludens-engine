@@ -26,5 +26,7 @@ void* chain(u64 off);                 /* convert a nextInChain list (generated: 
 
 extern void* w2c_native_window;      /* a window for the surface (ANativeWindow* on Android), or NULL: headless */
 void w2c_wgpu_present(void);          /* after each app_frame: present the texture the frame took, if any */
+void w2c_wgpu_window_lost(void);      /* the window is gone: drop its surface, run no frame until a new one */
+void w2c_wgpu_window_new(u32 width, u32 height); /* w2c_native_window is a new window: surface it as last configured */
 
 #endif

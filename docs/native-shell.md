@@ -98,15 +98,32 @@ installs platform 36, build-tools 36.0.0 and NDK r30 with sdkmanager. compileSdk
 First build in this container: 378 s of Gradle, APK 28,692,437 bytes for two ABIs. Per ABI: `libludens.so` 5.1 MB,
 `libwgpu_native.so` 7.2 MB (arm64-v8a) / 8.0 MB (x86_64).
 
-The first 240 frames replay `game_node.mjs`'s script on a fixed 1/60 s step and write
-`LUDENS_RESULT {"meshHash":...,"hash":...}` to logcat; `--run --expect build/w2c/report.json` installs the APK,
-waits for that line, compares it with node and saves a screenshot. CI does this on the API 35 x86_64 emulator
-(`apk` job). After the script, a touch drag is a left-button mouse drag; the web shell's on-screen pad
-(`shell/web/vpad.ts`) is not ported, and there is no audio output yet.
+Launched with the extra `ludens_script` (as `--run` does), the first 240 frames replay `game_node.mjs`'s script on a
+fixed 1/60 s step and write `LUDENS_RESULT {"meshHash":...,"hash":...}` to logcat; `--run --expect
+build/w2c/report.json` installs the APK, waits for that line and compares it with node. CI does this on the API 35
+x86_64 emulator (`apk` job), then plays: screenshot, a tap on Jump, a drag of the move stick, a drag on the open
+screen, a key, Home and back to the game, a second screenshot, and the counts of `LUDENS_STATS` lines in logcat.
+
+## Android shell: what the page does, done natively (2026-12-07)
+
+| Web shell (`shell/web/app.ts`) | Android (`shell/native/w2c_android.c`, `shell/android/.../MainActivity.java`) |
+|---|---|
+| `font.lfont`, `audio/*.lsound`, music `calm` fetched and loaded | the same files in the APK's assets (`android_apk.py` stages them with their licences), read with AAssetManager |
+| AudioWorklet reading a ring that the page fills with `app_audio_render` | AAudio stream, 48 kHz float stereo, low latency, usage game; the data callback reads a lock-free ring of 8192 frames that the game thread keeps 6144 frames full in blocks of 128 (same numbers). Headphones out: the stream is reopened |
+| on-screen pad (`vpad.ts`, `DEFAULT_PAD`) | `VirtualPad.java` + `PadView.java`: same stick, buttons, dead zone, key codes (460 + n) and AXIS events; a drag on no control turns the camera. Hidden while a gamepad or keyboard is in use, back on the next touch |
+| gamepads (`pad.ts`, standard mapping) | GameActivity key and motion events mapped to the standard layout (A=0 ... Start=9, D-pad 12-15, triggers and hat as buttons), axes 0-3, the right stick turns the camera at 900 px/s, three gamepads |
+| keyboard (`keys.ts`), mouse, wheel | Android key codes to the same GLFW codes; a real mouse (Chromebook, DeX) as cursor, buttons and wheel |
+| `env(safe-area-inset-*)`, `?textscale`, `navigator.language` through `app_set_ui` | the display cutout insets, the system font scale and the locale, sent again when they change |
+| `blur` / `visibilitychange`: release everything held | pause, focus loss and the window going away release all input; in the background no frames run and the sound stream is closed |
+| (the browser keeps the canvas) | the window is destroyed in the background: `w2c_wgpu.c` keeps the app's surface handle and makes a surface for the new window with the app's last configuration |
+| Escape | the back button or back gesture sends Escape (the demo's pause) |
+
+Also: no system bars (they come back on an edge swipe), drawn into the camera cutout, screen kept on, landscape
+either way round, `appCategory="game"`, touch screen and gamepad not required.
 
 ## Not done
 
 - A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
-- Android: audio output (AAudio), the on-screen pad, an AAB with a release signing key, the Kotlin side (Play Billing, AdMob).
+- Android: vibration with strength, sensors, camera, microphone, files on disk, an AAB with a release signing key, the store side (Play Billing, AdMob, Play Games). Planned in that order.
 - Store SDKs (Steamworks, Play Billing): host imports on top of this, not started.
 - Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.

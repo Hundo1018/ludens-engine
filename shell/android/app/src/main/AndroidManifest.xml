@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
-    <application android:label="Ludens" android:hasCode="true" android:theme="@style/Theme.AppCompat.NoActionBar">
-        <activity android:name="com.google.androidgamesdk.GameActivity" android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode"
-            android:screenOrientation="landscape">
+    <!-- played with a gamepad, a keyboard or the on-screen pad: a touch screen is not required (TV, Chromebook) -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <application android:label="Ludens" android:hasCode="true" android:theme="@style/Theme.Ludens"
+        android:appCategory="game">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:screenOrientation="sensorLandscape" android:resizeableActivity="true">
             <meta-data android:name="android.app.lib_name" android:value="ludens" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-// Set by scripts/android_apk.py: the wasm2c output, its runtime, the headers, and wgpu-native per ABI.
+// Set by scripts/android_apk.py: the wasm2c output, its runtime, the headers, wgpu-native per ABI, the assets.
 fun prop(name: String): String = providers.gradleProperty(name).get()
 
 android {
@@ -33,6 +33,11 @@ android {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }
     }
     sourceSets["main"].jniLibs.directories.add(prop("ludens.wgpuLibs"))
+    sourceSets["main"].assets.directories.add(prop("ludens.assets")) // font and sounds, staged by android_apk.py
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     buildFeatures { prefab = true }
 }
 

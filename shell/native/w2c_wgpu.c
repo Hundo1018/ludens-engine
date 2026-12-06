@@ -292,12 +292,50 @@ u32 w2c_env_wgpuAdapterGetInfo(struct w2c_env* env, u64 adapter, u64 out) {
 /* ---- surface: a window's when the host set w2c_native_window, else headless ------------------------------------------ */
 
 void* w2c_native_window; /* ANativeWindow* on Android; set before app_init */
-static WGPUSurface n_surface; /* the native surface, when there is a window */
-static int n_acquired;        /* a texture was taken this frame: present it in w2c_wgpu_present */
+/* The app holds WINDOW_SURFACE, never the native handle: Android destroys the window when the app goes to the
+ * background and gives a new one on return, and the app's handle has to stay valid across that. */
+#define WINDOW_SURFACE 0x9u
+static WGPUSurface n_surface;  /* the native surface of the current window; NULL while there is none */
+static WGPUInstance n_instance; /* kept to make the surface of the next window */
+static WGPUSurfaceConfiguration n_config; /* the app's last configuration, applied again to a new window */
+static WGPUTextureFormat n_view_formats[8];
+static int n_configured;
+static int n_acquired;          /* a texture was taken this frame: present it in w2c_wgpu_present */
 
 void w2c_wgpu_present(void) {
   if (n_surface && n_acquired) wgpuSurfacePresent(n_surface);
   n_acquired = 0;
+}
+
+static WGPUSurface make_window_surface(void) {
+#ifdef __ANDROID__
+  WGPUSurfaceSourceAndroidNativeWindow src = {.chain = {.sType = WGPUSType_SurfaceSourceAndroidNativeWindow},
+                                              .window = w2c_native_window};
+  WGPUSurfaceDescriptor d = {.nextInChain = &src.chain};
+  return wgpuInstanceCreateSurface(n_instance, &d);
+#else
+  return NULL;
+#endif
+}
+
+/* The window went away (Android: APP_CMD_TERM_WINDOW). Do not run frames until w2c_wgpu_window_new. */
+void w2c_wgpu_window_lost(void) {
+  if (n_surface) {
+    if (n_configured) wgpuSurfaceUnconfigure(n_surface);
+    wgpuSurfaceRelease(n_surface);
+  }
+  n_surface = NULL;
+  n_acquired = 0;
+}
+
+/* A new window (w2c_native_window set to it): a surface for it, configured as the app last asked, at its size. */
+void w2c_wgpu_window_new(u32 width, u32 height) {
+  if (!n_instance || n_surface) return;
+  n_surface = make_window_surface();
+  if (n_surface && n_configured) {
+    n_config.width = width, n_config.height = height;
+    wgpuSurfaceConfigure(n_surface, &n_config);
+  }
 }
 
 static WGPUDevice s_device;
@@ -309,15 +347,9 @@ static u64 s_formats, s_present, s_alpha; /* arrays in linear memory, made once 
 u64 w2c_env_wgpuInstanceCreateSurface(struct w2c_env* env, u64 inst, u64 desc) {
   (void)env, (void)desc; /* desc names a canvas: the window takes its place */
   if (!w2c_native_window) return FAKE_SURFACE;
-#ifdef __ANDROID__
-  WGPUSurfaceSourceAndroidNativeWindow src = {.chain = {.sType = WGPUSType_SurfaceSourceAndroidNativeWindow},
-                                              .window = w2c_native_window};
-  WGPUSurfaceDescriptor d = {.nextInChain = &src.chain};
-  n_surface = wgpuInstanceCreateSurface((WGPUInstance)(uintptr_t)inst, &d);
-  return (u64)(uintptr_t)n_surface;
-#else
-  return FAKE_SURFACE;
-#endif
+  n_instance = (WGPUInstance)(uintptr_t)inst;
+  n_surface = make_window_surface();
+  return n_surface ? WINDOW_SURFACE : 0;
 }
 
 static u64 copy_out(const void* p, size_t n) {
@@ -330,7 +362,8 @@ u32 w2c_env_wgpuSurfaceGetCapabilities(struct w2c_env* env, u64 surface, u64 ada
   (void)env;
   if (surface != FAKE_SURFACE) {
     WGPUSurfaceCapabilities c = WGPU_SURFACE_CAPABILITIES_INIT;
-    WGPUStatus st = wgpuSurfaceGetCapabilities((WGPUSurface)(uintptr_t)surface, (WGPUAdapter)(uintptr_t)adapter, &c);
+    if (!n_surface) return WGPUStatus_Error;
+    WGPUStatus st = wgpuSurfaceGetCapabilities(n_surface, (WGPUAdapter)(uintptr_t)adapter, &c);
     if (st != WGPUStatus_Success) return (u32)st;
     WGPUSurfaceCapabilities w = c;
     w.nextInChain = NULL; /* arrays copied into linear memory; freed by FreeMembers */
@@ -357,7 +390,7 @@ u32 w2c_env_wgpuSurfaceGetCapabilities(struct w2c_env* env, u64 surface, u64 ada
 
 void w2c_env_wgpuSurfaceCapabilitiesFreeMembers(struct w2c_env* env, u64 caps) {
   (void)env;
-  if (!n_surface) return; /* headless: the arrays are the host's, kept for the next call */
+  if (!n_instance) return; /* headless: the arrays are the host's, kept for the next call */
   WGPUSurfaceCapabilities c;
   memcpy(&c, wasm_at(caps), sizeof c);
   wasm_free((u64)(uintptr_t)c.formats), wasm_free((u64)(uintptr_t)c.presentModes), wasm_free((u64)(uintptr_t)c.alphaModes);
@@ -369,8 +402,11 @@ void w2c_env_wgpuSurfaceConfigure(struct w2c_env* env, u64 surface, u64 cfg_off)
   memcpy(&c, wasm_at(cfg_off), sizeof c);
   if (surface != FAKE_SURFACE) {
     c.nextInChain = NULL;
-    c.viewFormats = rebase((u64)(uintptr_t)c.viewFormats);
-    wgpuSurfaceConfigure((WGPUSurface)(uintptr_t)surface, &c);
+    if (c.viewFormatCount > 8) c.viewFormatCount = 8;
+    if (c.viewFormatCount) memcpy(n_view_formats, rebase((u64)(uintptr_t)c.viewFormats), c.viewFormatCount * sizeof *n_view_formats);
+    c.viewFormats = n_view_formats;
+    n_config = c, n_configured = 1;
+    if (n_surface) wgpuSurfaceConfigure(n_surface, &c);
     return;
   }
   if (s_texture) wgpuTextureRelease(s_texture);
@@ -386,7 +422,8 @@ void w2c_env_wgpuSurfaceGetCurrentTexture(struct w2c_env* env, u64 surface, u64 
   (void)env;
   WGPUSurfaceTexture st = {0};
   if (surface != FAKE_SURFACE) {
-    wgpuSurfaceGetCurrentTexture((WGPUSurface)(uintptr_t)surface, &st);
+    if (n_surface) wgpuSurfaceGetCurrentTexture(n_surface, &st);
+    else st.status = WGPUSurfaceGetCurrentTextureStatus_Lost;
     st.nextInChain = NULL;
     n_acquired = st.texture != NULL;
     memcpy(wasm_at(out), &st, sizeof st);
@@ -401,7 +438,8 @@ void w2c_env_wgpuSurfaceGetCurrentTexture(struct w2c_env* env, u64 surface, u64 
 void w2c_env_wgpuSurfaceUnconfigure(struct w2c_env* env, u64 surface) {
   (void)env;
   if (surface != FAKE_SURFACE) {
-    wgpuSurfaceUnconfigure((WGPUSurface)(uintptr_t)surface);
+    if (n_surface && n_configured) wgpuSurfaceUnconfigure(n_surface);
+    n_configured = 0;
     return;
   }
   if (s_texture) wgpuTextureRelease(s_texture);
@@ -410,8 +448,8 @@ void w2c_env_wgpuSurfaceUnconfigure(struct w2c_env* env, u64 surface) {
 
 void w2c_env_wgpuSurfaceRelease(struct w2c_env* env, u64 surface) {
   if (surface != FAKE_SURFACE) {
-    wgpuSurfaceRelease((WGPUSurface)(uintptr_t)surface);
-    if ((u64)(uintptr_t)n_surface == surface) n_surface = NULL;
+    if (n_surface) wgpuSurfaceRelease(n_surface);
+    n_surface = NULL, n_instance = NULL, n_configured = 0;
     return;
   }
   w2c_env_wgpuSurfaceUnconfigure(env, surface);

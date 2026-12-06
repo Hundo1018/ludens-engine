@@ -16,7 +16,8 @@ add_library(ludens SHARED
 target_include_directories(ludens PRIVATE ${LUDENS_W2C} ${LUDENS_WABT}/include ${LUDENS_NATIVE} ${LUDENS_WGPU_INCLUDE})
 # The reference float policy (docs/native-shell.md): no contraction into FMA, so the same bits as node and x86-64.
 target_compile_options(ludens PRIVATE -O3 -ffp-contract=off -w)
-target_compile_definitions(ludens PRIVATE W2C_GPU)
+# APIs newer than minSdk 26 are weak symbols, called only under __builtin_available (AAudio usage, API 28).
+target_compile_definitions(ludens PRIVATE W2C_GPU __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
 
 add_library(wgpu_native SHARED IMPORTED)
 # The release's libwgpu_native.so has no SONAME: without IMPORTED_NO_SONAME the linker records the build machine's
@@ -29,4 +30,4 @@ set_target_properties(wgpu_native PROPERTIES IMPORTED_LOCATION ${LUDENS_WGPU_LIB
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u Java_com_google_androidgamesdk_GameActivity_initializeNativeCode")
 # GameActivity's glue is C++: link with the C++ driver and the static libc++ (ANDROID_STL=c++_static from Gradle).
 set_target_properties(ludens PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(ludens game-activity::game-activity_static wgpu_native android log m)
+target_link_libraries(ludens game-activity::game-activity_static wgpu_native aaudio android log m)

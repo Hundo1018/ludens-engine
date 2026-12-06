@@ -76,7 +76,7 @@ jobs:
           script: python3 scripts/w2c_host.py --adb x86_64 --expect build/w2c/report.json --frames 600 --reps 1
 
   apk:
-    name: APK on an Android emulator (GameActivity, Vulkan), hashes against node, screenshot
+    name: APK on an Android emulator (GameActivity, Vulkan), hashes against node, input, sound, background and back
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -108,7 +108,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           script: pixi run -e wasm android-apk -- --no-build --run --expect build/w2c/report.json
       - uses: actions/upload-artifact@v4
         if: always()
@@ -117,6 +117,7 @@ jobs:
           path: |
             build/android/ludens-debug.apk
             build/android/screen.png
+            build/android/screen_resumed.png
             build/android/logcat.txt
             build/android/report.json
           if-no-files-found: ignore
