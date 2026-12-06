@@ -193,7 +193,7 @@ def android_build(range_check: bool) -> dict:
             objs.append(d / (src.stem + ".o"))
             sh([*cc, "-c", str(src), "-o", str(objs[-1])])
         exe = d / "app_native"
-        sh([*cc, *map(str, objs), "-lm", "-o", str(exe)])
+        sh([*cc, *map(str, objs), "-lm", "-llog", "-o", str(exe)])  # -llog: host_write goes to logcat
         aligns = re.findall(r"^\s*LOAD\s.*\s(0x[0-9a-f]+)$", sh([str(bin_ / "llvm-readelf"), "-lW", str(exe)]), re.M)
         res[abi] = {"exe_bytes": exe.stat().st_size, "compile_s": time.perf_counter() - t0,
                     "load_align": sorted({int(x, 16) for x in aligns})}
@@ -213,14 +213,14 @@ def adb_run(abi: str, frames: int) -> dict:
     return r
 
 
-def check_expect(results: list[dict], expect: Path) -> bool:
+def check_expect(results: list[dict], expect: Path, fields: tuple[str, ...] = ("meshHash", "hash", "rmsAfterJump")) -> bool:
     """The three result fields against the node runs of a report.json written by a full run on another machine."""
     node = json.loads(expect.read_text())["node"]
     want = next(iter(node.values()))[0]
     ok = True
     print("| field | node (report) | this run | equal |")
     print("|---|---:|---:|:---:|")
-    for k in ("meshHash", "hash", "rmsAfterJump"):
+    for k in fields:
         same = all(str(r[k]) == str(want[k]) for r in results)
         ok &= same
         print(f"| {k} | {want[k]} | {results[0][k]} | {'yes' if same else 'NO'} |")

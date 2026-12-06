@@ -86,9 +86,27 @@ Android (bionic). The C maths functions the compiled module (build/w2c/app.o) im
 (`nm -u`), which IEEE 754 defines exactly, so bionic and glibc give the same bits; the difference left is the compiler
 target, which the arm64 job covers.
 
+## Android APK (2026-12-06)
+
+`pixi run -e wasm android-apk` (`scripts/android_apk.py`) builds `build/android/ludens-debug.apk` from `shell/android/`:
+GameActivity 4.4.2 starts `libludens.so`, whose entry point (in `shell/native/w2c_android.c`) runs the same imports
+as the Linux probe and gives `w2c_wgpu.c` the activity's window, so the surface is a real Vulkan swapchain
+(`wgpuSurfacePresent` after each frame; the module never imports it because the browser presents on its own). The
+script fetches and hash-checks the SDK command-line tools, Gradle 9.9.3 and wgpu-native's Android libraries, and
+installs platform 36, build-tools 36.0.0 and NDK r30 with sdkmanager. compileSdk and targetSdk 36, minSdk 26.
+
+First build in this container: 378 s of Gradle, APK 28,692,437 bytes for two ABIs. Per ABI: `libludens.so` 5.1 MB,
+`libwgpu_native.so` 7.2 MB (arm64-v8a) / 8.0 MB (x86_64).
+
+The first 240 frames replay `game_node.mjs`'s script on a fixed 1/60 s step and write
+`LUDENS_RESULT {"meshHash":...,"hash":...}` to logcat; `--run --expect build/w2c/report.json` installs the APK,
+waits for that line, compares it with node and saves a screenshot. CI does this on the API 35 x86_64 emulator
+(`apk` job). After the script, a touch drag is a left-button mouse drag; the web shell's on-screen pad
+(`shell/web/vpad.ts`) is not ported, and there is no audio output yet.
+
 ## Not done
 
 - A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
-- Android APK: GameActivity, a Vulkan surface from the window, the Kotlin side (Play Billing, AdMob). Not started.
+- Android: audio output (AAudio), the on-screen pad, an AAB with a release signing key, the Kotlin side (Play Billing, AdMob).
 - Store SDKs (Steamworks, Play Billing): host imports on top of this, not started.
 - Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.

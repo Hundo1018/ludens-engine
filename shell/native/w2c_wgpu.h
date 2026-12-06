@@ -24,4 +24,7 @@ void* conv_array(u64 off, u64 n, u64 size, void (*fix)(u8*)); /* copy n structs 
 void fix_sv(u8* sv);                  /* rebase a WGPUStringView's data pointer in a copy */
 void* chain(u64 off);                 /* convert a nextInChain list (generated: dispatch on sType) */
 
+extern void* w2c_native_window;      /* a window for the surface (ANativeWindow* on Android), or NULL: headless */
+void w2c_wgpu_present(void);          /* after each app_frame: present the texture the frame took, if any */
+
 #endif
