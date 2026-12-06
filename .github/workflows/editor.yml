@@ -36,8 +36,14 @@ jobs:
         run: pixi run -e wasm test-editor
 
   cli:
-    name: ludens command line
+    name: ludens command line (${{ matrix.group }})
     runs-on: ubuntu-latest
+    # Three runners (2026-12-06): one ran every step in ~20 min. 1: the command line, hand-over, os and asset
+    # seams; 2: the demo game and the console; 3: tables, particles, automation, input, accessibility, audio.
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ['1', '2', '3']
     steps:
       - uses: actions/checkout@v5
       - uses: prefix-dev/setup-pixi@v0.10.2
@@ -45,72 +51,105 @@ jobs:
           cache: true
           environments: wasm
       - name: ludens new / cmd / script / run across processes
+        if: matrix.group == '1'
         run: pixi run -e wasm test-cli
+      - name: Pinned dependencies (build/deps)
+        run: bash scripts/deps.sh
       - name: World hand-over between two modules (native == wasm64 == across modules)
-        run: |
-          bash scripts/deps.sh
-          pixi run -e wasm xfer-same
+        if: matrix.group == '1'
+        run: pixi run -e wasm xfer-same
       - name: Event sheet, native == wasm64
+        if: matrix.group == '1'
         run: pixi run -e wasm sheet-same
       - name: ui/ layout and widgets, native == wasm64
+        if: matrix.group == '1'
         run: pixi run -e wasm ui-same
       - name: SDF font (#116), native == wasm64
+        if: matrix.group == '1'
         run: pixi run -e wasm font-same
       - name: Font importer self-test, asset hash and license
+        if: matrix.group == '1'
         run: pixi run -e wasm test-font
       - name: os_* imports through a wasm64 module, node
+        if: matrix.group == '1'
         run: pixi run -e wasm test-os
       - name: Input profile, save seam and clipboard share one os_poll reader, node (#117)
+        if: matrix.group == '1'
         run: pixi run -e wasm test-os-router
       - name: Device seams (haptics, motion, screen, pointer lock, camera, microphone), web backends over fake browser objects, node (#135)
+        if: matrix.group == '1'
         run: pixi run -e wasm test-device
       - name: "Telemetry and crash reports (#147): queue, consent, batches; a wasm64 trap saved, mapped to its .mojo line and sent on the next launch, node"
+        if: matrix.group == '1'
         run: pixi run -e wasm test-telemetry
       - name: net_poll drops an oversized packet and delivers the next, node
+        if: matrix.group == '1'
         run: pixi run -e wasm test-net
       - name: ludens build --target web twice, byte-identical manifests
+        if: matrix.group == '1'
         run: pixi run -e wasm test-build
       - name: Demo game, scripted games natively
+        if: matrix.group == '2'
         run: pixi run -e wasm test-game
       - name: Demo game, native == wasm64 through the app exports
+        if: matrix.group == '2'
         run: pixi run -e wasm game-same
       - name: "In-game console, cheats, photo mode settings (#146): native, release build without the console, PNG writer"
+        if: matrix.group == '2'
         run: pixi run -e wasm test-console
       - name: "In-game console (#146): wasm64 under node, replay, photo pause, release module"
+        if: matrix.group == '2'
         run: pixi run -e wasm test-console-web
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
+        if: matrix.group == '3'
         run: pixi run -e wasm test-tables
       - name: Particles (#121), simulation, budgets, LOD, packing, `particles` component
+        if: matrix.group == '3'
         run: pixi run -e wasm test-particles
       - name: Particles (#121), state and uploaded records, native == wasm64
+        if: matrix.group == '3'
         run: pixi run -e wasm particles-same
       - name: Automation hook under node, divergence trace, batch runner (#115)
+        if: matrix.group == '3'
         run: pixi run -e wasm test-automation
       - name: Input actions through the wasm64 app (axes, rebinding, saved profile), node (#117)
+        if: matrix.group == '3'
         run: pixi run -e wasm test-input
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
+        if: matrix.group == '3'
         run: pixi run -e wasm test-access
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
+        if: matrix.group == '3'
         run: pixi run -e wasm test-access-app
       - name: Gamepad mapping, node
+        if: matrix.group == '1'
         run: pixi run -e wasm test-pad
       - name: Virtual pad kit, node
+        if: matrix.group == '1'
         run: pixi run -e wasm test-vpad
       - name: Asset loader and .lsound decoding, node
+        if: matrix.group == '1'
         run: pixi run -e wasm test-assets
       - name: TextureView reference counts for the web host (#139), node
+        if: matrix.group == '1'
         run: pixi run -e wasm test-view-refs
       - name: Asset converters and readers on synthetic inputs (#12)
+        if: matrix.group == '1'
         run: pixi run -e wasm test-asset-formats
       - name: "Audio mixer (#120): events, buses, ducking, music, positioned voices, LUFS"
+        if: matrix.group == '3'
         run: pixi run -e wasm test-audio
       - name: Audio mixer, native == wasm64 byte for byte (#120)
+        if: matrix.group == '3'
         run: pixi run -e wasm audio-same
       - name: Audio assets are what the generator makes, and carry their license (#120)
+        if: matrix.group == '3'
         run: pixi run -e wasm test-audio-assets
       - name: Audio mixer inside the app, under node (#120)
+        if: matrix.group == '3'
         run: pixi run -e wasm test-audio-app
       - name: "Audio mixing cost for N voices (#120, a report: CI timing has no threshold)"
+        if: matrix.group == '3'
         run: pixi run -e wasm audio-bench
 
   ui:
