@@ -38,6 +38,8 @@ static struct w2c_env g_env;
 static u64 g_id;      /* the app, 0 until the first window exists */
 static int g_frames;  /* frames run so far */
 static u64 g_last_ns; /* clock at the previous frame, for dt */
+static u64 g_start_ns; /* clock when the app started */
+static f64 g_last_dt;  /* the last frame's step, s */
 static int g_paused;  /* in the background or without a window: no frames, no sound */
 static int g_script;  /* this launch replays the CI script first (set by MainActivity before the window) */
 static u64 g_inputs;  /* app_input events sent, all sources */
@@ -287,7 +289,10 @@ static bool motion_filter(const GameActivityMotionEvent* e) { return from_pad(e-
 
 /* ---- sound: app_audio_render on this thread into a ring, AAudio's callback reads it (shell/web/app.ts startAudio) */
 
-enum { RATE = 48000, CAPACITY = 8192, TARGET_FRAMES = 6144, BLOCK = 128 };
+/* The ring holds up to CAPACITY frames. The game thread keeps TARGET_FRAMES (the web's 128 ms) in it, more when its
+ * frames are slow: a frame of dt seconds must leave enough to play until the next one (1.5 dt plus 2048), up to the
+ * ring's size. A slow software-rendered emulator runs at 8 to 40 frames a second. */
+enum { RATE = 48000, CAPACITY = 16384, TARGET_FRAMES = 6144, BLOCK = 128 };
 static float ring[CAPACITY * 2];
 static atomic_uint ring_w, ring_r;     /* frames written and read, counting up (u32 wrap is fine: capacity is 2^13) */
 static atomic_uint underruns, played;  /* callbacks short of frames; frames played */
@@ -295,6 +300,7 @@ static atomic_int stream_lost;         /* the device went away (headphones out):
 static AAudioStream* stream;
 static u64 rendered, audio_scratch;
 static int audio_on;                   /* the game has its assets and may play */
+static unsigned audio_target = TARGET_FRAMES; /* frames kept in the ring, from the last frame's length */
 static aaudio_result_t audio_error;
 
 static aaudio_data_callback_result_t on_audio(AAudioStream* s, void* user, void* data, int32_t frames) {
@@ -365,7 +371,7 @@ static void audio_fill(void) {
   }
   if (!audio_scratch) audio_scratch = w2c_app_mw_alloc(&g_app, BLOCK * 2 * 4, 16);
   unsigned w = atomic_load_explicit(&ring_w, memory_order_relaxed);
-  while (w - atomic_load_explicit(&ring_r, memory_order_acquire) + BLOCK <= TARGET_FRAMES) {
+  while (w - atomic_load_explicit(&ring_r, memory_order_acquire) + BLOCK <= audio_target) {
     if (w2c_app_app_audio_render(&g_app, g_id, audio_scratch, BLOCK) != 0) {
       LOG("app_audio_render failed");
       audio_close();
@@ -454,13 +460,16 @@ static void start(struct android_app* a) {
     send(EV_KEY, 68, DOWN, 0, 0, 0); /* D, as in game_node.mjs */
   else
     load_assets(a);
-  g_last_ns = mono_ns();
+  g_last_ns = g_start_ns = mono_ns();
 }
 
 /* Into the background: let go of every held input (its release would never arrive), stop the sound. */
+static int in_script(void) { return g_script && g_frames < SCRIPT_FRAMES; }
+
 static void pause_app(void) {
   if (g_paused || !g_id) return;
   g_paused = 1;
+  if (in_script()) return; /* the script holds D: releasing it would change the hash CI compares */
   look_end();
   release_pads();
   w2c_app_app_release_input(&g_app, g_id);
@@ -508,7 +517,8 @@ static void on_cmd(struct android_app* a, int32_t cmd) {
       LOG("resumed");
       break;
     case APP_CMD_LOST_FOCUS: /* a system dialog or the notification shade: keys held now are never released */
-      if (g_id) look_end(), release_pads(), w2c_app_app_release_input(&g_app, g_id);
+      LOG("focus lost at frame %d", g_frames);
+      if (g_id && !in_script()) look_end(), release_pads(), w2c_app_app_release_input(&g_app, g_id);
       break;
     default:
       break;
@@ -517,9 +527,11 @@ static void on_cmd(struct android_app* a, int32_t cmd) {
 
 static void stats(void) {
   LOG("LUDENS_STATS {\"frames\":%d,\"inputs\":%llu,\"inputsDropped\":%llu,\"audioRendered\":%llu,\"audioPlayed\":%u,"
-      "\"underruns\":%u,\"audioOpen\":%d,\"audioError\":\"%s\",\"hash\":\"%llu\"}",
+      "\"underruns\":%u,\"audioOpen\":%d,\"audioError\":\"%s\",\"audioTarget\":%u,\"lastFrameMs\":%.1f,"
+      "\"uptimeMs\":%llu,\"hash\":\"%llu\"}",
       g_frames, (unsigned long long)g_inputs, (unsigned long long)q_dropped, (unsigned long long)rendered,
       atomic_load(&played), atomic_load(&underruns), stream != NULL, AAudio_convertResultToText(audio_error),
+      audio_target, g_last_dt * 1000, (unsigned long long)((mono_ns() - g_start_ns) / 1000000),
       (unsigned long long)w2c_app_app_game_hash(&g_app, g_id));
 }
 
@@ -539,6 +551,11 @@ static void step(struct android_app* a) {
     drain_java();
   }
   g_last_ns = now;
+  g_last_dt = dt;
+  if (!scripted) {
+    unsigned want = (unsigned)(1.5 * dt * RATE) + 2048;
+    audio_target = want < TARGET_FRAMES ? TARGET_FRAMES : want > CAPACITY - BLOCK ? CAPACITY - BLOCK : want;
+  }
   frame(g_id, dt);
   w2c_wgpu_present();
   if (scripted && g_frames == 10) {

@@ -191,6 +191,9 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
 
     sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
+    # Android shows "Viewing full screen" over an immersive app the first time; a player taps it away once. Here it
+    # would take the focus (and the touches) from the game, so it is marked as seen.
+    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true"])
     t0 = time.time()
     m = wait_for(r"LUDENS_RESULT (\{.*\})", 0, timeout_s)
