@@ -24,8 +24,9 @@ add_library(wgpu_native SHARED IMPORTED)
 set_target_properties(wgpu_native PROPERTIES IMPORTED_LOCATION ${LUDENS_WGPU_LIBS}/${ANDROID_ABI}/libwgpu_native.so
     IMPORTED_NO_SONAME TRUE)
 
-# GameActivity.java calls GameActivity_onCreate in the library (from the static glue): keep it.
-set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u GameActivity_onCreate")
+# GameActivity.java calls this JNI function of the static glue; nothing in C references it, so keep it (as in the
+# GameActivity samples).
+set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u Java_com_google_androidgamesdk_GameActivity_initializeNativeCode")
 # GameActivity's glue is C++: link with the C++ driver and the static libc++ (ANDROID_STL=c++_static from Gradle).
 set_target_properties(ludens PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(ludens game-activity::game-activity_static wgpu_native android log m)

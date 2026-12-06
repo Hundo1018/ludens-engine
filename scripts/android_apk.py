@@ -133,6 +133,9 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
         needed[abi] = re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", sh([str(readelf), "-d", str(so)]))
         if any("/" in n for n in needed[abi]):
             sys.exit(f"lib/{abi}/libludens.so needs {needed[abi]}: a path the device cannot load")
+        # GameActivity.onCreate calls this JNI entry; the linker drops it from the static glue unless kept (CMakeLists).
+        if "Java_com_google_androidgamesdk_GameActivity_initializeNativeCode" not in sh([str(readelf), "--dyn-syms", str(so)]):
+            sys.exit(f"lib/{abi}/libludens.so does not export GameActivity's initializeNativeCode")
     info = {"apk": str(out.relative_to(ROOT)), "apk_bytes": out.stat().st_size, "gradle_s": secs, "libs": libs_in,
             "needed": needed}
     print(f"{info['apk']}: {info['apk_bytes']:,} bytes, gradle {secs:.0f} s")
