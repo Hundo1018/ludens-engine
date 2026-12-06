@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""The same build/app.wasm as a native program: wasm2c (WABT) -> C -> clang, with shell/native/w2c_host.c as the host.
+Probe for the shared native shell (docs/native-shell.md).
+
+    pixi run -e wasm w2c-host                    # build/w2c/app_native, then node vs native on the game_node.mjs script
+    pixi run -e wasm w2c-host -- --reps 5        # repeat the timed runs (median reported)
+    pixi run -e wasm w2c-host -- --range-check   # keep wasm2c's memory64 bounds checks (default: patched out)
+    pixi run -e wasm w2c-host -- --reuse         # keep build/w2c/app_native if it exists
+    pixi run -e wasm w2c-host -- --gpu           # also build/w2c/gpu/app_native on wgpu-native: draw on the first Vulkan
+                                                 # adapter (lavapipe on a machine without a GPU), write one frame as PPM
+
+Steps: wasm2c --enable-memory64 --enable-tail-call; fix the split local declarations WABT 1.0.41 emits (same fix as
+ludens-core scripts/wasm_probe_platform.py); generate build/w2c/stubs.c for every import w2c_host.c does not define (the
+wgpu* imports: headless, no adapter is ever delivered, like node without navigator.gpu); clang -O3 -march=x86-64
+-ffp-contract=off (the reference build's float policy); run the binary and scripts/game_node.mjs with the same stats
+frames. Fails unless meshHash, hash and rmsAfterJump are equal. Writes build/w2c/report.json and prints a table.
+Needs `pixi run -e wasm build-wasm` first. WABT and simde (wasm2c lowers simd128 through it) come from `pixi exec` (not in the lock).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "build" / "w2c"
+HOST_C = ROOT / "shell" / "native" / "w2c_host.c"
+DEPS = ROOT / "build" / "deps"
+WABT_VERSION = "1.0.41"
+WGPU_NATIVE_VERSION = "29.0.1.1"  # same pin as wgpu-mojo pixi.toml
+WGPU_C = ROOT / "shell" / "native" / "w2c_wgpu.c"
+CFLAGS = ["-O3", "-march=x86-64", "-ffp-contract=off", "-w"]
+
+
+def sh(cmd: list[str], **kw) -> str:
+    p = subprocess.run(cmd, capture_output=True, text=True, check=False, **kw)
+    if p.returncode:
+        sys.exit(f"{' '.join(map(str, cmd[:6]))} ... failed ({p.returncode}):\n{(p.stdout + p.stderr)[-3000:]}")
+    return p.stdout
+
+
+def wabt_prefix() -> Path:
+    out = sh(["pixi", "exec", "-s", f"wabt=={WABT_VERSION}", "-s", "simde", "-s", f"wgpu-native=={WGPU_NATIVE_VERSION}",
+              "--", "sh", "-c", "echo $CONDA_PREFIX"])
+    return Path(out.strip().splitlines()[-1])
+
+
+def fix_w2c_decls(c: Path) -> int:
+    """WABT 1.0.41 `--enable-tail-call` writes the first local of some wasm_tailcall_* functions as `  u64   u32 var_i0;`
+    ... `var_l2 = 0;`; move the type back in front of the name. Returns how many were fixed."""
+    lines = c.read_text().split("\n")
+    n = 0
+    for i, line in enumerate(lines):
+        m = re.match(r"^  ([uf]\d+|v128)   (\S.*)$", line)
+        if not m:
+            continue
+        lines[i] = "  " + m.group(2)
+        j = i + 1
+        while not re.match(r"^var_l\d+ = ", lines[j]):
+            if lines[j].startswith("}"):
+                sys.exit(f"fix_w2c_decls: no split local after line {i + 1} of {c}")
+            j += 1
+        lines[j] = f"{m.group(1)} {lines[j]}"
+        n += 1
+    c.write_text("\n".join(lines))
+    return n
+
+
+def drop_range_check(c: Path) -> None:
+    """Trusted engine module (core ROADMAP 17.104): no memory64 bounds checks. An out-of-bounds access is then undefined."""
+    text = c.read_text()
+    pat = re.compile(r"#define RANGE_CHECK\(mem, offset, len\)\s*\\\n(?:.*\\\n)*?\s*\} while \(0\);")
+    text, k = pat.subn("#define RANGE_CHECK(mem, offset, len) do {} while (0);", text)
+    if k != 1:
+        sys.exit(f"drop_range_check: RANGE_CHECK matched {k} times (wasm2c output changed?)")
+    c.write_text(text)
+
+
+def imports(header: Path) -> list[tuple[str, str, str]]:
+    """(return type, name, parameter list) of every env import in the generated header."""
+    pat = re.compile(r"^(\w+) w2c_env_(\w+)\(struct w2c_env\*((?:, \w+)*)\);$", re.M)
+    return [(m.group(1), m.group(2), m.group(3)) for m in pat.finditer(header.read_text())]
+
+
+def write_stubs(header: Path, host_c: list[Path], out: Path) -> list[str]:
+    defined = {n for f in host_c for n in re.findall(r"\bw2c_env_(\w+)\(struct w2c_env\* env", f.read_text())}
+    # A u64 result is a handle (object or future): a fresh non-zero number, as node's handle table gives, so app_init
+    # gets past instance creation. Pointer results (mapped ranges) stay 0. No callback is ever called back.
+    stubs, names = ['#include "app.h"', "struct w2c_env;", "static u64 next_handle = 1;"], []
+    for ret, name, params in imports(header):
+        if name in defined:
+            continue
+        args = ", ".join(f"{t} a{i}" for i, t in enumerate(p.strip() for p in params.split(",") if p.strip()))
+        sig = f"{ret} w2c_env_{name}(struct w2c_env* env{', ' + args if args else ''})"
+        val = "" if ret == "void" else " next_handle++" if ret == "u64" and "MappedRange" not in name else " 0"
+        stubs.append(f"{sig} {{ (void)env; return{val}; }}")
+        names.append(name)
+    out.write_text("\n".join(stubs) + "\n")
+    return names
+
+
+def build(wasm: Path, range_check: bool, host_c: Path = HOST_C, out: Path = OUT, gpu: bool = False) -> dict:
+    """gpu: also compile shell/native/w2c_wgpu.c and the generated build/w2c/.../wgpu_imports.c (scripts/w2c_wgpu_gen.py)
+    and link wgpu-native, so the wgpu* imports reach a real adapter instead of the stubs."""
+    out.mkdir(parents=True, exist_ok=True)
+    wabt = wabt_prefix()
+    c, h = out / "app.c", out / "app.h"
+    t0 = time.perf_counter()
+    sh([str(wabt / "bin/wasm2c"), "--enable-memory64", "--enable-tail-call", "-n", "app", str(wasm), "-o", str(c)])
+    w2c_s = time.perf_counter() - t0
+    fixed = fix_w2c_decls(c)
+    if not range_check:
+        drop_range_check(c)
+    sources = [host_c]
+    if gpu:
+        sh([sys.executable, str(ROOT / "scripts/w2c_wgpu_gen.py"), str(DEPS / "wgpu-mojo/web/webgpu_layout.json"), str(h),
+            str(out / "wgpu_imports.c")])
+        sources += [WGPU_C, out / "wgpu_imports.c"]
+    stubbed = write_stubs(h, sources, out / "stubs.c")
+    clang = shutil.which("clang", path=str(Path(sys.executable).parent)) or "clang"
+    base = [clang, *CFLAGS, f"-I{out}", f"-I{wabt / 'include'}", f"-I{DEPS / 'wgpu-mojo/ffi/include'}",
+            f"-I{ROOT / 'shell/native'}", *(["-DW2C_GPU"] if gpu else [])]
+    t0 = time.perf_counter()
+    sh([*base, "-c", str(c), "-o", str(out / "app.o")])
+    cc_s = time.perf_counter() - t0
+    rt = wabt / "share/wabt/wasm2c"
+    objs = [out / "app.o"]
+    for src in (rt / "wasm-rt-impl.c", rt / "wasm-rt-mem-impl.c", *sources, out / "stubs.c"):
+        objs.append(out / (src.stem + ".o"))
+        sh([*base, "-c", str(src), "-o", str(objs[-1])])
+    exe = out / "app_native"
+    libs = [f"-L{wabt / 'lib'}", "-lwgpu_native", f"-Wl,-rpath,{wabt / 'lib'}"] if gpu else []
+    sh([clang, *map(str, objs), *libs, "-lm", "-o", str(exe)])
+    return {"wasm_bytes": wasm.stat().st_size, "c_bytes": c.stat().st_size, "c_lines": c.read_text().count("\n"),
+            "wasm2c_s": w2c_s, "clang_module_s": cc_s, "object_bytes": (out / "app.o").stat().st_size,
+            "exe_bytes": exe.stat().st_size, "fixed_decls": fixed, "stubbed_imports": stubbed,
+            "imports": len(imports(h)), "range_check": range_check, "clang": sh([clang, "--version"]).splitlines()[0],
+            "wasm2c": WABT_VERSION}
+
+
+def run_native(frames: int) -> dict:
+    return json.loads(sh([str(OUT / "app_native"), str(frames)]).strip().splitlines()[-1])
+
+
+def run_gpu(frames: int) -> dict:
+    """The -DW2C_GPU build: same script, then the HUD font and one captured frame (build/w2c/gpu/frame.ppm)."""
+    exe, ppm = OUT / "gpu" / "app_native", OUT / "gpu" / "frame.ppm"
+    p = subprocess.run([str(exe), str(frames), str(ppm), str(ROOT / "assets/fonts/NotoSansTC-Regular-24.lfont")],
+                       capture_output=True, text=True, check=False)
+    if p.returncode:
+        sys.exit(f"{exe} failed ({p.returncode}):\n{(p.stdout + p.stderr)[-3000:]}")
+    r = json.loads(p.stdout.strip().splitlines()[-1])
+    r["adapter"] = next((ln.split("adapter ", 1)[1] for ln in p.stderr.splitlines() if "w2c wgpu: adapter" in ln), "")
+    return r
+
+
+def run_node(frames: int) -> dict:
+    import ludens_wasm_rt
+    t0 = time.perf_counter_ns()
+    out = sh(["node", str(ROOT / "scripts/game_node.mjs"), str(ROOT / "build/app.wasm"), str(ludens_wasm_rt.HOST_MJS),
+              str(DEPS / "wgpu-mojo"), str(DEPS / "miniaudio-mojo"), str(frames)], cwd=ROOT)
+    r = json.loads(out.strip().splitlines()[-1])
+    r["processNs"] = time.perf_counter_ns() - t0
+    return r
+
+
+def bench(reps: int, range_check: bool) -> dict:
+    """B3 (scripts/bench.py): one physics tick + pose gather per frame, 1e3 / 1e4 boxes resting on a floor; native Mojo
+    serial (the reference build, x86-64 without FMA), the same .wasm under node, and under wasm2c. Each pinned to one core."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import bench as b3
+    import ludens_wasm_rt
+    import native_libs
+    subprocess.run(["bash", "scripts/deps.sh"], cwd=ROOT, check=True, capture_output=True)
+    native_libs.build_all()
+    b3.build("--target", "native", "-o", "build/bench_serial", engine=b3.serial_engine())
+    b3.build("--target", "wasm64", "-o", "build/bench.wasm", "--export", "bench_*")
+    d = OUT / "bench"
+    info = build(ROOT / "build/bench.wasm", range_check, ROOT / "shell/native/w2c_bench.c", d)
+    pin = ["taskset", "-c", "1"] if shutil.which("taskset") else []
+    pat = r"n (\d+) frames \d+ physics_ms ([\d.]+) gather_ms ([\d.]+) hash (\d+)"
+    js = (f"import('{ludens_wasm_rt.HOST_MJS}').then(async m => {{ const rt = await m.instantiate(require('fs')"
+          f".readFileSync('{ROOT / 'build/bench.wasm'}')); const p = rt.alloc(24); const out = {{}};"
+          "for (const [n, f] of [[1000, 30], [10000, 10]]) { if (rt.call('bench_run', n, f, p) !== 0) throw 1;"
+          "const v = new BigUint64Array(rt.mem(), Number(p), 3); out[n] = [Number(v[0]), Number(v[1]), v[2].toString()]; }"
+          "console.log(JSON.stringify(out)); })")
+    rows = {"native": [], "node": [], "wasm2c": []}
+    for _ in range(reps):
+        out = sh([*pin, str(ROOT / "build/bench_serial")])
+        rows["native"].append({m[0]: [float(m[1]) * 1e6, float(m[2]) * 1e6, m[3]] for m in re.findall(pat, out)})
+        rows["node"].append(json.loads(sh([*pin, "node", "-e", js]).strip().splitlines()[-1]))
+        rows["wasm2c"].append(json.loads(sh([*pin, str(d / "app_native")]).strip().splitlines()[-1]))
+    ok = True
+    print("\nB3 bench (app/bench.mojo): physics + gather per frame, median over runs of each run's median frame, one core.")
+    print(f"wasm {info['wasm_bytes']:,} bytes -> C {info['c_bytes']:,} bytes, clang -O3 {info['clang_module_s']:.1f} s\n")
+    print("| bodies | native Mojo serial ms | node ms | wasm2c ms | node / native | wasm2c / native | hash equal |")
+    print("|---:|---:|---:|---:|---:|---:|:---:|")
+    res = {}
+    for n in ("1000", "10000"):
+        t = {k: statistics.median((r[n][0] + r[n][1]) / 1e6 for r in v) for k, v in rows.items()}
+        same = len({r[n][2] for v in rows.values() for r in v}) == 1
+        ok &= same
+        res[n] = t
+        print(f"| {n} | {t['native']:.2f} | {t['node']:.2f} | {t['wasm2c']:.2f} | {t['node'] / t['native']:.2f} | "
+              f"{t['wasm2c'] / t['native']:.2f} | {'yes' if same else 'NO'} |")
+    return {"build": info, "runs": rows, "ms": res, "equal": ok}
+
+
+SEG = {"step": 1, "physics": 2, "frame": 8}  # app/frame_stats.mojo SEG_*; fields avg, p50, p95, p99, max, frames
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--wasm", type=Path, default=ROOT / "build/app.wasm")
+    ap.add_argument("--frames", type=int, nargs="+", default=[600, 6000],
+                    help="stats frames after the 240 scripted ones; app_frame_stats keeps the last 300. 600 shows the "
+                    "first seconds (V8 still partly on its baseline tier), 6000 the steady state")
+    ap.add_argument("--reps", type=int, default=3)
+    ap.add_argument("--range-check", action="store_true")
+    ap.add_argument("--reuse", action="store_true")
+    ap.add_argument("--bench", action="store_true", help="also the B3 bench (app/bench.mojo): native Mojo serial, node, wasm2c")
+    ap.add_argument("--gpu", action="store_true", help="also the wgpu-native build: draw, capture a frame, time the frame")
+    a = ap.parse_args()
+    if not a.wasm.is_file():
+        sys.exit(f"{a.wasm} missing: run `pixi run -e wasm build-wasm` first")
+    rep_path = OUT / "report.json"
+    if a.reuse and (OUT / "app_native").is_file() and rep_path.is_file():
+        b = json.loads(rep_path.read_text())["build"]
+    else:
+        b = build(a.wasm, a.range_check)
+    runs = {f: ([run_native(f) for _ in range(a.reps)], [run_node(f) for _ in range(a.reps)]) for f in a.frames}
+    nat, node = runs[a.frames[0]]
+    ok = True
+    print(f"wasm {b['wasm_bytes']:,} bytes, {b['imports']} imports ({len(b['stubbed_imports'])} stubbed) -> "
+          f"C {b['c_bytes']:,} bytes / {b['c_lines']:,} lines (wasm2c {b['wasm2c_s']:.1f} s) -> "
+          f"object {b['object_bytes']:,} bytes (clang -O3 {b['clang_module_s']:.1f} s), executable {b['exe_bytes']:,} bytes; "
+          f"range check {'kept' if b['range_check'] else 'removed'}")
+    print()
+    print("| field | node (V8) | wasm2c native | equal in every run |")
+    print("|---|---:|---:|:---:|")
+    every = [r for n_, o_ in runs.values() for r in n_ + o_]
+    for k in ("meshHash", "hash", "rmsAfterJump"):
+        same = len({str(r[k]) for r in every}) == 1
+        ok &= same
+        print(f"| {k} | {node[0][k]} | {nat[0][k]} | {'yes' if same else 'NO'} |")
+    print()
+    print(f"Per frame over the last 300 of N frames after the script, median of {a.reps} runs (app_frame_stats; microseconds):")
+    print()
+    print("| N | segment | node avg | native avg | node / native | node p95 | native p95 |")
+    print("|---:|---|---:|---:|---:|---:|---:|")
+    timing = {}
+    for f, (nat_f, node_f) in runs.items():
+        for name, s_ in SEG.items():
+            na = statistics.median(r["stats"][s_][0] for r in nat_f) / 1e3
+            no = statistics.median(r["stats"][s_][0] for r in node_f) / 1e3
+            n95 = statistics.median(r["stats"][s_][2] for r in nat_f) / 1e3
+            o95 = statistics.median(r["stats"][s_][2] for r in node_f) / 1e3
+            timing[f"{f}/{name}"] = {"node_avg_us": no, "native_avg_us": na, "node_p95_us": o95, "native_p95_us": n95}
+            print(f"| {f} | {name} | {no:.1f} | {na:.1f} | {no / na:.2f} | {o95:.1f} | {n95:.1f} |")
+    nat = {f: r[0] for f, r in runs.items()}
+    node = {f: r[1] for f, r in runs.items()}
+    rep = {"build": b, "native": nat, "node": node, "timing": timing, "equal": ok}
+    if a.gpu:
+        if not (a.reuse and (OUT / "gpu" / "app_native").is_file()):
+            rep["gpu_build"] = build(a.wasm, a.range_check, HOST_C, OUT / "gpu", gpu=True)
+        f = a.frames[-1]
+        g = [run_gpu(f) for _ in range(a.reps)]
+        same = all(r[k] == node[f][0][k] for r in g for k in ("meshHash", "hash"))
+        drawn = all(r.get("captureColours15", 0) >= 20 for r in g)
+        ok &= same and drawn
+        print(f"\nwgpu-native build on {g[0]['adapter']}: hashes equal to node: {'yes' if same else 'NO'}; frame captured "
+              f"after {g[0]['captureFrames']} frame(s), {g[0].get('captureColours15', 0)} distinct 15-bit colours "
+              f"(build/w2c/gpu/frame.ppm)\n")
+        print(f"Per frame over the last 300 of {f}, median of {a.reps} runs (microseconds, CPU side):\n")
+        print("| segment | avg | p95 |")
+        print("|---|---:|---:|")
+        gseg = {"step": 1, "scene": 3, "push": 4, "hud": 5, "draw (encode+submit)": 6, "present": 7, "frame": 8}
+        rep["gpu"] = {"runs": g, "equal": same, "drawn": drawn, "us": {}}
+        for name, s_ in gseg.items():
+            av = statistics.median(r["stats"][s_][0] for r in g) / 1e3
+            p95 = statistics.median(r["stats"][s_][2] for r in g) / 1e3
+            rep["gpu"]["us"][name] = [av, p95]
+            print(f"| {name} | {av:.1f} | {p95:.1f} |")
+    if a.bench:
+        rep["bench"] = bench(a.reps, a.range_check)
+        ok &= rep["bench"]["equal"]
+    rep_path.write_text(json.dumps(rep, indent=1))
+    print(f"\n{'equal' if ok else 'DIFFERENT'}: report in {rep_path.relative_to(ROOT)}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

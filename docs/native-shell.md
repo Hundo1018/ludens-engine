@@ -1,0 +1,74 @@
+# Native shell probe: one app.wasm, compiled ahead of time by wasm2c
+
+Status on 2026-12-06: a Linux probe, not a shipping shell. It answers one question: can the same `build/app.wasm` that
+the web shell loads run as a native program with the same results, and draw through wgpu-native, so that desktop and
+Android shells can share one module (core ROADMAP 17.104 measured the physics side of this).
+
+```sh
+pixi run -e wasm build-wasm
+pixi run -e wasm w2c-host                      # headless build: hashes against node, frame timing
+pixi run -e wasm w2c-host -- --gpu             # also the wgpu-native build: draw, capture one frame, time it
+pixi run -e wasm w2c-host -- --bench           # also B3 (app/bench.mojo): native Mojo serial, node, wasm2c
+```
+
+`scripts/w2c_host.py` gets WABT 1.0.41, simde and wgpu-native 29.0.1.1 (the pin in wgpu-mojo's `pixi.toml`) through
+`pixi exec`; they are not in the lock. On a machine without a GPU, wgpu-native picks Mesa's lavapipe (a Vulkan driver
+that renders on the CPU) when it is installed.
+
+## Pieces
+
+| File | What it does |
+|---|---|
+| `scripts/w2c_host.py` | wasm2c `--enable-memory64 --enable-tail-call`, fixes the split local declarations WABT 1.0.41 writes, removes the memory64 range checks (trusted module, as in 17.104), clang `-O3 -march=x86-64 -ffp-contract=off`, runs the binary and `scripts/game_node.mjs`, compares, writes `build/w2c/report.json` |
+| `shell/native/w2c_host.c` | `main` and the `host_*`, `os_*` (in-memory files, results delivered between frames like the web host's Promise callbacks) and `net_*` (no socket) imports. Runs the `game_node.mjs` script and prints the same JSON |
+| `shell/native/w2c_wgpu.c` | the 16 wgpu imports that cannot be generated: adapter and device requests, buffer mapping, mapped ranges, adapter info, the surface (headless: a texture stands in for the window) |
+| `scripts/w2c_wgpu_gen.py` | the other 53 wgpu imports from `wgpu-mojo/web/webgpu_layout.json` into `build/w2c/gpu/wgpu_imports.c` |
+| `shell/native/w2c_bench.c` | host for `build/bench.wasm` (B3) |
+
+How the wgpu imports map:
+
+- Handles are native pointers, passed through as 64-bit numbers (wasm64 has the same struct layout as LP64 native).
+- A pointer inside a descriptor is a wasm offset. Each descriptor is copied to a scratch arena and its pointers are
+  rebased onto the wasm memory; nested arrays and `nextInChain` structs (by `sType`) are copied the same way.
+- Callbacks are queued and delivered from `wgpuInstanceProcessEvents`, where the web host delivers them too. They call
+  the module's function table entry with the wasm argument order the web host uses.
+- `wgpuBufferGetMappedRange` returns a copy in wasm memory; `wgpuBufferUnmap` copies it back.
+
+## Measured (2026-12-06, 4-core container, clang 18.1.3, node 22)
+
+Build: `app.wasm` 4,083,258 bytes, 76 imports → C 49.5 MB / 1,141,267 lines (wasm2c 0.8 s) → object 7.7 MB
+(clang -O3 82–94 s, one translation unit) → executable 7.2 MB.
+
+Same results as node in every run (3 runs each, 600 and 6000 stats frames):
+
+| field | value |
+|---|---|
+| meshHash | 1985477819491230858 |
+| game hash | 16719938116476347502 |
+| audio RMS after the jump | 0.11218794090582637 |
+
+The wgpu-native build gives the same two hashes and draws the scene and the HUD text on lavapipe
+(llvmpipe, Mesa 25.2.8); the capture arrives one frame after it is asked for.
+
+Per frame, last 300 of N frames, median of 3 runs (`app_frame_stats`, microseconds):
+
+| N | segment | node (V8) | wasm2c | node / wasm2c |
+|---:|---|---:|---:|---:|
+| 600 | step | 28.8 | 10.3 | 2.79 |
+| 600 | frame | 31.9 | 10.9 | 2.93 |
+| 6000 | step | 20.3 | 9.9 | 2.05 |
+| 6000 | physics | 13.4 | 7.7 | 1.74 |
+| 6000 | frame | 21.8 | 10.4 | 2.09 |
+
+B3 (1e3 / 1e4 boxes, one core): wasm2c 0.82–1.05× native Mojo, node 1.14–1.15×.
+
+wgpu-native build, 6000 frames: step 25.2 µs, draw (encode + submit) 562 µs, frame 595 µs. lavapipe rasterises on the
+CPU, so the draw figure says nothing about a real GPU; the step is slower than the headless build's 9.9 µs with
+lavapipe's threads on the same 4 cores (not investigated).
+
+## Not done
+
+- A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
+- Android: the same C through the NDK, GameActivity, Vulkan. Not tried.
+- Store SDKs (Steamworks, Play Billing): host imports on top of this, not started.
+- Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.
