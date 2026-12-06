@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# lint and check-layout for the staged files; rules in scripts/hooks.py. Install: pixi run -e wasm install-hooks.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+command -v pixi >/dev/null || { echo "[hooks] pixi not found: pre-commit checks skipped" >&2; exit 0; }
+exec pixi run -e wasm python3 scripts/hooks.py pre-commit "$@"

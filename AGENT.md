@@ -1,0 +1,86 @@
+# AGENT.md
+
+Instructions for an agent (or a person) that makes a game on ludens-engine or changes this repo. `CLAUDE.md` only
+imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`).
+
+## Finding a feature
+
+1. Search `docs/FEATURES.md` for the feature word: one row per module of this repo and of the pinned ludens-core,
+   with the first sentence of its docstring, its main names, its docs and its tests.
+2. No hit: search `docs/features.json`. It has every public name, the public method names and the whole docstring
+   (first 2500 characters), so it finds words the first sentence lacks (`coyote` -> `gameplay/movement.mojo`,
+   `button` -> `ui/immediate.mojo`).
+3. Read the module's docstring, then one test that imports it (the `tests` column): the tests are the usage examples.
+4. Still nothing: check "Not in the engine yet" below and `docs/capability-gaps.md` before concluding it is missing.
+   Do not write your own version of something the index lists: ludens-playground's `docs/engine-audit.md` counts 10
+   pieces of game code that duplicated an engine API.
+
+`llms.txt` lists every doc with its title. All three files are written by `scripts/features.py`; never edit them.
+
+## Where the code is
+
+| What | Where |
+|---|---|
+| The seam a game implements | `game/mode.mojo` (`GameMode`); the smallest game is `game/demo_mode.mojo` |
+| The shell that runs a game | `app/main.mojo` (`AppOf[M: GameMode, P: RenderPass, ...]`), render passes `docs/PIPELINES.md` |
+| ludens-core (physics, collision, ECS, navigation, AI, gameplay systems) | `build/deps/ludens-core/` after `bash scripts/deps.sh`, at the rev in `deps.lock` (not core's main). A Mojo game imports any public core module directly (`from gameplay.movement import Mover`); core's `scripts/exposure.toml` "pending" only means the C-ABI host cannot reach it |
+| A whole game in its own repository | ludens-playground (`frontier/`, `arena/`, `app/main.mojo`, `scripts/build_wasm.sh`) |
+| Why things are as they are | `docs/capability-gaps.md` (what game production needs and what is missing, ranked), `docs/audit-2026-11-response.md` (the November 2026 audit's findings and what was done) |
+
+## Features by need
+
+| Need | Read | Code |
+|---|---|---|
+| Input: actions, rebinding, gamepad, touch, input buffer | `docs/input.md` | `game/action_map.mojo`, `game/controls.mojo`, `shell/web/vpad.ts` |
+| Character movement: walk, jump, coyote time, double jump, swim, ladders | core `gameplay/movement.mojo` docstring | core `gameplay/movement.mojo` (`Mover`), `gameplay/character.mojo` (`CharacterController`) |
+| Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound` |
+| Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
+| HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
+| Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
+| Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
+| Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
+| Data tables and live tuning | `docs/data-tables.md` | `game/table.mojo`, `game/tuning.mojo` |
+| Console, cheats, photo mode | `docs/console.md` | `game/console.mojo`, `game/photo_camera.mojo` |
+| Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
+| Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
+| Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
+| Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
+| Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
+| Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
+| Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |
+
+Save games have two layers. ludens-core's `gameplay/save.mojo` turns game state into bytes (`SaveWriter` sections
+matched by field name, `save_bodies` / `load_bodies` for body poses). This repo's `platform/save_store.mojo` stores
+those bytes: slots, autosave, a version per save with migrations, a checksum and a two-file write. A game returns
+the first from `GameMode.save_state` and the host does the second.
+
+## Not in the engine yet
+
+What an agent will not find, so it can say so instead of searching on. Keep this list current: remove a row in the
+change that adds the feature.
+
+| Missing | State |
+|---|---|
+| 2D: sprites, sprite sheets, tilemaps, a 2D render path, draw layers | issue #191; the tile painter is #150. Nothing 2D exists: draw 2D with `DrawItem` quads or the HUD's `DrawList` until then |
+| 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
+| In-app purchases and ads | no issue yet |
+| Store SDKs (Steam, Google Play) | `platform/` has the traits (achievements, cloud save, identity) with local implementations only |
+| Native desktop and mobile shells | only `shell/web/`; Safari has no memory64, so no iOS |
+| Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
+| Extension API for built-ins | issue #18 |
+| Occlusion, reverb, HRTF | issue #137 |
+
+## Working in this repo
+
+- Environment: `pixi run -e wasm <task>`; tasks are in `pixi.toml`, build and tests in `README.md`.
+- Before a commit: `pixi run -e wasm lint` (about 5 s: code rules, stale names in docs, ruff, shellcheck, generated
+  tables, the feature index) and `pixi run -e wasm check-layout`. `pixi run -e wasm install-hooks` makes git run them.
+- Directory rules (`README.md` "Rules", `scripts/check_layout.py`): `ui/` and `platform/` stand alone, the renderer
+  knows no game, no concrete game outside the shell.
+- After changing a module docstring, a doc, a test's imports or `deps.lock`: `bash scripts/deps.sh` then
+  `pixi run -e wasm features`, and commit the three generated files with the change.
+- A new doc in `docs/` must be linked from this file or `README.md` (`lint` checks it).
+- Commits: Conventional Commits with the package as scope, e.g. `feat(game): ...`, `docs: ...`; the commit-msg hook
+  checks it. Branches: `feature/<issue>-<topic>`.
+- Generated files are not edited by hand: `docs/FEATURES.md`, `docs/features.json`, `llms.txt`, `shell/web/exports.d.ts`,
+  `game/demo_table.mojo`, `game/demo_actions.mojo`, `game/particles_table.mojo`.

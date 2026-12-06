@@ -13,7 +13,10 @@ Each check prints its own findings under its line. The checks (ported from luden
   gen-table    game/demo_table.mojo is what scripts/gen_table.py writes from game/data/demo.schema (#119)
   gen-actions  game/demo_actions.mojo is what scripts/gen_actions.py writes from game/data/demo.actions (#117)
   gen-particles game/particles_table.mojo is what scripts/gen_table.py writes from game/data/particles.schema (#121)
-  selftests    the selftests of code_rules and stale_refs
+  features     docs/FEATURES.md, docs/features.json and llms.txt are what scripts/features.py writes (exports
+               build/deps/ludens-core through scripts/deps.sh first when it is missing)
+  doc-links    every docs/*.md is named in README.md or AGENT.md (scripts/doc_links.py)
+  selftests    the selftests of code_rules, stale_refs, features, doc_links and hooks
 
 CI runs it in the `directory rules` job (.github/workflows/editor.yml), next to check-layout.
 """
@@ -39,6 +42,8 @@ CHECKS = {
     "gen-table": lambda: [PY, "scripts/gen_table.py", "game/data/demo.schema", "--table", "game/data/demo.table", "-o", "game/demo_table.mojo", "--check"],
     "gen-actions": lambda: [PY, "scripts/gen_actions.py", "--check"],
     "gen-particles": lambda: [PY, "scripts/gen_table.py", "game/data/particles.schema", "--table", "game/data/particles.table", "-o", "game/particles_table.mojo", "--check"],
+    "features": lambda: [PY, "scripts/features.py", "--check"],
+    "doc-links": lambda: [PY, "scripts/doc_links.py"],
     "selftests": lambda: None,
 }
 
@@ -54,7 +59,7 @@ def run(argv: list[str]) -> tuple[bool, str]:
 def run_check(name: str) -> tuple[bool, str]:
     if name == "selftests":
         outs, ok = [], True
-        for s in ("scripts/code_rules.py", "scripts/stale_refs.py"):
+        for s in ("scripts/code_rules.py", "scripts/stale_refs.py", "scripts/features.py", "scripts/doc_links.py", "scripts/hooks.py"):
             good, out = run([PY, s, "--selftest"])
             ok = ok and good
             if not good:

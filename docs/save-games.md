@@ -6,6 +6,11 @@ two-file write that leaves the previous save loadable. Code: `platform/save_stor
 library only), `platform/file_cloud_save.mojo` (native files), `app/os_cloud_save.mojo` (browser storage through
 `os_file_*`). The game's side is three `GameMode` methods (`game/mode.mojo`): `save_version`, `save_state`, `load_state`.
 
+The payload is the game's. ludens-core's `gameplay/save.mojo` writes one that later builds can still read:
+`SaveWriter` sections whose records are matched by field name (a field a newer build adds keeps its default), and
+`save_bodies` / `load_bodies` for the pose and velocity of each dynamic body. Return its bytes from `save_state`; this
+container then adds the slot, version, checksum and the safe write.
+
 ## File format
 
 All integers little-endian. 30 header bytes, then the payload.
