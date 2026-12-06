@@ -19,7 +19,10 @@ target_compile_options(ludens PRIVATE -O3 -ffp-contract=off -w)
 target_compile_definitions(ludens PRIVATE W2C_GPU)
 
 add_library(wgpu_native SHARED IMPORTED)
-set_target_properties(wgpu_native PROPERTIES IMPORTED_LOCATION ${LUDENS_WGPU_LIBS}/${ANDROID_ABI}/libwgpu_native.so)
+# The release's libwgpu_native.so has no SONAME: without IMPORTED_NO_SONAME the linker records the build machine's
+# absolute path as DT_NEEDED and the device's loader cannot find it.
+set_target_properties(wgpu_native PROPERTIES IMPORTED_LOCATION ${LUDENS_WGPU_LIBS}/${ANDROID_ABI}/libwgpu_native.so
+    IMPORTED_NO_SONAME TRUE)
 
 # GameActivity.java calls GameActivity_onCreate in the library (from the static glue): keep it.
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u GameActivity_onCreate")

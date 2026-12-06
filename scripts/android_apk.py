@@ -122,10 +122,23 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
     shutil.copy(apk, out)
     listing = sh(["unzip", "-l", str(out)])
     libs_in = {m[1]: int(m[0]) for m in re.findall(r"^\s*(\d+)\s+\S+\s+\S+\s+(lib/\S+\.so)$", listing, re.M)}
-    info = {"apk": str(out.relative_to(ROOT)), "apk_bytes": out.stat().st_size, "gradle_s": secs, "libs": libs_in}
+    # Every DT_NEEDED of libludens.so must be a bare name the device's loader can find (no build-machine path).
+    readelf = SDK / f"ndk/{ndk_version()}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+    needed = {}
+    for abi in WGPU_ANDROID:
+        so = BUILD / "check" / abi / "libludens.so"
+        so.parent.mkdir(parents=True, exist_ok=True)
+        so.write_bytes(subprocess.run(["unzip", "-p", str(out), f"lib/{abi}/libludens.so"], capture_output=True,
+                                      check=True).stdout)
+        needed[abi] = re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", sh([str(readelf), "-d", str(so)]))
+        if any("/" in n for n in needed[abi]):
+            sys.exit(f"lib/{abi}/libludens.so needs {needed[abi]}: a path the device cannot load")
+    info = {"apk": str(out.relative_to(ROOT)), "apk_bytes": out.stat().st_size, "gradle_s": secs, "libs": libs_in,
+            "needed": needed}
     print(f"{info['apk']}: {info['apk_bytes']:,} bytes, gradle {secs:.0f} s")
     for k, v in sorted(libs_in.items()):
         print(f"  {k} {v:,} bytes")
+    print(f"  libludens.so needs {needed['arm64-v8a']}")
     return info
 
 
