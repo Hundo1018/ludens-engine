@@ -1,13 +1,38 @@
 name: editor
 
+# A pull request runs every job. main is checked by a nightly run instead of on every push (2026-12-06): the PR
+# already ran these jobs on its merge result, and the nightly skips a commit it has already run.
 on:
-  push:
-    branches: [main]
   pull_request:
+  schedule:
+    - cron: "29 19 * * *"  # 03:29 Asia/Taipei
+  workflow_dispatch:
 
 # #6 (E1): the directory rules and the command-layer test. Neither needs a GPU.
 jobs:
+  # The nightly runs only on a commit no successful nightly of this workflow has run on yet.
+  fresh:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.f.outputs.run }}
+    steps:
+      - id: f
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last="$(gh api "repos/${{ github.repository }}/actions/workflows/editor.yml/runs?event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')"
+          echo "last successful nightly: ${last:-none}, now: ${{ github.sha }}"
+          if [ "$last" = "${{ github.sha }}" ]; then echo "run=false"; else echo "run=true"; fi >> "$GITHUB_OUTPUT"
+
   layout:
+    needs: fresh
+    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
     name: directory rules
     runs-on: ubuntu-latest
     steps:
@@ -24,6 +49,8 @@ jobs:
         run: pixi run -e wasm lint
 
   command-layer:
+    needs: fresh
+    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
     name: GUI/CLI command parity
     runs-on: ubuntu-latest
     steps:
@@ -36,6 +63,8 @@ jobs:
         run: pixi run -e wasm test-editor
 
   cli:
+    needs: fresh
+    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
     name: ludens command line (${{ matrix.group }})
     runs-on: ubuntu-latest
     # Three runners (2026-12-06): one ran every step in ~20 min. 1: the command line, hand-over, os and asset
@@ -153,6 +182,8 @@ jobs:
         run: pixi run -e wasm audio-bench
 
   ui:
+    needs: fresh
+    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
     name: ui/ toolkit and platform/ seams (standard library only)
     runs-on: ubuntu-latest
     steps:
