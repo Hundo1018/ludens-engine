@@ -511,7 +511,10 @@ def run_aab(timeout_s: int, expect: Path | None) -> dict:
     log = dump_logcat(adb)
     (BUILD / "logcat_release.txt").write_text(log)
     if not m:
-        return {"equal": False, "error": "no LUDENS_RESULT from the release build (build/android/logcat_release.txt)"}
+        crashed = "FATAL EXCEPTION" in log or "Fatal signal" in log
+        err = f"no LUDENS_RESULT from the release build{' (it crashed)' if crashed else ''} (build/android/logcat_release.txt)"
+        print("FAIL:", err)
+        return {"equal": False, "crashed": crashed, "error": err}
     r = json.loads(m.group(1))
     r["equal"] = w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True
     r["crashed"] = "FATAL EXCEPTION" in log or "Fatal signal" in log
