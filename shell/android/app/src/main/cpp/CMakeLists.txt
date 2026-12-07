@@ -1,5 +1,5 @@
-# libludens.so: the wasm2c output of app.wasm and of the device probe, wasm2c's runtime, and the host
-# (shell/native/w2c_android.c, which includes w2c_host.c and w2c_android_dev.c; w2c_wgpu.c and the generated wgpu_imports.c). Paths come from scripts/android_apk.py through Gradle.
+# libludens.so: the wasm2c output of app.wasm, of the device probe and of the os probe, wasm2c's runtime, and the host
+# (shell/native/w2c_android.c, which includes w2c_host.c, w2c_android_dev.c, w2c_android_os.c and w2c_os_probe.c; w2c_wgpu.c and the generated wgpu_imports.c). Paths come from scripts/android_apk.py through Gradle.
 cmake_minimum_required(VERSION 3.22)
 project(ludens C CXX)
 
@@ -10,11 +10,12 @@ add_library(ludens SHARED
     ${LUDENS_W2C}/wgpu_imports.c
     ${LUDENS_W2C}/stubs_android.c
     ${LUDENS_W2C}/probe/probe.c
+    ${LUDENS_W2C}/osp/osp.c
     ${LUDENS_WABT}/share/wabt/wasm2c/wasm-rt-impl.c
     ${LUDENS_WABT}/share/wabt/wasm2c/wasm-rt-mem-impl.c
     ${LUDENS_NATIVE}/w2c_android.c
     ${LUDENS_NATIVE}/w2c_wgpu.c)
-target_include_directories(ludens PRIVATE ${LUDENS_W2C} ${LUDENS_W2C}/probe ${LUDENS_WABT}/include ${LUDENS_NATIVE} ${LUDENS_WGPU_INCLUDE})
+target_include_directories(ludens PRIVATE ${LUDENS_W2C} ${LUDENS_W2C}/probe ${LUDENS_W2C}/osp ${LUDENS_WABT}/include ${LUDENS_WABT}/share/wabt/wasm2c ${LUDENS_NATIVE} ${LUDENS_WGPU_INCLUDE})
 # The reference float policy (docs/native-shell.md): no contraction into FMA, so the same bits as node and x86-64.
 target_compile_options(ludens PRIVATE -O3 -ffp-contract=off -w)
 # APIs newer than minSdk 26 are weak symbols, called only under __builtin_available (AAudio usage, API 28).

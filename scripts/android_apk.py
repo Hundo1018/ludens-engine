@@ -44,7 +44,9 @@ WGPU_ANDROID = {  # ABI -> (release asset, sha256)
 }
 SDK_PACKAGES = ["platforms;android-36", "build-tools;36.0.0", "platform-tools", "ndk;30.0.16248370"]
 APP_ID = "dev.ludens.shell"
-ANDROID_C = [ROOT / "shell/native/w2c_android.c", ROOT / "shell/native/w2c_android_dev.c"]
+ANDROID_C = [ROOT / "shell/native/w2c_android.c", ROOT / "shell/native/w2c_android_dev.c",
+             ROOT / "shell/native/w2c_android_os.c"]
+NET_PORT = 8765  # scripts/echo_server.py on the machine running adb, reached from the device through `adb reverse`
 
 
 def build_probe(out: Path) -> None:
@@ -143,6 +145,7 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
     w2c_host.write_stubs(w2c / "app.h", [w2c_host.HOST_C, w2c_host.WGPU_C, w2c / "wgpu_imports.c", *ANDROID_C],
                          w2c / "stubs_android.c")
     build_probe(w2c / "probe")
+    w2c_host.os_probe_c(w2c / "osp")
     sdk, gradle, libs = fetch_sdk(), fetch_gradle(), fetch_wgpu()
     wabt = w2c_host.wabt_prefix()
     env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk)}
@@ -207,10 +210,14 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
 
     sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
+    # The network check: an echo server here, the device's localhost port forwarded to it.
+    echo = subprocess.Popen([sys.executable, str(ROOT / "scripts/echo_server.py"), str(NET_PORT)])
+    sh([adb, "reverse", f"tcp:{NET_PORT}", f"tcp:{NET_PORT}"])
     # Android shows "Viewing full screen" over an immersive app the first time; a player taps it away once. Here it
     # would take the focus (and the touches) from the game, so it is marked as seen.
     sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
-    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true"])
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true",
+        "--es", "ludens_ws", f"ws://127.0.0.1:{NET_PORT}"])
     t0 = time.time()
     m = wait_for(r"LUDENS_RESULT (\{.*\})", 0, timeout_s)
     if not m:
@@ -221,6 +228,11 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     r = json.loads(m.group(1))
     r["seconds_to_result"] = time.time() - t0
     r["equal"] = w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True
+    # After the script, one packet through the game's Transport to the echo server and back (w2c_android_os.c).
+    m = wait_for(r"LUDENS_NET (\{.*\})", 0, 60)
+    r["net"] = json.loads(m.group(1)) if m else None
+    echo.terminate()
+    print("network:", r["net"])
 
     # The assets load after the script; a few seconds of play, then the picture: HUD text and the on-screen pad.
     time.sleep(4)
@@ -281,7 +293,10 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
         problems.append("no frames after coming back from the background")
     if r["stats"].get("inputs", 0) == 0:
         problems.append("no input reached the app")
+    if not (r["net"] and r["net"]["equal"]):
+        problems.append(f"the WebSocket echo did not come back equal: {r['net']}")
     r["deviceProbe"] = run_device_probe(adb, problems)
+    r["osProbe"] = run_os_probe(adb, problems)
     for p_ in problems:
         print("FAIL:", p_)
     r["equal"] = r["equal"] and not problems
@@ -337,6 +352,50 @@ def run_device_probe(adb: str, problems: list[str]) -> dict | None:
     if mot.get("caps", 0) & 1 and not (mot.get("seq", 0) > 0 and 8.0 < mot.get("gravity", 0) < 11.5):
         problems.append(f"the accelerometer gave no gravity reading: {mot}")
     return d
+
+
+def run_os_probe(adb: str, problems: list[str]) -> dict:
+    """app/os_probe.mojo on the device (launch extra ludens_os_probe, w2c_os_probe.c), twice in two processes: files
+    written to the app's storage and read back, the clipboard, then a trap with the crash context armed; the second
+    launch reads the file and the crash report again. The report file is also pulled and checked byte by byte."""
+    res = {}
+    for phase in (1, 2):
+        sh([adb, "shell", "am", "force-stop", APP_ID])
+        sh([adb, "logcat", "-c"])
+        sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", str(phase)])
+        t0, line = time.time(), ""
+        while time.time() - t0 < 120 and not line:
+            m = re.search(r"LUDENS_OS (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+            line = m.group(1) if m else ""
+            time.sleep(1)
+        log = sh([adb, "logcat", "-d"])
+        (BUILD / f"logcat_os{phase}.txt").write_text(log)
+        if not line:
+            problems.append(f"os probe phase {phase} wrote no LUDENS_OS line (build/android/logcat_os{phase}.txt)")
+            return res
+        res[f"phase{phase}"] = d = json.loads(line)
+        print(f"os probe phase {phase}:", line)
+        if not d.get("ok"):
+            problems.append(f"os probe phase {phase} failed: {line}")
+        if "FATAL EXCEPTION" in log or "Fatal signal" in log:
+            problems.append(f"the app crashed in os probe phase {phase} (build/android/logcat_os{phase}.txt)")
+        if phase == 1:
+            clip = d.get("clipboard", {})
+            if not clip.get("equal"):
+                problems.append(f"the clipboard text did not come back: {clip}")
+            report = subprocess.run([adb, "exec-out", "run-as", APP_ID, "cat", "files/ludens/saves/crash/pending"],
+                                    capture_output=True, check=False).stdout
+            (BUILD / "crash_report.bin").write_bytes(report)
+            res["crashReportBytes"] = len(report)
+            bad = w2c_host.check_crash_report(report, w2c_host.CRASH_CONTEXT)
+            print(f"  crash report pulled: {len(report)} bytes, {'ok' if not bad else bad}")
+            problems += bad
+    files = sh([adb, "shell", "run-as", APP_ID, "find", "files/ludens", "-type", "f"]).split()
+    res["files"] = files
+    print("  files:", files)
+    if any(f.endswith(".tmp") for f in files):
+        problems.append(f"temporary files left: {files}")
+    return res
 
 
 def main() -> int:

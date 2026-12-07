@@ -121,9 +121,34 @@ screen, a key, Home and back to the game, a second screenshot, and the counts of
 Also: no system bars (they come back on an edge swipe), drawn into the camera cutout, screen kept on, landscape
 either way round, `appCategory="game"`, touch screen and gamepad not required.
 
+## Android shell: files, crash reports, clipboard, network (2026-12-07)
+
+| Web shell | Android |
+|---|---|
+| `os_file_*` over OPFS (`os_host.mjs`) | real files under the app's private directory, `files/ludens/<path>` (`w2c_host.c` with `g_files_root` set): written to `<path>.tmp`, `fsync`, renamed over the old file, so a kill during a write leaves the previous version. Same path rules and 64 MiB limit; a read answers 0 / 1 not found / 2 error |
+| `crash.capture(error)` after a trap (`crash_host.mjs`) | `frame()` runs `app_frame` under wasm2c's trap handler (`setjmp` on `g_wasm_rt_jmp_buf`). On a trap it copies the context the game armed with `os_crash_arm` and writes the report (same format, reason `wasm trap: <name>`, no frames: wasm2c has no wasm stack) to `saves/crash/pending`, logs `LUDENS_CRASH`, and closes the activity; `CrashUpload` sends it on the next launch |
+| `navigator.clipboard` | `ClipboardManager` on the UI thread; the read answers with a `KIND_CLIPBOARD` packet at a later `os_poll` (status 2 when empty or not readable: Android 10+ lets only the focused app read it) |
+| WebSocket from `?ws=<url>` (`net_host.mjs`) | `WebSocket.java` (RFC 6455, ws:// and wss:// with the platform's TLS and host name check) opened from the launch extra `ludens_ws`; packets sent before it opens are queued, as in the browser. `INTERNET` permission |
+
+Checked in CI (`scripts/android_apk.py --run`): the script launch gets `ludens_ws=ws://127.0.0.1:8765` (`adb reverse`
+to `scripts/echo_server.py`) and, after the script, sends one packet through the game's Transport and logs
+`LUDENS_NET {...}` with the echo compared byte for byte. Then `app/os_probe.mojo`, a third wasm2c module in the APK
+(`shell/native/w2c_os_probe.c`, launch extra `ludens_os_probe`), runs twice in two processes: phase 1 writes and reads a
+file, reads a missing one, has a path out of the storage refused, round-trips the clipboard, then arms a 40-byte crash
+context and traps; phase 2 reads the file and the crash report back. The pulled report is checked byte by byte
+(`w2c_host.check_crash_report`). The same probe runs on Linux: `pixi run -e wasm w2c-host -- --os-probe` (no clipboard
+there, so both clipboard calls are refused, as on a web page without one).
+
+wasm2c bug found on the way (WABT 1.0.41, `--enable-tail-call`): a plain function that ends in `return_call` runs the
+callee through a trampoline whose `instance_ptr_storage` is never set, so the callee reads its instance from the stack
+and crashes. Mojo's `abort()` prints its message through such a call; `app.c` has 11 of these places.
+`fix_w2c_decls` in `scripts/w2c_host.py` sets the pointer to the caller's instance. Before the fix the os probe's trap
+became a SIGSEGV inside the message printing (reported as "Out-of-bounds access"); after it, the abort message is
+printed and the trap is "Unreachable instruction executed", as in node.
+
 ## Not done
 
 - A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
-- Android: vibration with strength, sensors, camera, microphone, files on disk, an AAB with a release signing key, the store side (Play Billing, AdMob, Play Games). Planned in that order.
+- Android: an AAB with a release signing key, the store side (Play Billing, AdMob, Play Games, in-app review). Next.
 - Store SDKs (Steamworks, Play Billing): host imports on top of this, not started.
 - Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.

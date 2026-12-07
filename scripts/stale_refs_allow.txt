@@ -15,3 +15,8 @@ CharacterController  # ludens-core gameplay/character.mojo
 SaveWriter  # ludens-core gameplay/save.mojo
 save_bodies  # ludens-core gameplay/save.mojo
 load_bodies  # ludens-core gameplay/save.mojo
+g_files_root  # shell/native/w2c_host.c (C is not indexed)
+g_wasm_rt_jmp_buf  # wasm2c's runtime (wasm-rt-impl.h)
+ClipboardManager  # Android SDK class
+return_call  # a WebAssembly instruction
+app.c  # wasm2c's output file, build/w2c/app.c

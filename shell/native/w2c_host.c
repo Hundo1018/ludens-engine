@@ -13,14 +13,18 @@
  * Imports defined here: host_* (clock, write), os_* files (in-memory storage, results delivered between frames like
  * the web host's Promise callbacks), net_* (no socket: send -1, poll 0, like net_host.mjs without ?ws).
  */
+#include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "app.h"
+#include "wasm-rt-impl.h"
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif
@@ -64,8 +68,9 @@ void w2c_env_host_write(struct w2c_env* env, u32 fd, u64 ptr, u64 n) {
   }
 }
 
-/* ---- net_*: no socket ------------------------------------------------------------------------------------ */
+/* ---- net_*: no socket (the Android shell defines W2C_HOST_NET and has a WebSocket) ------------------------------ */
 
+#ifndef W2C_HOST_NET
 u32 w2c_env_net_send(struct w2c_env* env, u64 ptr, u64 len) {
   (void)env, (void)ptr, (void)len;
   return (u32)-1;
@@ -75,10 +80,14 @@ u64 w2c_env_net_poll(struct w2c_env* env, u64 buf, u64 cap) {
   (void)env, (void)buf, (void)cap;
   return 0;
 }
+#endif
 
-/* ---- os_*: files in memory, results queued ---------------------------------------------------------------- */
+/* ---- os_*: files in memory, or on disk under g_files_root; results queued -------------------------------------
+ * g_files_root unset (the Linux test driver): files live in memory for the run, as in game_node.mjs. Set (the Android
+ * shell sets the app's private files directory): each os path is a file under it, written to `<path>.tmp`, flushed
+ * and renamed over the old one, so a kill mid-write leaves the previous version. */
 
-enum { KIND_FILE = 2, MAX_FILES = 64, MAX_PACKETS = 256, MAX_FILE_BYTES = 64 << 20 };
+enum { KIND_CLIPBOARD = 1, KIND_FILE = 2, MAX_FILES = 64, MAX_PACKETS = 256, MAX_FILE_BYTES = 64 << 20 };
 
 typedef struct {
   char path[257];
@@ -97,7 +106,8 @@ static int nfiles;
  * Promise callbacks run. */
 static Packet pending[MAX_PACKETS], inbox[MAX_PACKETS];
 static int npending, ninbox, inbox_head;
-static int file_writes, file_reads, refused, dropped;
+static int file_writes, file_reads, refused, dropped, file_errors;
+static const char* g_files_root;
 
 static int valid_path(const char* p, u64 n) {
   if (n == 0 || n > 256 || p[0] == '/' || p[n - 1] == '/') return 0;
@@ -151,6 +161,76 @@ static void deliver_pending(void) {
   npending = 0;
 }
 
+/* `root/path` into out; 0 when it does not fit. */
+static int disk_path(char* out, size_t cap, const char* path) {
+  int n = snprintf(out, cap, "%s/%s", g_files_root, path);
+  return n > 0 && (size_t)n < cap - 8; /* room for ".tmp" */
+}
+
+/* Every directory above `full`, made when missing. */
+static void make_parents(char* full) {
+  for (char* c = full + strlen(g_files_root) + 1; *c; c++) {
+    if (*c != '/') continue;
+    *c = 0;
+    mkdir(full, 0700);
+    *c = '/';
+  }
+}
+
+static int disk_write(const char* path, const u8* data, u64 n) {
+  char full[1024], tmp[1032];
+  if (!disk_path(full, sizeof full, path)) return -1;
+  make_parents(full);
+  snprintf(tmp, sizeof tmp, "%s.tmp", full);
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (fd < 0) return -1;
+  for (u64 done = 0; done < n;) {
+    ssize_t w = write(fd, data + done, (size_t)(n - done));
+    if (w <= 0 && errno != EINTR) {
+      close(fd);
+      unlink(tmp);
+      return -1;
+    }
+    if (w > 0) done += (u64)w;
+  }
+  int ok = fsync(fd) == 0;
+  ok = close(fd) == 0 && ok;
+  if (!ok || rename(tmp, full) != 0) {
+    unlink(tmp);
+    return -1;
+  }
+  return 0;
+}
+
+/* Status 0 with the bytes, 1 when there is no such file, 2 on any other failure. */
+static int disk_read(const char* path, u8** data, u64* n) {
+  char full[1024];
+  *data = NULL, *n = 0;
+  if (!disk_path(full, sizeof full, path)) return 2;
+  int fd = open(full, O_RDONLY);
+  if (fd < 0) return errno == ENOENT || errno == ENOTDIR ? 1 : 2;
+  struct stat st;
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > MAX_FILE_BYTES) {
+    close(fd);
+    return 2;
+  }
+  u8* b = malloc((size_t)st.st_size + 1);
+  u64 got = 0;
+  while (got < (u64)st.st_size) {
+    ssize_t r = read(fd, b + got, (size_t)((u64)st.st_size - got));
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) break;
+    got += (u64)r;
+  }
+  close(fd);
+  if (got != (u64)st.st_size) {
+    free(b);
+    return 2;
+  }
+  *data = b, *n = got;
+  return 0;
+}
+
 u32 w2c_env_os_file_write(struct w2c_env* env, u64 pp, u64 pl, u64 dp, u64 dl) {
   (void)env;
   if (!in_bounds(pp, pl) || !in_bounds(dp, dl) || dl > MAX_FILE_BYTES || !valid_path((const char*)at(pp), pl)) {
@@ -160,6 +240,14 @@ u32 w2c_env_os_file_write(struct w2c_env* env, u64 pp, u64 pl, u64 dp, u64 dl) {
   char path[257];
   memcpy(path, at(pp), pl);
   path[pl] = 0;
+  if (g_files_root) {
+    if (disk_write(path, at(dp), dl) != 0) {
+      file_errors++;
+      return (u32)-1;
+    }
+    file_writes++;
+    return 0;
+  }
   File* f = find_file(path);
   if (!f) {
     if (nfiles == MAX_FILES) {
@@ -188,6 +276,15 @@ u32 w2c_env_os_file_read_request(struct w2c_env* env, u32 id, u64 pp, u64 pl) {
   memcpy(path, at(pp), pl);
   path[pl] = 0;
   file_reads++;
+  if (g_files_root) {
+    u8* data;
+    u64 n;
+    int st = disk_read(path, &data, &n);
+    if (st == 2) file_errors++;
+    queue(KIND_FILE, id, (u8)st, data, n);
+    free(data);
+    return 0;
+  }
   File* f = find_file(path);
   if (f)
     queue(KIND_FILE, id, 0, f->data, f->len);
@@ -210,6 +307,87 @@ u64 w2c_env_os_poll(struct w2c_env* env, u64 buf, u64 cap) {
   return p.len;
 }
 
+/* ---- os_clipboard_*: no clipboard, both calls refused as in os_host.mjs without one (the Android shell defines
+ * W2C_HOST_CLIPBOARD and uses the system clipboard) --------------------------------------------------------------- */
+
+#ifndef W2C_HOST_CLIPBOARD
+u32 w2c_env_os_clipboard_write(struct w2c_env* env, u64 ptr, u64 len) {
+  (void)env, (void)ptr, (void)len;
+  refused++;
+  return (u32)-1;
+}
+
+u32 w2c_env_os_clipboard_read_request(struct w2c_env* env) {
+  (void)env;
+  refused++;
+  return (u32)-1;
+}
+#endif
+
+/* ---- os_crash_arm and the crash report (app/os_crash.mojo, shell/web/crash_host.mjs) ----------------------------
+ * The module tells where its packed crash context lies. When a call into it traps, frame() catches the trap and
+ * crash_capture() copies those bytes without calling into the module and writes the report in the format of
+ * platform/crash_report.mojo (encodeCrash in crash_host.mjs) to saves/crash/pending: the module sends it on the next
+ * launch. wasm2c gives no wasm stack, so the report has the trap's name and no frames. Not armed: nothing is written. */
+
+#define CRASH_PATH "saves/crash/pending"
+static wasm_rt_memory_t* crash_mem; /* the memory of the module that armed */
+static u64 crash_ptr, crash_len;
+static int crash_armed, crash_written;
+static wasm_rt_trap_t g_trap; /* the trap that stopped the app, 0 while it runs */
+
+u32 w2c_env_os_crash_arm(struct w2c_env* env, u64 ptr, u64 len) {
+  (void)env;
+  crash_mem = mem(), crash_ptr = ptr, crash_len = len;
+  if (len > 0) crash_armed++;
+  return 0;
+}
+
+static void put_le(u8* b, u64* at_, u64 v, int n) {
+  for (int i = 0; i < n; i++) b[(*at_)++] = (u8)(v >> (8 * i));
+}
+
+/* The report bytes for `reason` (malloc'd), or NULL when not armed or the context lies outside the memory. */
+static u8* crash_report(const char* reason, u64* out_n) {
+  if (!crash_mem || crash_len == 0 || crash_ptr > crash_mem->size || crash_len > crash_mem->size - crash_ptr) return NULL;
+  u64 rl = strlen(reason);
+  if (rl > 1024) rl = 1024;
+  u64 n = 8 + crash_len + 2 + rl + 2, k = 0;
+  u8* b = malloc(n + 8);
+  put_le(b, &k, 0x5352434c, 4); /* "LCRS" */
+  put_le(b, &k, 1, 2);          /* format */
+  put_le(b, &k, 0, 2);
+  memcpy(b + k, crash_mem->data + crash_ptr, crash_len), k += crash_len;
+  put_le(b, &k, rl, 2);
+  memcpy(b + k, reason, rl), k += rl;
+  put_le(b, &k, 0, 2); /* frames */
+  u64 h = 0xcbf29ce484222325ull;
+  for (u64 i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
+  put_le(b, &k, h, 8);
+  *out_n = k;
+  return b;
+}
+
+/* Write the report for trap `t` where the os_* storage keeps files. 1 when written. */
+static int crash_capture(wasm_rt_trap_t t) {
+  char reason[128];
+  snprintf(reason, sizeof reason, "wasm trap: %s", wasm_rt_strerror(t));
+  u64 n;
+  u8* b = crash_report(reason, &n);
+  if (!b) return 0;
+  int ok;
+  if (g_files_root) {
+    ok = disk_write(CRASH_PATH, b, n) == 0;
+  } else {
+    File* f = find_file(CRASH_PATH);
+    if (!f && nfiles < MAX_FILES) f = &files[nfiles++], strcpy(f->path, CRASH_PATH), f->data = NULL;
+    if ((ok = f != NULL)) free(f->data), f->data = b, f->len = n, b = NULL;
+  }
+  free(b);
+  crash_written += ok;
+  return ok;
+}
+
 /* ---- driver: the script of scripts/game_node.mjs ------------------------------------------------------------ */
 
 static u64 str_in(const char* s) {
@@ -219,7 +397,25 @@ static u64 str_in(const char* s) {
   return p;
 }
 
+/* One frame. A trap inside it is caught here: the crash report is written, g_trap is set, and the module must not be
+ * called again (its state is wherever the trap left it). */
 static u32 frame(u64 app, f64 dt) {
+  /* wasm_rt_impl_try() without the exception unwind target: the module uses no wasm exceptions, and that runtime file
+   * (wasm-rt-exceptions-impl.c) is not linked. */
+  WASM_RT_SAVE_STACK_DEPTH();
+  wasm_rt_trap_t t = (wasm_rt_trap_t)WASM_RT_SETJMP(g_wasm_rt_jmp_buf);
+  if (t != WASM_RT_TRAP_NONE) {
+    g_trap = t;
+    int written = crash_capture(t);
+#ifdef __ANDROID__
+    __android_log_print(ANDROID_LOG_ERROR, "ludens", "trap in app_frame: %s; crash report %s", wasm_rt_strerror(t),
+                        written ? "written" : "not written (not armed)");
+    return (u32)-1;
+#else
+    fprintf(stderr, "trap in app_frame: %s; crash report %s\n", wasm_rt_strerror(t), written ? "written" : "not written");
+    exit(70);
+#endif
+  }
   u32 r = w2c_app_app_frame(&g_app, app, dt);
   deliver_pending();
   return r;

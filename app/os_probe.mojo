@@ -1,5 +1,7 @@
 """A module that only calls the os_* imports, so a test can drive them from JS (tests/test_os.mjs)."""
 from std.memory import alloc
+from std.os import abort
+from os_crash import os_crash_arm
 from os_cloud_save import OsCloudSave
 from os import os_clipboard_read_request, os_clipboard_write, os_file_read_request, os_file_write, os_poll
 
@@ -61,3 +63,16 @@ def p_cs_read(h: UInt64, id: Int32, sp: UInt64, sl: UInt64) abi("C") -> Int32:
 def p_cs_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
     var p = UnsafePointer[OsCloudSave, MutAnyOrigin](unsafe_from_address=Int(h))
     return Int32(p[].poll(buf, Int(cap)))
+
+
+@export
+def p_crash_arm(ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    return os_crash_arm(ptr, length)
+
+
+@export
+def p_trap(x: Int32) abi("C") -> Int32:
+    """A wasm trap when `x` is not 0, so a native host can test its crash capture (scripts/android_apk.py)."""
+    if x != 0:
+        abort("p_trap")
+    return x
