@@ -98,7 +98,8 @@ jobs:
       - name: Build the APK and the release bundle (SDK, Gradle and wgpu-native fetched and hash-checked by the script; a throwaway upload key)
         run: |
           bash scripts/deps.sh
-          pixi run -e wasm android-apk -- --aab
+          # A made-up Play Games project id: Play Games starts and every request is answered (with errors, no account)
+          pixi run -e wasm android-apk -- --aab --games-app-id 123456789012
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -129,6 +130,8 @@ jobs:
             build/android/crash_report.bin
             build/android/logcat_os3.txt
             build/android/ad.png
+            build/android/logcat_os4.txt
+            build/android/games.png
             build/android/ludens-release.aab
             build/android/logcat_release.txt
             build/android/report.json

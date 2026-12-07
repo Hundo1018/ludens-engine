@@ -19,6 +19,12 @@
         android:appCategory="game">
         <!-- AdMob (AdsHost.java): the app id from build.gradle.kts (Google's test id unless ludens.admobAppId is set) -->
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
+        <!-- Play Games Services (Games.java): the project id from build.gradle.kts (ludens.gamesAppId; empty: not started) -->
+        <meta-data android:name="com.google.android.gms.games.APP_ID" android:value="@string/game_services_project_id" />
+        <!-- The SDK starts itself through this provider; without a project id it is disabled, so it never runs -->
+        <provider android:name="com.google.android.gms.games.provider.PlayGamesInitProvider"
+            android:authorities="${applicationId}.playgamesinitprovider" android:exported="false"
+            android:enabled="${playGamesEnabled}" />
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:screenOrientation="sensorLandscape" android:resizeableActivity="true">

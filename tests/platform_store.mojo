@@ -1,5 +1,5 @@
 """The Store and Ads seams (docs/store-ads.md) through MemoryStore and MemoryAds: each result read back as a packet, the
-purchase states, consume versus acknowledge, the refusals, and the order of an ad's show events.
+purchase states, consume versus acknowledge, the refusals, the order of an ad's show events, and MemoryReview.
 
 Standard library only: `pixi run -e wasm test-transport` builds and runs it with the other platform tests."""
 from platform.ads import AD_BANNER, AD_INTERSTITIAL, AD_REWARDED, CONSENT_NOT_REQUIRED, MemoryAds, TEST_UNIT_INTERSTITIAL, TEST_UNIT_REWARDED
@@ -7,6 +7,7 @@ from platform.packets import (
     KIND_ADS_CONSENT,
     KIND_ADS_LOAD,
     KIND_ADS_SHOW,
+    KIND_REVIEW,
     KIND_STORE_FINISH,
     KIND_STORE_OWNED,
     KIND_STORE_PRODUCTS,
@@ -17,6 +18,7 @@ from platform.packets import (
     STATUS_ERROR,
     STATUS_OK,
 )
+from platform.review import MemoryReview
 from platform.store import (
     MemoryStore,
     PURCHASE_PENDING,
@@ -203,6 +205,12 @@ def main() raises:
     c.check(a.banner(39, TEST_UNIT_INTERSTITIAL, False) == REQ_QUEUED and a.banner_shown, "banner shown")
     a.hide_banner()
     c.check(not a.banner_shown, "banner hidden")
+
+    var rv = MemoryReview()
+    c.check(rv.request(40) == REQ_QUEUED and rv.requests == 1, "review: queued and counted")
+    var rg = take(buf, rv.poll(UInt64(Int(buf.unsafe_ptr())), len(buf)))
+    c.check(rg.is_(KIND_REVIEW, 40, STATUS_OK) and rg.text() == "done", "review: KIND_REVIEW, STATUS_OK, `done`")
+    c.check(rv.poll(UInt64(Int(buf.unsafe_ptr())), len(buf)) == 0, "review: one answer per request")
 
     print("store/ads: " + String(c.passed) + " / " + String(c.passed + c.failed) + " checks")
     if c.failed:

@@ -22,3 +22,4 @@ return_call  # a WebAssembly instruction
 app.c  # wasm2c's output file, build/w2c/app.c
 Billing.java  # shell/android/app/src/main/java/dev/ludens/shell/Billing.java (Java is not indexed)
 AdsHost.java  # shell/android/app/src/main/java/dev/ludens/shell/AdsHost.java (Java is not indexed)
+ReviewHost.java  # shell/android/app/src/main/java/dev/ludens/shell/ReviewHost.java (Java is not indexed)

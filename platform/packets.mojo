@@ -43,6 +43,7 @@ comptime KIND_STORE_OWNED = 28
 comptime KIND_ADS_CONSENT = 29  # platform/ads.mojo
 comptime KIND_ADS_LOAD = 30
 comptime KIND_ADS_SHOW = 31
+comptime KIND_REVIEW = 40  # platform/review.mojo (32 to 39 are the device kinds, platform/device.mojo)
 
 
 def packet(kind: Int, id: Int, status: Int, payload: List[UInt8]) -> List[UInt8]:

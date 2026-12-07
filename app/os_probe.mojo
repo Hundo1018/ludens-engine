@@ -3,7 +3,7 @@ from std.memory import alloc
 from std.os import abort
 from os_crash import os_crash_arm
 from os_router import OsRouter
-from os_service import OsAds, OsStore
+from os_service import OsAchievements, OsAds, OsIdentity, OsReview, OsSavedGames, OsStore
 from os_cloud_save import OsCloudSave
 from os import os_clipboard_read_request, os_clipboard_write, os_file_read_request, os_file_write, os_poll
 
@@ -81,15 +81,25 @@ def p_trap(x: Int32) abi("C") -> Int32:
 
 
 struct _Services(Movable):
-    """OsStore and OsAds over one router, for the native os probe (shell/native/w2c_os_probe.c, phase 3)."""
+    """The service seams over one router, for the native os probe (shell/native/w2c_os_probe.c, phases 3 and 4)."""
 
     var store: OsStore
     var ads: OsAds
+    var identity: OsIdentity
+    var achievements: OsAchievements
+    var saves: OsSavedGames
+    var review: OsReview
+    var fake_review: OsReview
 
     def __init__(out self):
-        var r = OsRouter(64 * 1024)
+        var r = OsRouter(1024 * 1024)
         self.store = OsStore(r)
         self.ads = OsAds(r)
+        self.identity = OsIdentity(r)
+        self.achievements = OsAchievements(r)
+        self.saves = OsSavedGames(r)
+        self.review = OsReview(r)
+        self.fake_review = OsReview(r, fake=True)
 
 
 def _sv(h: UInt64) -> UnsafePointer[_Services, MutAnyOrigin]:
@@ -155,3 +165,65 @@ def p_ad_show(h: UInt64, id: Int32, format: Int32) abi("C") -> Int32:
 @export
 def p_ad_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
     return Int32(_sv(h)[].ads.poll(buf, Int(cap)))
+
+
+@export
+def p_gm_avail(h: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].identity.availability())
+
+
+@export
+def p_gm_sign_in(h: UInt64, id: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].identity.sign_in(Int(id)))
+
+
+@export
+def p_gm_sign_in_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].identity.poll(buf, Int(cap)))
+
+
+@export
+def p_gm_unlock(h: UInt64, id: Int32, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].achievements.unlock(Int(id), _str(ptr, Int(length))))
+
+
+@export
+def p_gm_stat(h: UInt64, id: Int32, ptr: UInt64, length: UInt64, value: Int64) abi("C") -> Int32:
+    return Int32(_sv(h)[].achievements.set_stat(Int(id), _str(ptr, Int(length)), value))
+
+
+@export
+def p_gm_ach_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].achievements.poll(buf, Int(cap)))
+
+
+@export
+def p_gm_save(h: UInt64, id: Int32, sp: UInt64, sl: UInt64, dp: UInt64, dl: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].saves.write_request(Int(id), _str(sp, Int(sl)), dp, Int(dl)))
+
+
+@export
+def p_gm_load(h: UInt64, id: Int32, sp: UInt64, sl: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].saves.read_request(Int(id), _str(sp, Int(sl))))
+
+
+@export
+def p_gm_save_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].saves.poll(buf, Int(cap)))
+
+
+@export
+def p_rv_avail(h: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].review.availability())
+
+
+@export
+def p_rv_request(h: UInt64, id: Int32, fake: Int32) abi("C") -> Int32:
+    if fake != 0:
+        return Int32(_sv(h)[].fake_review.request(Int(id)))
+    return Int32(_sv(h)[].review.request(Int(id)))
+
+
+@export
+def p_rv_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].review.poll(buf, Int(cap)))

@@ -23,6 +23,9 @@ android {
         versionName = propOr("ludens.versionName", "0.1")
         // AdMob's app id (AdsHost.java). Google's test app id unless the game's own is given.
         manifestPlaceholders["admobAppId"] = propOr("ludens.admobAppId", "ca-app-pub-3940256099942544~3347511713")
+        // Play Games Services' project id (Games.java), from the Play Console. Empty: Play Games is not started.
+        resValue("string", "game_services_project_id", propOr("ludens.gamesAppId", ""))
+        manifestPlaceholders["playGamesEnabled"] = propOr("ludens.gamesAppId", "").isNotEmpty().toString()
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             cmake {
@@ -65,7 +68,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { prefab = true }
+    buildFeatures {
+        prefab = true
+        resValues = true // game_services_project_id (Play Games)
+    }
 }
 
 dependencies {
@@ -78,6 +84,8 @@ dependencies {
     implementation("com.android.billingclient:billing:9.1.0") // Billing.java
     implementation("com.google.android.gms:play-services-ads:25.5.0") // AdsHost.java
     implementation("com.google.android.ump:user-messaging-platform:4.0.0") // consent before ads (AdsHost.java)
+    implementation("com.google.android.gms:play-services-games-v2:22.1.0") // Games.java
+    implementation("com.google.android.play:review:2.0.2") // ReviewHost.java
 }
 
 // `gradle :app:bundletool -Pludens.bundletoolArgs="validate --bundle=..."` (space-separated, no spaces inside an argument).
