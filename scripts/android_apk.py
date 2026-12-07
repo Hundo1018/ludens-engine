@@ -84,6 +84,15 @@ def sh(cmd: list[str], **kw) -> str:
     return w2c_host.sh(cmd, **kw)
 
 
+def dump_logcat(adb: str, *filters: str) -> str:
+    """The whole log for the artifacts. `adb logcat -d` can exit 255 with most of the log printed when the buffer
+    rotates under it (CI, os probe phase 2, with the ads SDK's services logging): keep what it printed."""
+    r = subprocess.run([adb, "logcat", "-d", *filters], capture_output=True, text=True, errors="replace", check=False)
+    if r.returncode:
+        print(f"adb logcat -d {' '.join(filters)} exited {r.returncode} after {len(r.stdout):,} chars: {r.stderr.strip()[-200:]}", file=sys.stderr)
+    return r.stdout
+
+
 def fetch(url: str, dest: Path, algo: str, digest: str) -> Path:
     if not dest.is_file():
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -205,7 +214,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
 
     def logcat() -> str:
-        return sh([adb, "logcat", "-d", "-s", "ludens:*", "wgpu:*", "AndroidRuntime:E"])
+        return dump_logcat(adb, "-s", "ludens:*", "wgpu:*", "AndroidRuntime:E")
 
     def wait_for(pattern: str, after: int, secs: int) -> re.Match | None:
         t = time.time()
@@ -234,7 +243,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     t0 = time.time()
     m = wait_for(r"LUDENS_RESULT (\{.*\})", 0, timeout_s)
     if not m:
-        log = sh([adb, "logcat", "-d"])
+        log = dump_logcat(adb)
         (BUILD / "logcat.txt").write_text(log)
         print("\n".join(ln for ln in log.splitlines() if "ludens" in ln or "wgpu" in ln or "FATAL" in ln or "DEBUG" in ln)[-4000:])
         sys.exit(f"no LUDENS_RESULT in logcat within {timeout_s} s (build/android/logcat.txt)")
@@ -283,7 +292,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     after_resume = wait_for(r"LUDENS_STATS", len(logcat()), 60)
     time.sleep(2)
     r["screenshot_resumed_bytes"] = shot("screen_resumed.png")
-    log = sh([adb, "logcat", "-d"])
+    log = dump_logcat(adb)
     (BUILD / "logcat.txt").write_text(log)
     tail = logcat()
     r["lifecycle"] = re.findall(r"(paused at frame \d+|resumed|new window \d+x\d+)", tail[mark:])
@@ -339,10 +348,10 @@ def run_device_probe(adb: str, problems: list[str]) -> dict | None:
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_device_probe", "true"])
     t0, line = time.time(), ""
     while time.time() - t0 < 300 and not line:
-        m = re.search(r"LUDENS_DEVICE (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+        m = re.search(r"LUDENS_DEVICE (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
         line = m.group(1) if m else ""
         time.sleep(2)
-    log = sh([adb, "logcat", "-d"])
+    log = dump_logcat(adb)
     (BUILD / "logcat_device.txt").write_text(log)
     if not line:
         problems.append("the device probe wrote no LUDENS_DEVICE line in 300 s (build/android/logcat_device.txt)")
@@ -378,10 +387,10 @@ def run_os_probe(adb: str, problems: list[str]) -> dict:
         sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", str(phase)])
         t0, line = time.time(), ""
         while time.time() - t0 < 120 and not line:
-            m = re.search(r"LUDENS_OS (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+            m = re.search(r"LUDENS_OS (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
             line = m.group(1) if m else ""
             time.sleep(1)
-        log = sh([adb, "logcat", "-d"])
+        log = dump_logcat(adb)
         (BUILD / f"logcat_os{phase}.txt").write_text(log)
         if not line:
             problems.append(f"os probe phase {phase} wrote no LUDENS_OS line (build/android/logcat_os{phase}.txt)")
@@ -497,9 +506,9 @@ def run_aab(timeout_s: int, expect: Path | None) -> dict:
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true"])
     t0, m = time.time(), None
     while time.time() - t0 < timeout_s and not m:
-        m = re.search(r"LUDENS_RESULT (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+        m = re.search(r"LUDENS_RESULT (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
         time.sleep(2)
-    log = sh([adb, "logcat", "-d"])
+    log = dump_logcat(adb)
     (BUILD / "logcat_release.txt").write_text(log)
     if not m:
         return {"equal": False, "error": "no LUDENS_RESULT from the release build (build/android/logcat_release.txt)"}
@@ -521,7 +530,7 @@ def run_services_probe(adb: str, problems: list[str]) -> dict | None:
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", "3"])
 
     def log() -> str:
-        return sh([adb, "logcat", "-d", "-s", "ludens:*"])
+        return dump_logcat(adb, "-s", "ludens:*")
     t0 = time.time()
     while time.time() - t0 < 120 and "LUDENS_AD_SHOWN" not in log() and "LUDENS_OS" not in log():
         time.sleep(1)
@@ -546,7 +555,7 @@ def run_services_probe(adb: str, problems: list[str]) -> dict | None:
             time.sleep(2.5)
     while time.time() - t0 < 240 and "LUDENS_OS" not in log():
         time.sleep(1)
-    full = sh([adb, "logcat", "-d"])
+    full = dump_logcat(adb)
     (BUILD / "logcat_os3.txt").write_text(full)
     m = re.search(r"LUDENS_OS (\{.*\})", log())
     if not m:
