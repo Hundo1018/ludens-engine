@@ -13,6 +13,8 @@ Probe for the shared native shell (docs/native-shell.md).
     python3 scripts/w2c_host.py --expect build/w2c/report.json --frames 600 --reps 1
                                                  # no node and no pixi env (an arm64 runner): build with this machine's
                                                  # clang, compare with the node results in a report from another machine
+    pixi run -e wasm w2c-host -- --os-probe      # the file, clipboard and crash imports: files on disk, a trap caught
+                                                 # and its crash report read back by a second process
     python3 scripts/w2c_host.py --adb x86_64 --expect build/w2c/report.json
                                                  # run build/w2c/android/x86_64/app_native on the device adb sees
 
@@ -67,10 +69,19 @@ def wabt_prefix(gpu: bool = False) -> Path:
 
 
 def fix_w2c_decls(c: Path) -> int:
-    """WABT 1.0.41 `--enable-tail-call` writes the first local of some wasm_tailcall_* functions as `  u64   u32 var_i0;`
-    ... `var_l2 = 0;`; move the type back in front of the name. Returns how many were fixed."""
-    lines = c.read_text().split("\n")
-    n = 0
+    """Two WABT 1.0.41 `--enable-tail-call` bugs in the C it writes. Returns how many places were fixed.
+
+    1. The first local of some wasm_tailcall_* functions comes out as `  u64   u32 var_i0;` ... `var_l2 = 0;`: move the
+       type back in front of the name (the C does not compile otherwise).
+    2. A plain function that ends in return_call runs the callee through a trampoline whose instance pointer,
+       `void *instance_ptr_storage;`, is never set: the callee reads its instance from stack garbage and crashes (found
+       through Mojo's abort(), whose message printing is such a tail call: app.c has 11 of these places). Set it to the
+       caller's instance."""
+    text = c.read_text()
+    bad = "    void *instance_ptr_storage;\n    void **instance_ptr = &instance_ptr_storage;\n"
+    n = text.count(bad)
+    text = text.replace(bad, "    void *instance_ptr_storage = instance;\n    void **instance_ptr = &instance_ptr_storage;\n")
+    lines = text.split("\n")
     for i, line in enumerate(lines):
         m = re.match(r"^  ([uf]\d+|v128)   (\S.*)$", line)
         if not m:
@@ -139,7 +150,8 @@ def build(wasm: Path, range_check: bool, host_c: Path = HOST_C, out: Path = OUT,
         sources += [WGPU_C, out / "wgpu_imports.c"]
     stubbed = write_stubs(h, sources, out / "stubs.c")
     clang = shutil.which("clang", path=str(Path(sys.executable).parent)) or "clang"
-    base = [clang, *CFLAGS, f"-I{out}", f"-I{wabt / 'include'}", f"-I{DEPS / 'wgpu-mojo/ffi/include'}",
+    base = [clang, *CFLAGS, f"-I{out}", f"-I{wabt / 'include'}", f"-I{wabt / 'share/wabt/wasm2c'}",
+            f"-I{DEPS / 'wgpu-mojo/ffi/include'}",
             f"-I{ROOT / 'shell/native'}", *(["-DW2C_GPU"] if gpu else [])]
     t0 = time.perf_counter()
     sh([*base, "-c", str(c), "-o", str(out / "app.o")])
@@ -187,7 +199,7 @@ def android_build(range_check: bool) -> dict:
     for abi, triple in ANDROID_ABIS.items():
         d = OUT / "android" / abi
         d.mkdir(parents=True, exist_ok=True)
-        cc = [str(bin_ / f"{triple}{ANDROID_API}-clang"), "-O3", "-ffp-contract=off", "-w", f"-I{OUT}", f"-I{wabt / 'include'}"]
+        cc = [str(bin_ / f"{triple}{ANDROID_API}-clang"), "-O3", "-ffp-contract=off", "-w", f"-I{OUT}", f"-I{wabt / 'include'}", f"-I{rt}"]
         objs, t0 = [], time.perf_counter()
         for src in (OUT / "app.c", rt / "wasm-rt-impl.c", rt / "wasm-rt-mem-impl.c", HOST_C, OUT / "stubs.c"):
             objs.append(d / (src.stem + ".o"))
@@ -295,6 +307,86 @@ def bench(reps: int, range_check: bool) -> dict:
     return {"build": info, "runs": rows, "ms": res, "equal": ok}
 
 
+def os_probe_c(out: Path, gpu: bool = False) -> Path:
+    """app/os_probe.mojo (scripts/test_os.py builds it) through wasm2c as the module "osp", into out/osp.c."""
+    import test_os
+    test_os.build()
+    out.mkdir(parents=True, exist_ok=True)
+    sh([str(wabt_prefix(gpu) / "bin/wasm2c"), "--enable-memory64", "--enable-tail-call", "-n", "osp",
+        str(ROOT / "build/os_probe.wasm"), "-o", str(out / "osp.c")])
+    fix_w2c_decls(out / "osp.c")
+    return out / "osp.c"
+
+
+def check_crash_report(data: bytes, context: bytes) -> list[str]:
+    """Problems with a crash report file (platform/crash_report.mojo, encodeCrash in shell/web/crash_host.mjs): magic,
+    format, the context bytes as armed, a reason, the frame count, and the trailing FNV-1a 64 checksum."""
+    import struct
+    bad = []
+    if len(data) < 8 + len(context) + 4 + 8:
+        return [f"crash report has {len(data)} bytes"]
+    magic, fmt, _ = struct.unpack_from("<IHH", data)
+    if magic != 0x5352434C or fmt != 1:
+        bad.append(f"crash report magic {magic:#x} format {fmt}")
+    if data[8:8 + len(context)] != context:
+        bad.append("crash report context differs from the armed bytes")
+    at = 8 + len(context)
+    (rl,) = struct.unpack_from("<H", data, at)
+    reason = data[at + 2:at + 2 + rl].decode("utf-8", "replace")
+    at += 2 + rl
+    (frames,) = struct.unpack_from("<H", data, at)
+    if not reason.startswith("wasm trap: ") or frames != 0 or at + 2 + 8 != len(data):
+        bad.append(f"crash report reason {reason!r}, {frames} frames, {len(data) - at - 2} bytes after them")
+    h = 0xCBF29CE484222325
+    for b in data[:-8]:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    if h != int.from_bytes(data[-8:], "little"):
+        bad.append("crash report checksum differs")
+    return bad
+
+
+CRASH_CONTEXT = bytes(0xA0 ^ i for i in range(40))  # what w2c_os_probe.c arms (ctx_byte)
+
+
+def os_probe() -> dict:
+    """shell/native/w2c_os_probe_main.c: phase 1 and phase 2 as two processes over one files directory, then the crash
+    report checked byte by byte here. Links the app objects build() left in build/w2c (w2c_host.c refers to them)."""
+    out = OUT / "os_probe"
+    osp = os_probe_c(out)
+    wabt = wabt_prefix()
+    rt = wabt / "share/wabt/wasm2c"
+    clang = shutil.which("clang", path=str(Path(sys.executable).parent)) or "clang"
+    cc = [clang, *CFLAGS, f"-I{OUT}", f"-I{out}", f"-I{wabt / 'include'}", f"-I{rt}", f"-I{ROOT / 'shell/native'}"]
+    need = [OUT / n for n in ("app.o", "stubs.o", "wasm-rt-impl.o", "wasm-rt-mem-impl.o")]
+    if not all(p.is_file() for p in need):
+        sys.exit("--os-probe links build/w2c/app.o: run `pixi run -e wasm w2c-host` first")
+    sh([*cc, "-c", str(osp), "-o", str(out / "osp.o")])
+    sh([*cc, "-c", str(ROOT / "shell/native/w2c_os_probe_main.c"), "-o", str(out / "main.o")])
+    exe = out / "os_probe"
+    sh([*cc, str(out / "osp.o"), str(out / "main.o"), *map(str, need), "-lm", "-o", str(exe)])
+    files = out / "files"
+    shutil.rmtree(files, ignore_errors=True)
+    files.mkdir()
+    res, problems = {}, []
+    for phase in (1, 2):
+        p = subprocess.run([str(exe), str(phase), str(files)], capture_output=True, text=True, check=False)
+        line = next((ln for ln in p.stdout.splitlines() if ln.startswith("LUDENS_OS ")), None)
+        res[f"phase{phase}"] = json.loads(line[10:]) if line else None
+        print(f"phase {phase}: exit {p.returncode}, {line or p.stdout + p.stderr}")
+        if p.returncode or not line:
+            problems.append(f"phase {phase} failed (exit {p.returncode})")
+    report = files / "saves/crash/pending"
+    problems += check_crash_report(report.read_bytes(), CRASH_CONTEXT) if report.is_file() else ["no crash report file"]
+    leftovers = sorted(str(p.relative_to(files)) for p in files.rglob("*.tmp"))
+    if leftovers:
+        problems.append(f"temporary files left: {leftovers}")
+    res["files"] = sorted(str(p.relative_to(files)) for p in files.rglob("*") if p.is_file())
+    res["problems"] = problems
+    print("files:", res["files"])
+    print("os probe:", "ok" if not problems else "; ".join(problems))
+    return res
+
+
 SEG = {"step": 1, "physics": 2, "frame": 8}  # app/frame_stats.mojo SEG_*; fields avg, p50, p95, p99, max, frames
 
 
@@ -311,8 +403,14 @@ def main() -> int:
     ap.add_argument("--gpu", action="store_true", help="also the wgpu-native build: draw, capture a frame, time the frame")
     ap.add_argument("--android", action="store_true", help="also the NDK executables (arm64-v8a, x86_64)")
     ap.add_argument("--expect", type=Path, help="no node: compare with the node results in this report.json")
+    ap.add_argument("--os-probe", action="store_true", help="only the file, clipboard and crash imports (app/os_probe.mojo, "
+                    "two processes over one files directory); links the app objects of an earlier run")
     ap.add_argument("--adb", choices=sorted(ANDROID_ABIS), help="with --expect: run that ABI's executable through adb")
     a = ap.parse_args()
+    if a.os_probe:
+        r = os_probe()
+        (OUT / "os_probe" / "report.json").write_text(json.dumps(r, indent=1))
+        return 1 if r["problems"] else 0
     if a.adb:
         if not a.expect:
             sys.exit("--adb needs --expect")

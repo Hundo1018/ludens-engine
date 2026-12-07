@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "deps.lock", "app/**", "game/**"]
   pull_request:
-    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml"]
+    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 # The native shell probe (docs/native-shell.md) on the targets of the Android shell: the same app.wasm, wasm2c, then
@@ -26,6 +26,8 @@ jobs:
         run: pixi run -e wasm build-wasm
       - name: wasm2c on x86-64 against node, NDK r30 executables (arm64-v8a, x86_64)
         run: pixi run -e wasm w2c-host -- --frames 600 --reps 1 --android
+      - name: Files on disk and the crash report, two processes (app/os_probe.mojo)
+        run: pixi run -e wasm w2c-host -- --os-probe
       - uses: actions/upload-artifact@v4
         with:
           name: w2c
@@ -122,5 +124,8 @@ jobs:
             build/android/vibrator.txt
             build/android/logcat_device.txt
             build/android/camera.png
+            build/android/logcat_os1.txt
+            build/android/logcat_os2.txt
+            build/android/crash_report.bin
             build/android/report.json
           if-no-files-found: ignore

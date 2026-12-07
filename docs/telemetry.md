@@ -14,6 +14,7 @@ Code:
 | `app/telemetry_outbox.mojo` | `OutboxForward`: ludens-core `diag/outbox` records into the telemetry queue |
 | `app/os_crash.mojo` | the `os_crash_arm(ptr, len)` import and `arm_web` |
 | `shell/web/crash_host.mjs` | on the web: stack parsing, source map lookup, the report written from wasm memory |
+| `shell/native/w2c_host.c` | native shells (wasm2c): the trap caught around `app_frame`, the report written from wasm memory with the trap's name and no frames (`docs/native-shell.md`) |
 | `scripts/wasm_sourcemap.py` | a source map from the module's DWARF line tables, and the module without debug sections |
 | `scripts/telemetry_read.py` | the reference reader: one JSON object per file; `--map` maps crash frames afterwards |
 

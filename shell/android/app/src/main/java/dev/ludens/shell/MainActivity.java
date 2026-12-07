@@ -1,5 +1,7 @@
 package dev.ludens.shell;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.Log;
@@ -15,6 +17,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.google.androidgamesdk.GameActivity;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -24,7 +27,9 @@ import java.util.Locale;
  * button as Escape, and the safe area, text size and language the HUD uses (app_set_ui).
  *
  * Launched with the boolean extra {@code ludens_script}, the native side first replays scripts/game_node.mjs's 240
- * frames and logs the hashes for CI (scripts/android_apk.py --run).
+ * frames and logs the hashes for CI (scripts/android_apk.py --run). With the string extra {@code ludens_ws} it opens a
+ * WebSocket to that URL for the game's net_send / net_poll (the web shell's {@code ?ws=}); with the int extra
+ * {@code ludens_os_probe} the native side runs the os probe (files, clipboard, crash report) instead of the game.
  */
 public class MainActivity extends GameActivity {
     static {
@@ -43,17 +48,35 @@ public class MainActivity extends GameActivity {
     static native void nativeDevice(int kind, int id, int a, int b, float x, float y);
     static native void nativeInput(int kind, int key, int action, float x, float y);
     static native void nativeUi(float textScale, float left, float top, float right, float bottom, int zh);
+    static native void nativeOsProbe(int phase);
+    static native void nativeClip(byte[] text);
+    static native void nativeNet(int kind, byte[] data);
+    static native void nativeNetConnecting();
 
     private PadView padView;
     private Haptics haptics;
     private Device device;
     private Insets cutout = Insets.NONE;
+    private WebSocket socket;
 
     @Override
     protected void onCreate(Bundle state) {
         nativeConfig(getIntent().getBooleanExtra("ludens_script", false), getIntent().getBooleanExtra("ludens_device_probe", false));
         haptics = new Haptics(this); // before super.onCreate: the game thread may ask for these as soon as it starts
         device = new Device(this);
+        nativeOsProbe(getIntent().getIntExtra("ludens_os_probe", 0));
+        String ws = getIntent().getStringExtra("ludens_ws");
+        if (ws != null) {
+            nativeNetConnecting();
+            socket = new WebSocket(ws, new WebSocket.Listener() {
+                @Override public void open() { Log.i("ludens", "websocket open " + ws); nativeNet(0, null); }
+                @Override public void message(byte[] data) { nativeNet(1, data); }
+                @Override public void closed(String why) {
+                    Log.i("ludens", "websocket closed: " + why);
+                    nativeNet(2, why.getBytes(StandardCharsets.UTF_8));
+                }
+            });
+        }
         super.onCreate(state);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -163,5 +186,45 @@ public class MainActivity extends GameActivity {
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (e.isFromSource(InputDevice.SOURCE_JOYSTICK)) padView.setPadShown(false);
         return super.dispatchGenericMotionEvent(e);
+    }
+
+    // ---- clipboard and network, called from the game thread (w2c_android_os.c) ----
+
+    /** os_clipboard_write: the UTF-8 text onto the system clipboard, on the UI thread. */
+    public void clipWrite(byte[] text) {
+        String t = new String(text, StandardCharsets.UTF_8);
+        runOnUiThread(() -> {
+            ClipboardManager cm = getSystemService(ClipboardManager.class);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("ludens", t));
+        });
+    }
+
+    /** os_clipboard_read_request: the clipboard's text (null when empty or not readable) to nativeClip, on the UI
+     *  thread. Android 10 and later let only the app with the input focus read it. */
+    public void clipRead() {
+        runOnUiThread(() -> {
+            byte[] out = null;
+            try {
+                ClipboardManager cm = getSystemService(ClipboardManager.class);
+                ClipData d = cm == null ? null : cm.getPrimaryClip();
+                CharSequence t = d == null || d.getItemCount() == 0 ? null : d.getItemAt(0).coerceToText(this);
+                if (t != null) out = t.toString().getBytes(StandardCharsets.UTF_8);
+            } catch (RuntimeException e) {
+                Log.w("ludens", "clipboard read failed", e);
+            }
+            nativeClip(out);
+        });
+    }
+
+    /** net_send: 0 when sent or queued until the socket opens, -1 with no socket or a closed one. */
+    public int netSend(byte[] data) {
+        WebSocket s = socket;
+        return s == null ? -1 : s.send(data);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (socket != null) socket.close();
+        super.onDestroy();
     }
 }

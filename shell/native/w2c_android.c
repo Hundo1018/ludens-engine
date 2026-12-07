@@ -13,8 +13,16 @@
  *
  * The haptics imports (os_dev_state / caps / permission_request / vibrate / vibrate_wave / rumble) call Haptics.java
  * through MainActivity: the phone's motor with its strength per step where it has amplitude control, gamepad rumble.
+ *
+ * Files (os_file_*) are real files under the app's private directory (files/ludens/), written to a temporary file and
+ * renamed. A trap inside app_frame writes the crash report (saves/crash/pending, when the game armed one), logs
+ * `LUDENS_CRASH` and closes the activity; the next launch sends the report. Clipboard and WebSocket:
+ * w2c_android_os.c. Launched with the int extra ludens_os_probe (1, then 2 in a new process), the os probe
+ * (w2c_os_probe.c) runs instead of the game.
  */
 #define W2C_NO_MAIN
+#define W2C_HOST_CLIPBOARD /* w2c_android_os.c */
+#define W2C_HOST_NET
 #include "w2c_host.c"
 
 #include <aaudio/AAudio.h>
@@ -48,6 +56,8 @@ static int g_paused;  /* in the background or without a window: no frames, no so
 static int g_script;  /* this launch replays the CI script first (set by MainActivity before the window) */
 static int g_probe;   /* this launch runs the device probe instead of the game (w2c_android_dev.c) */
 static int g_probe_started;
+static int g_os_probe;  /* this launch runs the os probe, phase 1 or 2 (w2c_os_probe.c) */
+static int g_os_probe_state; /* 0 not started, 1 running, 2 done */
 static char g_files_dir[512]; /* the app's private files directory */
 static u64 g_inputs;  /* app_input events sent, all sources */
 
@@ -70,6 +80,11 @@ JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeConfig(JNIEnv* e
   (void)env, (void)c;
   g_script = script ? 1 : 0;
   g_probe = probe ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeOsProbe(JNIEnv* env, jclass c, jint phase) {
+  (void)env, (void)c;
+  g_os_probe = phase;
 }
 
 JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeInput(JNIEnv* env, jclass c, jint kind, jint key,
@@ -460,6 +475,7 @@ static jmethodID m_caps, m_pattern, m_wave, m_rumble, m_cancel, m_played;
 static u64 haptic_calls;
 
 static void dev_jni_init(jclass c);
+static void os_jni_init(jclass c);
 
 static void jni_init(struct android_app* a) {
   (*a->activity->vm)->AttachCurrentThread(a->activity->vm, &jenv, NULL);
@@ -472,6 +488,7 @@ static void jni_init(struct android_app* a) {
   m_cancel = (*jenv)->GetMethodID(jenv, c, "hapticCancel", "()I");
   m_played = (*jenv)->GetMethodID(jenv, c, "hapticPlayed", "()I");
   dev_jni_init(c);
+  os_jni_init(c);
   (*jenv)->DeleteLocalRef(jenv, c);
 }
 
@@ -492,6 +509,10 @@ static int jcall_int(jmethodID m, ...) {
 static int haptic_caps(void) { return jcall_int(m_caps); }
 
 #include "w2c_android_dev.c" /* the other device imports and the device probe: motion, screen, pointer, camera, mic */
+#include "w2c_android_os.c"  /* clipboard, WebSocket */
+#ifdef LUDENS_PROBE
+#include "w2c_os_probe.c" /* files, clipboard and crash report against app/os_probe.mojo */
+#endif
 
 u32 w2c_env_os_dev_vibrate(struct w2c_env* env, u64 ptr, u32 count) {
   (void)env;
@@ -581,6 +602,14 @@ static void resume_app(struct android_app* a) {
 
 static void on_cmd(struct android_app* a, int32_t cmd) {
 #ifdef LUDENS_PROBE
+  if (g_os_probe) {
+    if (cmd == APP_CMD_INIT_WINDOW && !g_os_probe_state) {
+      wasm_rt_init();
+      g_os_probe_state = os_probe_start(g_os_probe) ? 1 : 2;
+      LOG("os probe phase %d %s", g_os_probe, g_os_probe_state == 1 ? "started" : "failed to start");
+    }
+    return;
+  }
   if (g_probe) {
     if (cmd == APP_CMD_INIT_WINDOW && !g_probe_started) {
       wasm_rt_init();
@@ -634,11 +663,13 @@ static void on_cmd(struct android_app* a, int32_t cmd) {
 static void stats(void) {
   LOG("LUDENS_STATS {\"frames\":%d,\"inputs\":%llu,\"inputsDropped\":%llu,\"audioRendered\":%llu,\"audioPlayed\":%u,"
       "\"underruns\":%u,\"audioOpen\":%d,\"audioError\":\"%s\",\"audioTarget\":%u,\"lastFrameMs\":%.1f,"
-      "\"uptimeMs\":%llu,\"hapticCaps\":%d,\"hapticCalls\":%llu,\"hapticPlayed\":%d,\"hash\":\"%llu\"}",
+      "\"uptimeMs\":%llu,\"hapticCaps\":%d,\"hapticCalls\":%llu,\"hapticPlayed\":%d,\"fileWrites\":%d,"
+      "\"fileReads\":%d,\"fileErrors\":%d,\"net\":%d,\"netSent\":%llu,\"netReceived\":%llu,\"hash\":\"%llu\"}",
       g_frames, (unsigned long long)g_inputs, (unsigned long long)q_dropped, (unsigned long long)rendered,
       atomic_load(&played), atomic_load(&underruns), stream != NULL, AAudio_convertResultToText(audio_error),
       audio_target, g_last_dt * 1000, (unsigned long long)((mono_ns() - g_start_ns) / 1000000),
-      haptic_caps(), (unsigned long long)haptic_calls, jcall_int(m_played),
+      haptic_caps(), (unsigned long long)haptic_calls, jcall_int(m_played), file_writes, file_reads, file_errors,
+      net_state, (unsigned long long)net_sent, (unsigned long long)net_received,
       (unsigned long long)w2c_app_app_game_hash(&g_app, g_id));
 }
 
@@ -658,6 +689,7 @@ static void step(struct android_app* a) {
     drain_java();
     dev_poll();
   }
+  os_android_poll();
   g_last_ns = now;
   g_last_dt = dt;
   if (!scripted) {
@@ -665,6 +697,14 @@ static void step(struct android_app* a) {
     audio_target = want < TARGET_FRAMES ? TARGET_FRAMES : want > CAPACITY - BLOCK ? CAPACITY - BLOCK : want;
   }
   frame(g_id, dt);
+  if (g_trap) { /* the module is stopped where it trapped: no more frames; the report goes out on the next launch */
+    LOG("LUDENS_CRASH {\"trap\":\"%s\",\"frame\":%d,\"armed\":%d,\"written\":%d}", wasm_rt_strerror(g_trap), g_frames,
+        crash_armed, crash_written);
+    audio_close();
+    g_id = 0;
+    GameActivity_finish(a->activity);
+    return;
+  }
   w2c_wgpu_present();
   if (scripted && g_frames == 10) {
     send(EV_KEY, 32, UP, 0, 0, 0);
@@ -679,6 +719,7 @@ static void step(struct android_app* a) {
     send(EV_KEY, 68, UP, 0, 0, 0);
     load_assets(a);
   }
+  if (g_script && g_frames > SCRIPT_FRAMES) net_test_step();
   audio_fill();
   if (g_frames % STATS_EVERY == 0) stats();
 }
@@ -687,6 +728,10 @@ void android_main(struct android_app* a) {
   a->onAppCmd = on_cmd;
   jni_init(a);
   snprintf(g_files_dir, sizeof g_files_dir, "%s", a->activity->internalDataPath ? a->activity->internalDataPath : ".");
+  static char files_root[600];
+  snprintf(files_root, sizeof files_root, "%s/ludens", g_files_dir);
+  mkdir(files_root, 0700);
+  g_files_root = files_root; /* os_file_* on disk (w2c_host.c) */
   android_app_set_key_event_filter(a, key_filter);
   android_app_set_motion_event_filter(a, motion_filter);
   static const int32_t axes[] = {AMOTION_EVENT_AXIS_Z,        AMOTION_EVENT_AXIS_RZ,    AMOTION_EVENT_AXIS_HAT_X,
@@ -695,13 +740,21 @@ void android_main(struct android_app* a) {
   for (size_t i = 0; i < sizeof axes / sizeof *axes; i++) GameActivityPointerAxes_enableAxis(axes[i]);
   while (!a->destroyRequested) {
     struct android_poll_source* src = NULL;
-    int running = (g_id && a->window && !g_paused) || g_probe_started;
+    int running = (g_id && a->window && !g_paused) || g_probe_started || g_os_probe_state == 1;
     int r = ALooper_pollOnce(running ? 0 : -1, NULL, NULL, (void**)&src);
     if (r == ALOOPER_POLL_ERROR) break;
     if (src) src->process(a, src);
 #ifdef LUDENS_PROBE
     if (g_probe) {
       if (g_probe_started) probe_step(), usleep(16667); /* about 60 steps a second, as frames */
+      continue;
+    }
+    if (g_os_probe) {
+      if (g_os_probe_state == 1) {
+        os_android_poll();
+        if (os_probe_step()) LOG("LUDENS_OS %s", os_probe_result()), g_os_probe_state = 2;
+        usleep(16667);
+      }
       continue;
     }
 #endif

@@ -4,6 +4,8 @@
     <!-- played with a gamepad, a keyboard or the on-screen pad: a touch screen is not required (TV, Chromebook) -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <!-- net_send / net_poll: the WebSocket (WebSocket.java); granted at install -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- the phone's motor and gamepad rumble (Haptics.java); granted at install, no prompt -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- asked at run time, only when the game opens them (os_dev_camera_open, os_dev_mic_open) -->
