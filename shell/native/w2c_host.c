@@ -32,7 +32,10 @@ struct w2c_env {
 static w2c_app g_app;
 w2c_app* host_app(void) { return &g_app; }
 
-static wasm_rt_memory_t* mem(void) { return w2c_app_memory(&g_app); }
+/* The memory the imports read and write: the app's, unless a host runs a second module (w2c_android.c's device probe)
+ * and points this at that module's memory while it calls it. */
+static wasm_rt_memory_t* g_mem;
+static wasm_rt_memory_t* mem(void) { return g_mem ? g_mem : w2c_app_memory(&g_app); }
 static u8* at(u64 ptr) { return mem()->data + ptr; }
 static int in_bounds(u64 ptr, u64 n) { return ptr <= mem()->size && n <= mem()->size - ptr; }
 

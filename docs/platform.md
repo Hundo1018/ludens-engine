@@ -176,9 +176,9 @@ events). Nothing in `app/` uses these seams yet.
 ## Device seams (issue #135)
 
 Built on 2026-11-24 for phases 1 and 2 of the issue: a trait, an in-memory backend and a web backend for each of haptics,
-motion, screen, pointer lock, camera and microphone. Not built: the native Android shell backends (phase 3, after
-ludens-core ROADMAP 17.104) and geolocation, share, clipboard and notifications (phase 4). Nothing in `app/main.mojo` uses
-these seams yet, like the identity and cloud save seams before them.
+motion, screen, pointer lock, camera and microphone. Phase 3, the Android shell's backends, built 2026-12-07 (table
+below). Not built: geolocation, share, clipboard and notifications (phase 4). `app/main.mojo` uses only haptics
+(`GameMode.haptics`); a game uses the other seams through `app/os_device.mojo` directly.
 
 | Seam | Trait and memory backend | Web backend (`app/os_device.mojo`) | Browser API the host uses (`shell/web/device_host.mjs`) |
 |---|---|---|---|
@@ -201,15 +201,21 @@ strength. A game raises waves from `GameMode.haptics()`; `app/main.mojo` plays e
 of the first gamepad (strongest step, weak motor at half, the wave's length) where there is no motor. The demo game buzzes
 `[18, 255, 30, 0, 60, 70]` on a jump.
 
-| Android shell (haptics) | |
+| Android shell (`shell/native/w2c_android.c`, `w2c_android_dev.c`, `Haptics.java`, `Device.java`) | |
 |---|---|
-| `capabilities()` | `HAP_VIBRATE` if the default vibrator has a motor, `HAP_AMPLITUDE` if it has amplitude control, `HAP_RUMBLE` if a connected input device has a vibrator |
-| `vibrate` / `vibrate_pattern` | `VibrationEffect.createWaveform` with a leading 0 ms wait (Android's waveform starts off) |
-| `rumble(pad, ...)` | pad n is the gamepad in input slot n; two vibrators: strong and weak motor in parallel (`CombinedVibration`), one: the stronger value |
-| permission | `VIBRATE` in the manifest, granted at install; `request_permission` answers at once |
+| Haptics | `HAP_VIBRATE` if the default vibrator has a motor, `HAP_AMPLITUDE` if it has amplitude control, `HAP_RUMBLE` if a connected input device has a vibrator; patterns and waves through `VibrationEffect.createWaveform` (a leading 0 ms wait: Android's waveform starts off); `rumble(pad, ...)` on the gamepad in input slot `pad`, strong and weak motors in parallel where it has two (`CombinedVibration`). `VIBRATE` is granted at install |
+| Motion | NDK sensors, 60 Hz, read on the game thread: accelerometer (m/s^2; Android's device axes are the W3C ones), gyroscope (rad/s to deg/s), game rotation vector turned into alpha / beta / gamma (R = Rz(alpha) Rx(beta) Ry(gamma), gamma kept in [-90, 90)). No permission |
+| Screen | fullscreen = system bars hidden (the shell starts so, and with the screen kept on: `state()` starts at fullscreen + wake), wake = `FLAG_KEEP_SCREEN_ON`, orientation lock = `setRequestedOrientation` (portrait / landscape follow the sensor, any = full sensor), unlock = the manifest's. Unlike a browser, leaving fullscreen does not release an orientation lock |
+| Pointer lock | `View.requestPointerCapture`; relative moves while captured; refused when no capture comes within 500 ms |
+| Camera | NDK Camera2, the front camera when there is one, the largest YUV size within the asked one, turned upright (sensor and display rotation) and converted to RGBA (BT.601 full range) on the image reader's thread; the newest frame is kept and skipped frames counted, as on the web |
+| Microphone | AAudio input, mono f32 at the asked rate (the packet carries the rate the device runs at), a ring of one second that drops the oldest and counts them |
+| Permissions | `CAMERA` and `RECORD_AUDIO` at run time: `availability()` is PROMPT before the first ask and while Android would ask again, DENIED after "don't ask again"; an open asks first, as `getUserMedia` does |
 
-Planned for the native Android shell (phase 3, not built): `SensorManager`, Camera2 and `AudioRecord`. Phase 4
-(geolocation, Web Share, notifications) has no trait yet.
+`scripts/android_apk.py --run` launches the APK a second time with the extra `ludens_device_probe`: `app/device_probe.mojo`,
+built in as a second wasm2c module, calls every seam against the emulator's devices and logs `LUDENS_DEVICE {...}`
+(CI artifact `apk`: `logcat_device.txt`, `camera.png`).
+
+Not on Android yet: geolocation, sharing, notifications (phase 4, no trait).
 
 **Availability.** `availability()` is `AVAIL_UNSUPPORTED` (no such API here, or an insecure page), `AVAIL_PROMPT` (usable
 after a request), `AVAIL_GRANTED` or `AVAIL_DENIED`. `request_permission(id)` (haptics, motion, camera, microphone) answers

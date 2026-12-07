@@ -39,18 +39,21 @@ public class MainActivity extends GameActivity {
     static final int VPAD_DEVICE = 3;
     static int vpadButton(int b) { return 400 + 20 * VPAD_DEVICE + b; }
 
-    static native void nativeConfig(boolean script);
+    static native void nativeConfig(boolean script, boolean probe);
+    static native void nativeDevice(int kind, int id, int a, int b, float x, float y);
     static native void nativeInput(int kind, int key, int action, float x, float y);
     static native void nativeUi(float textScale, float left, float top, float right, float bottom, int zh);
 
     private PadView padView;
     private Haptics haptics;
+    private Device device;
     private Insets cutout = Insets.NONE;
 
     @Override
     protected void onCreate(Bundle state) {
-        nativeConfig(getIntent().getBooleanExtra("ludens_script", false));
-        haptics = new Haptics(this); // before super.onCreate: the game thread may ask for it as soon as it starts
+        nativeConfig(getIntent().getBooleanExtra("ludens_script", false), getIntent().getBooleanExtra("ludens_device_probe", false));
+        haptics = new Haptics(this); // before super.onCreate: the game thread may ask for these as soon as it starts
+        device = new Device(this);
         super.onCreate(state);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -78,6 +81,12 @@ public class MainActivity extends GameActivity {
             @Override public void button(int b, boolean down, float x, float y) { nativeInput(EV_MOUSE_BUTTON, b, down ? DOWN : UP, x, y); }
             @Override public void scroll(float dy) { nativeInput(EV_SCROLL, 0, 0, 0, dy); }
         });
+        padView.captureChanged = () -> device.pointerChanged(padView.hasPointerCapture());
+        padView.setOnCapturedPointerListener((v, e) -> padView.onCaptured(e, new PadView.Mouse() {
+            @Override public void move(float dx, float dy) { nativeDevice(Device.DE_POINTER_DELTA, 0, 0, 0, dx, dy); }
+            @Override public void button(int b, boolean down, float x, float y) { }
+            @Override public void scroll(float dy) { }
+        }));
         addContentView(padView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ViewCompat.setOnApplyWindowInsetsListener(padView, (v, insets) -> {
             cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
@@ -103,6 +112,21 @@ public class MainActivity extends GameActivity {
     int hapticCancel() { return haptics.cancel(); }
     int hapticPlayed() { return haptics.played; }
 
+    // Called by w2c_android_dev.c on the game thread (the other os_dev_* imports).
+    int devPermState(int dev) { return device.permState(dev); }
+    void devRequestPermission(int dev) { device.requestPermission(dev); }
+    int devHasMic() { return device.hasMic(); }
+    int devDisplayRotation() { return device.displayRotation(); }
+    void devScreen(int id, int op, int arg) { device.screen(id, op, arg); }
+    int devScreenState() { return device.screenFlags; }
+    void devPointer(int id, int on) { device.pointer(id, on != 0, padView); }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        device.permissionAnswered(code);
+    }
+
     private void hideBars() {
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -125,7 +149,7 @@ public class MainActivity extends GameActivity {
     @Override
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
-        if (focus) hideBars();
+        if (focus && (device == null || device.fullscreenWanted())) hideBars();
     }
 
     // A gamepad or a keyboard in use hides the on-screen pad; the next touch shows it again.

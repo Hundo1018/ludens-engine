@@ -46,6 +46,9 @@ static u64 g_start_ns; /* clock when the app started */
 static f64 g_last_dt;  /* the last frame's step, s */
 static int g_paused;  /* in the background or without a window: no frames, no sound */
 static int g_script;  /* this launch replays the CI script first (set by MainActivity before the window) */
+static int g_probe;   /* this launch runs the device probe instead of the game (w2c_android_dev.c) */
+static int g_probe_started;
+static char g_files_dir[512]; /* the app's private files directory */
 static u64 g_inputs;  /* app_input events sent, all sources */
 
 /* ---- input from the Java side (UI thread) ------------------------------------------------------------------- */
@@ -62,9 +65,11 @@ static pthread_mutex_t q_lock = PTHREAD_MUTEX_INITIALIZER;
 static float ui_scale = 1, ui_l, ui_t, ui_r, ui_b;
 static int ui_zh, ui_dirty;
 
-JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeConfig(JNIEnv* env, jclass c, jboolean script) {
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeConfig(JNIEnv* env, jclass c, jboolean script,
+                                                                       jboolean probe) {
   (void)env, (void)c;
   g_script = script ? 1 : 0;
+  g_probe = probe ? 1 : 0;
 }
 
 JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeInput(JNIEnv* env, jclass c, jint kind, jint key,
@@ -447,13 +452,14 @@ static void load_assets(struct android_app* a) {
 
 /* ---- device imports (os_dev_*, shell/web/device_host.mjs for the web): haptics through MainActivity / Haptics.java -- */
 
-enum { DEV_HAPTICS = 1, AVAIL_UNSUPPORTED = 0, AVAIL_GRANTED = 2, KIND_PERMISSION = 32 };
 enum { HAP_OK = 0, HAP_INVALID = -3, HAP_UNSUPPORTED = -5, MAX_VIBRATE_MS = 5000, MAX_STEPS = 32 };
 
 static JNIEnv* jenv;      /* the game thread's, attached in android_main */
 static jobject jactivity; /* MainActivity */
 static jmethodID m_caps, m_pattern, m_wave, m_rumble, m_cancel, m_played;
 static u64 haptic_calls;
+
+static void dev_jni_init(jclass c);
 
 static void jni_init(struct android_app* a) {
   (*a->activity->vm)->AttachCurrentThread(a->activity->vm, &jenv, NULL);
@@ -465,6 +471,7 @@ static void jni_init(struct android_app* a) {
   m_rumble = (*jenv)->GetMethodID(jenv, c, "hapticRumble", "(IIII)I");
   m_cancel = (*jenv)->GetMethodID(jenv, c, "hapticCancel", "()I");
   m_played = (*jenv)->GetMethodID(jenv, c, "hapticPlayed", "()I");
+  dev_jni_init(c);
   (*jenv)->DeleteLocalRef(jenv, c);
 }
 
@@ -484,22 +491,7 @@ static int jcall_int(jmethodID m, ...) {
 
 static int haptic_caps(void) { return jcall_int(m_caps); }
 
-u32 w2c_env_os_dev_state(struct w2c_env* env, u32 dev) {
-  (void)env;
-  return dev == DEV_HAPTICS && haptic_caps() > 0 ? AVAIL_GRANTED : AVAIL_UNSUPPORTED;
-}
-
-u32 w2c_env_os_dev_caps(struct w2c_env* env, u32 dev) {
-  (void)env;
-  return dev == DEV_HAPTICS ? (u32)haptic_caps() : 0;
-}
-
-/* Haptics needs no prompt on Android (VIBRATE is granted at install): the answer is queued at once, as on the web. */
-u32 w2c_env_os_dev_permission_request(struct w2c_env* env, u32 dev, u32 id) {
-  u8 payload[2] = {(u8)dev, (u8)w2c_env_os_dev_state(env, dev)};
-  queue(KIND_PERMISSION, id, 0, payload, 2);
-  return HAP_OK;
-}
+#include "w2c_android_dev.c" /* the other device imports and the device probe: motion, screen, pointer, camera, mic */
 
 u32 w2c_env_os_dev_vibrate(struct w2c_env* env, u64 ptr, u32 count) {
   (void)env;
@@ -588,6 +580,16 @@ static void resume_app(struct android_app* a) {
 }
 
 static void on_cmd(struct android_app* a, int32_t cmd) {
+#ifdef LUDENS_PROBE
+  if (g_probe) {
+    if (cmd == APP_CMD_INIT_WINDOW && !g_probe_started) {
+      wasm_rt_init();
+      g_probe_started = probe_start();
+      LOG("device probe %s", g_probe_started ? "started" : "failed to start");
+    }
+    return;
+  }
+#endif
   switch (cmd) {
     case APP_CMD_INIT_WINDOW:
       if (!a->window) break;
@@ -654,6 +656,7 @@ static void step(struct android_app* a) {
     read_input(a);
     poll_pads(dt);
     drain_java();
+    dev_poll();
   }
   g_last_ns = now;
   g_last_dt = dt;
@@ -683,6 +686,7 @@ static void step(struct android_app* a) {
 void android_main(struct android_app* a) {
   a->onAppCmd = on_cmd;
   jni_init(a);
+  snprintf(g_files_dir, sizeof g_files_dir, "%s", a->activity->internalDataPath ? a->activity->internalDataPath : ".");
   android_app_set_key_event_filter(a, key_filter);
   android_app_set_motion_event_filter(a, motion_filter);
   static const int32_t axes[] = {AMOTION_EVENT_AXIS_Z,        AMOTION_EVENT_AXIS_RZ,    AMOTION_EVENT_AXIS_HAT_X,
@@ -691,10 +695,16 @@ void android_main(struct android_app* a) {
   for (size_t i = 0; i < sizeof axes / sizeof *axes; i++) GameActivityPointerAxes_enableAxis(axes[i]);
   while (!a->destroyRequested) {
     struct android_poll_source* src = NULL;
-    int running = g_id && a->window && !g_paused;
+    int running = (g_id && a->window && !g_paused) || g_probe_started;
     int r = ALooper_pollOnce(running ? 0 : -1, NULL, NULL, (void**)&src);
     if (r == ALOOPER_POLL_ERROR) break;
     if (src) src->process(a, src);
+#ifdef LUDENS_PROBE
+    if (g_probe) {
+      if (g_probe_started) probe_step(), usleep(16667); /* about 60 steps a second, as frames */
+      continue;
+    }
+#endif
     if (g_id && a->window && !g_paused) step(a);
   }
   audio_close();
