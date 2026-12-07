@@ -23,6 +23,7 @@
 #define W2C_NO_MAIN
 #define W2C_HOST_CLIPBOARD /* w2c_android_os.c */
 #define W2C_HOST_NET
+#define W2C_HOST_SVC
 #include "w2c_host.c"
 
 #include <aaudio/AAudio.h>

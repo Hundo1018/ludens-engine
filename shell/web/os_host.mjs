@@ -12,6 +12,7 @@ import { browserDevice, createDeviceImports } from "./device_host.mjs";
 // (id of the request; status 0 ok, 1 not found, 2 error). Asynchronous work never calls back into wasm: its result
 // is queued and the game takes it with os_poll inside a frame (ludens-wasm-rt's re-entry rule).
 // os_crash_arm(ptr, len) and `crash.capture(error)` (#147) are in crash_host.mjs; the report goes to the same storage.
+//   os_svc_available(svc) -> 0, os_svc_request(...) -> -5: no store or ads on the web (app/os_service.mojo)
 // The device imports (os_dev_*: haptics, motion, screen, pointer lock, camera, microphone; #135) are in device_host.mjs, and use the same os_poll queue.
 // What it cannot do, on purpose (Play policy, ludens-engine #23): load code, run commands, install anything, or touch a
 // path outside the app's own storage. File paths are relative, `/`-separated, with no `.` / `..` / empty segment.
@@ -76,6 +77,9 @@ export function createOsImports(rt, { clipboard = globalThis.navigator?.clipboar
     env: {
       ...dev.env,
       ...crash.env,
+      // In-app purchases and ads (app/os_service.mojo, docs/store-ads.md): a web page has no store and no ad network.
+      os_svc_available(svc) { return 0; },
+      os_svc_request(svc, op, id, ptr, len) { status.refused++; return -5; },
       os_clipboard_write(ptr, len) {
         if (!clipboard || Number(len) > MAX_CLIPBOARD_BYTES) { status.refused++; return -1; }
         const text = rt.str(ptr, len);

@@ -7,6 +7,7 @@ owner, chosen by what the packet is:
     kind 1 (clipboard text)                     -> the clipboard consumer
     kind 32 (device permission result, #135)    -> one queue per device (the packet's first payload byte)
     kinds 33 to 39 (other device results)       -> one queue per kind: the device seams (app/os_device.mojo)
+    kinds 25 to 31 (store and ads results)      -> one queue per kind: OsStore, OsAds (app/os_service.mojo)
     anything else                               -> dropped and counted in `foreign()`
 
 An owner takes only its own queue (`take_profile`, `take_file`, `take_clipboard`, `take_device`, `take_permission`; each pumps first), so a packet waits until
@@ -17,13 +18,14 @@ An `OsRouter` is a handle: a copy shares the queues, so the app gives the same r
 from std.memory import alloc
 from os import os_poll
 from platform.device import DEV_KIND_COUNT, DEV_KIND_FIRST, KIND_DEV_PERMISSION
-from platform.packets import PACKET_HEADER, PacketQueue
+from platform.packets import KIND_ADS_SHOW, KIND_STORE_PRODUCTS, PACKET_HEADER, PacketQueue
 
 comptime PROFILE_READ_ID: Int32 = 117  # the request id the input profile read is made with (app/profile.mojo)
 comptime ROUTER_CAP = 4 * 1024 * 1024
 comptime _KIND_CLIPBOARD = 1
 comptime _KIND_FILE = 2
 comptime _PER_PUMP = 256
+comptime _SERVICE_KINDS = KIND_ADS_SHOW - KIND_STORE_PRODUCTS + 1
 
 
 struct _Inbox(Movable):
@@ -32,6 +34,7 @@ struct _Inbox(Movable):
     var clipboard: PacketQueue
     var devices: List[PacketQueue]
     var permissions: List[PacketQueue]
+    var services: List[PacketQueue]
     var rx: List[UInt8]
     var foreign: Int
     var oversized: Int
@@ -45,6 +48,9 @@ struct _Inbox(Movable):
         for _ in range(DEV_KIND_COUNT):
             self.devices.append(PacketQueue())
             self.permissions.append(PacketQueue())
+        self.services = List[PacketQueue]()
+        for _ in range(_SERVICE_KINDS):
+            self.services.append(PacketQueue())
         self.rx = List[UInt8](length=cap, fill=0)
         self.foreign = 0
         self.oversized = 0
@@ -85,6 +91,8 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
                 _ = self._p[].permissions[Int(self._p[].rx[PACKET_HEADER])].push(bytes^)
             elif kind > KIND_DEV_PERMISSION and kind < DEV_KIND_FIRST + DEV_KIND_COUNT:
                 _ = self._p[].devices[kind - DEV_KIND_FIRST].push(bytes^)
+            elif kind >= KIND_STORE_PRODUCTS and kind <= KIND_ADS_SHOW:
+                _ = self._p[].services[kind - KIND_STORE_PRODUCTS].push(bytes^)
             else:
                 self._p[].foreign += 1
 
@@ -114,6 +122,19 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
             return 0
         self.pump()
         return self._p[].permissions[device].poll(buf, cap)
+
+    def take_service(self, kind: Int, buf: UInt64, cap: Int) -> Int:
+        """The next store or ads result of packet kind `kind` (KIND_STORE_* or KIND_ADS_*). Same return values as `take_file`."""
+        if kind < KIND_STORE_PRODUCTS or kind > KIND_ADS_SHOW:
+            return 0
+        self.pump()
+        return self._p[].services[kind - KIND_STORE_PRODUCTS].poll(buf, cap)
+
+    def service_dropped(self) -> Int:
+        var n = 0
+        for i in range(_SERVICE_KINDS):
+            n += self._p[].services[i].dropped()
+        return n
 
     def device_dropped(self) -> Int:
         """Device results dropped for being larger than the caller's `cap`, over every device queue."""

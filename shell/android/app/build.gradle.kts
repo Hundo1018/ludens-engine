@@ -21,6 +21,8 @@ android {
         targetSdk = 36
         versionCode = propOr("ludens.versionCode", "1").toInt()
         versionName = propOr("ludens.versionName", "0.1")
+        // AdMob's app id (AdsHost.java). Google's test app id unless the game's own is given.
+        manifestPlaceholders["admobAppId"] = propOr("ludens.admobAppId", "ca-app-pub-3940256099942544~3347511713")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             cmake {
@@ -70,6 +72,9 @@ dependencies {
     bundletool("com.android.tools.build:bundletool:1.18.3") // the AAB checks and APK sets of android_apk.py --aab
     implementation("androidx.games:games-activity:4.4.2")
     implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("com.android.billingclient:billing:9.1.0") // Billing.java
+    implementation("com.google.android.gms:play-services-ads:25.5.0") // AdsHost.java
+    implementation("com.google.android.ump:user-messaging-platform:4.0.0") // consent before ads (AdsHost.java)
 }
 
 // `gradle :app:bundletool -Pludens.bundletoolArgs="validate --bundle=..."` (space-separated, no spaces inside an argument).

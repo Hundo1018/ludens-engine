@@ -403,6 +403,7 @@ def run_os_probe(adb: str, problems: list[str]) -> dict:
             bad = w2c_host.check_crash_report(report, w2c_host.CRASH_CONTEXT)
             print(f"  crash report pulled: {len(report)} bytes, {'ok' if not bad else bad}")
             problems += bad
+    res["services"] = run_services_probe(adb, problems)
     files = sh([adb, "shell", "run-as", APP_ID, "find", "files/ludens", "-type", "f"]).split()
     res["files"] = files
     print("  files:", files)
@@ -508,6 +509,56 @@ def run_aab(timeout_s: int, expect: Path | None) -> dict:
     r["equal"] = r["equal"] and not r["crashed"]
     print("release build from the bundle:", r)
     return r
+
+
+def run_services_probe(adb: str, problems: list[str]) -> dict | None:
+    """Os probe phase 3 (w2c_os_probe.c): Play Billing answers a consent, a product query and a purchase (on an emulator
+    without the Play Store or an account, with an error naming the reason), and Google's test interstitial is loaded and
+    shown. While it is on screen: a screenshot (build/android/ad.png), then back and taps on the corners until the
+    probe sees it closed."""
+    sh([adb, "shell", "am", "force-stop", APP_ID])
+    sh([adb, "logcat", "-c"])
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", "3"])
+
+    def log() -> str:
+        return sh([adb, "logcat", "-d", "-s", "ludens:*"])
+    t0 = time.time()
+    while time.time() - t0 < 120 and "LUDENS_AD_SHOWN" not in log() and "LUDENS_OS" not in log():
+        time.sleep(1)
+    shown = "LUDENS_AD_SHOWN" in log()
+    if shown:
+        time.sleep(3)
+        png_ = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
+        (BUILD / "ad.png").write_bytes(png_)
+        w, h = map(int, re.search(r"(\d+)x(\d+)", sh([adb, "shell", "wm", "size"]).splitlines()[-1]).groups())
+        if w < h:
+            w, h = h, w
+        dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
+        corners = [(w - 24 * dp, 24 * dp), (24 * dp, 24 * dp), (w - 40 * dp, 40 * dp), (40 * dp, 40 * dp)]
+        for i in range(24):
+            if "LUDENS_OS" in log():
+                break
+            if i % 2 == 0:
+                sh([adb, "shell", "input", "keyevent", "KEYCODE_BACK"])
+            else:
+                x, y = corners[(i // 2) % len(corners)]
+                sh([adb, "shell", "input", "tap", str(int(x)), str(int(y))])
+            time.sleep(2.5)
+    while time.time() - t0 < 240 and "LUDENS_OS" not in log():
+        time.sleep(1)
+    full = sh([adb, "logcat", "-d"])
+    (BUILD / "logcat_os3.txt").write_text(full)
+    m = re.search(r"LUDENS_OS (\{.*\})", log())
+    if not m:
+        problems.append("os probe phase 3 wrote no LUDENS_OS line (build/android/logcat_os3.txt)")
+        return None
+    d = json.loads(m.group(1))
+    print("store and ads:", m.group(1))
+    if not d.get("ok"):
+        problems.append(f"store / ads probe failed: {m.group(1)}")
+    if "FATAL EXCEPTION" in full or "Fatal signal" in full:
+        problems.append("the app crashed in os probe phase 3 (build/android/logcat_os3.txt)")
+    return d
 
 
 def main() -> int:

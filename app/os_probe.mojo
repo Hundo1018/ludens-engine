@@ -2,6 +2,8 @@
 from std.memory import alloc
 from std.os import abort
 from os_crash import os_crash_arm
+from os_router import OsRouter
+from os_service import OsAds, OsStore
 from os_cloud_save import OsCloudSave
 from os import os_clipboard_read_request, os_clipboard_write, os_file_read_request, os_file_write, os_poll
 
@@ -76,3 +78,80 @@ def p_trap(x: Int32) abi("C") -> Int32:
     if x != 0:
         abort("p_trap")
     return x
+
+
+struct _Services(Movable):
+    """OsStore and OsAds over one router, for the native os probe (shell/native/w2c_os_probe.c, phase 3)."""
+
+    var store: OsStore
+    var ads: OsAds
+
+    def __init__(out self):
+        var r = OsRouter(64 * 1024)
+        self.store = OsStore(r)
+        self.ads = OsAds(r)
+
+
+def _sv(h: UInt64) -> UnsafePointer[_Services, MutAnyOrigin]:
+    return UnsafePointer[_Services, MutAnyOrigin](unsafe_from_address=Int(h))
+
+
+@export
+def p_sv_new() abi("C") -> UInt64:
+    var p = alloc[_Services](1)
+    p.unsafe_write(_Services())
+    return UInt64(Int(p))
+
+
+@export
+def p_st_avail(h: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].store.availability())
+
+
+@export
+def p_st_query(h: UInt64, id: Int32, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Product ids, one per line."""
+    var ids = List[String]()
+    for s in _str(ptr, Int(length)).split("\n"):
+        ids.append(String(s))
+    return Int32(_sv(h)[].store.query(Int(id), ids))
+
+
+@export
+def p_st_purchase(h: UInt64, id: Int32, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].store.purchase(Int(id), _str(ptr, Int(length))))
+
+
+@export
+def p_st_owned(h: UInt64, id: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].store.owned(Int(id)))
+
+
+@export
+def p_st_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].store.poll(buf, Int(cap)))
+
+
+@export
+def p_ad_avail(h: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].ads.availability())
+
+
+@export
+def p_ad_consent(h: UInt64, id: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].ads.consent(Int(id)))
+
+
+@export
+def p_ad_load(h: UInt64, id: Int32, format: Int32, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    return Int32(_sv(h)[].ads.load(Int(id), Int(format), _str(ptr, Int(length))))
+
+
+@export
+def p_ad_show(h: UInt64, id: Int32, format: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].ads.show(Int(id), Int(format)))
+
+
+@export
+def p_ad_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
+    return Int32(_sv(h)[].ads.poll(buf, Int(cap)))

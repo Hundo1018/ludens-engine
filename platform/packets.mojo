@@ -36,6 +36,13 @@ comptime KIND_LOBBY_ENTERED = 21
 comptime KIND_LOBBY_MEMBER_JOINED = 22
 comptime KIND_LOBBY_MEMBER_LEFT = 23
 comptime KIND_LOBBY_LEFT = 24
+comptime KIND_STORE_PRODUCTS = 25  # platform/store.mojo
+comptime KIND_STORE_PURCHASE = 26
+comptime KIND_STORE_FINISH = 27
+comptime KIND_STORE_OWNED = 28
+comptime KIND_ADS_CONSENT = 29  # platform/ads.mojo
+comptime KIND_ADS_LOAD = 30
+comptime KIND_ADS_SHOW = 31
 
 
 def packet(kind: Int, id: Int, status: Int, payload: List[UInt8]) -> List[UInt8]:

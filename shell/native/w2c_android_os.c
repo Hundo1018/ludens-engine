@@ -6,6 +6,8 @@
  *                                     status 0 with the UTF-8 text, 2 when the clipboard is empty or not readable
  *   net_send(ptr, len)             -> 0 queued or sent; -1 with no socket or a closed one (net_host.mjs)
  *   net_poll(buf, cap)             -> bytes of the next received packet, 0 when none, -1 when it does not fit (dropped)
+ *   os_svc_available(svc)          -> AVAIL_* of the store (1, Play Billing) or ads (2, AdMob) service (Services.java)
+ *   os_svc_request(svc, op, id, ptr, len) -> 0; the result comes back as a KIND_STORE_* / KIND_ADS_* packet
  *
  * The socket is WebSocket.java, opened by MainActivity when launched with the string extra ludens_ws (the web shell's
  * ?ws=). Java calls nativeClip and nativeNet from its own threads; they only queue, and the game thread takes the
@@ -13,7 +15,11 @@
 
 enum { MAX_CLIPBOARD_BYTES = 1 << 20, NET_INBOX = 1024 };
 
-static jmethodID m_clip_write, m_clip_read, m_net_send;
+static jmethodID m_clip_write, m_clip_read, m_net_send, m_svc_avail, m_svc_request;
+enum { SVC_QUEUE = 256 };
+static Packet svc_q[SVC_QUEUE];
+static int svc_n;
+static u64 svc_dropped;
 static pthread_mutex_t os_lock = PTHREAD_MUTEX_INITIALIZER;
 static u8* clip_text; /* a clipboard result waiting for the game thread */
 static int clip_len = -1, clip_status;
@@ -27,6 +33,8 @@ static void os_jni_init(jclass c) {
   m_clip_write = (*jenv)->GetMethodID(jenv, c, "clipWrite", "([B)V");
   m_clip_read = (*jenv)->GetMethodID(jenv, c, "clipRead", "()V");
   m_net_send = (*jenv)->GetMethodID(jenv, c, "netSend", "([B)I");
+  m_svc_avail = (*jenv)->GetMethodID(jenv, c, "svcAvailable", "(I)I");
+  m_svc_request = (*jenv)->GetMethodID(jenv, c, "svcRequest", "(III[B)I");
 }
 
 static jbyteArray jbytes(const u8* p, u64 n) {
@@ -91,9 +99,32 @@ JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeNetConnecting(JN
   pthread_mutex_unlock(&os_lock);
 }
 
-/* On the game thread, before each frame: a clipboard result becomes an os_poll packet. */
+/* A store or ads result from Billing.java / AdsHost.java (any thread): kept until the game thread's next poll. */
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeSvc(JNIEnv* env, jclass c, jint kind, jint id,
+                                                                    jint status, jbyteArray text) {
+  (void)c;
+  jsize n = text ? (*env)->GetArrayLength(env, text) : 0;
+  u8* b = malloc(6 + (size_t)n);
+  b[0] = (u8)kind;
+  u32 uid = (u32)id;
+  memcpy(b + 1, &uid, 4);
+  b[5] = (u8)status;
+  if (n) (*env)->GetByteArrayRegion(env, text, 0, n, (jbyte*)(b + 6));
+  pthread_mutex_lock(&os_lock);
+  if (svc_n == SVC_QUEUE) {
+    free(b);
+    svc_dropped++;
+  } else {
+    svc_q[svc_n++] = (Packet){b, 6 + (u64)n};
+  }
+  pthread_mutex_unlock(&os_lock);
+}
+
+/* On the game thread, before each frame: a clipboard result and store / ads results become os_poll packets. */
 static void os_android_poll(void) {
   pthread_mutex_lock(&os_lock);
+  for (int i = 0; i < svc_n; i++) queue_packet(svc_q[i]);
+  svc_n = 0;
   if (clip_len >= 0) {
     queue(KIND_CLIPBOARD, 0, (u8)clip_status, clip_text, (u64)clip_len);
     free(clip_text);
@@ -122,6 +153,21 @@ u32 w2c_env_os_clipboard_read_request(struct w2c_env* env) {
   }
   (*jenv)->CallVoidMethod(jenv, jactivity, m_clip_read);
   return jexception() ? (u32)-1 : 0;
+}
+
+u32 w2c_env_os_svc_available(struct w2c_env* env, u32 svc) {
+  (void)env;
+  return m_svc_avail ? (u32)jcall_int(m_svc_avail, (jint)svc) : 0;
+}
+
+u32 w2c_env_os_svc_request(struct w2c_env* env, u32 svc, u32 op, u32 id, u64 ptr, u64 len) {
+  (void)env;
+  if (!m_svc_request) return (u32)-5;
+  if (len > (1 << 16) || !in_bounds(ptr, len)) return (u32)-3;
+  jbyteArray a = jbytes(at(ptr), len);
+  jint r = (*jenv)->CallIntMethod(jenv, jactivity, m_svc_request, (jint)svc, (jint)op, (jint)id, a);
+  (*jenv)->DeleteLocalRef(jenv, a);
+  return jexception() ? (u32)-5 : (u32)r;
 }
 
 u32 w2c_env_net_send(struct w2c_env* env, u64 ptr, u64 len) {

@@ -17,6 +17,8 @@
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
     <application android:label="Ludens" android:hasCode="true" android:theme="@style/Theme.Ludens"
         android:appCategory="game">
+        <!-- AdMob (AdsHost.java): the app id from build.gradle.kts (Google's test id unless ludens.admobAppId is set) -->
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:screenOrientation="sensorLandscape" android:resizeableActivity="true">

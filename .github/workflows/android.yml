@@ -127,6 +127,8 @@ jobs:
             build/android/logcat_os1.txt
             build/android/logcat_os2.txt
             build/android/crash_report.bin
+            build/android/logcat_os3.txt
+            build/android/ad.png
             build/android/ludens-release.aab
             build/android/logcat_release.txt
             build/android/report.json
