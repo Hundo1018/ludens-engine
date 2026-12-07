@@ -8,6 +8,10 @@ wgpu-native drawing to the activity's window through Vulkan.
                                                  # compare meshHash and game hash with node, then screenshot the HUD
                                                  # and pad, send touches and keys, go to the background and back,
                                                  # and read the input and sound counts from logcat
+    pixi run -e wasm android-apk -- --aab        # also build/android/ludens-release.aab: R8, signed with the upload key
+                                                 # (LUDENS_UPLOAD_KEYSTORE, or a throwaway test key), bundletool
+                                                 # validate, download size per ABI, target SDK, 16 KB alignment;
+                                                 # with --run its APKs are installed and run through the script too
 
 Everything it needs is fetched into build/ and checked against a pinned hash: the Android SDK command-line tools
 (then platform 36, build-tools 36.0.0, platform-tools, NDK r30 through sdkmanager), Gradle, and wgpu-native's Android
@@ -137,6 +141,22 @@ def fetch_wgpu() -> Path:
     return libs
 
 
+def gradle(tasks: list[str], props: dict | None = None, env: dict | None = None) -> str:
+    """Gradle on shell/android with the paths CMake and the build script need (the C that build_apk wrote)."""
+    sdk, exe, libs = fetch_sdk(), fetch_gradle(), fetch_wgpu()
+    base = {"ludens.ndkVersion": ndk_version(), "ludens.w2c": w2c_host.OUT / "gpu", "ludens.wabt": w2c_host.wabt_prefix(),
+            "ludens.native": ROOT / "shell/native", "ludens.wgpuInclude": w2c_host.DEPS / "wgpu-mojo/ffi/include",
+            "ludens.wgpuLibs": libs, "ludens.assets": stage_assets(), **(props or {})}
+    return sh([str(exe), "-p", str(PROJECT), "--no-daemon", "--console=plain", *(f"-P{k}={v}" for k, v in base.items()),
+               *tasks], env={**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk), **(env or {})})
+
+
+def bundletool(*args: str) -> str:
+    """bundletool (Google's Maven, resolved by Gradle: the `bundletool` task of app/build.gradle.kts)."""
+    out = gradle(["-q", ":app:bundletool"], {"ludens.bundletoolArgs": " ".join(args)})
+    return out
+
+
 def build_apk(wasm: Path, reuse: bool) -> dict:
     w2c = w2c_host.OUT / "gpu"
     if not (reuse and (w2c / "app.c").is_file() and (w2c / "wgpu_imports.c").is_file()):
@@ -146,15 +166,8 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
                          w2c / "stubs_android.c")
     build_probe(w2c / "probe")
     w2c_host.os_probe_c(w2c / "osp")
-    sdk, gradle, libs = fetch_sdk(), fetch_gradle(), fetch_wgpu()
-    wabt = w2c_host.wabt_prefix()
-    env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk)}
-    props = {"ludens.ndkVersion": ndk_version(), "ludens.w2c": w2c, "ludens.wabt": wabt,
-             "ludens.native": ROOT / "shell/native", "ludens.wgpuInclude": w2c_host.DEPS / "wgpu-mojo/ffi/include",
-             "ludens.wgpuLibs": libs, "ludens.assets": stage_assets()}
     t0 = time.perf_counter()
-    sh([str(gradle), "-p", str(PROJECT), "--no-daemon", "--console=plain",
-        *(f"-P{k}={v}" for k, v in props.items()), "assembleDebug"], env=env)
+    gradle(["assembleDebug"])
     secs = time.perf_counter() - t0
     apk = next((PROJECT / "app/build/outputs/apk/debug").glob("*.apk"))
     out = BUILD / "ludens-debug.apk"
@@ -398,6 +411,105 @@ def run_os_probe(adb: str, problems: list[str]) -> dict:
     return res
 
 
+def upload_key() -> tuple[Path, dict]:
+    """The upload key: LUDENS_UPLOAD_KEYSTORE (with LUDENS_UPLOAD_STORE_PASSWORD, optional LUDENS_UPLOAD_KEY_PASSWORD
+    and LUDENS_UPLOAD_ALIAS) when set, the real one kept outside the repository. Otherwise a throwaway key made here
+    (build/android/upload-test.jks), good for checking the bundle and installing it on a test device, never for Play."""
+    if os.environ.get("LUDENS_UPLOAD_KEYSTORE"):
+        if not os.environ.get("LUDENS_UPLOAD_STORE_PASSWORD"):
+            sys.exit("LUDENS_UPLOAD_KEYSTORE is set but LUDENS_UPLOAD_STORE_PASSWORD is not")
+        return Path(os.environ["LUDENS_UPLOAD_KEYSTORE"]), {"alias": os.environ.get("LUDENS_UPLOAD_ALIAS", "upload")}
+    ks = BUILD / "upload-test.jks"
+    pw = "ludens-test-only"
+    if not ks.is_file():
+        sh(["keytool", "-genkeypair", "-keystore", str(ks), "-storepass", pw, "-keypass", pw, "-alias", "upload",
+            "-keyalg", "RSA", "-keysize", "4096", "-validity", "10000", "-dname", "CN=Ludens test upload key"])
+    os.environ["LUDENS_UPLOAD_STORE_PASSWORD"] = pw
+    os.environ.pop("LUDENS_UPLOAD_KEY_PASSWORD", None)
+    return ks, {"alias": "upload", "test_key": True}
+
+
+def password_file() -> Path:
+    """The upload key's password in a file only this user can read (bundletool takes pass: or file:, and pass: would
+    put it on a command line); removed by the caller's next run."""
+    f = BUILD / "upload.pass"
+    f.touch(mode=0o600)
+    f.chmod(0o600)
+    f.write_text(os.environ["LUDENS_UPLOAD_STORE_PASSWORD"])
+    return f
+
+
+def build_aab(version_code: int, version_name: str) -> dict:
+    """The release bundle Play takes: R8-shrunk Java, the native code of both ABIs, signed with the upload key; then
+    bundletool's validation, the download size per device from its APK set, and checks Play makes at upload: target
+    SDK, 16 KB-aligned native libraries, a version code."""
+    ks, key = upload_key()
+    t0 = time.perf_counter()
+    gradle(["bundleRelease"], {"ludens.uploadStore": ks, "ludens.uploadAlias": key["alias"],
+                               "ludens.versionCode": version_code, "ludens.versionName": version_name})
+    secs = time.perf_counter() - t0
+    aab = BUILD / "ludens-release.aab"
+    shutil.copy(next((PROJECT / "app/build/outputs/bundle/release").glob("*.aab")), aab)
+    bundletool("validate", f"--bundle={aab}")
+    apks = BUILD / "ludens-release.apks"
+    apks.unlink(missing_ok=True)
+    aapt2 = SDK / f"build-tools/{SDK_PACKAGES[1].split(';')[1]}/aapt2"
+    bundletool("build-apks", f"--bundle={aab}", f"--output={apks}", f"--aapt2={aapt2}", f"--ks={ks}", f"--ks-key-alias={key['alias']}",
+               f"--ks-pass=file:{password_file()}")
+    sizes = bundletool("get-size", "total", f"--apks={apks}", "--dimensions=ABI")
+    manifest = bundletool("dump", "manifest", f"--bundle={aab}")
+    target = re.search(r'targetSdkVersion="(\d+)"', manifest)
+    listing = sh(["unzip", "-l", str(aab)])
+    libs = {m[1]: int(m[0]) for m in re.findall(r"^\s*(\d+)\s+\S+\s+\S+\s+(base/lib/\S+\.so)$", listing, re.M)}
+    readelf = SDK / f"ndk/{ndk_version()}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+    align = {}
+    for lib in libs:
+        so = BUILD / "check" / "aab" / lib
+        so.parent.mkdir(parents=True, exist_ok=True)
+        so.write_bytes(subprocess.run(["unzip", "-p", str(aab), lib], capture_output=True, check=True).stdout)
+        a = re.findall(r"^\s*LOAD\s.*\s(0x[0-9a-f]+)$", sh([str(readelf), "-lW", str(so)]), re.M)
+        align[lib] = min(int(x, 16) for x in a) if a else 0
+    info = {"aab": str(aab.relative_to(ROOT)), "aab_bytes": aab.stat().st_size, "gradle_s": secs,
+            "version_code": version_code, "version_name": version_name, "target_sdk": int(target.group(1)) if target else 0,
+            "download_bytes_by_abi": sizes.strip(), "libs": libs, "lib_load_align": align,
+            "test_key": key.get("test_key", False)}
+    print(f"{info['aab']}: {info['aab_bytes']:,} bytes, gradle {secs:.0f} s, targetSdk {info['target_sdk']}, "
+          f"versionCode {version_code}{', throwaway test key' if info['test_key'] else ''}")
+    print("  download size by ABI (bundletool get-size total):\n    " + sizes.strip().replace("\n", "\n    "))
+    problems = [f"{k} LOAD segments aligned to {v} bytes, Play needs 16 KB" for k, v in align.items() if v < 16384]
+    if info["target_sdk"] < 35:
+        problems.append(f"targetSdkVersion {info['target_sdk']}: Play needs 35 or later")
+    for prob in problems:
+        print("FAIL:", prob)
+    info["problems"] = problems
+    return info
+
+
+def run_aab(timeout_s: int, expect: Path | None) -> dict:
+    """The APKs Play would serve to the connected device, from the bundle (bundletool install-apks), run through the
+    script: the release build (R8, no debugger) must give the same hashes."""
+    adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
+    if APP_ID in sh([adb, "shell", "pm", "list", "packages"]):
+        sh([adb, "uninstall", APP_ID])  # the debug build is signed with another key
+    bundletool("install-apks", f"--apks={BUILD / 'ludens-release.apks'}", f"--adb={adb}")
+    sh([adb, "logcat", "-c"])
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true"])
+    t0, m = time.time(), None
+    while time.time() - t0 < timeout_s and not m:
+        m = re.search(r"LUDENS_RESULT (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+        time.sleep(2)
+    log = sh([adb, "logcat", "-d"])
+    (BUILD / "logcat_release.txt").write_text(log)
+    if not m:
+        return {"equal": False, "error": "no LUDENS_RESULT from the release build (build/android/logcat_release.txt)"}
+    r = json.loads(m.group(1))
+    r["equal"] = w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True
+    r["crashed"] = "FATAL EXCEPTION" in log or "Fatal signal" in log
+    r["equal"] = r["equal"] and not r["crashed"]
+    print("release build from the bundle:", r)
+    return r
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wasm", type=Path, default=ROOT / "build/app.wasm")
@@ -406,6 +518,10 @@ def main() -> int:
     ap.add_argument("--run", action="store_true", help="install and run on the adb device")
     ap.add_argument("--expect", type=Path, help="with --run: compare the hashes with this report.json's node run")
     ap.add_argument("--timeout", type=int, default=300)
+    ap.add_argument("--aab", action="store_true", help="also the signed release bundle (build/android/ludens-release.aab), "
+                    "checked with bundletool; with --run, its APKs installed and run")
+    ap.add_argument("--version-code", type=int, default=1)
+    ap.add_argument("--version-name", default="0.1")
     a = ap.parse_args()
     BUILD.mkdir(parents=True, exist_ok=True)
     rep = {}
@@ -414,11 +530,18 @@ def main() -> int:
             sys.exit(f"{a.wasm} missing: run `pixi run -e wasm build-wasm` first")
         rep["build"] = build_apk(a.wasm, a.reuse)
     ok = True
+    if a.aab and not a.no_build:
+        rep["aab"] = build_aab(a.version_code, a.version_name)
+        ok = not rep["aab"]["problems"]
     if a.run:
         if a.no_build:
             fetch_sdk()
         rep["run"] = run_on_device(a.expect, a.timeout)
-        ok = rep["run"]["equal"]
+        ok = ok and rep["run"]["equal"]
+        if a.aab:
+            upload_key()  # the password bundletool's APK set was signed with
+            rep["release"] = run_aab(a.timeout, a.expect)
+            ok = ok and rep["release"]["equal"]
     (BUILD / "report.json").write_text(json.dumps(rep, indent=1))
     return 0 if ok else 1
 
