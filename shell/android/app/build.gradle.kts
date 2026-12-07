@@ -68,6 +68,9 @@ android {
 
 dependencies {
     bundletool("com.android.tools.build:bundletool:1.18.3") // the AAB checks and APK sets of android_apk.py --aab
+    // bundletool 1.18.3's pom leaves out the Kotlin runtime that its shaded ddmlib needs for install-apks
+    // (NoClassDefFoundError kotlin/jvm/internal/Intrinsics as soon as a device is attached).
+    bundletool("org.jetbrains.kotlin:kotlin-stdlib:2.2.10")
     implementation("androidx.games:games-activity:4.4.2")
     implementation("androidx.appcompat:appcompat:1.7.1")
 }
