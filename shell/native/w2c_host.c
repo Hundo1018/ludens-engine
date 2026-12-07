@@ -148,6 +148,16 @@ static void queue(u8 kind, u32 id, u8 status, const u8* payload, u64 n) {
   pending[npending++] = (Packet){b, 6 + n};
 }
 
+/* A whole packet made elsewhere (malloc'd; the queue takes it, or frees it when full). */
+static void queue_packet(Packet p) {
+  if (npending == MAX_PACKETS) {
+    free(p.bytes);
+    dropped++;
+    return;
+  }
+  pending[npending++] = p;
+}
+
 static void deliver_pending(void) {
   if (inbox_head == ninbox) inbox_head = ninbox = 0;
   for (int i = 0; i < npending; i++) {
@@ -321,6 +331,21 @@ u32 w2c_env_os_clipboard_read_request(struct w2c_env* env) {
   (void)env;
   refused++;
   return (u32)-1;
+}
+#endif
+
+/* ---- os_svc_*: no store and no ads (the Android shell defines W2C_HOST_SVC: Play Billing and AdMob) ------------ */
+
+#ifndef W2C_HOST_SVC
+u32 w2c_env_os_svc_available(struct w2c_env* env, u32 svc) {
+  (void)env, (void)svc;
+  return 0;
+}
+
+u32 w2c_env_os_svc_request(struct w2c_env* env, u32 svc, u32 op, u32 id, u64 ptr, u64 len) {
+  (void)env, (void)svc, (void)op, (void)id, (void)ptr, (void)len;
+  refused++;
+  return (u32)-5;
 }
 #endif
 

@@ -6,6 +6,8 @@
  *            storage is refused; the clipboard round trip; then arm a 40-byte crash context and trap inside the module:
  *            the host catches the trap and writes saves/crash/pending.
  *   phase 2  read probe/a.bin and saves/crash/pending again: both must have outlived the process.
+ *   phase 3  (Android) the store and ads services: consent, a product query and a purchase answered by Play Billing,
+ *            Google's test interstitial loaded, shown and closed.
  *
  * Each step runs once a frame (os_probe_step returns 1 when done) so asynchronous results, like the Android clipboard
  * on the UI thread, arrive between steps as they would between game frames. The result is one JSON line,
@@ -100,11 +102,100 @@ static void os_crash(void) {
   os_ok &= arm == 0 && t == WASM_RT_TRAP_UNREACHABLE && written;
 }
 
+/* ---- phase 3: the store and ads services (app/os_service.mojo) against the host's real ones -------------------
+ * The Play Billing answer depends on the device (no Play Store or no signed-in account: an error with the Billing
+ * response name); the ad is Google's test interstitial, which always fills. Between `shown` and `closed` the host's
+ * script (android_apk.py) takes a screenshot and closes the ad. */
+
+static u64 sv;
+static int sv_consent = -1, sv_query = -1, sv_purchase = -1, sv_load = -1, sv_show_err = -1, ad_shown, ad_closed;
+static char sv_consent_text[64], sv_query_text[256], sv_purchase_text[256], sv_load_text[256], sv_show_text[256];
+static int ad_shown_step, ad_closed_step;
+
+static void sv_text(char* out, size_t cap, const u8* p, int64_t n) {
+  size_t k = 0;
+  for (int64_t i = 0; i < n && k + 1 < cap; i++) out[k++] = (p[i] == '"' || p[i] == '\\' || p[i] < 32) ? ' ' : (char)p[i];
+  out[k] = 0;
+}
+
+static void sv_take(void) {
+  for (int which = 0; which < 2; which++) {
+    for (;;) {
+      int n = which == 0 ? (int)OSP(st_poll, sv, opk, 1 << 20) : (int)OSP(ad_poll, sv, opk, 1 << 20);
+      if (n < 6) break;
+      u8* b = oat(opk);
+      u32 id;
+      memcpy(&id, b + 1, 4);
+      int st = b[5];
+      const u8* t = b + 6;
+      int64_t len = n - 6;
+      if (id == 51) sv_consent = st, sv_text(sv_consent_text, sizeof sv_consent_text, t, len);
+      else if (id == 52) sv_query = st, sv_text(sv_query_text, sizeof sv_query_text, t, len);
+      else if (id == 53) sv_purchase = st, sv_text(sv_purchase_text, sizeof sv_purchase_text, t, len);
+      else if (id == 54) sv_load = st, sv_text(sv_load_text, sizeof sv_load_text, t, len);
+      else if (id == 55) {
+        if (st != 0) sv_show_err = st, sv_text(sv_show_text, sizeof sv_show_text, t, len);
+        else if (len == 5 && memcmp(t, "shown", 5) == 0) ad_shown = 1, ad_shown_step = os_wait;
+        else if (len == 6 && memcmp(t, "closed", 6) == 0) ad_closed = 1, ad_closed_step = os_wait;
+      }
+    }
+  }
+}
+
+#define TEST_INTERSTITIAL "ca-app-pub-3940256099942544/1033173712"
+
+static int os_probe_services(void) {
+  if (os_stage == 0) {
+    sv = OSP(sv_new);
+    u64 q = ostr(obuf, "ludens_test_coins");
+    OJ(",\"storeAvail\":%d,\"adsAvail\":%d", (int)OSP(st_avail, sv), (int)OSP(ad_avail, sv));
+    int rc = (int)OSP(ad_consent, sv, 51);
+    int rq = (int)OSP(st_query, sv, 52, obuf, q);
+    int rp = (int)OSP(st_purchase, sv, 53, obuf, q);
+    OJ(",\"requests\":[%d,%d,%d]", rc, rq, rp);
+    os_stage = 1, os_wait = 0;
+    return 0;
+  }
+  sv_take();
+  if (os_stage == 1) {
+    if ((sv_consent < 0 || sv_query < 0 || sv_purchase < 0) && os_wait < 1800) return 0;
+    u64 u = ostr(obuf, TEST_INTERSTITIAL);
+    OJ(",\"loadRequest\":%d", (int)OSP(ad_load, sv, 54, 1, obuf, u));
+    os_stage = 2, os_wait = 0;
+    return 0;
+  }
+  if (os_stage == 2) {
+    if (sv_load < 0 && os_wait < 1800) return 0;
+    if (sv_load == 0) OJ(",\"showRequest\":%d", (int)OSP(ad_show, sv, 55, 1));
+    os_stage = 3, os_wait = 0;
+    return 0;
+  }
+  if (os_stage == 3) {
+    if (sv_load == 0 && !ad_closed && sv_show_err < 0 && os_wait < 3600) {
+#ifdef __ANDROID__
+      if (ad_shown && ad_shown_step == os_wait) __android_log_print(ANDROID_LOG_INFO, "ludens", "LUDENS_AD_SHOWN");
+#endif
+      return 0;
+    }
+    OJ(",\"consent\":{\"status\":%d,\"text\":\"%s\"},\"query\":{\"status\":%d,\"text\":\"%s\"},"
+       "\"purchase\":{\"status\":%d,\"text\":\"%s\"},\"load\":{\"status\":%d,\"text\":\"%s\"},"
+       "\"show\":{\"shown\":%d,\"closed\":%d,\"error\":\"%s\",\"stepsOnScreen\":%d}",
+       sv_consent, sv_consent_text, sv_query, sv_query_text, sv_purchase, sv_purchase_text, sv_load, sv_load_text,
+       ad_shown, ad_closed, sv_show_text, ad_closed ? ad_closed_step - ad_shown_step : -1);
+    /* Billing: an answer (any status) must come back; the test ad must load, show and close. */
+    os_ok &= sv_consent >= 0 && sv_query >= 0 && sv_purchase >= 0 && sv_load == 0 && ad_shown && ad_closed;
+    os_stage = 4;
+    return 1;
+  }
+  return 1;
+}
+
 /* One step; 1 when the probe is done and ojson holds the result. */
 static int os_probe_step(void) {
   deliver_pending();
-  os_take();
   os_wait++;
+  if (os_phase == 3) return os_probe_services();
+  os_take();
   if (os_phase == 1) {
     switch (os_stage) {
       case 0: {

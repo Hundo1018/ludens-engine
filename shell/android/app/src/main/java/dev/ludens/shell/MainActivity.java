@@ -52,12 +52,14 @@ public class MainActivity extends GameActivity {
     static native void nativeClip(byte[] text);
     static native void nativeNet(int kind, byte[] data);
     static native void nativeNetConnecting();
+    static native void nativeSvc(int kind, int id, int status, byte[] text);
 
     private PadView padView;
     private Haptics haptics;
     private Device device;
     private Insets cutout = Insets.NONE;
     private WebSocket socket;
+    private Services services;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -77,6 +79,7 @@ public class MainActivity extends GameActivity {
                 }
             });
         }
+        services = new Services(this, (kind, id, status, text) -> nativeSvc(kind, id, status, text.getBytes(StandardCharsets.UTF_8)));
         super.onCreate(state);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -220,6 +223,16 @@ public class MainActivity extends GameActivity {
     public int netSend(byte[] data) {
         WebSocket s = socket;
         return s == null ? -1 : s.send(data);
+    }
+
+    /** os_svc_available (app/os_service.mojo): AVAIL_* of the store (1) or ads (2) service. */
+    public int svcAvailable(int svc) {
+        return services.available(svc);
+    }
+
+    /** os_svc_request: 0 queued (the result comes back through nativeSvc), -5 no such service. */
+    public int svcRequest(int svc, int op, int id, byte[] text) {
+        return services.request(svc, op, id, new String(text, StandardCharsets.UTF_8));
     }
 
     @Override

@@ -63,11 +63,12 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `ui/testing.mojo` | Deterministic helpers for testing ui/ (ludens-engine #17): a seeded generator, random layout trees and a hash of the rectangles they lay out to. | Lcg, box, fnv, font_parity_hashes, hash_tree, layout_parity_hash (+2) |  | tests/ui_layout.mojo |
 | `ui/text.mojo` | Line breaking for UI text (ludens-engine #17): UTF-8 decoding and greedy wrapping with CJK rules. | Cp, GlyphMetrics, Line, break_lines, decode_utf8, is_space (+4) |  | tests/ui_loc.mojo, tests/ui_text.mojo |
 
-### platform (23 modules)
+### platform (25 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
 | `platform/achievements.mojo` | The Achievements seam (docs/platform.md): achievements and integer stats, in one seam because every listed backend (Steam, Google Play Games) has both. | Achievements, CheatGuard, LocalAchievements | docs/console.md, docs/platform.md | tests/console.mojo, tests/platform_services.mojo |
+| `platform/ads.mojo` | The Ads seam (docs/store-ads.md): full-screen and rewarded ads, and a banner, through the platform's ad network (Google AdMob on Android). | Ads, MemoryAds, unit_ok | AGENT.md, docs/store-ads.md | tests/platform_store.mojo |
 | `platform/camera.mojo` | The Camera seam (docs/platform.md, "Device seams"): RGBA8 video frames copied into a buffer the game owns. | Camera, MemoryCamera | docs/platform.md | tests/platform_device.mojo |
 | `platform/cloud_save.mojo` | The CloudSave seam (docs/platform.md): named slots of bytes (for example the output of ludens-core's ld_world_save), written and read asynchronously. | CloudSave, MemoryCloudSave | docs/platform.md | tests/game_save.mojo, tests/platform_save.mojo, tests/platform_services.mojo |
 | `platform/crash_report.mojo` | Crash reports (docs/telemetry.md, issue #147): saved when the game crashes, sent on the next launch. | CrashFrame, CrashReport, CrashReporter, CrashUpload, decode_crash, encode_crash (+1) | AGENT.md, docs/telemetry.md | tests/platform_telemetry.mojo |
@@ -78,12 +79,13 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/lobby.mojo` | The Lobby seam (docs/platform.md): create, join and leave a named lobby, and hear who else is in it. | Lobby, MemoryLobby, MemoryLobbyHub | docs/platform.md | tests/platform_services.mojo |
 | `platform/microphone.mojo` | The Microphone seam (docs/platform.md, "Device seams"): mono f32 samples, nominally in [-1, 1], taken once per tick. | MemoryMicrophone, Microphone | docs/platform.md | tests/platform_device.mojo |
 | `platform/motion.mojo` | The Motion seam: accelerometer, gyroscope and orientation, read once per tick (docs/platform.md, "Device seams"). | MemoryMotion, Motion | docs/platform.md | tests/platform_device.mojo |
-| `platform/packets.mojo` | The result queue of the request / poll seams (identity, achievements, cloud save, lobby; docs/platform.md). | PacketQueue, packet, text_bytes | docs/platform.md | tests/console.mojo, tests/platform_device.mojo, tests/platform_save.mojo |
+| `platform/packets.mojo` | The result queue of the request / poll seams (identity, achievements, cloud save, lobby; docs/platform.md). | PacketQueue, packet, text_bytes | docs/platform.md, docs/store-ads.md | tests/console.mojo, tests/platform_device.mojo, tests/platform_save.mojo |
 | `platform/png.mojo` | A PNG writer for the photo mode's capture (game/photo_camera.mojo, docs/photo-mode.md, issue #146). | crc32, crc32_table, encode_png | docs/console.md | tests/platform_png.mojo |
 | `platform/pointer_lock.mojo` | The PointerLock seam: mouse look (docs/platform.md, "Device seams"). | MemoryPointerLock, PointerLock | docs/platform.md | tests/platform_device.mojo |
 | `platform/save_store.mojo` | Save games over the CloudSave seam (docs/save-games.md, issue #122): slots, an autosave slot, a profile kept apart from the run saves, a version per save with a stepwise migration chain, a checksum, and a write that n... | DecodedFile, Migrator, SaveEvent, SaveStore, decode_save, encode_save (+5) | AGENT.md, docs/capability-gaps.md, docs/save-games.md | tests/console.mojo, tests/game_save.mojo, tests/outbox_forward.mojo |
 | `platform/screen.mojo` | The Screen seam: fullscreen, orientation lock, wake lock (docs/platform.md, "Device seams"). | MemoryScreen, Screen, op_cap | docs/platform.md | tests/platform_device.mojo |
 | `platform/socket.mojo` | libc sockets for the native Transport backends (platform/transport_udp.mojo, platform/transport_tcp.mojo), through `external_call`. | SockAddr, bind_to, close_fd, connect_to, errno, local_port (+6) | docs/platform.md | tests/platform_transport.mojo |
+| `platform/store.mojo` | The Store seam (docs/store-ads.md): in-app purchases through the platform's store (Google Play Billing on Android). | MemoryStore, Product, Purchase, Store, parse_products, parse_purchases (+3) | AGENT.md, docs/store-ads.md | tests/platform_store.mojo |
 | `platform/telemetry.mojo` | Telemetry events (docs/telemetry.md, issue #147): opt-in, a bounded queue, batches sent over the Transport seam. | TelEvent, Telemetry, clip_ascii, install_id_from, install_id_text | AGENT.md, docs/telemetry.md | tests/outbox_forward.mojo, tests/platform_telemetry.mojo |
 | `platform/transport.mojo` | The Transport seam (docs/platform.md): one connection to one peer that carries byte messages. | Transport, copy_bytes, poll_bytes, send_bytes | docs/platform.md, docs/telemetry.md | tests/outbox_forward.mojo, tests/platform_telemetry.mojo, tests/platform_transport.mojo |
 | `platform/transport_memory.mojo` | In-memory Transport backend: two ends of one pipe in the same process, for tests and for a local game whose server runs in the same program. | MemoryPipe, MemoryTransport | docs/platform.md | tests/outbox_forward.mojo, tests/platform_telemetry.mojo, tests/platform_transport.mojo |
@@ -91,7 +93,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (113 modules)
+### app (114 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -142,9 +144,10 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/os_cloud_save.mojo` | CloudSave over the web host's file imports (os_file_write, os_file_read_request, os_poll; shell/web/os_host.mjs), so a save lives in the browser's origin-private file system. | OsCloudSave | docs/platform.md, docs/save-games.md |  |
 | `app/os_crash.mojo` | The crash import (issue #147, docs/telemetry.md): where the packed crash context lies in wasm memory. | arm_web, os_crash_arm | docs/telemetry.md |  |
 | `app/os_device.mojo` | The web backends of the device seams (platform/haptics.mojo and the others) over the `os_dev_*` imports of shell/web/device_host.mjs, declared by wasm.toml's `os_*` pattern. | WebCamera, WebHaptics, WebMicrophone, WebMotion, WebPointerLock, WebScreen (+24) | README.md, docs/platform.md |  |
-| `app/os_probe.mojo` | A module that only calls the os_* imports, so a test can drive them from JS (tests/test_os.mjs). | p_clip_request, p_clip_write, p_crash_arm, p_cs_new, p_cs_poll, p_cs_read (+5) | docs/native-shell.md |  |
+| `app/os_probe.mojo` | A module that only calls the os_* imports, so a test can drive them from JS (tests/test_os.mjs). | p_ad_avail, p_ad_consent, p_ad_load, p_ad_poll, p_ad_show, p_clip_request (+16) | docs/native-shell.md |  |
 | `app/os_router.mojo` | The one reader of `os_poll`. | OsRouter | docs/platform.md |  |
 | `app/os_router_probe.mojo` | A module with the input profile, the save seam and the clipboard all reading results through one `OsRouter`, so a test can have their requests in flight together (tests/test_os_router.mjs). | Bundle, p_foreign, p_jump_key_is_j, p_new, p_poll_clipboard, p_poll_profile (+4) |  |  |
+| `app/os_service.mojo` | The store and ads imports (docs/store-ads.md) and the seams over them: OsStore (platform/store.mojo) and OsAds (platform/ads.mojo). | OsAds, OsStore, os_svc_available, os_svc_request, svc_request | AGENT.md, docs/store-ads.md |  |
 | `app/palette_table.mojo` | A frame's skinning palette with shared poses (ludens-engine#71, second half): instances that show the same sampled pose point at one copy of its matrices, so a crowd's palette cost follows the number of distinct poses... | PaletteTable |  | tests/palette_table.mojo |
 | `app/parity.mojo` | Native / web parity probe: one fixed schedule on the shared Sim, hashed. | main, parity_run, run | README.md |  |
 | `app/particle_bench.mojo` | Frame cost of the particle simulation for n live particles, on wasm64 and native from one source (#121). | main, particle_bench_run, run |  |  |

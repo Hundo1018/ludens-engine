@@ -126,5 +126,16 @@ const rt2 = await instantiate(readFileSync(wasm), { libs: [(r) => (os = createOs
 const [q, ql] = rt2.str_in("x");
 check(rt2.call("p_clip_write", q, ql) === -1 && rt2.call("p_clip_request") === -1, "without a clipboard both clipboard calls return -1");
 
+// no store and no ads on the web (app/os_service.mojo): unavailable, and a valid request is refused by the host (-5),
+// an invalid one by the Mojo seam before it reaches the host (-3)
+const sv = rt2.call("p_sv_new");
+check(rt2.call("p_st_avail", sv) === 0 && rt2.call("p_ad_avail", sv) === 0, "OsStore / OsAds: AVAIL_UNSUPPORTED on the web");
+const [pid, pidl] = rt2.str_in("coins_100");
+check(rt2.call("p_st_purchase", sv, 1, pid, pidl) === -5 && rt2.call("p_st_owned", sv, 2) === -5, "a purchase and owned(): -5 unsupported");
+const [bad, bl] = rt2.str_in("Coins 100");
+check(rt2.call("p_st_purchase", sv, 3, bad, bl) === -3, "a bad product id: -3 before the host");
+const [unit, ul] = rt2.str_in("ca-app-pub-3940256099942544/1033173712");
+check(rt2.call("p_ad_load", sv, 4, 1, unit, ul) === -5 && rt2.call("p_ad_load", sv, 5, 3, unit, ul) === -3, "an ad load: -5 unsupported; the banner format in load: -3");
+
 console.log(`os: ${passed} / ${passed + failed} checks`);
 process.exit(failed ? 1 : 0);

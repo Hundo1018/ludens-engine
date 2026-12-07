@@ -84,6 +84,15 @@ def sh(cmd: list[str], **kw) -> str:
     return w2c_host.sh(cmd, **kw)
 
 
+def dump_logcat(adb: str, *filters: str) -> str:
+    """The whole log for the artifacts. `adb logcat -d` can exit 255 with most of the log printed when the buffer
+    rotates under it (CI, os probe phase 2, with the ads SDK's services logging): keep what it printed."""
+    r = subprocess.run([adb, "logcat", "-d", *filters], capture_output=True, text=True, errors="replace", check=False)
+    if r.returncode:
+        print(f"adb logcat -d {' '.join(filters)} exited {r.returncode} after {len(r.stdout):,} chars: {r.stderr.strip()[-200:]}", file=sys.stderr)
+    return r.stdout
+
+
 def fetch(url: str, dest: Path, algo: str, digest: str) -> Path:
     if not dest.is_file():
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -205,7 +214,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
 
     def logcat() -> str:
-        return sh([adb, "logcat", "-d", "-s", "ludens:*", "wgpu:*", "AndroidRuntime:E"])
+        return dump_logcat(adb, "-s", "ludens:*", "wgpu:*", "AndroidRuntime:E")
 
     def wait_for(pattern: str, after: int, secs: int) -> re.Match | None:
         t = time.time()
@@ -234,7 +243,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     t0 = time.time()
     m = wait_for(r"LUDENS_RESULT (\{.*\})", 0, timeout_s)
     if not m:
-        log = sh([adb, "logcat", "-d"])
+        log = dump_logcat(adb)
         (BUILD / "logcat.txt").write_text(log)
         print("\n".join(ln for ln in log.splitlines() if "ludens" in ln or "wgpu" in ln or "FATAL" in ln or "DEBUG" in ln)[-4000:])
         sys.exit(f"no LUDENS_RESULT in logcat within {timeout_s} s (build/android/logcat.txt)")
@@ -283,7 +292,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     after_resume = wait_for(r"LUDENS_STATS", len(logcat()), 60)
     time.sleep(2)
     r["screenshot_resumed_bytes"] = shot("screen_resumed.png")
-    log = sh([adb, "logcat", "-d"])
+    log = dump_logcat(adb)
     (BUILD / "logcat.txt").write_text(log)
     tail = logcat()
     r["lifecycle"] = re.findall(r"(paused at frame \d+|resumed|new window \d+x\d+)", tail[mark:])
@@ -339,10 +348,10 @@ def run_device_probe(adb: str, problems: list[str]) -> dict | None:
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_device_probe", "true"])
     t0, line = time.time(), ""
     while time.time() - t0 < 300 and not line:
-        m = re.search(r"LUDENS_DEVICE (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+        m = re.search(r"LUDENS_DEVICE (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
         line = m.group(1) if m else ""
         time.sleep(2)
-    log = sh([adb, "logcat", "-d"])
+    log = dump_logcat(adb)
     (BUILD / "logcat_device.txt").write_text(log)
     if not line:
         problems.append("the device probe wrote no LUDENS_DEVICE line in 300 s (build/android/logcat_device.txt)")
@@ -378,10 +387,10 @@ def run_os_probe(adb: str, problems: list[str]) -> dict:
         sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", str(phase)])
         t0, line = time.time(), ""
         while time.time() - t0 < 120 and not line:
-            m = re.search(r"LUDENS_OS (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+            m = re.search(r"LUDENS_OS (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
             line = m.group(1) if m else ""
             time.sleep(1)
-        log = sh([adb, "logcat", "-d"])
+        log = dump_logcat(adb)
         (BUILD / f"logcat_os{phase}.txt").write_text(log)
         if not line:
             problems.append(f"os probe phase {phase} wrote no LUDENS_OS line (build/android/logcat_os{phase}.txt)")
@@ -403,6 +412,7 @@ def run_os_probe(adb: str, problems: list[str]) -> dict:
             bad = w2c_host.check_crash_report(report, w2c_host.CRASH_CONTEXT)
             print(f"  crash report pulled: {len(report)} bytes, {'ok' if not bad else bad}")
             problems += bad
+    res["services"] = run_services_probe(adb, problems)
     files = sh([adb, "shell", "run-as", APP_ID, "find", "files/ludens", "-type", "f"]).split()
     res["files"] = files
     print("  files:", files)
@@ -496,18 +506,71 @@ def run_aab(timeout_s: int, expect: Path | None) -> dict:
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true"])
     t0, m = time.time(), None
     while time.time() - t0 < timeout_s and not m:
-        m = re.search(r"LUDENS_RESULT (\{.*\})", sh([adb, "logcat", "-d", "-s", "ludens:*"]))
+        m = re.search(r"LUDENS_RESULT (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
         time.sleep(2)
-    log = sh([adb, "logcat", "-d"])
+    log = dump_logcat(adb)
     (BUILD / "logcat_release.txt").write_text(log)
     if not m:
-        return {"equal": False, "error": "no LUDENS_RESULT from the release build (build/android/logcat_release.txt)"}
+        crashed = "FATAL EXCEPTION" in log or "Fatal signal" in log
+        err = f"no LUDENS_RESULT from the release build{' (it crashed)' if crashed else ''} (build/android/logcat_release.txt)"
+        print("FAIL:", err)
+        return {"equal": False, "crashed": crashed, "error": err}
     r = json.loads(m.group(1))
     r["equal"] = w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True
     r["crashed"] = "FATAL EXCEPTION" in log or "Fatal signal" in log
     r["equal"] = r["equal"] and not r["crashed"]
     print("release build from the bundle:", r)
     return r
+
+
+def run_services_probe(adb: str, problems: list[str]) -> dict | None:
+    """Os probe phase 3 (w2c_os_probe.c): Play Billing answers a consent, a product query and a purchase (on an emulator
+    without the Play Store or an account, with an error naming the reason), and Google's test interstitial is loaded and
+    shown. While it is on screen: a screenshot (build/android/ad.png), then back and taps on the corners until the
+    probe sees it closed."""
+    sh([adb, "shell", "am", "force-stop", APP_ID])
+    sh([adb, "logcat", "-c"])
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", "3"])
+
+    def log() -> str:
+        return dump_logcat(adb, "-s", "ludens:*")
+    t0 = time.time()
+    while time.time() - t0 < 120 and "LUDENS_AD_SHOWN" not in log() and "LUDENS_OS" not in log():
+        time.sleep(1)
+    shown = "LUDENS_AD_SHOWN" in log()
+    if shown:
+        time.sleep(3)
+        png_ = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
+        (BUILD / "ad.png").write_bytes(png_)
+        w, h = map(int, re.search(r"(\d+)x(\d+)", sh([adb, "shell", "wm", "size"]).splitlines()[-1]).groups())
+        if w < h:
+            w, h = h, w
+        dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
+        corners = [(w - 24 * dp, 24 * dp), (24 * dp, 24 * dp), (w - 40 * dp, 40 * dp), (40 * dp, 40 * dp)]
+        for i in range(24):
+            if "LUDENS_OS" in log():
+                break
+            if i % 2 == 0:
+                sh([adb, "shell", "input", "keyevent", "KEYCODE_BACK"])
+            else:
+                x, y = corners[(i // 2) % len(corners)]
+                sh([adb, "shell", "input", "tap", str(int(x)), str(int(y))])
+            time.sleep(2.5)
+    while time.time() - t0 < 240 and "LUDENS_OS" not in log():
+        time.sleep(1)
+    full = dump_logcat(adb)
+    (BUILD / "logcat_os3.txt").write_text(full)
+    m = re.search(r"LUDENS_OS (\{.*\})", log())
+    if not m:
+        problems.append("os probe phase 3 wrote no LUDENS_OS line (build/android/logcat_os3.txt)")
+        return None
+    d = json.loads(m.group(1))
+    print("store and ads:", m.group(1))
+    if not d.get("ok"):
+        problems.append(f"store / ads probe failed: {m.group(1)}")
+    if "FATAL EXCEPTION" in full or "Fatal signal" in full:
+        problems.append("the app crashed in os probe phase 3 (build/android/logcat_os3.txt)")
+    return d
 
 
 def main() -> int:
