@@ -150,12 +150,15 @@ def fetch_wgpu() -> Path:
     return libs
 
 
+GAMES_APP_ID = [""]  # --games-app-id, for every Gradle run of this process
+
+
 def gradle(tasks: list[str], props: dict | None = None, env: dict | None = None) -> str:
     """Gradle on shell/android with the paths CMake and the build script need (the C that build_apk wrote)."""
     sdk, exe, libs = fetch_sdk(), fetch_gradle(), fetch_wgpu()
     base = {"ludens.ndkVersion": ndk_version(), "ludens.w2c": w2c_host.OUT / "gpu", "ludens.wabt": w2c_host.wabt_prefix(),
             "ludens.native": ROOT / "shell/native", "ludens.wgpuInclude": w2c_host.DEPS / "wgpu-mojo/ffi/include",
-            "ludens.wgpuLibs": libs, "ludens.assets": stage_assets(), **(props or {})}
+            "ludens.wgpuLibs": libs, "ludens.assets": stage_assets(), "ludens.gamesAppId": GAMES_APP_ID[0], **(props or {})}
     return sh([str(exe), "-p", str(PROJECT), "--no-daemon", "--console=plain", *(f"-P{k}={v}" for k, v in base.items()),
                *tasks], env={**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk), **(env or {})})
 
@@ -413,6 +416,7 @@ def run_os_probe(adb: str, problems: list[str]) -> dict:
             print(f"  crash report pulled: {len(report)} bytes, {'ok' if not bad else bad}")
             problems += bad
     res["services"] = run_services_probe(adb, problems)
+    res["games"] = run_games_probe(adb, problems)
     files = sh([adb, "shell", "run-as", APP_ID, "find", "files/ludens", "-type", "f"]).split()
     res["files"] = files
     print("  files:", files)
@@ -573,6 +577,34 @@ def run_services_probe(adb: str, problems: list[str]) -> dict | None:
     return d
 
 
+def run_games_probe(adb: str, problems: list[str]) -> dict | None:
+    """Os probe phase 4 (w2c_os_probe.c): Play Games (sign in, an achievement, a leaderboard score, a saved game written
+    and read back) and in-app review (Play's test flow and the real one). The answers depend on the device: without a
+    Play Games project id the requests are refused at once; an emulator without the Play Store answers the review with
+    an error. A screenshot is taken at the end (build/android/games.png) in case Play showed a screen of its own."""
+    sh([adb, "shell", "am", "force-stop", APP_ID])
+    sh([adb, "logcat", "-c"])
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", "4"])
+    t0, m = time.time(), None
+    while time.time() - t0 < 300 and not m:
+        m = re.search(r"LUDENS_OS (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
+        time.sleep(1)
+    png_ = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
+    (BUILD / "games.png").write_bytes(png_)
+    full = dump_logcat(adb)
+    (BUILD / "logcat_os4.txt").write_text(full)
+    if not m:
+        problems.append("os probe phase 4 wrote no LUDENS_OS line (build/android/logcat_os4.txt)")
+        return None
+    d = json.loads(m.group(1))
+    print("play games and review:", m.group(1))
+    if not d.get("ok"):
+        problems.append(f"play games / review probe failed: {m.group(1)}")
+    if "FATAL EXCEPTION" in full or "Fatal signal" in full:
+        problems.append("the app crashed in os probe phase 4 (build/android/logcat_os4.txt)")
+    return d
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wasm", type=Path, default=ROOT / "build/app.wasm")
@@ -583,9 +615,11 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--aab", action="store_true", help="also the signed release bundle (build/android/ludens-release.aab), "
                     "checked with bundletool; with --run, its APKs installed and run")
+    ap.add_argument("--games-app-id", default="", help="Play Games Services project id (Play Console); empty: Play Games off")
     ap.add_argument("--version-code", type=int, default=1)
     ap.add_argument("--version-name", default="0.1")
     a = ap.parse_args()
+    GAMES_APP_ID[0] = a.games_app_id
     BUILD.mkdir(parents=True, exist_ok=True)
     rep = {}
     if not a.no_build:

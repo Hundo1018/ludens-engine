@@ -8,6 +8,9 @@
  *   phase 2  read probe/a.bin and saves/crash/pending again: both must have outlived the process.
  *   phase 3  (Android) the store and ads services: consent, a product query and a purchase answered by Play Billing,
  *            Google's test interstitial loaded, shown and closed.
+ *   phase 4  (Android) Play Games and in-app review: sign in, an achievement, a leaderboard score, a saved game written
+ *            and read back, Play's test review flow and the real one. Without a Play Games project id every Play Games
+ *            request must be refused at once (-5); with one, each must be answered.
  *
  * Each step runs once a frame (os_probe_step returns 1 when done) so asynchronous results, like the Android clipboard
  * on the UI thread, arrive between steps as they would between game frames. The result is one JSON line,
@@ -18,7 +21,7 @@ static w2c_osp g_osp;
 static struct w2c_env g_osp_env;
 static int os_phase, os_stage, os_wait, os_ok = 1;
 static u64 obuf, opk; /* a 64 KiB buffer and a 1 MiB packet buffer in the probe's memory */
-static char ojson[2048];
+static char ojson[4096];
 static size_t ojl;
 static int got_a, got_missing, got_clip, a_equal, a_status = -1, missing_status = -1, clip_status = -1, clip_equal;
 static int crash_status = -1, rep_len, crash_magic, crash_sum_ok, crash_ctx_ok;
@@ -190,11 +193,81 @@ static int os_probe_services(void) {
   return 1;
 }
 
+/* ---- phase 4: Play Games (OsIdentity, OsAchievements, OsSavedGames) and in-app review (OsReview) -------------- */
+
+#define GM_N 7 /* sign in, unlock, stat, save, load, fake review, review: ids 61 to 67 */
+static int gm_req[GM_N], gm_status[GM_N] = {-1, -1, -1, -1, -1, -1, -1}, gm_len[GM_N], gm_save_equal = -1;
+static char gm_text[GM_N][160];
+static const char* GM_NAME[GM_N] = {"signIn", "unlock", "stat", "save", "load", "fakeReview", "review"};
+#define GM_SAVE_LEN 1000
+
+static void gm_take(void) {
+  for (int which = 0; which < 4; which++) {
+    for (;;) {
+      int n = which == 0   ? (int)OSP(gm_sign_in_poll, sv, opk, 1 << 20)
+              : which == 1 ? (int)OSP(gm_ach_poll, sv, opk, 1 << 20)
+              : which == 2 ? (int)OSP(gm_save_poll, sv, opk, 1 << 20)
+                           : (int)OSP(rv_poll, sv, opk, 1 << 20);
+      if (n < 6) break;
+      u8* b = oat(opk);
+      u32 id;
+      memcpy(&id, b + 1, 4);
+      if (id < 61 || id >= 61 + GM_N) continue;
+      int k = (int)id - 61;
+      gm_status[k] = b[5], gm_len[k] = n - 6;
+      if (k == 4 && b[5] == 0) {
+        gm_save_equal = gm_len[k] == GM_SAVE_LEN;
+        for (int i = 0; gm_save_equal && i < GM_SAVE_LEN; i++) gm_save_equal = b[6 + i] == a_byte(i);
+        snprintf(gm_text[k], sizeof gm_text[k], "%d bytes", gm_len[k]);
+      } else {
+        sv_text(gm_text[k], sizeof gm_text[k], b + 6, n - 6);
+      }
+    }
+  }
+}
+
+static int os_probe_games(void) {
+  if (os_stage == 0) {
+    sv = OSP(sv_new);
+    int avail = (int)OSP(gm_avail, sv), ravail = (int)OSP(rv_avail, sv);
+    OJ(",\"gamesAvail\":%d,\"reviewAvail\":%d", avail, ravail);
+    gm_req[0] = (int)OSP(gm_sign_in, sv, 61);
+    u64 al = ostr(obuf, "CgkIludens_probe_ach");
+    gm_req[1] = (int)OSP(gm_unlock, sv, 62, obuf, al);
+    u64 bl = ostr(obuf + 64, "CgkIludens_probe_board");
+    gm_req[2] = (int)OSP(gm_stat, sv, 63, obuf + 64, bl, (int64_t)1234);
+    u64 sl = ostr(obuf + 128, "ludens-probe");
+    for (int i = 0; i < GM_SAVE_LEN; i++) oat(obuf + 1024)[i] = a_byte(i);
+    gm_req[3] = (int)OSP(gm_save, sv, 64, obuf + 128, sl, obuf + 1024, GM_SAVE_LEN);
+    gm_req[4] = (int)OSP(gm_load, sv, 65, obuf + 128, sl);
+    gm_req[5] = (int)OSP(rv_request, sv, 66, 1);
+    gm_req[6] = (int)OSP(rv_request, sv, 67, 0);
+    OJ(",\"requests\":[%d,%d,%d,%d,%d,%d,%d]", gm_req[0], gm_req[1], gm_req[2], gm_req[3], gm_req[4], gm_req[5], gm_req[6]);
+    os_stage = 1, os_wait = 0;
+    return 0;
+  }
+  gm_take();
+  int waiting = 0;
+  for (int k = 0; k < GM_N; k++) waiting |= gm_req[k] == 0 && gm_status[k] < 0;
+  if (waiting && os_wait < 3600) return 0;
+  for (int k = 0; k < GM_N; k++)
+    OJ(",\"%s\":{\"request\":%d,\"status\":%d,\"text\":\"%s\"}", GM_NAME[k], gm_req[k], gm_status[k], gm_text[k]);
+  OJ(",\"saveEqual\":%d", gm_save_equal);
+  /* Every queued request was answered; the test review flow ends OK. Play Games: refused at once (-5) without a
+   * project id, otherwise any answer (an emulator without a signed-in Play Games account answers with an error). */
+  int ok = !waiting && gm_req[5] == 0 && gm_status[5] == 0 && gm_req[6] == 0;
+  for (int k = 0; k < 5; k++) ok &= gm_req[k] == 0 || gm_req[k] == -5;
+  os_ok &= ok;
+  os_stage = 2;
+  return 1;
+}
+
 /* One step; 1 when the probe is done and ojson holds the result. */
 static int os_probe_step(void) {
   deliver_pending();
   os_wait++;
   if (os_phase == 3) return os_probe_services();
+  if (os_phase == 4) return os_probe_games();
   os_take();
   if (os_phase == 1) {
     switch (os_stage) {

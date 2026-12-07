@@ -137,5 +137,18 @@ check(rt2.call("p_st_purchase", sv, 3, bad, bl) === -3, "a bad product id: -3 be
 const [unit, ul] = rt2.str_in("ca-app-pub-3940256099942544/1033173712");
 check(rt2.call("p_ad_load", sv, 4, 1, unit, ul) === -5 && rt2.call("p_ad_load", sv, 5, 3, unit, ul) === -3, "an ad load: -5 unsupported; the banner format in load: -3");
 
+// no Play Games and no in-app review on the web either (OsIdentity, OsAchievements, OsSavedGames, OsReview)
+check(rt2.call("p_gm_avail", sv) === 0 && rt2.call("p_rv_avail", sv) === 0, "Play Games / review: AVAIL_UNSUPPORTED on the web");
+const [ach, al] = rt2.str_in("CgkIabc123EAIQAQ");
+check(rt2.call("p_gm_sign_in", sv, 6) === -5 && rt2.call("p_gm_unlock", sv, 7, ach, al) === -5
+      && rt2.call("p_gm_stat", sv, 8, ach, al, 1234n) === -5 && rt2.call("p_rv_request", sv, 9, 0) === -5,
+      "sign in, unlock, a leaderboard score, a review: -5 unsupported");
+const [gslot, gsl] = rt2.str_in("run-1");
+const [badSlot, bsl] = rt2.str_in("run/1");
+check(rt2.call("p_gm_save", sv, 10, gslot, gsl, unit, ul) === -5 && rt2.call("p_gm_load", sv, 11, gslot, gsl) === -5,
+      "a saved game write and read: -5 unsupported");
+check(rt2.call("p_gm_save", sv, 12, badSlot, bsl, unit, ul) === -3 && rt2.call("p_gm_load", sv, 13, badSlot, bsl) === -3,
+      "a saved game slot with `/`: -3 before the host");
+
 console.log(`os: ${passed} / ${passed + failed} checks`);
 process.exit(failed ? 1 : 0);

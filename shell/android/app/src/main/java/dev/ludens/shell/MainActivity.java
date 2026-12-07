@@ -79,7 +79,7 @@ public class MainActivity extends GameActivity {
                 }
             });
         }
-        services = new Services(this, (kind, id, status, text) -> nativeSvc(kind, id, status, text.getBytes(StandardCharsets.UTF_8)));
+        services = new Services(this, MainActivity::nativeSvc);
         super.onCreate(state);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -225,14 +225,14 @@ public class MainActivity extends GameActivity {
         return s == null ? -1 : s.send(data);
     }
 
-    /** os_svc_available (app/os_service.mojo): AVAIL_* of the store (1) or ads (2) service. */
+    /** os_svc_available (app/os_service.mojo): AVAIL_* of the store (1), ads (2), Play Games (3) or review (4) service. */
     public int svcAvailable(int svc) {
         return services.available(svc);
     }
 
     /** os_svc_request: 0 queued (the result comes back through nativeSvc), -5 no such service. */
     public int svcRequest(int svc, int op, int id, byte[] text) {
-        return services.request(svc, op, id, new String(text, StandardCharsets.UTF_8));
+        return services.request(svc, op, id, text);
     }
 
     @Override

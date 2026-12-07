@@ -6,8 +6,9 @@
  *                                     status 0 with the UTF-8 text, 2 when the clipboard is empty or not readable
  *   net_send(ptr, len)             -> 0 queued or sent; -1 with no socket or a closed one (net_host.mjs)
  *   net_poll(buf, cap)             -> bytes of the next received packet, 0 when none, -1 when it does not fit (dropped)
- *   os_svc_available(svc)          -> AVAIL_* of the store (1, Play Billing) or ads (2, AdMob) service (Services.java)
- *   os_svc_request(svc, op, id, ptr, len) -> 0; the result comes back as a KIND_STORE_* / KIND_ADS_* packet
+ *   os_svc_available(svc)          -> AVAIL_* of the store (1, Play Billing), ads (2, AdMob), Play Games (3) or review (4)
+ *                                     service (Services.java)
+ *   os_svc_request(svc, op, id, ptr, len) -> 0; the result comes back as a packet of the service's kinds
  *
  * The socket is WebSocket.java, opened by MainActivity when launched with the string extra ludens_ws (the web shell's
  * ?ws=). Java calls nativeClip and nativeNet from its own threads; they only queue, and the game thread takes the
@@ -163,7 +164,7 @@ u32 w2c_env_os_svc_available(struct w2c_env* env, u32 svc) {
 u32 w2c_env_os_svc_request(struct w2c_env* env, u32 svc, u32 op, u32 id, u64 ptr, u64 len) {
   (void)env;
   if (!m_svc_request) return (u32)-5;
-  if (len > (1 << 16) || !in_bounds(ptr, len)) return (u32)-3;
+  if (len > (4u << 20) || !in_bounds(ptr, len)) return (u32)-3; /* MAX_SVC_REQUEST: a saved game and its slot */
   jbyteArray a = jbytes(at(ptr), len);
   jint r = (*jenv)->CallIntMethod(jenv, jactivity, m_svc_request, (jint)svc, (jint)op, (jint)id, a);
   (*jenv)->DeleteLocalRef(jenv, a);

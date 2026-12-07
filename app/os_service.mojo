@@ -14,28 +14,56 @@
                op 3 show      `format`
                op 4 banner    `unit \t top (0 or 1)`
                op 5 hide      empty (no result)
+    SVC_GAMES  op 1 sign in   the game's server client id or empty  -> KIND_SIGN_IN `player` or `player \t server auth code`
+               op 2 unlock    achievement id                        -> KIND_UNLOCK, the id
+               op 3 stat      `leaderboard id \t score`             -> KIND_STAT, the id
+               op 4 save      `slot \n` then the bytes              -> KIND_SAVE_WRITE, the slot
+               op 5 load      slot                                  -> KIND_SAVE_READ, the bytes (STATUS_NOT_FOUND: none)
+               op 6 show      empty: the achievements screen, or a leaderboard id (no result)
+    SVC_REVIEW op 1 review    empty, or `fake` for the store's test flow -> KIND_REVIEW
 
 The checks the in-memory seams make (product ids, units, formats) are made here before anything reaches the host, so
-the host only forwards. The Android shell answers with Google Play Billing and AdMob (shell/native/w2c_android_os.c,
-Billing.java, AdsHost.java)."""
+the host only forwards. The Android shell answers with Google Play Billing, AdMob, Play Games Services and Play's
+in-app review (shell/native/w2c_android_os.c, Billing.java, AdsHost.java, Games.java, ReviewHost.java).
+
+The Play Games seams fit the existing traits: OsIdentity (platform/identity.mojo; the token is the server auth code a
+game server trades for the player's identity, only when a server client id is given), OsAchievements
+(platform/achievements.mojo; `set_stat` submits a leaderboard score, the stat name being the leaderboard id) and
+OsSavedGames (platform/cloud_save.mojo; Play's saved games: a slot of 1 to 100 of `A-Z a-z 0-9 - . _ ~`, at most
+MAX_GAMES_SAVE bytes). Their router must be made with a cap of at least PACKET_HEADER + MAX_GAMES_SAVE for a save to
+be read back."""
 from std.ffi import external_call
 from std.memory import alloc
 from os_router import OsRouter
 from platform.ads import AD_INTERSTITIAL, AD_REWARDED, Ads, unit_ok
+from platform.achievements import Achievements, MAX_NAME
+from platform.cloud_save import CloudSave
+from platform.identity import Identity
 from platform.packets import (
     KIND_ADS_CONSENT,
     KIND_ADS_LOAD,
     KIND_ADS_SHOW,
+    KIND_REVIEW,
+    KIND_SAVE_READ,
+    KIND_SAVE_WRITE,
+    KIND_SIGN_IN,
+    KIND_STAT,
     KIND_STORE_FINISH,
     KIND_STORE_OWNED,
     KIND_STORE_PRODUCTS,
     KIND_STORE_PURCHASE,
+    KIND_UNLOCK,
+    PACKET_HEADER,
     REQ_INVALID,
+    STATUS_OK,
 )
+from platform.review import Review
 from platform.store import MAX_PRODUCTS, Store, product_id_ok, text_ok
 
 comptime SVC_STORE = 1
 comptime SVC_ADS = 2
+comptime SVC_GAMES = 3
+comptime SVC_REVIEW = 4
 
 comptime STORE_OP_QUERY = 1
 comptime STORE_OP_PURCHASE = 2
@@ -46,6 +74,19 @@ comptime ADS_OP_LOAD = 2
 comptime ADS_OP_SHOW = 3
 comptime ADS_OP_BANNER = 4
 comptime ADS_OP_HIDE = 5
+comptime GAMES_OP_SIGN_IN = 1
+comptime GAMES_OP_UNLOCK = 2
+comptime GAMES_OP_STAT = 3
+comptime GAMES_OP_SAVE = 4
+comptime GAMES_OP_LOAD = 5
+comptime GAMES_OP_SHOW = 6
+comptime REVIEW_OP_REQUEST = 1
+
+comptime MAX_GAMES_SAVE = 3 * 1024 * 1024
+"""Play's saved games hold at most 3 MiB of data (SnapshotsClient.getMaxDataSize on current devices)."""
+comptime MAX_GAMES_SLOT = 100
+comptime MAX_SVC_REQUEST = 4 * 1024 * 1024
+"""The largest request the Android host takes (w2c_android_os.c)."""
 
 
 def os_svc_available(svc: Int32) -> Int32:
@@ -66,6 +107,43 @@ def svc_request(svc: Int, op: Int, id: Int, text: String) -> Int:
     var r = Int(os_svc_request(Int32(svc), Int32(op), Int32(id), UInt64(Int(p)), UInt64(n)))
     p.free()
     return r
+
+
+def svc_request_bytes(svc: Int, op: Int, id: Int, head: String, ptr: UInt64, length: Int) -> Int:
+    """`head` then `length` bytes at `ptr`, as one request."""
+    var hb = head.as_bytes()
+    var hn = len(hb)
+    var p = alloc[UInt8](max(hn + length, 1))
+    for i in range(hn):
+        p[i] = hb[i]
+    var src = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
+    for i in range(length):
+        p[hn + i] = src[i]
+    var r = Int(os_svc_request(Int32(svc), Int32(op), Int32(id), UInt64(Int(p)), UInt64(hn + length)))
+    p.free()
+    return r
+
+
+def games_slot_ok(slot: String) -> Bool:
+    """A Play saved game name: 1 to MAX_GAMES_SLOT of `A-Z a-z 0-9 - . _ ~`."""
+    var n = slot.byte_length()
+    if n == 0 or n > MAX_GAMES_SLOT:
+        return False
+    for b in slot.as_bytes():
+        var c = Int(b)
+        var ok = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+        if not (ok or c == 45 or c == 46 or c == 95 or c == 126):
+            return False
+    return True
+
+
+def _payload(buf: UInt64, n: Int) -> String:
+    """The payload of the packet at `buf` (length `n`) as text."""
+    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
+    var out = String("")
+    for i in range(PACKET_HEADER, n):
+        out += chr(Int(p[i]))
+    return out
 
 
 def _poll_kinds(router: OsRouter, first: Int, last: Int, buf: UInt64, cap: Int) -> Int:
@@ -149,6 +227,183 @@ struct OsAds(Ads):
 
     def poll(mut self, buf: UInt64, cap: Int) -> Int:
         return _poll_kinds(self._router, KIND_ADS_CONSENT, KIND_ADS_SHOW, buf, cap)
+
+    def dropped(self) -> Int:
+        return self._router.service_dropped()
+
+
+struct OsIdentity(Identity):
+    """Sign in to Play Games. With a server client id (the OAuth web client of the game's Google Cloud project), the
+    token is a one-time server auth code the game's server exchanges for the player's verified id."""
+
+    var _router: OsRouter
+    var _server_client_id: String
+    var _player: String
+    var _token: List[UInt8]
+
+    def __init__(out self, router: OsRouter, server_client_id: String = ""):
+        self._router = router
+        self._server_client_id = server_client_id
+        self._player = String("")
+        self._token = List[UInt8]()
+
+    def availability(self) -> Int:
+        return Int(os_svc_available(Int32(SVC_GAMES)))
+
+    def player_id(self) -> String:
+        return self._player
+
+    def token(self) -> List[UInt8]:
+        return self._token.copy()
+
+    def sign_in(mut self, id: Int) -> Int:
+        if not text_ok(self._server_client_id):
+            return REQ_INVALID
+        return svc_request(SVC_GAMES, GAMES_OP_SIGN_IN, id, self._server_client_id)
+
+    def poll(mut self, buf: UInt64, cap: Int) -> Int:
+        """A KIND_SIGN_IN packet whose payload is the player id; the auth code, when one came, is kept as `token()`."""
+        var n = self._router.take_service(KIND_SIGN_IN, buf, cap)
+        if n <= PACKET_HEADER:
+            return n
+        var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
+        if Int(p[5]) != STATUS_OK:
+            return n
+        var tab = n
+        for i in range(PACKET_HEADER, n):
+            if p[i] == 9:
+                tab = i
+                break
+        self._player = String("")
+        for i in range(PACKET_HEADER, tab):
+            self._player += chr(Int(p[i]))
+        self._token = List[UInt8]()
+        for i in range(tab + 1, n):
+            self._token.append(p[i])
+        return tab
+
+    def dropped(self) -> Int:
+        return self._router.service_dropped()
+
+
+struct OsAchievements(Achievements):
+    """Play Games achievements and leaderboards: `unlock(id, achievement id)`, `set_stat(id, leaderboard id, score)`.
+    `is_unlocked` and `stat` answer from what this run saw succeed."""
+
+    var _router: OsRouter
+    var _unlocked: List[String]
+    var _stat_names: List[String]
+    var _stat_values: List[Int64]
+
+    def __init__(out self, router: OsRouter):
+        self._router = router
+        self._unlocked = List[String]()
+        self._stat_names = List[String]()
+        self._stat_values = List[Int64]()
+
+    def availability(self) -> Int:
+        return Int(os_svc_available(Int32(SVC_GAMES)))
+
+    def unlock(mut self, id: Int, name: String) -> Int:
+        if name.byte_length() == 0 or name.byte_length() > MAX_NAME or not text_ok(name):
+            return REQ_INVALID
+        return svc_request(SVC_GAMES, GAMES_OP_UNLOCK, id, name)
+
+    def set_stat(mut self, id: Int, name: String, value: Int64) -> Int:
+        if name.byte_length() == 0 or name.byte_length() > MAX_NAME or not text_ok(name):
+            return REQ_INVALID
+        var r = svc_request(SVC_GAMES, GAMES_OP_STAT, id, name + "\t" + String(value))
+        if r == 0:
+            var found = False
+            for i in range(len(self._stat_names)):
+                if self._stat_names[i] == name:
+                    self._stat_values[i] = value
+                    found = True
+            if not found:
+                self._stat_names.append(name)
+                self._stat_values.append(value)
+        return r
+
+    def show(mut self, leaderboard: String = "") -> Int:
+        """Play's own screen: the achievements, or the leaderboard `leaderboard`. No result packet."""
+        if not text_ok(leaderboard):
+            return REQ_INVALID
+        return svc_request(SVC_GAMES, GAMES_OP_SHOW, 0, leaderboard)
+
+    def is_unlocked(self, name: String) -> Bool:
+        for u in self._unlocked:
+            if u == name:
+                return True
+        return False
+
+    def stat(self, name: String) -> Int64:
+        for i in range(len(self._stat_names)):
+            if self._stat_names[i] == name:
+                return self._stat_values[i]
+        return 0
+
+    def poll(mut self, buf: UInt64, cap: Int) -> Int:
+        var n = self._router.take_service(KIND_UNLOCK, buf, cap)
+        if n > PACKET_HEADER:
+            var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
+            var name = _payload(buf, n)
+            if Int(p[5]) == STATUS_OK and not self.is_unlocked(name):
+                self._unlocked.append(name)
+        if n != 0:
+            return n
+        return self._router.take_service(KIND_STAT, buf, cap)
+
+    def dropped(self) -> Int:
+        return self._router.service_dropped()
+
+
+struct OsSavedGames(CloudSave):
+    """Play Games saved games (snapshots). A write replaces the slot; a conflict between devices keeps the most
+    recently modified one."""
+
+    var _router: OsRouter
+
+    def __init__(out self, router: OsRouter):
+        self._router = router
+
+    def availability(self) -> Int:
+        return Int(os_svc_available(Int32(SVC_GAMES)))
+
+    def write_request(mut self, id: Int, slot: String, ptr: UInt64, length: Int) -> Int:
+        if not games_slot_ok(slot) or length < 0 or length > MAX_GAMES_SAVE:
+            return REQ_INVALID
+        return svc_request_bytes(SVC_GAMES, GAMES_OP_SAVE, id, slot + "\n", ptr, length)
+
+    def read_request(mut self, id: Int, slot: String) -> Int:
+        if not games_slot_ok(slot):
+            return REQ_INVALID
+        return svc_request(SVC_GAMES, GAMES_OP_LOAD, id, slot)
+
+    def poll(mut self, buf: UInt64, cap: Int) -> Int:
+        return _poll_kinds(self._router, KIND_SAVE_WRITE, KIND_SAVE_READ, buf, cap)
+
+    def dropped(self) -> Int:
+        return self._router.service_dropped()
+
+
+struct OsReview(Review):
+    """Google Play's in-app review. `fake` uses Play's test flow (FakeReviewManager): no dialog, always STATUS_OK."""
+
+    var _router: OsRouter
+    var _fake: Bool
+
+    def __init__(out self, router: OsRouter, fake: Bool = False):
+        self._router = router
+        self._fake = fake
+
+    def availability(self) -> Int:
+        return Int(os_svc_available(Int32(SVC_REVIEW)))
+
+    def request(mut self, id: Int) -> Int:
+        return svc_request(SVC_REVIEW, REVIEW_OP_REQUEST, id, "fake" if self._fake else "")
+
+    def poll(mut self, buf: UInt64, cap: Int) -> Int:
+        return self._router.take_service(KIND_REVIEW, buf, cap)
 
     def dropped(self) -> Int:
         return self._router.service_dropped()
