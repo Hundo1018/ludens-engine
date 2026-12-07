@@ -4,6 +4,12 @@ plugins {
 
 // Set by scripts/android_apk.py: the wasm2c output, its runtime, the headers, wgpu-native per ABI, the assets.
 fun prop(name: String): String = providers.gradleProperty(name).get()
+fun propOr(name: String, default: String): String = providers.gradleProperty(name).getOrElse(default)
+
+// The upload key for a release bundle (scripts/android_apk.py --aab): the keystore path and alias as properties, the
+// passwords only from the environment so they stay out of command lines and logs.
+val uploadStore = providers.gradleProperty("ludens.uploadStore").orNull
+val bundletool: Configuration by configurations.creating
 
 android {
     namespace = "dev.ludens.shell"
@@ -13,8 +19,8 @@ android {
         applicationId = "dev.ludens.shell"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = propOr("ludens.versionCode", "1").toInt()
+        versionName = propOr("ludens.versionName", "0.1")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             cmake {
@@ -32,6 +38,25 @@ android {
     externalNativeBuild {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }
     }
+    signingConfigs {
+        if (uploadStore != null) {
+            create("upload") {
+                storeFile = file(uploadStore)
+                storePassword = System.getenv("LUDENS_UPLOAD_STORE_PASSWORD")
+                keyAlias = propOr("ludens.uploadAlias", "upload")
+                keyPassword = System.getenv("LUDENS_UPLOAD_KEY_PASSWORD") ?: System.getenv("LUDENS_UPLOAD_STORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // R8 shrinks the Java side; proguard-rules.pro keeps what the native code calls by name.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (uploadStore != null) signingConfig = signingConfigs.getByName("upload")
+        }
+    }
     sourceSets["main"].jniLibs.directories.add(prop("ludens.wgpuLibs"))
     sourceSets["main"].assets.directories.add(prop("ludens.assets")) // font and sounds, staged by android_apk.py
     compileOptions {
@@ -42,6 +67,14 @@ android {
 }
 
 dependencies {
+    bundletool("com.android.tools.build:bundletool:1.18.3") // the AAB checks and APK sets of android_apk.py --aab
     implementation("androidx.games:games-activity:4.4.2")
     implementation("androidx.appcompat:appcompat:1.7.1")
+}
+
+// `gradle :app:bundletool -Pludens.bundletoolArgs="validate --bundle=..."` (space-separated, no spaces inside an argument).
+tasks.register<JavaExec>("bundletool") {
+    classpath = bundletool
+    mainClass.set("com.android.tools.build.bundletool.BundleToolMain")
+    args = propOr("ludens.bundletoolArgs", "version").split(" ")
 }

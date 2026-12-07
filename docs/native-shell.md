@@ -146,9 +146,29 @@ and crashes. Mojo's `abort()` prints its message through such a call; `app.c` ha
 became a SIGSEGV inside the message printing (reported as "Out-of-bounds access"); after it, the abort message is
 printed and the trap is "Unreachable instruction executed", as in node.
 
+## Android release bundle (2026-12-07)
+
+`pixi run -e wasm android-apk -- --aab` builds `build/android/ludens-release.aab`, the file Play takes:
+
+- Release build type: R8 shrinks the Java side (`classes.dex` 6,818,216 bytes in the debug APK, 647,436 in the
+  bundle); `shell/android/app/proguard-rules.pro` keeps the classes and methods the native code calls by name.
+- Signed with the upload key. `LUDENS_UPLOAD_KEYSTORE` (path), `LUDENS_UPLOAD_STORE_PASSWORD`, optional
+  `LUDENS_UPLOAD_KEY_PASSWORD` and `LUDENS_UPLOAD_ALIAS` (default `upload`) name the real one; the passwords are read
+  from the environment only. Without them a throwaway key is made at `build/android/upload-test.jks`: enough to check
+  and install the bundle, never to upload it. With Play App Signing, Google holds the app signing key and the upload
+  key can be reset if lost.
+- `--version-code` / `--version-name` (Play refuses a version code it has seen).
+- Checked: bundletool 1.18.3 (from Google's Maven through Gradle) `validate`; the APK set it would serve and the
+  download size per ABI (`get-size total`); target SDK 36 (Play needs 35 or later); every native library 16 KB aligned.
+  With `--run`, the APKs for the connected device are installed from the set and run through the script: the release
+  build must give the same hashes as node.
+
+Measured 2026-12-07: bundle 23,824,838 bytes; download 7,822,047 to 7,838,468 bytes on arm64-v8a, 7,947,401 to
+7,963,812 on x86_64; `jarsigner -verify`: jar verified.
+
 ## Not done
 
 - A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
-- Android: an AAB with a release signing key, the store side (Play Billing, AdMob, Play Games, in-app review). Next.
+- Android: the store side (Play Billing, AdMob, Play Games, in-app review). Next.
 - Store SDKs (Steamworks, Play Billing): host imports on top of this, not started.
 - Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.
