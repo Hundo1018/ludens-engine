@@ -28,6 +28,7 @@ from ui.loc import Localizer
 from ui.scale import UiEnv, UiScale
 from ui.sdf_font import FontMetrics
 
+comptime MAX_BUZZ = 8  # vibrations kept for a host that does not take them
 comptime CUE_JUMP = 1
 comptime CUE_IMPACT = 2
 comptime IMPACT_MIN_IMPULSE: Float32 = 0.4  # contact impulses below this make no sound
@@ -77,6 +78,7 @@ struct DemoMode(GameMode):
     var cue_queue: List[Int]
     var impacts_this_step: Int  # impacts queued by the current step(), at most IMPACTS_PER_FRAME
     var placed_cues: List[SoundCue]  # jump and impact cues with a position, until the host takes them
+    var buzz: List[List[Int]]  # vibrations (GameMode.haptics), until the host takes them; not game state
     var step_physics_ns: Int64  # time in physics_tick during the last step (not game state: not hashed)
     var tuner: Tuner  # game/data/demo.table under its schema; edits apply at a tick boundary (#119)
     var tune: DemoRow  # the tuned values the ticks read
@@ -112,6 +114,7 @@ struct DemoMode(GameMode):
         self.scene_name = String("arena")
         self.cue_queue = List[Int]()
         self.placed_cues = List[SoundCue]()
+        self.buzz = List[List[Int]]()
         self.impacts_this_step = 0
         self.step_physics_ns = 0
         self.loc = demo_localizer()
@@ -162,6 +165,7 @@ struct DemoMode(GameMode):
         self.scene_name = move.scene_name^
         self.cue_queue = move.cue_queue^
         self.placed_cues = move.placed_cues^
+        self.buzz = move.buzz^
         self.impacts_this_step = move.impacts_this_step
         self.step_physics_ns = move.step_physics_ns
         self.tuner = move.tuner^
@@ -452,6 +456,8 @@ struct DemoMode(GameMode):
                 self.jumps += 1
                 var at = self.world.state(self.ball).pos
                 self.placed_cues.append(SoundCue(CUE_JUMP, Float32(at[0]), Float32(at[1]), Float32(at[2]), 0.0, True, Float32(v[0]), Float32(vy), Float32(v[2])))
+                if len(self.buzz) < MAX_BUZZ:
+                    self.buzz.append([18, 255, 30, 0, 60, 70])  # a hard 18 ms kick, a gap, a soft 60 ms tail
             self.world.set_velocity(self.ball, Vec3(v[0], vy, v[2], 0.0), Vec3(0.0, 0.0, 0.0, 0.0))
             var t0 = perf_counter_ns()
             self.world.physics_tick()
@@ -502,6 +508,11 @@ struct DemoMode(GameMode):
     def positioned_cues(mut self) -> List[SoundCue]:
         var out = self.placed_cues.copy()
         self.placed_cues.clear()
+        return out^
+
+    def haptics(mut self) -> List[List[Int]]:
+        var out = self.buzz.copy()
+        self.buzz.clear()
         return out^
 
     def _impacts(mut self):

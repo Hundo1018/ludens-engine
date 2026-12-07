@@ -58,6 +58,13 @@ trait GameMode(Movable, Deinitable):
         default returns none."""
         return List[SoundCue]()
 
+    def haptics(mut self) -> List[List[Int]]:
+        """Vibrations raised since the last call, each `[ms, strength, ms, strength, ...]` with a strength of 0 to 255 per
+        step (0 = off; platform/haptics.mojo `vibrate_wave`, at most 32 steps of at most 5000 ms). The host plays one with
+        its strength where the motor can vary it (Android), as on / off steps where it cannot (the web), and as a rumble
+        of the first gamepad where there is no vibration motor. The default raises none."""
+        return List[List[Int]]()
+
     def audio_events(self) -> String:
         """The game's audio events as text (app/audio_event.mojo: clips, pitch and volume ranges, priority, limit). Clip names
         are `cue1`, `cue2`, ... for the clips of `sounds()`; an event named `cueN` is what cue N plays. The default is

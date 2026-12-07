@@ -26,7 +26,17 @@ from platform.device import (
     KIND_DEV_POINTER,
     KIND_DEV_SCREEN,
 )
-from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, MAX_PADS, MAX_VIBRATE_MS, pattern_ok
+from platform.haptics import (
+    HAP_AMPLITUDE,
+    HAP_RUMBLE,
+    HAP_VIBRATE,
+    Haptics,
+    MAX_PADS,
+    MAX_VIBRATE_MS,
+    pattern_ok,
+    wave_ok,
+    wave_to_pattern,
+)
 from platform.microphone import MIC_MAX_RATE, MIC_MIN_RATE, Microphone
 from platform.motion import Motion
 from platform.pointer_lock import PointerLock
@@ -47,6 +57,10 @@ def os_dev_permission_request(dev: Int, id: Int) -> Int:
 
 def os_dev_vibrate(ptr: UInt64, count: Int) -> Int:
     return Int(external_call["os_dev_vibrate", Int32](ptr, Int32(count)))
+
+
+def os_dev_vibrate_wave(ptr: UInt64, count: Int) -> Int:
+    return Int(external_call["os_dev_vibrate_wave", Int32](ptr, Int32(count)))
 
 
 def os_dev_rumble(pad: Int, strong: Int, weak: Int, ms: Int) -> Int:
@@ -158,6 +172,23 @@ struct WebHaptics(Haptics):
         if not pattern_ok(ptr, count):
             return DEV_INVALID
         return os_dev_vibrate(ptr, count)
+
+    def vibrate_wave(mut self, ptr: UInt64, count: Int) -> Int:
+        var caps = self.capabilities()
+        if caps & HAP_VIBRATE == 0:
+            return DEV_UNSUPPORTED
+        if not wave_ok(ptr, count):
+            return DEV_INVALID
+        if caps & HAP_AMPLITUDE != 0:
+            return os_dev_vibrate_wave(ptr, count)
+        var pat = wave_to_pattern(ptr, count)  # no strength here: steps with one are "on"
+        var bytes = List[UInt8](length=2 * len(pat), fill=0)
+        for i in range(len(pat)):
+            bytes[2 * i] = UInt8(pat[i] & 255)
+            bytes[2 * i + 1] = UInt8((pat[i] >> 8) & 255)
+        var rc = os_dev_vibrate(UInt64(Int(bytes.unsafe_ptr())), len(pat))
+        _ = len(bytes)
+        return rc
 
     def rumble(mut self, pad: Int, strong: Int, weak: Int, ms: Int) -> Int:
         if self.capabilities() & HAP_RUMBLE == 0:

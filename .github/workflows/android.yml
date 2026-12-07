@@ -119,5 +119,6 @@ jobs:
             build/android/screen.png
             build/android/screen_resumed.png
             build/android/logcat.txt
+            build/android/vibrator.txt
             build/android/report.json
           if-no-files-found: ignore

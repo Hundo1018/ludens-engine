@@ -8,6 +8,7 @@
 //   os_dev_caps(dev) -> bit set, see capsOf() below
 //   os_dev_permission_request(dev, id) -> 0 queued                                   result: kind 32 [dev][state]
 //   os_dev_vibrate(ptr, count) -> u16 LE on / off milliseconds, count 0 cancels
+//   os_dev_vibrate_wave(ptr, count) -> steps of [u16 LE ms][u8 strength][u8 0]; only for HAP_AMPLITUDE, which no browser has
 //   os_dev_rumble(pad, strong, weak, ms)
 //   os_dev_motion_start() / os_dev_motion_stop() / os_dev_motion_read(ptr) -> sequence, 0 none new; writes 9 f32 (36 bytes)
 //   os_dev_screen_request(id, op, arg) / os_dev_screen_state()                        result: kind 33 [op][flags]
@@ -162,6 +163,8 @@ export function createDeviceImports(rt, push, dev = browserDevice()) {
       status.vibrates++;
       return nav.vibrate(pat.length === 1 ? pat[0] : pat) ? OK : NOT_GRANTED;
     },
+    // A browser cannot set the motor's strength (caps never has HAP_AMPLITUDE): app/os_device.mojo sends waves as on / off.
+    os_dev_vibrate_wave() { return NO_SUPPORT; },
     os_dev_rumble(pad, strong, weak, ms) {
       pad = Number(pad); strong = Number(strong); weak = Number(weak); ms = Number(ms);
       const act = rumbleOf(pads()[pad]);

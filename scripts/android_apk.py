@@ -44,6 +44,7 @@ WGPU_ANDROID = {  # ABI -> (release asset, sha256)
 }
 SDK_PACKAGES = ["platforms;android-36", "build-tools;36.0.0", "platform-tools", "ndk;30.0.16248370"]
 APP_ID = "dev.ludens.shell"
+ANDROID_C = ROOT / "shell/native/w2c_android.c"
 ACTIVITY = f"{APP_ID}/.MainActivity"
 
 
@@ -127,6 +128,9 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
     w2c = w2c_host.OUT / "gpu"
     if not (reuse and (w2c / "app.c").is_file() and (w2c / "wgpu_imports.c").is_file()):
         w2c_host.build(wasm, False, w2c_host.HOST_C, w2c, gpu=True)
+    # The Android entry point defines imports of its own (os_dev_* haptics): stubs only for what none of the sources has.
+    w2c_host.write_stubs(w2c / "app.h", [w2c_host.HOST_C, w2c_host.WGPU_C, w2c / "wgpu_imports.c", ANDROID_C],
+                         w2c / "stubs_android.c")
     sdk, gradle, libs = fetch_sdk(), fetch_gradle(), fetch_wgpu()
     wabt = w2c_host.wabt_prefix()
     env = {**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk)}
@@ -228,6 +232,10 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     wait_for(r"LUDENS_STATS", mark, 30)
     log = logcat()
     r["padKeys"] = re.findall(r"pad key (\d+ (?:down|up))", log[mark:])
+    # The jump raised a vibration (GameMode.haptics): what the system's vibrator service recorded for this app.
+    vib = sh([adb, "shell", "dumpsys", "vibrator_manager"])
+    (BUILD / "vibrator.txt").write_text(vib)
+    r["vibratorRecords"] = sum(1 for ln in vib.splitlines() if APP_ID in ln)
     before = stats_lines(log)
 
     # Background and back: the window goes away and comes back, the app has to draw again.
@@ -251,6 +259,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     print(f"  lifecycle {r['lifecycle']}")
     print(f"  stats before background {r['statsBeforeBackground']}")
     print(f"  stats after {r['stats']}")
+    print(f"  vibrator service lines naming the app: {r['vibratorRecords']} (build/android/vibrator.txt)")
     problems = []
     if r["crashed"]:
         problems.append("the app crashed (build/android/logcat.txt)")

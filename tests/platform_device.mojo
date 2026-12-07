@@ -26,7 +26,7 @@ from platform.device import (
     read_f32,
     write_f32,
 )
-from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, MAX_PATTERN, MAX_VIBRATE_MS, MemoryHaptics
+from platform.haptics import HAP_AMPLITUDE, HAP_RUMBLE, HAP_VIBRATE, MAX_PATTERN, MAX_VIBRATE_MS, MemoryHaptics, pack_wave
 from platform.microphone import MemoryMicrophone
 from platform.motion import MOTION_ACCEL, MOTION_GYRO, MOTION_ORIENT, MemoryMotion
 from platform.packets import PACKET_HEADER, REQ_INVALID, REQ_QUEUED, STATUS_ERROR, STATUS_OK
@@ -131,6 +131,42 @@ def test_haptics(mut c: Check):
     c.check(none.availability() == AVAIL_UNSUPPORTED and none.cancel() == DEV_UNSUPPORTED and none.rumble(0, 1, 1, 10) == DEV_UNSUPPORTED, "no haptics at all: AVAIL_UNSUPPORTED, every call DEV_UNSUPPORTED")
     _ = len(p)
     _ = len(big)
+    _ = len(long)
+    test_haptic_waves(c)
+
+
+def test_haptic_waves(mut c: Check):
+    print("Haptics: waves with a strength per step")
+    var amp = MemoryHaptics(HAP_VIBRATE | HAP_AMPLITUDE)
+    var w = pack_wave([30, 255, 40, 0, 60, 90])
+    c.check(amp.vibrate_wave(addr(w), 3) == DEV_OK and amp.wave == [30, 255, 40, 0, 60, 90], "with HAP_AMPLITUDE: the steps 30 ms at 255, 40 off, 60 at 90 are kept with their strength")
+    c.check(amp.pattern == [30, 40, 60], "and the on / off pattern a device without strength would play is 30 on, 40 off, 60 on")
+    var phone = MemoryHaptics(HAP_VIBRATE)
+    c.check(phone.vibrate_wave(addr(w), 3) == DEV_OK and len(phone.wave) == 0 and phone.pattern == [30, 40, 60], "without HAP_AMPLITUDE: the same wave plays as the pattern 30, 40, 60")
+    var joined = pack_wave([20, 100, 30, 200, 50, 0, 10, 0, 40, 50])
+    c.check(phone.vibrate_wave(addr(joined), 5) == DEV_OK and phone.pattern == [50, 60, 40], "neighbouring steps in the same state are joined: 20+30 on, 50+10 off, 40 on")
+    var late = pack_wave([100, 0, 50, 255, 70, 0])
+    c.check(phone.vibrate_wave(addr(late), 3) == DEV_OK and phone.pattern == [0, 100, 50], "a wave that starts off starts the pattern with 0 ms on; the last off step is dropped")
+    var bad = pack_wave([6000, 10])
+    c.check(amp.vibrate_wave(addr(bad), 1) == DEV_INVALID and amp.vibrate_wave(addr(w), 0) == DEV_INVALID, "a step over 5000 ms and a wave of 0 steps are DEV_INVALID")
+    var flag = pack_wave([10, 10])
+    flag[3] = 1
+    c.check(amp.vibrate_wave(addr(flag), 1) == DEV_INVALID, "a step whose fourth byte is not 0 is DEV_INVALID")
+    var steps = List[Int]()
+    for i in range(MAX_PATTERN + 1):
+        steps.append(10)
+        steps.append(i % 2 * 200)
+    var long = pack_wave(steps)
+    c.check(amp.vibrate_wave(addr(long), MAX_PATTERN) == DEV_OK and amp.vibrate_wave(addr(long), MAX_PATTERN + 1) == DEV_INVALID, "32 steps pass, 33 are DEV_INVALID")
+    c.check(len(amp.pattern) <= MAX_PATTERN, "32 alternating steps that start off still give at most 32 pattern entries")
+    var ios = MemoryHaptics(HAP_RUMBLE)
+    c.check(ios.vibrate_wave(addr(w), 3) == DEV_UNSUPPORTED and ios.vibrate_wave(addr(bad), 1) == DEV_UNSUPPORTED, "no vibration motor: DEV_UNSUPPORTED, before the argument check")
+    c.check(amp.cancel() == DEV_OK and len(amp.wave) == 0, "cancel clears the wave")
+    _ = len(w)
+    _ = len(joined)
+    _ = len(late)
+    _ = len(bad)
+    _ = len(flag)
     _ = len(long)
 
 

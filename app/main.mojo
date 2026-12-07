@@ -37,6 +37,8 @@ from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
 from platform.transport import NET_DROPPED, NET_NONE
 from os_router import OsRouter
+from os_device import WebHaptics
+from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf, DefaultPasses
@@ -119,6 +121,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var out_text: String  # what app_state / app_events last wrote; app_text_ptr is its address
     var controls: Controls
     var os_router: OsRouter  # the one reader of os_poll; the profile, and later the saves, take their results from it
+    var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
+    var haptics_played: Int  # vibrations the backend accepted
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
@@ -193,6 +197,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.out_text = String()
         self.controls = Controls()
         self.os_router = OsRouter()
+        self.haptics = WebHaptics(self.os_router)
+        self.haptics_played = 0
         self.profile = ProfileStore(self.os_router)
         self.acc = AccessHost()
         self.input_loc = input_localizer()
@@ -265,6 +271,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.out_text = move.out_text^
         self.controls = move.controls^
         self.os_router = move.os_router
+        self.haptics = move.haptics^
+        self.haptics_played = move.haptics_played
         self.profile = move.profile^
         self.acc = move.acc^
         self.input_loc = move.input_loc^
@@ -514,7 +522,27 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             if c.cue > 0 and c.cue < len(self.cue_events):
                 _ = self.sim.mixer.play_event(self.cue_events[c.cue], c.x, c.y, c.z, c.gain_db, False, c.vx, c.vy, c.vz)
                 self.acc.heard(self.sim.mixer, self.cue_events[c.cue])
+        for w in m.haptics():
+            self._buzz(w)
         self.acc.step(self.sim.mixer, min(dt, 0.1))
+
+    def _buzz(mut self, steps: List[Int]):
+        """One vibration of the game: as a wave on a vibration motor, else as a rumble of the first gamepad at the wave's
+        strongest step (weak motor at half) for its whole length. A refused call (bad steps, no device) is dropped."""
+        var caps = self.haptics.capabilities()
+        if caps & HAP_VIBRATE != 0:
+            var bytes = pack_wave(steps)
+            if self.haptics.vibrate_wave(UInt64(Int(bytes.unsafe_ptr())), len(steps) // 2) == 0:
+                self.haptics_played += 1
+            _ = len(bytes)
+        elif caps & HAP_RUMBLE != 0:
+            var total = 0
+            var top = 0
+            for i in range(len(steps) // 2):
+                total += steps[2 * i]
+                top = max(top, steps[2 * i + 1])
+            if top > 0 and self.haptics.rumble(0, top, top // 2, max(1, min(total, 5000))) == 0:
+                self.haptics_played += 1
 
     def _console_list(self, width: Float32) -> DrawList:
         """The console panel: its last lines and the line being typed, across the top of the frame."""

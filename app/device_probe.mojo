@@ -62,6 +62,11 @@ def p_hap_pattern(h: UInt64, ptr: UInt64, count: Int32) abi("C") -> Int32:
 
 
 @export
+def p_hap_wave(h: UInt64, ptr: UInt64, count: Int32) abi("C") -> Int32:
+    return Int32(_s(h)[].haptics.vibrate_wave(ptr, Int(count)))
+
+
+@export
 def p_hap_rumble(h: UInt64, pad: Int32, strong: Int32, weak: Int32, ms: Int32) abi("C") -> Int32:
     return Int32(_s(h)[].haptics.rumble(Int(pad), Int(strong), Int(weak), Int(ms)))
 

@@ -62,6 +62,7 @@ final class Haptics {
         }
         phone.vibrate(VibrationEffect.createWaveform(timings, -1));
         played++;
+        Log.i("ludens", "vibrate pattern of " + onOff.length + " entries");
         return OK;
     }
 
@@ -105,8 +106,7 @@ final class Haptics {
     }
 
     int cancel() {
-        int caps = caps();
-        if (caps == 0) return UNSUPPORTED;
+        if (caps() == 0) return UNSUPPORTED;
         if (phone != null) phone.cancel();
         for (int id : input.getInputDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
