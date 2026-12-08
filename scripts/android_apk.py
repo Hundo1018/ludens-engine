@@ -503,6 +503,17 @@ def build_aab(version_code: int, version_name: str) -> dict:
           f"versionCode {version_code}{', throwaway test key' if info['test_key'] else ''}")
     print("  download size by ABI (bundletool get-size total):\n    " + sizes.strip().replace("\n", "\n    "))
     problems = [f"{k} LOAD segments aligned to {v} bytes, Play needs 16 KB" for k, v in align.items() if v < 16384]
+    # #23: the native libraries are the expected ones, no dex code calls a code loader outside the list, 16 KB again
+    # from the ELF headers (scripts/play_policy.py; its report next to the bundle).
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import play_policy
+    policy = play_policy.check_aab(aab, play_policy.read_allow(play_policy.LIBS_ALLOW), play_policy.read_allow(play_policy.LOADING_ALLOW))
+    (BUILD / "play_policy.json").write_text(json.dumps(policy, indent=1))
+    info["play_policy"] = {"native_libs": len(policy["native_libs"]), "code_loader_calls": len(policy["code_loader_calls"]),
+                           "allowed": sum(c["allowed"] for c in policy["code_loader_calls"]), "problems": len(policy["problems"])}
+    print(f"  play policy: {info['play_policy']['native_libs']} native libraries as listed, {info['play_policy']['code_loader_calls']} "
+          f"code loader calls ({info['play_policy']['allowed']} allowed)")
+    problems += policy["problems"]
     if info["target_sdk"] < 35:
         problems.append(f"targetSdkVersion {info['target_sdk']}: Play needs 35 or later")
     for prob in problems:
