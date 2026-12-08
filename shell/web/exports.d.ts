@@ -43,6 +43,11 @@ export interface AppExports {
   app_game_hash(app: bigint): bigint;
   app_load_font(app: bigint, ptr: bigint, length: bigint): number;
   app_set_ui(app: bigint, text_scale: number, left: number, top: number, right: number, bottom: number, locale: number, pseudo: number): void;
+  app_suspend(app: bigint, reason: number): number;
+  app_resume(app: bigint, hidden_ms: number): void;
+  app_load_autosave(app: bigint): number;
+  app_load_autosave_state(app: bigint): number;
+  app_system_prefs(app: bigint, reduce_motion: number, text_scale_pct: number, high_contrast: number): void;
   app_release_input(app: bigint): void;
   app_step(app: bigint, dt: number): number;
   app_configure(app: bigint, seed: bigint, scene_ptr: bigint, scene_len: bigint): number;

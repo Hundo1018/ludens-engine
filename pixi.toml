@@ -182,6 +182,7 @@ test-build = "python3 tests/test_build.py"
 test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["build-wasm"] }
 # #117 (E23): axes, gamepad / on-screen pad events, rebinding and the saved profile through window.game (docs/input.md); builds build/app.wasm first.
 test-input = { cmd = "python3 scripts/test_input.py", depends-on = ["build-wasm"] }
+test-suspend = { cmd = "python3 scripts/test_suspend.py", depends-on = ["build-wasm"] }
 # #118 (E24): accessibility. Settings and their profile rows, camera shake, captions, the CPU side of the colour-blind and flash filters (standard
 # library + ui/), then the host side (text scale into the HUD, volumes and mono into the mixer, events into captions; links miniaudio).
 test-access = "python3 scripts/test_native.py access && python3 scripts/test_audio.py access_app"

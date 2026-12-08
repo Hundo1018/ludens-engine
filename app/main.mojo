@@ -41,6 +41,8 @@ from os_router import OsRouter
 from os_device import WebHaptics
 from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
+from os_cloud_save import OsCloudSave
+from platform.save_store import AUTOSAVE_SLOT, SaveStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf, DefaultPasses
 from app.render_pass import RenderPass, AuxTarget, NoAux
@@ -126,6 +128,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
     var haptics_played: Int  # vibrations the backend accepted
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
+    var saves: SaveStore[OsCloudSave]  # run saves through the host's files (platform/save_store.mojo): the autosave on suspend
+    var load_state: Int  # app_load_autosave: 0 idle, 1 waiting for the file, 2 loaded, -1 failed
+    var prefs_set: Bool  # the shell sent the system's preferences (app_system_prefs)
+    var prefs_done: Bool  # they were applied, or a profile overrode them
+    var pref_reduce_motion: Bool
+    var pref_text_scale: Int  # percent
+    var high_contrast: Bool  # prefers-contrast: more, passed to the game in UiEnv
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
     var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0)
@@ -203,6 +212,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics = WebHaptics(self.os_router)
         self.haptics_played = 0
         self.profile = ProfileStore(self.os_router)
+        self.saves = SaveStore[OsCloudSave](OsCloudSave(self.os_router))
+        self.load_state = 0
+        self.prefs_set = False
+        self.prefs_done = False
+        self.pref_reduce_motion = False
+        self.pref_text_scale = 100
+        self.high_contrast = False
         self.acc = AccessHost()
         self.input_loc = input_localizer()
         self.cue_events = List[Int]()
@@ -278,6 +294,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics = move.haptics^
         self.haptics_played = move.haptics_played
         self.profile = move.profile^
+        self.saves = move.saves^
+        self.load_state = move.load_state
+        self.prefs_set = move.prefs_set
+        self.prefs_done = move.prefs_done
+        self.pref_reduce_motion = move.pref_reduce_motion
+        self.pref_text_scale = move.pref_text_scale
+        self.high_contrast = move.high_contrast
         self.acc = move.acc^
         self.input_loc = move.input_loc^
         self.cue_events = move.cue_events^
@@ -325,6 +348,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         is asked for on the first frame and applied when it arrives."""
         _ = self.profile.request()
         self.profile.poll(self.controls.actions, self.acc.access)
+        if self.prefs_set and not self.prefs_done and self.profile.loaded:
+            self._apply_prefs()
+        self._poll_saves()
         for _ in range(NET_PER_FRAME):
             var n = self.net.poll(UInt64(Int(self.net_rx.unsafe_ptr())), NET_CAP)
             if n == NET_DROPPED:
@@ -358,9 +384,60 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 if self.post_fx_ptr[i] == 0:
                     self.post_fx_ptr[i] = self.post_fx_frames.value().poll(i)
 
+    def _apply_prefs(mut self):
+        """The system's preferences are the defaults of a first run: with no profile file, reduced motion and the text size
+        become settings (not saved: a later run with no profile reads the system again); a profile wins over them (#199)."""
+        self.prefs_done = True
+        if self.profile.found:
+            return
+        try:
+            if self.pref_reduce_motion:
+                self.acc.access.set_line("reduce_motion on")
+            if self.pref_text_scale != 100:
+                self.acc.access.set_line("text_scale " + String(min(max(self.pref_text_scale, 100), 200)))
+        except e:
+            print("system preferences:", e)
+
+    def _poll_saves(mut self):
+        """Take the save store's results; a load of the autosave asked for by app_load_autosave goes into the game."""
+        for ev in self.saves.poll():
+            if not ev.is_load:
+                continue
+            if self.load_state != 1:
+                continue
+            self.load_state = -1
+            if ev.usable() and not ev.needs_migration and self.mode == MODE_GAME and self.game:
+                try:
+                    if self.game.value().load_state(ev.payload):
+                        self.load_state = 2
+                except e:
+                    print("autosave load:", e)
+
+    def suspend(mut self, reason: Int) -> Int32:
+        """The page is going to the background: let go of input, tell the game, write its autosave if it asks. 1 = an autosave was
+        queued, 0 = none."""
+        self.input.release_all()
+        if self.mode != MODE_GAME or not self.game:
+            return 0
+        var m = self.game.take()
+        var wrote: Int32 = 0
+        if m.on_suspend(reason) and m.save_version() > 0:
+            try:
+                if self.saves.autosave(m.save_version(), m.save_state()) >= 0:
+                    wrote = 1
+            except e:
+                print("autosave:", e)
+        self.game = m^
+        return wrote
+
     def start_game(mut self) raises:
         if not self.game:
             self.game = Self.M.create()
+            var sv = self.game.value().save_version()
+            if sv > 0:
+                # read the autosave slot once so the store knows its files: SaveStore refuses to write a slot it has not looked
+                # at. The payload is not applied (load_state stays 0); app_load_autosave asks for it again.
+                _ = self.saves.begin_load(String(AUTOSAVE_SLOT), sv)
             var own = self.game.value().actions_text()
             if own.byte_length() > 0:
                 # the game's own action map; a profile that has already arrived is put over it again
@@ -637,6 +714,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             m.set_font_metrics(self.font_metrics.value())
             self.font_dirty = False
         var env = self.acc.ui_env(self.ui_env)
+        env.high_contrast = self.high_contrast
         m.set_ui_env(env)
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](self.boot.device(), format, view)
@@ -1176,6 +1254,53 @@ def app_set_ui(
     """The player's UI settings and the window's safe area (`UiEnv`): text scale (clamped by the game to 0.5 .. 2), insets in
     window pixels, the locale index in the game's own list and the pseudo-localization flag. Applied from the next frame."""
     _app(app)[].ui_env = UiEnv(text_scale, Insets(left, top, right, bottom), Int(locale), pseudo != 0)
+
+
+@export
+def app_suspend(app: UInt64, reason: Int32) abi("C") -> Int32:
+    """The page is hidden (reason 1) or being unloaded (2, `pagehide`): input is let go, `GameMode.on_suspend` runs, and the game's
+    autosave is written if it asks for one. 1 = an autosave was queued, 0 = none."""
+    return _app(app)[].suspend(Int(reason))
+
+
+@export
+def app_resume(app: UInt64, hidden_ms: Float64) abi("C"):
+    """Back in the foreground after `hidden_ms` (`GameMode.on_resume`)."""
+    var a = _app(app)
+    if a[].mode == MODE_GAME and a[].game:
+        a[].game.value().on_resume(hidden_ms)
+
+
+@export
+def app_load_autosave(app: UInt64) abi("C") -> Int32:
+    """Ask for the autosave slot; it is loaded into the game when the file arrives (`app_load_autosave_state`). 0 = asked."""
+    var a = _app(app)
+    if a[].mode != MODE_GAME or not a[].game:
+        return -1
+    var v = a[].game.value().save_version()
+    if v <= 0:
+        return -1
+    a[].load_state = 1
+    _ = a[].saves.begin_load(String(AUTOSAVE_SLOT), v)
+    return 0
+
+
+@export
+def app_load_autosave_state(app: UInt64) abi("C") -> Int32:
+    """0 idle, 1 waiting for the file, 2 loaded into the game, -1 failed (no file, damaged, or the game refused it)."""
+    return Int32(_app(app)[].load_state)
+
+
+@export
+def app_system_prefs(app: UInt64, reduce_motion: Int32, text_scale_pct: Int32, high_contrast: Int32) abi("C"):
+    """The system's preferences, once at start (`prefers-reduced-motion`, the root font size over 16 px as a percent,
+    `prefers-contrast: more`). Reduced motion and the text size become the first run's settings when there is no profile file;
+    high contrast goes to the game in `UiEnv.high_contrast` every run."""
+    var a = _app(app)
+    a[].prefs_set = True
+    a[].pref_reduce_motion = reduce_motion != 0
+    a[].pref_text_scale = Int(text_scale_pct)
+    a[].high_contrast = high_contrast != 0
 
 
 @export

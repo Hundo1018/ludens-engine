@@ -33,6 +33,16 @@ trait GameMode(Movable, Deinitable):
         """The game at its start; the host calls this when the game is first selected."""
         ...
 
+    def on_suspend(mut self, reason: Int) -> Bool:
+        """The page or app is going to the background (`reason` 1: hidden, 2: being unloaded or put in the back-forward cache;
+        app/main.mojo `app_suspend`) and may not come back. Return True to have the host write `save_state` to the autosave slot
+        now (only when `save_version` > 0). The default does nothing and asks for no save."""
+        return False
+
+    def on_resume(mut self, hidden_ms: Float64):
+        """Back in the foreground after `hidden_ms` of wall time. The default does nothing."""
+        pass
+
     def actions_text(self) -> String:
         """The game's action map as text (docs/input.md: `action attack button`, `bind attack key:KeyJ`, ...). The host builds
         its controls from it when the game starts, and `step_input` reads these names. "" (the default) means the demo

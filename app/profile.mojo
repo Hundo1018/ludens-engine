@@ -22,6 +22,7 @@ struct ProfileStore(Movable):
     var rx: List[UInt8]
     var requested: Bool
     var loaded: Bool  # a profile (or "no profile") came back
+    var found: Bool  # it was a profile: the player has run the game before
     var problems: Int  # rows of the loaded profile that were skipped
     var access_text: String  # the access rows `save` appends to the binding rows it is given
     var bindings_text: String  # the binding rows of the loaded profile, for `reapply` when the game swaps its action map
@@ -31,6 +32,7 @@ struct ProfileStore(Movable):
         self.rx = List[UInt8](length=PROFILE_CAP, fill=0)
         self.requested = False
         self.loaded = False
+        self.found = False
         self.problems = 0
         self.access_text = String()
         self.bindings_text = String()
@@ -77,6 +79,7 @@ struct ProfileStore(Movable):
                 continue  # dropped for being larger than PROFILE_CAP (-1), or not a packet
             self.loaded = True
             if self.rx[5] == 0:
+                self.found = True
                 var text = String()  # a profile is ASCII: action names, slots and `device:code` sources
                 for i in range(6, n):
                     text += chr(Int(self.rx[i]))

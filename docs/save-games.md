@@ -84,6 +84,23 @@ needs to know which file is free. Loading a slot first is also how a game lists 
 Slot names are 1-32 of `A-Z a-z 0-9 - _`. The profile (settings, unlocks) is a separate slot with its own version and
 generation: a corrupt run slot does not touch it (tested). Call `autosave` at a safe point, between ticks and not inside one.
 
+## Suspend, resume and the autosave (#199)
+
+The web shell calls `app_suspend(1)` when the page is hidden (`visibilitychange`) and `app_suspend(2)` on `pagehide`, and
+`app_resume(hidden_ms)` when it is shown again. `app_suspend` lets go of every held key and calls `GameMode.on_suspend(reason)`;
+a game that returns True (and has `save_version` > 0) gets its `save_state` written to the autosave slot right then. The
+default `on_suspend` returns False: a game that never asked keeps its current behaviour. `on_resume(hidden_ms)` is where a game
+decides whether to stay paused; the demo stays paused (it pauses in `on_suspend`).
+
+`SaveStore` refuses to write a slot it has not read, so the host reads the autosave slot once when the game starts (the payload
+is not applied). `app_load_autosave` asks for it again and loads it into the game when the file arrives;
+`app_load_autosave_state` reports 0 idle, 1 waiting, 2 loaded, -1 failed (no file, damaged, older version, or the game refused
+it). `window.game`: `suspend(reason)`, `resume(ms)`, `loadAutosave()`, `autosaveState()`.
+
+`tests/test_suspend.mjs` (`pixi run -e wasm test-suspend`): run the demo 93 frames, suspend, check that `saves/run/auto.0` is
+written and 30 more frames change nothing; a second module instance on the same storage loads the autosave and reaches the
+same state hash.
+
 ## Storage backends
 
 | backend | where | notes |

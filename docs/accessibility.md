@@ -110,6 +110,15 @@ and deuteranopia: red error into green and blue; tritanopia: blue error into red
 colours a viewer confuses; it is not a clinical correction and does not model anomalous trichromacy below severity 1.0 (use
 `colorblind_strength` to blend).
 
+## System preferences (#199)
+
+The web shell reads three system settings once at start and passes them to `app_system_prefs(reduce_motion, text_scale_pct,
+high_contrast)`: `prefers-reduced-motion: reduce`, the root font size over 16 px as a percent (24 px = 150), and
+`prefers-contrast: more`. Reduced motion and the text size become the first run's settings only when there is no profile file
+(`profile/actions.txt`); a profile always wins, and the preferences are not written into it. High contrast is not a setting:
+it reaches the game every run as `UiEnv.high_contrast` (it changes `UiEnv.key()` only when set). `window.game.systemPrefs(rm,
+pct, hc)` makes the same call; `tests/test_suspend.mjs` checks the three cases (no profile, a profile, no preferences).
+
 ## `window.game` and exports
 
 | call | export |

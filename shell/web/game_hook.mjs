@@ -69,6 +69,12 @@ export function createGameHook({ rt, app, keyCode }) {
     hold(key) { send(code(key), DOWN); },
     release(key) { send(code(key), UP); },
     releaseAll() { rt.call("app_release_input", app); },
+    // the page going to the background and coming back (#199): 1 = an autosave was queued
+    suspend(reason = 1) { return rt.call("app_suspend", app, reason); },
+    resume(hiddenMs) { rt.call("app_resume", app, Number(hiddenMs)); },
+    loadAutosave() { return rt.call("app_load_autosave", app); },
+    autosaveState() { return rt.call("app_load_autosave_state", app); }, // 0 idle, 1 waiting, 2 loaded, -1 failed
+    systemPrefs(reduceMotion, textScalePct, highContrast) { rt.call("app_system_prefs", app, reduceMotion ? 1 : 0, textScalePct, highContrast ? 1 : 0); },
     axis(device, axis, value) {
       if (!Number.isInteger(device) || device < 0 || device > 3 || !Number.isInteger(axis) || axis < 0 || axis > 7) throw new Error(`game: axis(${device}, ${axis}): device 0..3, axis 0..7`);
       rt.call("app_input", app, AXIS_EVENT, axis, device, 0, Number(value), 0);

@@ -380,6 +380,17 @@ async function main() {
     return;
   }
   const { rt, x, app, crash } = await boot(canvas);
+  // The system's preferences are the first run's defaults (#199): reduced motion, the root font size, more contrast.
+  const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  x.app_system_prefs(app, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0, Math.round((rootPx / 16) * 100),
+    matchMedia("(prefers-contrast: more)").matches ? 1 : 0);
+  // Background (#199): the game pauses and autosaves when the tab is hidden or the page is unloaded, and hears how long it was away.
+  let hiddenAt = -1;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { hiddenAt = performance.now(); x.app_suspend(app, 1); }
+    else if (hiddenAt >= 0) { x.app_resume(app, performance.now() - hiddenAt); hiddenAt = -1; }
+  });
+  addEventListener("pagehide", () => { x.app_suspend(app, 2); });
   const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app));
   let fillAudio: (() => void) | null = null;
   // Two keys pressed before the first start resolves must not start two contexts: both would render the same mixer.
