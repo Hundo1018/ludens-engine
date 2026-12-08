@@ -41,6 +41,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
 | Data tables and live tuning | `docs/data-tables.md` | `game/table.mojo`, `game/tuning.mojo` |
 | Console, cheats, photo mode | `docs/console.md` | `game/console.mojo`, `game/photo_camera.mojo` |
+| Voice-over per line, lip sync visemes, subtitles timed to the clip | `docs/voice.md` | `game/voice.mojo`, `scripts/vo_import.py` |
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
 | In-app purchases, ads, Play Games, in-app review | `docs/store-ads.md` | `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`, `app/os_service.mojo` |

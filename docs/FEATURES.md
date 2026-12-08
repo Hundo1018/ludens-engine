@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (30 modules)
+### game (31 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -20,7 +20,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/batch.mojo` | Run a game headless over many seeds and print what each run ended with (`ludens sim`, docs/automation.md). | SimInput, simulate | AGENT.md, docs/automation.md, docs/input.md |  |
 | `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, docs/accessibility.md | tests/access.mojo, tests/access_app.mojo |
 | `game/camera_view.mojo` | A camera pose as the numbers the vertex shader needs, and the same projection on the CPU so a test can check it. | Clip, View | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
-| `game/captions.mojo` | Captions and subtitles (ludens-engine #118): a line of text for a sound the player may not hear, and for each line of dialogue, with a speaker name, a size and a background the player sets (`Access.captions`, `caption... | CaptionLine, CaptionRow, Captions | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo |
+| `game/captions.mojo` | Captions and subtitles (ludens-engine #118): a line of text for a sound the player may not hear, and for each line of dialogue, with a speaker name, a size and a background the player sets (`Access.captions`, `caption... | CaptionLine, CaptionRow, Captions | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/voice.mojo |
 | `game/cheats.mojo` | Cheat commands and the cheated mark (docs/console.md, issue #146). | CheatMark, cheat_commands | docs/console.md | tests/console.mojo |
 | `game/console.mojo` | The in-game console (docs/console.md, issue #146): registered commands and cvars, a line editor, and a log that a replay plays back. | CommandSpec, Console, ConsoleLine, split_words | AGENT.md, docs/console.md | tests/console.mojo, tests/console_release.mojo |
 | `game/controls.mojo` | The action map -> `Intent`. | Controls | README.md, AGENT.md, docs/input.md | tests/action_map.mojo, tests/game_controls.mojo, tests/input_path.mojo |
@@ -43,6 +43,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |
 | `game/tuning.mojo` | Live tuning of a data table (ludens-engine #119). | Change, Tuner, is_tunable, slider_range | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/tuning_panel.mojo` | The live tuning panel (ludens-engine #119): a `ui/` immediate-mode panel built from a table's schema. | TuningPanel | README.md, docs/data-tables.md | tests/game_table.mojo |
+| `game/voice.mojo` | Voice-over per dialogue line: the clip for each line key and language, timing marks, lip sync to visemes, subtitles while the clip plays, and a timed text-only fallback when a clip is missing (ludens-engine #166). | Mark, VoLine, VoiceBank, VoicePlayer, viseme_names, viseme_of | AGENT.md | tests/voice.mojo |
 | `game/zoom_lens.mojo` | Focal length in millimetres and a zoom that moves to it over time (docs/LIGHTS_CAMERA.md, "Focal length and zoom"). | ZoomLens, focal_from_fov, fov_from_focal | docs/LIGHTS_CAMERA.md, docs/console.md | tests/console.mojo |
 
 ### ui (13 modules)

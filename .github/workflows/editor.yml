@@ -147,6 +147,9 @@ jobs:
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access
+      - name: "Voice-over (#166): viseme timing, subtitles in sync, text-only fallback reported"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-voice
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access-app

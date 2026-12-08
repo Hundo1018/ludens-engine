@@ -218,9 +218,18 @@ struct Captions(Movable):
                 return True
         return False
 
-    def say(mut self, speaker: String, text: String, duration_ms: Int):
-        """Show a line of dialogue."""
-        self._show(String(), speaker, text, Float32(duration_ms))
+    def say(mut self, speaker: String, text: String, duration_ms: Int, tag: String = String()):
+        """Show a line of dialogue. With a `tag`, the line can be taken down early by `remove(tag)` (a voice line ends
+        on its clip's last tick, game/voice.mojo) and a new line with the same tag replaces it."""
+        self._show(tag, speaker, text, Float32(duration_ms))
+
+    def remove(mut self, tag: String):
+        """Take down the line shown with `tag` (or the caption of that event)."""
+        var keep = List[CaptionLine]()
+        for i in range(len(self.active)):
+            if self.active[i].event != tag:
+                keep.append(CaptionLine(self.active[i].event, self.active[i].speaker, self.active[i].text, self.active[i].left_ms))
+        self.active = keep^
 
     def _show(mut self, event: String, speaker: String, text: String, ms: Float32):
         self.shown_total += 1
