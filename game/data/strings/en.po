@@ -1,0 +1,27 @@
+msgid ""
+msgstr ""
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Counter in the top-left corner; {n} is how many times the ball has jumped
+#. max_len: 14
+msgctxt "hud.jumps"
+msgid "{n} jump"
+msgid_plural "{n} jumps"
+msgstr[0] "{n} jump"
+msgstr[1] "{n} jumps"
+
+#. Controls hint along the bottom edge of the screen
+#. max_len: 80
+msgctxt "hud.hint"
+msgid "WASD move   Space jump   Drag mouse to look   P pause   R restart"
+msgstr "WASD move   Space jump   Drag mouse to look   P pause   R restart"
+
+#. Banner in the middle of the screen while the game is paused
+#. max_len: 10
+#. box: 240 32
+msgctxt "hud.paused"
+msgid "PAUSED"
+msgstr "PAUSED"
