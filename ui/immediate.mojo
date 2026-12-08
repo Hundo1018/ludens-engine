@@ -26,11 +26,16 @@ Keyed ids and layers (#202): `push_id(key)` / `pop_id()` around the widgets of o
 stack and their order inside it, so a list that is sorted again or gets a row inserted keeps focus and the pressed state on
 the same item (`id_for(key)` is the id the first widget under `key` gets). Without `push_id` ids are the call order, as
 before. `begin_layer(layer)` / `end_layer()` put widgets on a layer (a screen of `ui/screen.mojo`'s `ScreenStack`, which also
-keys them by the layer); while `modal_layer` is set, only that layer's widgets take the pointer and arrow-key focus."""
+keys them by the layer); while `modal_layer` is set, only that layer's widgets take the pointer and arrow-key focus.
+
+Scroll areas (#201): `top = Ui.begin_scroll(rect, state, content_h)` ... widgets at `top + y` ... `Ui.end_scroll()`. A press
+that moves more than `scroll_slop` pixels inside the area becomes a drag of the content (the widget it started on lets go with no
+click), the wheel scrolls it, and `state.step` runs once a frame there; widgets outside the visible part take no pointer."""
 from std.math import sqrt
 from ui.draw import Color, DrawList
 from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
 from ui.geom import Rect
+from ui.scroll import ScrollState
 from ui.text import decode_utf8
 
 comptime KEY_NONE = 0
@@ -122,6 +127,13 @@ struct Ui(Movable):
     var modal_layer: Int  # >= 0: only this layer's widgets take the pointer and focus movement
     var layers: List[Int]  # parallel to `ids`
     var prev_layers: List[Int]
+    var time_ms: Float32  # the sum of `dt_ms` over the frames, for scroll drag samples
+    var scroll_slop: Float32  # pixels a press moves before a scroll area takes it as a drag
+    var scroll_drag: Int  # the scroll area being dragged, -1 = none
+    var scroll_last: Float32  # the pointer's y at the last drag sample
+    var press_x: Float32
+    var press_y: Float32
+    var clips: List[Rect]  # the visible part of each open scroll area
 
     def __init__(out self, var theme: Theme):
         self.list = DrawList()
@@ -161,6 +173,13 @@ struct Ui(Movable):
         self.modal_layer = -1
         self.layers = List[Int]()
         self.prev_layers = List[Int]()
+        self.time_ms = 0
+        self.scroll_slop = 8
+        self.scroll_drag = -1
+        self.scroll_last = 0
+        self.press_x = 0
+        self.press_y = 0
+        self.clips = List[Rect]()
 
     def begin_frame_input(mut self, mx: Float32, my: Float32, down: Bool, key: Int, typed: List[Int], wheel: Float32):
         """`begin_frame_typed` plus the scroll wheel: notches since the last frame, positive = scroll down."""
@@ -185,11 +204,16 @@ struct Ui(Movable):
             var ddx = Float64(mx - self.mx)
             var ddy = Float64(my - self.my)
             self.speed = sqrt(ddx * ddx + ddy * ddy) * 1000.0 / self.dt_ms
+        self.time_ms += Float32(self.dt_ms)
+        self.clips = List[Rect]()
         self.was_down = self.down
         self.mx = mx
         self.my = my
         self.down = down
         self.key = key
+        if down and not self.was_down:
+            self.press_x = mx
+            self.press_y = my
         self.hot = -1
         self.counter = 0
         self.list = DrawList()
@@ -313,7 +337,8 @@ struct Ui(Movable):
             self.ids.append(id)
             self.layers.append(self.layer)
             self.hits.append(hit)
-            if hit.contains(self.mx, self.my) and not blocked:
+            var clipped_out = len(self.clips) > 0 and not self.clips[len(self.clips) - 1].contains(self.mx, self.my)
+            if hit.contains(self.mx, self.my) and not blocked and not clipped_out:
                 self.hot = id
         return id
 
@@ -515,6 +540,48 @@ struct Ui(Movable):
             self.list.text(Rect(r.x + 4, r.y, r.w - 8, r.h), items[i], self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
         self.list.pop_clip()
         return next
+
+    def begin_scroll(mut self, rect: Rect, mut state: ScrollState, content_h: Float32) -> Float32:
+        """Open a vertical scroll area: handles the drag, the wheel and the frame step of `state`, clips what follows to
+        `rect`, and returns the y of the content's top (`rect.y - state.pos`). Close it with `end_scroll`."""
+        var id = self.counter if len(self.scopes) == 0 else keyed_id(self.scopes[len(self.scopes) - 1], self.counter)
+        self.counter += 1
+        state.set_extent(content_h, rect.h)
+        var blocked = self.modal_layer >= 0 and self.layer != self.modal_layer
+        var inside = rect.contains(self.mx, self.my) and not blocked
+        if self.scroll_drag == id:
+            if self.down and not self.cancelled:
+                state.drag(self.scroll_last - self.my, self.time_ms)
+                self.scroll_last = self.my
+            else:
+                state.release(self.time_ms)
+                self.scroll_drag = -1
+        elif self.down and self.scroll_drag < 0 and rect.contains(self.press_x, self.press_y) and not blocked:
+            var dy = self.my - self.press_y
+            if dy > self.scroll_slop or dy < -self.scroll_slop:
+                self.scroll_drag = id
+                self.active = -1  # the widget under the press lets go: no click
+                state.drag(self.press_y - self.my, self.time_ms)
+                self.scroll_last = self.my
+        if inside and self.wheel != 0:
+            state.wheel(self.wheel * 40)
+        state.step(Float32(self.dt_ms))
+        self.list.push_clip(rect)
+        var visible = rect
+        if len(self.clips) > 0:
+            ref o = self.clips[len(self.clips) - 1]
+            var x0 = max(o.x, rect.x)
+            var y0 = max(o.y, rect.y)
+            var x1 = min(o.x + o.w, rect.x + rect.w)
+            var y1 = min(o.y + o.h, rect.y + rect.h)
+            visible = Rect(x0, y0, max(Float32(0), x1 - x0), max(Float32(0), y1 - y0))
+        self.clips.append(visible)
+        return rect.y - state.pos
+
+    def end_scroll(mut self):
+        if len(self.clips) > 0:
+            _ = self.clips.pop()
+            self.list.pop_clip()
 
     def label(mut self, rect: Rect, text: String):
         self.counter += 1

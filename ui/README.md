@@ -10,6 +10,7 @@ Shared UI toolkit for the game and the editor (ludens-engine #17).
 | `draw.mojo` | The draw list: fill, stroke, text run (with a `TextStyle`: kerning, tabular digits, outline, shadow), clip push / pop. No GPU object and no font; `DrawList.hash()` covers every field of every command |
 | `immediate.mojo` | Immediate-mode widgets (`button`, `checkbox`, `slider`, `label`) on a `Ui`: ids by call order or by key (`push_id` / `pop_id`, #202), layers (`begin_layer`, `modal_layer`), pointer clicks (press and release on the same widget), Enter / Space, arrow-key focus movement with Android's rule, sliders keep Left / Right, disabled widgets, a `Theme` |
 | `gesture.mojo` | Touch gestures: tap, double tap (off by default), long press, drag, pinch, cancel; thresholds in a `GestureConfig` (`from_dp` scales the slop by the screen density) |
+| `scroll.mojo` | `ScrollState` / `ScrollState2`: drag, release (velocity from the last 100 ms), inertia with `friction`, snap points, overscroll with a critically damped return, anchoring by key (#201); `Ui.begin_scroll` / `end_scroll` is the scroll area |
 | `screen.mojo` | `ScreenStack`: push / pop screens, modal screens keep the pointer and arrow-key focus, focus returns to the opener on pop, each screen keeps its focus, scroll slots and a state while covered (#202) |
 | `testing.mojo` | Test helpers: parity hashes, `check_min_target(ui, min_px)` (widgets whose pointer area is too small) |
 | `sdf_font.mojo` | SDF font (`.lfont` from `scripts/assets/convert_font.py`): glyph lookup, wrapping with real advances, glyph quads, a missing glyph draws a box and is counted, a software rasteriser with the fragment shader's arithmetic. `FontMetrics` is the atlas-free part a game can hold |
@@ -26,7 +27,7 @@ Rules (checked by `scripts/check_layout.py`):
 - Imports the standard library, `wgpu` and `ui` itself. Never engine packages, `app/` or `editor/`,
   so the directory can become a standalone library without changes.
 
-Still to come with #17: a scroll area, IME.
+Still to come with #17: IME.
 
 Pointer and touch (#203): `Ui.hit_pad` makes a widget's pointer area larger than what it draws; `Ui.cancel_pointer()` lets go of a
 pressed widget with no click when the platform cancels the press (the web shell sends `pointercancel` as its own action, `ACTION.CANCEL`,
@@ -58,3 +59,10 @@ row is inserted above it; with call-order ids it clicks item 30). `ScreenStack.p
 each screen drawn between `ui.begin_layer(id)` and `ui.end_layer()`: a modal screen keeps arrow keys and the pointer to itself,
 closing it gives focus back to the opener, and a covered page keeps its focus, `scroll` slots and `state`. No transition looks:
 animate with ludens-core's springs or tweens.
+
+Scrolling (#201): a `ScrollState` is the scroll position of a list, a page or a map (`ScrollState2`); defaults are no inertia,
+no snapping, no overscroll. `ui_scroll` checks: a 0.6 px/ms fling with `friction = 0.997` slows monotonically to rest at 258.07 px
+(258.05 px when stepped at 240 Hz), snap points, a pull 200 px past the top resisted to 31.2 px and returned to the edge in 51
+frames without passing it, an anchored row that stays at y 110 when 5 rows are inserted above it, and the scroll area (a drag of
+60 px scrolls and clicks nothing, a tap clicks, a wheel notch is 40 px). `ui-same` compares a scroll hash on native and wasm64.
+`list_box` keeps its row-based `top` and is not ported to `ScrollState`.

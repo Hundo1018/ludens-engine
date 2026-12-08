@@ -46,7 +46,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/tuning_panel.mojo` | The live tuning panel (ludens-engine #119): a `ui/` immediate-mode panel built from a table's schema. | TuningPanel | README.md, docs/data-tables.md, ui/README.md | tests/game_table.mojo |
 | `game/zoom_lens.mojo` | Focal length in millimetres and a zoom that moves to it over time (docs/LIGHTS_CAMERA.md, "Focal length and zoom"). | ZoomLens, focal_from_fov, fov_from_focal | docs/LIGHTS_CAMERA.md, docs/console.md | tests/console.mojo |
 
-### ui (14 modules)
+### ui (15 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -56,13 +56,14 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `ui/font.mojo` | A 5 x 7 dot font for HUD text, no font file and no atlas: every lit dot is one `DrawList.fill` square. | draw_text, glyph_row, text_width | docs/capability-gaps.md | tests/ui_font.mojo |
 | `ui/geom.mojo` | Rectangles and insets for the shared UI toolkit (ludens-engine #17). | Insets, Rect |  | tests/access.mojo, tests/demo_mode.mojo, tests/editor_ext.mojo |
 | `ui/gesture.mojo` | Touch gestures from raw touch points (ludens-engine #17): tap, long press, drag and pinch. | GestureConfig, GestureEvent, GestureRecognizer, Touch |  | tests/ui_gesture.mojo |
-| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui, keyed_id | AGENT.md | tests/editor_ext.mojo, tests/ui_screen.mojo, tests/ui_widgets.mojo |
+| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui, keyed_id | AGENT.md | tests/editor_ext.mojo, tests/ui_screen.mojo, tests/ui_scroll.mojo |
 | `ui/layout.mojo` | A small flex-style layout: rows and columns of boxes (ludens-engine #17). | Node, Tree |  | tests/ui_layout.mojo, tests/ui_typography.mojo |
 | `ui/loc.mojo` | Localized string tables (ludens-engine #116). | Entry, Localizer, StringTable, fmt, plural_category, pseudo_text | docs/capability-gaps.md | tests/ui_loc.mojo |
 | `ui/scale.mojo` | UI scaling and safe area (ludens-engine #116). | UiEnv, UiScale | docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/demo_mode.mojo |
 | `ui/screen.mojo` | A stack of screens for menus and dialogs (ludens-engine #202): which screen is on top, where focus goes when one opens and when it closes, and what each screen keeps while another covers it. | Screen, ScreenStack | docs/capability-gaps.md | tests/ui_screen.mojo |
+| `ui/scroll.mojo` | Scroll state with inertia, snap points, overscroll and anchoring (ludens-engine #201). | ScrollState, ScrollState2 |  | tests/ui_scroll.mojo |
 | `ui/sdf_font.mojo` | A signed-distance-field font (ludens-engine #116): the `.lfont` atlas written by scripts/assets/convert_font.py, glyph lookup, text layout, and the glyph quads a renderer draws. | FontMetrics, Glyph, KernPair, SdfFont, append_text, coverage (+3) | README.md, AGENT.md | tests/demo_mode.mojo, tests/text_gpu_native.mojo, tests/ui_loc.mojo |
-| `ui/testing.mojo` | Deterministic helpers for testing ui/ (ludens-engine #17): a seeded generator, random layout trees and a hash of the rectangles they lay out to. | Lcg, box, check_min_target, fnv, font_parity_hashes, hash_tree (+3) |  | tests/game_table.mojo, tests/ui_layout.mojo, tests/ui_widgets.mojo |
+| `ui/testing.mojo` | Deterministic helpers for testing ui/ (ludens-engine #17): a seeded generator, random layout trees and a hash of the rectangles they lay out to. | Lcg, box, check_min_target, fnv, font_parity_hashes, hash_tree (+4) |  | tests/game_table.mojo, tests/ui_layout.mojo, tests/ui_widgets.mojo |
 | `ui/text.mojo` | Line breaking for UI text (ludens-engine #17): UTF-8 decoding and greedy wrapping with CJK rules. | Cp, GlyphMetrics, Line, break_lines, decode_utf8, is_space (+4) |  | tests/ui_loc.mojo, tests/ui_text.mojo, tests/ui_typography.mojo |
 
 ### platform (26 modules)
@@ -204,7 +205,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/tier2_parity.mojo` | Native / wasm64 parity probe for the CPU side of rendering tier 2 (#140): the stitched vertices of every terrain chunk at levels picked by distance and at forced mixed levels, the clipped triangles of decals on that t... | field, main, run, tier2_parity_run |  |  |
 | `app/tier2_pixels.mojo` | Native side of the rendering tier 2 pixel parity (#140): render app/tier2_frame.mojo (terrain, decals, trails) with wgpu-native, headless, and write the raw RGBA bytes (480 x 270, tightly packed, no row padding). | main |  |  |
 | `app/trail_pass.mojo` | Trails and ribbons (#140) as a RenderPass: the segments of `game/trails.mojo`, two triangles each, built in the vertex shader from the two end points (vertex pulling, as the particle pass does). | TOut, TrailPass, fs_main, vs_main | README.md, docs/rendering-tier2.md |  |
-| `app/ui_parity.mojo` | Native / wasm64 parity probe for ui/ (ludens-engine #17): layout hash and widget draw-list hash. | main, ui_parity_run |  |  |
+| `app/ui_parity.mojo` | Native / wasm64 parity probe for ui/ (ludens-engine #17): layout hash, widget draw-list hash and the ScrollState hash (#201). | main, ui_parity_run |  |  |
 | `app/velocity.mojo` | Per-pixel screen velocity of the frame's bodies, for motion blur of things that move (app/lens.mojo ObjectMotionBlur). | VOut, VelocityPass, as_mesh, clip, fs_main, match_previous (+2) | docs/LIGHTS_CAMERA.md | tests/motion_native.mojo |
 | `app/viewports.mojo` | Several views in one frame: split screen, a picture in a picture, an editor's four views. | Rect, Rects, SplitScreen, fs_main, inside, split_rects (+1) |  | tests/camera_native.mojo |
 | `app/volumetric.mojo` | Volumetric fog on a froxel grid (#141): light that the sun and the point lights scatter in the air, with the sun's shadow cutting it into shafts. | VolumetricFog, density, froxel_slice_z, froxel_world, froxel_z_slice, hg (+12) | README.md, docs/LIGHTS_CAMERA.md, docs/rendering-tier3.md | tests/volumetric_native.mojo |

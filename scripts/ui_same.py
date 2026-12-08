@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ui/ native against wasm64: layout hash and widget draw-list hash from app/ui_parity.mojo. Equality, not tolerance."""
+"""ui/ native against wasm64: layout hash, widget draw-list hash and ScrollState hash from app/ui_parity.mojo. Equality, not tolerance."""
 import re
 import subprocess
 import sys
@@ -24,9 +24,9 @@ def main() -> int:
     build("app/ui_parity.mojo", "--target", "native", "-o", "build/ui_parity")
     build("app/ui_parity.mojo", "--target", "wasm64", "-o", "build/ui_parity.wasm", "--export", "ui_parity_*")
     out = subprocess.run([str(ROOT / "build/ui_parity")], capture_output=True, text=True, check=True).stdout
-    nat = re.search(r"layout (\d+) widgets (\d+)", out)
-    wasm = parity.wasm_u64s(ROOT / "build/ui_parity.wasm", "ui_parity_run", 2)
-    ok = parity.compare(["layout", "widgets"], [int(v) for v in nat.groups()], wasm, "ui parity")
+    nat = re.search(r"layout (\d+) widgets (\d+) scroll (\d+)", out)
+    wasm = parity.wasm_u64s(ROOT / "build/ui_parity.wasm", "ui_parity_run", 3)
+    ok = parity.compare(["layout", "widgets", "scroll"], [int(v) for v in nat.groups()], wasm, "ui parity")
     return 0 if ok else 1
 
 

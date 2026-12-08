@@ -80,6 +80,50 @@ def layout_parity_hash(seed: UInt64, trees: Int) raises -> UInt64:
     return all_hash
 
 
+def scroll_parity_hash() -> UInt64:
+    """ScrollState (#201) through a fling with friction and snap points, a pull past the top with overscroll, and a 2D pan,
+    stepped at 60 frames a second; the hash of every frame's position and velocity (native == wasm64: `ui-same`)."""
+    from ui.scroll import ScrollState, ScrollState2
+
+    var acc = UInt64(0xCBF29CE484222325)
+    var dt = Float32(1000.0 / 60.0)
+    var a = ScrollState()
+    a.set_extent(5000, 300)
+    a.friction = 0.997
+    for k in range(20):
+        a.snap.append(Float32(k) * 250)
+    var t = Float32(0)
+    for _ in range(6):
+        t += dt
+        a.drag(13.5, t)
+    a.release(t)
+    for _ in range(240):
+        a.step(dt)
+        acc = fnv(fnv(acc, a.pos), a.vel)
+    var o = ScrollState()
+    o.set_extent(800, 300)
+    o.overscroll = 70
+    for _ in range(12):
+        t += dt
+        o.drag(-17.25, t)
+    o.release(t)
+    for _ in range(120):
+        o.step(dt)
+        acc = fnv(acc, o.pos)
+    var m = ScrollState2()
+    m.set_extent(4000, 3000, 800, 600)
+    m.x.friction = 0.996
+    m.y.friction = 0.996
+    for _ in range(5):
+        t += dt
+        m.drag(11.0, 7.5, t)
+    m.release(t)
+    for _ in range(200):
+        m.step(dt)
+        acc = fnv(fnv(acc, m.x.pos), m.y.pos)
+    return acc
+
+
 def widget_parity_hash() raises -> UInt64:
     """Run a scripted pointer / key sequence through a small screen (buttons, checkbox, slider) and fold the draw
     list's hash of every frame plus the widget values."""
