@@ -80,6 +80,7 @@ test-loc = "python3 scripts/loc.py --selftest && python3 scripts/loc.py check ga
 test-dialogue = "python3 scripts/dialogue_import.py --selftest && python3 scripts/dialogue_import.py --check tests/data/dialogue && python3 scripts/test_native.py dialogue_text"
 test-rich-text = "python3 scripts/test_native.py rich_text"
 test-narrative = "python3 scripts/test_native.py narrative"
+test-assist = "python3 scripts/test_native.py assist"
 test-spawn = "python3 scripts/test_native.py game_spawn"
 test-feel = "python3 scripts/test_native.py game_feel"
 test-ui = "python3 scripts/test_native.py"

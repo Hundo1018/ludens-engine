@@ -40,6 +40,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Dialogue as text, Ink / Yarn / Twine import | `docs/dialogue-format.md` | `game/dialogue_text.mojo`, `scripts/dialogue_import.py`; the graph: core `gameplay/dialogue.mojo` |
 | Dialogue text: markup, variables, plural and select forms, typewriter, wave and shake | `docs/rich-text.md` | `game/rich_text.mojo` |
 | Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
+| Difficulty profiles, aim and steering assists, tutorial hints, dialogue graph checks | `docs/difficulty-hints.md` | `game/difficulty.mojo`, `game/hints.mojo`, `game/dialogue_check.mojo` |
 | Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |
 | Game feel: hitstop, slow motion, screen shake, rumble patterns | `docs/game-feel.md` | `game/feel.mojo`, `game/camera_shake.mojo` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
