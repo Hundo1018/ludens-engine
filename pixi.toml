@@ -77,6 +77,7 @@ test-editor = "python3 scripts/test_editor.py"
 build-core = "python3 scripts/build_core.py"
 # #17 (E12): the ui/ toolkit tests, built with the standard library only.
 test-spawn = "python3 scripts/test_native.py game_spawn"
+test-feel = "python3 scripts/test_native.py game_feel"
 test-ui = "python3 scripts/test_native.py"
 test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls action_map camera_view input_path game_mode mesh_pass debug_view ao_bake palette_table"
 # #119: data tables (game/table.mojo), live tuning (game/tuning.mojo, game/tuning_panel.mojo), the generated accessors and `ludens check` on tables.
@@ -161,6 +162,8 @@ audio-bench = "python3 scripts/audio_bench.py"
 ludens = "python3 scripts/ludens.py"
 test-cli = "python3 tests/test_cli.py"
 test-os = "python3 scripts/test_os.py"
+# #8: the os_* imports in a real Chrome: clipboard, OPFS files and directory lists, open / save dialogs (input and download paths), IME composition over DevTools.
+os-web = "python3 scripts/os_web_check.py"
 # #117: the input profile, the save seam and the clipboard share one os_poll reader (app/os_router.mojo); their requests in flight together.
 test-os-router = "python3 scripts/test_os_router.py"
 # #135: the web backends of the device seams (haptics, motion, screen, pointer lock, camera, microphone) over the real os_dev_* imports, against fake browser objects, node.

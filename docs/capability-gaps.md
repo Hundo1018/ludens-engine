@@ -104,6 +104,12 @@ The items below are absent everywhere and had no issue. Put on the roadmap on 20
 |---|---|
 | #143 | game feel: hitstop, time scale, screen shake, rumble timing (deterministic under replay) |
 | #144 | object pools and runtime spawning of prefabs (generational handles, capacity, deterministic order): built, `docs/spawning.md` |
+#143 on 2026-12-08, the others are not.
+
+| issue | what |
+|---|---|
+| #143 | game feel: hitstop, time scale, screen shake, rumble timing (deterministic under replay): built, `docs/game-feel.md` |
+| #144 | object pools and runtime spawning of prefabs (generational handles, capacity, deterministic order) |
 | #145 | difficulty and assist modes, tutorials and hints, dialogue graph validator |
 | #146 | in-game console and cheats (debug builds), photo mode: built, `docs/console.md` |
 | #147 | telemetry and crash reporting (opt-in; core `diag/outbox` and `gameplay/blackbox` get a transport): built, `docs/telemetry.md` |
