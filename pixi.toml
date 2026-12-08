@@ -194,6 +194,7 @@ test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["bui
 test-input = { cmd = "python3 scripts/test_input.py", depends-on = ["build-wasm"] }
 # #118 (E24): accessibility. Settings and their profile rows, camera shake, captions, the CPU side of the colour-blind and flash filters (standard
 # library + ui/), then the host side (text scale into the HUD, volumes and mono into the mixer, events into captions; links miniaudio).
+compliance = "python3 scripts/compliance.py --selftest && python3 scripts/compliance.py check web && python3 scripts/compliance.py check android-play && python3 scripts/compliance.py check steam"
 test-access = "python3 scripts/test_native.py access && python3 scripts/test_audio.py access_app"
 test-streaming = "python3 scripts/test_native.py streaming && node --no-warnings tests/test_stream_host.mjs"
 # #118: the colour-blind stage, the flash limiter and the reduce-motion flag on lavapipe, pixel by pixel against the CPU model

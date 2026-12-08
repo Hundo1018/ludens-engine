@@ -1,0 +1,14 @@
+# Steam (no native desktop shell yet: AGENT.md "Not in the engine yet"). The structure is here so a release can fill it.
+name = "steam"
+include = ["common"]
+hosts = ["127.0.0.1"]
+
+[[item]]
+id = "steam.content-survey"
+title = "The Steam content survey (mature content, AI-generated content disclosure) is answered for this version"
+kind = "manual"
+
+[[item]]
+id = "steam.controller"
+title = "Steam Input / Steam Deck: the game is playable with a gamepad alone and shows gamepad prompts"
+kind = "manual"
