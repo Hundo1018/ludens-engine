@@ -16,6 +16,7 @@ Read first:
 - [docs/PIPELINES.md](docs/PIPELINES.md): Render pipelines
 - [docs/STYLE_PIPELINES.md](docs/STYLE_PIPELINES.md): Style pipelines
 - [docs/accessibility.md](docs/accessibility.md): Accessibility baseline (#118)
+- [docs/asset-rules.md](docs/asset-rules.md): Asset import rules and per-platform variants
 - [docs/audio.md](docs/audio.md): Audio mixer (issue #120, E26)
 - [docs/audit-2026-11-response.md](docs/audit-2026-11-response.md): Response to the November 2026 ecosystem audit
 - [docs/automation.md](docs/automation.md): Automation contract (#115)

@@ -196,6 +196,8 @@ test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["bui
 test-input = { cmd = "python3 scripts/test_input.py", depends-on = ["build-wasm"] }
 # #118 (E24): accessibility. Settings and their profile rows, camera shake, captions, the CPU side of the colour-blind and flash filters (standard
 # library + ui/), then the host side (text scale into the HUD, volumes and mono into the mixer, events into captions; links miniaudio).
+# #153: asset import rules (triangles, bones, materials, texture size, names) and per-platform variants, on generated glb / png
+test-asset-rules = "python3 scripts/assets/validate.py --selftest"
 compliance = "python3 scripts/compliance.py --selftest && python3 scripts/compliance.py check web && python3 scripts/compliance.py check android-play && python3 scripts/compliance.py check steam"
 release-selftest = "python3 scripts/release.py --selftest"
 test-access = "python3 scripts/test_native.py access && python3 scripts/test_audio.py access_app"
