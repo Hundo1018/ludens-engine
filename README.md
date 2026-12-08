@@ -265,6 +265,25 @@ not GPU time. The hash column compares the final pose array bit for bit.
 Pins when measured: ludens-core `61a7bfd86f93`, wgpu-mojo `57d28106cd15`, miniaudio-mojo `fc84c21d045d`,
 ludens-wasm-rt `b23d53d`.
 
+### The parallel solver on wasm threads
+
+`pixi run -e wasm bench-pool` (`scripts/bench_pool.py`, `app/bench_pool.mojo`): the same scene with `cfg.parallel` and
+`cfg.parallel_collision` on. Native hands islands and contact chunks to `Dispatch.parallel()`. wasm64 is built with
+`--threads` and `-D LUDENS_WASM_POOL=True` and hands them to `Dispatch.from_host(wasm_parallel_for)`, which calls
+ludens-wasm-rt's `rt_parallel_for`. host.mjs runs it on N Workers plus the calling thread (ludens-wasm-rt README
+"Worker pool"). Measured 2026-12-08, 4-core container, node 24, median physics ms per frame of 3 runs:
+
+| threads | wasm64 1e3 | native 1e3 | wasm64 1e4 | native 1e4 |
+|---:|---:|---:|---:|---:|
+| 1 (serial dispatcher) | 18.6 | 16.8 | 190.7 | 171.9 |
+| 2 | 18.2 | 13.5 | 177.9 | 106.3 |
+| 3 | 15.0 | | 152.0 | |
+| 4 | 10.9 | 8.2 | 110.4 | 79.6 |
+
+Every run, wasm and native, has the same pose hash (1e3: `5769713881174860646`, 1e4: `14657788280046406089`). The
+default build (no shared memory, so `rt_parallel_for` is a loop) takes 18.1 / 187.8 ms. The demo game does not use
+this yet: GitHub Pages cannot send COOP / COEP, and a page without them falls back to the default build.
+
 ## Frame breakdown
 
 `App.frame` times each part of its frame with one clock (`std.time.perf_counter_ns`: the OS monotonic clock natively,

@@ -94,7 +94,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (114 modules)
+### app (115 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -109,6 +109,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/audio_parity.mojo` | Native / wasm64 parity probe for the audio mixer (ludens-engine #120): the hashes of `audio_scene.parity_hashes`. | audio_parity_run, main |  |  |
 | `app/audio_scene.mojo` | A fixed audio scene for the native / wasm64 byte comparison and the mixing-cost benchmark (ludens-engine #120). | bench_blocks, build_mixer, parity_hashes |  |  |
 | `app/bench.mojo` | B3 bench: per-frame cost of the shell's CPU work for n bodies, on wasm64 and native from one source. | bench_run, main, run | README.md, docs/native-shell.md |  |
+| `app/bench_pool.mojo` | B3 with the parallel solver: per-frame cost of n boxes on a floor with `cfg.parallel` and `cfg.parallel_collision` on, run by a chosen dispatcher, on wasm64 and native from one source (ludens-wasm-rt #10). | bench_pool_run, main, run, wasm_parallel_for | README.md |  |
 | `app/bind_entries.mojo` | Bind group layout entries the vertex-pulling passes repeat (the terrain, decal and trail passes of #140): a read-only storage buffer, a float 2D-array texture and a filtering sampler. | buffer_bind, sampler_bind, sampler_entry, storage_entry, texture_array_entry, view_bind |  |  |
 | `app/contact_shadows.mojo` | Contact shadows: the sun's shadow over a short distance, by marching the depth buffer toward the sun. | Contact, ContactShadows, camera_vp, contact, lin_z, to_pixel (+1) | docs/LIGHTS_CAMERA.md | tests/shadows_native.mojo |
 | `app/controls.mojo` | Shell side of the controls: read `InputState` (filled by `app_input`) into the device-free `InputFrame`. | read_frame, typed_text | README.md, docs/console.md, docs/input.md |  |

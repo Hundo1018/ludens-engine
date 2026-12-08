@@ -23,7 +23,7 @@ ruff = ">=0.17.6,<0.18"
 shellcheck = ">=0.11.0,<0.12"
 
 [feature.wasm.pypi-dependencies]
-ludens-wasm-rt = { git = "https://github.com/Hundo1018/ludens-wasm-rt", rev = "1034e60e3ee4acf08970c7f48f2fd46eadea344c" }
+ludens-wasm-rt = { git = "https://github.com/Hundo1018/ludens-wasm-rt", rev = "7ac2028cdb6751f45d91fd1092b7b7de0d87f0c3" }
 
 [feature.wasm.tasks]
 parity = "python3 scripts/parity.py"
@@ -31,6 +31,8 @@ build-wasm = "bash scripts/build_wasm.sh"
 build-web = { cmd = "python3 scripts/build_web.py", depends-on = ["build-wasm"] }
 test-web = { cmd = "bash scripts/test_web.sh", depends-on = ["build-web"] }
 bench = "python3 scripts/bench.py"
+# ludens-core's parallel solver on ludens-wasm-rt's worker pool (rt_parallel_for, --threads) against native threads.
+bench-pool = "python3 scripts/bench_pool.py"
 # Native shell probe: the same app.wasm through wasm2c + clang, hashes against node; --gpu draws through wgpu-native (scripts/w2c_host.py)
 w2c-host = "python3 scripts/w2c_host.py"
 # Android APK of the wasm2c host (GameActivity, wgpu-native on Vulkan); --run installs it and compares hashes (scripts/android_apk.py)
