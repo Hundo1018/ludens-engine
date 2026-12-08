@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (30 modules)
+### game (31 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -38,6 +38,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
 | `game/photo_camera.mojo` | Photo mode (docs/console.md, issue #146): a free camera inside a bound, lens and picture settings, and the size of the capture. | PhotoMode | AGENT.md, docs/console.md | tests/console.mojo, tests/photo_native.mojo |
+| `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
 | `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |
