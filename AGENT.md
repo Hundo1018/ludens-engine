@@ -37,6 +37,11 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
 | Translation: export to translators, import, missing / stale / overflow checks | `docs/localization-workflow.md` | `scripts/loc.py`, `game/data/strings/*.po`; at run time `ui/loc.mojo` |
+| Dialogue as text, Ink / Yarn / Twine import | `docs/dialogue-format.md` | `game/dialogue_text.mojo`, `scripts/dialogue_import.py`; the graph: core `gameplay/dialogue.mojo` |
+| Dialogue text: markup, variables, plural and select forms, typewriter, wave and shake | `docs/rich-text.md` | `game/rich_text.mojo` |
+| Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
+| Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |
+| Game feel: hitstop, slow motion, screen shake, rumble patterns | `docs/game-feel.md` | `game/feel.mojo`, `game/camera_shake.mojo` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |

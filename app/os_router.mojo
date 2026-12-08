@@ -5,13 +5,16 @@ owner, chosen by what the packet is:
     kind 2 (file read) with id PROFILE_READ_ID  -> the input profile (app/profile.mojo)
     kind 2 (file read) with any other id        -> the save seam (app/os_cloud_save.mojo)
     kind 1 (clipboard text)                     -> the clipboard consumer
+    kinds 3 to 5 (directory list, open / save dialog) -> the dialog consumer (`take_dialog`)
+    kind 6 (text input: commit, composition)    -> the text input consumer (`take_text`, app/os_text.mojo)
     kind 32 (device permission result, #135)    -> one queue per device (the packet's first payload byte)
     kinds 33 to 39 (other device results)       -> one queue per kind: the device seams (app/os_device.mojo)
     kinds 16 to 20 (sign in, achievements, saved games), 25 to 31 (store and ads), 40 (review)
                                                 -> one queue per kind: the service seams (app/os_service.mojo)
     anything else                               -> dropped and counted in `foreign()`
 
-An owner takes only its own queue (`take_profile`, `take_file`, `take_clipboard`, `take_device`, `take_permission`; each pumps first), so a packet waits until
+An owner takes only its own queue (`take_profile`, `take_file`, `take_clipboard`, `take_dialog`, `take_text`, `take_device`,
+`take_permission`; each pumps first), so a packet waits until
 its owner asks. A packet larger than `cap` given to `OsRouter(cap)` (default 4 MiB) is dropped by the host and counted in
 `oversized()`: the router reads into one buffer of its own, not the caller's.
 
@@ -33,6 +36,10 @@ comptime PROFILE_READ_ID: Int32 = 117  # the request id the input profile read i
 comptime ROUTER_CAP = 4 * 1024 * 1024
 comptime _KIND_CLIPBOARD = 1
 comptime _KIND_FILE = 2
+comptime KIND_DIR = 3
+comptime KIND_OPEN = 4
+comptime KIND_SAVE_AS = 5
+comptime KIND_TEXT = 6
 comptime _PER_PUMP = 256
 comptime _SERVICE_KINDS = KIND_REVIEW + 1  # the service queues are indexed by kind; only service_kind() kinds are used
 
@@ -46,6 +53,8 @@ struct _Inbox(Movable):
     var profile: PacketQueue
     var files: PacketQueue
     var clipboard: PacketQueue
+    var dialogs: PacketQueue
+    var text: PacketQueue
     var devices: List[PacketQueue]
     var permissions: List[PacketQueue]
     var services: List[PacketQueue]
@@ -57,6 +66,8 @@ struct _Inbox(Movable):
         self.profile = PacketQueue()
         self.files = PacketQueue()
         self.clipboard = PacketQueue()
+        self.dialogs = PacketQueue()
+        self.text = PacketQueue()
         self.devices = List[PacketQueue]()
         self.permissions = List[PacketQueue]()
         for _ in range(DEV_KIND_COUNT):
@@ -101,6 +112,10 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
                 _ = self._p[].files.push(bytes^)
             elif kind == _KIND_CLIPBOARD:
                 _ = self._p[].clipboard.push(bytes^)
+            elif kind >= KIND_DIR and kind <= KIND_SAVE_AS:
+                _ = self._p[].dialogs.push(bytes^)
+            elif kind == KIND_TEXT:
+                _ = self._p[].text.push(bytes^)
             elif kind == KIND_DEV_PERMISSION and n > PACKET_HEADER and Int(self._p[].rx[PACKET_HEADER]) < DEV_KIND_COUNT:
                 _ = self._p[].permissions[Int(self._p[].rx[PACKET_HEADER])].push(bytes^)
             elif kind > KIND_DEV_PERMISSION and kind < DEV_KIND_FIRST + DEV_KIND_COUNT:
@@ -122,6 +137,16 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
     def take_clipboard(self, buf: UInt64, cap: Int) -> Int:
         self.pump()
         return self._p[].clipboard.poll(buf, cap)
+
+    def take_dialog(self, buf: UInt64, cap: Int) -> Int:
+        """The next directory list or open / save dialog result (kinds 3 to 5)."""
+        self.pump()
+        return self._p[].dialogs.poll(buf, cap)
+
+    def take_text(self, buf: UInt64, cap: Int) -> Int:
+        """The next text input event (kind 6)."""
+        self.pump()
+        return self._p[].text.poll(buf, cap)
 
     def take_device(self, kind: Int, buf: UInt64, cap: Int) -> Int:
         """The next result of a device seam, by packet kind (KIND_DEV_*). Same return values as `take_file`."""
