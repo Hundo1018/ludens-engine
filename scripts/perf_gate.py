@@ -154,7 +154,10 @@ def table(budgets: dict, native: dict, wasm: dict | None, measured: dict) -> str
     rows = ["| counter | max over 300 frames | budget | |", "|---|---:|---:|---|"]
     for n in L.COUNTERS:
         lim = budgets["counters"].get(n)
-        v = measured["counters"][n]
+        v = measured["counters"].get(n)
+        if v is None:  # a wasm64-only counter (WASM_COUNTERS) in a --no-wasm run
+            rows.append(f"| {n} | not measured (--no-wasm) | {'-' if lim is None else f'{lim:,}'} | |")
+            continue
         rows.append(f"| {n} | {v:,} | {'-' if lim is None else f'{lim:,}'} | {'' if lim is None else ('OVER' if v > lim else 'ok')} |")
     rows += ["", "| segment | avg | p50 | p95 | p99 | max (ms) | p95 budget | |", "|---|---:|---:|---:|---:|---:|---:|---|"]
     for src, st in (("native", native["stats"]), ("wasm64", wasm["stats"] if wasm else {})):
