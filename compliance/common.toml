@@ -1,0 +1,60 @@
+# Items every target shares (docs/compliance.md). A target file lists `include = ["common"]` to take them.
+# kind = "auto": scripts/compliance.py runs `check` (a function in that script) and the item passes or fails.
+# kind = "manual": a person signs it off in the game's signoff file (compliance/signoff.toml by default).
+
+[[item]]
+id = "privacy.telemetry-opt-in"
+title = "Telemetry is opt-in: nothing is queued or sent before the player agrees, and withdrawing deletes the queue and the id"
+kind = "auto"
+check = "telemetry_opt_in"
+refs = ["GDPR art. 6 and 7", "docs/telemetry.md"]
+
+[[item]]
+id = "privacy.inventory-complete"
+title = "Every telemetry event kind and every platform service that sends data is described in compliance/privacy.toml"
+kind = "auto"
+check = "privacy_inventory"
+refs = ["store data-safety / privacy forms"]
+
+[[item]]
+id = "privacy.no-free-text"
+title = "Telemetry events carry numbers only (no string field, so no names, e-mails or chat)"
+kind = "auto"
+check = "telemetry_numbers_only"
+refs = ["docs/telemetry.md"]
+
+[[item]]
+id = "network.listed-hosts"
+title = "Every network host written in the shells is listed in the target's `hosts`"
+kind = "auto"
+check = "network_hosts"
+
+[[item]]
+id = "access.text-scale"
+title = "Text scales to 200 % and a test draws the HUD at the largest scale"
+kind = "auto"
+check = "text_scale"
+refs = ["docs/accessibility.md", "WCAG 2.2 1.4.4"]
+
+[[item]]
+id = "access.remap"
+title = "Every action can be rebound, and the binding is saved"
+kind = "auto"
+check = "rebinding"
+refs = ["docs/input.md", "Xbox Accessibility Guideline 107"]
+
+[[item]]
+id = "privacy.policy-url"
+title = "A privacy policy is published at a public URL and linked from the store page and the game's options"
+kind = "manual"
+
+[[item]]
+id = "rating.questionnaire"
+title = "The age-rating questionnaire is answered for this version (IARC for Google Play and many web stores; ESRB, PEGI, USK, CERO, ClassInd as the stores require); answers recorded in compliance/rating.toml"
+kind = "manual"
+refs = ["https://www.globalratings.com/"]
+
+[[item]]
+id = "privacy.children"
+title = "Decided whether the game is directed at children (COPPA, GDPR-K); if yes, no ads personalisation and no telemetry from children"
+kind = "manual"
