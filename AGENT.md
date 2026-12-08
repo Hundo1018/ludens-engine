@@ -69,7 +69,7 @@ change that adds the feature.
 | Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
 | Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
 | Extension API for built-ins | issue #18 |
-| Occlusion, reverb, HRTF | issue #137 |
+| HRTF (sounds above, below, in front or behind) | issue #137; occlusion and reverb zones exist (`docs/spatial-audio.md`, `Mixer.set_occlusion`, `Mixer.set_reverb_zones`) |
 
 ## Working in this repo
 
