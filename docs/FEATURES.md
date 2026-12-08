@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (30 modules)
+### game (31 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -32,8 +32,9 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/demo_table.mojo` | Typed accessors of the `demo` data table. | DemoRow, demo_default_table, demo_row, demo_rows | AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/draw_item.mojo` | What a game hands the renderer each frame: one DrawItem per thing to draw, and the built-in material IDs. | DrawItem | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet |  | tests/eventsheet.mojo |
+| `game/game_loop.mojo` | The engine's fixed-step game loop (#126): how many ticks a display frame runs, the interpolation fraction, pause states, slow motion, the input a frame hands to its ticks, and 2D interpolation history. | GameLoop, History2D, IntentLatch | AGENT.md, docs/game-loop.md | tests/game_loop.mojo |
 | `game/input_strings.mojo` | Display names of the input sources, as string tables (ludens-engine #116 tables, #117 prompts): English (the source locale) and Traditional Chinese. | input_localizer, prompt_text | README.md, docs/input.md | tests/action_map.mojo |
-| `game/intent.mojo` | What the player asked for in one frame, independent of the device that produced it. | Intent |  | tests/console.mojo, tests/demo_mode.mojo, tests/game_mode.mojo |
+| `game/intent.mojo` | What the player asked for in one frame, independent of the device that produced it. | Intent |  | tests/console.mojo, tests/demo_mode.mojo, tests/game_loop.mojo |
 | `game/mode.mojo` | The seam between a game and the host that runs it: what a game must provide each frame, as a compile-time trait. | FrameCounters, GameMode | README.md, AGENT.md, docs/automation.md | tests/console.mojo, tests/game_mode.mojo, tests/game_save.mojo |
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
@@ -94,7 +95,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (114 modules)
+### app (115 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -120,8 +121,9 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/env_probe.mojo` | An environment captured from the scene: a cube map for MatPbr's reflections and its irradiance for the ambient. | EnvProbe, cube_environment, face_axes, fs_main, vs_main | docs/LIGHTS_CAMERA.md | tests/env_probe_native.mojo |
 | `app/font_parity.mojo` | Native / wasm64 parity probe for the SDF font (ludens-engine #116): glyph table hash, rasterised text hashes at three sizes, glyph quad hash and the missing-glyph count, all from `ui.testing.font_parity_hashes`. | font_parity_run, main |  |  |
 | `app/frame_budget.mojo` | Native frame breakdown for `scripts/frame_budget.py` and `scripts/perf_gate.py` (issue #123): the demo game's frame, segment by segment, on native wgpu (lavapipe on a machine with no GPU). | main, make_device, run | README.md, docs/frame-budgets.md |  |
-| `app/frame_pacing.mojo` | Frame pacing probe (`scripts/frame_pacing.py`): what a fixed-step simulation looks like on displays faster than it. | main, pace |  |  |
+| `app/frame_pacing.mojo` | Frame pacing probe (`scripts/frame_pacing.py`): what a fixed-step simulation looks like on displays faster than it. | main, pace, pace_loop |  |  |
 | `app/frame_stats.mojo` | Per-segment frame timings and per-frame counters (issue #123): where the time of one frame goes and how much work it did. | FrameStats, counter_name, now_ns, rank, segment_name | README.md, AGENT.md, docs/frame-budgets.md | tests/frame_stats.mojo, tests/gpu_timer_native.mojo |
+| `app/game_loop_parity.mojo` | Native / wasm64 parity probe for the game loop (#126, game/game_loop.mojo): 5000 frames of uneven frame times (about 1/240 .. | game_loop_parity_run, main, run |  |  |
 | `app/game_parity.mojo` | The scripted run `scripts/game_same.py` compares: native prints the numbers, the wasm64 app produces the same ones through its `app_*` exports (D held for 240 frames, Space pressed on frame 10). | main | README.md |  |
 | `app/gbuffer.mojo` | Pass lists and materials that draw surface data instead of a lit colour: what `Aux[...]` (app/render_pass.mojo) puts in the aux target for the post stages, and the outline hull. | MatAlbedoOut, MatHull, MatNormalOut, MatNothing | docs/PIPELINES.md | tests/custom_pipeline_native.mojo |
 | `app/gpu_blend.mojo` | Blend and cull modes for the passes that build their own pipeline descriptor (mesh, wire, strokes). | blend_state, cull_mode, pulled_pipeline |  |  |
