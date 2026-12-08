@@ -156,6 +156,39 @@ def _key_less(a: _Key, b: _Key) -> Bool:
     return a.id < b.id
 
 
+def _merge_pass(src: List[_Key], mut dst: List[_Key], width: Int, n: Int):
+    """One bottom-up pass: merges each pair of runs of `width` from src into dst. A pair already in order is copied."""
+    var lo = 0
+    while lo < n:
+        var mid = min(lo + width, n)
+        var hi = min(lo + 2 * width, n)
+        if mid >= hi or not _key_less(src[mid], src[mid - 1]):
+            for k in range(lo, hi):
+                dst[k] = src[k]
+            lo += 2 * width
+            continue
+        var a = lo
+        var b = mid
+        var o = lo
+        while a < mid and b < hi:
+            if _key_less(src[b], src[a]):
+                dst[o] = src[b]
+                b += 1
+            else:
+                dst[o] = src[a]
+                a += 1
+            o += 1
+        while a < mid:
+            dst[o] = src[a]
+            a += 1
+            o += 1
+        while b < hi:
+            dst[o] = src[b]
+            b += 1
+            o += 1
+        lo += 2 * width
+
+
 def draw_order(sprites: List[Sprite], layers: DrawLayers, hint: List[Int] = List[Int]()) -> List[Int]:
     """Indices of the sprites to draw, back to front. Hidden sprites and sprites on hidden layers are left out.
 
@@ -177,46 +210,18 @@ def draw_order(sprites: List[Sprite], layers: DrawLayers, hint: List[Int] = List
             keys.append(_Key(s.layer * 4294967296 + (s.order + 2147483648), yk, s.id, i))
     var n = len(keys)
     var tmp = List[_Key](length=n, fill=_Key(0, 0, 0, 0))
-    var src = UnsafePointer[_Key, MutAnyOrigin](unsafe_from_address=Int(keys.unsafe_ptr()))
-    var dst = UnsafePointer[_Key, MutAnyOrigin](unsafe_from_address=Int(tmp.unsafe_ptr()))
     var width = 1
+    var in_keys = True  # where the last pass wrote: keys or tmp
     while width < n:
-        var lo = 0
-        while lo < n:
-            var mid = min(lo + width, n)
-            var hi = min(lo + 2 * width, n)
-            var a = lo
-            var b = mid
-            var o = lo
-            if mid < hi and not _key_less(src[mid], src[mid - 1]):  # the two runs are already in order: copy
-                for k in range(lo, hi):
-                    dst[k] = src[k]
-                lo += 2 * width
-                continue
-            while a < mid and b < hi:
-                if _key_less(src[b], src[a]):
-                    dst[o] = src[b]
-                    b += 1
-                else:
-                    dst[o] = src[a]
-                    a += 1
-                o += 1
-            while a < mid:
-                dst[o] = src[a]
-                a += 1
-                o += 1
-            while b < hi:
-                dst[o] = src[b]
-                b += 1
-                o += 1
-            lo += 2 * width
-        var t = src
-        src = dst
-        dst = t
+        if in_keys:
+            _merge_pass(keys, tmp, width, n)
+        else:
+            _merge_pass(tmp, keys, width, n)
+        in_keys = not in_keys
         width *= 2
     var order = List[Int](capacity=n)
     for i in range(n):
-        order.append(src[i].index)
+        order.append(keys[i].index if in_keys else tmp[i].index)
     return order^
 
 
