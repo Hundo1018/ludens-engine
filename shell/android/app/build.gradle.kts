@@ -94,3 +94,14 @@ tasks.register<JavaExec>("bundletool") {
     mainClass.set("com.android.tools.build.bundletool.BundleToolMain")
     args = propOr("ludens.bundletoolArgs", "version").split(" ")
 }
+
+// `gradle :app:ludensDeps -Pludens.depsOut=FILE`: the release runtime classpath as "DEP group:name:version" lines, which
+// scripts/third_party.py turns into the APK's THIRD_PARTY_NOTICES.txt (licenses and the notices inside the AARs).
+tasks.register("ludensDeps") {
+    val cfg = configurations.named("releaseRuntimeClasspath")
+    val out = propOr("ludens.depsOut", "")
+    doLast {
+        val lines = cfg.get().incoming.resolutionResult.allComponents.map { "DEP " + it.moduleVersion }.sorted()
+        if (out.isEmpty()) lines.forEach { println(it) } else file(out).writeText(lines.joinToString("\n") + "\n")
+    }
+}
