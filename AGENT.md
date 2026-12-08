@@ -1,7 +1,8 @@
 # AGENT.md
 
 Instructions for an agent (or a person) that makes a game on ludens-engine or changes this repo. `CLAUDE.md` only
-imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`).
+imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`,
+`ludens-skill-router`).
 
 ## Finding a feature
 
@@ -14,6 +15,10 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 4. Still nothing: check "Not in the engine yet" below and `docs/capability-gaps.md` before concluding it is missing.
    Do not write your own version of something the index lists: ludens-playground's `docs/engine-audit.md` counts 10
    pieces of game code that duplicated an engine API.
+
+Other people's game-development agent skills (genres, game feel, input, saves, AI, dialogue) are not copied here:
+`docs/external-skills.toml` pins each one to a commit and maps its concepts to Ludens modules, and
+`.claude/skills/ludens-skill-router` fetches one when a request needs it (`scripts/external_skills.py route`, `fetch`).
 
 `llms.txt` lists every doc with its title. All three files are written by `scripts/features.py`; never edit them.
 
