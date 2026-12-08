@@ -98,13 +98,19 @@ level flow, checkpoints, saves, a camera rig, characters, vehicles, rule tables,
 (behaviour trees, GOAP, EQS, perception, steering, influence maps). Most of them are not exposed to a host: the
 exposure list (core ROADMAP 17.101, Hundo1018/ludens-core#159) marks them pending. That is the largest gameplay gap.
 The items below are absent everywhere and had no issue. Put on the roadmap on 2026-11-23; #146 and #147 are built (2026-11-25),
-the others are not.
+#144 on 2026-12-08, the others are not.
 
 | issue | what |
 |---|---|
 | #143 | game feel: hitstop, time scale, screen shake, rumble timing (deterministic under replay) |
+| #144 | object pools and runtime spawning of prefabs (generational handles, capacity, deterministic order): built, `docs/spawning.md` |
+#143 on 2026-12-08, the others are not.
+
+| issue | what |
+|---|---|
+| #143 | game feel: hitstop, time scale, screen shake, rumble timing (deterministic under replay): built, `docs/game-feel.md` |
 | #144 | object pools and runtime spawning of prefabs (generational handles, capacity, deterministic order) |
-| #145 | difficulty and assist modes, tutorials and hints, dialogue graph validator |
+| #145 | difficulty and assist modes, tutorials and hints, dialogue graph validator: built, `docs/difficulty-hints.md` |
 | #146 | in-game console and cheats (debug builds), photo mode: built, `docs/console.md` |
 | #147 | telemetry and crash reporting (opt-in; core `diag/outbox` and `gameplay/blackbox` get a transport): built, `docs/telemetry.md` |
 | #148 | mod support: wasm mods in a checked instance, a narrow versioned mod API |
@@ -119,7 +125,11 @@ were listed the same day and deliberately left off the roadmap for now.
 Assets today: converters for glb meshes, skins and clips, textures and wav (`scripts/assets/`), read through
 `app/assets.mojo`. Already planned: the asset database #12, textures and materials #16, packing #15, hot reload #14,
 fonts #116, data tables #119, automation and batch runs #115, frame budgets #123, scene merging #125, Android
-packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; none is built. Version control
+packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23. Version control
+packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; #158 is built (2026-12-08). Version control
+packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; #161 is built (2026-12-08, `docs/dialogue-format.md`). Version control
+packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; #167 is built (2026-12-08, `docs/rich-text.md`). Version control
+packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrative.md`). Version control
 for large binary files (LFS policy, asset locking) was considered and left off.
 
 | issue | area | what |
@@ -128,12 +138,19 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 | #191 | assets | 2D runtime: sprites, sprite sheets, tilemaps, atlas, a 2D render path, draw layers separate from z (nothing 2D exists today; split from #150 on 2026-11-25, no editor dependency) |
 | #151 | assets | animation retargeting between skeletons |
 | #152 | assets | material graph editor, compiling to the existing material interface |
-| #153 | assets | FBX import and DCC exporters, import validation rules, per-platform variants |
+| #153 | assets | FBX import and DCC exporters, import validation rules, per-platform variants (rules and variants: `scripts/assets/validate.py`, `docs/asset-rules.md`; FBX import and the Blender exporter not yet) |
 | #154 | assets | asynchronous streaming of meshes, textures and audio at run time |
 | #155 | assets | starter asset pack for prototyping (CC0 or own work); `assets/starter/`, `docs/starter-pack.md` (no 2D tileset until #191) |
 | #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps |
+| #153 | assets | FBX import and DCC exporters, import validation rules, per-platform variants |
+| #154 | assets | asynchronous streaming of meshes, textures and audio at run time: scheduler, budgets, placeholders, eviction and the web loader built (`docs/streaming.md`); a native loader thread and a measurement in a rendered scene not yet |
+| #155 | assets | starter asset pack for prototyping (CC0 or own work) |
+| #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps: report bundle, replay to the same hash, position and feedback telemetry, heatmap tool built (`docs/playtest.md`); the key in the web shell and heatmaps drawn in the editor (#10) not yet |
 | #157 | flow | level blockout (greybox) tools |
 | #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale |
+| #159 | flow | compliance checklists: platform requirements, age ratings, privacy inventory, accessibility: built (`docs/compliance.md`) |
+| #160 | flow | release pipeline: game versions, player changelog, store submission: built (`docs/release.md`); uploads run only as dry runs in CI |
+| #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale: built, `docs/localization-workflow.md` |
 | #159 | flow | compliance checklists: platform requirements, age ratings, privacy inventory, accessibility |
 | #160 | flow | release pipeline: game versions, player changelog, store submission |
 
@@ -143,21 +160,32 @@ ludens-core already runs narrative: dialogue graphs with flag conditions and eff
 and a state stack (`gameplay/flow`), event-driven objectives (`gameplay/objectives`), level transitions (`gameplay/level_flow`), timeline playback
 (`gameplay/sequence_player`), checkpoints that carry all of it (`gameplay/checkpoint`) and localization keys
 (`gameplay/loc_keys`). None is exposed
+to a host yet (Hundo1018/ludens-core#159). The dialogue validator is #145 (built, `docs/difficulty-hints.md`). The items below had no issue. Put on the
+roadmap on 2026-11-23; #161, #163, #164 and #168 are built (2026-12-08, `docs/dialogue-format.md`, `docs/narrative.md`).
 to a host yet (Hundo1018/ludens-core#159). The dialogue validator is #145. The items below had no issue. Put on the
-roadmap on 2026-11-23; none is built.
+roadmap on 2026-11-23; #161 is built (2026-12-08, `docs/dialogue-format.md`).
+roadmap on 2026-11-23; #167 is built (2026-12-08, `docs/rich-text.md`).
+roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrative.md`).
 
 | issue | what |
 |---|---|
-| #161 | a writing format for dialogue and quests; Ink / Yarn / Twine import |
+| #161 | a writing format for dialogue and quests; Ink / Yarn / Twine import: dialogue built, `docs/dialogue-format.md` (quests in the format not yet) |
 | #162 | dialogue and quest graph editor with in-editor preview |
 | #163 | quest structure: stages, failure, timers, exclusive branches, journal |
 | #164 | barks: contextual one-liners with priority, cooldown, repetition limits |
+| #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through: built for shots, clips, sounds, flags and props on sequences (`docs/staging.md`); physics bodies on `SequencePlayer` not covered by the skip |
+| #163 | quest structure: stages, failure, timers, exclusive branches, journal: built, `game/quest.mojo` |
+| #164 | barks: contextual one-liners with priority, cooldown, repetition limits: built, `game/barks.mojo` |
 | #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through |
-| #166 | voice-over timing and lip sync |
+| #166 | voice-over timing and lip sync: built (`docs/voice.md`); visemes to a face rig's blend shapes is the game's |
 | #167 | text effects, markup and variables in lines |
+| #166 | voice-over timing and lip sync |
+| #167 | text effects, markup and variables in lines: built, `game/rich_text.mojo` |
 | #168 | relationships, affinity and reputation |
-| #169 | automated branch coverage of dialogue and quests |
-| #170 | storylets: quality-based, systemic narrative (lowest priority) |
+| #167 | text effects, markup and variables in lines |
+| #168 | relationships, affinity and reputation: built, `game/standing.mojo` |
+| #169 | automated branch coverage of dialogue and quests: built (`docs/narrative-coverage.md`) |
+| #170 | storylets: quality-based, systemic narrative (lowest priority): built (`docs/storylets.md`) |
 
 ## Limits of this comparison
 

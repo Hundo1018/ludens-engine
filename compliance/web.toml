@@ -1,0 +1,15 @@
+# The web build (shell/web/), hosted on our own site or on itch.io.
+name = "web"
+include = ["common"]
+hosts = ["127.0.0.1"]   # ws://127.0.0.1:<port> for the network self-test only
+
+[[item]]
+id = "web.no-third-party-requests"
+title = "The page loads nothing from another origin (no CDN, fonts or analytics script)"
+kind = "auto"
+check = "web_same_origin"
+
+[[item]]
+id = "web.storage-notice"
+title = "Saves and settings use the browser's storage only for the game's function (ePrivacy art. 5(3): no consent banner needed for that); anything else asks first"
+kind = "manual"
