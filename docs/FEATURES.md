@@ -47,17 +47,18 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/tuning_panel.mojo` | The live tuning panel (ludens-engine #119): a `ui/` immediate-mode panel built from a table's schema. | TuningPanel | README.md, docs/data-tables.md, ui/README.md | tests/game_table.mojo |
 | `game/zoom_lens.mojo` | Focal length in millimetres and a zoom that moves to it over time (docs/LIGHTS_CAMERA.md, "Focal length and zoom"). | ZoomLens, focal_from_fov, fov_from_focal | docs/LIGHTS_CAMERA.md, docs/console.md | tests/console.mojo |
 
-### ui (15 modules)
+### ui (17 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
 | `ui/batch.mojo` | From draw list to GPU-ready batches (ludens-engine #17): the part of the wgpu draw path that needs no device. | Batch, Segment, TextRun, build_batch, build_batch_font |  | tests/demo_mode.mojo, tests/ui_batch.mojo, tests/ui_sdf_font.mojo |
+| `ui/chart.mojo` | Simple charts into a `DrawList` (ludens-engine #213): bars and a stepped line over values the caller gives, with the mapping from values to pixels as its own function (`chart_points`) for a renderer that draws real li... | bar_chart, chart_points, step_chart, value_range |  | tests/ui_more_widgets.mojo |
 | `ui/draw.mojo` | The draw list: what the widgets produce and a renderer consumes (ludens-engine #17). | Color, DrawCmd, DrawList, TextStyle |  | tests/access.mojo, tests/access_app.mojo, tests/access_native.mojo |
 | `ui/focus.mojo` | Directional focus navigation for a set of focusable rectangles (ludens-engine #17). | focus_next |  | tests/ui_layout.mojo |
 | `ui/font.mojo` | A 5 x 7 dot font for HUD text, no font file and no atlas: every lit dot is one `DrawList.fill` square. | draw_text, glyph_row, text_width | docs/capability-gaps.md | tests/ui_font.mojo |
 | `ui/geom.mojo` | Rectangles and insets for the shared UI toolkit (ludens-engine #17). | Insets, Rect |  | tests/access.mojo, tests/demo_mode.mojo, tests/editor_ext.mojo |
 | `ui/gesture.mojo` | Touch gestures from raw touch points (ludens-engine #17): tap, long press, drag and pinch. | GestureConfig, GestureEvent, GestureRecognizer, Touch |  | tests/ui_gesture.mojo |
-| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui, keyed_id | AGENT.md | tests/editor_ext.mojo, tests/ui_screen.mojo, tests/ui_scroll.mojo |
+| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui, keyed_id | AGENT.md | tests/editor_ext.mojo, tests/ui_more_widgets.mojo, tests/ui_screen.mojo |
 | `ui/layout.mojo` | A small flex-style layout: rows and columns of boxes (ludens-engine #17). | Node, Tree |  | tests/ui_layout.mojo, tests/ui_typography.mojo |
 | `ui/loc.mojo` | Localized string tables (ludens-engine #116). | Entry, Localizer, StringTable, fmt, plural_category, pseudo_text | docs/capability-gaps.md | tests/ui_loc.mojo |
 | `ui/scale.mojo` | UI scaling and safe area (ludens-engine #116). | UiEnv, UiScale | docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/demo_mode.mojo |
@@ -66,6 +67,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `ui/sdf_font.mojo` | A signed-distance-field font (ludens-engine #116): the `.lfont` atlas written by scripts/assets/convert_font.py, glyph lookup, text layout, and the glyph quads a renderer draws. | FontMetrics, Glyph, KernPair, SdfFont, append_text, coverage (+3) | README.md, AGENT.md | tests/demo_mode.mojo, tests/text_gpu_native.mojo, tests/ui_loc.mojo |
 | `ui/testing.mojo` | Deterministic helpers for testing ui/ (ludens-engine #17): a seeded generator, random layout trees and a hash of the rectangles they lay out to. | Lcg, box, check_min_target, fnv, font_parity_hashes, hash_tree (+4) |  | tests/game_table.mojo, tests/ui_layout.mojo, tests/ui_widgets.mojo |
 | `ui/text.mojo` | Line breaking for UI text (ludens-engine #17): UTF-8 decoding and greedy wrapping with CJK rules. | Cp, GlyphMetrics, Line, break_lines, decode_utf8, is_space (+4) |  | tests/ui_loc.mojo, tests/ui_text.mojo, tests/ui_typography.mojo |
+| `ui/toast.mojo` | A queue of short notices (ludens-engine #213): priority, a lifetime each, at most `max_visible` on screen, at most `capacity` waiting; when full the oldest notice of the lowest priority is dropped and counted. | Toast, ToastQueue |  | tests/ui_more_widgets.mojo |
 
 ### platform (26 modules)
 

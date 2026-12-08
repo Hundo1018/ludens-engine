@@ -30,7 +30,14 @@ keys them by the layer); while `modal_layer` is set, only that layer's widgets t
 
 Scroll areas (#201): `top = Ui.begin_scroll(rect, state, content_h)` ... widgets at `top + y` ... `Ui.end_scroll()`. A press
 that moves more than `scroll_slop` pixels inside the area becomes a drag of the content (the widget it started on lets go with no
-click), the wheel scrolls it, and `state.step` runs once a frame there; widgets outside the visible part take no pointer."""
+click), the wheel scrolls it, and `state.step` runs once a frame there; widgets outside the visible part take no pointer.
+
+More widgets (#213): `tabs`, `dropdown` (its open list is modal: arrow keys and the pointer stay in it, Escape or a press
+outside closes it), `tooltip` (after `delay_ms` of hover, of a held touch, or of keyboard focus; placed below the widget, above
+it when that would leave `screen`, kept inside `screen`, which the caller sets to the safe area), and drag and drop
+(`drag_source` / `drop_target`: a pointer press moved past `drag_slop`, or Enter on a source then Enter on a target, so a gamepad
+can do it). The open list, tooltips and the dragged ghost go to `popup`; `end_frame()` appends them to `list` so they draw on
+top. A screen that uses none of these has an empty `popup`, and its `list` is what it was."""
 from std.math import sqrt
 from ui.draw import Color, DrawList
 from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
@@ -49,6 +56,11 @@ comptime KEY_BACKSPACE = 7
 comptime KEY_DELETE = 8
 comptime KEY_HOME = 9
 comptime KEY_END = 10
+comptime KEY_ESCAPE = 11  # closes an open dropdown
+comptime _DROPDOWN_LAYER = 0x7FFF0000  # the layer of an open dropdown's rows
+comptime DRAG_NONE = 0
+comptime DRAG_POINTER = 1
+comptime DRAG_KEYS = 2  # picked up with Enter, carried by moving focus
 comptime _ROOT_SCOPE = UInt64(0xCBF29CE484222325)
 
 
@@ -134,6 +146,19 @@ struct Ui(Movable):
     var press_x: Float32
     var press_y: Float32
     var clips: List[Rect]  # the visible part of each open scroll area
+    var popup: DrawList  # drawn over `list` by `end_frame`: an open dropdown, tooltips, the dragged ghost
+    var screen: Rect  # where popups must stay (the safe area); w = 0: no limit
+    var focus_seen: Int  # the widget focused last frame, and for how long
+    var focus_for: Float64
+    var dropdown_open: Int  # the id of the dropdown whose list is open, -1 = none
+    var dropdown_prev_modal: Int
+    var tooltip_rect: Rect  # where the last tooltip was placed (w = 0: none this frame)
+    var drag_mode: Int  # DRAG_NONE, DRAG_POINTER, DRAG_KEYS
+    var drag_payload: Int
+    var drag_from: Int  # the source widget's id
+    var drag_pending: Int  # a source pressed but not yet moved past drag_slop
+    var drag_slop: Float32
+    var drag_cancels: Int  # drags let go over no target
 
     def __init__(out self, var theme: Theme):
         self.list = DrawList()
@@ -180,6 +205,19 @@ struct Ui(Movable):
         self.press_x = 0
         self.press_y = 0
         self.clips = List[Rect]()
+        self.popup = DrawList()
+        self.screen = Rect(0, 0, 0, 0)
+        self.focus_seen = -1
+        self.focus_for = 0
+        self.dropdown_open = -1
+        self.dropdown_prev_modal = -1
+        self.tooltip_rect = Rect(0, 0, 0, 0)
+        self.drag_mode = DRAG_NONE
+        self.drag_payload = -1
+        self.drag_from = -1
+        self.drag_pending = -1
+        self.drag_slop = 6
+        self.drag_cancels = 0
 
     def begin_frame_input(mut self, mx: Float32, my: Float32, down: Bool, key: Int, typed: List[Int], wheel: Float32):
         """`begin_frame_typed` plus the scroll wheel: notches since the last frame, positive = scroll down."""
@@ -206,6 +244,13 @@ struct Ui(Movable):
             self.speed = sqrt(ddx * ddx + ddy * ddy) * 1000.0 / self.dt_ms
         self.time_ms += Float32(self.dt_ms)
         self.clips = List[Rect]()
+        self.popup = DrawList()
+        self.tooltip_rect = Rect(0, 0, 0, 0)
+        if self.focus >= 0 and self.focus == self.focus_seen:
+            self.focus_for += self.dt_ms
+        else:
+            self.focus_seen = self.focus
+            self.focus_for = 0
         self.was_down = self.down
         self.mx = mx
         self.my = my
@@ -214,6 +259,10 @@ struct Ui(Movable):
         if down and not self.was_down:
             self.press_x = mx
             self.press_y = my
+        if self.drag_mode == DRAG_POINTER and not down and not self.was_down:
+            self._end_drag(True)  # released last frame over no target
+        if not down:
+            self.drag_pending = -1
         self.hot = -1
         self.counter = 0
         self.list = DrawList()
@@ -582,6 +631,185 @@ struct Ui(Movable):
         if len(self.clips) > 0:
             _ = self.clips.pop()
             self.list.pop_clip()
+
+    def end_frame(mut self):
+        """Append `popup` (open dropdown, tooltips, the dragged ghost) to `list`, so it is drawn over everything else."""
+        self.list.extend(self.popup)
+        self.popup = DrawList()
+
+    def _to_popup(mut self, start: Int):
+        """Move what was drawn into `list` from command `start` on to `popup`."""
+        self.popup.take_from(self.list, start)
+
+    def tabs(mut self, rect: Rect, labels: List[String], selected: Int, enabled: Bool = True) -> Int:
+        """A row of tabs of equal width; returns the selected index. Click or Enter selects; arrow keys move focus between
+        tabs. The selected tab has an accent bar under it."""
+        var n = len(labels)
+        var next = selected
+        if n == 0:
+            return -1
+        var w = rect.w / Float32(n)
+        for i in range(n):
+            var r = Rect(rect.x + Float32(i) * w, rect.y, w, rect.h)
+            var id = self._begin_widget(r, enabled)
+            if self._clicked(id, r, enabled):
+                next = i
+            self._chrome(id, r, enabled)
+            self.list.text(Rect(r.x + 6, r.y, r.w - 12, r.h), labels[i], self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
+        if next >= 0 and next < n:
+            self.list.fill(Rect(rect.x + Float32(next) * w, rect.y + rect.h - 3, w, 3), self.theme.accent)
+        return next
+
+    def dropdown(mut self, rect: Rect, items: List[String], selected: Int, row_h: Float32 = 24, enabled: Bool = True) -> Int:
+        """A closed box showing `items[selected]`; a click or Enter opens the list (below the box, above it when `screen`
+        has no room below). The open list is modal: Up / Down move focus in it, Enter or a click picks a row and closes it,
+        Escape or a press outside closes it unchanged; focus returns to the box. Returns the selected index."""
+        var id = self._begin_widget(rect, enabled)
+        var clicked = self._clicked(id, rect, enabled)
+        var next = selected
+        var label = items[selected] if selected >= 0 and selected < len(items) else String()
+        self._chrome(id, rect, enabled)
+        self.list.text(Rect(rect.x + 6, rect.y, rect.w - 24, rect.h), label, self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
+        self.list.fill(Rect(rect.x + rect.w - 14, rect.y + rect.h * 0.5 - 2, 8, 4), self.theme.border)
+        var just_opened = False
+        if clicked and self.dropdown_open != id and len(items) > 0:
+            self.dropdown_open = id
+            self.dropdown_prev_modal = self.modal_layer
+            self.modal_layer = _DROPDOWN_LAYER
+            self.focus = self.layer_id(_DROPDOWN_LAYER, selected if selected >= 0 else 0)
+            just_opened = True
+        if self.dropdown_open != id:
+            return next
+        var total = row_h * Float32(len(items))
+        var y = rect.y + rect.h
+        if self.screen.w > 0 and y + total > self.screen.y + self.screen.h and rect.y - total >= self.screen.y:
+            y = rect.y - total
+        var close = False
+        var any_hot = False
+        var start = len(self.list.cmds)
+        self.begin_layer(_DROPDOWN_LAYER)
+        for i in range(len(items)):
+            var r = Rect(rect.x, y + Float32(i) * row_h, rect.w, row_h)
+            var rid = self._begin_widget(r, True)
+            if self.hot == rid:
+                any_hot = True
+            if self._clicked(rid, r, True) and not just_opened:
+                next = i
+                close = True
+            self._chrome(rid, r, True)
+            if i == next:
+                self.list.fill(Rect(r.x, r.y, 3, r.h), self.theme.accent)
+            self.list.text(Rect(r.x + 6, r.y, r.w - 12, r.h), items[i], self.theme.text, self.theme.font_size)
+        self.end_layer()
+        self._to_popup(start)
+        if not just_opened and ((self.pressed() and not any_hot) or self.key == KEY_ESCAPE):
+            close = True
+        if close:
+            self.dropdown_open = -1
+            self.modal_layer = self.dropdown_prev_modal
+            self.focus = id
+            self.active = -1
+        return next
+
+    def tooltip(mut self, id: Int, text: String, delay_ms: Float64 = 500, text_w: Float32 = -1):
+        """Show `text` beside widget `id` (drawn this frame) once the pointer has rested on it, a touch has been held on
+        it, or it has had keyboard focus, for `delay_ms`. `text_w` is the text's measured width (`FontMetrics.measure`);
+        < 0 estimates 0.6 em a character."""
+        var show = self.hover_ms(id) >= delay_ms or (self.focus == id and self.focus_seen == id and self.focus_for >= delay_ms)
+        if not show:
+            return
+        var at = -1
+        for i in range(len(self.ids)):
+            if self.ids[i] == id:
+                at = i
+        if at < 0:
+            return
+        var r = self.rects[at]
+        var tw = text_w if text_w >= 0 else Float32(len(decode_utf8(text))) * self.theme.font_size * 0.6
+        var w = tw + 12
+        var h = self.theme.font_size + 10
+        var x = r.x
+        var y = r.y + r.h + 4
+        if self.screen.w > 0:
+            if y + h > self.screen.y + self.screen.h:
+                y = r.y - 4 - h
+            if x + w > self.screen.x + self.screen.w:
+                x = self.screen.x + self.screen.w - w
+            if x < self.screen.x:
+                x = self.screen.x
+            if y < self.screen.y:
+                y = self.screen.y
+        var box = Rect(x, y, w, h)
+        self.tooltip_rect = box
+        self.popup.fill(box, self.theme.fill)
+        self.popup.stroke(box, self.theme.border, 1)
+        self.popup.text(Rect(x + 6, y, w - 12, h), text, self.theme.text, self.theme.font_size)
+
+    def dragging(self) -> Bool:
+        return self.drag_mode != DRAG_NONE
+
+    def _end_drag(mut self, cancelled: Bool):
+        if cancelled:
+            self.drag_cancels += 1
+        self.drag_mode = DRAG_NONE
+        self.drag_payload = -1
+        self.drag_from = -1
+
+    def drag_source(mut self, rect: Rect, payload: Int, label: String = String(), enabled: Bool = True) -> Bool:
+        """Something that can be picked up, carrying `payload` (>= 0). Pointer or touch: press and move past `drag_slop`.
+        Keys or gamepad: Enter picks it up, focus moves to a target, Enter there drops it; Enter on the source again puts
+        it back. True while this source's payload is being carried."""
+        var id = self._begin_widget(rect, enabled)
+        if enabled:
+            if self.pressed() and self.hot == id and self.drag_mode == DRAG_NONE:
+                self.drag_pending = id
+                self.focus = id
+            if self.drag_pending == id and self.down:
+                var dx = self.mx - self.press_x
+                var dy = self.my - self.press_y
+                if dx * dx + dy * dy > self.drag_slop * self.drag_slop:
+                    self.drag_mode = DRAG_POINTER
+                    self.drag_payload = payload
+                    self.drag_from = id
+                    self.drag_pending = -1
+                    self.active = -1
+            if self.focus == id and self.key == KEY_ENTER:
+                if self.drag_mode == DRAG_KEYS and self.drag_from == id:
+                    self._end_drag(True)
+                elif self.drag_mode == DRAG_NONE:
+                    self.drag_mode = DRAG_KEYS
+                    self.drag_payload = payload
+                    self.drag_from = id
+        self._chrome(id, rect, enabled)
+        if label.byte_length() > 0:
+            self.list.text(Rect(rect.x + 6, rect.y, rect.w - 12, rect.h), label, self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
+        var carried = self.drag_from == id and self.drag_mode != DRAG_NONE
+        if carried:
+            self.list.stroke(rect, self.theme.accent, 2)
+            if self.drag_mode == DRAG_POINTER:
+                var g = Rect(self.mx - rect.w * 0.5, self.my - rect.h * 0.5, rect.w, rect.h)
+                self.popup.fill(g, Color(self.theme.fill.r, self.theme.fill.g, self.theme.fill.b, 0.8))
+                self.popup.stroke(g, self.theme.accent, 2)
+                if label.byte_length() > 0:
+                    self.popup.text(Rect(g.x + 6, g.y, g.w - 12, g.h), label, self.theme.text, self.theme.font_size)
+        return carried
+
+    def drop_target(mut self, rect: Rect, enabled: Bool = True) -> Int:
+        """A place to drop on: returns the payload dropped on it this frame, -1 otherwise."""
+        var id = self._begin_widget(rect, enabled)
+        var got = -1
+        if enabled and self.drag_mode == DRAG_POINTER and self.released() and self.hot == id:
+            got = self.drag_payload
+            self._end_drag(False)
+        elif enabled and self.drag_mode == DRAG_KEYS and self.focus == id and self.key == KEY_ENTER and self.drag_from != id:
+            got = self.drag_payload
+            self._end_drag(False)
+        if enabled and self.pressed() and self.hot == id:
+            self.focus = id
+        self._chrome(id, rect, enabled)
+        if enabled and self.drag_mode != DRAG_NONE and (self.hot == id or self.focus == id):
+            self.list.stroke(rect, self.theme.accent, 2)
+        return got
 
     def label(mut self, rect: Rect, text: String):
         self.counter += 1

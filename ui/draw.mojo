@@ -106,6 +106,18 @@ struct DrawList(Movable):
     def count(self) -> Int:
         return len(self.cmds)
 
+    def extend(mut self, other: DrawList):
+        """Append every command of `other`, in order."""
+        for i in range(len(other.cmds)):
+            self.cmds.append(other.cmds[i].copy())
+
+    def take_from(mut self, mut other: DrawList, start: Int):
+        """Move `other`'s commands from `start` on to the end of this list."""
+        for i in range(start, len(other.cmds)):
+            self.cmds.append(other.cmds[i].copy())
+        while len(other.cmds) > start:
+            _ = other.cmds.pop()
+
     def hash(self) -> UInt64:
         var h = UInt64(0xCBF29CE484222325)
         for i in range(len(self.cmds)):
