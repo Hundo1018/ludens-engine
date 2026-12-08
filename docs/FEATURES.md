@@ -95,7 +95,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (114 modules)
+### app (116 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -142,14 +142,16 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/mixer.mojo` | The game's mixer: events, voices, buses with sidechain ducking, music, 3D voices and a loudness meter (ludens-engine #120). | Mixer, Voice | README.md, docs/accessibility.md, docs/audio.md |  |
 | `app/msaa.mojo` | Multisample anti-aliasing (MSAA) for the scene's colour pass. | DOut, DepthResolve, MsaaTargets, begin_msaa_pass, fs_main, vs_main | README.md, docs/rendering-tier1.md |  |
 | `app/music.mojo` | Looping music with layers and transitions quantized to the next bar (ludens-engine #120). | Music, MusicTrack | README.md, docs/audio.md |  |
-| `app/os.mojo` | Platform services: the os_* imports the JS host (shell/web/os_host.mjs) provides; declared in wasm.toml `host_imports`. | os_clipboard_read_request, os_clipboard_write, os_file_read_request, os_file_write, os_poll |  |  |
+| `app/os.mojo` | Platform services: the os_* imports the JS host (shell/web/os_host.mjs) provides; declared in wasm.toml `host_imports`. | os_clipboard_read_request, os_clipboard_write, os_dir_list_request, os_file_open_dialog, os_file_read_request, os_file_save_dialog (+5) | docs/platform.md |  |
 | `app/os_cloud_save.mojo` | CloudSave over the web host's file imports (os_file_write, os_file_read_request, os_poll; shell/web/os_host.mjs), so a save lives in the browser's origin-private file system. | OsCloudSave | docs/platform.md, docs/save-games.md |  |
 | `app/os_crash.mojo` | The crash import (issue #147, docs/telemetry.md): where the packed crash context lies in wasm memory. | arm_web, os_crash_arm | docs/telemetry.md |  |
 | `app/os_device.mojo` | The web backends of the device seams (platform/haptics.mojo and the others) over the `os_dev_*` imports of shell/web/device_host.mjs, declared by wasm.toml's `os_*` pattern. | WebCamera, WebHaptics, WebMicrophone, WebMotion, WebPointerLock, WebScreen (+24) | README.md, docs/platform.md |  |
-| `app/os_probe.mojo` | A module that only calls the os_* imports, so a test can drive them from JS (tests/test_os.mjs). | p_ad_avail, p_ad_consent, p_ad_load, p_ad_poll, p_ad_show, p_clip_request (+28) | docs/native-shell.md |  |
+| `app/os_input_probe.mojo` | A module that calls the directory, dialog and text input imports (ludens-engine #8) and runs a `ui/` text field over them, so a test can drive them from JS: tests/test_os_input.mjs under node, scripts/os_web_check.py... | p_dir, p_open, p_save, p_tf_active, p_tf_caret_x, p_tf_frame (+6) | docs/platform.md |  |
+| `app/os_probe.mojo` | A module that only calls the os_* imports, so a test can drive them from JS (tests/test_os.mjs). | p_ad_avail, p_ad_consent, p_ad_load, p_ad_poll, p_ad_show, p_clip_request (+28) | docs/native-shell.md, docs/platform.md |  |
 | `app/os_router.mojo` | The one reader of `os_poll`. | OsRouter, service_kind | docs/platform.md |  |
 | `app/os_router_probe.mojo` | A module with the input profile, the save seam and the clipboard all reading results through one `OsRouter`, so a test can have their requests in flight together (tests/test_os_router.mjs). | Bundle, p_foreign, p_jump_key_is_j, p_new, p_poll_clipboard, p_poll_profile (+4) |  |  |
 | `app/os_service.mojo` | The store and ads imports (docs/store-ads.md) and the seams over them: OsStore (platform/store.mojo) and OsAds (platform/ads.mojo). | OsAchievements, OsAds, OsIdentity, OsReview, OsSavedGames, OsStore (+5) | AGENT.md, docs/platform.md, docs/store-ads.md |  |
+| `app/os_text.mojo` | Text input and IME for a `ui/` text field over the os_text_input_* imports (ludens-engine #8, #17). | OsTextInput | docs/platform.md, ui/README.md |  |
 | `app/palette_table.mojo` | A frame's skinning palette with shared poses (ludens-engine#71, second half): instances that show the same sampled pose point at one copy of its matrices, so a crowd's palette cost follows the number of distinct poses... | PaletteTable |  | tests/palette_table.mojo |
 | `app/parity.mojo` | Native / web parity probe: one fixed schedule on the shared Sim, hashed. | main, parity_run, run | README.md |  |
 | `app/particle_bench.mojo` | Frame cost of the particle simulation for n live particles, on wasm64 and native from one source (#121). | main, particle_bench_run, run |  |  |
