@@ -157,6 +157,7 @@ and a state stack (`gameplay/flow`), event-driven objectives (`gameplay/objectiv
 (`gameplay/sequence_player`), checkpoints that carry all of it (`gameplay/checkpoint`) and localization keys
 (`gameplay/loc_keys`). None is exposed
 to a host yet (Hundo1018/ludens-core#159). The dialogue validator is #145 (built, `docs/difficulty-hints.md`). The items below had no issue. Put on the
+roadmap on 2026-11-23; #161, #163, #164 and #168 are built (2026-12-08, `docs/dialogue-format.md`, `docs/narrative.md`).
 to a host yet (Hundo1018/ludens-core#159). The dialogue validator is #145. The items below had no issue. Put on the
 roadmap on 2026-11-23; #161 is built (2026-12-08, `docs/dialogue-format.md`).
 roadmap on 2026-11-23; #167 is built (2026-12-08, `docs/rich-text.md`).
@@ -174,7 +175,7 @@ roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrativ
 | #168 | relationships, affinity and reputation |
 | #167 | text effects, markup and variables in lines |
 | #168 | relationships, affinity and reputation: built, `game/standing.mojo` |
-| #169 | automated branch coverage of dialogue and quests |
+| #169 | automated branch coverage of dialogue and quests: built (`docs/narrative-coverage.md`) |
 | #170 | storylets: quality-based, systemic narrative (lowest priority) |
 
 ## Limits of this comparison

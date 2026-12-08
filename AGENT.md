@@ -36,11 +36,12 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound` |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
-| Translation: export to translators, import, missing / stale / overflow checks | `docs/localization-workflow.md` | `scripts/loc.py`, `game/data/strings/*.po`; at run time `ui/loc.mojo` |
-| Dialogue as text, Ink / Yarn / Twine import | `docs/dialogue-format.md` | `game/dialogue_text.mojo`, `scripts/dialogue_import.py`; the graph: core `gameplay/dialogue.mojo` |
-| Dialogue text: markup, variables, plural and select forms, typewriter, wave and shake | `docs/rich-text.md` | `game/rich_text.mojo` |
 | Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
 | Difficulty profiles, aim and steering assists, tutorial hints, dialogue graph checks | `docs/difficulty-hints.md` | `game/difficulty.mojo`, `game/hints.mojo`, `game/dialogue_check.mojo` |
+| Dialogue as text, Ink / Yarn / Twine import | `docs/dialogue-format.md` | `game/dialogue_text.mojo`, `scripts/dialogue_import.py`; the graph: core `gameplay/dialogue.mojo` |
+| Branch coverage of dialogue and quests at run time | `docs/narrative-coverage.md` | `game/narrative_walk.mojo` |
+| Translation: export to translators, import, missing / stale / overflow checks | `docs/localization-workflow.md` | `scripts/loc.py`, `game/data/strings/*.po`; at run time `ui/loc.mojo` |
+| Dialogue text: markup, variables, plural and select forms, typewriter, wave and shake | `docs/rich-text.md` | `game/rich_text.mojo` |
 | Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |
 | Game feel: hitstop, slow motion, screen shake, rumble patterns | `docs/game-feel.md` | `game/feel.mojo`, `game/camera_shake.mojo` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
