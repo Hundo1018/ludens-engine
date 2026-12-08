@@ -58,6 +58,14 @@ export function createGameHook({ rt, app, keyCode }) {
   const hook = {
     state: () => JSON.parse(text(rt.call("app_state", app))),
     press(key) { const k = code(key); send(k, DOWN); send(k, UP); },
+    // a press at `ms` into the next frame's window of input (app_input_at; GameInput.press_ms, docs/input.md)
+    pressAt(key, ms) { const k = code(key); rt.call("app_input_at", app, KEY_EVENT, k, DOWN, 0, 0, 0, Number(ms)); send(k, UP); },
+    holdAt(key, ms) { rt.call("app_input_at", app, KEY_EVENT, code(key), DOWN, 0, 0, 0, Number(ms)); },
+    // when the action went down in the last stepped frame, ms into its window; -1 = it did not, -2 = no such action
+    actionMs(name) {
+      const [ptr, len] = rt.str_in(name);
+      try { return rt.call("app_action_ms", app, ptr, len); } finally { rt.free(ptr); }
+    },
     hold(key) { send(code(key), DOWN); },
     release(key) { send(code(key), UP); },
     releaseAll() { rt.call("app_release_input", app); },

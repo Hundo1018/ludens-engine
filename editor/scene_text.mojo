@@ -7,11 +7,24 @@ and asset references are layered on top of these rows by the format work that fo
 A scene can carry its event sheet (#24) as rows `sheet.<n> = <one line of the sheet>`, read in the order of `n`. They
 are this format's rows, not the engine's: `scene_rows_from_text` leaves them out, `scene_sheet_from_text` returns them
 as sheet text. In a scene's sheet a body is written `@<i>`, the i-th body of the scene (`body.<i>` rows), because a
-handle is only known once the scene is loaded; `sheet_with_handles` puts the handles in."""
+handle is only known once the scene is loaded; `sheet_with_handles` puts the handles in.
+
+The same way, the curve being edited (#19) is rows `curve.<n> = <x> <y> <z>` (control point n, from 1) and the node
+graph (#20) rows `graph.<n> = <one line of its canonical text>` (`editor.graph.graph_to_text`). A number is written as
+the shortest decimal that reads back to the same 64-bit value, so a save and a load give the same control-point bytes.
+All three kinds are this format's rows: `scene_rows_from_text` leaves out every row that starts with one of
+`EDITOR_PREFIXES`."""
+from geometry.vec import Real, Vec3
 from embed.scene_io import SceneField
 
 comptime SCENE_HEADER = "# ludens scene: one `path = value` row per line\n"
 comptime SHEET_PREFIX = "sheet."
+comptime CURVE_PREFIX = "curve."
+comptime GRAPH_PREFIX = "graph."
+
+
+def _editor_row(key: String) -> Bool:
+    return key.startswith(SHEET_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX)
 
 
 def scene_rows_to_text(rows: List[SceneField]) -> String:
@@ -40,8 +53,8 @@ def scene_rows_from_text(text: String) raises -> List[SceneField]:
         if key in seen:
             raise Error("line " + String(i + 1) + ": duplicate row `" + key + "` (first on line " + String(seen[key]) + ")")
         seen[key] = i + 1
-        if key.startswith(SHEET_PREFIX):
-            continue  # this format's own rows: see scene_sheet_from_text
+        if _editor_row(key):
+            continue  # this format's own rows: see numbered_rows
         rows.append(SceneField(key, value))
     return rows^
 
@@ -60,6 +73,11 @@ def _whole(t: String) -> Int:
 
 def scene_sheet_rows(text: String) raises -> List[SceneField]:
     """The scene's `sheet.<n>` rows in the order of n, as (row name, sheet line). An error names its line."""
+    return numbered_rows(text, SHEET_PREFIX)
+
+
+def numbered_rows(text: String, prefix: String) raises -> List[SceneField]:
+    """The scene's `<prefix><n>` rows in the order of n, as (row name, value). An error names its line."""
     var nums = List[Int]()
     var out = List[SceneField]()
     var lines = text.split("\n")
@@ -71,11 +89,11 @@ def scene_sheet_rows(text: String) raises -> List[SceneField]:
         if eq < 0:
             continue  # scene_rows_from_text reports it
         var key = String(line[byte=:eq].strip())
-        if not key.startswith(SHEET_PREFIX):
+        if not key.startswith(prefix):
             continue
-        var n = _whole(String(key[byte = SHEET_PREFIX.byte_length() :]))
+        var n = _whole(String(key[byte = prefix.byte_length() :]))
         if n < 1:
-            raise Error("line " + String(i + 1) + ": `" + key + "` must be sheet.<n> with n a whole number >= 1")
+            raise Error("line " + String(i + 1) + ": `" + key + "` must be " + prefix + "<n> with n a whole number >= 1")
         var value = String(line[byte = eq + 1 :].strip())
         var at = len(nums)
         while at > 0 and nums[at - 1] > n:
@@ -123,4 +141,50 @@ def sheet_with_handles(sheet: String, handles: List[Int64]) raises -> String:
                 out += " "
             out += w
         out += "\n"
+    return out^
+
+
+def lines_to_rows(text: String, prefix: String) -> List[SceneField]:
+    """Text as `<prefix><n>` rows numbered from 1; blank lines and comments are dropped."""
+    var out = List[SceneField]()
+    var lines = text.split("\n")
+    for i in range(len(lines)):
+        var line = String(lines[i].strip())
+        if line.byte_length() == 0 or line.startswith("#"):
+            continue
+        out.append(SceneField(prefix + String(len(out) + 1), line))
+    return out^
+
+
+def rows_to_lines(rows: List[SceneField]) -> String:
+    var out = String()
+    for i in range(len(rows)):
+        out += rows[i].text + "\n"
+    return out^
+
+
+def curve_to_rows(points: List[Vec3]) -> List[SceneField]:
+    """One `curve.<n> = x y z` row per control point, numbered from 1."""
+    var out = List[SceneField]()
+    for i in range(len(points)):
+        var p = points[i]
+        out.append(SceneField(CURVE_PREFIX + String(i + 1), String(Float64(p[0])) + " " + String(Float64(p[1])) + " " + String(Float64(p[2]))))
+    return out^
+
+
+def curve_from_text(text: String) raises -> List[Vec3]:
+    """The scene's curve control points (none when it has no `curve.<n>` rows). An error names the row."""
+    var rows = numbered_rows(text, CURVE_PREFIX)
+    var out = List[Vec3]()
+    for i in range(len(rows)):
+        var parts = rows[i].text.split()
+        if len(parts) != 3:
+            raise Error("row `" + rows[i].path + "`: expected <x> <y> <z>, got `" + rows[i].text + "`")
+        var c = List[Real]()
+        for k in range(3):
+            try:
+                c.append(Real(Float64(String(parts[k]))))
+            except:
+                raise Error("row `" + rows[i].path + "`: `" + String(parts[k]) + "` is not a number")
+        out.append(Vec3(c[0], c[1], c[2], 0))
     return out^

@@ -24,6 +24,7 @@ struct ProfileStore(Movable):
     var loaded: Bool  # a profile (or "no profile") came back
     var problems: Int  # rows of the loaded profile that were skipped
     var access_text: String  # the access rows `save` appends to the binding rows it is given
+    var bindings_text: String  # the binding rows of the loaded profile, for `reapply` when the game swaps its action map
 
     def __init__(out self, router: OsRouter):
         self.router = router
@@ -32,6 +33,7 @@ struct ProfileStore(Movable):
         self.loaded = False
         self.problems = 0
         self.access_text = String()
+        self.bindings_text = String()
 
     def request(mut self) -> Int32:
         """Ask the host for the saved profile, once."""
@@ -50,6 +52,12 @@ struct ProfileStore(Movable):
     def set_access(mut self, access: Access):
         """The settings the next `save` writes after the bindings."""
         self.access_text = access.rows()
+
+    def reapply(mut self, mut actions: ActionMap):
+        """Put the loaded profile's bindings over `actions` again (a game replaced the demo map with its own). Nothing when no
+        profile has arrived yet: `poll` applies it to the new map when it does."""
+        if self.bindings_text.byte_length() > 0:
+            self.problems = len(actions.load_profile(self.bindings_text))
 
     def poll(mut self, mut actions: ActionMap):
         """Take the profile result, if it has come; apply the bindings in it (the access rows are skipped)."""
@@ -72,6 +80,7 @@ struct ProfileStore(Movable):
                 var text = String()  # a profile is ASCII: action names, slots and `device:code` sources
                 for i in range(6, n):
                     text += chr(Int(self.rx[i]))
-                self.problems = len(actions.load_profile(without_access_rows(text))) + len(access.load_rows(text))
+                self.bindings_text = without_access_rows(text)
+                self.problems = len(actions.load_profile(self.bindings_text)) + len(access.load_rows(text))
                 self.access_text = access.rows()
             return
