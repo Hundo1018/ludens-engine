@@ -150,6 +150,9 @@ jobs:
       - name: "Narrative (#163, #164, #168): quests, standing, barks; save, load and replay"
         if: matrix.group == '3'
         run: pixi run -e wasm test-narrative
+      - name: "Difficulty and hints (#145): profiles, assists, replay, hints once, dialogue validator"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-assist
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access-app

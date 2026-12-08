@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (34 modules)
+### game (37 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -31,18 +31,21 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/demo_mode.mojo` | The smallest game that runs through the `GameMode` seam, so the shell has something to play and the checks have something to measure. | DemoMigrator, DemoMode, Prop | README.md, AGENT.md, docs/automation.md | tests/access_app.mojo, tests/console.mojo, tests/demo_mode.mojo |
 | `game/demo_strings.mojo` | The demo game's string tables (ludens-engine #116): English (the source locale) and Traditional Chinese, with a context note and a maximum length for every key. | demo_localizer |  |  |
 | `game/demo_table.mojo` | Typed accessors of the `demo` data table. | DemoRow, demo_default_table, demo_row, demo_rows | AGENT.md, docs/data-tables.md | tests/game_table.mojo |
+| `game/dialogue_check.mojo` | A dialogue graph validator for CI and the editor (ludens-engine #145): unreachable nodes, dead ends, missing localization keys and conditions on variables nothing sets. | DialogueIssue, check_dialogue | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo |
+| `game/difficulty.mojo` | Difficulty profiles, assist options and a log of every choice so replays play back the same way (ludens-engine #145). | Difficulty, DifficultyChange, assist_aim, assist_steer, field_names | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo |
 | `game/draw_item.mojo` | What a game hands the renderer each frame: one DrawItem per thing to draw, and the built-in material IDs. | DrawItem | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet |  | tests/eventsheet.mojo |
+| `game/hints.mojo` | Tutorials and contextual hints, each shown once and remembered in the save (ludens-engine #145). | Hint, HintBook | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo |
 | `game/input_strings.mojo` | Display names of the input sources, as string tables (ludens-engine #116 tables, #117 prompts): English (the source locale) and Traditional Chinese. | input_localizer, prompt_text | README.md, docs/input.md | tests/action_map.mojo |
 | `game/intent.mojo` | What the player asked for in one frame, independent of the device that produced it. | Intent |  | tests/console.mojo, tests/demo_mode.mojo, tests/game_mode.mojo |
 | `game/mode.mojo` | The seam between a game and the host that runs it: what a game must provide each frame, as a compile-time trait. | FrameCounters, GameMode | README.md, AGENT.md, docs/automation.md | tests/console.mojo, tests/game_mode.mojo, tests/game_save.mojo |
-| `game/narrative_cond.mojo` | Conditions on world flags and the byte helpers the narrative modules save with (game/quest.mojo, game/standing.mojo, game/barks.mojo). | Cond, all_hold, fnv, fnv_str, get_int, get_str (+2) | docs/narrative.md | tests/narrative.mojo |
+| `game/narrative_cond.mojo` | Conditions on world flags and the byte helpers the narrative modules save with (game/quest.mojo, game/standing.mojo, game/barks.mojo). | Cond, all_hold, fnv, fnv_str, get_int, get_str (+2) | docs/difficulty-hints.md, docs/narrative.md | tests/assist.mojo, tests/narrative.mojo |
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
 | `game/photo_camera.mojo` | Photo mode (docs/console.md, issue #146): a free camera inside a bound, lens and picture settings, and the size of the capture. | PhotoMode | AGENT.md, docs/console.md | tests/console.mojo, tests/photo_native.mojo |
 | `game/quest.mojo` | Quests made of stages, with failure, time limits, exclusive branches and a journal (ludens-engine #163). | Branch, JournalEntry, JournalObjective, ObjDef, QuestDef, QuestEvent (+2) | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
-| `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
+| `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/assist.mojo, tests/game_table.mojo |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |
 | `game/tuning.mojo` | Live tuning of a data table (ludens-engine #119). | Change, Tuner, is_tunable, slider_range | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |

@@ -104,7 +104,7 @@ the others are not.
 |---|---|
 | #143 | game feel: hitstop, time scale, screen shake, rumble timing (deterministic under replay) |
 | #144 | object pools and runtime spawning of prefabs (generational handles, capacity, deterministic order) |
-| #145 | difficulty and assist modes, tutorials and hints, dialogue graph validator |
+| #145 | difficulty and assist modes, tutorials and hints, dialogue graph validator: built, `docs/difficulty-hints.md` |
 | #146 | in-game console and cheats (debug builds), photo mode: built, `docs/console.md` |
 | #147 | telemetry and crash reporting (opt-in; core `diag/outbox` and `gameplay/blackbox` get a transport): built, `docs/telemetry.md` |
 | #148 | mod support: wasm mods in a checked instance, a narrow versioned mod API |
@@ -119,7 +119,7 @@ were listed the same day and deliberately left off the roadmap for now.
 Assets today: converters for glb meshes, skins and clips, textures and wav (`scripts/assets/`), read through
 `app/assets.mojo`. Already planned: the asset database #12, textures and materials #16, packing #15, hot reload #14,
 fonts #116, data tables #119, automation and batch runs #115, frame budgets #123, scene merging #125, Android
-packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrative.md`). Version control
+packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23. Version control
 for large binary files (LFS policy, asset locking) was considered and left off.
 
 | issue | area | what |
@@ -143,7 +143,7 @@ ludens-core already runs narrative: dialogue graphs with flag conditions and eff
 and a state stack (`gameplay/flow`), event-driven objectives (`gameplay/objectives`), level transitions (`gameplay/level_flow`), timeline playback
 (`gameplay/sequence_player`), checkpoints that carry all of it (`gameplay/checkpoint`) and localization keys
 (`gameplay/loc_keys`). None is exposed
-to a host yet (Hundo1018/ludens-core#159). The dialogue validator is #145. The items below had no issue. Put on the
+to a host yet (Hundo1018/ludens-core#159). The dialogue validator is #145 (built, `docs/difficulty-hints.md`). The items below had no issue. Put on the
 roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrative.md`).
 
 | issue | what |
