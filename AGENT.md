@@ -38,7 +38,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
-| 2D sprites: atlases, draw layers, flipbooks, pixel snapping | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `scripts/assets/pack_atlas.py` |
+| 2D sprites: atlases, draw layers, flipbooks, pixel snapping | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py` |
 | Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
 | Difficulty profiles, aim and steering assists, tutorial hints, dialogue graph checks | `docs/difficulty-hints.md` | `game/difficulty.mojo`, `game/hints.mojo`, `game/dialogue_check.mojo` |
 | Dialogue as text, Ink / Yarn / Twine import | `docs/dialogue-format.md` | `game/dialogue_text.mojo`, `scripts/dialogue_import.py`; the graph: core `gameplay/dialogue.mojo` |
@@ -84,7 +84,7 @@ change that adds the feature.
 
 | Missing | State |
 |---|---|
-| 2D: the GPU sprite pass, tilemaps | issue #191; the tile painter is #150. The CPU half exists (`docs/2d.md`: atlases, draw order, batching, flipbooks); until the sprite pass lands, draw with `DrawItem` quads or the HUD's `DrawList` |
+| 2D: tilemaps, a `GameMode` hook for sprites | issue #191; the tile painter is #150. Sprites exist (`docs/2d.md`: atlases, draw order, flipbooks, `SpritePass`); a host sets the pass's sprites directly until the hook lands |
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
 | In-app purchases and ads: a `GameMode` hook, subscriptions, the server that checks purchase tokens | the seams exist (`docs/store-ads.md`, `platform/store.mojo`, `platform/ads.mojo`, Android: Play Billing and AdMob) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
