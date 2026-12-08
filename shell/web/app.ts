@@ -470,6 +470,7 @@ async function main() {
     }
   };
   let last = performance.now(), prevRaf = 0, refreshMs = 0;
+  let memPages = 0, memGrows = 0;
   const frame = (now: number) => {
     try {
       applyDisplay();
@@ -480,6 +481,11 @@ async function main() {
       const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); last = now;
       calls.imports = 0; calls.webgpu = 0; calls.names = {};
       pollPads(dt * 1000);
+      // #219: the module's memory size, and the frames it grew in, for the F3 overlay and app_memory_report
+      const pages = rt.memory.buffer.byteLength / 65536;
+      if (pages > memPages) memGrows += 1;
+      memPages = pages;
+      x.app_memory_pages(app, pages, memGrows);
       // #217: what the worklet has played and the browser's output latency, for the game's audio clock (game/rhythm.mojo)
       const au = (stats as any).audio;
       if (au) x.app_audio_clock(app, BigInt(stats.played), SAMPLE_RATE, Math.round(((au.ctx.baseLatency || 0) + (au.ctx.outputLatency || 0)) * 1e6));

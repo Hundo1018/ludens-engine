@@ -157,6 +157,9 @@ jobs:
       - name: "Rhythm clock (#217): beat events native == wasm64, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-rhythm
+      - name: "Memory report (#219): pages, font and audio bytes, node; Aseprite import selftest"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-memory && pixi run -e wasm test-aseprite
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access

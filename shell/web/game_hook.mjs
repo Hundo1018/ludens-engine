@@ -15,6 +15,7 @@
 //   display(line)    one display setting, `window fullscreen`, `scale 75`, `vsync off`, `fps 60` (game/display.mojo): returns 0,
 //                    -3 (invalid) or -5 (not on this platform);  displayState()  the settings as an object;  resetDisplay()
 //   wallClock(ms), thumbnailEvery(frames), playMs(), autosaveMeta()   save slot metadata (docs/save-games.md)
+//   memory()         wasm linear memory (pages, peak, frames it grew in) and the bytes of fonts, audio clips, GPU textures (docs/memory.md)
 //   captionsLoad(text)   a caption track;  say(speaker, line, ms)   a dialogue line as a caption;  captions()   the strings up now
 //   shake(trauma)    camera shake trauma 0..1;  shakeOffset()   [x, y] metres the camera is moved at the player's scale
 //   step(n, draw)    n frames of 1/60 s; draw = false (default true) steps with no drawing and no presenting
@@ -40,6 +41,7 @@ const DEVICES = { keyboard: 0, mouse: 1, gamepad: 2, touch: 3 };
 // DOM code -> GLFW code, the table of keys.ts (that file is TypeScript, which node reads only with --experimental-strip-types
 // and the page loads through build_web.py, so the hook takes `keyCode` from its caller instead of importing it).
 export function createGameHook({ rt, app, keyCode }) {
+  let memPages = 0, memGrows = 0;
   const code = (key) => {
     const dom = /^[a-zA-Z]$/.test(key) ? "Key" + key.toUpperCase() : /^[0-9]$/.test(key) ? "Digit" + key : key;
     const c = keyCode(dom);
@@ -116,6 +118,14 @@ export function createGameHook({ rt, app, keyCode }) {
       try { return rt.call("app_display_set", app, ptr, len); } finally { rt.free(ptr); }
     },
     displayState: () => JSON.parse(text(rt.call("app_display", app))),
+    // #219: linear memory and the assets' bytes (app/memory_report.mojo); reads the memory size itself, so it works headless
+    memory: () => {
+      const pages = rt.memory.buffer.byteLength / 65536;
+      if (pages > memPages) memGrows += 1;
+      memPages = pages;
+      rt.call("app_memory_pages", app, pages, memGrows);
+      return JSON.parse(text(rt.call("app_memory_report", app)));
+    },
     resetDisplay() { rt.call("app_display_reset", app); },
     displayCaps(caps) { rt.call("app_display_caps", app, caps); },
     frameDue: (nowMs, refreshMs = 0) => rt.call("app_frame_due", app, Number(nowMs), Number(refreshMs)) === 1,

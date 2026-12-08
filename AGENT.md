@@ -52,6 +52,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | App icons, start screen, Steam Deck text size check | `docs/display.md` | `scripts/assets/make_icons.py`, `ui/legibility.mojo` (`legibility`) |
 | Screen transitions: fade, cross-fade, wipe | `docs/transitions.md` | `game/transition.mojo`, `app/transition_post.mojo` (`TransitionPost`), `GameMode.transition` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
+| Memory: wasm linear memory, peak, growth, bytes per asset kind; Aseprite import | `docs/memory.md` | `app/memory_report.mojo`, `app_memory_report`, `scripts/assets/convert_aseprite.py` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
 | Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |
 

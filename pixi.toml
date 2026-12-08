@@ -186,6 +186,10 @@ test-suspend = { cmd = "python3 scripts/test_suspend.py", depends-on = ["build-w
 test-display = { cmd = "python3 scripts/test_suspend.py display", depends-on = ["build-wasm"] }
 # #217: the beat events of the wasm64 build against the native value (tests/game_rhythm.mojo), the audio clock export
 test-rhythm = { cmd = "python3 scripts/test_suspend.py rhythm", depends-on = ["build-wasm"] }
+# #219: the memory report through the wasm64 app (tests/test_memory.mjs)
+test-memory = { cmd = "python3 scripts/test_suspend.py memory", depends-on = ["build-wasm"] }
+# #219: Aseprite JSON exports to the atlas packer's manifest, on a generated export with 3 tags
+test-aseprite = "python3 scripts/assets/convert_aseprite.py --selftest"
 # #118 (E24): accessibility. Settings and their profile rows, camera shake, captions, the CPU side of the colour-blind and flash filters (standard
 # library + ui/), then the host side (text scale into the HUD, volumes and mono into the mixer, events into captions; links miniaudio).
 test-access = "python3 scripts/test_native.py access && python3 scripts/test_audio.py access_app"

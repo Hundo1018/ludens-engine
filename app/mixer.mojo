@@ -206,6 +206,13 @@ struct Mixer(Movable):
             stereo.append(s)
         return self.add_clip(name, stereo^)
 
+    def clip_bytes(self) -> Int:
+        """Bytes of every registered clip (interleaved stereo f32)."""
+        var n = 0
+        for c in self.clips:
+            n += len(c) * 4
+        return n
+
     def clip_id(self, name: String) -> Int:
         for i in range(len(self.clip_names)):
             if self.clip_names[i] == name:

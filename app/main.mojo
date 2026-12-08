@@ -25,6 +25,7 @@ from game.mode import GameMode
 from game.transition import for_access
 from game.display import DisplaySettings, FrameCap
 from game.rhythm import AudioClock, beat_probe
+from app.memory_report import MemoryReport
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
 from game.photo_camera import PhotoMode
@@ -156,6 +157,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0)
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
     var hud: Optional[Hud]
+    var memory: MemoryReport  # wasm memory size from the shell and the assets' bytes (app/memory_report.mojo)
     var font_data: List[UInt8]  # the .lfont the page loaded (app_load_font); the HUD's atlas is made from it
     var font_metrics: Optional[FontMetrics]
     var font_dirty: Bool  # the game has not been given font_metrics yet
@@ -253,6 +255,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game_renderer = None
         self.hud = None
         self.font_data = List[UInt8]()
+        self.memory = MemoryReport()
         self.font_metrics = None
         self.font_dirty = False
         self.ui_env = UiEnv.default()
@@ -347,6 +350,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game_renderer = move.game_renderer^
         self.hud = move.hud^
         self.font_data = move.font_data^
+        self.memory = move.memory^
         self.font_metrics = move.font_metrics^
         self.font_dirty = move.font_dirty
         self.ui_env = move.ui_env
@@ -712,6 +716,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 dl.text(Rect(8, 6 + lh * Float32(n), width - 16, lh), "] " + self.console.edit + "_", Color(1.0, 1.0, 0.6, 1.0), size)
         return dl^
 
+    def _count_memory(mut self):
+        """The asset categories of `memory` from where the data is kept."""
+        self.memory.font_bytes = len(self.font_data)
+        self.memory.audio_bytes = self.sim.mixer.clip_bytes()
+        self.memory.texture_gpu_bytes = self.game_renderer.value().tex_bytes if self.game_renderer else 0
+
     def _draw_photo(mut self, mut m: Self.M, target: WGPUTextureHandle, format: UInt32, aspect: Float32) raises:
         """A photo frame: the free camera through the photo pipeline (app/photo.mojo), no HUD (only the console, when
         open); a capture asked for is drawn at the capture size into its own texture and read back."""
@@ -815,7 +825,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             for i in range(over.count()):
                 list.cmds.append(over.cmds[i].copy())
             if self.perf_shown:
-                var pl = perf_overlay(self.stats, 8.0, 8.0)
+                self._count_memory()
+                var pl = perf_overlay(self.stats, 8.0, 8.0, self.memory.lines())
                 for i in range(pl.count()):
                     list.cmds.append(pl.cmds[i].copy())
             self.hud.value().set(list, Float32(self.width), Float32(self.height))
@@ -1738,6 +1749,22 @@ def app_frame_due(app: UInt64, now_ms: Float64, refresh_ms: Float64) abi("C") ->
     it. With no cap every refresh is due."""
     var a = _app(app)
     return 1 if a[].frame_cap.due(now_ms, a[].display.fps, refresh_ms) else 0
+
+
+@export
+def app_memory_pages(app: UInt64, pages: UInt32, grows: UInt32) abi("C"):
+    """The module's linear memory size in 64 KiB pages and how many frames it grew in; the shell calls it once a frame."""
+    _app(app)[].memory.set_pages(Int(pages), Int(grows))
+
+
+@export
+def app_memory_report(app: UInt64) abi("C") -> Int32:
+    """The memory report (app/memory_report.mojo) as JSON {"pages":..,"peak_pages":..,"grows":..,"linear_bytes":..,"font":..,
+    "audio":..,"texture_gpu":..,"other":..} in the text buffer. Returns its byte length."""
+    var a = _app(app)
+    a[]._count_memory()
+    a[].out_text = a[].memory.json()
+    return Int32(a[].out_text.byte_length())
 
 
 @export

@@ -7,13 +7,15 @@
 #   audio         mixer render ns between frames lands in the next frame that ends; several calls add up
 #   ring export   write_ring lists the frames oldest first, 23 values each
 #   input / long  input to frame keeps a frame's longest press; long frames count over the ring
+#   memory        the memory rows (#219): none before the shell reports a size, MiB with one decimal, the peak kept
 #   overlay       the text rows: ms with three decimals, the gpu row says "absent" when no frame had GPU timing
 from harness.runner import Suite
 from app.frame_stats import (
     FrameStats, FRAME_RING, SEGMENTS, COUNTERS, STAT_FIELDS, CTR_DRAWS, CTR_BODIES, CTR_TEXTURE_BYTES,
     SEG_STEP, SEG_PHYSICS, SEG_AI, SEG_AUDIO, SEG_GPU_FRAME, SEG_FRAME, SEG_INPUT, CTR_LONG_FRAMES,
 )
-from app.perf_overlay import ms_text, overlay_lines
+from app.perf_overlay import ms_text, overlay_lines, perf_overlay
+from app.memory_report import MemoryReport
 from wgpu import raw_alloc
 
 
@@ -144,4 +146,19 @@ def main() raises:
         li.interval(16.0)
         li.end()
     s.eqi(Int(li.counter_summary(CTR_LONG_FRAMES)[0]), 0, "300 frames later they have left the ring")
+
+    var mem = MemoryReport()
+    s.eqi(len(mem.lines()), 0, "no memory rows before the shell reports a size")
+    mem.set_pages(719, 3)
+    mem.set_pages(500, 3)
+    mem.font_bytes = 6516944
+    mem.audio_bytes = 1651200
+    mem.texture_gpu_bytes = 3 * 1048576
+    var ml = mem.lines()
+    s.check(len(ml) == 2 and ml[0] == "memory MiB      31.3  peak 44.9  grows 3", "memory row: " + ml[0])
+    s.check(ml[1] == "  font 6.2  audio 1.6  gpu tex 3.0", "asset row: " + ml[1])
+    s.eqi(mem.other_bytes(), 500 * 65536 - 6516944 - 1651200, "other = linear - font - audio")
+    var plain = perf_overlay(FrameStats(), 0, 0)
+    var with_mem = perf_overlay(FrameStats(), 0, 0, ml)
+    s.eqi(with_mem.count() - plain.count(), 2, "the overlay gets the two memory rows")
     s.finish()
