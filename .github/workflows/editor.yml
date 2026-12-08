@@ -147,6 +147,9 @@ jobs:
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access
+      - name: "Dialogue format (#161): parse, round trip, importers, recorded Ink / Yarn paths"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-dialogue
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access-app
