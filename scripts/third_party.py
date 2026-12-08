@@ -12,6 +12,9 @@ its AARs (`third_party_licenses.txt`).
                                                                  output of `gradle :app:ludensDeps` (DEP g:a:v lines)
     python3 scripts/third_party.py crates WGPU_NATIVE_CHECKOUT   regenerate shell/android/licenses/wgpu-native.txt from
                                                                  `cargo metadata` of a wgpu-native checkout at the pin
+    python3 scripts/third_party.py web OUT_DIR --deps DIR       the same from a game's repository: DIR holds the
+                                                                 exported ludens-core, wgpu-mojo and miniaudio-mojo
+                                                                 (ludens-playground: build/deps)
     python3 scripts/third_party.py --built DIR [--android]       problems with the notices in a built directory
     python3 scripts/third_party.py --check                       the committed crate notices match the wgpu-native pin
     python3 scripts/third_party.py --selftest                    no network: the text assembly on small inputs
@@ -84,6 +87,11 @@ ANDROID = [
 ]
 
 
+def rel(f: str) -> Path:
+    """A path of the tables above: `build/deps/...` under DEPS (which --deps moves), anything else under ROOT."""
+    return DEPS / f[len("build/deps/"):] if f.startswith("build/deps/") else ROOT / f
+
+
 def wasm_rt_dir() -> Path | None:
     try:
         import ludens_wasm_rt
@@ -130,7 +138,7 @@ def read_component(c: dict) -> str:
             d = wasm_rt_dir()
             p = d / f[len("@wasm_rt/"):] if d else None
         else:
-            p = ROOT / f
+            p = rel(f)
         if p and p.is_file():
             return p.read_text(encoding="utf-8", errors="replace").rstrip()
     if c["license"] == "Apache-2.0":
@@ -147,7 +155,7 @@ def components_text(comps: list[dict]) -> str:
     for c in comps:
         head = f"{c['name']}\nLicense: {c['license']}\nSource: {c['url']}\nUsed for: {c['what']}"
         body = read_component(c)
-        notice = ROOT / c["notice"] if c.get("notice") else None
+        notice = rel(c["notice"]) if c.get("notice") else None
         if notice and notice.is_file():
             body += "\n\nNOTICE file:\n" + notice.read_text(encoding="utf-8").rstrip()
         out.append(section(head, body or "(license text: Apache License 2.0, at the end of this file)"))
@@ -376,7 +384,10 @@ def check_built(out: Path, android: bool = False) -> list[str]:
     return [f"{NAME} lacks {w!r}" for w in want if w not in text]
 
 
-def write(target: str, out: Path, maven_deps: Path | None = None) -> Path:
+def write(target: str, out: Path, maven_deps: Path | None = None, deps: Path | None = None) -> Path:
+    global DEPS
+    if deps is not None:
+        DEPS = deps.resolve()
     maven = maven_deps.read_text(encoding="utf-8") if maven_deps else None
     if target == "android" and maven is None:
         raise SystemExit("third_party: android needs --maven (gradle :app:ludensDeps output)")
@@ -422,6 +433,7 @@ def main() -> int:
     ap.add_argument("cmd", nargs="?", choices=["web", "android", "crates"])
     ap.add_argument("path", nargs="?", type=Path)
     ap.add_argument("--maven", type=Path, help="gradle :app:ludensDeps output (android)")
+    ap.add_argument("--deps", type=Path, help="where ludens-core, wgpu-mojo and miniaudio-mojo are (default build/deps)")
     ap.add_argument("--built", type=Path, help="check a built directory")
     ap.add_argument("--android", action="store_true", help="with --built: the APK's assets")
     ap.add_argument("--check", action="store_true", help="the committed crate notices match the wgpu-native pin")
@@ -441,7 +453,7 @@ def main() -> int:
         write_crates(a.path)
         return 0
     if a.cmd in ("web", "android") and a.path:
-        f = write(a.cmd, a.path, a.maven)
+        f = write(a.cmd, a.path, a.maven, a.deps)
         print(f"third_party: {f} ({f.stat().st_size:,} bytes)")
         return 0
     ap.print_help()
