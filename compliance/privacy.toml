@@ -1,0 +1,103 @@
+# What the engine can send, where, and on what basis: the input for store privacy forms (scripts/compliance.py privacy).
+# `privacy_inventory` fails when platform/telemetry.mojo has an event kind not listed under [telemetry], or a
+# platform service file exists that is not listed under [[service]].
+
+[telemetry]
+destination = "the game's own collector, over the Transport seam (docs/telemetry.md)"
+basis = "consent (opt-in); withdraw deletes the queue and the install id"
+identifier = "install id: 16 random bytes, version 4 UUID, new after each withdrawal"
+EV_LEVEL_START = "level started (level number)"
+EV_LEVEL_END = "level ended (outcome, seconds)"
+EV_DEATH = "where and how the player died (cause, position in game units)"
+EV_PURCHASE = "item bought (price, currency code)"
+EV_SETTING_CHANGED = "a setting changed (setting, old value, new value)"
+EV_POSITION = "where the player is, sampled for playtest heatmaps (level, position in game units)"
+EV_FEEDBACK = "the answer to an in-game feedback prompt (prompt id, option or dismissed)"
+
+[[service]]
+file = "platform/crash_report.mojo"
+data = "crash reports: build id, tick, the last log lines, a black box of game state, the stack"
+destination = "the game's own collector"
+basis = "consent (the telemetry opt-in)"
+
+[[service]]
+file = "platform/store.mojo"
+data = "purchases: product id, purchase token"
+destination = "the store (Google Play Billing), and the game's server that checks tokens"
+basis = "contract"
+third_party = "Google"
+
+[[service]]
+file = "platform/ads.mojo"
+data = "AdMob: device advertising id, IP address, ad interactions (Google's SDK collects these)"
+destination = "Google AdMob"
+basis = "consent where required (UMP consent form in the EEA and UK)"
+third_party = "Google"
+
+[[service]]
+file = "platform/review.mojo"
+data = "none sent by the engine; Google shows the review sheet"
+destination = "Google Play"
+basis = "none needed"
+third_party = "Google"
+
+[[service]]
+file = "platform/cloud_save.mojo"
+data = "save games"
+destination = "Google Play Games saved games, or the game's own server"
+basis = "contract"
+third_party = "Google (Play Games)"
+
+[[service]]
+file = "platform/identity.mojo"
+data = "player id and display name from the platform account"
+destination = "Google Play Games"
+basis = "contract"
+third_party = "Google (Play Games)"
+
+[[service]]
+file = "platform/achievements.mojo"
+data = "achievement unlocks and stats"
+destination = "Google Play Games"
+basis = "contract"
+third_party = "Google (Play Games)"
+
+[[service]]
+file = "platform/lobby.mojo"
+data = "lobby name and the players in it (platform player ids)"
+destination = "the lobby service of the platform or the game's server"
+basis = "contract"
+
+[[service]]
+file = "platform/transport.mojo"
+data = "the game's own packets (multiplayer state, voice when a game sends it)"
+destination = "the game's server or other players"
+basis = "contract"
+
+# Platform files that send nothing on their own (they read the device, store locally, or are the plumbing that the
+# entries above use). A new platform file must go here or under [[service]].
+[local]
+"platform/__init__.mojo" = "package marker"
+"platform/camera.mojo" = "device camera frames stay in the game"
+"platform/microphone.mojo" = "device audio stays in the game unless sent through Transport (listed)"
+"platform/device.mojo" = "device seams"
+"platform/file_cloud_save.mojo" = "saves in a local directory"
+"platform/save_store.mojo" = "save slots, local"
+"platform/haptics.mojo" = "vibration"
+"platform/motion.mojo" = "device sensors, local"
+"platform/packets.mojo" = "packet layout"
+"platform/png.mojo" = "PNG encoding"
+"platform/pointer_lock.mojo" = "mouse capture"
+"platform/screen.mojo" = "screen size and orientation"
+"platform/socket.mojo" = "sockets under Transport"
+"platform/transport_memory.mojo" = "in-process Transport"
+"platform/transport_tcp.mojo" = "Transport backend"
+"platform/transport_udp.mojo" = "Transport backend"
+"platform/transport_web.mojo" = "Transport backend"
+"platform/telemetry.mojo" = "described under [telemetry]"
+
+[[service]]
+file = "platform/live_ops.mojo"
+data = "none sent by the engine: it reads a signed config the game fetched, and buckets the install id locally for A/B tests"
+destination = "the game's own server (the config and content packs are downloaded from it)"
+basis = "contract"
