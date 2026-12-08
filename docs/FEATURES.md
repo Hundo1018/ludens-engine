@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (31 modules)
+### game (32 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -18,7 +18,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/access_filters.mojo` | The arithmetic of the accessibility post stages (app/access_post.mojo) on the CPU (ludens-engine #118): the reference the GPU stages are checked against, and the measure the flash limiter is judged by. | cb_matrix, colorblind_apply, flash_count, flash_limit, linear_to_srgb, luminance (+2) | README.md, docs/accessibility.md | tests/access.mojo, tests/access_native.mojo |
 | `game/action_map.mojo` | Input actions by intent (ludens-engine #117). | Action, ActionMap, Binding, InputBuffer, InputFrame, SlotBinding (+8) | README.md, AGENT.md, docs/input.md | tests/action_map.mojo, tests/game_controls.mojo, tests/game_input.mojo |
 | `game/batch.mojo` | Run a game headless over many seeds and print what each run ended with (`ludens sim`, docs/automation.md). | SimInput, simulate | AGENT.md, docs/automation.md, docs/input.md |  |
-| `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, docs/accessibility.md | tests/access.mojo, tests/access_app.mojo |
+| `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/game_feel.mojo |
 | `game/camera_view.mojo` | A camera pose as the numbers the vertex shader needs, and the same projection on the CPU so a test can check it. | Clip, View, ViewRay | README.md, docs/input.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/captions.mojo` | Captions and subtitles (ludens-engine #118): a line of text for a sound the player may not hear, and for each line of dialogue, with a speaker name, a size and a background the player sets (`Access.captions`, `caption... | CaptionLine, CaptionRow, Captions | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo |
 | `game/cheats.mojo` | Cheat commands and the cheated mark (docs/console.md, issue #146). | CheatMark, cheat_commands | docs/console.md | tests/console.mojo |
@@ -32,6 +32,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/demo_table.mojo` | Typed accessors of the `demo` data table. | DemoRow, demo_default_table, demo_row, demo_rows | AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/draw_item.mojo` | What a game hands the renderer each frame: one DrawItem per thing to draw, and the built-in material IDs. | DrawItem | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet |  | tests/eventsheet.mojo |
+| `game/feel.mojo` | Game feel on the fixed step (ludens-engine #143): hitstop, time scale and rumble patterns timed to events. | RumblePattern, Rumbler, TimeControl | AGENT.md, docs/game-feel.md | tests/game_feel.mojo |
 | `game/game_input.mojo` | What a game reads each frame: every action of its own action map by name, the pointer, and `Intent` for the demo. | ActionState, GameInput, PointerState | docs/input.md | tests/game_input.mojo |
 | `game/input_strings.mojo` | Display names of the input sources, as string tables (ludens-engine #116 tables, #117 prompts): English (the source locale) and Traditional Chinese. | input_localizer, prompt_text | README.md, docs/input.md | tests/action_map.mojo |
 | `game/intent.mojo` | What the player asked for in one frame, independent of the device that produced it. | Intent |  | tests/console.mojo, tests/demo_mode.mojo, tests/game_input.mojo |
@@ -75,7 +76,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/crash_report.mojo` | Crash reports (docs/telemetry.md, issue #147): saved when the game crashes, sent on the next launch. | CrashFrame, CrashReport, CrashReporter, CrashUpload, decode_crash, encode_crash (+1) | AGENT.md, docs/telemetry.md | tests/platform_telemetry.mojo |
 | `platform/device.mojo` | Shared parts of the device seams (docs/platform.md, "Device seams"): which device, what state its permission is in, the result packet kinds, the return codes, and `PermissionGate`, the permission state the in-memory b... | PermissionGate, read_f32, u32_bytes, write_f32 | docs/platform.md | tests/platform_device.mojo |
 | `platform/file_cloud_save.mojo` | CloudSave over a directory of files, for the native build (docs/save-games.md). | FileCloudSave, valid_path | docs/platform.md, docs/save-games.md | tests/platform_save.mojo |
-| `platform/haptics.mojo` | The Haptics seam (docs/platform.md, "Device seams"): vibrate a phone, rumble a gamepad. | Haptics, MemoryHaptics, pack_wave, pattern_ok, wave_ok, wave_to_pattern | docs/platform.md | tests/platform_device.mojo |
+| `platform/haptics.mojo` | The Haptics seam (docs/platform.md, "Device seams"): vibrate a phone, rumble a gamepad. | Haptics, MemoryHaptics, pack_wave, pattern_ok, wave_ok, wave_to_pattern | docs/game-feel.md, docs/platform.md | tests/platform_device.mojo |
 | `platform/identity.mojo` | The Identity seam (docs/platform.md): who the player is on this backend, and a token a game server can verify. | Identity, LocalIdentity | docs/platform.md, docs/store-ads.md | tests/platform_services.mojo |
 | `platform/lobby.mojo` | The Lobby seam (docs/platform.md): create, join and leave a named lobby, and hear who else is in it. | Lobby, MemoryLobby, MemoryLobbyHub | docs/platform.md | tests/platform_services.mojo |
 | `platform/microphone.mojo` | The Microphone seam (docs/platform.md, "Device seams"): mono f32 samples, nominally in [-1, 1], taken once per tick. | MemoryMicrophone, Microphone | docs/platform.md | tests/platform_device.mojo |
