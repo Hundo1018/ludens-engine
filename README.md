@@ -165,8 +165,8 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 3. **Scene format.** Defined by this repo (#9). The engine provides schema read/write, diffs and parity with the
    deterministic snapshot (ludens-core #82). The design of the next version (entities and components with rendering,
    prefabs, asset references, merging) is `docs/scene-format.md`; it is not implemented.
-4. **Built-ins use the extension API** (#18). Pending until the registration points exist; the check is listed in
-   `check_layout.py` and switched on by `EXTENSION_API_ENFORCED`.
+4. **Built-ins use the extension API** (#18, R4). `editor/builtin*.mojo` import from `editor/` only `editor.ext` (the
+   registration traits, with the graph types they build on) and `editor.state` (the `Editor` a command is handed).
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
    `game/` only `game.draw_item` (the draw items and material IDs) and `game.camera_view` (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
@@ -190,6 +190,8 @@ pixi run -e wasm ludens list             # index, handle, position of every body
 pixi run -e wasm ludens cmd move_body 2 0.7 3.0 -0.3     # edit the scene in place
 pixi run -e wasm ludens run 120          # step 120 ticks, print the world hash
 pixi run -e wasm ludens script edits.txt # a file of commands, one per line (`undo` allowed)
+pixi run -e wasm ludens cmd --list       # every registered command and graph type, with its package (plugins.toml)
+pixi run -e wasm ludens check            # the scene, its node graph against the graph's type, the data tables
 pixi run -e wasm test-cli                # this section, end to end
 ```
 
@@ -200,6 +202,20 @@ nothing. Subcommands for assets, builds and replay arrive with #12, #15 and #13.
 A scene can carry its event sheet as rows `sheet.<n> = <one sheet line>`, read in the order of `n`. A body is written
 `@<i>` there (the scene's i-th body). `ludens run` steps the sheet before each physics tick, and the action
 `do scene <name>` loads `<name>.scene` from the same directory in place of the current scene.
+
+The curve being edited (#19) is rows `curve.<n> = <x> <y> <z>` and the node graph (#20) rows `graph.<n> = <one line of
+its text>`, the first being `graph <name> <type>`. The `curve_*` and `graph_*` commands edit them through `ludens cmd`
+and `ludens script` with undo, and a load and a save give the same bytes. The type names a registered graph type
+(`editor.ext.GraphKind`; the built-in one is `animation`, `editor/builtin_anim_graph.mojo`). `ludens check` exits 1 on a
+graph problem and names the node (a cycle, a required input with no edge, a port the kind lacks, a signal mismatch, an
+unknown type); a save prints the same problems as warnings and still writes, so a graph can be built one command at a
+time.
+
+What the editor core registers is also listed in `plugins.toml` (one `[[plugin]]` table per package, its names per
+registration point). `scripts/plugins.py --check` fails when it differs from the registries compiled into `ludens-core`
+or when a name is registered twice (naming both packages). A project adds its plugins' manifests in `ludens.toml`
+(`plugins = ["path/plugin.toml"]`); `ludens cmd --list` then lists them too and fails on a clash. Such a plugin is
+declared only: linking a project's plugin packages into the module is `ludens build`'s work (#15) and not done yet.
 
 ## Build and run
 

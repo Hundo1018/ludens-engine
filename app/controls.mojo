@@ -4,6 +4,7 @@ Which key does what is the action map's business (`game/action_map.mojo`, `game/
 copies every key, mouse button and axis the frame saw. Gamepad and on-screen pad buttons arrive as key codes from
 `PAD_BUTTON_BASE` up (shell/web/pad.ts), their sticks as `AXIS` events."""
 from game.action_map import AXIS_DEVICES, InputFrame, MAX_AXES, MAX_KEYS, MAX_MOUSE
+from game.game_input import PointerState
 from wgpu.rendercanvas.input import InputState
 
 comptime KEY_F2: Int32 = 291  # opens the game's overlay panel (GameMode.overlay)
@@ -36,6 +37,60 @@ def read_frame(input: InputState) -> InputFrame:
     f.mouse_dx = input.mouse_dx
     f.mouse_dy = input.mouse_dy
     return f^
+
+
+comptime EV_KEY: Int32 = 1  # shell/web/keys.ts EV
+comptime EV_MOUSE_BUTTON: Int32 = 2
+comptime ACTION_DOWN: Int32 = 1  # shell/web/keys.ts ACTION
+
+
+struct InputTimes(Movable):
+    """When in the frame's window of input each key and mouse button first went down, in ms (-1 = not this frame, or the
+    shell sent no time). `app_input_at` records them; the frame copies them into its `InputFrame` and clears them where the
+    key edges end."""
+    var key_ms: List[Float64]
+    var mouse_ms: List[Float64]
+
+    def __init__(out self):
+        self.key_ms = List[Float64](length=MAX_KEYS, fill=-1.0)
+        self.mouse_ms = List[Float64](length=MAX_MOUSE, fill=-1.0)
+
+    def record(mut self, kind: Int32, key: Int32, action: Int32, t_ms: Float64):
+        """A press keeps the time of the first down of the frame (a key pressed twice in one frame is one edge)."""
+        if action != ACTION_DOWN or t_ms < 0.0:
+            return
+        var k = Int(key)
+        if kind == EV_KEY and k >= 0 and k < MAX_KEYS and self.key_ms[k] < 0.0:
+            self.key_ms[k] = t_ms
+        elif kind == EV_MOUSE_BUTTON and k >= 0 and k < MAX_MOUSE and self.mouse_ms[k] < 0.0:
+            self.mouse_ms[k] = t_ms
+
+    def apply(self, mut f: InputFrame):
+        for k in range(MAX_KEYS):
+            f.edge_ms[k] = self.key_ms[k]
+        for b in range(MAX_MOUSE):
+            f.mouse_edge_ms[b] = self.mouse_ms[b]
+
+    def clear(mut self):
+        for k in range(MAX_KEYS):
+            self.key_ms[k] = -1.0
+        for b in range(MAX_MOUSE):
+            self.mouse_ms[b] = -1.0
+
+
+def pointer_state(input: InputState, width: Float64, height: Float64, times: InputTimes) -> PointerState:
+    """The primary pointer (mouse button 0) of this frame, in canvas pixels."""
+    var p = PointerState()
+    p.x = input.mouse_x
+    p.y = input.mouse_y
+    p.width = width
+    p.height = height
+    p.down = input.is_mouse_button_pressed(MOUSE_LEFT)
+    p.pressed = input.is_mouse_button_just_pressed(MOUSE_LEFT)
+    p.released = input.is_mouse_button_just_released(MOUSE_LEFT)
+    if p.pressed:
+        p.press_ms = times.mouse_ms[0] if times.mouse_ms[0] >= 0.0 else 0.0
+    return p
 
 
 def typed_text(input: InputState) -> String:
