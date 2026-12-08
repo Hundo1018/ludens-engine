@@ -20,7 +20,8 @@ def main() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     shutil.copy(ROOT / "build/app.wasm", OUT / "app.wasm")
-    for f in ("index.html", "worklet.js", "net_host.mjs", "os_host.mjs", "device_host.mjs", "crash_host.mjs", "game_hook.mjs", "view_refs.mjs"):
+    for f in ("index.html", "worklet.js", "net_host.mjs", "os_host.mjs", "device_host.mjs", "crash_host.mjs", "game_hook.mjs", "view_refs.mjs",
+              "services_fake.mjs"):
         shutil.copy(ROOT / "shell/web" / f, OUT / f)
     shutil.copy(ludens_wasm_rt.HOST_MJS, OUT / "host.mjs")
     for f in ("webgpu_host.mjs", "webgpu_impl.mjs", "webgpu_runtime.mjs", "webgpu_layout.json"):
@@ -46,7 +47,9 @@ def main() -> None:
     for ts, js in (("app.ts", "app.js"), ("keys.ts", "keys.js"), ("record.ts", "record.js"), ("pad.ts", "pad.js"),
                    ("vpad.ts", "vpad.js"), ("vpad_view.ts", "vpad_view.js")):
         subprocess.run(["node", "--input-type=module", "-e", STRIP, str(ROOT / "shell/web" / ts), str(OUT / js)], check=True)
-    problems = check_font_asset.check_built(OUT) + check_audio_asset.check_built(OUT)
+    import third_party
+    third_party.write("web", OUT)  # licenses of everything compiled or copied into the site (docs/third-party.md)
+    problems = check_font_asset.check_built(OUT) + check_audio_asset.check_built(OUT) + third_party.check_built(OUT)
     if problems:
         sys.exit("build_web: " + "; ".join(problems))
     print(f"build_web: {OUT} ({sum(1 for _ in OUT.iterdir())} files)")

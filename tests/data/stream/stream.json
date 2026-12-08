@@ -1,0 +1,15 @@
+{
+  "frames": 192000,
+  "rate": 48000,
+  "pcm_fnv": "13771689503175455224",
+  "files": {
+    "calm.flac": {
+      "bytes": 123963,
+      "sha256": "092f0a8c84b9a31cea6afa4916528344427e8dedf5eafc1085276f436291e413"
+    },
+    "calm.mp3": {
+      "bytes": 65220,
+      "sha256": "4a49aee157f3d060a91d3d5e68788874243e49bed8e82b123ddda6393c8d74bb"
+    }
+  }
+}

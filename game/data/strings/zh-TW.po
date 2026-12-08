@@ -1,0 +1,20 @@
+msgid ""
+msgstr ""
+"Language: zh-TW\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Ludens-Fallback: en\n"
+
+msgctxt "hud.jumps"
+msgid "{n} jump"
+msgid_plural "{n} jumps"
+msgstr[0] "跳躍 {n} 次"
+
+msgctxt "hud.hint"
+msgid "WASD move   Space jump   Drag mouse to look   P pause   R restart"
+msgstr "WASD 移動　空白鍵 跳躍　拖曳滑鼠 轉向　P 暫停　R 重新開始"
+
+msgctxt "hud.paused"
+msgid "PAUSED"
+msgstr "暫停"

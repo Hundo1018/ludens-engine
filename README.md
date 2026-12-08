@@ -123,7 +123,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/main.mojo` | The one Mojo entry. Calls `EmbedWorld`, wgpu and miniaudio Mojo to Mojo; the `app_*` exports are only the JS face. |
 | `app/render.mojo` | Draws the bodies as boxes: one storage buffer, vertex pulling, no vertex buffer. |
 | `app/bench.mojo` | The B3 bench entry (same source for native and wasm64). |
-| `app/mixer.mojo`, `app/music.mojo`, `app/audio_*.mojo`, `app/loudness.mojo`, `assets/audio/` | The audio mixer: events, buses with ducking, music on the bar line, positioned voices through miniaudio's spatializer, LUFS (#120): `docs/audio.md`. Tests: `test-audio`, `audio-same`, `test-audio-assets`, `test-audio-app`. |
+| `app/mixer.mojo`, `app/music.mojo`, `app/audio_*.mojo`, `app/loudness.mojo`, `assets/audio/` | The audio mixer: events, buses with ducking, music on the bar line, positioned voices through miniaudio's spatializer, LUFS (#120): `docs/audio.md`. Tests: `test-audio`, `audio-same`, `test-audio-assets`, `test-audio-app`. MP3 / FLAC streams (#142): `app/audio_stream.mojo`, `docs/audio-streaming.md`, `test-audio-stream`, `audio-stream-same`. |
 | `app/mesh_lod.mojo`, `app/volumetric.mojo`, `app/irradiance.mojo` | Mesh LOD chains, froxel volumetric fog, baked irradiance probes (#141): `docs/rendering-tier3.md`. Tests: `test-tier3`; images: `tier3-shots`. |
 | `app/post_fx.mojo`, `app/msaa.mojo` | FXAA, bloom and a colour-grading LUT as post stages, MSAA 4x as `RenderCaps.samples` (#139): `docs/rendering-tier1.md`. Tests: `test-post-fx`, `test-view-refs`; frame cost: `post-fx-cost`. |
 | `app/terrain_pass.mojo`, `app/decal_pass.mojo`, `app/trail_pass.mojo`, `game/terrain.mojo`, `game/decals.mojo`, `game/trails.mojo` | Terrain with chunked LOD and a splat map from the collider's heights, projected decals with a per-frame budget, trails and ribbons (#140): `docs/rendering-tier2.md`. Tests: `test-tier2`, `test-tier2-native`, `tier2-same`. |
@@ -165,8 +165,8 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 3. **Scene format.** Defined by this repo (#9). The engine provides schema read/write, diffs and parity with the
    deterministic snapshot (ludens-core #82). The design of the next version (entities and components with rendering,
    prefabs, asset references, merging) is `docs/scene-format.md`; it is not implemented.
-4. **Built-ins use the extension API** (#18). Pending until the registration points exist; the check is listed in
-   `check_layout.py` and switched on by `EXTENSION_API_ENFORCED`.
+4. **Built-ins use the extension API** (#18, R4). `editor/builtin*.mojo` import from `editor/` only `editor.ext` (the
+   registration traits, with the graph types they build on) and `editor.state` (the `Editor` a command is handed).
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
    `game/` only `game.draw_item` (the draw items and material IDs) and `game.camera_view` (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
@@ -192,7 +192,13 @@ pixi run -e wasm ludens run 120          # step 120 ticks, print the world hash
 pixi run -e wasm ludens script edits.txt # a file of commands, one per line (`undo` allowed)
 pixi run -e wasm ludens import ~/rock.glb ~/hit.wav   # copy into assets/, import every asset there
 pixi run -e wasm ludens pack             # build/pack/assets: the artifacts of the assets the scene names
+pixi run -e wasm ludens cmd --list       # every registered command and graph type, with its package (plugins.toml)
+pixi run -e wasm ludens check            # the scene, its node graph against the graph's type, the data tables
+pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
+pixi run -e wasm ludens attach --port P tick 60      # drive it: tick, hash, cmd, undo, cvar, reload, save, log
+pixi run -e wasm ludens watch --ticks-per-poll 10    # reload the scene at a tick boundary whenever the file changes
 pixi run -e wasm test-cli                # this section, end to end
+pixi run -e wasm test-session            # sessions: remote == local, cvar and reload at a tick boundary, watch
 pixi run -e wasm test-import             # import, pack and check on assets, end to end
 ```
 
@@ -220,9 +226,26 @@ size by triangle count (`pixi run -e wasm import-bench`, best of 3, 1 run for 1e
 There is no `ludens bake` yet: the bake runs inside the mesh import with fixed settings, because `Importer.import_file`
 takes only the source bytes; per-asset settings (simplify budget, weld tolerance) need the seam to pass them.
 
+Sessions, remote attach, live settings (`cvar`), scene reload and what the trace and overlay builds cost:
+[docs/debug-tools.md](docs/debug-tools.md).
+
 A scene can carry its event sheet as rows `sheet.<n> = <one sheet line>`, read in the order of `n`. A body is written
 `@<i>` there (the scene's i-th body). `ludens run` steps the sheet before each physics tick, and the action
 `do scene <name>` loads `<name>.scene` from the same directory in place of the current scene.
+
+The curve being edited (#19) is rows `curve.<n> = <x> <y> <z>` and the node graph (#20) rows `graph.<n> = <one line of
+its text>`, the first being `graph <name> <type>`. The `curve_*` and `graph_*` commands edit them through `ludens cmd`
+and `ludens script` with undo, and a load and a save give the same bytes. The type names a registered graph type
+(`editor.ext.GraphKind`; the built-in one is `animation`, `editor/builtin_anim_graph.mojo`). `ludens check` exits 1 on a
+graph problem and names the node (a cycle, a required input with no edge, a port the kind lacks, a signal mismatch, an
+unknown type); a save prints the same problems as warnings and still writes, so a graph can be built one command at a
+time.
+
+What the editor core registers is also listed in `plugins.toml` (one `[[plugin]]` table per package, its names per
+registration point). `scripts/plugins.py --check` fails when it differs from the registries compiled into `ludens-core`
+or when a name is registered twice (naming both packages). A project adds its plugins' manifests in `ludens.toml`
+(`plugins = ["path/plugin.toml"]`); `ludens cmd --list` then lists them too and fails on a clash. Such a plugin is
+declared only: linking a project's plugin packages into the module is `ludens build`'s work (#15) and not done yet.
 
 ## Build and run
 
@@ -235,6 +258,8 @@ pixi run -e wasm serve-web      # http://127.0.0.1:8000 (needs a WebGPU browser;
 pixi run -e wasm parity         # native vs wasm64 hash of a sin/cos orbit (the B4 gate's first step)
 pixi run -e wasm bench          # B3 table below
 pixi run -e wasm frame-pacing   # step pattern at 60-240 Hz displays, physics against a 144 Hz frame (#126)
+pixi run -e wasm test-loop      # the engine loop: ticks, interpolation, pause, slow motion, input edges (docs/game-loop.md)
+pixi run -e wasm loop-same      # the engine loop's ticks and alpha, native against wasm64
 pixi run -e wasm frame-budget   # per-segment frame breakdown, native and wasm64, against a 144 Hz frame (#123)
 pixi run -e wasm perf-gate      # the scripted scene against budgets.toml: counters fail, p95 warns (#123)
 ```
@@ -287,6 +312,25 @@ not GPU time. The hash column compares the final pose array bit for bit.
 
 Pins when measured: ludens-core `61a7bfd86f93`, wgpu-mojo `57d28106cd15`, miniaudio-mojo `fc84c21d045d`,
 ludens-wasm-rt `b23d53d`.
+
+### The parallel solver on wasm threads
+
+`pixi run -e wasm bench-pool` (`scripts/bench_pool.py`, `app/bench_pool.mojo`): the same scene with `cfg.parallel` and
+`cfg.parallel_collision` on. Native hands islands and contact chunks to `Dispatch.parallel()`. wasm64 is built with
+`--threads` and `-D LUDENS_WASM_POOL=True` and hands them to `Dispatch.from_host(wasm_parallel_for)`, which calls
+ludens-wasm-rt's `rt_parallel_for`. host.mjs runs it on N Workers plus the calling thread (ludens-wasm-rt README
+"Worker pool"). Measured 2026-12-08, 4-core container, node 24, median physics ms per frame of 3 runs:
+
+| threads | wasm64 1e3 | native 1e3 | wasm64 1e4 | native 1e4 |
+|---:|---:|---:|---:|---:|
+| 1 (serial dispatcher) | 18.6 | 16.8 | 190.7 | 171.9 |
+| 2 | 18.2 | 13.5 | 177.9 | 106.3 |
+| 3 | 15.0 | | 152.0 | |
+| 4 | 10.9 | 8.2 | 110.4 | 79.6 |
+
+Every run, wasm and native, has the same pose hash (1e3: `5769713881174860646`, 1e4: `14657788280046406089`). The
+default build (no shared memory, so `rt_parallel_for` is a loop) takes 18.1 / 187.8 ms. The demo game does not use
+this yet: GitHub Pages cannot send COOP / COEP, and a page without them falls back to the default build.
 
 ## Frame breakdown
 

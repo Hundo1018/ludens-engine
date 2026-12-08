@@ -1,0 +1,28 @@
+title: Shop
+---
+<<declare $gold = 12>>
+Merchant: Welcome, traveller.
+Merchant: Need anything?
+-> Buy a sword <<if $gold >= 10>>
+    <<set $gold to $gold - 10>>
+    Merchant: A fine blade.
+    <<jump Again>>
+-> Ask about the war
+    Merchant: Dark times. The pass is closed.
+    <<jump Again>>
+-> Leave
+    <<jump Farewell>>
+===
+title: Again
+---
+Merchant: Anything else?
+-> Buy another sword <<if $gold >= 10>>
+    <<set $gold to $gold - 10>>
+    <<jump Farewell>>
+-> Leave
+    <<jump Farewell>>
+===
+title: Farewell
+---
+Merchant: Safe roads.
+===

@@ -7,6 +7,7 @@ import * as miniaudio from "./miniaudio_host.mjs";
 import * as net from "./net_host.mjs";
 import { createGameHook } from "./game_hook.mjs";
 import { browserTextInput, createOsImports, opfsStorage } from "./os_host.mjs";
+import { createFakeServices, domAdOverlay } from "./services_fake.mjs";
 import { withViewRefs } from "./view_refs.mjs";
 import { record } from "./record.js";
 import { ACTION, BUTTONS, EV, keyCode } from "./keys.js";
@@ -75,6 +76,11 @@ const json = async (u: string) => (await fetch(u)).json();
 const params = new URLSearchParams(location.search);
 const wsUrl = params.get("ws") ?? (/^net.*:(\d+)$/.exec(params.get("selftest") ?? "") ? "ws://127.0.0.1:" + /:(\d+)$/.exec(params.get("selftest")!)![1] : "");
 
+// ?services=fake answers the store, ad, Play Games and review requests with shell/web/services_fake.mjs (docs/store-ads.md);
+// its controls (answerNext, completePending, cancel, expire, failNextLoad, state) are window.ludensServices.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const fakeServices = params.get("services") === "fake" ? (push: any) => ((window as any).ludensServices = createFakeServices(push, { overlay: domAdOverlay() })) : null;
+
 async function boot(canvas: HTMLCanvasElement) {
   countWebGPU();
   if (wsUrl) net.connect(wsUrl);
@@ -86,7 +92,7 @@ async function boot(canvas: HTMLCanvasElement) {
   // #147: a throw out of app_frame is written as a crash report (shell/web/crash_host.mjs) when the module has armed one.
   let osHost = undefined as { crash: { capture(e: unknown): Promise<Uint8Array | null> } } | undefined;
   // wgpu's createImports returns the flat env table; the shared host wants {namespace: table}.
-  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }) }))] });
+  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }), services: fakeServices }))] });
   wrt.attach(rt);
   const x = rt.exports as unknown as AppExports;
   const [sel, len] = rt.str_in("#" + canvas.id);
@@ -211,8 +217,14 @@ const DEFAULT_PAD: PadLayout = {
   look: {},
 };
 
-// Keyboard, mouse, touch and gamepads, all as the GLFW-coded events app_input takes. Returns the per-frame gamepad poll.
-function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number, action: number, mods: number, x: number, y: number) => void,
+// The start of the window of input the next app_frame consumes: the time of the frame before (same clock as event.timeStamp).
+let inputWindowStart = performance.now();
+// ms from that start to `t` (an event's timeStamp, or now for a source with no event: a gamepad polled once per frame).
+const inputMs = (t: number = performance.now()) => Math.max(0, t - inputWindowStart);
+
+// Keyboard, mouse, touch and gamepads, all as the GLFW-coded events app_input takes, each with its time in the frame's window
+// (app_input_at, GameInput.press_ms). Returns the per-frame gamepad poll.
+function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number, action: number, mods: number, x: number, y: number, ms: number) => void,
                      releaseHeld: () => void): (dtMs: number) => void {
   const mods = (e: KeyboardEvent | MouseEvent) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
   // Space, the arrows and Tab scroll or move focus in a page; the game owns them while the page has focus.
@@ -221,22 +233,22 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     const k = keyCode(e.code);
     if (k < 0) return;
     if (GAME_CODES.has(e.code)) e.preventDefault();
-    send(EV.KEY, k, e.repeat ? ACTION.REPEAT : ACTION.DOWN, mods(e), 0, 0);
+    send(EV.KEY, k, e.repeat ? ACTION.REPEAT : ACTION.DOWN, mods(e), 0, 0, inputMs(e.timeStamp));
   });
-  addEventListener("keyup", (e) => { const k = keyCode(e.code); if (k >= 0) send(EV.KEY, k, ACTION.UP, mods(e), 0, 0); });
+  addEventListener("keyup", (e) => { const k = keyCode(e.code); if (k >= 0) send(EV.KEY, k, ACTION.UP, mods(e), 0, 0, inputMs(e.timeStamp)); });
 
   // Touch and gamepad camera turns are a drag of a virtual cursor with the left button held: what the game already reads.
   // The virtual cursor starts where the real pointer last was, so taking over from the mouse adds no jump.
   let vx = 0, vy = 0, turning = false;
   const sink: Sink = {
-    key: (code, down) => send(EV.KEY, code, down ? ACTION.DOWN : ACTION.UP, 0, 0, 0),
-    axis: (device, axis, value) => send(EV.AXIS, axis, device, 0, value, 0), // key = axis index, action = device
+    key: (code, down) => send(EV.KEY, code, down ? ACTION.DOWN : ACTION.UP, 0, 0, 0, inputMs()),
+    axis: (device, axis, value) => send(EV.AXIS, axis, device, 0, value, 0, inputMs()), // key = axis index, action = device
     look: (dx, dy) => {
-      if (!turning) { turning = true; send(EV.MOUSE_BUTTON, 0, ACTION.DOWN, 0, vx, vy); }
+      if (!turning) { turning = true; send(EV.MOUSE_BUTTON, 0, ACTION.DOWN, 0, vx, vy, inputMs()); }
       vx += dx; vy += dy;
-      send(EV.CURSOR_POS, 0, 0, 0, vx, vy);
+      send(EV.CURSOR_POS, 0, 0, 0, vx, vy, inputMs());
     },
-    lookEnd: () => { if (turning) { turning = false; send(EV.MOUSE_BUTTON, 0, ACTION.UP, 0, vx, vy); } },
+    lookEnd: () => { if (turning) { turning = false; send(EV.MOUSE_BUTTON, 0, ACTION.UP, 0, vx, vy, inputMs()); } },
   };
   const logged = (what: string) => { stats.padLog.push(what); if (stats.padLog.length > 64) stats.padLog.shift(); };
   const touch = mountVirtualPad(canvas, DEFAULT_PAD, {
@@ -254,19 +266,19 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
   canvas.addEventListener("pointermove", (e) => {
     if (isTouch(e)) return; // the virtual pad has it
     vx = cx(e); vy = cy(e);
-    send(EV.CURSOR_POS, 0, 0, mods(e), vx, vy);
+    send(EV.CURSOR_POS, 0, 0, mods(e), vx, vy, inputMs(e.timeStamp));
   });
   canvas.addEventListener("pointerdown", (e) => {
     if (isTouch(e)) return;
-    send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.DOWN, mods(e), cx(e), cy(e));
+    send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.DOWN, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
   });
   const up = (e: PointerEvent) => {
     if (isTouch(e)) return;
-    send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.UP, mods(e), cx(e), cy(e));
+    send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.UP, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
   };
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointercancel", up);
-  canvas.addEventListener("wheel", (e) => send(EV.SCROLL, 0, 0, mods(e), 0, -e.deltaY / 100), { passive: true });
+  canvas.addEventListener("wheel", (e) => send(EV.SCROLL, 0, 0, mods(e), 0, -e.deltaY / 100, inputMs(e.timeStamp)), { passive: true });
 
   // Focus lost: releases happen in another window and never arrive, so let go of everything, here and in the app.
   const releaseAll = () => { touch.release(); for (const p of pads.values()) p.release(sink); pads.clear(); releaseHeld(); };
@@ -370,7 +382,7 @@ async function main() {
     return;
   }
   const { rt, x, app, crash } = await boot(canvas);
-  const pollPads = attachInput(canvas, (k, key, a, m, px, py) => x.app_input(app, k, key, a, m, px, py), () => x.app_release_input(app));
+  const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app));
   let fillAudio: (() => void) | null = null;
   // Two keys pressed before the first start resolves must not start two contexts: both would render the same mixer.
   let starting = false;
@@ -429,6 +441,7 @@ async function main() {
       calls.imports = 0; calls.webgpu = 0; calls.names = {};
       pollPads(dt * 1000);
       const r = x.app_frame(app, dt);
+      inputWindowStart = now; // events from here on are the next frame's
       if (r < 0) throw new Error("app_frame returned " + r);
       takeExport();
       takePhoto();

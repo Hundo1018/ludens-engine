@@ -7,6 +7,7 @@ export interface AppExports {
   app_frame_stats(app: bigint, out_ptr: bigint): number;
   app_frame_ring(app: bigint, out_ptr: bigint): number;
   app_input(app: bigint, kind: number, key: number, action: number, mods: number, x: number, y: number): void;
+  app_input_at(app: bigint, kind: number, key: number, action: number, mods: number, x: number, y: number, t_ms: number): void;
   app_resize(app: bigint, width: number, height: number): void;
   app_audio_render(app: bigint, dst_ptr: bigint, frames: number): number;
   app_destroy(app: bigint): void;
@@ -48,12 +49,14 @@ export interface AppExports {
   app_state(app: bigint): number;
   app_load_audio(app: bigint, name_ptr: bigint, name_len: bigint, ptr: bigint, length: bigint): number;
   app_music(app: bigint, name_ptr: bigint, name_len: bigint): number;
+  app_stream(app: bigint, name_ptr: bigint, name_len: bigint, bus: number, gain: number, loop: number, loop_start: number): number;
   app_set_bus(app: bigint, bus: number, db: number, mute: number): number;
   app_loudness(app: bigint, which: number): number;
   app_events(app: bigint): number;
   app_rebind(app: bigint, ptr: bigint, length: bigint): number;
   app_bindings_reset(app: bigint): number;
   app_prompt(app: bigint, ptr: bigint, length: bigint, device: number): number;
+  app_action_ms(app: bigint, ptr: bigint, length: bigint): number;
   app_text_len(app: bigint): number;
   app_text_ptr(app: bigint): bigint;
   app_access_set(app: bigint, ptr: bigint, length: bigint): number;
