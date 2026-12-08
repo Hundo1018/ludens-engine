@@ -24,6 +24,7 @@ Read first:
 - [docs/data-tables.md](docs/data-tables.md): Data tables, schemas and live tuning (#119)
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/input.md](docs/input.md): Input actions (#117)
+- [docs/mods.md](docs/mods.md): Mods
 - [docs/native-shell.md](docs/native-shell.md): Native shell probe: one app.wasm, compiled ahead of time by wasm2c
 - [docs/particles.md](docs/particles.md): Particles and effects (#121)
 - [docs/platform.md](docs/platform.md): Platform seams

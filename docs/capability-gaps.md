@@ -107,7 +107,7 @@ the others are not.
 | #145 | difficulty and assist modes, tutorials and hints, dialogue graph validator |
 | #146 | in-game console and cheats (debug builds), photo mode: built, `docs/console.md` |
 | #147 | telemetry and crash reporting (opt-in; core `diag/outbox` and `gameplay/blackbox` get a transport): built, `docs/telemetry.md` |
-| #148 | mod support: wasm mods in a checked instance, a narrow versioned mod API |
+| #148 | mod support: wasm mods in a checked instance, a narrow versioned mod API (web host, API v1 and its tests exist: `docs/mods.md`; page wiring, a time limit and native not yet) |
 | #149 | live operations, monetization (store seam, receipts verified by a backend) and anti-cheat |
 
 Development tooling gaps (wasm crash symbolication, project template, API docs for game developers, multiplayer test
