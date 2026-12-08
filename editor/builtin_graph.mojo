@@ -127,3 +127,29 @@ struct GraphRemove(Command):
         var g = ed.graph.copy()
         g.remove_node(_int(args[0], "id"))
         ed.graph_commit(g^)
+
+
+struct GraphTypeCmd(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "graph_type"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_graph"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """graph_type <type> [<name>]: set the graph's registered type (and name); one undo step. `ludens check`
+        validates the graph against that type."""
+        if len(args) < 1 or len(args) > 2:
+            raise Error("graph_type: expected <type> [<name>]")
+        if args[0].find(" ") >= 0 or args[0].byte_length() == 0:
+            raise Error("graph_type: the type is one word")
+        var g = ed.graph.copy()
+        g.type_name = args[0]
+        if len(args) == 2:
+            g.name = args[1]
+        ed.graph_commit(g^)

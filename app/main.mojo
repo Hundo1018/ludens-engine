@@ -12,7 +12,8 @@ from access_host import AccessHost
 from audio_event import AudioEvent, BUS_MUSIC, parse_events
 from audio_math import Rng
 from controls import (
-    KEY_BACKSPACE, KEY_E, KEY_ENTER, KEY_F2, KEY_F3, KEY_F8, KEY_F9, KEY_GRAVE, KEY_Q, KEY_X, KEY_Z, MOUSE_LEFT, read_frame, typed_text,
+    KEY_BACKSPACE, KEY_E, KEY_ENTER, KEY_F2, KEY_F3, KEY_F8, KEY_F9, KEY_GRAVE, KEY_Q, KEY_X, KEY_Z, MOUSE_LEFT, InputTimes, pointer_state, read_frame,
+    typed_text,
 )
 from frame_stats import (
     FrameStats, now_ns, SEG_NET, SEG_STEP, SEG_PHYSICS, SEG_AI, SEG_SCENE, SEG_PUSH, SEG_HUD, SEG_DRAW, SEG_PRESENT, SEG_FRAME,
@@ -22,7 +23,7 @@ from perf_overlay import perf_overlay
 from game.demo_mode import DemoMode
 from game.mode import GameMode
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
-from game.intent import Intent
+from game.game_input import GameInput
 from game.photo_camera import PhotoMode
 from std.math import sqrt
 from photo import PhotoCapture, PhotoPost, apply_photo
@@ -120,6 +121,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var event_log: List[Int]  # (game frame, cue) pairs raised since the last app_events, flattened
     var out_text: String  # what app_state / app_events last wrote; app_text_ptr is its address
     var controls: Controls
+    var input_times: InputTimes  # when in the frame's window each key and button went down (app_input_at)
     var os_router: OsRouter  # the one reader of os_poll; the profile, and later the saves, take their results from it
     var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
     var haptics_played: Int  # vibrations the backend accepted
@@ -196,6 +198,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.event_log = List[Int]()
         self.out_text = String()
         self.controls = Controls()
+        self.input_times = InputTimes()
         self.os_router = OsRouter()
         self.haptics = WebHaptics(self.os_router)
         self.haptics_played = 0
@@ -270,6 +273,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.event_log = move.event_log^
         self.out_text = move.out_text^
         self.controls = move.controls^
+        self.input_times = move.input_times^
         self.os_router = move.os_router
         self.haptics = move.haptics^
         self.haptics_played = move.haptics_played
@@ -357,6 +361,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def start_game(mut self) raises:
         if not self.game:
             self.game = Self.M.create()
+            var own = self.game.value().actions_text()
+            if own.byte_length() > 0:
+                # the game's own action map; a profile that has already arrived is put over it again
+                self.controls = Controls.for_game(own)
+                self.profile.reapply(self.controls.actions)
             # The game's sounds go through the mixer: each clip is registered as `cueN`, and cue N plays the event of that name (the
             # game's own `audio_events()`, or a default spatial event).
             var clips = self.game.value().sounds(Int(SAMPLE_RATE))
@@ -400,6 +409,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self._net()
         self._advance(dt)
         self.input.begin_frame()
+        self.input_times.clear()
 
     def configure_game(mut self, seed: UInt64, scene: String) raises -> Int32:
         """Start the game over in `scene` with `seed` (`?seed=`, `?scene=`). 0 = ok, -1 = the game has no seeds or scenes."""
@@ -480,9 +490,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.photo.active and self.input.is_key_just_pressed(KEY_F8):
             self.photo_want = True
         self.run_console(m)
-        var intent = self.controls.poll(read_frame(self.input))
+        var frame = read_frame(self.input)
+        self.input_times.apply(frame)
+        var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
         if self.console.open:
-            intent = Intent.idle()  # the keys are typing
+            input = GameInput()  # the keys are typing
+        var intent = input.intent
         if self.photo.active:
             var up = Real(0)
             var zoom = Real(0)
@@ -492,7 +505,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.zoom(zoom, min(dt, 0.1))
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
-        m.step(intent, min(dt, 0.1))
+        m.step_input(input, min(dt, 0.1))
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
         self.stats.add(SEG_AI, m.ai_ns())
@@ -723,6 +736,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var rc = self._frame(dt)
         # Every frame ends here, drawn or not: a key edge or a pointer movement lasts exactly one frame.
         self.input.begin_frame()
+        self.input_times.clear()
         _ = self.stats.lap(SEG_FRAME, t0)
         self.stats.end()
         return rc
@@ -830,6 +844,18 @@ def app_input(
 ) abi("C"):
     """A DOM event, already translated to the GLFW codes InputState uses."""
     _app(app)[].input.process_event(MojoInputEvent(kind, key, action, mods, x, y))
+
+
+@export
+def app_input_at(
+    app: UInt64, kind: Int32, key: Int32, action: Int32, mods: Int32, x: Float64, y: Float64, t_ms: Float64
+) abi("C"):
+    """`app_input` with the event's time: ms since the start of the window of input the next frame consumes (the shell's
+    `event.timeStamp` minus the time of the frame before). A press keeps the time of its first down in the frame
+    (`GameInput.press_ms`, docs/input.md)."""
+    var a = _app(app)
+    a[].input_times.record(kind, key, action, t_ms)
+    a[].input.process_event(MojoInputEvent(kind, key, action, mods, x, y))
 
 
 @export
@@ -1323,6 +1349,17 @@ def app_prompt(app: UInt64, ptr: UInt64, length: UInt64, device: Int32) abi("C")
     _ = a[].input_loc.set_locale("zh-TW" if a[].ui_env.locale == 1 else "en")
     a[].out_text = prompt_text(a[].controls.actions, a[].input_loc, an, slot, Int(device))
     return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_action_ms(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Float64:
+    """When the action named by the UTF-8 bytes went down in the last stepped frame, ms into that frame's window of input
+    (`GameInput.press_ms`): -1 when it did not go down, -2 when there is no such action."""
+    var a = _app(app)
+    var name = _text_of(ptr, length)
+    if a[].controls.actions.index(name) < 0:
+        return -2.0
+    return a[].controls.actions.press_ms(name)
 
 
 @export
