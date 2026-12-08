@@ -1,0 +1,46 @@
+# Every asset file a build of this repository ships, with its license and attribution (ludens-engine #219).
+#
+# scripts/third_party.py lists these in THIRD_PARTY_NOTICES.txt ("Game assets") and fails the build when a built site
+# or APK holds an asset file (an extension in ASSET_EXT) that no entry here matches, or when an entry lacks a field.
+# `built` is the path in the build (a glob: `*` stays inside one folder). Every field is required and non-empty;
+# `license_file` is a path in this repository whose text goes into the notices once.
+
+[[asset]]
+built = "font.lfont"
+what = "HUD font: Noto Sans CJK TC Regular, subset, as an SDF atlas"
+source = "https://github.com/notofonts/noto-cjk (assets/fonts/README.md has the download URL)"
+license = "SIL Open Font License 1.1"
+copyright = "Copyright 2014-2021 Adobe (http://www.adobe.com/). Noto is a trademark of Google Inc."
+license_file = "assets/fonts/OFL.txt"
+
+[[asset]]
+built = "audio/*.lsound"
+what = "music loops computed by scripts/assets/gen_audio.py (no recording)"
+source = "ludens-engine assets/audio/"
+license = "MIT"
+copyright = "Copyright (c) 2026 Hundo1018"
+license_file = "assets/audio/LICENSE.txt"
+
+[[asset]]
+built = "audio/music.music"
+what = "track list of the music loops"
+source = "ludens-engine assets/audio/"
+license = "MIT"
+copyright = "Copyright (c) 2026 Hundo1018"
+license_file = "assets/audio/LICENSE.txt"
+
+[[asset]]
+built = "icons/*.png"
+what = "app icons made by scripts/assets/make_icons.py from assets/icon/icon.png (a placeholder it draws)"
+source = "ludens-engine assets/icon/"
+license = "MIT"
+copyright = "Copyright (c) 2026 Hundo1018"
+license_file = "LICENSE"
+
+[[asset]]
+built = "favicon.ico"
+what = "favicon (16, 32, 48 px) made by scripts/assets/make_icons.py"
+source = "ludens-engine assets/icon/"
+license = "MIT"
+copyright = "Copyright (c) 2026 Hundo1018"
+license_file = "LICENSE"
