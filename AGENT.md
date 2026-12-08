@@ -49,6 +49,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
 | Data tables and live tuning | `docs/data-tables.md` | `game/table.mojo`, `game/tuning.mojo` |
+| Cutscene staging in dialogue: camera shots, animations, sounds, sequences, skipping | `docs/staging.md` | `game/staging.mojo` |
 | Console, cheats, photo mode | `docs/console.md` | `game/console.mojo`, `game/photo_camera.mojo` |
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |

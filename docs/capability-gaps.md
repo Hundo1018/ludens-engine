@@ -167,6 +167,9 @@ roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrativ
 |---|---|
 | #161 | a writing format for dialogue and quests; Ink / Yarn / Twine import: dialogue built, `docs/dialogue-format.md` (quests in the format not yet) |
 | #162 | dialogue and quest graph editor with in-editor preview |
+| #163 | quest structure: stages, failure, timers, exclusive branches, journal |
+| #164 | barks: contextual one-liners with priority, cooldown, repetition limits |
+| #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through: built for shots, clips, sounds, flags and props on sequences (`docs/staging.md`); physics bodies on `SequencePlayer` not covered by the skip |
 | #163 | quest structure: stages, failure, timers, exclusive branches, journal: built, `game/quest.mojo` |
 | #164 | barks: contextual one-liners with priority, cooldown, repetition limits: built, `game/barks.mojo` |
 | #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through |

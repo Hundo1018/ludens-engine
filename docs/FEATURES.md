@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (47 modules)
+### game (48 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -52,6 +52,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/quest.mojo` | Quests made of stages, with failure, time limits, exclusive branches and a journal (ludens-engine #163). | Branch, JournalEntry, JournalObjective, ObjDef, QuestDef, QuestEvent (+2) | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo, tests/narrative_walk.mojo |
 | `game/rich_text.mojo` | Lines with markup, variables and effects: emphasis, colour, size, pauses, speed, a typewriter reveal, wave and shake (ludens-engine #167). | PlacedGlyph, RichGlyph, RichStyle, RichText, Typewriter, Vars (+6) | AGENT.md, docs/capability-gaps.md, docs/rich-text.md | tests/rich_text.mojo |
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
+| `game/staging.mojo` | Staging cues for dialogue scenes: camera shots, animations, sounds, sequences, flags, waits, and skipping that leaves the world as if the scene had played (ludens-engine #165). | Cue, PropBinding, Scene, SceneRun, Stage, StageEvent (+1) | AGENT.md, docs/staging.md | tests/staging.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/storylets.mojo` | Storylets: small pieces of story picked from the world state by weight, with repetition and cooldown rules (ludens-engine #170). | StoryDirector, Storylet, missing_sections, parse_storylets, unmeetable | AGENT.md | tests/storylets.mojo |
 | `game/streaming.mojo` | Run-time asset streaming (ludens-engine #154): what to load next by distance and visibility, a placeholder until the full asset arrives, per-tick byte budgets, a memory cap with eviction, and results applied only at t... | LatencyLoader, StreamRequest, StreamSet, StreamStats | AGENT.md, docs/streaming.md | tests/streaming.mojo |
