@@ -10,21 +10,21 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (37 modules)
+### game (38 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
 | `game/access.mojo` | The player's accessibility settings (ludens-engine #118): one struct a game's options screen reads and writes, one text form that goes into the player profile file next to the input bindings, and the numbers the host... | Access, access_rows, join_profile, without_access_rows | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/access_native.mojo |
 | `game/access_filters.mojo` | The arithmetic of the accessibility post stages (app/access_post.mojo) on the CPU (ludens-engine #118): the reference the GPU stages are checked against, and the measure the flash limiter is judged by. | cb_matrix, colorblind_apply, flash_count, flash_limit, linear_to_srgb, luminance (+2) | README.md, docs/accessibility.md | tests/access.mojo, tests/access_native.mojo |
-| `game/action_map.mojo` | Input actions by intent (ludens-engine #117). | Action, ActionMap, Binding, InputBuffer, InputFrame, SlotBinding (+8) | README.md, AGENT.md, docs/input.md | tests/action_map.mojo, tests/game_controls.mojo |
+| `game/action_map.mojo` | Input actions by intent (ludens-engine #117). | Action, ActionMap, Binding, InputBuffer, InputFrame, SlotBinding (+8) | README.md, AGENT.md, docs/input.md | tests/action_map.mojo, tests/game_controls.mojo, tests/game_input.mojo |
 | `game/barks.mojo` | Barks: short contextual lines ("Reloading!", "Over there!", idle chatter) chosen by rules, with priority, cooldowns, a repeat limit and a seeded choice (ludens-engine #164). | Bark, BarkDirector, BarkLine, BarkRule | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/batch.mojo` | Run a game headless over many seeds and print what each run ended with (`ludens sim`, docs/automation.md). | SimInput, simulate | AGENT.md, docs/automation.md, docs/input.md |  |
 | `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/game_feel.mojo |
-| `game/camera_view.mojo` | A camera pose as the numbers the vertex shader needs, and the same projection on the CPU so a test can check it. | Clip, View | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
+| `game/camera_view.mojo` | A camera pose as the numbers the vertex shader needs, and the same projection on the CPU so a test can check it. | Clip, View, ViewRay | README.md, docs/input.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/captions.mojo` | Captions and subtitles (ludens-engine #118): a line of text for a sound the player may not hear, and for each line of dialogue, with a speaker name, a size and a background the player sets (`Access.captions`, `caption... | CaptionLine, CaptionRow, Captions | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo |
 | `game/cheats.mojo` | Cheat commands and the cheated mark (docs/console.md, issue #146). | CheatMark, cheat_commands | docs/console.md | tests/console.mojo |
 | `game/console.mojo` | The in-game console (docs/console.md, issue #146): registered commands and cvars, a line editor, and a log that a replay plays back. | CommandSpec, Console, ConsoleLine, split_words | AGENT.md, docs/console.md | tests/console.mojo, tests/console_release.mojo |
-| `game/controls.mojo` | The action map -> `Intent`. | Controls | README.md, AGENT.md, docs/input.md | tests/action_map.mojo, tests/game_controls.mojo, tests/input_path.mojo |
+| `game/controls.mojo` | The action map -> what a game reads: `GameInput` (every action by name, the pointer) and the demo's `Intent`. | Controls | README.md, AGENT.md, docs/input.md | tests/action_map.mojo, tests/game_controls.mojo, tests/game_input.mojo |
 | `game/cue.mojo` | A sound cue with a place: what a game hands the host for a sound that comes from somewhere (ludens-engine #120). | SoundCue | docs/audio.md |  |
 | `game/decals.mojo` | Projected decals on the CPU (#140): a box projected onto the triangles under it (a mesh's or the terrain's), clipped to the box, kept as its own small mesh. | Decal, DecalMesh, DecalSet | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo |
 | `game/demo_actions.mojo` | The demo game's default action map as text, so a wasm64 module needs no file. |  | AGENT.md, docs/input.md | tests/action_map.mojo |
@@ -34,9 +34,10 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/draw_item.mojo` | What a game hands the renderer each frame: one DrawItem per thing to draw, and the built-in material IDs. | DrawItem | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet |  | tests/eventsheet.mojo |
 | `game/feel.mojo` | Game feel on the fixed step (ludens-engine #143): hitstop, time scale and rumble patterns timed to events. | RumblePattern, Rumbler, TimeControl | AGENT.md, docs/game-feel.md | tests/game_feel.mojo |
+| `game/game_input.mojo` | What a game reads each frame: every action of its own action map by name, the pointer, and `Intent` for the demo. | ActionState, GameInput, PointerState | docs/input.md | tests/game_input.mojo |
 | `game/input_strings.mojo` | Display names of the input sources, as string tables (ludens-engine #116 tables, #117 prompts): English (the source locale) and Traditional Chinese. | input_localizer, prompt_text | README.md, docs/input.md | tests/action_map.mojo |
-| `game/intent.mojo` | What the player asked for in one frame, independent of the device that produced it. | Intent |  | tests/console.mojo, tests/demo_mode.mojo, tests/game_mode.mojo |
-| `game/mode.mojo` | The seam between a game and the host that runs it: what a game must provide each frame, as a compile-time trait. | FrameCounters, GameMode | README.md, AGENT.md, docs/automation.md | tests/console.mojo, tests/game_mode.mojo, tests/game_save.mojo |
+| `game/intent.mojo` | What the player asked for in one frame, independent of the device that produced it. | Intent |  | tests/console.mojo, tests/demo_mode.mojo, tests/game_input.mojo |
+| `game/mode.mojo` | The seam between a game and the host that runs it: what a game must provide each frame, as a compile-time trait. | FrameCounters, GameMode | README.md, AGENT.md, docs/automation.md | tests/console.mojo, tests/game_input.mojo, tests/game_mode.mojo |
 | `game/narrative_cond.mojo` | Conditions on world flags and the byte helpers the narrative modules save with (game/quest.mojo, game/standing.mojo, game/barks.mojo). | Cond, all_hold, fnv, fnv_str, get_int, get_str (+2) | docs/narrative.md | tests/narrative.mojo |
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
@@ -118,7 +119,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/bench.mojo` | B3 bench: per-frame cost of the shell's CPU work for n bodies, on wasm64 and native from one source. | bench_run, main, run | README.md, docs/native-shell.md |  |
 | `app/bind_entries.mojo` | Bind group layout entries the vertex-pulling passes repeat (the terrain, decal and trail passes of #140): a read-only storage buffer, a float 2D-array texture and a filtering sampler. | buffer_bind, sampler_bind, sampler_entry, storage_entry, texture_array_entry, view_bind |  |  |
 | `app/contact_shadows.mojo` | Contact shadows: the sun's shadow over a short distance, by marching the depth buffer toward the sun. | Contact, ContactShadows, camera_vp, contact, lin_z, to_pixel (+1) | docs/LIGHTS_CAMERA.md | tests/shadows_native.mojo |
-| `app/controls.mojo` | Shell side of the controls: read `InputState` (filled by `app_input`) into the device-free `InputFrame`. | read_frame, typed_text | README.md, docs/console.md, docs/input.md |  |
+| `app/controls.mojo` | Shell side of the controls: read `InputState` (filled by `app_input`) into the device-free `InputFrame`. | InputTimes, pointer_state, read_frame, typed_text | README.md, docs/console.md, docs/input.md |  |
 | `app/crash_probe.mojo` | A module for tests/test_crash.mjs (issue #147): arm a crash context, trap on purpose, and on the next launch read the report the host saved (through OsCloudSave, the real os_file_* imports) and send it over a MemoryTr... | Probe, c_crash, c_grant, c_new, c_sent_len, c_sent_ptr (+2) | docs/telemetry.md |  |
 | `app/cull.mojo` | Frustum culling of a frame's draw items (SceneRendererOf.cull). | MeshBounds, ShadowReach, capsule_outside, item_radius, visible_items | docs/LIGHTS_CAMERA.md, docs/rendering-tier2.md | tests/camera_native.mojo |
 | `app/debug_view.mojo` | Visual-test modes for SceneRenderer (ludens-engine#80): a capture can count what the renderer knows and a picture cannot tell apart. | debug_recolor |  | tests/debug_view.mojo |
@@ -140,7 +141,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/lens.mojo` | The camera's lens as stages (app/post.mojo): depth of field, the bokeh's shape, motion blur and the anamorphic streak. | AnamorphicStreak, Bokeh, BokehMix, BokehSprites, DepthOfField, Exposure (+25) | docs/console.md, docs/rendering-tier4.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/lens_native.mojo |
 | `app/lights.mojo` | The lights a renderer's shaders read (app/wgsl.mojo POINT_LIGHTS_WGSL), on the CPU side: the light types, the layout of the `Lights` uniform, the environment as order-2 spherical harmonics, and the view-projections of... | AreaLight, DirLight, Environment, PointLight, SpotLight, apply_vp (+23) | docs/LIGHTS_CAMERA.md | tests/camera_native.mojo, tests/env_probe_native.mojo, tests/light_profiles_native.mojo |
 | `app/loudness.mojo` | Loudness of the master bus in LUFS (ITU-R BS.1770-4), a debug readout (ludens-engine #120). | LoudnessMeter | README.md, docs/audio.md |  |
-| `app/main.mojo` | Shell entry: one Mojo program, the C-ABI below is only the JS face. | AppOf, app_access_reset, app_access_set, app_access_text, app_audio_render, app_bindings_reset (+67) | README.md, AGENT.md, docs/PIPELINES.md |  |
+| `app/main.mojo` | Shell entry: one Mojo program, the C-ABI below is only the JS face. | AppOf, app_access_reset, app_access_set, app_access_text, app_action_ms, app_audio_render (+69) | README.md, AGENT.md, docs/PIPELINES.md |  |
 | `app/material.mojo` | Surface materials as types (plan 2.5, issue #90). | MatColor, MatPbr, MatSky, MatTriplanar, MatUv, Material (+3) | docs/PIPELINES.md | tests/custom_pipeline_native.mojo |
 | `app/mesh_data.mojo` | The meshes a game registers, on the CPU: static meshes (positions, normals, uv, indices), dynamic meshes whose positions change, and skinned meshes (4 joints and 4 weights per vertex). | MeshData, MeshRegistry, SkinnedMeshData |  | tests/custom_pipeline_native.mojo, tests/mesh_lod.mojo |
 | `app/mesh_lod.mojo` | Mesh levels of detail (#141): a chain of simplified copies of a static mesh, made offline, and the choice of a level per instance from its size on the screen, with hysteresis. | LodChain, LodState, mesh_radius, simplify, surface_error, triangle_count (+1) | README.md, docs/rendering-tier3.md | tests/mesh_lod.mojo, tests/mesh_lod_native.mojo |
@@ -222,24 +223,25 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/xfer_b.mojo` | Module B of the hand-over test: the same program plus code A does not have (a different build, as after a code reload), called from the load path so it is not dropped. | unrelated, xfer_extra, xfer_load, xfer_save |  |  |
 | `app/zone_main.mojo` | A zone of the world as its own wasm module: one simulation, stepped in a Web Worker beside the app. | Zone, app_zone_create, app_zone_hash, app_zone_items_len, app_zone_items_ptr, app_zone_tick (+2) | README.md |  |
 
-### editor (14 modules)
+### editor (15 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
 | `editor/assets.mojo` | The asset database (ludens-engine #12): sources, import settings, artifacts, identified by content hash. | AssetDb, AssetEntry, SourceFile, sha256, sha256_text |  | tests/editor_assets.mojo |
 | `editor/builtin.mojo` | Built-in commands. | MoveBody, Play, Select, Stop, Tick |  | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
+| `editor/builtin_anim_graph.mojo` | The animation graph type (ludens-engine #20): the first graph type, registered through `editor.ext.GraphKind` like any plugin's. | AnimationGraph | README.md | tests/editor_scene_rows.mojo |
 | `editor/builtin_curve.mojo` | Curve editing commands (ludens-engine #19): registered through `editor.ext` like any plugin's commands. | CurveAdd, CurveDelete, CurveMove |  | tests/editor_curve.mojo, tests/editor_graph_cmd.mojo |
-| `editor/builtin_graph.mojo` | Node graph editing commands (ludens-engine #20): registered through `editor.ext` like any plugin's commands. | GraphAdd, GraphConnect, GraphDisconnect, GraphRemove, GraphSet |  | tests/editor_graph_cmd.mojo |
-| `editor/command.mojo` | Editor command layer (ludens-engine #6, E1; registration #18). |  |  |  |
+| `editor/builtin_graph.mojo` | Node graph editing commands (ludens-engine #20): registered through `editor.ext` like any plugin's commands. | GraphAdd, GraphConnect, GraphDisconnect, GraphRemove, GraphSet, GraphTypeCmd |  | tests/editor_graph_cmd.mojo |
+| `editor/command.mojo` | Editor command layer (ludens-engine #6, E1; registration #18). |  |  | tests/editor_scene_rows.mojo |
 | `editor/core_main.mojo` | The native entry of the editor core (`ludens-core`), the process `scripts/ludens.py` drives (ludens-engine #11). | demo, hex16, load, main, out_path, read_bytes (+13) | README.md |  |
-| `editor/curve.mojo` | A curve asset: Catmull-Rom control points (ludens-engine #19, engine 17.36). | CurveStep, curve_from_bytes, curve_to_bytes, sample_curve |  | tests/editor_curve.mojo |
+| `editor/curve.mojo` | A curve asset: Catmull-Rom control points (ludens-engine #19, engine 17.36). | CurveStep, curve_from_bytes, curve_to_bytes, sample_curve |  | tests/editor_curve.mojo, tests/editor_scene_rows.mojo |
 | `editor/cvar.mojo` | Live tuning: typed, range-checked settings applied at a tick boundary (ludens-engine #14, live tuning). | CVar, CVarSet | docs/capability-gaps.md | tests/editor_cvar.mojo |
 | `editor/entry.mojo` | The two ways into the command layer (ludens-engine #6): a GUI action and the CLI. | cli_run, cli_run_in, gui_move_body, gui_move_body_in |  | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
-| `editor/ext.mojo` | Extension API, first registration point: commands (ludens-engine #18, E13). | Command, CommandSet, DrawerRegistry, Importer, ImporterRegistry, Panel (+3) |  | tests/editor_assets.mojo, tests/editor_command.mojo, tests/editor_ext.mojo |
-| `editor/graph.mojo` | Node graphs: one data model for every graph type (ludens-engine #20, data layer). | Edge, Graph, GraphHistory, GraphType, KindDef, Node (+4) |  | tests/editor_graph.mojo, tests/editor_graph_cmd.mojo |
+| `editor/ext.mojo` | Extension API: commands, panels, type drawers, asset importers and graph types (ludens-engine #18, E13). | Command, CommandSet, DrawerRegistry, GraphKind, GraphTypeRegistry, GraphTypeSet (+6) | README.md | tests/editor_assets.mojo, tests/editor_command.mojo, tests/editor_ext.mojo |
+| `editor/graph.mojo` | Node graphs: one data model for every graph type (ludens-engine #20, data layer). | Edge, Graph, GraphHistory, GraphType, KindDef, Node (+4) |  | tests/editor_graph.mojo, tests/editor_graph_cmd.mojo, tests/editor_scene_rows.mojo |
 | `editor/reload.mojo` | Hot reload of a scene (ludens-engine #14): replace the world with a changed scene file without restarting. | reload_scene, world_from_text | docs/scene-format.md | tests/editor_reload.mojo |
-| `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows, sheet_to_rows, sheet_with_handles | README.md, docs/scene-format.md | tests/editor_reload.mojo |
-| `editor/state.mojo` | The editor's state: the world being edited and its undo history (ludens-engine #6, #10). | Editor |  | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
+| `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines, scene_rows_from_text (+5) | README.md, docs/scene-format.md | tests/editor_reload.mojo, tests/editor_scene_rows.mojo |
+| `editor/state.mojo` | The editor's state: the world being edited and its undo history (ludens-engine #6, #10). | Editor | README.md | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
 
 ## ludens-core
 

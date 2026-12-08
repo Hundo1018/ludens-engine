@@ -1,9 +1,15 @@
 """A camera pose as the numbers the vertex shader needs, and the same projection on the CPU so a test can check it.
 
 Right-handed view space looking down -z. `project` returns clip coordinates (x, y, z, w); the point is on screen when
--w <= x <= w, -w <= y <= w and 0 <= z <= w. z is linear in view depth, which is all the painter's-order renderer needs."""
+-w <= x <= w, -w <= y <= w and 0 <= z <= w. z is linear in view depth, which is all the painter's-order renderer needs.
+
+The other way: `unproject(px, py, width, height)` turns a canvas pixel (origin top-left) into the ray of world points that
+land on it (`ViewRay`): from the eye for a perspective view, from the pixel's place on the eye's plane along the view
+direction for an orthographic one. Pass it to a ray query (core `collision/world_query.mojo`) to pick what is under the
+pointer, or intersect it with a plane (`ViewRay.hit_plane`) for a ground point. `screen(p, width, height)` is `project` in
+pixels."""
 from geometry.trig import sin, cos
-from geometry.vec import Real, Vec3
+from geometry.vec import Real, Vec3, dot, normalize
 from procedural.camera_math import CameraPose
 
 
@@ -21,6 +27,27 @@ struct Clip(Copyable, ImplicitlyCopyable, Movable):
 
     def on_screen(self) -> Bool:
         return self.w > 0 and abs(self.x) <= self.w and abs(self.y) <= self.w and self.z >= 0 and self.z <= self.w
+
+
+struct ViewRay(Copyable, ImplicitlyCopyable, Movable):
+    """The world points under one pixel: `origin + t * dir` for t >= 0, `dir` of length 1."""
+    var origin: Vec3
+    var dir: Vec3
+
+    def __init__(out self, origin: Vec3, dir: Vec3):
+        self.origin = origin
+        self.dir = dir
+
+    def at(self, t: Real) -> Vec3:
+        return self.origin + self.dir * t
+
+    def hit_plane(self, point: Vec3, normal: Vec3) -> Real:
+        """The t at which the ray meets the plane through `point` with `normal`; -1 when it runs parallel or the plane is behind."""
+        var d = dot(self.dir, normal)
+        if abs(d) < 1e-8:
+            return -1.0
+        var t = dot(point - self.origin, normal) / d
+        return t if t >= 0 else -1.0
 
 
 struct View(Copyable, Movable):
@@ -70,3 +97,21 @@ struct View(Copyable, Movable):
         if self.ortho:
             return Clip(x * self.sx, y * self.sy, (z - self.near) / (self.far - self.near), 1.0)
         return Clip(x * self.sx, y * self.sy, self.far * (z - self.near) / (self.far - self.near), z)
+
+    def screen(self, p: Vec3, width: Real, height: Real) -> Tuple[Real, Real, Bool]:
+        """Where `p` lands in canvas pixels (origin top-left, y down), and whether it is on screen."""
+        var c = self.project(p)
+        if c.w <= 0:
+            return (Real(-1), Real(-1), False)
+        var nx = c.x / c.w
+        var ny = c.y / c.w
+        return ((nx * 0.5 + 0.5) * width, (0.5 - ny * 0.5) * height, c.on_screen())
+
+    def unproject(self, px: Real, py: Real, width: Real, height: Real) -> ViewRay:
+        """The ray of world points that `screen` puts at the canvas pixel (px, py); see the module docstring."""
+        var nx = 2.0 * px / width - 1.0
+        var ny = 1.0 - 2.0 * py / height
+        var side = self.right * (nx / self.sx) + self.up * (ny / self.sy)
+        if self.ortho:
+            return ViewRay(self.eye + side, self.fwd)
+        return ViewRay(self.eye, normalize(side + self.fwd))
