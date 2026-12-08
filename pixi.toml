@@ -100,6 +100,7 @@ test-console = "python3 scripts/test_console.py"
 test-console-web = { cmd = "python3 scripts/test_console_web.py", depends-on = ["build-wasm"] }
 test-photo = "python3 scripts/test_native.py photo_native"
 test-skinning = "python3 scripts/test_native.py skinning_parity"
+test-rt = "python3 scripts/test_native.py rt_gpu_native"
 test-scene-probe = "python3 scripts/test_native.py scene_probe_native"
 # #90: a whole SceneRenderer frame with every pass and option on (tile means against tests/golden/scene_frame_tiles.txt).
 test-scene-frame = "python3 scripts/test_native.py scene_frame_native"
