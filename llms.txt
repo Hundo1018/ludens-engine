@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (214 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (216 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -48,4 +48,5 @@ Read first:
 - [docs/store-ads.md](docs/store-ads.md): In-app purchases, ads, Play Games and reviews
 - [docs/streaming.md](docs/streaming.md): Streaming assets at run time
 - [docs/telemetry.md](docs/telemetry.md): Telemetry and crash reports (issue #147)
+- [docs/third-party.md](docs/third-party.md): Third-party licenses in what a build ships
 - [ui/README.md](ui/README.md): ui/
