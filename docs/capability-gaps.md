@@ -131,7 +131,7 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 | #153 | assets | FBX import and DCC exporters, import validation rules, per-platform variants |
 | #154 | assets | asynchronous streaming of meshes, textures and audio at run time |
 | #155 | assets | starter asset pack for prototyping (CC0 or own work) |
-| #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps |
+| #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps: report bundle, replay to the same hash, position and feedback telemetry, heatmap tool built (`docs/playtest.md`); the key in the web shell and heatmaps drawn in the editor (#10) not yet |
 | #157 | flow | level blockout (greybox) tools |
 | #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale |
 | #159 | flow | compliance checklists: platform requirements, age ratings, privacy inventory, accessibility |
