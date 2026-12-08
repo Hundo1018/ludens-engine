@@ -135,6 +135,7 @@ jobs:
             build/android/logcat_os5.txt
             build/android/share.png
             build/android/notifications.txt
+            build/android/location.txt
             build/android/ludens-release.aab
             build/android/logcat_release.txt
             build/android/report.json

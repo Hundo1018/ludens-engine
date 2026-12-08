@@ -622,14 +622,36 @@ def run_devices_probe(adb: str, problems: list[str]) -> dict | None:
     for perm in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS"):
         sh([adb, "shell", "pm", "grant", APP_ID, f"android.permission.{perm}"])
     sh([adb, "logcat", "-c"])
+    # Fixes from two sources, so one that does not reach the app does not fail the run: the emulator console's GPS
+    # (`adb emu geo fix`) and test providers in place of fused and gps (`cmd location providers`, Android 12 and later;
+    # the shell needs the mock-location app op). The first run (2026-12-08, API 35 google_apis) got no fix from the
+    # console alone. Every answer is kept in build/android/location.txt.
+    trace = []
+
+    def run(*cmd: str, keep: int = 300) -> None:
+        r = subprocess.run([adb, *cmd], capture_output=True, text=True, errors="replace", check=False)
+        trace.append(f"$ adb {' '.join(cmd)}\n  exit {r.returncode} {(r.stdout + r.stderr).strip()[:keep]}")
+    run("shell", "cmd", "location", "set-location-enabled", "true")
+    run("shell", "appops", "set", "com.android.shell", "android:mock_location", "allow")
+    for prov in ("fused", "gps"):
+        run("shell", "cmd", "location", "providers", "add-test-provider", prov)
+        run("shell", "cmd", "location", "providers", "set-test-provider-enabled", prov, "true")
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", "5"])
     t0, m, k = time.time(), None, 0
     while time.time() - t0 < 180 and not m:
         # Taipei 101, moving 1e-4 degrees a fix so every fix is a new one
-        subprocess.run([adb, "emu", "geo", "fix", f"{121.5645 + k * 1e-4:.6f}", "25.0340"], capture_output=True, check=False)
+        lon, lat = f"{121.5645 + k * 1e-4:.6f}", "25.0340"
+        run("emu", "geo", "fix", lon, lat)
+        for prov in ("fused", "gps"):
+            run("shell", "cmd", "location", "providers", "set-test-provider-location", prov, "--location", f"{lat},{lon}",
+                "--accuracy", "5")
         k += 1
         time.sleep(2)
         m = re.search(r"LUDENS_OS (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
+    for prov in ("fused", "gps"):
+        run("shell", "cmd", "location", "providers", "remove-test-provider", prov)
+    run("shell", "dumpsys", "location", keep=200_000)
+    (BUILD / "location.txt").write_text("\n".join(trace) + "\n")
     time.sleep(3)
     png_ = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
     (BUILD / "share.png").write_bytes(png_)
