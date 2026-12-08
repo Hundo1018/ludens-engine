@@ -26,6 +26,7 @@ Read first:
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/game-feel.md](docs/game-feel.md): Game feel: hitstop, time scale, screen shake, rumble
 - [docs/input.md](docs/input.md): Input actions (#117)
+- [docs/localization-workflow.md](docs/localization-workflow.md): Localization workflow: PO files, translators, CI checks
 - [docs/narrative.md](docs/narrative.md): Narrative state: quests, standing, barks
 - [docs/native-shell.md](docs/native-shell.md): Native shell probe: one app.wasm, compiled ahead of time by wasm2c
 - [docs/particles.md](docs/particles.md): Particles and effects (#121)

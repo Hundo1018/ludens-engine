@@ -159,6 +159,9 @@ jobs:
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access
+      - name: "Localization (#158): PO tool selftest; demo strings translated, not stale, inside their boxes with the real font"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-loc
       - name: "Dialogue format (#161): parse, round trip, importers, recorded Ink / Yarn paths"
         if: matrix.group == '3'
         run: pixi run -e wasm test-dialogue
