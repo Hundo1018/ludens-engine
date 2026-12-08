@@ -156,6 +156,9 @@ jobs:
       - name: "Narrative coverage (#169): walk every dialogue file and quest, report per file"
         if: matrix.group == '3'
         run: pixi run -e wasm test-narrative-walk
+      - name: "Storylets (#170): same seed same sequence, rules, weights, unmeetable preconditions"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-storylets
       - name: "Dialogue format (#161): parse, round trip, importers, recorded Ink / Yarn paths"
         if: matrix.group == '3'
         run: pixi run -e wasm test-dialogue
