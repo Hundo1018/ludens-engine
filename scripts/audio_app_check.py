@@ -21,7 +21,8 @@ def main() -> int:
     site = ROOT / "build/audio_app_site"
     check_audio_asset.copy_to_build(site)
     run = subprocess.run(["node", str(ROOT / "scripts/audio_app.mjs"), str(ROOT / "build/app.wasm"), str(ludens_wasm_rt.HOST_MJS),
-                          str(D / "wgpu-mojo"), str(D / "miniaudio-mojo"), str(site / "audio")], capture_output=True, text=True, check=False)
+                          str(D / "wgpu-mojo"), str(D / "miniaudio-mojo"), str(site / "audio"),
+                          str(ROOT / "tests/data/stream")], capture_output=True, text=True, check=False)
     if run.returncode:
         sys.exit("audio_app: " + (run.stdout + run.stderr)[-2000:])
     r = json.loads(run.stdout.strip().splitlines()[-1])
@@ -39,6 +40,11 @@ def main() -> int:
         "a bus number out of range is refused": r["busBad"] == -1,
         "the jump logs cue 1 once": r["events"].count('"cue":1') == 1 and r["events"].count('"cue"') == 1,
         "the jump is heard with the music muted (rms > 0.001)": r["rmsJump"] > 0.001,
+        "a .flac registers a stream (#142)": r["flacLoad"] == 0,
+        "a .flac that is no FLAC is refused": r["flacBad"] == -1,
+        "an unknown stream is refused": r["noStream"] == -1,
+        "the stream plays on the ambience bus (rms 0.005 .. 0.5)": r["streamCode"] == 0 and 0.005 < r["rmsStream"] < 0.5,
+        "a negative bus stops it: silent": r["stopCode"] == 0 and r["rmsStopped"] == 0.0,
     }
     for label, ok in checks.items():
         print("  [PASS]" if ok else "  [FAIL]", label)

@@ -9,6 +9,8 @@
                op 2 purchase  the product id
                op 3 finish    `consume \t token` or `ack \t token`
                op 4 owned     empty
+               op 5 subscribe `product \t offer_token \t old_product \t old_token \t mode` -> KIND_STORE_PURCHASE
+               op 6 manage    the product (no result): the store's subscription page
     SVC_ADS    op 1 consent   empty
                op 2 load      `format \t unit`
                op 3 show      `format`
@@ -58,36 +60,34 @@ from platform.packets import (
     STATUS_OK,
 )
 from platform.review import Review
-from platform.store import MAX_PRODUCTS, Store, product_id_ok, text_ok
-
-comptime SVC_STORE = 1
-comptime SVC_ADS = 2
-comptime SVC_GAMES = 3
-comptime SVC_REVIEW = 4
-
-comptime STORE_OP_QUERY = 1
-comptime STORE_OP_PURCHASE = 2
-comptime STORE_OP_FINISH = 3
-comptime STORE_OP_OWNED = 4
-comptime ADS_OP_CONSENT = 1
-comptime ADS_OP_LOAD = 2
-comptime ADS_OP_SHOW = 3
-comptime ADS_OP_BANNER = 4
-comptime ADS_OP_HIDE = 5
-comptime GAMES_OP_SIGN_IN = 1
-comptime GAMES_OP_UNLOCK = 2
-comptime GAMES_OP_STAT = 3
-comptime GAMES_OP_SAVE = 4
-comptime GAMES_OP_LOAD = 5
-comptime GAMES_OP_SHOW = 6
-comptime REVIEW_OP_REQUEST = 1
-
-comptime MAX_GAMES_SAVE = 3 * 1024 * 1024
-"""Play's saved games hold at most 3 MiB of data (SnapshotsClient.getMaxDataSize on current devices)."""
-comptime MAX_GAMES_SLOT = 100
-comptime MAX_SVC_REQUEST = 4 * 1024 * 1024
-"""The largest request the Android host takes (w2c_android_os.c)."""
-
+from platform.services import (
+    ADS_OP_BANNER,
+    ADS_OP_CONSENT,
+    ADS_OP_HIDE,
+    ADS_OP_LOAD,
+    ADS_OP_SHOW,
+    GAMES_OP_LOAD,
+    GAMES_OP_SAVE,
+    GAMES_OP_SHOW,
+    GAMES_OP_SIGN_IN,
+    GAMES_OP_STAT,
+    GAMES_OP_UNLOCK,
+    MAX_GAMES_SAVE,
+    MAX_SVC_REQUEST,
+    REVIEW_OP_REQUEST,
+    STORE_OP_FINISH,
+    STORE_OP_MANAGE,
+    STORE_OP_OWNED,
+    STORE_OP_PURCHASE,
+    STORE_OP_QUERY,
+    STORE_OP_SUBSCRIBE,
+    SVC_ADS,
+    SVC_GAMES,
+    SVC_REVIEW,
+    SVC_STORE,
+    games_slot_ok,
+)
+from platform.store import MAX_PRODUCTS, Store, product_id_ok, subscribe_ok, subscribe_text, text_ok
 
 def os_svc_available(svc: Int32) -> Int32:
     return external_call["os_svc_available", Int32](svc)
@@ -122,19 +122,6 @@ def svc_request_bytes(svc: Int, op: Int, id: Int, head: String, ptr: UInt64, len
     var r = Int(os_svc_request(Int32(svc), Int32(op), Int32(id), UInt64(Int(p)), UInt64(hn + length)))
     p.free()
     return r
-
-
-def games_slot_ok(slot: String) -> Bool:
-    """A Play saved game name: 1 to MAX_GAMES_SLOT of `A-Z a-z 0-9 - . _ ~`."""
-    var n = slot.byte_length()
-    if n == 0 or n > MAX_GAMES_SLOT:
-        return False
-    for b in slot.as_bytes():
-        var c = Int(b)
-        var ok = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
-        if not (ok or c == 45 or c == 46 or c == 95 or c == 126):
-            return False
-    return True
 
 
 def _payload(buf: UInt64, n: Int) -> String:
@@ -187,6 +174,16 @@ struct OsStore(Store):
 
     def owned(mut self, id: Int) -> Int:
         return svc_request(SVC_STORE, STORE_OP_OWNED, id, String(""))
+
+    def subscribe(mut self, id: Int, product: String, offer_token: String, old_product: String, old_token: String, mode: Int) -> Int:
+        if not subscribe_ok(product, offer_token, old_product, old_token, mode):
+            return REQ_INVALID
+        return svc_request(SVC_STORE, STORE_OP_SUBSCRIBE, id, subscribe_text(product, offer_token, old_product, old_token, mode))
+
+    def manage(mut self, product: String) -> Int:
+        if not product_id_ok(product):
+            return REQ_INVALID
+        return svc_request(SVC_STORE, STORE_OP_MANAGE, 0, product)
 
     def poll(mut self, buf: UInt64, cap: Int) -> Int:
         return _poll_kinds(self._router, KIND_STORE_PRODUCTS, KIND_STORE_OWNED, buf, cap)

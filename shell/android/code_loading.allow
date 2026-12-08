@@ -1,0 +1,12 @@
+# Calls to a code loader (DexClassLoader, PathClassLoader, InMemoryDexClassLoader, DexFile, System.load, Runtime.load)
+# the release bundle may contain (scripts/play_policy.py aab, ludens-engine #23). An entry is `<caller class> <loader>`,
+# fnmatch wildcards allowed, the caller as named in the source (the gate undoes R8's renaming with the map kept in the
+# bundle), then `# reason`. The shell itself calls none of them; System.loadLibrary("ludens") loads a library inside the
+# APK by name and is not a loader here.
+#
+# Google's SDKs, measured on the release bundle of main 2026-12-07 (Billing 9.1.0, AdMob 25.5.0, UMP 4.0.0, Play Games
+# v2 22.1.0, review 2.0.2): four calls, all inside Google Play services client code. They load modules of the Google
+# Play services app, which Play itself installs and updates; this repo cannot change them. Listed by class so that a
+# call from any other class, a new SDK or our own code, fails the gate.
+com.google.android.gms.dynamite.DynamiteModule Ldalvik/system/PathClassLoader;-><init>  # Play services "dynamite": loads a module from the Google Play services app
+com.google.android.gms.internal.ads.* Ldalvik/system/DexClassLoader;-><init>  # Google Mobile Ads SDK (AdMob 25.5.0), its own internal classes

@@ -1,9 +1,9 @@
 // The real app under node (#120): the shipped audio files go through app_load_audio, the music plays, a bus is muted, a jump
 // plays a positioned cue, and the master loudness is read. Prints one JSON object; scripts/audio_app_check.py judges it.
-// usage: node audio_app.mjs app.wasm host.mjs wgpu-dir ma-dir audio-dir
+// usage: node audio_app.mjs app.wasm host.mjs wgpu-dir ma-dir audio-dir stream-dir (#142: tests/data/stream)
 import { readFileSync } from "node:fs";
 
-const [wasm, hostMjs, wgpuDir, maDir, audioDir] = process.argv.slice(2);
+const [wasm, hostMjs, wgpuDir, maDir, audioDir, streamDir] = process.argv.slice(2);
 const { bootApp } = await import(new URL("./node_app.mjs", import.meta.url));
 const { rt } = await bootApp({ wasm, hostMjs, wgpuDir, maDir });
 
@@ -60,4 +60,14 @@ rt.call("app_input", app, KEY, 32, UP, 0, 0, 0);
 const n = rt.call("app_events", app);
 out.events = new TextDecoder().decode(new Uint8Array(rt.mem(), Number(rt.call("app_text_ptr", app)), n));
 out.rmsJump = rms(render(app, 4800));
+// 5. #142: a FLAC streamed on the ambience bus of a fresh app, then stopped
+const app2 = newApp();
+const stream = (name, bus, gain, loop) => { const n = new TextEncoder().encode(name); return rt.call("app_stream", app2, put(n), BigInt(n.length), bus, gain, loop, 0); };
+out.flacLoad = send(app2, "calm.flac", readFileSync(`${streamDir}/calm.flac`));
+out.flacBad = send(app2, "junk.flac", new Uint8Array(400).fill(3));
+out.noStream = stream("nope", 3, 1, 1);
+out.streamCode = stream("calm", 3, 1, 1);
+out.rmsStream = rms(render(app2, 48000));
+out.stopCode = stream("calm", -1, 1, 0);
+out.rmsStopped = rms(render(app2, 4800));
 console.log(JSON.stringify(out));

@@ -42,6 +42,7 @@ struct DrawLayers(Copyable, Movable):
     var parallax_x: List[Float64]
     var parallax_y: List[Float64]
     var y_sort: List[Bool]
+    var lit: List[Bool]  # 2D lights reach this layer (game/lights2d.mojo); off by default
 
     def __init__(out self):
         self.names = List[String]()
@@ -49,6 +50,7 @@ struct DrawLayers(Copyable, Movable):
         self.parallax_x = List[Float64]()
         self.parallax_y = List[Float64]()
         self.y_sort = List[Bool]()
+        self.lit = List[Bool]()
 
     @staticmethod
     def standard() -> Self:
@@ -67,6 +69,7 @@ struct DrawLayers(Copyable, Movable):
         self.parallax_x.append(parallax_x)
         self.parallax_y.append(parallax_y)
         self.y_sort.append(y_sort)
+        self.lit.append(False)
         return len(self.names) - 1
 
     def index(self, name: String) raises -> Int:
@@ -87,6 +90,10 @@ struct DrawLayers(Copyable, Movable):
 
     def set_y_sort(mut self, layer: Int, on: Bool):
         self.y_sort[layer] = on
+
+    def set_lit(mut self, layer: Int, on: Bool):
+        """Whether the 2D lights (game/lights2d.mojo) shade this layer. Unlit layers draw exactly as without lights."""
+        self.lit[layer] = on
 
 
 struct Sprite(Copyable, ImplicitlyCopyable, Movable):
@@ -252,14 +259,22 @@ def snap(v: Float64, ppu: Float64) -> Float64:
     return floor(v * ppu + 0.5) / ppu
 
 
-@fieldwise_init
 struct SpriteDraw(Copyable, ImplicitlyCopyable, Movable):
-    """One draw call: `count` records from `first`, all with the same atlas and blend mode."""
+    """One draw call: `count` records from `first`, all with the same atlas, blend mode and lighting (`lit`: on a layer
+    that 2D lights reach, game/lights2d.mojo)."""
 
     var atlas: Int
     var blend: Int
     var first: Int
     var count: Int
+    var lit: Bool
+
+    def __init__(out self, atlas: Int, blend: Int, first: Int, count: Int, lit: Bool = False):
+        self.atlas = atlas
+        self.blend = blend
+        self.first = first
+        self.count = count
+        self.lit = lit
 
 
 struct SpriteBatch(Movable):
@@ -279,6 +294,82 @@ struct SpriteBatch(Movable):
     def sprite_count(self) -> Int:
         return len(self.ids)
 
+    def clear(mut self):
+        self.records.clear()
+        self.draws.clear()
+        self.ids.clear()
+
+    def push_record(
+        mut self, px: Float64, py: Float64, hw: Float64, hh: Float64, u0: Float32, v0: Float32, u1: Float32, v1: Float32,
+        r: Float32, g: Float32, b: Float32, a: Float32, ox: Float64, oy: Float64, angle: Float64, atlas: Int, blend: Int, id: Int,
+        lit: Bool = False,
+    ):
+        """Appends one record (layout in the module docstring) and extends the last draw or starts a new one."""
+        var k = len(self.ids)
+        self.records.append(Float32(px))
+        self.records.append(Float32(py))
+        self.records.append(Float32(hw))
+        self.records.append(Float32(hh))
+        self.records.append(u0)
+        self.records.append(v0)
+        self.records.append(u1)
+        self.records.append(v1)
+        self.records.append(r)
+        self.records.append(g)
+        self.records.append(b)
+        self.records.append(a)
+        self.records.append(Float32(ox))
+        self.records.append(Float32(oy))
+        self.records.append(Float32(angle))
+        self.records.append(Float32(atlas))
+        self.ids.append(id)
+        var nd = len(self.draws)
+        if nd > 0 and self.draws[nd - 1].atlas == atlas and self.draws[nd - 1].blend == blend and self.draws[nd - 1].lit == lit:
+            self.draws[nd - 1].count += 1
+        else:
+            self.draws.append(SpriteDraw(atlas, blend, k, 1, lit))
+
+    def push_sprite(
+        mut self, s: Sprite, layers: DrawLayers, atlases: List[SpriteAtlas], cx: Float64, cy: Float64, ppu: Float64,
+        snap_pixels: Bool,
+    ) raises:
+        """One sprite's record. cx, cy: the camera, already snapped if snap_pixels."""
+        if s.atlas < 0 or s.atlas >= len(atlases):
+            raise Error("sprite " + String(s.id) + ": atlas " + String(s.atlas) + " of " + String(len(atlases)))
+        ref at = atlases[s.atlas]
+        if s.frame < 0 or s.frame >= len(at.frames):
+            raise Error("sprite " + String(s.id) + ": frame " + String(s.frame) + " of " + String(len(at.frames)))
+        var f = at.frames[s.frame]
+        var px = s.x + cx * (1.0 - layers.parallax_x[s.layer])
+        var py = s.y + cy * (1.0 - layers.parallax_y[s.layer])
+        if snap_pixels:
+            px = snap(px, ppu)
+            py = snap(py, ppu)
+        var inv = 1.0 / ppu
+        var sx = s.scale_x * inv
+        var sy = s.scale_y * inv
+        var hw = Float64(f.w) * 0.5 * sx
+        var hh = Float64(f.h) * 0.5 * sy
+        # the quad centre relative to the pivot: the pivot is (pivot_x, pivot_y) pixels from the top-left, y down
+        var ox = (Float64(f.w) * 0.5 - Float64(f.pivot_x)) * sx
+        var oy = (Float64(f.pivot_y) - Float64(f.h) * 0.5) * sy
+        if s.flip_x:
+            ox = -ox
+        if s.flip_y:
+            oy = -oy
+        var uv = at.uv(s.frame)
+        var u0 = uv[0]
+        var v0 = uv[1]
+        var u1 = uv[2]
+        var v1 = uv[3]
+        if s.flip_x:
+            u0, u1 = u1, u0
+        if s.flip_y:
+            v0, v1 = v1, v0
+        self.push_record(
+            px, py, hw, hh, u0, v0, u1, v1, s.r, s.g, s.b, s.a, ox, oy, s.angle, s.atlas, s.blend, s.id, layers.lit[s.layer],
+        )
+
     def build(
         mut self,
         sprites: List[Sprite],
@@ -290,70 +381,14 @@ struct SpriteBatch(Movable):
         snap_pixels: Bool = False,
     ) raises:
         """Orders the sprites and writes their records. `ppu` is atlas pixels per world unit; the camera position is
-        what parallax is relative to (a layer with parallax p is shifted by cam * (1 - p))."""
-        self.records.clear()
-        self.draws.clear()
-        self.ids.clear()
+        what parallax is relative to (a layer with parallax p is shifted by cam * (1 - p)). Tilemaps join the same
+        order through `game/tilemap.mojo` `build_scene`."""
+        self.clear()
         self.order = draw_order(sprites, layers, self.order)
-        ref order = self.order
         var cx = snap(cam_x, ppu) if snap_pixels else cam_x
         var cy = snap(cam_y, ppu) if snap_pixels else cam_y
-        var inv = 1.0 / ppu
-        for k in range(len(order)):
-            ref s = sprites[order[k]]
-            if s.atlas < 0 or s.atlas >= len(atlases):
-                raise Error("sprite " + String(s.id) + ": atlas " + String(s.atlas) + " of " + String(len(atlases)))
-            ref at = atlases[s.atlas]
-            if s.frame < 0 or s.frame >= len(at.frames):
-                raise Error("sprite " + String(s.id) + ": frame " + String(s.frame) + " of " + String(len(at.frames)))
-            var f = at.frames[s.frame]
-            var px = s.x + cx * (1.0 - layers.parallax_x[s.layer])
-            var py = s.y + cy * (1.0 - layers.parallax_y[s.layer])
-            if snap_pixels:
-                px = snap(px, ppu)
-                py = snap(py, ppu)
-            var sx = s.scale_x * inv
-            var sy = s.scale_y * inv
-            var hw = Float64(f.w) * 0.5 * sx
-            var hh = Float64(f.h) * 0.5 * sy
-            # the quad centre relative to the pivot: the pivot is (pivot_x, pivot_y) pixels from the top-left, y down
-            var ox = (Float64(f.w) * 0.5 - Float64(f.pivot_x)) * sx
-            var oy = (Float64(f.pivot_y) - Float64(f.h) * 0.5) * sy
-            if s.flip_x:
-                ox = -ox
-            if s.flip_y:
-                oy = -oy
-            var uv = at.uv(s.frame)
-            var u0 = uv[0]
-            var v0 = uv[1]
-            var u1 = uv[2]
-            var v1 = uv[3]
-            if s.flip_x:
-                u0, u1 = u1, u0
-            if s.flip_y:
-                v0, v1 = v1, v0
-            self.records.append(Float32(px))
-            self.records.append(Float32(py))
-            self.records.append(Float32(hw))
-            self.records.append(Float32(hh))
-            self.records.append(u0)
-            self.records.append(v0)
-            self.records.append(u1)
-            self.records.append(v1)
-            self.records.append(s.r)
-            self.records.append(s.g)
-            self.records.append(s.b)
-            self.records.append(s.a)
-            self.records.append(Float32(ox))
-            self.records.append(Float32(oy))
-            self.records.append(Float32(s.angle))
-            self.records.append(Float32(s.atlas))
-            self.ids.append(s.id)
-            var nd = len(self.draws)
-            if nd > 0 and self.draws[nd - 1].atlas == s.atlas and self.draws[nd - 1].blend == s.blend:
-                self.draws[nd - 1].count += 1
-            else:
-                self.draws.append(SpriteDraw(s.atlas, s.blend, k, 1))
+        for k in range(len(self.order)):
+            self.push_sprite(sprites[self.order[k]], layers, atlases, cx, cy, ppu, snap_pixels)
 
 
 def ids_hash(ids: List[Int]) -> UInt64:

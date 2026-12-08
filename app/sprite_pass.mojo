@@ -1,0 +1,350 @@
+"""2D sprites (#191) as a RenderPass: one instanced draw per run of sprites with the same atlas and blend mode, vertex
+pulling from a storage buffer, each atlas page its own texture.
+
+The pass owns the sprites, the sort layers and the atlases (game/sprites.mojo, game/sprite_atlas.mojo). The host or the
+game fills them and sets the 2D camera; `prepare` orders and packs them (`SpriteBatch.build`) and uploads the records,
+`record_color` draws them:
+
+    comptime My2D = Then[DefaultPasses, SpritePass]          # or SceneRendererOf[SpritePass] for a 2D-only frame
+    var r = SceneRendererOf[My2D](device, format, view)
+    var hero = r.passes.second.add_atlas(device, parse_latlas(bytes))
+    r.passes.second.sprites.append(Sprite(1, 0.0, 0.0, world, hero, 0))
+    r.passes.second.cam_x = 4.0
+    r.passes.second.maps.append(level^)                      # a TileMap whose tileset was bound to an atlas
+
+Only the cells inside the view are written each frame. The 2D camera is its own: a centre (`cam_x`, `cam_y`) and `half_height` world units from the centre to the top edge
+(the width follows the frame's aspect). The pass ignores the 3D view except for its aspect. Sprites draw over what the
+passes before it drew: no depth test, no depth write, in the order `draw_order` gives. `nearest` (the default) samples
+texels without filtering, for pixel art; with `snap` the camera and every pivot are rounded to whole atlas pixels. A
+frame at `half_height = frame height / (2 * ppu)` shows one atlas texel per frame pixel.
+
+2D lights (#218): `lights` (game/lights2d.mojo) shade the layers marked with `layers.set_lit`. Lit draws use their own
+pipelines (`SPRITE_LIT_WGSL`, binding 3 = the lights buffer); with `lights.enabled` False or on an unlit layer the
+draw uses the unlit pipelines, whose shader did not change, so the frame is the same bytes as without lights.
+
+Buffer layout (vec4<f32> elements): [0] camera x, camera y, 1 / half width, 1 / half height; then `SPRITE_FLOATS / 4`
+elements per sprite (the record layout in game/sprites.mojo). `SPRITE_RECORDS` records fit; a frame with more draws the
+first that many in draw order and counts the rest in `dropped_render`."""
+from game.camera_view import View
+from game.draw_item import DrawItem
+from game.lights2d import LIGHTS2D_MAX, LIGHT2D_FLOATS, Lights2D
+from game.sprite_atlas import SpriteAtlas
+from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteBatch, SpriteDraw, SPRITE_FLOATS, snap
+from game.tilemap import TileMap, build_scene
+from wgpu import (
+    WGPUBufferUsage, WGPUShaderStage, WGPU_WHOLE_SIZE, WGPUBufferBindingType, WGPUTextureFormat, WGPUTextureUsage,
+    WGPUTextureAspect, WGPUOrigin3D, WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
+    WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
+)
+from wgpu import null_opaque
+from wgpu.buffer import Buffer
+from wgpu.device import Device
+from wgpu.pipeline import RenderPipeline
+from wgpu.bind_group import BindGroup, BindGroupLayout
+from wgpu.render_pass import FrameRenderPass
+from wgpu.sampler import Sampler
+from wgpu.texture import Texture, TextureView
+from app.mesh_data import MeshRegistry
+from app.gpu_mesh import GpuMeshCache
+from app.gpu_blend import pulled_pipeline, BLEND_ALPHA as GPU_BLEND_ALPHA, BLEND_ADD as GPU_BLEND_ADD, DEPTH_ALWAYS
+from app.render_res import RenderResources, RenderCaps
+from app.render_pass import RenderPass, DrawCounts
+from app.textures import TextureArray
+
+comptime SPRITE_RECORDS = 65536  # per frame: 65536 x 64 B = 4 MB
+
+comptime SPRITE_WGSL = """
+@group(0) @binding(0) var<storage, read> data : array<vec4<f32>>;
+@group(0) @binding(1) var tex : texture_2d<f32>;
+@group(0) @binding(2) var samp : sampler;
+struct SOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) uv : vec2<f32>,
+  @location(1) tint : vec4<f32>,
+};
+@vertex
+fn vs_main(@builtin(vertex_index) vi : u32, @builtin(instance_index) ii : u32) -> SOut {
+  var order = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
+  let k = order[vi];
+  let c = vec2<f32>(f32(k & 1u) * 2.0 - 1.0, f32(k >> 1u) * 2.0 - 1.0);
+  let b = 1u + ii * 4u;
+  let p = data[b];
+  let uvr = data[b + 1u];
+  let e = data[b + 3u];
+  let l = vec2<f32>(e.x + c.x * p.z, e.y + c.y * p.w);
+  let cs = cos(e.z);
+  let sn = sin(e.z);
+  let w = p.xy + vec2<f32>(cs * l.x - sn * l.y, sn * l.x + cs * l.y);
+  let cam = data[0];
+  var out : SOut;
+  out.pos = vec4<f32>((w - cam.xy) * cam.zw, 0.5, 1.0);
+  out.uv = vec2<f32>(mix(uvr.x, uvr.z, c.x * 0.5 + 0.5), mix(uvr.y, uvr.w, 0.5 - c.y * 0.5));
+  out.tint = data[b + 2u];
+  return out;
+}
+@fragment
+fn fs_main(in : SOut) -> @location(0) vec4<f32> {
+  let t = textureSampleLevel(tex, samp, in.uv, 0.0) * in.tint;
+  if ADDITIVE {
+    return vec4<f32>(t.rgb * t.a, t.a);
+  }
+  return t;
+}
+"""
+
+
+comptime SPRITE_LIT_WGSL = """
+@group(0) @binding(0) var<storage, read> data : array<vec4<f32>>;
+@group(0) @binding(1) var tex : texture_2d<f32>;
+@group(0) @binding(2) var samp : sampler;
+@group(0) @binding(3) var<storage, read> lights : array<vec4<f32>>;
+struct SOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) uv : vec2<f32>,
+  @location(1) tint : vec4<f32>,
+  @location(2) wpos : vec2<f32>,
+};
+@vertex
+fn vs_main(@builtin(vertex_index) vi : u32, @builtin(instance_index) ii : u32) -> SOut {
+  var order = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
+  let k = order[vi];
+  let c = vec2<f32>(f32(k & 1u) * 2.0 - 1.0, f32(k >> 1u) * 2.0 - 1.0);
+  let b = 1u + ii * 4u;
+  let p = data[b];
+  let uvr = data[b + 1u];
+  let e = data[b + 3u];
+  let l = vec2<f32>(e.x + c.x * p.z, e.y + c.y * p.w);
+  let cs = cos(e.z);
+  let sn = sin(e.z);
+  let w = p.xy + vec2<f32>(cs * l.x - sn * l.y, sn * l.x + cs * l.y);
+  let cam = data[0];
+  var out : SOut;
+  out.pos = vec4<f32>((w - cam.xy) * cam.zw, 0.5, 1.0);
+  out.uv = vec2<f32>(mix(uvr.x, uvr.z, c.x * 0.5 + 0.5), mix(uvr.y, uvr.w, 0.5 - c.y * 0.5));
+  out.tint = data[b + 2u];
+  out.wpos = w;
+  return out;
+}
+@fragment
+fn fs_main(in : SOut) -> @location(0) vec4<f32> {
+  let head = lights[0];
+  var light = head.xyz;
+  let n = u32(head.w);
+  for (var i = 0u; i < n; i = i + 1u) {
+    let a = lights[1u + i * 3u];
+    let col = lights[2u + i * 3u];
+    let dir = lights[3u + i * 3u];
+    let dv = in.wpos - a.xy;
+    let d = sqrt(dv.x * dv.x + dv.y * dv.y);
+    var f = clamp(1.0 - d * a.z, 0.0, 1.0);
+    f = f * f;
+    var cone = 1.0;
+    if d > 0.0 {
+      let t = clamp(((dir.x * dv.x + dir.y * dv.y) / d - col.w) / (dir.z - col.w), 0.0, 1.0);
+      cone = t * t * (3.0 - 2.0 * t);
+    }
+    light = light + col.rgb * (a.w * f * cone);
+  }
+  let t = textureSampleLevel(tex, samp, in.uv, 0.0) * in.tint;
+  let lit = vec4<f32>(t.rgb * light, t.a);
+  if ADDITIVE {
+    return vec4<f32>(lit.rgb * lit.a, lit.a);
+  }
+  return lit;
+}
+"""
+
+
+struct SpritePass(RenderPass):
+    comptime SHADOW: Bool = False
+
+    @staticmethod
+    def sig() -> String:
+        return "Sprites"
+
+    var sprites: List[Sprite]
+    var maps: List[TileMap]  # tile layers join the draw order (game/tilemap.mojo); bind each tile set to an atlas first
+    var layers: DrawLayers
+    var atlases: List[SpriteAtlas]
+    var cam_x: Float64
+    var cam_y: Float64
+    var half_height: Float64  # world units from the camera centre to the top edge
+    var ppu: Float64  # atlas pixels per world unit
+    var snap: Bool
+    var lights: Lights2D  # off until `lights.enabled`; reaches only the layers marked lit
+    var batch: SpriteBatch
+    var dropped_render: Int  # sprites this frame past SPRITE_RECORDS, not drawn
+    var alpha_pipeline: RenderPipeline
+    var add_pipeline: RenderPipeline
+    var alpha_lit_pipeline: RenderPipeline
+    var add_lit_pipeline: RenderPipeline
+    var bgl: BindGroupLayout
+    var buffer: Buffer
+    var light_buffer: Buffer
+    var light_staging: List[Float32]
+    var nearest_sampler: Sampler
+    var linear_sampler: Sampler
+    var textures: List[Texture]
+    var views: List[TextureView]
+    var groups: List[BindGroup]
+    var draws: List[SpriteDraw]  # what record_color draws this frame (batch.draws clipped to SPRITE_RECORDS)
+    var staging: List[Float32]
+
+    def __init__(out self, device: Device, color_format: UInt32, depth_format: UInt32, samples: UInt32 = 1) raises:
+        var alpha_shader = device.create_shader_module_wgsl("const ADDITIVE : bool = false;\n" + String(SPRITE_WGSL), "sprites_alpha")
+        var add_shader = device.create_shader_module_wgsl("const ADDITIVE : bool = true;\n" + String(SPRITE_WGSL), "sprites_add")
+        var alpha_lit_shader = device.create_shader_module_wgsl("const ADDITIVE : bool = false;\n" + String(SPRITE_LIT_WGSL), "sprites_alpha_lit")
+        var add_lit_shader = device.create_shader_module_wgsl("const ADDITIVE : bool = true;\n" + String(SPRITE_LIT_WGSL), "sprites_add_lit")
+        var entries: List[WGPUBindGroupLayoutEntry] = [
+            WGPUBindGroupLayoutEntry(
+                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
+                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            ),
+            WGPUBindGroupLayoutEntry(
+                null_opaque(), UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
+                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(2), UInt32(0)),  # float, 2D
+                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            ),
+            WGPUBindGroupLayoutEntry(
+                null_opaque(), UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),  # filtering
+                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            ),
+            WGPUBindGroupLayoutEntry(
+                null_opaque(), UInt32(3), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
+                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            ),
+        ]
+        self.bgl = device.create_bind_group_layout(entries)
+        var layout = device.create_pipeline_layout(self.bgl, "sprites_layout")
+        self.alpha_pipeline = pulled_pipeline(
+            device, alpha_shader, layout, color_format, depth_format, 4, GPU_BLEND_ALPHA, 0, False, DEPTH_ALWAYS, samples,
+        )
+        self.add_pipeline = pulled_pipeline(
+            device, add_shader, layout, color_format, depth_format, 4, GPU_BLEND_ADD, 0, False, DEPTH_ALWAYS, samples,
+        )
+        self.alpha_lit_pipeline = pulled_pipeline(
+            device, alpha_lit_shader, layout, color_format, depth_format, 4, GPU_BLEND_ALPHA, 0, False, DEPTH_ALWAYS, samples,
+        )
+        self.add_lit_pipeline = pulled_pipeline(
+            device, add_lit_shader, layout, color_format, depth_format, 4, GPU_BLEND_ADD, 0, False, DEPTH_ALWAYS, samples,
+        )
+        self.light_buffer = device.create_buffer(
+            UInt64((4 + LIGHTS2D_MAX * LIGHT2D_FLOATS) * 4), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="sprite_lights",
+        )
+        self.light_staging = List[Float32]()
+        self.lights = Lights2D()
+        self.buffer = device.create_buffer(
+            UInt64((1 + SPRITE_RECORDS * SPRITE_FLOATS // 4) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="sprites",
+        )
+        self.nearest_sampler = device.create_sampler(mag_filter=1, min_filter=1, mipmap_filter=1, label="sprites_nearest")
+        self.linear_sampler = device.create_sampler(mag_filter=2, min_filter=2, mipmap_filter=1, label="sprites_linear")
+        self.sprites = List[Sprite]()
+        self.maps = List[TileMap]()
+        self.layers = DrawLayers.standard()
+        self.atlases = List[SpriteAtlas]()
+        self.cam_x = 0.0
+        self.cam_y = 0.0
+        self.half_height = 5.0
+        self.ppu = 16.0
+        self.snap = True
+        self.batch = SpriteBatch()
+        self.dropped_render = 0
+        self.textures = List[Texture]()
+        self.views = List[TextureView]()
+        self.groups = List[BindGroup]()
+        self.draws = List[SpriteDraw]()
+        self.staging = List[Float32]()
+
+    @staticmethod
+    def create(
+        device: Device, color_format: UInt32, depth_format: UInt32, ref textures: TextureArray,
+        ref res: RenderResources, caps: RenderCaps,
+    ) raises -> Self:
+        return Self(device, color_format, depth_format, UInt32(caps.samples))
+
+    def add_atlas(mut self, device: Device, var atlas: SpriteAtlas, nearest: Bool = True) raises -> Int:
+        """Uploads the atlas page as a texture and keeps the atlas; returns its index (what `Sprite.atlas` holds).
+        `nearest` False samples with linear filtering (smooth art drawn at non-integer scales)."""
+        if atlas.width <= 0 or atlas.height <= 0 or len(atlas.pixels) != atlas.width * atlas.height * 4:
+            raise Error("SpritePass.add_atlas: the page is " + String(atlas.width) + " x " + String(atlas.height) + " with " + String(len(atlas.pixels)) + " bytes")
+        var w = UInt32(atlas.width)
+        var h = UInt32(atlas.height)
+        var tex = device.create_texture(
+            w, h, 1, WGPUTextureFormat.RGBA8Unorm, WGPUTextureUsage.TEXTURE_BINDING | WGPUTextureUsage.COPY_DST,
+            dimension=2, mip_level_count=1, label="sprite_atlas",
+        )
+        device.queue_write_texture(
+            tex, UInt32(0), WGPUOrigin3D(UInt32(0), UInt32(0), UInt32(0)), WGPUTextureAspect.All,
+            atlas.pixels.copy(), w * 4, h, w, h, UInt32(1),
+        )
+        var view = tex.create_view_default()
+        var samp = self.nearest_sampler.handle().raw if nearest else self.linear_sampler.handle().raw
+        var bg: List[WGPUBindGroupEntry] = [
+            WGPUBindGroupEntry(null_opaque(), 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(null_opaque(), 1, null_opaque(), 0, UInt64(0), null_opaque(), view.handle().raw),
+            WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), samp, null_opaque()),
+            WGPUBindGroupEntry(null_opaque(), 3, self.light_buffer.handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
+        ]
+        self.groups.append(device.create_bind_group(self.bgl, bg, "sprite_group"))
+        self.textures.append(tex^)
+        self.views.append(view^)
+        self.atlases.append(atlas^)
+        return len(self.atlases) - 1
+
+    def prepare(
+        mut self, device: Device, items: List[DrawItem], meshes: MeshRegistry, mut gpu: GpuMeshCache,
+        palette: List[Float32], view: View, res: RenderResources,
+    ) raises:
+        var aspect = Float64(view.sy) / Float64(view.sx)  # width / height of the frame
+        build_scene(
+            self.batch, self.sprites, self.maps, self.layers, self.atlases, self.cam_x, self.cam_y, self.ppu, self.snap,
+            self.half_height * aspect, self.half_height,
+        )
+        var n = min(self.batch.sprite_count(), SPRITE_RECORDS)
+        self.dropped_render = self.batch.sprite_count() - n
+        self.draws.clear()
+        for d in self.batch.draws:
+            if d.first >= n:
+                break
+            self.draws.append(SpriteDraw(d.atlas, d.blend, d.first, min(d.count, n - d.first), d.lit and self.lights.enabled))
+        var cx = snap(self.cam_x, self.ppu) if self.snap else self.cam_x
+        var cy = snap(self.cam_y, self.ppu) if self.snap else self.cam_y
+        self.staging.clear()
+        self.staging.append(Float32(cx))
+        self.staging.append(Float32(cy))
+        self.staging.append(Float32(1.0 / (self.half_height * aspect)))
+        self.staging.append(Float32(1.0 / self.half_height))
+        for i in range(n * SPRITE_FLOATS):
+            self.staging.append(self.batch.records[i])
+        device.queue_write_data(self.buffer, UInt64(0), self.staging)
+        if self.lights.enabled:
+            self.lights.pack(self.light_staging)
+            device.queue_write_data(self.light_buffer, UInt64(0), self.light_staging)
+
+    def record_color(self, mut rpass: FrameRenderPass, meshes: MeshRegistry, gpu: GpuMeshCache):
+        for d in self.draws:
+            if d.lit:
+                rpass.set_pipeline(self.add_lit_pipeline if d.blend == BLEND_ADD else self.alpha_lit_pipeline)
+            elif d.blend == BLEND_ADD:
+                rpass.set_pipeline(self.add_pipeline)
+            else:
+                rpass.set_pipeline(self.alpha_pipeline)
+            rpass.set_bind_group(UInt32(0), self.groups[d.atlas])
+            rpass.draw(UInt32(6), UInt32(d.count), UInt32(0), UInt32(d.first))
+
+    def counts(self, meshes: MeshRegistry) -> DrawCounts:
+        var tris = 0
+        for d in self.draws:
+            tris += 2 * d.count
+        return DrawCounts(len(self.draws), tris)

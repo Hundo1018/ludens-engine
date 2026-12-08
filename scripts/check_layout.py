@@ -24,14 +24,23 @@ Rules (README "Rules"):
   R8  platform/ (the host-side seams, docs/platform.md) imports only the standard library and itself, and holds Mojo and
       Markdown only. A seam's backends are what the shell plugs in, so they know no engine, app, game, editor or UI, and
       the native ones build and test without the engine (`pixi run -e wasm test-transport`).
+  R9  every import a native host implements (`w2c_env_<name>` in shell/native/*.c) is in shell/imports.allow, the list
+      of what a game's wasm module may import (#23, scripts/play_policy.py, which reads the list for both): a host
+      cannot grow the module's reach without the list saying why. The list's own rules (a reason per entry, no `os_*`
+      name that runs, loads or installs) are checked too.
 """
 import argparse
+import fnmatch
 import re
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import play_policy  # noqa: E402  (R9 reads shell/imports.allow with the gate's parser)
+
+HOST_IMPORT = re.compile(r"\bw2c_env_([A-Za-z0-9_]+)\s*\(")
 
 UI_ALLOWED_IMPORTS = {"std", "wgpu", "ui"}
 PLATFORM_ALLOWED_IMPORTS = {"std", "platform"}  # R8
@@ -141,6 +150,16 @@ def check(root: Path) -> list[str]:
                     line = text.count("\n", 0, m.start()) + 1
                     problems.append(f"R7 {rel}:{line}: imports the concrete game `{mod}` (only {', '.join(sorted(CONCRETE_GAME_IMPORTERS))} may)")
 
+    # R9: what the native hosts implement is in the import list.
+    allow_file = root / "shell/imports.allow"
+    if allow_file.is_file():
+        entries = play_policy.read_allow(allow_file)
+        problems += [f"R9 {m}" for m in play_policy.check_allow_file(entries)]
+        for p in files(root, "shell/native", {".c"}):
+            for name in sorted(set(HOST_IMPORT.findall(p.read_text(encoding="utf-8", errors="replace")))):
+                if not any(fnmatch.fnmatchcase(f"env.{name}", pat) for pat, _ in entries):
+                    problems.append(f"R9 {p.relative_to(root)}: the host implements `{name}`, not in shell/imports.allow")
+
     # R6: only the public wgpu surface.
     for sub in ("app", "game", "editor", "ui", "platform", "tests", "scripts"):
         for p in files(root, sub, {".mojo"}):
@@ -205,6 +224,11 @@ def selftest() -> int:
     expect("platform imports ui", {**clean, "platform/x.mojo": "from ui.draw import DrawList\n"}, ["R8"])
     expect("C inside platform", {**clean, "platform/shim.c": "int x;\n"}, ["R8"])
     expect("a private wgpu path in platform/", {**clean, "platform/x.mojo": "from wgpu._ffi.nulls import null_opaque\n"}, ["R6", "R8"])
+    allow = "env.os_poll  # results\nenv.wgpu*  # webgpu.h\n"
+    expect("a host import in the list", {**clean, "shell/imports.allow": allow, "shell/native/h.c": "u64 w2c_env_os_poll(struct w2c_env* e) {}\n"}, [])
+    expect("a host import outside the list", {**clean, "shell/imports.allow": allow, "shell/native/h.c": "u32 w2c_env_os_spawn(struct w2c_env* e) {}\n"}, ["R9"])
+    expect("a list entry with no reason", {**clean, "shell/imports.allow": allow + "env.os_file_write\n"}, ["R9"])
+    expect("a forbidden ability in the list", {**clean, "shell/imports.allow": allow + "env.os_exec  # no\n"}, ["R9"])
     expect("markdown and a dotfile are fine", {**clean, "editor/NOTES.md": "# n\n", "ui/.gitkeep": "", "platform/NOTES.md": "# n\n"}, [])
     print(f"layout selftest: {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
