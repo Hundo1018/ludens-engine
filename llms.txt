@@ -6,12 +6,13 @@
 Read first:
 
 - [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (226 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (240 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
 ## Docs
 
+- [docs/2d.md](docs/2d.md): 2D: sprites, atlases, draw layers
 - [docs/LIGHTS_CAMERA.md](docs/LIGHTS_CAMERA.md): Lights and camera
 - [docs/PIPELINES.md](docs/PIPELINES.md): Render pipelines
 - [docs/STYLE_PIPELINES.md](docs/STYLE_PIPELINES.md): Style pipelines
@@ -25,13 +26,16 @@ Read first:
 - [docs/compliance.md](docs/compliance.md): Compliance checklists
 - [docs/console.md](docs/console.md): In-game console, cheats and photo mode (#146)
 - [docs/data-tables.md](docs/data-tables.md): Data tables, schemas and live tuning (#119)
+- [docs/debug-tools.md](docs/debug-tools.md): Debug tools, sessions and reload (ludens-engine #13, #14)
 - [docs/dialogue-format.md](docs/dialogue-format.md): Dialogue writing format and Ink / Yarn / Twine import
 - [docs/difficulty-hints.md](docs/difficulty-hints.md): Difficulty, assists, hints and the dialogue validator
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/game-feel.md](docs/game-feel.md): Game feel: hitstop, time scale, screen shake, rumble
+- [docs/game-loop.md](docs/game-loop.md): Game loop: fixed step, interpolation, pause
 - [docs/input.md](docs/input.md): Input actions (#117)
 - [docs/live-ops.md](docs/live-ops.md): Live operations
 - [docs/localization-workflow.md](docs/localization-workflow.md): Localization workflow: PO files, translators, CI checks
+- [docs/merging.md](docs/merging.md): Merging many PRs in one evening
 - [docs/mods.md](docs/mods.md): Mods
 - [docs/narrative-coverage.md](docs/narrative-coverage.md): Narrative branch coverage
 - [docs/narrative.md](docs/narrative.md): Narrative state: quests, standing, barks
