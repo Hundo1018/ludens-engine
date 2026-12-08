@@ -78,6 +78,7 @@ build-core = "python3 scripts/build_core.py"
 # #17 (E12): the ui/ toolkit tests, built with the standard library only.
 test-narrative = "python3 scripts/test_native.py narrative"
 test-assist = "python3 scripts/test_native.py assist"
+test-dialogue = "python3 scripts/dialogue_import.py --selftest && python3 scripts/dialogue_import.py --check tests/data/dialogue && python3 scripts/test_native.py dialogue_text"
 test-ui = "python3 scripts/test_native.py"
 test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls action_map camera_view input_path game_mode mesh_pass debug_view ao_bake palette_table"
 # #119: data tables (game/table.mojo), live tuning (game/tuning.mojo, game/tuning_panel.mojo), the generated accessors and `ludens check` on tables.

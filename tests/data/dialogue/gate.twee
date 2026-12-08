@@ -1,0 +1,28 @@
+:: StoryTitle
+The Gate
+
+:: StoryData
+{"format": "Harlowe", "start": "Gate"}
+
+:: Gate
+The gate is shut. A guard watches you.
+[[Bribe the guard->Bribe]]
+[[Fight->Fight]]
+[[Walk away->Away]]
+
+:: Bribe
+The guard pockets the coin.
+(set: $bribed to 1)
+[[Go through->Inside]]
+
+:: Fight
+You draw your sword.
+(set: $fought to it + 1)
+[[Go through->Inside]]
+[[Walk away->Away]]
+
+:: Inside
+You are inside the walls.
+
+:: Away
+You turn back.

@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (37 modules)
+### game (38 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -32,6 +32,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/demo_strings.mojo` | The demo game's string tables (ludens-engine #116): English (the source locale) and Traditional Chinese, with a context note and a maximum length for every key. | demo_localizer |  |  |
 | `game/demo_table.mojo` | Typed accessors of the `demo` data table. | DemoRow, demo_default_table, demo_row, demo_rows | AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/dialogue_check.mojo` | A dialogue graph validator for CI and the editor (ludens-engine #145): unreachable nodes, dead ends, missing localization keys and conditions on variables nothing sets. | DialogueIssue, check_dialogue | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo |
+| `game/dialogue_text.mojo` | A plain-text format for dialogue that writers edit and that diffs and merges line by line (ludens-engine #161). | DialogueScript, parse, same, write | AGENT.md, docs/dialogue-format.md | tests/dialogue_text.mojo |
 | `game/difficulty.mojo` | Difficulty profiles, assist options and a log of every choice so replays play back the same way (ludens-engine #145). | Difficulty, DifficultyChange, assist_aim, assist_steer, field_names | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo |
 | `game/draw_item.mojo` | What a game hands the renderer each frame: one DrawItem per thing to draw, and the built-in material IDs. | DrawItem | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet |  | tests/eventsheet.mojo |
