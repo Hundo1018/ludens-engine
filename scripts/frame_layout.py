@@ -7,15 +7,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SEGMENTS = [
     "net", "step", "physics", "scene", "push", "hud", "draw", "present", "frame", "ai", "audio",
-    "gpu_shadow", "gpu_scene", "gpu_post", "gpu_frame",
+    "gpu_shadow", "gpu_scene", "gpu_post", "gpu_frame", "input",
 ]
-COUNTERS = ["draw_calls", "triangles", "texture_bytes", "particles", "bodies", "ai_agents"]
+COUNTERS = ["draw_calls", "triangles", "texture_bytes", "particles", "bodies", "ai_agents", "long_frames"]
 STAT_FIELDS = ["avg", "p50", "p95", "p99", "max", "count"]  # per segment, nanoseconds, frames it ran in
 CTR_FIELDS = ["last", "avg", "max"]
 FRAME_RING = 300
 # inside another segment: do not add them to it
 INSIDE_STEP = {"physics", "ai"}
 GPU = {"gpu_shadow", "gpu_scene", "gpu_post", "gpu_frame"}
+# not a part of the frame's work: from a press's event to the end of the frame that read it
+LATENCY = {"input"}
 
 
 def mojo_layout() -> dict:

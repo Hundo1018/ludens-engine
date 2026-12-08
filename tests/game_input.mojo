@@ -51,7 +51,7 @@ struct Brawl(GameMode):
     def actions_text(self) -> String:
         return BRAWL_ACTIONS
 
-    def step_input(mut self, input: GameInput, frame_dt: Float64) raises:
+    def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         if input.pressed("attack"):
             self.attacks += 1
             self.last_attack_ms = input.press_ms("attack")
@@ -167,7 +167,9 @@ struct Check:
 
 
 def frame[M: GameMode](mut ctl: Controls, mut game: M, f: InputFrame, pointer: PointerState) raises:
-    game.step_input(ctl.poll_input(f, pointer), 1.0 / 60.0)
+    var input = ctl.poll_input(f, pointer)
+    game.step_input(input, 1.0 / 60.0)
+    ctl.apply(input)
 
 
 def main() raises:
@@ -239,13 +241,15 @@ def main() raises:
     c.ok(old.jumps == 1 and old.forward == 1.0, "a game with only step gets Intent.jump and Intent.forward through step_input")
     var snap = demo.snapshot(none)
     c.ok(snap.pressed("jump") and snap.intent.jump, "the snapshot carries both the named action and the Intent")
-    old.step_input(GameInput.from_intent(Intent(0, 0, 0, 0, True, False, False)), 1.0 / 60.0)
+    var scripted = GameInput.from_intent(Intent(0, 0, 0, 0, True, False, False))
+    old.step_input(scripted, 1.0 / 60.0)
     c.ok(old.jumps == 2, "GameInput.from_intent (the batch runner) still jumps")
 
     var n = Neither.create()
     var raised = False
     try:
-        n.step_input(GameInput(), 1.0 / 60.0)
+        var empty = GameInput()
+        n.step_input(empty, 1.0 / 60.0)
     except:
         raised = True
     c.ok(raised, "a game with neither step nor step_input raises on its first frame")

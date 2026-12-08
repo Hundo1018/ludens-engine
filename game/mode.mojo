@@ -34,15 +34,26 @@ trait GameMode(Movable, Deinitable):
         """The game at its start; the host calls this when the game is first selected."""
         ...
 
+    def on_suspend(mut self, reason: Int) -> Bool:
+        """The page or app is going to the background (`reason` 1: hidden, 2: being unloaded or put in the back-forward cache;
+        app/main.mojo `app_suspend`) and may not come back. Return True to have the host write `save_state` to the autosave slot
+        now (only when `save_version` > 0). The default does nothing and asks for no save."""
+        return False
+
+    def on_resume(mut self, hidden_ms: Float64):
+        """Back in the foreground after `hidden_ms` of wall time. The default does nothing."""
+        pass
+
     def actions_text(self) -> String:
         """The game's action map as text (docs/input.md: `action attack button`, `bind attack key:KeyJ`, ...). The host builds
         its controls from it when the game starts, and `step_input` reads these names. "" (the default) means the demo
         game's map (game/data/demo.actions: `move`, `look`, `jump`, `pause`, `restart`)."""
         return String()
 
-    def step_input(mut self, input: GameInput, frame_dt: Float64) raises:
+    def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         """Advance by one frame of wall time, reading any action of `actions_text` by name, the pointer and the time of each
-        press (game/game_input.mojo). The host calls this one; the default passes `input.intent` to `step`, so a game that
+        press (game/game_input.mojo). `input.take(name)` consumes a buffered press and `input.push_context` / `pop_context` change
+        the input context; the host applies both after the step. The host calls this one; the default passes `input.intent` to `step`, so a game that
         implements only `step` runs as before."""
         self.step(input.intent, frame_dt)
 
@@ -96,6 +107,12 @@ trait GameMode(Movable, Deinitable):
         are `cue1`, `cue2`, ... for the clips of `sounds()`; an event named `cueN` is what cue N plays. The default is
         empty: the host then makes one spatial event per cue."""
         return String()
+
+    def transition(mut self, reduce_motion: Bool) -> SIMD[DType.float32, 8]:
+        """This frame's full-screen transition (game/transition.mojo): `return self.tr.uniforms(reduce_motion)` for a game
+        that keeps a `Transition`. Drawn only when the host's pipeline has `TransitionPost` (app/transition_post.mojo). The
+        default is no transition."""
+        return SIMD[DType.float32, 8](0.0)
 
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
         """The 2D overlay in pixels, origin top-left."""
@@ -184,6 +201,11 @@ trait GameMode(Movable, Deinitable):
     def save_state(self) raises -> List[UInt8]:
         """What a save keeps: the data that rebuilds the run (seed, scene, counters, body poses), not objects. Empty by default."""
         return List[UInt8]()
+
+    def save_summary(self) -> String:
+        """A line a load screen shows for this save (chapter, place), written into the slot's metadata with every autosave
+        (platform/save_meta.mojo, issue #214). "" by default."""
+        return String()
 
     def load_state(mut self, data: List[UInt8]) raises -> Bool:
         """Restore a `save_state` payload of the current `save_version` (older ones are migrated first). Raise when the bytes

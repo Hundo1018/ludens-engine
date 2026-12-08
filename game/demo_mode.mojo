@@ -323,8 +323,16 @@ struct DemoMode(GameMode):
         else:
             self.world.set_layer(self.ball, 1, 0xFFFFFFFF)
 
+    def on_suspend(mut self, reason: Int) -> Bool:
+        """Going to the background: pause (the player comes back to a still game) and ask the host for an autosave."""
+        self.paused = True
+        return True
+
     def save_version(self) -> Int:
         return DEMO_SAVE_VERSION
+
+    def save_summary(self) -> String:
+        return self.scene_name + String(", tick ") + String(self.tick)
 
     def save_state(self) raises -> List[UInt8]:
         """Version 2: seed u64, scene length u8 and bytes, yaw (Float64 bits) u64, tick u64, jumps u64, paused u8, the pending

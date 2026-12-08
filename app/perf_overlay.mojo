@@ -62,7 +62,14 @@ def overlay_lines(stats: FrameStats) -> List[String]:
 
 def perf_overlay(stats: FrameStats, x: Float32, y: Float32) -> DrawList:
     """The overlay as a draw list with its top-left corner at (x, y): a dark panel and one text row per line."""
+    return perf_overlay(stats, x, y, List[String]())
+
+
+def perf_overlay(stats: FrameStats, x: Float32, y: Float32, extra: List[String]) -> DrawList:
+    """The same with `extra` rows under the counters (the memory rows of app/memory_report.mojo)."""
     var lines = overlay_lines(stats)
+    for e in extra:
+        lines.append(e)
     var dl = DrawList()
     dl.fill(Rect(x, y, PANEL_W, PAD * 2 + ROW_H * Float32(len(lines))), Color(0.02, 0.02, 0.05, 0.82))
     for i in range(len(lines)):

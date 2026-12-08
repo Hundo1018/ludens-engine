@@ -28,6 +28,7 @@ runtime's `host_now_ns` = `performance.now()` in wasm64) and keeps the last 300 
 | `audio` | the mixer's work in `app_audio_render` since the previous frame ended (it runs from the audio callback, not inside a frame; the time is attached to the next frame) |
 | `frame` | the whole `app_frame` call: CPU time of the frame's own work. In the native runner the wait for the GPU (`device.poll`) is outside it |
 | `gpu_shadow`, `gpu_scene`, `gpu_post`, `gpu_frame` | GPU time from timestamp queries, below |
+| `input` | input to frame (#200): from the event time of the oldest press the frame read to the end of that frame, below. Not part of `frame` |
 
 A segment that did not run in a frame is recorded as "did not run" (-1 in the ring), never as 0. Its percentiles are over the
 frames it ran in and `count` says how many. A game with no AI has an empty `ai` row.
@@ -42,6 +43,7 @@ Set once per frame; the stats are `[last, avg, max]` over the ring.
 | `triangles` | index count / 3 times instances, per batch; a primitive is 384 triangles (1152 vertices); the HUD's vertices / 3 |
 | `texture_bytes` | every texture the renderer holds, all mip levels and layers, from the texture's size and format (`app/gpu_bytes.mojo`); not the driver's allocation |
 | `particles`, `bodies`, `ai_agents` | what the game reports (`GameMode.counters`; default 0). The demo game reports its bodies |
+| `long_frames` | frames in the ring whose interval (the `dt` the shell passed `app_frame`) was over 1.5 times `FrameStats.target_ms` (1000 / 60) |
 
 A frame that did not draw (the browser's `?offscreen` mode draws only on capture requests) keeps the draw counters of the last frame
 that did: a counter that is not set again holds its value.
@@ -49,15 +51,31 @@ that did: a counter that is not set again holds its value.
 Texture bytes include the targets between post stages (`PostEffect.target_bytes`: `ThenPost`'s, `Join`'s and the nine of `Bloom`), the colour-grading LUT (16 ^ 3 by default, `set_lut` changes it) and the multisampled colour and depth of MSAA 4x (`MsaaTargets.bytes`, four samples each). Not counted: the shadow passes' and the post stages' draws, the right eye of a stereo pipeline, the aux pass. A game that
 draws a lot there has more draw calls than `draw_calls` says.
 
+## Input to frame
+
+The web shell sends each event with its time (`app_input_at`, docs/input.md "Event times": ms after the previous frame started).
+A frame that read presses records, once, `dt - t + its own time so far` for the oldest of them, where `dt` is the interval the shell
+passed and `t` that press's time: how long ago the key went down when the frame's commands were handed to the GPU. A frame that
+read no press records nothing (`count` is the number of frames that did). It is the number to compare before and after #126.
+
+What it does not include: the time from the key to the browser's event (the OS, the USB poll), and everything after the commands
+are submitted (the GPU's work, the compositor, the display's scan-out): the browser does not report when a frame reaches the screen.
+The native runner has no input source and records none; the Android shell sends no times yet (`app_input`).
+
+Measured (the demo game, `pixi run -e wasm perf-overlay-web`: headless Chrome on SwiftShader, software WebGPU, a 960 x 540 canvas):
+2 presses (F3 down twice), p50 31.99 ms, p95 40.37 ms; long frames 300 of 300, because a software adapter does not reach 60 Hz.
+Under node with a fixed 1 / 60 s and a press 5 ms into the window (`tests/test_input.mjs`): p50 11.675 ms, max 11.698 ms, i.e.
+16.667 - 5 = 11.667 ms plus 8 to 31 us of frame work. Numbers on a real GPU at 60 Hz are not measured here.
+
 ## Overlay
 
 F3 toggles the overlay (`KEY_F3`, `shell/web/keys.ts`): one row per segment that ran (avg, p95, p99, max in ms over the last
-300 frames), `gpu absent (no timestamp queries)` when no frame had GPU timing, and the six counters (last and max). The text
+300 frames), `gpu absent (no timestamp queries)` when no frame had GPU timing, and the seven counters (last and max). The text
 is built by `overlay_lines` so a test reads what the screen shows.
 
 ## Trace
 
-`app_frame_ring(app, ptr)` writes the frames in the ring, oldest first, 21 i64 each (15 segment times, then 6 counters).
+`app_frame_ring(app, ptr)` writes the frames in the ring, oldest first, 23 i64 each (16 segment times, then 7 counters).
 `scripts/frame_trace.py native|wasm OUT.json` runs the scripted scene and writes a Chrome trace (load it in Perfetto or
 `chrome://tracing`): frames end to end, `X` events for the segments (physics and ai inside step; audio and the GPU passes on
 their own threads), `C` events for the counters. `perf-gate` writes `build/perf_gate/trace.json` on every run and CI uploads it.

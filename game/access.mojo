@@ -286,11 +286,11 @@ def access_rows(text: String) -> String:
 
 
 def without_access_rows(text: String) -> String:
-    """A profile text with the `access` rows taken out, for `ActionMap.load_profile`."""
+    """A profile text with the `access` and `display` (game/display.mojo) rows taken out, for `ActionMap.load_profile`."""
     var out = String()
     for raw in text.split("\n"):
         var line = String(raw)
-        if line.startswith("access ") or line.byte_length() == 0:
+        if line.startswith("access ") or line.startswith("display ") or line.byte_length() == 0:
             continue
         out += line + "\n"
     return out^

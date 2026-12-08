@@ -12,6 +12,7 @@ from game.table import (
 )
 from game.tuning import Tuner
 from game.tuning_panel import TuningPanel
+from ui.testing import check_min_target
 from geometry.vec import Real
 from std.time import perf_counter_ns
 
@@ -206,6 +207,8 @@ def main() raises:
     var panel = TuningPanel()
     _ = panel.frame(dtuner, 10, 10, 300, 0, 0, False)
     var rows0 = panel.rows
+    var small = check_min_target(panel.ui, 24)
+    c.ok(len(small) == 0 and len(panel.ui.hits) > 0, "every control of the panel answers the pointer in at least 24 x 24 px (" + String(len(panel.ui.hits)) + " controls, " + String(len(small)) + " smaller)")
     c.ok(rows0 >= 5 and dtuner.pending() == 0, "the panel draws a control per field (" + String(rows0) + ") and edits nothing by itself")
     # the speed slider is the first control row: its rectangle is the right 40 % of the row
     var sy = Float32(10 + 6 + 22 + 6 + 22 + 11)  # header row, entry label, half a row

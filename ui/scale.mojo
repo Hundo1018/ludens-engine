@@ -62,15 +62,23 @@ struct UiScale(Copyable, ImplicitlyCopyable, Movable):
         return h
 
 
-@fieldwise_init
 struct UiEnv(Copyable, ImplicitlyCopyable, Movable):
     """What the host tells a game about the screen and the player's settings (`GameMode.set_ui_env`): the safe-area
-    insets in window pixels, the text scale, the index of the locale the player picked in the game's own table list, and
-    pseudo-localization."""
+    insets in window pixels, the text scale, the index of the locale the player picked in the game's own table list,
+    pseudo-localization, and whether the system asks for more contrast (`prefers-contrast: more`; read only, the game
+    decides what to do with it)."""
     var text_scale: Float32
     var insets: Insets
     var locale: Int
     var pseudo: Bool
+    var high_contrast: Bool
+
+    def __init__(out self, text_scale: Float32, insets: Insets, locale: Int, pseudo: Bool, high_contrast: Bool = False):
+        self.text_scale = text_scale
+        self.insets = insets
+        self.locale = locale
+        self.pseudo = pseudo
+        self.high_contrast = high_contrast
 
     @staticmethod
     def default() -> Self:
@@ -85,4 +93,6 @@ struct UiEnv(Copyable, ImplicitlyCopyable, Movable):
         h = (h ^ UInt64(self.insets.bottom.to_bits())) * UInt64(0x100000001B3)
         h = (h ^ UInt64(self.locale)) * UInt64(0x100000001B3)
         h = (h ^ UInt64(1 if self.pseudo else 0)) * UInt64(0x100000001B3)
+        if self.high_contrast:  # folded in only when set, so the key of every other environment is what it was
+            h = (h ^ UInt64(0x48434F4E)) * UInt64(0x100000001B3)
         return h

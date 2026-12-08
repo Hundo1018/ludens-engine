@@ -21,6 +21,7 @@ async function boot() {
   if (rt.call("app_set_mode", app, 1) !== 0) throw new Error("app_set_mode failed");
   const game = createGameHook({ rt, app, keyCode });
   game.configure(0, "bare");
+  game.rt = rt; game.app = app; // for the frame-stats checks below
   return game;
 }
 const run = async (game, n) => { for (let i = 0; i < n; i++) { game.step(1, false); await tick(); } }; // a tick lets os results queue between frames
@@ -128,6 +129,22 @@ game.resetBindings();
 await tick();
 check(new TextDecoder().decode(storage.files.get("profile/actions.txt")) === "ludens-profile 1\n" && game.prompt("jump", "keyboard") === "Space", "resetBindings puts the defaults back and rewrites the profile");
 
+// player settings (#197): written to the profile after the bindings, read back by a second instance (which rewrites them unchanged)
+check(game.rebind("look.invert_y on").ok && game.rebind("look.sensitivity 1.5").ok, "rebind() takes settings: look.invert_y on, look.sensitivity 1.5");
+const withSettings = new TextDecoder().decode(storage.files.get("profile/actions.txt"));
+check(withSettings === "ludens-profile 1\nset look.invert_y on\nset look.sensitivity 1.5\n", `the profile has the two setting rows: ${JSON.stringify(withSettings)}`);
+game = await boot();
+await run(game, 5);
+check(game.rebind("jump key:KeyJ").ok, "a second instance rebinds jump");
+const reread = new TextDecoder().decode(storage.files.get("profile/actions.txt"));
+check(reread === "ludens-profile 1\nset jump.main key:KeyJ pad:b0 vpad:b0\nset look.invert_y on\nset look.sensitivity 1.5\n", `the second instance read the settings back and keeps them: ${JSON.stringify(reread)}`);
+let refused = false;
+try { game.rebind("look.invert_y maybe"); } catch { refused = true; }
+check(refused, "a bad setting value is refused");
+game.resetBindings();
+await tick();
+check(new TextDecoder().decode(storage.files.get("profile/actions.txt")) === "ludens-profile 1\n", "resetBindings also puts the settings back");
+
 // event times (#209): a press sent with its time reaches the game as press_ms, the same number the native test gets for it
 // (tests/game_input.mojo: 7.5 ms); a press with no time reads 0; the next frame has none
 game.configure(0, "bare");
@@ -142,6 +159,30 @@ game.step(1, false);
 const t3 = game.actionMs("jump");
 check(t1 === 7.5 && t2 === -1 && t3 === 0, `press_ms through app_input_at: ${t1} (7.5), next frame ${t2} (-1), a press with no time ${t3} (0)`);
 check(game.actionMs("nothing") === -2, "actionMs of an unknown action is -2");
+
+// input to frame (#200): a press 5 ms into a 1/60 s window is 11.67 ms old when the frame starts, plus the frame's own time
+{
+  const { rt, app } = game;
+  const stats = () => {
+    const p = rt.alloc((16 * 6 + 7 * 3) * 8);
+    rt.call("app_frame_stats", app, p);
+    const v = Array.from(new BigUint64Array(rt.mem(), Number(p), 16 * 6 + 7 * 3), Number);
+    rt.free(p);
+    return { input: v.slice(15 * 6, 16 * 6), long: v.slice(16 * 6 + 6 * 3, 16 * 6 + 7 * 3) }; // avg p50 p95 p99 max count; last avg max
+  };
+  const before = stats().input[5];
+  for (let k = 0; k < 10; k++) {
+    if (k % 2 === 0) game.pressAt("Space", 5);
+    rt.call("app_frame", app, 1 / 60);
+  }
+  const s = stats();
+  const p50 = s.input[1] / 1e6, mx = s.input[4] / 1e6;
+  check(s.input[5] - before === 5, `5 presses in 10 frames give 5 input samples (${s.input[5] - before})`);
+  check(p50 >= 11.66 && mx < 16.67, `input to frame p50 ${p50.toFixed(3)} ms, max ${mx.toFixed(3)} ms: in [11.67, 16.67) (the frame after the press)`);
+  rt.call("app_frame", app, 0.03);
+  rt.call("app_frame", app, 1 / 60);
+  check(stats().long[0] === 1, `one 30 ms interval (over 1.5 x 16.67 ms) is one long frame (${stats().long[0]})`);
+}
 
 console.log(`test_input: ${passed} / ${passed + failed} checks`);
 process.exit(failed ? 1 : 0);

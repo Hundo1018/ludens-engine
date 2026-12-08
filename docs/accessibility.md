@@ -110,6 +110,15 @@ and deuteranopia: red error into green and blue; tritanopia: blue error into red
 colours a viewer confuses; it is not a clinical correction and does not model anomalous trichromacy below severity 1.0 (use
 `colorblind_strength` to blend).
 
+## System preferences (#199)
+
+The web shell reads three system settings once at start and passes them to `app_system_prefs(reduce_motion, text_scale_pct,
+high_contrast)`: `prefers-reduced-motion: reduce`, the root font size over 16 px as a percent (24 px = 150), and
+`prefers-contrast: more`. Reduced motion and the text size become the first run's settings only when there is no profile file
+(`profile/actions.txt`); a profile always wins, and the preferences are not written into it. High contrast is not a setting:
+it reaches the game every run as `UiEnv.high_contrast` (it changes `UiEnv.key()` only when set). `window.game.systemPrefs(rm,
+pct, hc)` makes the same call; `tests/test_suspend.mjs` checks the three cases (no profile, a profile, no preferences).
+
 ## `window.game` and exports
 
 | call | export |
@@ -135,4 +144,4 @@ The page changes settings only through `access`; the demo page has no options sc
 - No options screen, and the demo game does not raise camera trauma or use `AccessPost`: both are a game's to wire.
 - Subtitles follow audio events and dialogue lines a game gives; there is no timing track synchronised to a voice clip's samples.
 - The mono check under node uses an off-centre impact (the ball walks into a crate in the arena scene): the stereo run has |L - R| above 0, the mono run has left equal to right and each frame is the mean of the stereo run's pair. The jump and the shipped music are centred and cannot show it.
-- Flash area and saturated-red rules; screen-reader text; high-contrast themes; input timing assists (hold-to-toggle) are not part of the acceptance list.
+- Flash area and saturated-red rules; screen-reader text; high-contrast themes. Hold-to-toggle is an input setting: `set <action>.toggle on` (docs/input.md "Triggers"); `Access` has no switch for it yet.

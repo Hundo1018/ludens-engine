@@ -22,6 +22,10 @@ from frame_stats import (
 from perf_overlay import perf_overlay
 from game.demo_mode import DemoMode
 from game.mode import GameMode
+from game.transition import for_access
+from game.display import DisplaySettings, FrameCap
+from game.rhythm import AudioClock, beat_probe
+from app.memory_report import MemoryReport
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
 from game.photo_camera import PhotoMode
@@ -42,6 +46,9 @@ from game_services import GameServiceHost
 from os_device import WebHaptics
 from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
+from os_cloud_save import OsCloudSave
+from platform.save_meta import SlotMeta, THUMB_H, THUMB_W, make_thumbnail
+from platform.save_store import AUTOSAVE_SLOT, SAVE_OK, SAVE_WHAT_META, SaveStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf, DefaultPasses
 from app.render_pass import RenderPass, AuxTarget, NoAux
@@ -128,11 +135,31 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var haptics_played: Int  # vibrations the backend accepted
     var services: GameServiceHost  # the game's store, ad, Play Games and review requests (GameMode.service_requests)
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
+    var saves: SaveStore[OsCloudSave]  # run saves through the host's files (platform/save_store.mojo): the autosave on suspend
+    var load_state: Int  # app_load_autosave: 0 idle, 1 waiting for the file, 2 loaded, -1 failed
+    var play_ms: Float64  # play time of the run (game frames), carried on from the autosave's metadata (#214)
+    var wall_ms: Float64  # the page's Unix time in ms (app_wall_clock); 0 = not given
+    var autosave_meta: SlotMeta  # the autosave slot's metadata, as last read or written (app_autosave_meta)
+    var thumb: List[UInt8]  # the latest THUMB_W x THUMB_H RGBA thumbnail, written with the next autosave
+    var thumb_every: Int  # frames between thumbnails (app_thumbnail_every); 0 = none, the default
+    var thumb_count: Int
+    var thumb_capturing: Bool  # the capture in flight is a thumbnail, not the page's
+    var play_restored: Bool  # the autosave's play time has been added to play_ms
+    var display: DisplaySettings  # window mode, render scale, vsync, fps cap (game/display.mojo, #215), in the profile
+    var display_gen: Int  # counts changes to `display` (a set, a reset, the profile arriving): the shell re-applies on a change
+    var frame_cap: FrameCap
+    var audio_clock: AudioClock  # what the audio output has played (app_audio_clock), handed to the game as GameInput.audio
+    var prefs_set: Bool  # the shell sent the system's preferences (app_system_prefs)
+    var prefs_done: Bool  # they were applied, or a profile overrode them
+    var pref_reduce_motion: Bool
+    var pref_text_scale: Int  # percent
+    var high_contrast: Bool  # prefers-contrast: more, passed to the game in UiEnv
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
     var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0)
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
     var hud: Optional[Hud]
+    var memory: MemoryReport  # wasm memory size from the shell and the assets' bytes (app/memory_report.mojo)
     var font_data: List[UInt8]  # the .lfont the page loaded (app_load_font); the HUD's atlas is made from it
     var font_metrics: Optional[FontMetrics]
     var font_dirty: Bool  # the game has not been given font_metrics yet
@@ -206,12 +233,32 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics_played = 0
         self.services = GameServiceHost(self.os_router)
         self.profile = ProfileStore(self.os_router)
+        self.saves = SaveStore[OsCloudSave](OsCloudSave(self.os_router))
+        self.load_state = 0
+        self.play_ms = 0.0
+        self.wall_ms = 0.0
+        self.autosave_meta = SlotMeta()
+        self.thumb = List[UInt8]()
+        self.thumb_every = 0
+        self.thumb_count = 0
+        self.thumb_capturing = False
+        self.play_restored = False
+        self.display = DisplaySettings()
+        self.display_gen = 0
+        self.frame_cap = FrameCap()
+        self.audio_clock = AudioClock()
+        self.prefs_set = False
+        self.prefs_done = False
+        self.pref_reduce_motion = False
+        self.pref_text_scale = 100
+        self.high_contrast = False
         self.acc = AccessHost()
         self.input_loc = input_localizer()
         self.cue_events = List[Int]()
         self.game_renderer = None
         self.hud = None
         self.font_data = List[UInt8]()
+        self.memory = MemoryReport()
         self.font_metrics = None
         self.font_dirty = False
         self.ui_env = UiEnv.default()
@@ -282,12 +329,32 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics_played = move.haptics_played
         self.services = move.services^
         self.profile = move.profile^
+        self.saves = move.saves^
+        self.load_state = move.load_state
+        self.play_ms = move.play_ms
+        self.wall_ms = move.wall_ms
+        self.autosave_meta = move.autosave_meta^
+        self.thumb = move.thumb^
+        self.thumb_every = move.thumb_every
+        self.thumb_count = move.thumb_count
+        self.thumb_capturing = move.thumb_capturing
+        self.play_restored = move.play_restored
+        self.display = move.display^
+        self.display_gen = move.display_gen
+        self.frame_cap = move.frame_cap^
+        self.audio_clock = move.audio_clock
+        self.prefs_set = move.prefs_set
+        self.prefs_done = move.prefs_done
+        self.pref_reduce_motion = move.pref_reduce_motion
+        self.pref_text_scale = move.pref_text_scale
+        self.high_contrast = move.high_contrast
         self.acc = move.acc^
         self.input_loc = move.input_loc^
         self.cue_events = move.cue_events^
         self.game_renderer = move.game_renderer^
         self.hud = move.hud^
         self.font_data = move.font_data^
+        self.memory = move.memory^
         self.font_metrics = move.font_metrics^
         self.font_dirty = move.font_dirty
         self.ui_env = move.ui_env
@@ -328,7 +395,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """Take every packet the host has queued; the newest stays readable through app_net_last_*. The saved input profile
         is asked for on the first frame and applied when it arrives."""
         _ = self.profile.request()
-        self.profile.poll(self.controls.actions, self.acc.access)
+        var was_loaded = self.profile.loaded
+        self.profile.poll(self.controls.actions, self.acc.access, self.display)
+        if self.profile.loaded and not was_loaded:
+            self.display_gen += 1
+        if self.prefs_set and not self.prefs_done and self.profile.loaded:
+            self._apply_prefs()
+        self._poll_saves()
         for _ in range(NET_PER_FRAME):
             var n = self.net.poll(UInt64(Int(self.net_rx.unsafe_ptr())), NET_CAP)
             if n == NET_DROPPED:
@@ -362,9 +435,77 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 if self.post_fx_ptr[i] == 0:
                     self.post_fx_ptr[i] = self.post_fx_frames.value().poll(i)
 
+    def _apply_prefs(mut self):
+        """The system's preferences are the defaults of a first run: with no profile file, reduced motion and the text size
+        become settings (not saved: a later run with no profile reads the system again); a profile wins over them (#199)."""
+        self.prefs_done = True
+        if self.profile.found:
+            return
+        try:
+            if self.pref_reduce_motion:
+                self.acc.access.set_line("reduce_motion on")
+            if self.pref_text_scale != 100:
+                self.acc.access.set_line("text_scale " + String(min(max(self.pref_text_scale, 100), 200)))
+        except e:
+            print("system preferences:", e)
+
+    def _poll_saves(mut self):
+        """Take the save store's results; a load of the autosave asked for by app_load_autosave goes into the game."""
+        for ev in self.saves.poll():
+            if ev.what == SAVE_WHAT_META:
+                # the autosave's metadata, read when the game starts: the run's play time goes on from it
+                if ev.status == SAVE_OK and ev.meta.present:
+                    self.autosave_meta = ev.meta.copy()
+                    if not self.play_restored:
+                        self.play_ms += Float64(ev.meta.play_ms)
+                        self.play_restored = True
+                continue
+            if not ev.is_load:
+                if ev.status == SAVE_OK and ev.key == String("run/") + String(AUTOSAVE_SLOT):
+                    self.autosave_meta.generation = ev.generation
+                continue
+            if self.load_state != 1:
+                continue
+            self.load_state = -1
+            if ev.usable() and not ev.needs_migration and self.mode == MODE_GAME and self.game:
+                try:
+                    if self.game.value().load_state(ev.payload):
+                        self.load_state = 2
+                except e:
+                    print("autosave load:", e)
+
+    def suspend(mut self, reason: Int) -> Int32:
+        """The page is going to the background: let go of input, tell the game, write its autosave if it asks. 1 = an autosave was
+        queued, 0 = none."""
+        self.input.release_all()
+        if self.mode != MODE_GAME or not self.game:
+            return 0
+        var m = self.game.take()
+        var wrote: Int32 = 0
+        if m.on_suspend(reason) and m.save_version() > 0:
+            try:
+                var meta = SlotMeta(Int(self.wall_ms), Int(self.play_ms), m.save_summary())
+                var has_thumb = len(self.thumb) == THUMB_W * THUMB_H * 4
+                var op = self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta, self.thumb, THUMB_W, THUMB_H) if has_thumb else self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta)
+                if op >= 0:
+                    wrote = 1
+                    self.autosave_meta = meta^
+                    self.autosave_meta.thumb_w = THUMB_W if has_thumb else 0
+                    self.autosave_meta.thumb_h = THUMB_H if has_thumb else 0
+            except e:
+                print("autosave:", e)
+        self.game = m^
+        return wrote
+
     def start_game(mut self) raises:
         if not self.game:
             self.game = Self.M.create()
+            var sv = self.game.value().save_version()
+            if sv > 0:
+                # read the autosave slot once so the store knows its files: SaveStore refuses to write a slot it has not looked
+                # at. The payload is not applied (load_state stays 0); app_load_autosave asks for it again.
+                _ = self.saves.begin_load(String(AUTOSAVE_SLOT), sv)
+                _ = self.saves.begin_load_meta(String(AUTOSAVE_SLOT))
             var own = self.game.value().actions_text()
             if own.byte_length() > 0:
                 # the game's own action map; a profile that has already arrived is put over it again
@@ -399,6 +540,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var failed = String()
             try:
                 self._step_mode(m, dt)
+                self.play_ms += dt * 1000.0
             except e:
                 failed = String(e)
             self.game = m^
@@ -495,10 +637,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo_want = True
         self.run_console(m)
         var frame = read_frame(self.input)
+        frame.dt_ms = min(dt, 0.1) * 1000.0
         self.input_times.apply(frame)
         var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
         if self.console.open:
             input = GameInput()  # the keys are typing
+        input.audio = self.audio_clock
         var intent = input.intent
         if self.photo.active:
             var up = Real(0)
@@ -512,6 +656,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.service_results(self.services.status(), self.services.collect())
         m.step_input(input, min(dt, 0.1))
         self.services.send_all(m.service_requests())
+        self.controls.apply(input)
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
         self.stats.add(SEG_AI, m.ai_ns())
@@ -577,6 +722,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 dl.text(Rect(8, 6 + lh * Float32(n), width - 16, lh), "] " + self.console.edit + "_", Color(1.0, 1.0, 0.6, 1.0), size)
         return dl^
 
+    def _count_memory(mut self):
+        """The asset categories of `memory` from where the data is kept."""
+        self.memory.font_bytes = len(self.font_data)
+        self.memory.audio_bytes = self.sim.mixer.clip_bytes()
+        self.memory.texture_gpu_bytes = self.game_renderer.value().tex_bytes if self.game_renderer else 0
+
     def _draw_photo(mut self, mut m: Self.M, target: WGPUTextureHandle, format: UInt32, aspect: Float32) raises:
         """A photo frame: the free camera through the photo pipeline (app/photo.mojo), no HUD (only the console, when
         open); a capture asked for is drawn at the capture size into its own texture and read back."""
@@ -641,6 +792,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             m.set_font_metrics(self.font_metrics.value())
             self.font_dirty = False
         var env = self.acc.ui_env(self.ui_env)
+        env.high_contrast = self.high_contrast
         m.set_ui_env(env)
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](self.boot.device(), format, view)
@@ -648,6 +800,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game_renderer.value().probe = self.probe_cube
         self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)
         self.game_renderer.value().reduce_motion = self.acc.access.reduce_motion
+        # a screen transition (#212); drawn only when the pipeline F has app/transition_post.mojo's stage
+        self.game_renderer.value().post_transition = for_access(m.transition(self.acc.access.reduce_motion), self.acc.access.reduce_motion)
         var t = now_ns()
         var items = m.scene()
         t = self.stats.lap(SEG_SCENE, t)
@@ -655,9 +809,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.game_renderer.value().push(it)
         t = self.stats.lap(SEG_PUSH, t)
         var f2 = self.input.is_key_pressed(KEY_F2)  # the edge is taken here, so a draw that skips frames cannot miss a tap
+        # a cancelled press is let go off the canvas, so the overlay's widget sees no release over itself and makes no click
+        var cancel = self.input_times.mouse_cancel[0]
         var over = m.overlay(
-            Float32(self.width), Float32(self.height), Float32(self.input.mouse_x), Float32(self.input.mouse_y),
-            self.input.is_mouse_button_pressed(MOUSE_LEFT), f2 and not self.overlay_key_was,
+            Float32(self.width), Float32(self.height), Float32(-1.0e6) if cancel else Float32(self.input.mouse_x),
+            Float32(-1.0e6) if cancel else Float32(self.input.mouse_y), self.input.is_mouse_button_pressed(MOUSE_LEFT),
+            f2 and not self.overlay_key_was,
         )
         self.overlay_key_was = f2
         var f3 = self.input.is_key_pressed(KEY_F3)
@@ -674,7 +831,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             for i in range(over.count()):
                 list.cmds.append(over.cmds[i].copy())
             if self.perf_shown:
-                var pl = perf_overlay(self.stats, 8.0, 8.0)
+                self._count_memory()
+                var pl = perf_overlay(self.stats, 8.0, 8.0, self.memory.lines())
                 for i in range(pl.count()):
                     list.cmds.append(pl.cmds[i].copy())
             self.hud.value().set(list, Float32(self.width), Float32(self.height))
@@ -711,6 +869,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         _ = self.stats.lap(SEG_DRAW, t)
 
     def _capture(mut self, format: UInt32) raises:
+        if self.thumb_every > 0 and self.mode == MODE_GAME:
+            self.thumb_count += 1
+            if self.thumb_count >= self.thumb_every and not self.want_capture and not self.capture_req and self.capture_ptr == 0:
+                self.thumb_count = 0
+                self.want_capture = True
+                self.thumb_capturing = True
         if self.want_capture and not self.capture_req:
             # Frames are read back from an app-owned target: headless Chrome cannot read a canvas texture.
             if self.capture and (self.capture_width != self.width or self.capture_height != self.height):
@@ -733,13 +897,29 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _finish_capture(mut self) raises:
         if self.capture_req and self.capture_req.value().ready():
             var req = self.capture_req.take()
-            self.capture_ptr = UInt64(Int(req.take()))
+            var ptr = UInt64(Int(req.take()))
+            if self.thumb_capturing:
+                # a thumbnail for the next autosave: shrunk here, the readback is unmapped and the page sees no capture
+                self.thumb_capturing = False
+                var fmt = self.surface.format() if not self.offscreen else WGPUTextureFormat.RGBA8Unorm
+                var bgra = fmt == WGPUTextureFormat.BGRA8Unorm or fmt == WGPUTextureFormat.BGRA8UnormSrgb
+                self.thumb = make_thumbnail(ptr, Int(self.capture_width), Int(self.capture_height), Int(padded_row_pitch(self.capture_width)), bgra, THUMB_W, THUMB_H)
+                self.capture.value().unmap()
+            else:
+                self.capture_ptr = ptr
 
     def frame(mut self, dt: Float64) raises -> Int32:
         """0 while the GPU is still being set up, 1 once a frame was drawn."""
         self.stats.begin()
+        self.stats.interval(dt * 1000.0)
         var t0 = now_ns()
         var rc = self._frame(dt)
+        # input to frame (#200): the oldest press this frame read happened `dt - t` before the frame started, and the frame's
+        # commands are out now (the display's own scan-out is not in it: the browser does not report it)
+        var first = self.input_times.earliest_ms()
+        if first >= 0.0:
+            var ms = max(dt * 1000.0 - first, 0.0)
+            self.stats.input_latency(Int64(ms * 1.0e6) + Int64(now_ns() - t0))
         # Every frame ends here, drawn or not: a key edge or a pointer movement lasts exactly one frame.
         self.input.begin_frame()
         self.input_times.clear()
@@ -830,17 +1010,17 @@ def app_take_export(app: UInt64, out_ptr: UInt64, cap: UInt64) abi("C") -> Int32
 @export
 def app_frame_stats(app: UInt64, out_ptr: UInt64) abi("C") -> Int32:
     """Frame timings and counters over the last 300 frames (app/frame_stats.mojo). Writes to `out_ptr`, as u64:
-    15 segments x [avg, p50, p95, p99, max ns, frames it ran in] in the order net, step, physics (inside step), scene, push,
-    hud, draw, present, frame, ai (inside step), audio, gpu_shadow, gpu_scene, gpu_post, gpu_frame; then 6 counters x
-    [last, avg, max] in the order draw calls, triangles, texture bytes, particles, bodies, ai agents. 15 * 6 + 6 * 3 = 108
-    u64 (864 bytes). A segment that never ran has count 0. Returns the frames in the ring."""
+    16 segments x [avg, p50, p95, p99, max ns, frames it ran in] in the order net, step, physics (inside step), scene, push,
+    hud, draw, present, frame, ai (inside step), audio, gpu_shadow, gpu_scene, gpu_post, gpu_frame, input (input to frame);
+    then 7 counters x [last, avg, max] in the order draw calls, triangles, texture bytes, particles, bodies, ai agents, long
+    frames. 16 * 6 + 7 * 3 = 117 u64 (936 bytes). A segment that never ran has count 0. Returns the frames in the ring."""
     return _app(app)[].stats.write(out_ptr)
 
 
 @export
 def app_frame_ring(app: UInt64, out_ptr: UInt64) abi("C") -> Int32:
-    """The frames in the ring, oldest first, 21 i64 each: the 15 segment times in ns (-1 = did not run) then the 6
-    counters. Room for 300 frames is 50400 bytes. Returns the number of frames written (scripts/frame_trace.py)."""
+    """The frames in the ring, oldest first, 23 i64 each: the 16 segment times in ns (-1 = did not run) then the 7
+    counters. Room for 300 frames is 55200 bytes. Returns the number of frames written (scripts/frame_trace.py)."""
     return _app(app)[].stats.write_ring(out_ptr)
 
 
@@ -849,7 +1029,9 @@ def app_input(
     app: UInt64, kind: Int32, key: Int32, action: Int32, mods: Int32, x: Float64, y: Float64
 ) abi("C"):
     """A DOM event, already translated to the GLFW codes InputState uses."""
-    _app(app)[].input.process_event(MojoInputEvent(kind, key, action, mods, x, y))
+    var a = _app(app)
+    var act = a[].input_times.record(kind, key, action, -1.0)  # a cancel (ACTION_CANCEL) is an up for InputState
+    a[].input.process_event(MojoInputEvent(kind, key, act, mods, x, y))
 
 
 @export
@@ -860,8 +1042,8 @@ def app_input_at(
     `event.timeStamp` minus the time of the frame before). A press keeps the time of its first down in the frame
     (`GameInput.press_ms`, docs/input.md)."""
     var a = _app(app)
-    a[].input_times.record(kind, key, action, t_ms)
-    a[].input.process_event(MojoInputEvent(kind, key, action, mods, x, y))
+    var act = a[].input_times.record(kind, key, action, t_ms)
+    a[].input.process_event(MojoInputEvent(kind, key, act, mods, x, y))
 
 
 @export
@@ -1171,6 +1353,105 @@ def app_set_ui(
 
 
 @export
+def app_suspend(app: UInt64, reason: Int32) abi("C") -> Int32:
+    """The page is hidden (reason 1) or being unloaded (2, `pagehide`): input is let go, `GameMode.on_suspend` runs, and the game's
+    autosave is written if it asks for one. 1 = an autosave was queued, 0 = none."""
+    return _app(app)[].suspend(Int(reason))
+
+
+@export
+def app_wall_clock(app: UInt64, unix_ms: Float64) abi("C"):
+    """The page's clock (`Date.now()`), written into the next autosave's metadata as its time (#214). The page sets it before
+    `app_suspend`; without it the time is 0."""
+    _app(app)[].wall_ms = unix_ms
+
+
+@export
+def app_thumbnail_every(app: UInt64, frames: Int32) abi("C"):
+    """Capture a THUMB_W x THUMB_H thumbnail every `frames` drawn game frames (one extra scene draw and a readback each time);
+    the next autosave carries the latest one. 0 (the default) captures none: headless runs and tests leave it off."""
+    var a = _app(app)
+    a[].thumb_every = max(Int(frames), 0)
+    a[].thumb_count = 0
+
+
+@export
+def app_play_ms(app: UInt64) abi("C") -> Float64:
+    """Play time of the run in ms: game frames since the start, on top of the autosave's when one was read."""
+    return _app(app)[].play_ms
+
+
+def _json_text(s: String) -> String:
+    var out = List[UInt8]()
+    out.append(34)
+    for b in s.as_bytes():
+        if b == 34 or b == 92:
+            out.append(92)
+            out.append(b)
+        elif b < 32:
+            var hex = String("0123456789abcdef").as_bytes()
+            for c in String("\\u00").as_bytes():
+                out.append(c)
+            out.append(hex[Int(b) >> 4])
+            out.append(hex[Int(b) & 15])
+        else:
+            out.append(b)
+    out.append(34)
+    return String(unsafe_from_utf8=out)
+
+
+@export
+def app_autosave_meta(app: UInt64) abi("C") -> Int32:
+    """The autosave slot's metadata as JSON {"present":B,"generation":N,"saved_at_ms":N,"play_ms":N,"summary":S,
+    "thumb_w":N,"thumb_h":N} in the text buffer (as read when the game started, or as the last autosave wrote it). Returns
+    the byte length."""
+    var a = _app(app)
+    var m = a[].autosave_meta.copy()
+    a[].out_text = String('{"present":') + String("true" if m.present else "false") + String(',"generation":') + String(m.generation) + String(',"saved_at_ms":') + String(m.saved_at_ms) + String(',"play_ms":') + String(m.play_ms) + String(',"summary":') + _json_text(m.summary) + String(',"thumb_w":') + String(m.thumb_w) + String(',"thumb_h":') + String(m.thumb_h) + String("}")
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_resume(app: UInt64, hidden_ms: Float64) abi("C"):
+    """Back in the foreground after `hidden_ms` (`GameMode.on_resume`)."""
+    var a = _app(app)
+    if a[].mode == MODE_GAME and a[].game:
+        a[].game.value().on_resume(hidden_ms)
+
+
+@export
+def app_load_autosave(app: UInt64) abi("C") -> Int32:
+    """Ask for the autosave slot; it is loaded into the game when the file arrives (`app_load_autosave_state`). 0 = asked."""
+    var a = _app(app)
+    if a[].mode != MODE_GAME or not a[].game:
+        return -1
+    var v = a[].game.value().save_version()
+    if v <= 0:
+        return -1
+    a[].load_state = 1
+    _ = a[].saves.begin_load(String(AUTOSAVE_SLOT), v)
+    return 0
+
+
+@export
+def app_load_autosave_state(app: UInt64) abi("C") -> Int32:
+    """0 idle, 1 waiting for the file, 2 loaded into the game, -1 failed (no file, damaged, or the game refused it)."""
+    return Int32(_app(app)[].load_state)
+
+
+@export
+def app_system_prefs(app: UInt64, reduce_motion: Int32, text_scale_pct: Int32, high_contrast: Int32) abi("C"):
+    """The system's preferences, once at start (`prefers-reduced-motion`, the root font size over 16 px as a percent,
+    `prefers-contrast: more`). Reduced motion and the text size become the first run's settings when there is no profile file;
+    high contrast goes to the game in `UiEnv.high_contrast` every run."""
+    var a = _app(app)
+    a[].prefs_set = True
+    a[].pref_reduce_motion = reduce_motion != 0
+    a[].pref_text_scale = Int(text_scale_pct)
+    a[].high_contrast = high_contrast != 0
+
+
+@export
 def app_release_input(app: UInt64) abi("C"):
     """The page lost focus: let go of every held key and button (their releases happen elsewhere and never arrive)."""
     _app(app)[].input.release_all()
@@ -1327,7 +1608,8 @@ def _text_of(ptr: UInt64, length: UInt64) -> String:
 @export
 def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     """Rebind from one line of text, `<action>[.<slot>] <source> [take]` (for example `jump key:KeyJ`, `move.up key:KeyI take`),
-    and save the profile. 0 = applied. n > 0 = n slots already use that control and nothing changed (their names, space
+    or change a player setting, `<action>.<trigger|toggle|invert_x|invert_y|sensitivity> <value>` (`look.invert_y on`), and save
+    the profile. 0 = applied. n > 0 = n slots already use that control and nothing changed (their names, space
     separated, are in the text buffer); `take` moves the control here instead. -1 = the line is wrong (printed)."""
     try:
         var a = _app(app)
@@ -1341,7 +1623,12 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
         var ai = a[].controls.actions.index(name)
         if ai < 0:
             raise Error("no action `" + name + "`")
-        var slot = slot_of(a[].controls.actions.actions[ai].kind, "main" if dot < 0 else String(words[0][byte = dot + 1 :]))
+        var sn = "main" if dot < 0 else String(words[0][byte = dot + 1 :])
+        if len(words) == 2 and (sn == "trigger" or sn == "toggle" or sn == "invert_x" or sn == "invert_y" or sn == "sensitivity"):
+            a[].controls.actions.set_option(name, sn, words[1])  # a player setting (docs/input.md "Triggers")
+            _ = a[].profile.save(a[].controls.actions.profile())
+            return 0
+        var slot = slot_of(a[].controls.actions.actions[ai].kind, sn)
         if slot < 0:
             raise Error("no such slot in `" + words[0] + "`")
         var clash = a[].controls.actions.rebind(name, slot, parse_source(words[1]), len(words) == 3)
@@ -1360,9 +1647,10 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
 
 @export
 def app_bindings_reset(app: UInt64) abi("C") -> Int32:
-    """Every action back to its default bindings; the saved profile is rewritten (empty). 0 = ok."""
+    """Every action back to its default bindings and settings; the saved profile is rewritten (empty). 0 = ok."""
     var a = _app(app)
     a[].controls.actions.reset()
+    a[].controls.actions.reset_options()
     return a[].profile.save(a[].controls.actions.profile())
 
 
@@ -1439,6 +1727,93 @@ def app_access_text(app: UInt64) abi("C") -> Int32:
     var a = _app(app)
     a[].out_text = a[].acc.access.rows()
     return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_display_caps(app: UInt64, caps: Int32) abi("C"):
+    """What the shell can apply (game/display.mojo DISPLAY_CAP_*), once at start before the profile arrives. A setting the
+    profile holds that the platform cannot do stays at its default."""
+    _app(app)[].display.caps = Int(caps)
+
+
+@export
+def app_display_set(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Change one display setting from `<key> <value>` (`window fullscreen`, `scale 75`, `vsync off`, `fps 60`) and save the
+    profile. 0 = applied; -3 = unknown key or value (DEV_INVALID); -5 = the platform cannot do it (DEV_UNSUPPORTED)."""
+    var a = _app(app)
+    var rc = a[].display.set_line(_text_of(ptr, length))
+    if rc != 0:
+        return Int32(rc)
+    a[].display_gen += 1
+    a[].profile.set_display(a[].display)
+    _ = a[].profile.save(a[].controls.actions.profile())
+    return 0
+
+
+@export
+def app_display_reset(app: UInt64) abi("C") -> Int32:
+    """Every display setting back to its default; the profile is rewritten without the display rows. 0 = ok."""
+    var a = _app(app)
+    var caps = a[].display.caps
+    a[].display = DisplaySettings()
+    a[].display.caps = caps
+    a[].display_gen += 1
+    a[].profile.set_display(a[].display)
+    return a[].profile.save(a[].controls.actions.profile())
+
+
+@export
+def app_display(app: UInt64) abi("C") -> Int32:
+    """The display settings as JSON {"window":"windowed","scale":100,"vsync":true,"fps":0,"caps":N} in the text buffer.
+    Returns its byte length."""
+    var a = _app(app)
+    a[].out_text = a[].display.json()
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_display_gen(app: UInt64) abi("C") -> Int32:
+    """Counts changes to the display settings; the shell applies them again when it moves."""
+    return Int32(_app(app)[].display_gen)
+
+
+@export
+def app_frame_due(app: UInt64, now_ms: Float64, refresh_ms: Float64) abi("C") -> Int32:
+    """1 if the display refresh at `now_ms` should run `app_frame` under the fps cap (game/display.mojo FrameCap), 0 to skip
+    it. With no cap every refresh is due."""
+    var a = _app(app)
+    return 1 if a[].frame_cap.due(now_ms, a[].display.fps, refresh_ms) else 0
+
+
+@export
+def app_memory_pages(app: UInt64, pages: UInt32, grows: UInt32) abi("C"):
+    """The module's linear memory size in 64 KiB pages and how many frames it grew in; the shell calls it once a frame."""
+    _app(app)[].memory.set_pages(Int(pages), Int(grows))
+
+
+@export
+def app_memory_report(app: UInt64) abi("C") -> Int32:
+    """The memory report (app/memory_report.mojo) as JSON {"pages":..,"peak_pages":..,"grows":..,"linear_bytes":..,"font":..,
+    "audio":..,"texture_gpu":..,"other":..} in the text buffer. Returns its byte length."""
+    var a = _app(app)
+    a[]._count_memory()
+    a[].out_text = a[].memory.json()
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_audio_clock(app: UInt64, played_frames: UInt64, rate: UInt32, latency_us: UInt32) abi("C"):
+    """The audio output's clock (game/rhythm.mojo): frames played since it started, its rate and the output latency. The
+    shell calls it before each `app_frame`; the game reads it as `GameInput.audio`."""
+    var a = _app(app)
+    a[].audio_clock = AudioClock(Int(rate), Int(played_frames), Int(latency_us), True)
+
+
+@export
+def app_beat_probe(bpm_milli: UInt32, beats_per_bar: UInt32, offset_ms: UInt32, step_us: UInt32, steps: UInt32) abi("C") -> UInt64:
+    """FNV-1a over the beat events of `steps` frames (game/rhythm.mojo `beat_probe`): tests/test_rhythm.mjs compares it with
+    the native build's value."""
+    return beat_probe(Int(bpm_milli), Int(beats_per_bar), Int(offset_ms), Int(step_us), Int(steps))
 
 
 @export

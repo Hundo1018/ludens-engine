@@ -26,7 +26,8 @@ comptime SEG_GPU_SHADOW = 11  # GPU time of the shadow passes (timestamp queries
 comptime SEG_GPU_SCENE = 12  # GPU time of the scene colour pass(es)
 comptime SEG_GPU_POST = 13  # GPU time of the post stages and the HUD pass
 comptime SEG_GPU_FRAME = 14  # GPU time from the first to the last timestamp of the frame
-comptime SEGMENTS = 15
+comptime SEG_INPUT = 15  # input to frame: from a press's event time to the end of the frame that read it (not part of `frame`)
+comptime SEGMENTS = 16
 comptime FRAME_RING = 300  # the last 300 frames: five seconds at 60 Hz
 comptime STAT_FIELDS = 6  # per segment: avg, p50, p95, p99, max (ns), frames it ran in
 
@@ -36,7 +37,9 @@ comptime CTR_TEXTURE_BYTES = 2  # bytes of every texture the renderer holds (all
 comptime CTR_PARTICLES = 3  # live particles, as the game reports them (GameMode.counters)
 comptime CTR_BODIES = 4  # physics bodies, as the game reports them
 comptime CTR_AI_AGENTS = 5  # AI agents that were active in the frame, as the game reports them
-comptime COUNTERS = 6
+comptime CTR_LONG_FRAMES = 6  # frames in the ring whose interval was over 1.5 times the target (`FrameStats.target_ms`)
+comptime COUNTERS = 7
+comptime LONG_FRAME_FACTOR = 1.5
 comptime CTR_FIELDS = 3  # per counter: last, avg, max over the frames in the ring
 
 
@@ -44,13 +47,13 @@ comptime CTR_FIELDS = 3  # per counter: last, avg, max over the frames in the ri
 def segment_name(seg: Int) -> String:
     var names: List[String] = [
         "net", "step", "physics", "scene", "push", "hud", "draw", "present", "frame", "ai", "audio",
-        "gpu_shadow", "gpu_scene", "gpu_post", "gpu_frame",
+        "gpu_shadow", "gpu_scene", "gpu_post", "gpu_frame", "input",
     ]
     return names[seg]
 
 
 def counter_name(c: Int) -> String:
-    var names: List[String] = ["draw_calls", "triangles", "texture_bytes", "particles", "bodies", "ai_agents"]
+    var names: List[String] = ["draw_calls", "triangles", "texture_bytes", "particles", "bodies", "ai_agents", "long_frames"]
     return names[c]
 
 
@@ -67,6 +70,10 @@ struct FrameStats(Movable):
     var audio_pending: Int64  # mixer render ns since the last frame ended; -1 = none
     var head: Int  # the slot the next frame goes to
     var filled: Int
+    var target_ms: Float64  # the frame interval aimed at (1000 / 60); an interval over 1.5 times it is a long frame
+    var long_ring: List[Bool]  # per ring slot: that frame's interval was long
+    var long_count: Int  # True entries in long_ring
+    var long_cur: Bool
 
     def __init__(out self):
         self.ring = List[Int64](length=FRAME_RING * SEGMENTS, fill=-1)
@@ -76,6 +83,10 @@ struct FrameStats(Movable):
         self.audio_pending = -1
         self.head = 0
         self.filled = 0
+        self.target_ms = 1000.0 / 60.0
+        self.long_ring = List[Bool](length=FRAME_RING, fill=False)
+        self.long_count = 0
+        self.long_cur = False
 
     def __init__(out self, *, deinit move: Self):
         self.ring = move.ring^
@@ -85,12 +96,28 @@ struct FrameStats(Movable):
         self.audio_pending = move.audio_pending
         self.head = move.head
         self.filled = move.filled
+        self.target_ms = move.target_ms
+        self.long_ring = move.long_ring^
+        self.long_count = move.long_count
+        self.long_cur = move.long_cur
 
     def begin(mut self):
         """Start a frame: forget a frame that raised before `end`. The counters keep the last frame's values until set
         (the texture bytes do not change from frame to frame)."""
         for s in range(SEGMENTS):
             self.cur[s] = -1
+
+    def interval(mut self, dt_ms: Float64):
+        """The time since the previous frame, as the shell measured it (app_frame's dt): over LONG_FRAME_FACTOR times `target_ms`
+        is a long frame, counted in CTR_LONG_FRAMES over the ring."""
+        self.long_cur = dt_ms > LONG_FRAME_FACTOR * self.target_ms
+
+    def input_latency(mut self, ns: Int64):
+        """One press's time from its event to the end of the frame that read it; a frame keeps its longest."""
+        if ns < 0:
+            return
+        if self.cur[SEG_INPUT] < ns:
+            self.cur[SEG_INPUT] = ns
 
     def set_counter(mut self, c: Int, v: Int):
         self.ctr_cur[c] = Int64(v)
@@ -122,6 +149,13 @@ struct FrameStats(Movable):
         var base = self.head * SEGMENTS
         for s in range(SEGMENTS):
             self.ring[base + s] = self.cur[s]
+        if self.long_ring[self.head]:
+            self.long_count -= 1
+        self.long_ring[self.head] = self.long_cur
+        if self.long_cur:
+            self.long_count += 1
+        self.long_cur = False
+        self.ctr_cur[CTR_LONG_FRAMES] = Int64(self.long_count)
         var cbase = self.head * COUNTERS
         for c in range(COUNTERS):
             self.ctr_ring[cbase + c] = self.ctr_cur[c]

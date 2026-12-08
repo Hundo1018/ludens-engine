@@ -23,8 +23,13 @@ Rules a load follows:
     says what was wrong, and the caller decides whether to use it. If no file is valid it is SAVE_CORRUPT.
   - neither file exists: SAVE_NOT_FOUND.
 
-A slot must be loaded (`begin_load`) before it is saved, so the store knows which file is free. Standard library only."""
+A slot must be loaded (`begin_load`) before it is saved, so the store knows which file is free.
+
+`save_with_meta` / `autosave_with_meta` also write the slot's metadata and thumbnail (platform/save_meta.mojo: time, play
+time, summary, pixels) into files of their own; `begin_load_meta` reads only the metadata, for a load screen, and
+`begin_load_thumbnail` the pixels. The save file's bytes are the same with or without them. Standard library only."""
 from platform.cloud_save import CloudSave
+from platform.save_meta import FNV_BASIS, SlotMeta, decode_meta, decode_thumb, encode_meta, encode_thumb, fnv1a64, get_uint, put_uint, thumb_hash
 from platform.packets import KIND_SAVE_READ, KIND_SAVE_WRITE, PACKET_HEADER, REQ_QUEUED, STATUS_NOT_FOUND, STATUS_OK, text_bytes
 
 comptime SAVE_MAGIC = 0x4556534C  # "LSVE" read as bytes 4C 53 56 45
@@ -47,26 +52,13 @@ comptime MAX_SLOT_NAME: Int = 32
 comptime DEFAULT_MAX_PAYLOAD: Int = 4 * 1024 * 1024
 
 
-def fnv1a64(data: List[UInt8], start: Int, end: Int, seed: UInt64) -> UInt64:
-    var h = seed
-    for i in range(start, end):
-        h = (h ^ UInt64(data[i])) * UInt64(0x100000001B3)
-    return h
+# what a SaveEvent answers
+comptime SAVE_WHAT_SLOT: Int = 0  # the save itself (begin_load, save, autosave, save_with_meta)
+comptime SAVE_WHAT_META: Int = 1  # begin_load_meta: `meta` is set, `payload` is empty
+comptime SAVE_WHAT_THUMB: Int = 2  # begin_load_thumbnail: `payload` is the RGBA rows, `meta` gives their size
 
-
-comptime FNV_BASIS = UInt64(0xCBF29CE484222325)
-
-
-def put_uint(mut out: List[UInt8], v: UInt64, bytes: Int):
-    for k in range(bytes):
-        out.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
-
-
-def get_uint(data: List[UInt8], pos: Int, bytes: Int) -> UInt64:
-    var v = UInt64(0)
-    for k in range(bytes):
-        v |= UInt64(data[pos + k]) << UInt64(8 * k)
-    return v
+# A request id is op * 8 + k; k picks the file: 0 / 1 the save files, 2 / 3 the metadata, 4 / 5 the thumbnail
+comptime _IDS_PER_OP: Int = 8
 
 
 def encode_save(version: Int, generation: Int, payload: List[UInt8]) -> List[UInt8]:
@@ -161,6 +153,8 @@ struct SaveEvent(Copyable, Movable):
     var generation: Int
     var needs_migration: Bool  # the payload's version is older than the build's, whatever the status (a backup can be older too)
     var payload: List[UInt8]
+    var what: Int  # SAVE_WHAT_*
+    var meta: SlotMeta  # SAVE_WHAT_META / SAVE_WHAT_THUMB
 
     def __init__(out self, op: Int, is_load: Bool, key: String, status: Int):
         self.op = op
@@ -172,6 +166,8 @@ struct SaveEvent(Copyable, Movable):
         self.generation = 0
         self.needs_migration = False
         self.payload = List[UInt8]()
+        self.what = SAVE_WHAT_SLOT
+        self.meta = SlotMeta()
 
     def usable(self) -> Bool:
         """True when `payload` holds a save the caller may use (after migrating it if status is SAVE_NEEDS_MIGRATION). A
@@ -207,6 +203,8 @@ struct _Op(Copyable, Movable):
     var write_target: Int
     var writes_left: Int
     var write_failed: Bool
+    var what: Int  # SAVE_WHAT_* of a load
+    var meta: SlotMeta  # a thumbnail load: the metadata that names it
 
     def __init__(out self, id: Int, key: String, is_load: Bool):
         self.id = id
@@ -223,6 +221,8 @@ struct _Op(Copyable, Movable):
         self.write_target = 0
         self.writes_left = 1
         self.write_failed = False
+        self.what = SAVE_WHAT_SLOT
+        self.meta = SlotMeta()
 
 
 def valid_slot_name(name: String) -> Bool:
@@ -249,6 +249,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
     var _ops: List[_Op]
     var _next_op: Int
     var _buf: List[UInt8]
+    var bytes_read: Int  # file bytes the storage has returned so far (what a load screen's listing costs)
 
     def __init__(out self, var cloud: Self.C, max_payload: Int = DEFAULT_MAX_PAYLOAD):
         self.cloud = cloud^
@@ -257,6 +258,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         self._slots = List[_Slot]()
         self._ops = List[_Op]()
         self._next_op = 1
+        self.bytes_read = 0
         self._buf = List[UInt8](length=PACKET_HEADER + HEADER_BYTES + max_payload, fill=0)
 
     def _slot(mut self, key: String) -> Int:
@@ -272,19 +274,29 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
     def _file(self, key: String, i: Int) -> String:
         return key + String(".") + String(i)
 
-    def _begin_load(mut self, key: String, current_version: Int) -> Int:
+    def _side(self, key: String, what: Int, i: Int) -> String:
+        """The name of file `i` of the metadata (what 1) or the thumbnail (what 2) of `key`."""
+        return key + (String(".m") if what == SAVE_WHAT_META else String(".t")) + String(i)
+
+    def _begin_load(mut self, key: String, current_version: Int, what: Int = SAVE_WHAT_SLOT) -> Int:
         var id = self._next_op
         self._next_op += 1
         var op = _Op(id, key, True)
         op.current_version = current_version
+        op.what = what
         for i in range(2):
-            if self.cloud.read_request(id * 2 + i, self._file(key, i)) != REQ_QUEUED:
-                self.last_error = String("storage refused the read of ") + self._file(key, i)
+            var name = self._file(key, i) if what == SAVE_WHAT_SLOT else self._side(key, what, i)
+            if self.cloud.read_request(id * _IDS_PER_OP + 2 * what + i, name) != REQ_QUEUED:
+                self.last_error = String("storage refused the read of ") + name
                 return -1
         self._ops.append(op^)
         return id
 
     def _begin_save(mut self, key: String, version: Int, payload: List[UInt8]) -> Int:
+        var no_meta = SlotMeta()
+        return self._begin_save(key, version, payload, no_meta, List[UInt8](), 0, 0)
+
+    def _begin_save(mut self, key: String, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8], tw: Int, th: Int) -> Int:
         if version < 1 or version > 0x7FFFFFFF:
             self.last_error = String("save version must be 1 or more")
             return -1
@@ -295,6 +307,24 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         if not self._slots[s].known:
             self.last_error = String("slot ") + key + String(" has not been loaded: a save could overwrite a file this build has not looked at (a newer build's save, or the only valid copy)")
             return -1
+        var meta_bytes = List[UInt8]()
+        var thumb_bytes = List[UInt8]()
+        if meta.present:
+            var m = meta.copy()
+            m.generation = self._slots[s].generation + 1
+            m.thumb_w = 0
+            m.thumb_h = 0
+            m.thumb_hash = 0
+            if len(thumb) > 0:
+                try:
+                    thumb_bytes = encode_thumb(thumb, tw, th)
+                except e:
+                    self.last_error = String(e)
+                    return -1
+                m.thumb_w = tw
+                m.thumb_h = th
+                m.thumb_hash = thumb_hash(thumb_bytes)
+            meta_bytes = encode_meta(m)
         var id = self._next_op
         self._next_op += 1
         var op = _Op(id, key, False)
@@ -303,11 +333,21 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         op.write_target = self._slots[s].target
         var bytes = encode_save(version, op.write_generation, payload)
         var both = self._slots[s].repair_both
-        var accepted = self.cloud.write_request(id * 2, self._file(key, op.write_target), UInt64(Int(bytes.unsafe_ptr())), len(bytes))
+        var base = id * _IDS_PER_OP
+        var accepted = self.cloud.write_request(base, self._file(key, op.write_target), UInt64(Int(bytes.unsafe_ptr())), len(bytes))
         if accepted == REQ_QUEUED and both:
-            accepted = self.cloud.write_request(id * 2 + 1, self._file(key, 1 - op.write_target), UInt64(Int(bytes.unsafe_ptr())), len(bytes))
+            accepted = self.cloud.write_request(base + 1, self._file(key, 1 - op.write_target), UInt64(Int(bytes.unsafe_ptr())), len(bytes))
             op.writes_left = 2
-        _ = len(bytes)  # keep the buffer alive until the backend has copied it
+        # metadata and thumbnail go to the same file number as the save: the other copy describes the other save file
+        if accepted == REQ_QUEUED and len(meta_bytes) > 0:
+            accepted = self.cloud.write_request(base + 2, self._side(key, SAVE_WHAT_META, op.write_target), UInt64(Int(meta_bytes.unsafe_ptr())), len(meta_bytes))
+            op.writes_left += 1
+        if accepted == REQ_QUEUED and len(thumb_bytes) > 0:
+            accepted = self.cloud.write_request(base + 4, self._side(key, SAVE_WHAT_THUMB, op.write_target), UInt64(Int(thumb_bytes.unsafe_ptr())), len(thumb_bytes))
+            op.writes_left += 1
+        _ = len(bytes)  # keep the buffers alive until the backend has copied them
+        _ = len(meta_bytes)
+        _ = len(thumb_bytes)
         if accepted != REQ_QUEUED:
             self.last_error = String("storage refused the write of ") + self._file(key, op.write_target)
             self._slots[s].known = False
@@ -342,6 +382,37 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         """Write the AUTOSAVE_SLOT run slot. Call it at a safe point: between ticks, never inside one."""
         return self._begin_save(String("run/") + String(AUTOSAVE_SLOT), version, payload)
 
+    def save_with_meta(mut self, slot: String, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8] = List[UInt8](), thumb_w: Int = 0, thumb_h: Int = 0) -> Int:
+        """`save`, plus the slot's metadata (`meta.present` must be True; its generation and thumbnail fields are filled in
+        here) and, when `thumb` is not empty, a `thumb_w` x `thumb_h` RGBA thumbnail. One event when every file is written."""
+        if not valid_slot_name(slot):
+            self.last_error = String("invalid slot name `") + slot + String("`")
+            return -1
+        return self._begin_save(String("run/") + slot, version, payload, meta, thumb, thumb_w, thumb_h)
+
+    def autosave_with_meta(mut self, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8] = List[UInt8](), thumb_w: Int = 0, thumb_h: Int = 0) -> Int:
+        return self._begin_save(String("run/") + String(AUTOSAVE_SLOT), version, payload, meta, thumb, thumb_w, thumb_h)
+
+    def begin_load_meta(mut self, slot: String) -> Int:
+        """Read only the metadata of run slot `slot` (two small files, no save and no pixels). The event has `what`
+        SAVE_WHAT_META, status SAVE_OK with `meta` set, or SAVE_NOT_FOUND with an empty `meta` (no metadata: an older
+        build's save, a `save` without it, or no save). It does not count as a load: `save` still needs `begin_load`."""
+        if not valid_slot_name(slot):
+            self.last_error = String("invalid slot name `") + slot + String("`")
+            return -1
+        return self._begin_load(String("run/") + slot, 0, SAVE_WHAT_META)
+
+    def begin_load_thumbnail(mut self, slot: String, meta: SlotMeta) -> Int:
+        """Read the thumbnail that `meta` (from `begin_load_meta`) names. The event's `payload` is `meta.thumb_w` x
+        `meta.thumb_h` RGBA, or empty with SAVE_NOT_FOUND when there is none or it belongs to another write."""
+        if not valid_slot_name(slot):
+            self.last_error = String("invalid slot name `") + slot + String("`")
+            return -1
+        var id = self._begin_load(String("run/") + slot, 0, SAVE_WHAT_THUMB)
+        if id > 0:
+            self._ops[len(self._ops) - 1].meta = meta.copy()
+        return id
+
     def begin_load_profile(mut self, current_version: Int) -> Int:
         return self._begin_load(String("profile"), current_version)
 
@@ -368,7 +439,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
             var status = Int(self._buf[5])
             var oi = -1
             for i in range(len(self._ops)):
-                if self._ops[i].id == rid // 2:
+                if self._ops[i].id == rid // _IDS_PER_OP:
                     oi = i
             if oi < 0:
                 continue
@@ -393,6 +464,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
                 self._ops[oi].got[f] = True
                 self._ops[oi].status[f] = status
                 if status == STATUS_OK:
+                    self.bytes_read += n - PACKET_HEADER
                     self._ops[oi].data[f] = List[UInt8](length=n - PACKET_HEADER, fill=0)
                     for k in range(n - PACKET_HEADER):
                         self._ops[oi].data[f][k] = self._buf[PACKET_HEADER + k]
@@ -409,7 +481,9 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
             if op.is_load:
                 var ev = SaveEvent(op.id, True, op.key, SAVE_CORRUPT)
                 ev.message = String("a file of ") + op.key + String(" is larger than max_payload (") + String(self.max_payload) + String(" bytes) and was dropped by the storage; raise max_payload to load it")
-                self._slots[self._slot(op.key)].known = False  # an unread file may hold the newest save: no write over it
+                ev.what = op.what
+                if op.what == SAVE_WHAT_SLOT:
+                    self._slots[self._slot(op.key)].known = False  # an unread file may hold the newest save: no write over it
                 failed.append(ev^)
             else:
                 keep.append(op^)
@@ -420,7 +494,39 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
     def _remove(mut self, oi: Int):
         _ = self._ops.pop(oi)
 
+    def _finish_side(mut self, oi: Int) -> SaveEvent:
+        """A metadata or thumbnail load: no slot bookkeeping changes."""
+        var what = self._ops[oi].what
+        var ev = SaveEvent(self._ops[oi].id, True, self._ops[oi].key, SAVE_NOT_FOUND)
+        ev.what = what
+        if what == SAVE_WHAT_META:
+            for i in range(2):
+                if self._ops[oi].status[i] != STATUS_OK:
+                    continue
+                var m = decode_meta(self._ops[oi].data[i])
+                if m.present and (not ev.meta.present or m.generation > ev.meta.generation):
+                    ev.meta = m^
+            if ev.meta.present:
+                ev.status = SAVE_OK
+                ev.generation = ev.meta.generation
+            return ev^
+        ev.meta = self._ops[oi].meta.copy()
+        if ev.meta.thumb_w == 0:
+            return ev^
+        for i in range(2):
+            if self._ops[oi].status[i] != STATUS_OK:
+                continue
+            var px = decode_thumb(self._ops[oi].data[i], ev.meta.thumb_hash)
+            if len(px) == ev.meta.thumb_w * ev.meta.thumb_h * 4:
+                ev.payload = px^
+                ev.status = SAVE_OK
+                return ev^
+        ev.message = String("the thumbnail of ") + ev.key + String(" is missing or from another write")
+        return ev^
+
     def _finish_load(mut self, oi: Int) -> SaveEvent:
+        if self._ops[oi].what != SAVE_WHAT_SLOT:
+            return self._finish_side(oi)
         var op_id = self._ops[oi].id
         var op_key = self._ops[oi].key.copy()
         var current = self._ops[oi].current_version

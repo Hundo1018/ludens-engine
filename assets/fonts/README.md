@@ -22,7 +22,9 @@ Rebuild (same bytes with the pinned Pillow; the sha256 below is checked by `pixi
 pixi run -e wasm python3 scripts/assets/convert_font.py NotoSansTC-Regular.otf assets/fonts/NotoSansTC-Regular-24.lfont
 ```
 
-`NotoSansTC-Regular-24.lfont`: em 24 px, spread 4 px, 5984 glyphs (Latin, Latin-1, 408 Big5 symbols, 5401 Big5 level 1
-ideographs, the box glyph), atlas 2048 x 3104, 6 476 720 bytes (1 836 745 gzip),
-sha256 `85498b0b8644fb71b501ea0931863f20761bab3654541840c64d3ec622f55673`.
+`NotoSansTC-Regular-24.lfont`: format v2 (#198), em 24 px, spread 4 px, 5984 glyphs (Latin, Latin-1, 408 Big5 symbols, 5401 Big5 level 1
+ideographs, the box glyph), cap height 17.592 px and x height 13.032 px at em, 3351 kerning pairs between Latin glyphs (GPOS
+`kern`, read by `scripts/assets/otf_kern.py`), atlas 2048 x 3104, 6 516 944 bytes (1 832 154 `gzip -9`),
+sha256 `6b62f3a060ac10909c32a7affa5681df50ddd1baa3cbcbae59a003434a7a2f37`. The atlas bytes are the same as the v1 file's
+(sha256 `85498b0b...`); v2 adds the two heights and the pair table.
 Four code points of the requested set have no outline in the font and are not in the file: U+02CD, U+203E, U+223C, U+2252.

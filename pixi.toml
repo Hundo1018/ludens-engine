@@ -90,7 +90,7 @@ test-rich-text = "python3 scripts/test_native.py rich_text"
 test-spawn = "python3 scripts/test_native.py game_spawn"
 test-feel = "python3 scripts/test_native.py game_feel"
 test-ui = "python3 scripts/test_native.py"
-test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls game_input action_map camera_view input_path game_mode mesh_pass debug_view ao_bake palette_table"
+test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls game_input game_transition game_display game_deck game_dialogue_view game_rhythm input_triggers action_map camera_view input_path game_mode mesh_pass debug_view ao_bake palette_table"
 # #119: data tables (game/table.mojo), live tuning (game/tuning.mojo, game/tuning_panel.mojo), the generated accessors and `ludens check` on tables.
 gen-table = "python3 scripts/gen_table.py"
 # #117: game/demo_actions.mojo is game/data/demo.actions embedded as a constant
@@ -157,6 +157,8 @@ test-tier2-native = "python3 scripts/test_native.py terrain_native tier2_native"
 # #140: stitched terrain vertices, decal triangles and trail records, native against wasm64 (equal bytes)
 tier2-same = "python3 scripts/tier2_same.py"
 game-shot = "python3 scripts/game_shot.py"
+# #204: the offline web build (scripts/offline_sw.py) in headless Chrome: reload with the server down, the next build replaces the cache
+test-offline = { cmd = "python3 scripts/offline_sw.py --selftest && python3 scripts/offline_check.py", depends-on = ["build-wasm"] }
 tuning-web = "python3 scripts/tuning_web.py"
 # #116: the HUD text at 100 % and 200 %, in English and Traditional Chinese, pseudo-localized, with a safe area (frames in build/shots/text_*.png)
 text-shot = "python3 scripts/text_shot.py"
@@ -223,12 +225,20 @@ test-telemetry = "python3 scripts/test_native.py platform_telemetry outbox_forwa
 test-net = "node tests/test_net.mjs"
 # platform/ seams (docs/platform.md), standard library only: one Transport send / poll script over the memory pipe, UDP
 # and TCP on loopback; then the local identity, achievements, cloud save and lobby implementations.
-test-transport = "python3 scripts/test_native.py platform_transport platform_services platform_save platform_device platform_store"
+test-transport = "python3 scripts/test_native.py platform_transport platform_services platform_save platform_save_meta platform_save_sync platform_device platform_store"
 test-build = "python3 tests/test_build.py"
 # #115 (E21): window.game under node, divergence trace, `ludens sim` batch runner (docs/automation.md); builds build/app.wasm first.
 test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["build-wasm"] }
 # #117 (E23): axes, gamepad / on-screen pad events, rebinding and the saved profile through window.game (docs/input.md); builds build/app.wasm first.
 test-input = { cmd = "python3 scripts/test_input.py", depends-on = ["build-wasm"] }
+test-suspend = { cmd = "python3 scripts/test_suspend.py", depends-on = ["build-wasm"] }
+test-display = { cmd = "python3 scripts/test_suspend.py display", depends-on = ["build-wasm"] }
+# #217: the beat events of the wasm64 build against the native value (tests/game_rhythm.mojo), the audio clock export
+test-rhythm = { cmd = "python3 scripts/test_suspend.py rhythm", depends-on = ["build-wasm"] }
+# #219: the memory report through the wasm64 app (tests/test_memory.mjs)
+test-memory = { cmd = "python3 scripts/test_suspend.py memory", depends-on = ["build-wasm"] }
+# #219: Aseprite JSON exports to the atlas packer's manifest, on a generated export with 3 tags
+test-aseprite = "python3 scripts/assets/convert_aseprite.py --selftest"
 # #118 (E24): accessibility. Settings and their profile rows, camera shake, captions, the CPU side of the colour-blind and flash filters (standard
 # library + ui/), then the host side (text scale into the HUD, volumes and mono into the mixer, events into captions; links miniaudio).
 # #153: asset import rules (triangles, bones, materials, texture size, names) and per-platform variants, on generated glb / png
@@ -242,6 +252,10 @@ test-bug-report = "rm -rf build/playtest && mkdir -p build/playtest && python3 s
 test-streaming = "python3 scripts/test_native.py streaming && node --no-warnings tests/test_stream_host.mjs"
 # #118: the colour-blind stage, the flash limiter and the reduce-motion flag on lavapipe, pixel by pixel against the CPU model
 test-access-gpu = "python3 scripts/test_native.py access_native"
+# #198: HUD text on lavapipe (plain, outline, shadow, kerning and tabular digits) against the CPU model of ui/sdf_font.mojo, pixel by pixel
+test-text-gpu = "python3 scripts/test_native.py text_gpu_native"
+# #212: the transition stage on lavapipe (fades, cross-fade, wipes, circle) against game/transition.mojo, pixel by pixel
+test-transition-gpu = "python3 scripts/test_native.py transition_native"
 # #118: the settings, profile file, captions, shake and the mixed audio through the wasm64 app under node; builds build/app.wasm first
 test-access-app = { cmd = "python3 scripts/test_access.py", depends-on = ["build-wasm"] }
 # #118: one source change at a time; the covering test must fail (not in CI: about 6 minutes of builds)

@@ -34,5 +34,6 @@ def simulate[M: GameMode](seeds: List[UInt64], ticks: Int, scene: String, input:
         if not m.reset(seed, scene):
             raise Error("sim: this game has no seeds or scenes (GameMode.reset returned False)")
         for frame in range(ticks):
-            m.step_input(GameInput.from_intent(input.at(frame)), 1.0 / 60.0)
+            var gi = GameInput.from_intent(input.at(frame))
+            m.step_input(gi, 1.0 / 60.0)
         print(String('{"seed":') + String(seed) + String(',"state":') + m.state() + String("}"))

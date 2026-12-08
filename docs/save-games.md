@@ -84,6 +84,58 @@ needs to know which file is free. Loading a slot first is also how a game lists 
 Slot names are 1-32 of `A-Z a-z 0-9 - _`. The profile (settings, unlocks) is a separate slot with its own version and
 generation: a corrupt run slot does not touch it (tested). Call `autosave` at a safe point, between ticks and not inside one.
 
+## Suspend, resume and the autosave (#199)
+
+The web shell calls `app_suspend(1)` when the page is hidden (`visibilitychange`) and `app_suspend(2)` on `pagehide`, and
+`app_resume(hidden_ms)` when it is shown again. `app_suspend` lets go of every held key and calls `GameMode.on_suspend(reason)`;
+a game that returns True (and has `save_version` > 0) gets its `save_state` written to the autosave slot right then. The
+default `on_suspend` returns False: a game that never asked keeps its current behaviour. `on_resume(hidden_ms)` is where a game
+decides whether to stay paused; the demo stays paused (it pauses in `on_suspend`).
+
+`SaveStore` refuses to write a slot it has not read, so the host reads the autosave slot once when the game starts (the payload
+is not applied). `app_load_autosave` asks for it again and loads it into the game when the file arrives;
+`app_load_autosave_state` reports 0 idle, 1 waiting, 2 loaded, -1 failed (no file, damaged, older version, or the game refused
+it). `window.game`: `suspend(reason)`, `resume(ms)`, `loadAutosave()`, `autosaveState()`.
+
+`tests/test_suspend.mjs` (`pixi run -e wasm test-suspend`): run the demo 93 frames, suspend, check that `saves/run/auto.0` is
+written and 30 more frames change nothing; a second module instance on the same storage loads the autosave and reaches the
+same state hash.
+
+## Slot metadata for a load screen (#214)
+
+`platform/save_meta.mojo` describes a slot without its save: `SlotMeta` holds the time it was written (`saved_at_ms`, the
+host's Unix clock), the play time (`play_ms`), a summary the game writes (`GameMode.save_summary`, e.g. chapter and place) and
+the size and checksum of a thumbnail. They live in files of their own beside the slot, so the save file's bytes and checksum
+are the same with or without them:
+
+| file | what | size |
+|---|---|---|
+| `<key>.0`, `<key>.1` | the save (unchanged) | 30 + payload |
+| `<key>.m0`, `<key>.m1` | metadata, written to the same file number as the save it describes | 48 + summary (at most 1024 bytes, cut on a character boundary) + 8 |
+| `<key>.t0`, `<key>.t1` | the thumbnail, RGBA rows, when the save had one | 8 + w * h * 4 + 8 (320x180: 230,416 bytes) |
+
+`SaveStore.save_with_meta(slot, version, payload, meta, thumb, w, h)` and `autosave_with_meta` write them with the save (one
+event once every file is written). `begin_load_meta(slot)` reads only the two metadata files; its event has `what ==
+SAVE_WHAT_META`, `status` SAVE_OK and `meta`, or SAVE_NOT_FOUND and an empty `meta` for a save written without metadata (every
+save from before #214, or a plain `save`). It does not count as a load: `save` still needs `begin_load`.
+`begin_load_thumbnail(slot, meta)` reads the pixels the metadata names; a thumbnail whose checksum is not `meta.thumb_hash`
+(from another write) is refused. A cut metadata write leaves the other copy, which is listed instead; a plain `save` after a
+`save_with_meta` leaves the older metadata in place, so compare `meta.generation` with the load's when that matters.
+
+The host (app/main.mojo) writes metadata with every autosave on suspend: the time from `app_wall_clock(ms)` (the web shell sets
+`Date.now()` before `app_suspend`), `play_ms` (game frames since the start, carried on from the autosave's metadata, read
+when the game starts), and the game's summary. Thumbnails are off by default: `app_thumbnail_every(frames)` captures one every
+`frames` drawn game frames (one extra scene draw and a readback each time), shrunk in the module to 320x180 by
+`make_thumbnail` (cropped to 16:9 around the centre, box average, BGRA swapped); the next autosave carries the latest one.
+`window.game`: `wallClock(ms)`, `thumbnailEvery(frames)`, `playMs()`, `autosaveMeta()` (`app_autosave_meta`, JSON).
+
+Measured (`tests/platform_save_meta.mojo`, `pixi run -e wasm test-transport`, 20 checks): listing 10 slots, each with a
+4,000-byte save and a 320x180 thumbnail, read 620 bytes (10 metadata files of 62 bytes) against 40,300 bytes of saves and
+2,304,160 of thumbnails; the save file of a slot written with and without metadata is byte for byte the same.
+`tests/test_suspend.mjs` checks the autosave's metadata (time, play time 1,550 ms after 93 frames, summary `arena, tick 93`,
+no thumbnail file) and that a second instance reads it at start. `pixi run -e wasm game-shot` turns thumbnails on in headless
+Chrome: `saves/run/auto.t0` is 230,416 bytes with 555 colours, `auto.m0` 71 bytes.
+
 ## Storage backends
 
 | backend | where | notes |
@@ -110,3 +162,6 @@ uninterrupted run.
 - Two devices writing one slot (a cloud save conflict) is still open (`docs/platform.md`).
 - No encryption or signing: the checksum detects damage, not tampering.
 - The profile has no migration example beyond the shared chain; it uses the same `Migrator` mechanism.
+
+A slot kept both on the device and in a `CloudSave`: `platform/save_sync.mojo` says which copy to use or hands both to the
+game on a conflict (`docs/offline.md`).
