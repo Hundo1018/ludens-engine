@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (30 modules)
+### game (32 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -38,6 +38,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
 | `game/photo_camera.mojo` | Photo mode (docs/console.md, issue #146): a free camera inside a bound, lens and picture settings, and the size of the capture. | PhotoMode | AGENT.md, docs/console.md | tests/console.mojo, tests/photo_native.mojo |
+| `game/remote_config.mojo` | Remote config cells into a data table (docs/live-ops.md, issue #149): all of a config's cells for one table, or none. | apply_config | AGENT.md, docs/live-ops.md | tests/live_ops.mojo |
+| `game/score_check.mojo` | Server-side check of a submitted run (docs/live-ops.md, issue #149): replay the inputs and compare the result. | RunCheck, RunRecord, decode_run, encode_run, replay_hash, verify_run | AGENT.md, docs/live-ops.md | tests/live_ops.mojo |
 | `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |
@@ -63,12 +65,12 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `ui/testing.mojo` | Deterministic helpers for testing ui/ (ludens-engine #17): a seeded generator, random layout trees and a hash of the rectangles they lay out to. | Lcg, box, fnv, font_parity_hashes, hash_tree, layout_parity_hash (+2) |  | tests/ui_layout.mojo |
 | `ui/text.mojo` | Line breaking for UI text (ludens-engine #17): UTF-8 decoding and greedy wrapping with CJK rules. | Cp, GlyphMetrics, Line, break_lines, decode_utf8, is_space (+4) |  | tests/ui_loc.mojo, tests/ui_text.mojo |
 
-### platform (26 modules)
+### platform (27 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
 | `platform/achievements.mojo` | The Achievements seam (docs/platform.md): achievements and integer stats, in one seam because every listed backend (Steam, Google Play Games) has both. | Achievements, CheatGuard, LocalAchievements | docs/console.md, docs/platform.md, docs/store-ads.md | tests/console.mojo, tests/platform_services.mojo |
-| `platform/ads.mojo` | The Ads seam (docs/store-ads.md): full-screen and rewarded ads, and a banner, through the platform's ad network (Google AdMob on Android). | Ads, MemoryAds, unit_ok | AGENT.md, docs/store-ads.md | tests/platform_store.mojo |
+| `platform/ads.mojo` | The Ads seam (docs/store-ads.md): full-screen and rewarded ads, and a banner, through the platform's ad network (Google AdMob on Android). | Ads, MemoryAds, unit_ok | AGENT.md, docs/live-ops.md, docs/store-ads.md | tests/platform_store.mojo |
 | `platform/camera.mojo` | The Camera seam (docs/platform.md, "Device seams"): RGBA8 video frames copied into a buffer the game owns. | Camera, MemoryCamera | docs/platform.md | tests/platform_device.mojo |
 | `platform/cloud_save.mojo` | The CloudSave seam (docs/platform.md): named slots of bytes (for example the output of ludens-core's ld_world_save), written and read asynchronously. | CloudSave, MemoryCloudSave | docs/platform.md, docs/store-ads.md | tests/game_save.mojo, tests/platform_save.mojo, tests/platform_services.mojo |
 | `platform/crash_report.mojo` | Crash reports (docs/telemetry.md, issue #147): saved when the game crashes, sent on the next launch. | CrashFrame, CrashReport, CrashReporter, CrashUpload, decode_crash, encode_crash (+1) | AGENT.md, docs/telemetry.md | tests/platform_telemetry.mojo |
@@ -76,6 +78,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/file_cloud_save.mojo` | CloudSave over a directory of files, for the native build (docs/save-games.md). | FileCloudSave, valid_path | docs/platform.md, docs/save-games.md | tests/platform_save.mojo |
 | `platform/haptics.mojo` | The Haptics seam (docs/platform.md, "Device seams"): vibrate a phone, rumble a gamepad. | Haptics, MemoryHaptics, pack_wave, pattern_ok, wave_ok, wave_to_pattern | docs/platform.md | tests/platform_device.mojo |
 | `platform/identity.mojo` | The Identity seam (docs/platform.md): who the player is on this backend, and a token a game server can verify. | Identity, LocalIdentity | docs/platform.md, docs/store-ads.md | tests/platform_services.mojo |
+| `platform/live_ops.mojo` | Remote config and A/B buckets (docs/live-ops.md, issue #149). | Experiment, Override, RemoteConfig, ab_bucket | AGENT.md, docs/live-ops.md | tests/live_ops.mojo |
 | `platform/lobby.mojo` | The Lobby seam (docs/platform.md): create, join and leave a named lobby, and hear who else is in it. | Lobby, MemoryLobby, MemoryLobbyHub | docs/platform.md | tests/platform_services.mojo |
 | `platform/microphone.mojo` | The Microphone seam (docs/platform.md, "Device seams"): mono f32 samples, nominally in [-1, 1], taken once per tick. | MemoryMicrophone, Microphone | docs/platform.md | tests/platform_device.mojo |
 | `platform/motion.mojo` | The Motion seam: accelerometer, gyroscope and orientation, read once per tick (docs/platform.md, "Device seams"). | MemoryMotion, Motion | docs/platform.md | tests/platform_device.mojo |
@@ -86,8 +89,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/save_store.mojo` | Save games over the CloudSave seam (docs/save-games.md, issue #122): slots, an autosave slot, a profile kept apart from the run saves, a version per save with a stepwise migration chain, a checksum, and a write that n... | DecodedFile, Migrator, SaveEvent, SaveStore, decode_save, encode_save (+5) | AGENT.md, docs/capability-gaps.md, docs/save-games.md | tests/console.mojo, tests/game_save.mojo, tests/outbox_forward.mojo |
 | `platform/screen.mojo` | The Screen seam: fullscreen, orientation lock, wake lock (docs/platform.md, "Device seams"). | MemoryScreen, Screen, op_cap | docs/platform.md | tests/platform_device.mojo |
 | `platform/socket.mojo` | libc sockets for the native Transport backends (platform/transport_udp.mojo, platform/transport_tcp.mojo), through `external_call`. | SockAddr, bind_to, close_fd, connect_to, errno, local_port (+6) | docs/platform.md | tests/platform_transport.mojo |
-| `platform/store.mojo` | The Store seam (docs/store-ads.md): in-app purchases through the platform's store (Google Play Billing on Android). | MemoryStore, Product, Purchase, Store, parse_products, parse_purchases (+3) | AGENT.md, docs/store-ads.md | tests/platform_store.mojo |
-| `platform/telemetry.mojo` | Telemetry events (docs/telemetry.md, issue #147): opt-in, a bounded queue, batches sent over the Transport seam. | TelEvent, Telemetry, clip_ascii, install_id_from, install_id_text | AGENT.md, docs/telemetry.md | tests/outbox_forward.mojo, tests/platform_telemetry.mojo |
+| `platform/store.mojo` | The Store seam (docs/store-ads.md): in-app purchases through the platform's store (Google Play Billing on Android). | MemoryStore, Product, Purchase, Store, parse_products, parse_purchases (+3) | AGENT.md, docs/live-ops.md, docs/store-ads.md | tests/platform_store.mojo |
+| `platform/telemetry.mojo` | Telemetry events (docs/telemetry.md, issue #147): opt-in, a bounded queue, batches sent over the Transport seam. | TelEvent, Telemetry, clip_ascii, install_id_from, install_id_text | AGENT.md, docs/telemetry.md | tests/live_ops.mojo, tests/outbox_forward.mojo, tests/platform_telemetry.mojo |
 | `platform/transport.mojo` | The Transport seam (docs/platform.md): one connection to one peer that carries byte messages. | Transport, copy_bytes, poll_bytes, send_bytes | docs/platform.md, docs/telemetry.md | tests/outbox_forward.mojo, tests/platform_telemetry.mojo, tests/platform_transport.mojo |
 | `platform/transport_memory.mojo` | In-memory Transport backend: two ends of one pipe in the same process, for tests and for a local game whose server runs in the same program. | MemoryPipe, MemoryTransport | docs/platform.md | tests/outbox_forward.mojo, tests/platform_telemetry.mojo, tests/platform_transport.mojo |
 | `platform/transport_tcp.mojo` | Native TCP Transport backend: one TCP stream carrying messages framed as [u32 little-endian length][payload] (libc, platform/socket.mojo). | TcpListener, TcpTransport | docs/platform.md | tests/platform_transport.mojo |

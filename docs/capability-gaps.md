@@ -108,7 +108,7 @@ the others are not.
 | #146 | in-game console and cheats (debug builds), photo mode: built, `docs/console.md` |
 | #147 | telemetry and crash reporting (opt-in; core `diag/outbox` and `gameplay/blackbox` get a transport): built, `docs/telemetry.md` |
 | #148 | mod support: wasm mods in a checked instance, a narrow versioned mod API |
-| #149 | live operations, monetization (store seam, receipts verified by a backend) and anti-cheat |
+| #149 | live operations, monetization (store seam, receipts verified by a backend) and anti-cheat; remote config, A/B buckets, content packs and the run check exist (`docs/live-ops.md`), the receipt backend does not |
 
 Development tooling gaps (wasm crash symbolication, project template, API docs for game developers, multiplayer test
 harness, wasm memory profiling, store release pipelines, a Windows shell, a scripting layer, asset licence tracking)
