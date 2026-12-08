@@ -10,12 +10,12 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (31 modules)
+### game (32 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
 | `game/access.mojo` | The player's accessibility settings (ludens-engine #118): one struct a game's options screen reads and writes, one text form that goes into the player profile file next to the input bindings, and the numbers the host... | Access, access_rows, join_profile, without_access_rows | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/access_native.mojo |
-| `game/access_filters.mojo` | The arithmetic of the accessibility post stages (app/access_post.mojo) on the CPU (ludens-engine #118): the reference the GPU stages are checked against, and the measure the flash limiter is judged by. | cb_matrix, colorblind_apply, flash_count, flash_limit, linear_to_srgb, luminance (+2) | README.md, docs/accessibility.md | tests/access.mojo, tests/access_native.mojo |
+| `game/access_filters.mojo` | The arithmetic of the accessibility post stages (app/access_post.mojo) on the CPU (ludens-engine #118): the reference the GPU stages are checked against, and the measure the flash limiter is judged by. | cb_matrix, colorblind_apply, flash_count, flash_limit, linear_to_srgb, luminance (+2) | README.md, docs/accessibility.md | tests/access.mojo, tests/access_native.mojo, tests/game_transition.mojo |
 | `game/action_map.mojo` | Input actions by intent (ludens-engine #117). | Action, ActionMap, Binding, InputBuffer, InputContext, InputFrame (+11) | README.md, AGENT.md, docs/input.md | tests/action_map.mojo, tests/game_controls.mojo, tests/game_input.mojo |
 | `game/batch.mojo` | Run a game headless over many seeds and print what each run ended with (`ludens sim`, docs/automation.md). | SimInput, simulate | AGENT.md, docs/automation.md, docs/input.md |  |
 | `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, docs/accessibility.md | tests/access.mojo, tests/access_app.mojo |
@@ -42,6 +42,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |
+| `game/transition.mojo` | Full-screen transitions (ludens-engine #212): fade out to a colour, fade in from it, cross-fade, a straight wipe and a circle wipe. | Transition, circle_covered, eased, for_access, step_alpha, transition_pixel (+1) | AGENT.md, docs/transitions.md | tests/game_transition.mojo, tests/transition_native.mojo |
 | `game/tuning.mojo` | Live tuning of a data table (ludens-engine #119). | Change, Tuner, is_tunable, slider_range | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/tuning_panel.mojo` | The live tuning panel (ludens-engine #119): a `ui/` immediate-mode panel built from a table's schema. | TuningPanel | README.md, docs/data-tables.md, ui/README.md | tests/game_table.mojo |
 | `game/zoom_lens.mojo` | Focal length in millimetres and a zoom that moves to it over time (docs/LIGHTS_CAMERA.md, "Focal length and zoom"). | ZoomLens, focal_from_fov, fov_from_focal | docs/LIGHTS_CAMERA.md, docs/console.md | tests/console.mojo |
@@ -97,7 +98,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (114 modules)
+### app (115 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -205,6 +206,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/tier2_parity.mojo` | Native / wasm64 parity probe for the CPU side of rendering tier 2 (#140): the stitched vertices of every terrain chunk at levels picked by distance and at forced mixed levels, the clipped triangles of decals on that t... | field, main, run, tier2_parity_run |  |  |
 | `app/tier2_pixels.mojo` | Native side of the rendering tier 2 pixel parity (#140): render app/tier2_frame.mojo (terrain, decals, trails) with wgpu-native, headless, and write the raw RGBA bytes (480 x 270, tightly packed, no row padding). | main |  |  |
 | `app/trail_pass.mojo` | Trails and ribbons (#140) as a RenderPass: the segments of `game/trails.mojo`, two triangles each, built in the vertex shader from the two end points (vertex pulling, as the particle pass does). | TOut, TrailPass, fs_main, vs_main | README.md, docs/rendering-tier2.md |  |
+| `app/transition_post.mojo` | The full-screen transition stage (ludens-engine #212): fade out to a colour, fade in, cross-fade, straight wipe and circle wipe, reading `Frame.xfade` / `Frame.xcol` (`SceneRendererOf.post_transition`, from `GameMode.... | TransitionStyle, style | AGENT.md, docs/transitions.md | tests/transition_native.mojo |
 | `app/ui_parity.mojo` | Native / wasm64 parity probe for ui/ (ludens-engine #17): layout hash, widget draw-list hash and the ScrollState hash (#201). | main, ui_parity_run |  |  |
 | `app/velocity.mojo` | Per-pixel screen velocity of the frame's bodies, for motion blur of things that move (app/lens.mojo ObjectMotionBlur). | VOut, VelocityPass, as_mesh, clip, fs_main, match_previous (+2) | docs/LIGHTS_CAMERA.md | tests/motion_native.mojo |
 | `app/viewports.mojo` | Several views in one frame: split screen, a picture in a picture, an editor's four views. | Rect, Rects, SplitScreen, fs_main, inside, split_rects (+1) |  | tests/camera_native.mojo |

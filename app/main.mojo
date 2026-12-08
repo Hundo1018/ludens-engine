@@ -22,6 +22,7 @@ from frame_stats import (
 from perf_overlay import perf_overlay
 from game.demo_mode import DemoMode
 from game.mode import GameMode
+from game.transition import for_access
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
 from game.photo_camera import PhotoMode
@@ -722,6 +723,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game_renderer.value().probe = self.probe_cube
         self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)
         self.game_renderer.value().reduce_motion = self.acc.access.reduce_motion
+        # a screen transition (#212); drawn only when the pipeline F has app/transition_post.mojo's stage
+        self.game_renderer.value().post_transition = for_access(m.transition(self.acc.access.reduce_motion), self.acc.access.reduce_motion)
         var t = now_ns()
         var items = m.scene()
         t = self.stats.lap(SEG_SCENE, t)

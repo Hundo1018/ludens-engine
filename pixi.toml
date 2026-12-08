@@ -77,7 +77,7 @@ test-editor = "python3 scripts/test_editor.py"
 build-core = "python3 scripts/build_core.py"
 # #17 (E12): the ui/ toolkit tests, built with the standard library only.
 test-ui = "python3 scripts/test_native.py"
-test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls game_input input_triggers action_map camera_view input_path game_mode mesh_pass debug_view ao_bake palette_table"
+test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls game_input game_transition input_triggers action_map camera_view input_path game_mode mesh_pass debug_view ao_bake palette_table"
 # #119: data tables (game/table.mojo), live tuning (game/tuning.mojo, game/tuning_panel.mojo), the generated accessors and `ludens check` on tables.
 gen-table = "python3 scripts/gen_table.py"
 # #117: game/demo_actions.mojo is game/data/demo.actions embedded as a constant
@@ -190,6 +190,8 @@ test-access = "python3 scripts/test_native.py access && python3 scripts/test_aud
 test-access-gpu = "python3 scripts/test_native.py access_native"
 # #198: HUD text on lavapipe (plain, outline, shadow, kerning and tabular digits) against the CPU model of ui/sdf_font.mojo, pixel by pixel
 test-text-gpu = "python3 scripts/test_native.py text_gpu_native"
+# #212: the transition stage on lavapipe (fades, cross-fade, wipes, circle) against game/transition.mojo, pixel by pixel
+test-transition-gpu = "python3 scripts/test_native.py transition_native"
 # #118: the settings, profile file, captions, shake and the mixed audio through the wasm64 app under node; builds build/app.wasm first
 test-access-app = { cmd = "python3 scripts/test_access.py", depends-on = ["build-wasm"] }
 # #118: one source change at a time; the covering test must fail (not in CI: about 6 minutes of builds)

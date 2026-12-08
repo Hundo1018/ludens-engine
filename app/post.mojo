@@ -53,8 +53,8 @@ from wgpu.bind_group import BindGroup, BindGroupLayout
 from wgpu.sampler import Sampler
 from wgpu.texture import Texture, TextureView
 
-comptime FRAME_FLOATS = 88  # res (4), camera (16), t (4), user (4), lens (4), the previous camera (16), fx (4), vol (8),
-# tone (4), ao (4), ssr (4), bokeh (8), streak (8)
+comptime FRAME_FLOATS = 96  # res (4), camera (16), t (4), user (4), lens (4), the previous camera (16), fx (4), vol (8),
+# tone (4), ao (4), ssr (4), bokeh (8), streak (8), transition (8)
 comptime FRAME_BYTES = FRAME_FLOATS * 4
 
 comptime FRAME_WGSL = """
@@ -81,6 +81,8 @@ struct Frame {
   bokeh2 : vec4<f32>, // app/lens.mojo Bokeh: the highlight sprites' gain (0 none), their threshold (0 .. 1), unused, unused
   streak : vec4<f32>, // app/lens.mojo AnamorphicStreak: intensity (0 off), threshold (0 .. 1), length (1 = about a third of the frame), unused
   stint : vec4<f32>,  // app/lens.mojo AnamorphicStreak: the streak's colour (rgb), unused
+  xfade : vec4<f32>,  // app/transition_post.mojo: kind, progress, the cross-fade's step, unused (game/transition.mojo uniforms)
+  xcol : vec4<f32>,   // app/transition_post.mojo: the fade colour (rgb), the wipe's angle (rad)
 };
 """
 

@@ -96,6 +96,12 @@ trait GameMode(Movable, Deinitable):
         empty: the host then makes one spatial event per cue."""
         return String()
 
+    def transition(mut self, reduce_motion: Bool) -> SIMD[DType.float32, 8]:
+        """This frame's full-screen transition (game/transition.mojo): `return self.tr.uniforms(reduce_motion)` for a game
+        that keeps a `Transition`. Drawn only when the host's pipeline has `TransitionPost` (app/transition_post.mojo). The
+        default is no transition."""
+        return SIMD[DType.float32, 8](0.0)
+
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
         """The 2D overlay in pixels, origin top-left."""
         ...
