@@ -1,6 +1,10 @@
 """Ray tracing on the GPU (moved from ludens-playground, ludens-engine#79): a scene BVH flattened into storage, and a compute shader that traces
 one ray per invocation, nearest hit, against it.
 
+Two ways to run it. `RtTracer.submit` returns an `RtJob` at once; `ready()` turns true when the result is mapped, and
+`collect()` reads it. This is the path a web page uses: it polls `ready()` once a frame, because the web target has no
+blocking device poll. `RtTracer.trace` submits and then polls the device until the job is ready (native only).
+
 The arithmetic matches ludens-core's CPU path (geometry/ray.mojo ray_aabb and spatial/bvh.mojo raycast): slab test from
 t = 0 to the current best, a leaf is taken when its entry t is no greater than the best, and the nearest leaf wins.
 The check that the two agree is tests/rt_native.mojo: hit flags equal, t within 1e-3 for every ray.
@@ -15,9 +19,10 @@ from wgpu import (
 )
 from wgpu import null_opaque
 from wgpu.bind_group import BindGroupLayout, BindGroup
-from wgpu.buffer import Buffer
+from wgpu.buffer import Buffer, MapRequest
 from wgpu.device import Device
 from wgpu.pipeline import ComputePipeline
+from geometry.ray import Ray
 from spatial.bvh import BVH
 
 comptime RT_CS = """
@@ -153,6 +158,60 @@ def flatten_bvh(bvh: BVH[3]) raises -> List[Float32]:
     return out^
 
 
+def rays_to_gpu(rays: List[Ray[3]]) -> List[Float32]:
+    """The GPU form of CPU rays: 8 floats each, (origin.xyz, max_t), (dir.xyz, 0)."""
+    var out = List[Float32]()
+    for r in rays:
+        out.append(Float32(r.origin[0]))
+        out.append(Float32(r.origin[1]))
+        out.append(Float32(r.origin[2]))
+        out.append(Float32(r.max_t))
+        out.append(Float32(r.dir[0]))
+        out.append(Float32(r.dir[1]))
+        out.append(Float32(r.dir[2]))
+        out.append(Float32(0.0))
+    return out^
+
+
+struct RtJob(Movable):
+    """A trace in flight. ready() turns true once the result is mapped; collect() then reads it and unmaps. The
+    buffers and the bind group stay alive in here until collect() returns."""
+
+    var n_rays: Int
+    var request: MapRequest
+    var readback: Buffer
+    var bg: BindGroup
+    var nbuf: Buffer
+    var rbuf: Buffer
+    var hbuf: Buffer
+
+    def __init__(
+        out self, n_rays: Int, var request: MapRequest, var readback: Buffer, var bg: BindGroup, var nbuf: Buffer,
+        var rbuf: Buffer, var hbuf: Buffer,
+    ):
+        self.n_rays = n_rays
+        self.request = request^
+        self.readback = readback^
+        self.bg = bg^
+        self.nbuf = nbuf^
+        self.rbuf = rbuf^
+        self.hbuf = hbuf^
+
+    def ready(self) -> Bool:
+        """True once the result is mapped. Never blocks."""
+        return self.request.ready()
+
+    def collect(mut self) raises -> List[Float32]:
+        """4 floats per ray: (hit, t, proxy, 0). Raises if the map is still pending or failed."""
+        var raw = self.request.take()
+        var f = Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(raw))
+        var out = List[Float32]()
+        for i in range(self.n_rays * 4):
+            out.append(f[i])
+        self.readback.unmap()
+        return out^
+
+
 struct RtTracer(Movable):
     """The compute pipeline, built once per device; buffers are made per trace (the scene changes rarely, the rays
     every call)."""
@@ -171,9 +230,8 @@ struct RtTracer(Movable):
         var pl = device.create_pipeline_layout(self.layout, "rt_layout")
         self.pipeline = device.create_compute_pipeline(shader, "rt_cs", pl, "rt_cs")
 
-    def trace(self, device: Device, nodes: List[Float32], rays: List[Float32]) raises -> List[Float32]:
-        """Trace every ray (rays: 8 floats each, see the module comment); returns 4 floats per ray: (hit, t, proxy, 0).
-        Blocks until the GPU has finished."""
+    def submit(self, device: Device, nodes: List[Float32], rays: List[Float32]) raises -> RtJob:
+        """Start tracing every ray (rays: 8 floats each, see the module comment) and return at once."""
         var n_rays = len(rays) // 8
         if n_rays == 0:
             raise Error("gpu trace: no rays")
@@ -194,11 +252,6 @@ struct RtTracer(Movable):
             _entry(UInt32(2), hbuf, hit_bytes),
         ]
         var bg = device.create_bind_group(self.layout, bg_entries, "rt_group")
-        # Mojo destroys a value after its last use: the buffers stay alive until the submit has taken them.
-        _ = nbuf.handle().raw
-        _ = rbuf.handle().raw
-        _ = hbuf.handle().raw
-        _ = readback.handle().raw
         var enc = device.create_command_encoder("rt_enc")
         var cpass = enc.begin_compute_pass("rt_pass")
         cpass.set_pipeline(self.pipeline)
@@ -209,13 +262,12 @@ struct RtTracer(Movable):
         var cmd = enc^.finish("rt_cmd")
         device.queue_submit(cmd)
         var request = readback.map_async(WGPUMapMode.READ, UInt64(0), hit_bytes)
-        while not request.ready():
+        return RtJob(n_rays, request^, readback^, bg^, nbuf^, rbuf^, hbuf^)
+
+    def trace(self, device: Device, nodes: List[Float32], rays: List[Float32]) raises -> List[Float32]:
+        """Trace every ray; returns 4 floats per ray: (hit, t, proxy, 0). Blocks until the GPU has finished (native
+        only: it polls the device)."""
+        var job = self.submit(device, nodes, rays)
+        while not job.ready():
             _ = device.poll(True)
-        var raw = request.take()
-        var f = Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(raw))
-        var out = List[Float32]()
-        for i in range(n_rays * 4):
-            out.append(f[i])
-        readback.unmap()
-        _ = bg^
-        return out^
+        return job.collect()
