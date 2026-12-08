@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (46 modules)
+### game (47 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -32,8 +32,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/demo_mode.mojo` | The smallest game that runs through the `GameMode` seam, so the shell has something to play and the checks have something to measure. | DemoMigrator, DemoMode, Prop | README.md, AGENT.md, docs/automation.md | tests/access_app.mojo, tests/bug_report.mojo, tests/console.mojo |
 | `game/demo_strings.mojo` | The demo game's string tables (ludens-engine #116): English (the source locale) and Traditional Chinese, with a context note and a maximum length for every key. | demo_localizer | AGENT.md, docs/localization-workflow.md |  |
 | `game/demo_table.mojo` | Typed accessors of the `demo` data table. | DemoRow, demo_default_table, demo_row, demo_rows | AGENT.md, docs/data-tables.md | tests/game_table.mojo |
-| `game/dialogue_check.mojo` | A dialogue graph validator for CI and the editor (ludens-engine #145): unreachable nodes, dead ends, missing localization keys and conditions on variables nothing sets. | DialogueIssue, check_dialogue | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo |
-| `game/dialogue_text.mojo` | A plain-text format for dialogue that writers edit and that diffs and merges line by line (ludens-engine #161). | DialogueScript, parse, same, write | AGENT.md, docs/dialogue-format.md, docs/narrative-coverage.md | tests/dialogue_text.mojo, tests/narrative_walk.mojo |
+| `game/dialogue_check.mojo` | A dialogue graph validator for CI and the editor (ludens-engine #145): unreachable nodes, dead ends, missing localization keys and conditions on variables nothing sets. | DialogueIssue, check_dialogue | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo, tests/storylets.mojo |
+| `game/dialogue_text.mojo` | A plain-text format for dialogue that writers edit and that diffs and merges line by line (ludens-engine #161). | DialogueScript, parse, same, write | AGENT.md, docs/dialogue-format.md, docs/narrative-coverage.md | tests/dialogue_text.mojo, tests/narrative_walk.mojo, tests/storylets.mojo |
 | `game/difficulty.mojo` | Difficulty profiles, assist options and a log of every choice so replays play back the same way (ludens-engine #145). | Difficulty, DifficultyChange, assist_aim, assist_steer, field_names | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo |
 | `game/draw_item.mojo` | What a game hands the renderer each frame: one DrawItem per thing to draw, and the built-in material IDs. | DrawItem | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet |  | tests/eventsheet.mojo |
@@ -45,7 +45,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/intent.mojo` | What the player asked for in one frame, independent of the device that produced it. | Intent |  | tests/bug_report.mojo, tests/console.mojo, tests/demo_mode.mojo |
 | `game/mode.mojo` | The seam between a game and the host that runs it: what a game must provide each frame, as a compile-time trait. | FrameCounters, GameMode | README.md, AGENT.md, docs/automation.md | tests/bug_report.mojo, tests/console.mojo, tests/game_input.mojo |
 | `game/narrative_cond.mojo` | Conditions on world flags and the byte helpers the narrative modules save with (game/quest.mojo, game/standing.mojo, game/barks.mojo). | Cond, all_hold, fnv, fnv_str, get_int, get_str (+2) | docs/difficulty-hints.md, docs/narrative.md | tests/assist.mojo, tests/narrative.mojo, tests/narrative_walk.mojo |
-| `game/narrative_walk.mojo` | Walk every branch of dialogue and quests at run time and report what was reached (ludens-engine #169). | DialogueWalk, FlagRange, QuestWalk, coverage_text, walk_dialogue, walk_quests | AGENT.md, docs/narrative-coverage.md | tests/narrative_walk.mojo |
+| `game/narrative_walk.mojo` | Walk every branch of dialogue and quests at run time and report what was reached (ludens-engine #169). | DialogueWalk, FlagRange, QuestWalk, coverage_text, walk_dialogue, walk_quests | AGENT.md, docs/narrative-coverage.md | tests/narrative_walk.mojo, tests/storylets.mojo |
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
 | `game/photo_camera.mojo` | Photo mode (docs/console.md, issue #146): a free camera inside a bound, lens and picture settings, and the size of the capture. | PhotoMode | AGENT.md, docs/console.md | tests/console.mojo, tests/photo_native.mojo |
@@ -53,6 +53,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/rich_text.mojo` | Lines with markup, variables and effects: emphasis, colour, size, pauses, speed, a typewriter reveal, wave and shake (ludens-engine #167). | PlacedGlyph, RichGlyph, RichStyle, RichText, Typewriter, Vars (+6) | AGENT.md, docs/capability-gaps.md, docs/rich-text.md | tests/rich_text.mojo |
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
+| `game/storylets.mojo` | Storylets: small pieces of story picked from the world state by weight, with repetition and cooldown rules (ludens-engine #170). | StoryDirector, Storylet, missing_sections, parse_storylets, unmeetable | AGENT.md | tests/storylets.mojo |
 | `game/streaming.mojo` | Run-time asset streaming (ludens-engine #154): what to load next by distance and visibility, a placeholder until the full asset arrives, per-tick byte budgets, a memory cap with eviction, and results applied only at t... | LatencyLoader, StreamRequest, StreamSet, StreamStats | AGENT.md, docs/streaming.md | tests/streaming.mojo |
 | `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/assist.mojo, tests/game_table.mojo |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |

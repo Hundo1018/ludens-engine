@@ -176,7 +176,7 @@ roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrativ
 | #167 | text effects, markup and variables in lines |
 | #168 | relationships, affinity and reputation: built, `game/standing.mojo` |
 | #169 | automated branch coverage of dialogue and quests: built (`docs/narrative-coverage.md`) |
-| #170 | storylets: quality-based, systemic narrative (lowest priority) |
+| #170 | storylets: quality-based, systemic narrative (lowest priority): built (`docs/storylets.md`) |
 
 ## Limits of this comparison
 
