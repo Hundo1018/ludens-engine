@@ -82,6 +82,9 @@ jobs:
       - name: ludens new / cmd / script / run across processes
         if: matrix.group == '1'
         run: pixi run -e wasm test-cli
+      - name: Sessions - remote attach, cvar and reload at a tick boundary, watch (#13, #14)
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-session
       - name: Pinned dependencies (build/deps)
         run: bash scripts/deps.sh
       - name: World hand-over between two modules (native == wasm64 == across modules)

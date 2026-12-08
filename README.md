@@ -190,12 +190,17 @@ pixi run -e wasm ludens list             # index, handle, position of every body
 pixi run -e wasm ludens cmd move_body 2 0.7 3.0 -0.3     # edit the scene in place
 pixi run -e wasm ludens run 120          # step 120 ticks, print the world hash
 pixi run -e wasm ludens script edits.txt # a file of commands, one per line (`undo` allowed)
+pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
+pixi run -e wasm ludens attach --port P tick 60      # drive it: tick, hash, cmd, undo, cvar, reload, save, log
+pixi run -e wasm ludens watch --ticks-per-poll 10    # reload the scene at a tick boundary whenever the file changes
 pixi run -e wasm test-cli                # this section, end to end
+pixi run -e wasm test-session            # sessions: remote == local, cvar and reload at a tick boundary, watch
 ```
 
 A scene file is `path = value` rows (`embed.scene_io` in ludens-core); it holds the authored state, not the
 deterministic snapshot. A failed command exits 1, names what is wrong (a script error names its line) and writes
-nothing. Subcommands for assets, builds and replay arrive with #12, #15 and #13.
+nothing. Subcommands for assets arrive with #12 and #15. Sessions, remote attach, live settings (`cvar`),
+scene reload and what the trace and overlay builds cost: [docs/debug-tools.md](docs/debug-tools.md).
 
 A scene can carry its event sheet as rows `sheet.<n> = <one sheet line>`, read in the order of `n`. A body is written
 `@<i>` there (the scene's i-th body). `ludens run` steps the sheet before each physics tick, and the action

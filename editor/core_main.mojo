@@ -11,6 +11,17 @@
     ludens-core commands                  (the command names `cmd` and `script` accept, one per line)
     ludens-core tables <schema> <table> [<schema> <table> ...]     validate data tables (#119); every error on stderr
     ludens-core tune   <schema> <table> <entry>.<field> <value> [...]   edit rows of a table in place, checked by the schema
+    ludens-core session <scene> <file>    run a file of session lines (below) in one process; an error names its line
+    ludens-core serve  <scene> [<port>]   hold the scene and answer session lines from a TCP peer (127.0.0.1; port 0 or
+                                          none: the OS picks one, printed as `listening <port>`)
+
+A session (ludens-engine #13, #14) keeps one world between lines: `tick <n>`, `hash`, `cmd <name> <args...>`,
+`undo`, `redo`, `cvar <name> <value>`, `cvars`, `reload <scene file>`, `save <file>`, `log`, `quit`. `cvar` checks
+the type and range at once and applies the change at the next tick boundary; `reload` swaps the scene at the current
+tick and keeps the old world when the new file does not load. Every line gets one reply line; a failed line replies
+`error: <message>` and changes nothing. `serve` answers the same lines over a TcpTransport (platform/transport_tcp.mojo,
+messages framed by a u32 length), one peer at a time, so `ludens attach` drives a running core exactly as `session`
+does locally.
 
 A scene file is the flat text form of `embed.scene_io`. Commands and scripts edit in place unless `-o` names
 another file; nothing is written when a command fails. `gui-move` goes through the GUI entry of the command
@@ -32,6 +43,11 @@ from embed.world import EmbedWorld, pack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.capture import CaptureReader, verify
+from editor.cvar import CVarSet
+from editor.reload import reload_scene
+from platform.transport import NET_CLOSED, poll_bytes, send_bytes
+from platform.transport_tcp import TcpListener, TcpTransport
+from std.ffi import external_call
 
 comptime DEMO_DT = 1.0 / 60.0
 
@@ -197,6 +213,166 @@ def real_arg(text: String, what: String) raises -> Float64:
         return Float64(text)
     except:
         raise Error(what + " must be a number, got `" + text + "`")
+
+
+struct Session(Movable):
+    """One world kept between session lines (`session`, `serve`). The tick loop is `run_scene`'s, with the sheet kept
+    across lines, and queued cvars applied at the start of a tick."""
+
+    var ed: Editor
+    var path: String
+    var sheet: Sheet
+    var cvars: CVarSet
+    var iters: Int
+    var substeps: Int
+
+    def __init__(out self, path: String) raises:
+        self.ed = load(path)
+        self.path = path
+        self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()
+        self.cvars = CVarSet()
+        self.iters = 0
+        self.substeps = 0
+        self._settings(read_file(path))
+
+    def _settings(mut self, text: String) raises:
+        """The solver settings and gravity of the scene just loaded, so `cvars` reports them and `apply` keeps them."""
+        var doc = scene_from_fields(scene_rows_from_text(text))
+        self.iters = doc.iters
+        self.substeps = doc.substeps
+        self.cvars.vars[self.cvars.find("physics.iterations")].value = Float64(doc.iters)
+        self.cvars.vars[self.cvars.find("physics.substeps")].value = Float64(doc.substeps)
+        self.cvars.vars[self.cvars.find("physics.gravity_y")].value = Float64(doc.gravity[1])
+
+    def tick(mut self, n: Int) raises:
+        for _ in range(n):
+            if self.cvars.pending() > 0:
+                self.cvars.apply(self.ed.world, self.iters, self.substeps)
+            if self.ed.sheet_text.byte_length() > 0:
+                self.sheet.step(self.ed.world)
+            for _ in range(self.ed.world.ticks_due(self.ed.world.dt)):
+                self.ed.world.physics_tick()
+            _ = self.sheet.take_sounds()
+            var next = self.sheet.take_scene()
+            if next.byte_length() > 0:
+                self.path = scene_dir(self.path) + next + ".scene"
+                self.ed = load(self.path)
+                self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()
+                self._settings(read_file(self.path))
+
+    def status(self) -> String:
+        return "hash " + hex16(self.ed.world.hash()) + " bodies " + String(len(self.ed.world.bodies())) + " tick " + String(self.ed.world.tick)
+
+    def line(mut self, text: String) raises -> String:
+        """Run one session line and return its reply; raises on a bad line (the world is left as it was)."""
+        var w = words(text)
+        if len(w) == 0:
+            raise Error("empty line")
+        var op = w[0]
+        if op == "tick":
+            if len(w) != 2:
+                raise Error("usage: tick <n>")
+            var n = Int(real_arg(w[1], "ticks"))
+            if n < 0:
+                raise Error("ticks must be >= 0")
+            self.tick(n)
+            return self.status()
+        elif op == "hash":
+            return self.status()
+        elif op == "cmd":
+            if len(w) < 2:
+                raise Error("usage: cmd <name> <args...>")
+            var argv_ = List[String]()
+            for i in range(1, len(w)):
+                argv_.append(w[i])
+            cli_run_in[Standard](self.ed, argv_)
+            return self.status()
+        elif op == "undo":
+            if not self.ed.undo():
+                raise Error("nothing to undo")
+            return self.status()
+        elif op == "redo":
+            if not self.ed.redo():
+                raise Error("nothing to redo")
+            return self.status()
+        elif op == "cvar":
+            if len(w) != 3:
+                raise Error("usage: cvar <name> <value>")
+            self.cvars.set(w[1], w[2])
+            return "queued " + w[1] + " " + w[2] + " for tick " + String(self.ed.world.tick)
+        elif op == "cvars":
+            var out = String()
+            for i in range(len(self.cvars.vars)):
+                if i > 0:
+                    out += " "
+                ref v = self.cvars.vars[i]
+                out += v.name + "=" + (String(Int(v.value)) if v.kind == 0 else String(v.value))
+            return out^
+        elif op == "reload":
+            if len(w) != 2:
+                raise Error("usage: reload <scene file>")
+            var text = read_file(w[1])
+            reload_scene(self.ed, text)
+            self.ed.sheet_text = scene_sheet_from_text(text)
+            self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()
+            self.path = w[1]
+            self._settings(text)
+            return "reloaded " + self.status()
+        elif op == "save":
+            if len(w) != 2:
+                raise Error("usage: save <file>")
+            save(self.ed, w[1])
+            return "saved " + w[1]
+        elif op == "log":
+            var out = String()
+            for i in range(len(self.ed.messages)):
+                if i > 0:
+                    out += " | "
+                out += self.ed.messages[i]
+            return out^
+        raise Error("unknown session line `" + op + "` (tick, hash, cmd, undo, redo, cvar, cvars, reload, save, log, quit)")
+
+
+def reply_of(mut s: Session, text: String) -> String:
+    try:
+        return s.line(text)
+    except e:
+        s.ed.messages.append("error: " + String(e))
+        return "error: " + String(e)
+
+
+def text_of(buf: List[UInt8], n: Int) -> String:
+    var out = List[UInt8](capacity=n)
+    for i in range(n):
+        out.append(buf[i])
+    return String(unsafe_from_utf8=out^)
+
+
+def serve(mut s: Session, port: Int) raises:
+    """Answer session lines from one TCP peer at a time until a peer sends `quit`."""
+    var server = TcpListener.listen("127.0.0.1", port)
+    print("listening", server.local_port(), flush=True)
+    var buf = List[UInt8](length=65536, fill=0)
+    while True:
+        var peer = server.accept()
+        if not peer:
+            _ = external_call["usleep", Int32](UInt32(1000))
+            continue
+        var t = peer.take()
+        while True:
+            var n = poll_bytes(t, buf)
+            if n == NET_CLOSED:
+                break
+            if n <= 0:
+                _ = external_call["usleep", Int32](UInt32(500))
+                continue
+            var line = String(text_of(buf, n).strip())
+            if line == "quit":
+                _ = send_bytes(t, List[UInt8](String("bye").as_bytes()))
+                t.close()
+                return
+            var reply = reply_of(s, line)
+            _ = send_bytes(t, List[UInt8](reply.as_bytes()))
 
 
 def run_command(args: List[String]) raises:
@@ -378,6 +554,29 @@ def run_command(args: List[String]) raises:
                 raise Error(args[2] + ":" + String(i + 1) + ": " + String(e))
         report(ed)
         save(ed, out_path(args, len(args), args[1]))
+    elif sub == "session":
+        if len(args) != 3:
+            raise Error("usage: session <scene> <file>")
+        var s = Session(args[1])
+        var lines = read_file(args[2]).split("\n")
+        for i in range(len(lines)):
+            var line = String(lines[i].strip())
+            if line.byte_length() == 0 or line.startswith("#"):
+                continue
+            if line == "quit":
+                break
+            try:
+                print(s.line(line))
+            except e:
+                raise Error(args[2] + ":" + String(i + 1) + ": " + String(e))
+    elif sub == "serve":
+        if len(args) < 2 or len(args) > 3:
+            raise Error("usage: serve <scene> [<port>]")
+        var s = Session(args[1])
+        var port = Int(real_arg(args[2], "port")) if len(args) == 3 else 0
+        if port < 0 or port > 65535:
+            raise Error("port must be 0..65535")
+        serve(s, port)
     elif sub == "gui-move":
         if len(args) < 6:
             raise Error("usage: gui-move <scene> <handle> <x> <y> <z> [-o <out>]")
@@ -388,7 +587,7 @@ def run_command(args: List[String]) raises:
         report(ed)
         save(ed, out_path(args, len(args), args[1]))
     else:
-        raise Error("unknown subcommand `" + sub + "` (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, cmd, script, gui-move)")
+        raise Error("unknown subcommand `" + sub + "` (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, cmd, script, session, serve, gui-move)")
 
 
 def main():
@@ -397,7 +596,7 @@ def main():
     for i in range(1, len(a)):
         args.append(String(a[i]))
     if len(args) == 0:
-        print("ludens-core: expected a subcommand (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, cmd, script, gui-move)")
+        print("ludens-core: expected a subcommand (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, cmd, script, session, serve, gui-move)")
         exit(1)
     try:
         run_command(args)

@@ -126,6 +126,21 @@ def main() -> int:
         names = {e["name"] for e in events}
         check(isinstance(events, list) and len(events) > 0 and {"broadphase", "narrowphase"} <= names, f"trace: a JSON array of events that includes broadphase and narrowphase ({sorted(names)})")
         check(all(e["ph"] in ("X", "C") and isinstance(e["ts"], int) and e["pid"] == 0 for e in events) and all(e["dur"] >= 0 for e in events if e["ph"] == "X"), "trace: every event has a phase, an integer timestamp, a pid and a non-negative duration")
+        # Chrome Trace Event Format (the JSON-array form Perfetto and chrome://tracing load): every event names itself and
+        # its thread (spans; counters belong to the process); a complete event (X) has a duration, a counter (C) a dict of numeric series; spans nest per thread
+        check(all(isinstance(e.get("name"), str) and e["name"] for e in events) and all(isinstance(e.get("tid"), int) for e in events if e["ph"] == "X"),
+              "trace: every event has a non-empty name, every span an integer tid (counters are per process)")
+        check(all(isinstance(e.get("args"), dict) and e["args"] and all(isinstance(v, (int, float)) for v in e["args"].values()) for e in events if e["ph"] == "C"), "trace: every counter event carries numeric args")
+        spans = sorted((e for e in events if e["ph"] == "X"), key=lambda e: (e["tid"], e["ts"], -e["dur"]))
+        open_ends: dict[int, list[int]] = {}
+        nested = True
+        for e in spans:
+            stack = open_ends.setdefault(e["tid"], [])
+            while stack and stack[-1] <= e["ts"] + 1:
+                stack.pop()
+            nested = nested and (not stack or e["ts"] + e["dur"] <= stack[-1] + 1)  # ts and dur are each rounded to 1 us
+            stack.append(e["ts"] + e["dur"])
+        check(nested, f"trace: the {len(spans)} spans of each thread nest (a child ends before its parent, within the 1 us rounding)")
         zero = root / "zero.json"
         subprocess.run([str(build_core.core_trace()), "trace", str(root / "copy.scene"), "0", str(zero)], check=True, capture_output=True)
         check(json.loads(zero.read_text(encoding="utf-8")) == [], "trace: zero ticks give an empty array")
