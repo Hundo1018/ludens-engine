@@ -11,6 +11,8 @@ EV_LEVEL_END = "level ended (outcome, seconds)"
 EV_DEATH = "where and how the player died (cause, position in game units)"
 EV_PURCHASE = "item bought (price, currency code)"
 EV_SETTING_CHANGED = "a setting changed (setting, old value, new value)"
+EV_POSITION = "where the player is, sampled for playtest heatmaps (level, position in game units)"
+EV_FEEDBACK = "the answer to an in-game feedback prompt (prompt id, option or dismissed)"
 
 [[service]]
 file = "platform/crash_report.mojo"
