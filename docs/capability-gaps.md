@@ -113,6 +113,8 @@ The items below are absent everywhere and had no issue. Put on the roadmap on 20
 | #145 | difficulty and assist modes, tutorials and hints, dialogue graph validator: built, `docs/difficulty-hints.md` |
 | #146 | in-game console and cheats (debug builds), photo mode: built, `docs/console.md` |
 | #147 | telemetry and crash reporting (opt-in; core `diag/outbox` and `gameplay/blackbox` get a transport): built, `docs/telemetry.md` |
+| #148 | mod support: wasm mods in a checked instance, a narrow versioned mod API (web host, API v1 and its tests exist: `docs/mods.md`; page wiring, a time limit and native not yet) |
+| #149 | live operations, monetization (store seam, receipts verified by a backend) and anti-cheat |
 | #148 | mod support: wasm mods in a checked instance, a narrow versioned mod API |
 | #149 | live operations, monetization (store seam, receipts verified by a backend) and anti-cheat; remote config, A/B buckets, content packs and the run check exist (`docs/live-ops.md`), the receipt backend does not |
 

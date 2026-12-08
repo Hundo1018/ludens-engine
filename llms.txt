@@ -31,6 +31,7 @@ Read first:
 - [docs/input.md](docs/input.md): Input actions (#117)
 - [docs/live-ops.md](docs/live-ops.md): Live operations
 - [docs/localization-workflow.md](docs/localization-workflow.md): Localization workflow: PO files, translators, CI checks
+- [docs/mods.md](docs/mods.md): Mods
 - [docs/narrative-coverage.md](docs/narrative-coverage.md): Narrative branch coverage
 - [docs/narrative.md](docs/narrative.md): Narrative state: quests, standing, barks
 - [docs/native-shell.md](docs/native-shell.md): Native shell probe: one app.wasm, compiled ahead of time by wasm2c
