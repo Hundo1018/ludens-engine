@@ -150,6 +150,9 @@ jobs:
       - name: "Compliance checklists (#159): automatic items for web, Google Play, Steam"
         if: matrix.group == '3'
         run: pixi run -e wasm compliance
+      - name: "Release tool (#160): versions, changelog, checks, store plans (self-test)"
+        if: matrix.group == '3'
+        run: pixi run -e wasm release-selftest
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access-app
