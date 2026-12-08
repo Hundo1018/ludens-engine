@@ -34,10 +34,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_audio_asset  # noqa: E402
 import check_font_asset  # noqa: E402
+import third_party  # noqa: E402
 import w2c_host  # noqa: E402
 
 ROOT = w2c_host.ROOT
 BUILD = ROOT / "build" / "android"
+MAVEN_DEPS = BUILD / "maven-deps.txt"  # gradle :app:ludensDeps, for THIRD_PARTY_NOTICES.txt
 SDK = ROOT / "build" / "android-sdk"
 PROJECT = ROOT / "shell" / "android"
 CMDLINE_TOOLS = ("commandlinetools-linux-17093898_latest.zip", "sha1", "004febf4fc1c08a429c3a8bb9811ce5b48c69652")
@@ -66,7 +68,8 @@ ACTIVITY = f"{APP_ID}/.MainActivity"
 
 
 def stage_assets() -> Path:
-    """The APK's assets/: the HUD font and the sounds as build_web.py puts them in the site, with their licences."""
+    """The APK's assets/: the HUD font and the sounds as build_web.py puts them in the site, with their licences, and
+    THIRD_PARTY_NOTICES.txt once build_apk has listed the Maven dependencies (scripts/third_party.py)."""
     out = BUILD / "assets"
     if out.exists():
         shutil.rmtree(out)
@@ -75,6 +78,9 @@ def stage_assets() -> Path:
     check_font_asset.write_built_license(out)
     check_audio_asset.copy_to_build(out)
     problems = check_font_asset.check_built(out) + check_audio_asset.check_built(out)
+    if MAVEN_DEPS.is_file():
+        third_party.write("android", out, MAVEN_DEPS)
+        problems += third_party.check_built(out, android=True)
     if problems:
         sys.exit("; ".join(problems))
     return out
@@ -178,6 +184,10 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
                          w2c / "stubs_android.c")
     build_probe(w2c / "probe")
     w2c_host.os_probe_c(w2c / "osp")
+    # The Maven libraries the APK ships, for THIRD_PARTY_NOTICES.txt (stage_assets writes it once this file exists).
+    MAVEN_DEPS.unlink(missing_ok=True)
+    gradle(["-q", ":app:ludensDeps", f"-Pludens.depsOut={BUILD / 'maven-deps.tmp'}"])
+    (BUILD / "maven-deps.tmp").rename(MAVEN_DEPS)
     t0 = time.perf_counter()
     gradle(["assembleDebug"])
     secs = time.perf_counter() - t0
@@ -185,6 +195,8 @@ def build_apk(wasm: Path, reuse: bool) -> dict:
     out = BUILD / "ludens-debug.apk"
     shutil.copy(apk, out)
     listing = sh(["unzip", "-l", str(out)])
+    if "assets/" + third_party.NAME not in listing:
+        sys.exit(f"{out.name} has no assets/{third_party.NAME}")
     libs_in = {m[1]: int(m[0]) for m in re.findall(r"^\s*(\d+)\s+\S+\s+\S+\s+(lib/\S+\.so)$", listing, re.M)}
     # Every DT_NEEDED of libludens.so must be a bare name the device's loader can find (no build-machine path).
     readelf = SDK / f"ndk/{ndk_version()}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
@@ -491,6 +503,17 @@ def build_aab(version_code: int, version_name: str) -> dict:
           f"versionCode {version_code}{', throwaway test key' if info['test_key'] else ''}")
     print("  download size by ABI (bundletool get-size total):\n    " + sizes.strip().replace("\n", "\n    "))
     problems = [f"{k} LOAD segments aligned to {v} bytes, Play needs 16 KB" for k, v in align.items() if v < 16384]
+    # #23: the native libraries are the expected ones, no dex code calls a code loader outside the list, 16 KB again
+    # from the ELF headers (scripts/play_policy.py; its report next to the bundle).
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import play_policy
+    policy = play_policy.check_aab(aab, play_policy.read_allow(play_policy.LIBS_ALLOW), play_policy.read_allow(play_policy.LOADING_ALLOW))
+    (BUILD / "play_policy.json").write_text(json.dumps(policy, indent=1))
+    info["play_policy"] = {"native_libs": len(policy["native_libs"]), "code_loader_calls": len(policy["code_loader_calls"]),
+                           "allowed": sum(c["allowed"] for c in policy["code_loader_calls"]), "problems": len(policy["problems"])}
+    print(f"  play policy: {info['play_policy']['native_libs']} native libraries as listed, {info['play_policy']['code_loader_calls']} "
+          f"code loader calls ({info['play_policy']['allowed']} allowed)")
+    problems += policy["problems"]
     if info["target_sdk"] < 35:
         problems.append(f"targetSdkVersion {info['target_sdk']}: Play needs 35 or later")
     for prob in problems:

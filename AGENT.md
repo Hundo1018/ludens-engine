@@ -33,22 +33,45 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 |---|---|---|
 | Input: actions, rebinding, gamepad, touch, input buffer | `docs/input.md` | `game/action_map.mojo`, `game/controls.mojo`, `shell/web/vpad.ts` |
 | Character movement: walk, jump, coyote time, double jump, swim, ladders | core `gameplay/movement.mojo` docstring | core `gameplay/movement.mojo` (`Mover`), `gameplay/character.mojo` (`CharacterController`) |
-| Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound` |
+| Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md`, `docs/audio-streaming.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound`; MP3 / FLAC music: `Mixer.add_stream`, `app_stream` |
+| Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`) |
+| Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
-| 2D sprites: atlases, draw layers, flipbooks, pixel snapping | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `scripts/assets/pack_atlas.py` |
+| 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py` |
+| 2D lights: ambient, point and spot lights per layer | `docs/2d.md` (Lights) | `game/lights2d.mojo`, `SpritePass.lights` |
+| Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
+| Difficulty profiles, aim and steering assists, tutorial hints, dialogue graph checks | `docs/difficulty-hints.md` | `game/difficulty.mojo`, `game/hints.mojo`, `game/dialogue_check.mojo` |
+| Dialogue as text, Ink / Yarn / Twine import | `docs/dialogue-format.md` | `game/dialogue_text.mojo`, `scripts/dialogue_import.py`; the graph: core `gameplay/dialogue.mojo` |
+| Branch coverage of dialogue and quests at run time | `docs/narrative-coverage.md` | `game/narrative_walk.mojo` |
+| Storylets: story picked from world state by weight, cooldown, play limits | `docs/storylets.md` | `game/storylets.mojo` |
+| Translation: export to translators, import, missing / stale / overflow checks | `docs/localization-workflow.md` | `scripts/loc.py`, `game/data/strings/*.po`; at run time `ui/loc.mojo` |
+| Dialogue text: markup, variables, plural and select forms, typewriter, wave and shake | `docs/rich-text.md` | `game/rich_text.mojo` |
+| Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |
+| Game feel: hitstop, slow motion, screen shake, rumble patterns | `docs/game-feel.md` | `game/feel.mojo`, `game/camera_shake.mojo` |
 | 2D camera: follow, dead zone, look-ahead, room bounds, screen to world | `docs/2d.md` (Camera) | `game/camera2d.mojo` (`Camera2D`) |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
 | Data tables and live tuning | `docs/data-tables.md` | `game/table.mojo`, `game/tuning.mojo` |
+| Cutscene staging in dialogue: camera shots, animations, sounds, sequences, skipping | `docs/staging.md` | `game/staging.mojo` |
 | Console, cheats, photo mode | `docs/console.md` | `game/console.mojo`, `game/photo_camera.mojo` |
+| Voice-over per line, lip sync visemes, subtitles timed to the clip | `docs/voice.md` | `game/voice.mojo`, `scripts/vo_import.py` |
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
-| In-app purchases, ads, Play Games, in-app review | `docs/store-ads.md` | `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`, `app/os_service.mojo` |
+| In-app purchases, subscriptions, ads, Play Games, in-app review | `docs/store-ads.md` | from a game: `game/services.mojo` (`Services`, `GameMode.service_requests` / `service_results`); seams `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`; host `app/game_services.mojo`; fake web services `?services=fake` |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
+| Mods: wasm32 modules in their own checked instances, a versioned import list | `docs/mods.md` | `shell/web/mod_host.mjs`, `shell/web/mod_api.h`, `scripts/build_mod.py` |
+| Live operations: signed remote config, A/B buckets, content packs, server check of a submitted run | `docs/live-ops.md` | `platform/live_ops.mojo`, `game/remote_config.mojo`, `game/score_check.mojo`, `shell/web/live_host.mjs`, `scripts/live_ops.py` |
+| Asset import rules (triangles, bones, texture size, names) and per-platform variants | `docs/asset-rules.md` | `scripts/assets/validate.py`, `asset_rules.toml` in the game |
+| Licenses of what a build ships (THIRD_PARTY_NOTICES.txt), Spine / DragonBones data | `docs/third-party.md` | `scripts/third_party.py` |
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
+| Fixed step, interpolation between ticks, pause states, slow motion | `docs/game-loop.md` | `game/game_loop.mojo` (`GameLoop`, `IntentLatch`, `History2D`) |
+| Bug reports that replay, playtest heatmaps, feedback prompts | `docs/playtest.md` | `game/bug_report.mojo`, `game/feedback.mojo`, `scripts/heatmap.py` |
+| Store and privacy compliance: checklists per target, privacy inventory | `docs/compliance.md` | `compliance/*.toml`, `scripts/compliance.py` |
+| Releases: versions, player changelog, checks, upload to Steam, itch.io, Google Play | `docs/release.md` | `scripts/release.py` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
+| Streaming assets at run time: priorities, byte budgets, placeholders, memory cap | `docs/streaming.md` | `game/streaming.mojo` (`StreamSet`), `shell/web/stream_host.mjs` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
 | Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |
 
@@ -64,18 +87,21 @@ change that adds the feature.
 
 | Missing | State |
 |---|---|
-| 2D: the GPU sprite pass, tilemaps | issue #191; the tile painter is #150. The CPU half exists (`docs/2d.md`: atlases, draw order, batching, flipbooks); until the sprite pass lands, draw with `DrawItem` quads or the HUD's `DrawList` |
+| 2D: a `GameMode` hook for sprites and tilemaps | issue #191; the tile painter is #150. Sprites and tilemaps exist (`docs/2d.md`); a host sets `SpritePass` fields directly until the hook lands |
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
-| In-app purchases and ads: a `GameMode` hook, subscriptions, the server that checks purchase tokens | the seams exist (`docs/store-ads.md`, `platform/store.mojo`, `platform/ads.mojo`, Android: Play Billing and AdMob) |
+| The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
 | Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
 | Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
 | Extension API for built-ins | issue #18 |
-| Occlusion, reverb, HRTF | issue #137 |
+| Video playback, voice chat | issue #142 (its MP3 / FLAC streaming is done: `docs/audio-streaming.md`) |
+| HRTF (sounds above, below, in front or behind) | issue #137; occlusion and reverb zones exist (`docs/spatial-audio.md`, `Mixer.set_occlusion`, `Mixer.set_reverb_zones`) |
 
 ## Working in this repo
 
 - Environment: `pixi run -e wasm <task>`; tasks are in `pixi.toml`, build and tests in `README.md`.
+- Many PRs in one evening: merge them as one train with one CI run (`docs/merging.md`, `scripts/merge_train.py`);
+  label the lower PRs of a stack `stacked` so only the top runs every job.
 - Before a commit: `pixi run -e wasm lint` (about 5 s: code rules, stale names in docs, ruff, shellcheck, generated
   tables, the feature index) and `pixi run -e wasm check-layout`. `pixi run -e wasm install-hooks` makes git run them.
 - Directory rules (`README.md` "Rules", `scripts/check_layout.py`): `ui/` and `platform/` stand alone, the renderer
@@ -86,4 +112,4 @@ change that adds the feature.
 - Commits: Conventional Commits with the package as scope, e.g. `feat(game): ...`, `docs: ...`; the commit-msg hook
   checks it. Branches: `feature/<issue>-<topic>`.
 - Generated files are not edited by hand: `docs/FEATURES.md`, `docs/features.json`, `llms.txt`, `shell/web/exports.d.ts`,
-  `game/demo_table.mojo`, `game/demo_actions.mojo`, `game/particles_table.mojo`.
+  `game/demo_table.mojo`, `game/demo_actions.mojo`, `game/particles_table.mojo`, `game/demo_strings.mojo` (`scripts/loc.py gen`).

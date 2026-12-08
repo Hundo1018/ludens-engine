@@ -6,7 +6,8 @@ reports: clicks, values, focus, and the draw list's hash.
 Build and run: `pixi run -e wasm test-ui`."""
 from ui.draw import CMD_FILL, CMD_STROKE, CMD_TEXT, Color, DrawList
 from ui.geom import Rect
-from ui.immediate import KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_HOME, KEY_ENTER, KEY_DOWN, KEY_LEFT, KEY_NONE, KEY_RIGHT, KEY_SPACE, KEY_UP, Theme, Ui
+from ui.immediate import KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_HOME, KEY_ENTER, KEY_DOWN, KEY_LEFT, KEY_NONE, KEY_RIGHT, KEY_SPACE, KEY_UP, MIN_TOUCH_DP, Theme, Ui
+from ui.sdf_font import FontMetrics, Glyph
 
 
 struct Check:
@@ -299,6 +300,106 @@ def main() raises:
     wl.begin_frame_input(600, 600, False, KEY_NONE, no_keys, 3)
     wsel = wl.list_box(Rect(0, 0, 100, 72), items, wsel, wtop)
     c.eq(wtop, 0, "the wheel over another place does nothing to this list")
+
+    # 10. The caret with a font's advances, and an IME composition shown at the caret until it is committed.
+    var glyphs = List[Glyph]()
+    glyphs.append(Glyph(0, 0, 0, 0, 0, 0, 0, 50))  # the box
+    glyphs.append(Glyph(0x61, 0, 0, 0, 0, 0, 0, 30))  # a: 30 at em 100
+    glyphs.append(Glyph(0x69, 0, 0, 0, 0, 0, 0, 10))  # i: 10
+    glyphs.append(Glyph(0x4E2D, 0, 0, 0, 0, 0, 0, 100))  # 中: a full em
+    glyphs.append(Glyph(0x6587, 0, 0, 0, 0, 0, 0, 100))  # 文
+    var fm = FontMetrics(glyphs^, 100, 8, 80, 20, 0)
+    var mt = Ui(Theme.dark())  # font size 14: a = 4.2 px, i = 1.4 px, 中 = 14 px
+    mt.set_metrics(fm)
+    var mtext = String("aii")
+    tf_frame(mt, mtext, 10, 10, False, KEY_NONE, none)
+    tf_frame(mt, mtext, 10, 10, True, KEY_NONE, none)
+    tf_frame(mt, mtext, 10, 10, False, KEY_NONE, none)
+    c.near(mt.text_input_rect().x, 4 + 4.2 + 1.4 + 1.4, "caret after `aii` with real advances: 4 + 4.2 + 1.4 + 1.4 px")
+    c.ok(mt.wants_text(), "a focused text field asks the host for text input")
+    var plain = Ui(Theme.dark())
+    var ptext = String("aii")
+    tf_frame(plain, ptext, 10, 10, False, KEY_NONE, none)
+    tf_frame(plain, ptext, 10, 10, True, KEY_NONE, none)
+    tf_frame(plain, ptext, 10, 10, False, KEY_NONE, none)
+    c.near(plain.text_input_rect().x, 4 + 3 * 14 * 0.6, "without metrics the caret stays at 0.6 em per character")
+    tf_frame(mt, mtext, 600, 600, False, KEY_HOME, none)
+    tf_frame(mt, mtext, 600, 600, False, KEY_RIGHT, none)  # caret after `a`
+    mt.compose("中文", 1)
+    tf_frame(mt, mtext, 600, 600, False, KEY_BACKSPACE, none)
+    c.ok(mtext == "aii", "while composing, the value is unchanged and Backspace belongs to the IME")
+    var shown = String()
+    var underline = False
+    for i in range(mt.list.count()):
+        if mt.list.cmds[i].kind == CMD_TEXT:
+            shown = mt.list.cmds[i].text
+        if mt.list.cmds[i].kind == CMD_FILL and mt.list.cmds[i].rect.h == 1:
+            underline = abs(mt.list.cmds[i].rect.w - 28) < 1e-4 and abs(mt.list.cmds[i].rect.x - 8.2) < 1e-4
+    c.ok(shown == "a中文ii", "the composition is drawn at the caret: a + 中文 + ii (got " + shown + ")")
+    c.ok(underline, "...underlined over its 28 px (two 14 px glyphs), from x = 8.2")
+    c.near(mt.text_input_rect().x, 4 + 4.2 + 14, "the caret is inside the composition, after its first character")
+    var commit = List[Int]()
+    commit.append(0x4E2D)
+    commit.append(0x6587)
+    tf_frame(mt, mtext, 600, 600, False, KEY_NONE, commit)
+    c.ok(mtext == "a中文ii" and mt.caret == 3 and mt.preedit == "", "the commit inserts 中文 at the caret and ends the composition")
+    c.near(mt.text_input_rect().x, 4 + 4.2 + 28, "...the caret follows the committed text")
+    mt.compose("x", 1)
+    mt.compose("", 0)
+    tf_frame(mt, mtext, 600, 600, False, KEY_NONE, none)
+    c.ok(mtext == "a中文ii", "a cancelled composition leaves the value as it was")
+    var away = Ui(Theme.dark())
+    away.begin_frame(0, 0, False, KEY_NONE)
+    _ = away.button(Rect(0, 0, 60, 60), "x")
+    c.ok(not away.wants_text(), "no text field focused: the host closes text input")
+
+    # 11. Theme file: read, written back, swapped at the next frame; a bad file names its line and changes nothing.
+    var light = Theme.from_text("# a light theme\nfill = #f0f0f0\ntext = #101010\naccent = #3070ffcc\nfont_size = 18\n", Theme.dark())
+    c.near(light.fill.r, Float32(0xF0) / 255, "fill read from #f0f0f0")
+    c.near(light.accent.a, Float32(0xCC) / 255, "an alpha byte is read")
+    c.near(light.font_size, 18, "font_size read")
+    c.near(light.border.r, Theme.dark().border.r, "a row the file does not name keeps the base value")
+    var back = Theme.from_text(light.to_text(), Theme.dark())
+    c.ok(back.to_text() == light.to_text(), "to_text then from_text gives the same theme")
+    var bad_line = 0
+    try:
+        _ = Theme.from_text("fill = #ffffff\nfil = #000000\n", Theme.dark())
+    except e:
+        bad_line = 2 if String(e).startswith("theme line 2") else -1
+    c.eq(bad_line, 2, "an unknown name is reported with its line")
+    var bad_hex = False
+    try:
+        _ = Theme.from_text("fill = #ff00\n", Theme.dark())
+    except e:
+        bad_hex = String(e).startswith("theme line 1")
+    c.ok(bad_hex, "a malformed color is reported with its line")
+    var th = Ui(Theme.dark())
+    var tw = World()
+    _ = frame(th, tw, 600, 600, False)
+    var h_dark = th.list.hash()
+    th.set_theme(light)
+    c.ok(th.theme.font_size == 14, "set_theme waits for the next frame")
+    _ = frame(th, tw, 600, 600, False)
+    var h_light = th.list.hash()
+    c.ok(h_light != h_dark and th.theme.font_size == 18, "the next frame is drawn with the new theme")
+    th.set_theme(Theme.dark())
+    _ = frame(th, tw, 600, 600, False)
+    c.ok(th.list.hash() == h_dark, "swapping back draws the same commands as before")
+
+    # 12. Touch targets: Android's 48 x 48 dp minimum.
+    c.near(MIN_TOUCH_DP, 48, "MIN_TOUCH_DP is 48")
+    var tt = Ui(Theme.dark())
+    var tw2 = World()
+    _ = frame(tt, tw2, 600, 600, False)  # the small screen above: 100 x 30 buttons, a 160 x 24 box, a 200 x 20 slider
+    var small = tt.small_targets(1)
+    c.eq(len(small), 4, "four interactive widgets of the small screen are under 48 dp (the disabled C is not counted)")
+    var big = Ui(Theme.dark())
+    big.begin_frame(600, 600, False, KEY_NONE)
+    _ = big.button(Rect(0, 0, 120, 48), "Play")
+    _ = big.checkbox(Rect(0, 60, 200, 48), "Music", True)
+    _ = big.slider(Rect(0, 120, 240, 48), 0.5, 0, 1)
+    c.eq(len(big.small_targets(1)), 0, "a 48 px tall menu passes at 1 px per dp")
+    c.eq(len(big.small_targets(2)), 3, "...and fails at 2 px per dp (canvas pixels on a 2x screen)")
 
     print("ui_widgets:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:

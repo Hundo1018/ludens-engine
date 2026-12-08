@@ -1,0 +1,7 @@
+# Native libraries the release bundle may hold (scripts/play_policy.py aab, ludens-engine #23). Any other .so fails the
+# gate; each line is `<abi>/<file>  # reason`. All of them are built from source in this repo's CI and ship inside the
+# bundle: nothing native is downloaded.
+arm64-v8a/libludens.so  # the shell and the game: wasm2c output of the game's wasm module, linked with shell/native (scripts/w2c_host.py)
+x86_64/libludens.so  # the same for x86_64 (emulators, Chromebooks)
+arm64-v8a/libwgpu_native.so  # wgpu-native, the WebGPU implementation over Vulkan (pinned release, scripts/android_apk.py)
+x86_64/libwgpu_native.so  # the same for x86_64
