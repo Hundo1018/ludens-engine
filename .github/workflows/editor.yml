@@ -132,6 +132,9 @@ jobs:
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
         if: matrix.group == '3'
         run: pixi run -e wasm test-tables
+      - name: "Asset import rules and per-platform variants (#153): self-test"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-asset-rules
       - name: Particles (#121), simulation, budgets, LOD, packing, `particles` component
         if: matrix.group == '3'
         run: pixi run -e wasm test-particles
