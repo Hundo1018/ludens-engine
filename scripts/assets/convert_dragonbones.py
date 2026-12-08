@@ -5,9 +5,8 @@ Usage:
   python3 scripts/assets/convert_dragonbones.py hero_ske.json out.lskel [--armature hero] [--ppu 100]
   python3 scripts/assets/convert_dragonbones.py --selftest [--keep build/skel_selftest]
 
-DragonBones' runtimes are MIT licensed, so reading its export is not tied to an editor licence. Spine's JSON is not
-read: the Spine Runtimes License allows its runtimes only with a Spine Editor licence, and whether an independent reader
-of the export falls under it is undecided (docs/2d.md "Skeletons").
+DragonBones' runtimes are MIT licensed, so reading its export is not tied to an editor licence. Spine JSON has its own converter,
+scripts/assets/convert_spine.py.
 
 What is read: bones (x, y, skX = skY rotation, scX, scY), slots (parent bone, displayIndex, color, blendMode "add"),
 the first skin's image displays (name and transform), and animations (duration, playTimes; bone translateFrame,
@@ -17,14 +16,7 @@ curves with more than four numbers. DragonBones has y down and clockwise degrees
 radians, and positions in world units (pixels / ppu). Rotation keys are unwrapped so that each step to the next key is
 the short way round. Colour keys are stored as multipliers of the slot's setup colour.
 
-.lskel v1, little endian; a name is u32 length + ASCII bytes:
-  "LSKL", u32 version=1, name
-  u32 bones;       per bone: name, i32 parent (-1 root, always an earlier bone), f64 x, y, rot, sx, sy
-  u32 slots;       per slot: name, u32 bone, i32 setup attachment (-1 none), f32 r, g, b, a, u32 blend (0 alpha, 1 add)
-  u32 attachments; per attachment: name (atlas frame), u32 slot, f64 x, y, rot, sx, sy
-  u32 anims;       per anim: name, u32 duration_ms, u32 plays (0 loop), u32 timelines;
-                   per timeline: u8 kind (0 translate, 1 rotate, 2 scale, 3 attachment, 4 colour), u32 target, u32 keys;
-                   per key: u32 time_ms, u8 curve (0 linear, 1 step, 2 Bezier), f32 x1, y1, x2, y2, f64 v0, v1, v2, v3
+The .lskel layout is in scripts/assets/lskel.py (the writer both skeleton converters share).
 Key times are round(frame * 1000 / frameRate) from the animation start, so they do not drift over long animations.
 The same input gives the same bytes (the selftest converts twice and compares sha256)."""
 import argparse
@@ -35,21 +27,14 @@ import pathlib
 import struct
 import sys
 
-MAGIC = b"LSKL"
-VERSION = 1
-TRANSLATE, ROTATE, SCALE, ATTACHMENT, COLOR = range(5)
-LINEAR, STEP, BEZIER = range(3)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import lskel  # noqa: E402
+from lskel import ATTACHMENT, BEZIER, COLOR, LINEAR, ROTATE, SCALE, STEP, TRANSLATE  # noqa: E402
+
 
 
 def fail(msg: str) -> None:
     raise SystemExit(f"convert_dragonbones: {msg}")
-
-
-def _name(s: str) -> bytes:
-    if not s.isascii():
-        fail(f"name {s!r} must be ASCII")
-    b = s.encode()
-    return struct.pack("<I", len(b)) + b
 
 
 def _transform(t: dict | None, ppu: float, what: str) -> tuple[float, float, float, float, float]:
@@ -121,12 +106,11 @@ def convert(doc: dict, armature: str | None, ppu: float) -> bytes:
     for b in src:
         visit(b["name"])
     bone_ix = {n: i for i, n in enumerate(order)}
-    out = bytearray(MAGIC + struct.pack("<I", VERSION) + _name(arm.get("name", "skeleton")))
-    out += struct.pack("<I", len(order))
+    bones = []
     for n in order:
         b = by_name[n]
         p = bone_ix[b["parent"]] if b.get("parent") is not None else -1
-        out += _name(n) + struct.pack("<i", p) + struct.pack("<5d", *_transform(b.get("transform"), ppu, f"bone {n!r}"))
+        bones.append((n, p, _transform(b.get("transform"), ppu, f"bone {n!r}")))
     # slots and the first skin's displays
     slots = arm.get("slot", [])
     slot_ix = {s["name"]: i for i, s in enumerate(slots)}
@@ -142,23 +126,17 @@ def convert(doc: dict, armature: str | None, ppu: float) -> bytes:
             att_of[(si, di)] = len(atts)
             atts.append((d["name"], si, _transform(d.get("transform"), ppu, f"display {d['name']!r}")))
     setup_color: list[tuple] = []
-    out += struct.pack("<I", len(slots))
+    out_slots = []
     for si, s in enumerate(slots):
         if s.get("parent") not in bone_ix:
             fail(f"slot {s['name']!r} names a missing bone {s.get('parent')!r}")
         di = int(s.get("displayIndex", 0))
         col = _color(s.get("color"))
         setup_color.append(col)
-        blend = 1 if s.get("blendMode") == "add" else 0
-        out += _name(s["name"]) + struct.pack("<Ii", bone_ix[s["parent"]], att_of.get((si, di), -1))
-        out += struct.pack("<4fI", *col, blend)
-    out += struct.pack("<I", len(atts))
-    for name, si, tr in atts:
-        out += _name(name) + struct.pack("<I", si) + struct.pack("<5d", *tr)
+        out_slots.append((s["name"], bone_ix[s["parent"]], att_of.get((si, di), -1), col, 1 if s.get("blendMode") == "add" else 0))
     # animations
-    anims = arm.get("animation", [])
-    out += struct.pack("<I", len(anims))
-    for an in anims:
+    out_anims = []
+    for an in arm.get("animation", []):
         tls: list[tuple[int, int, list]] = []
         for bt in an.get("bone", []):
             if bt["name"] not in bone_ix:
@@ -169,13 +147,8 @@ def convert(doc: dict, armature: str | None, ppu: float) -> bytes:
                 tls.append((TRANSLATE, bi, _keys(bt["translateFrame"], rate, lambda f: (
                     float(f.get("x", 0.0)) / ppu, -float(f.get("y", 0.0)) / ppu, 0.0, 0.0), what + " translate")))
             if bt.get("rotateFrame"):
-                ks = _keys(bt["rotateFrame"], rate, lambda f: (-math.radians(float(f.get("rotate", 0.0))), 0.0, 0.0, 0.0),
-                           what + " rotate")
-                for i in range(1, len(ks)):  # unwrap: each step the short way round
-                    prev, cur = ks[i - 1][3][0], ks[i][3][0]
-                    cur = prev + (cur - prev + math.pi) % (2.0 * math.pi) - math.pi
-                    ks[i] = (ks[i][0], ks[i][1], ks[i][2], (cur, 0.0, 0.0, 0.0))
-                tls.append((ROTATE, bi, ks))
+                tls.append((ROTATE, bi, lskel.unwrap(_keys(bt["rotateFrame"], rate, lambda f: (
+                    -math.radians(float(f.get("rotate", 0.0))), 0.0, 0.0, 0.0), what + " rotate"))))
             if bt.get("scaleFrame"):
                 tls.append((SCALE, bi, _keys(bt["scaleFrame"], rate, lambda f: (
                     float(f.get("x", 1.0)), float(f.get("y", 1.0)), 0.0, 0.0), what + " scale")))
@@ -192,13 +165,8 @@ def convert(doc: dict, armature: str | None, ppu: float) -> bytes:
                 base = setup_color[si]
                 tls.append((COLOR, si, _keys(st["colorFrame"], rate, lambda f, base=base: tuple(
                     (v / b if b > 0 else 0.0) for v, b in zip(_color(f.get("value")), base, strict=True)), what + " colour")))
-        out += _name(an["name"]) + struct.pack("<III", round(int(an.get("duration", 1)) * 1000.0 / rate),
-                                                int(an.get("playTimes", 1)), len(tls))
-        for kind, target, keys in tls:
-            out += struct.pack("<BII", kind, target, len(keys))
-            for t, curve, c, v in keys:
-                out += struct.pack("<IB4f4d", t, curve, *c, *v)
-    return bytes(out)
+        out_anims.append((an["name"], round(int(an.get("duration", 1)) * 1000.0 / rate), int(an.get("playTimes", 1)), tls))
+    return lskel.write(arm.get("name", "skeleton"), bones, out_slots, atts, out_anims)
 
 
 def sample_doc() -> dict:
