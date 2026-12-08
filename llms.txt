@@ -47,6 +47,7 @@ Read first:
 - [docs/spatial-audio.md](docs/spatial-audio.md): Spatial audio (issue #137, a sub-issue of #120)
 - [docs/spawning.md](docs/spawning.md): Object pools and spawning prefabs
 - [docs/staging.md](docs/staging.md): Staging cues and skipping
+- [docs/starter-pack.md](docs/starter-pack.md): Starter asset pack
 - [docs/store-ads.md](docs/store-ads.md): In-app purchases, ads, Play Games and reviews
 - [docs/storylets.md](docs/storylets.md): Storylets
 - [docs/streaming.md](docs/streaming.md): Streaming assets at run time

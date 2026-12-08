@@ -12,6 +12,7 @@ Blob kinds (scripts/assets/convert_glb.py): 1 positions f32x3, 2 normals f32x3, 
 from geometry.mat import Mat4
 from geometry.quat import Quat
 from geometry.vec import Real
+from app.mesh_data import MeshData
 from app.skin_pass import build_palette_root, palette_to_mats
 
 
@@ -152,6 +153,26 @@ def parse_character(b: List[UInt8], clip_kind: Int) raises -> Character:
         positions^, normals^, uv^, joints^, weights^, indices^, ibm^, rest^, parents^, root^, clip^,
         motion_clips(b), frames, joint_count, _fps(b),
     )
+
+
+def parse_static_mesh(b: List[UInt8]) raises -> MeshData:
+    """The triangles of an .lcharacter as a static mesh for `MeshRegistry.add_static`: positions, normals, uv and indices
+    in the bind pose; the skin, rest pose and clips are not read. For one-joint files such as the starter pack's props
+    (assets/starter/, docs/starter-pack.md), whose joint sits at the origin with an identity inverse bind."""
+    var pos = _blob(b, 1)
+    var nv = pos[1] // 12
+    var nrm = _blob(b, 2)
+    var uvb = _blob(b, 3)
+    if nrm[1] != pos[1] or uvb[1] != 8 * nv:
+        raise Error("lcharacter: normals or uv do not match " + String(nv) + " positions")
+    var ib = _blob(b, 6)
+    var indices = List[UInt32]()
+    var ip = Pointer[UInt32, MutUntrackedOrigin](unsafe_from_address=Int(b.unsafe_ptr()) + ib[0])
+    for i in range(ib[1] // 4):
+        if Int(ip[i]) >= nv:
+            raise Error("lcharacter: index " + String(ip[i]) + " past " + String(nv) + " vertices")
+        indices.append(ip[i])
+    return MeshData(_floats(b, pos[0], 3 * nv), _floats(b, nrm[0], 3 * nv), _floats(b, uvb[0], 2 * nv), indices^)
 
 
 def parse_ltexture(b: List[UInt8]) raises -> List[List[UInt8]]:
