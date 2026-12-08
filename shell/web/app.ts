@@ -6,7 +6,7 @@ import { Runtime } from "./webgpu_runtime.mjs";
 import * as miniaudio from "./miniaudio_host.mjs";
 import * as net from "./net_host.mjs";
 import { createGameHook } from "./game_hook.mjs";
-import { createOsImports, opfsStorage } from "./os_host.mjs";
+import { browserTextInput, createOsImports, opfsStorage } from "./os_host.mjs";
 import { withViewRefs } from "./view_refs.mjs";
 import { record } from "./record.js";
 import { ACTION, BUTTONS, EV, keyCode } from "./keys.js";
@@ -86,7 +86,7 @@ async function boot(canvas: HTMLCanvasElement) {
   // #147: a throw out of app_frame is written as a crash report (shell/web/crash_host.mjs) when the module has armed one.
   let osHost = undefined as { crash: { capture(e: unknown): Promise<Uint8Array | null> } } | undefined;
   // wgpu's createImports returns the flat env table; the shared host wants {namespace: table}.
-  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage() }))] });
+  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }) }))] });
   wrt.attach(rt);
   const x = rt.exports as unknown as AppExports;
   const [sel, len] = rt.str_in("#" + canvas.id);
