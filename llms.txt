@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (200 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (221 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -16,25 +16,43 @@ Read first:
 - [docs/PIPELINES.md](docs/PIPELINES.md): Render pipelines
 - [docs/STYLE_PIPELINES.md](docs/STYLE_PIPELINES.md): Style pipelines
 - [docs/accessibility.md](docs/accessibility.md): Accessibility baseline (#118)
+- [docs/asset-rules.md](docs/asset-rules.md): Asset import rules and per-platform variants
 - [docs/audio.md](docs/audio.md): Audio mixer (issue #120, E26)
 - [docs/audit-2026-11-response.md](docs/audit-2026-11-response.md): Response to the November 2026 ecosystem audit
 - [docs/automation.md](docs/automation.md): Automation contract (#115)
 - [docs/capability-gaps.md](docs/capability-gaps.md): Capability gaps against game production (2026-11-22)
+- [docs/compliance.md](docs/compliance.md): Compliance checklists
 - [docs/console.md](docs/console.md): In-game console, cheats and photo mode (#146)
 - [docs/data-tables.md](docs/data-tables.md): Data tables, schemas and live tuning (#119)
+- [docs/dialogue-format.md](docs/dialogue-format.md): Dialogue writing format and Ink / Yarn / Twine import
+- [docs/difficulty-hints.md](docs/difficulty-hints.md): Difficulty, assists, hints and the dialogue validator
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
+- [docs/game-feel.md](docs/game-feel.md): Game feel: hitstop, time scale, screen shake, rumble
 - [docs/input.md](docs/input.md): Input actions (#117)
 - [docs/live-ops.md](docs/live-ops.md): Live operations
+- [docs/localization-workflow.md](docs/localization-workflow.md): Localization workflow: PO files, translators, CI checks
+- [docs/narrative-coverage.md](docs/narrative-coverage.md): Narrative branch coverage
+- [docs/narrative.md](docs/narrative.md): Narrative state: quests, standing, barks
 - [docs/native-shell.md](docs/native-shell.md): Native shell probe: one app.wasm, compiled ahead of time by wasm2c
 - [docs/particles.md](docs/particles.md): Particles and effects (#121)
 - [docs/platform.md](docs/platform.md): Platform seams
+- [docs/playtest.md](docs/playtest.md): Bug reports and playtests
+- [docs/release.md](docs/release.md): Releasing a game
 - [docs/rendering-tier1.md](docs/rendering-tier1.md): Rendering tier 1: anti-aliasing, bloom, colour grading (#139)
 - [docs/rendering-tier2.md](docs/rendering-tier2.md): Rendering tier 2: terrain, decals, trails (#140)
 - [docs/rendering-tier3.md](docs/rendering-tier3.md): Rendering tier 3: mesh LOD, volumetric fog, baked irradiance probes (#141)
 - [docs/rendering-tier4.md](docs/rendering-tier4.md): Rendering tier 4: lens shapes and screen-space effects
+- [docs/retargeting.md](docs/retargeting.md): Animation retargeting
+- [docs/rich-text.md](docs/rich-text.md): Lines with markup, variables and a typewriter reveal
 - [docs/save-games.md](docs/save-games.md): Save games (issue #122)
 - [docs/scene-format.md](docs/scene-format.md): Scene format v2 (design)
 - [docs/spatial-audio.md](docs/spatial-audio.md): Spatial audio (issue #137, a sub-issue of #120)
+- [docs/spawning.md](docs/spawning.md): Object pools and spawning prefabs
+- [docs/staging.md](docs/staging.md): Staging cues and skipping
+- [docs/starter-pack.md](docs/starter-pack.md): Starter asset pack
 - [docs/store-ads.md](docs/store-ads.md): In-app purchases, ads, Play Games and reviews
+- [docs/storylets.md](docs/storylets.md): Storylets
+- [docs/streaming.md](docs/streaming.md): Streaming assets at run time
 - [docs/telemetry.md](docs/telemetry.md): Telemetry and crash reports (issue #147)
+- [docs/voice.md](docs/voice.md): Voice-over and lip sync
 - [ui/README.md](ui/README.md): ui/
