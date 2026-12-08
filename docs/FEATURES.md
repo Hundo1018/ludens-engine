@@ -117,7 +117,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (117 modules)
+### app (119 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -132,6 +132,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/audio_parity.mojo` | Native / wasm64 parity probe for the audio mixer (ludens-engine #120): the hashes of `audio_scene.parity_hashes`. | audio_parity_run, main |  |  |
 | `app/audio_scene.mojo` | A fixed audio scene for the native / wasm64 byte comparison and the mixing-cost benchmark (ludens-engine #120). | bench_blocks, build_mixer, parity_hashes |  |  |
 | `app/audio_space.mojo` | Occlusion and reverb zones for the mixer (ludens-engine #137, phases 2 and 3; docs/spatial-audio.md). | Occlusion, Reverb, ReverbParams, ReverbZone, lowpass_coefficient, occlusion_amount (+2) | docs/audio.md, docs/spatial-audio.md |  |
+| `app/audio_stream.mojo` | Music and long ambience streamed from compressed files (ludens-engine #142): MP3 and FLAC through miniaudio's decoders. | AudioStream | README.md, docs/audio-streaming.md, docs/capability-gaps.md |  |
+| `app/audio_stream_parity.mojo` | Native / wasm64 parity probe for streamed audio (ludens-engine #142): hashes of decoded and streamed MP3 and FLAC. | audio_stream_parity_run, main, stream_parity_hashes | docs/audio-streaming.md |  |
 | `app/bench.mojo` | B3 bench: per-frame cost of the shell's CPU work for n bodies, on wasm64 and native from one source. | bench_run, main, run | README.md, docs/native-shell.md |  |
 | `app/bind_entries.mojo` | Bind group layout entries the vertex-pulling passes repeat (the terrain, decal and trail passes of #140): a read-only storage buffer, a float 2D-array texture and a filtering sampler. | buffer_bind, sampler_bind, sampler_entry, storage_entry, texture_array_entry, view_bind |  |  |
 | `app/contact_shadows.mojo` | Contact shadows: the sun's shadow over a short distance, by marching the depth buffer toward the sun. | Contact, ContactShadows, camera_vp, contact, lin_z, to_pixel (+1) | docs/LIGHTS_CAMERA.md | tests/shadows_native.mojo |
@@ -157,7 +159,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/lens.mojo` | The camera's lens as stages (app/post.mojo): depth of field, the bokeh's shape, motion blur and the anamorphic streak. | AnamorphicStreak, Bokeh, BokehMix, BokehSprites, DepthOfField, Exposure (+25) | docs/console.md, docs/rendering-tier4.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/lens_native.mojo |
 | `app/lights.mojo` | The lights a renderer's shaders read (app/wgsl.mojo POINT_LIGHTS_WGSL), on the CPU side: the light types, the layout of the `Lights` uniform, the environment as order-2 spherical harmonics, and the view-projections of... | AreaLight, DirLight, Environment, PointLight, SpotLight, apply_vp (+23) | docs/LIGHTS_CAMERA.md | tests/camera_native.mojo, tests/env_probe_native.mojo, tests/light_profiles_native.mojo |
 | `app/loudness.mojo` | Loudness of the master bus in LUFS (ITU-R BS.1770-4), a debug readout (ludens-engine #120). | LoudnessMeter | README.md, docs/audio.md |  |
-| `app/main.mojo` | Shell entry: one Mojo program, the C-ABI below is only the JS face. | AppOf, app_access_reset, app_access_set, app_access_text, app_action_ms, app_audio_render (+69) | README.md, AGENT.md, docs/PIPELINES.md |  |
+| `app/main.mojo` | Shell entry: one Mojo program, the C-ABI below is only the JS face. | AppOf, app_access_reset, app_access_set, app_access_text, app_action_ms, app_audio_render (+70) | README.md, AGENT.md, docs/PIPELINES.md |  |
 | `app/material.mojo` | Surface materials as types (plan 2.5, issue #90). | MatColor, MatPbr, MatSky, MatTriplanar, MatUv, Material (+3) | docs/PIPELINES.md | tests/custom_pipeline_native.mojo |
 | `app/mesh_data.mojo` | The meshes a game registers, on the CPU: static meshes (positions, normals, uv, indices), dynamic meshes whose positions change, and skinned meshes (4 joints and 4 weights per vertex). | MeshData, MeshRegistry, SkinnedMeshData |  | tests/custom_pipeline_native.mojo, tests/mesh_lod.mojo, tests/starter_pack.mojo |
 | `app/mesh_lod.mojo` | Mesh levels of detail (#141): a chain of simplified copies of a static mesh, made offline, and the choice of a level per instance from its size on the screen, with hysteresis. | LodChain, LodState, mesh_radius, simplify, surface_error, triangle_count (+1) | README.md, docs/rendering-tier3.md | tests/mesh_lod.mojo, tests/mesh_lod_native.mojo |

@@ -167,6 +167,9 @@ test-font = "python3 scripts/assets/convert_font.py --selftest && python3 script
 # music and its license; the mixer inside the real app under node; mixing cost for N voices.
 test-audio = "python3 scripts/test_audio.py audio_mixer"
 audio-same = "python3 scripts/audio_same.py"
+test-audio-stream = "python3 scripts/test_audio.py audio_streaming"
+audio-stream-same = "python3 scripts/audio_stream_same.py"
+test-stream-fixtures = "python3 scripts/assets/gen_stream_fixtures.py --check"
 # #137: occlusion behind a wall from a core ray query, reverb zones, decay, unchanged bytes without either, mixing cost.
 test-spatial-audio = "python3 scripts/test_audio.py spatial_audio"
 test-audio-assets = "python3 scripts/check_audio_asset.py"

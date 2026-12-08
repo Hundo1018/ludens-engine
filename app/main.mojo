@@ -1209,8 +1209,9 @@ def app_state(app: UInt64) abi("C") -> Int32:
 @export
 def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     """Hand over an audio file by name: `<clip>.lsound` registers a clip, `<name>.audio` adds the events of an event asset,
-    `<name>.music` adds the tracks of a track list (its layers must be loaded already). The bytes are copied. 0 = ok, -1 = the
-    file does not parse or names something unknown (the error is printed)."""
+    `<name>.music` adds the tracks of a track list (its layers must be loaded already), `<name>.flac` / `<name>.mp3` registers a
+    stream played with `app_stream` (#142; kept compressed, decoded per block). The bytes are copied. 0 = ok, -1 = the file
+    does not parse or names something unknown (the error is printed)."""
     try:
         var a = _app(app)
         var name_src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
@@ -1229,6 +1230,9 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
                 _ = a[].sim.mixer.add_event(ev.copy())
         elif name.endswith(".music"):
             _ = load_music(a[].sim.mixer, String(unsafe_from_utf8=Span(bytes)))
+        elif name.endswith(".flac") or name.endswith(".mp3"):
+            var dot = name.byte_length() - (5 if name.endswith(".flac") else 4)
+            _ = a[].sim.mixer.add_stream(String(name[byte=0:dot]), bytes^)
         else:
             raise Error("unknown audio file type: " + name)
         return 0
@@ -1251,6 +1255,30 @@ def app_music(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32
         return -1
     a[].sim.mixer.music.request_track(id)
     return 0
+
+
+@export
+def app_stream(app: UInt64, name_ptr: UInt64, name_len: UInt64, bus: Int32, gain: Float32, loop: Int32, loop_start: Int32) abi("C") -> Int32:
+    """Play the stream `name` (a `.flac` / `.mp3` given to app_load_audio) from its start on `bus` (1 music .. 5 voice) at
+    `gain`; `loop` != 0 goes back to frame `loop_start` (48 kHz) at the end. A negative `bus` stops it. 0 = ok, -1 = no such
+    stream or a bad bus."""
+    try:
+        var a = _app(app)
+        var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
+        var bytes = List[UInt8](length=Int(name_len), fill=0)
+        for i in range(Int(name_len)):
+            bytes[i] = src[i]
+        var id = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes)))
+        if id < 0:
+            return -1
+        if bus < 0:
+            a[].sim.mixer.stop_stream(id)
+        else:
+            a[].sim.mixer.play_stream(id, Int(bus), gain, loop != 0, Int(loop_start))
+        return 0
+    except e:
+        print("app_stream:", e)
+        return -1
 
 
 @export
