@@ -1,0 +1,73 @@
+# Third-party licenses in what a build ships
+
+Every build that leaves this repository carries `THIRD_PARTY_NOTICES.txt` beside the game: the license and copyright
+notice of each component compiled or copied into it. `scripts/third_party.py` writes it; `scripts/build_web.py` and
+`scripts/android_apk.py` call it and fail when the file is missing or lacks a required section.
+
+| Build | Where the file goes | Size (2026-12-08) |
+|---|---|---|
+| Web site (`build_web.py`) | `build/web/THIRD_PARTY_NOTICES.txt` | 25 234 bytes |
+| Android APK / AAB (`android_apk.py`) | `assets/THIRD_PARTY_NOTICES.txt` in the APK | 1 006 986 bytes |
+
+The font and the music keep their own files beside them (`font-LICENSE.txt`, `audio-LICENSE.txt`), as before.
+
+## What is in a build and what each license asks
+
+| Component | License | In | What the license asks of a build |
+|---|---|---|---|
+| ludens-engine | MIT | wasm module, shell JS | copyright and license text |
+| ludens-core | MIT or Apache-2.0 (used under MIT) | wasm module | copyright and license text; core's `NOTICE` is copied too |
+| ludens-wasm-rt (`runtime.c`, `host.mjs`) | Apache-2.0 | wasm module, `host.mjs` | license text |
+| musl libc subset (math, string) | MIT (with the Sun / FreeBSD notices in musl's `COPYRIGHT`) | wasm module | musl's `COPYRIGHT`, whole |
+| wgpu-mojo, miniaudio-mojo | Apache-2.0 | JS hosts, bindings | license text |
+| miniaudio | public domain or MIT No Attribution | wasm module | nothing; credited |
+| Noto Sans TC (`font.lfont`) | SIL OFL 1.1 | font | copyright and OFL text (`font-LICENSE.txt`); not sold on its own |
+| WABT wasm2c runtime | Apache-2.0 | APK native code | license text |
+| SIMDe headers | MIT | APK native code | copyright and license text |
+| webgpu.h | BSD-3-Clause | APK native code | copyright, conditions and disclaimer |
+| NDK libc++ (`c++_static`), compiler-rt | Apache-2.0 with LLVM exception | APK native code | nothing for compiled code; credited |
+| wgpu-native 29.0.1.1 and 61 Rust crates | MIT / Apache-2.0 / Zlib / BSD / ISC / CC0 / Unicode-3.0 | `libwgpu_native.so` | each crate's license file: `shell/android/licenses/wgpu-native.txt` |
+| AndroidX, Kotlin, Guava and other Maven libraries | Apache-2.0, one MIT (checker-qual) | APK Java code | license text; the MIT text comes from the jar |
+| Google Play libraries (Billing, Ads, UMP, Play Games, Review, Play services) | Android SDK License, Play Core SDK Terms | APK Java code | the terms allow shipping them in an app; their AARs carry `third_party_licenses.txt`, copied in whole |
+
+How the Android part is found, so it stays right when a dependency moves:
+
+- Maven: `gradle :app:ludensDeps` (in `shell/android/app/build.gradle.kts`) lists the release runtime classpath; on
+  2026-12-08 it is 87 artifacts. `third_party.py` reads each POM's `<licenses>` (following parent POMs) and copies
+  every notice embedded in the artifacts: 88 distinct texts, from Google's `third_party_licenses.txt` and from
+  `META-INF/LICENSE*`. Files come from Gradle's cache, else from Google's Maven or Maven Central.
+- Rust: `python3 scripts/third_party.py crates <wgpu-native checkout at the pinned tag>` runs `cargo metadata` for
+  both APK targets and keeps the crates reached through normal dependencies (build scripts and proc-macro crates do
+  not ship). The result is committed because it changes only with the pin; `pixi run -e wasm lint` (check
+  `third-party`) fails when its version line is not `w2c_host.WGPU_NATIVE_VERSION`.
+
+## What a game has to add
+
+- Show the notices. A file in the APK meets the letter of MIT and Apache-2.0; Google asks apps that use Play services
+  to show the notices to the user. Give the game a menu entry ("Licenses") that opens `THIRD_PARTY_NOTICES.txt`; on
+  the web, a link to the file (ludens-playground links `credits.html`). An engine-side screen is not written yet.
+- Its own assets: every asset with its license and author, as ludens-playground's `assets/manifest.toml` and
+  `docs/asset-policy.md` do (CC0, CC-BY 4.0 with credit, OFL).
+
+## Spine and DragonBones data
+
+`scripts/assets/convert_spine.py` and `scripts/assets/convert_dragonbones.py` are readers of the exported JSON
+written for this repository; no code of the Spine Runtimes or of the DragonBones runtimes is used, and no example
+skeleton of either is in the repository (the selftests generate their own sample).
+
+- Spine: the Spine Runtimes License covers the Spine Runtimes and works derived from them, and requires each user of
+  such a product to hold a Spine Editor license. A reader written without that code is not covered by it; Esoteric
+  Software's staff say the same on their forum ("anyone could write their own code to read the data exported from
+  Spine ... as long as they don't use any code from the Spine Runtimes"), and the Spine Editor License gives the
+  exported data to the licensee who made it. A game that ships Spine data still needs that data to have been made
+  with a licensed Spine Editor: that is the artist's license, not the engine's.
+- DragonBones: the format and the runtimes are MIT; nothing is owed either way.
+
+Do not copy code from `spine-runtimes` into this repository, and do not add Esoteric's example skeletons (spineboy,
+raptor and the others are under the Spine Runtimes License) as test data.
+
+## External agent skills
+
+`docs/external-skills.toml` records each skill source's license. Nothing from those repositories is copied into this
+one: `scripts/external_skills.py fetch` downloads one file at the pinned commit into the user's cache when an agent
+reads it, so the repositories' licenses apply to that local copy, not to this repository or to a game.
