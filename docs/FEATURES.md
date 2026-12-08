@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (42 modules)
+### game (43 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -50,6 +50,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/rich_text.mojo` | Lines with markup, variables and effects: emphasis, colour, size, pauses, speed, a typewriter reveal, wave and shake (ludens-engine #167). | PlacedGlyph, RichGlyph, RichStyle, RichText, Typewriter, Vars (+6) | AGENT.md, docs/capability-gaps.md, docs/rich-text.md | tests/rich_text.mojo |
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
+| `game/streaming.mojo` | Run-time asset streaming (ludens-engine #154): what to load next by distance and visibility, a placeholder until the full asset arrives, per-tick byte budgets, a memory cap with eviction, and results applied only at t... | LatencyLoader, StreamRequest, StreamSet, StreamStats | AGENT.md, docs/streaming.md | tests/streaming.mojo |
 | `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/assist.mojo, tests/game_table.mojo |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |

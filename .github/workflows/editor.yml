@@ -159,6 +159,9 @@ jobs:
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access
+      - name: "Asset streaming (#154): order, budgets, eviction, a 4 096-tile flight; the web loader under node"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-streaming
       - name: "Localization (#158): PO tool selftest; demo strings translated, not stale, inside their boxes with the real font"
         if: matrix.group == '3'
         run: pixi run -e wasm test-loc
