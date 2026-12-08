@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (220 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (223 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -29,6 +29,7 @@ Read first:
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/game-feel.md](docs/game-feel.md): Game feel: hitstop, time scale, screen shake, rumble
 - [docs/input.md](docs/input.md): Input actions (#117)
+- [docs/live-ops.md](docs/live-ops.md): Live operations
 - [docs/localization-workflow.md](docs/localization-workflow.md): Localization workflow: PO files, translators, CI checks
 - [docs/narrative-coverage.md](docs/narrative-coverage.md): Narrative branch coverage
 - [docs/narrative.md](docs/narrative.md): Narrative state: quests, standing, barks

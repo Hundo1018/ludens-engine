@@ -123,6 +123,9 @@ jobs:
       - name: "Telemetry and crash reports (#147): queue, consent, batches; a wasm64 trap saved, mapped to its .mojo line and sent on the next launch, node"
         if: matrix.group == '1'
         run: pixi run -e wasm test-telemetry
+      - name: "Live operations (#149): signed remote config, A/B buckets, content packs, run check; native and node"
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-live-ops
       - name: net_poll drops an oversized packet and delivers the next, node
         if: matrix.group == '1'
         run: pixi run -e wasm test-net

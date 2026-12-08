@@ -58,6 +58,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
 | In-app purchases, ads, Play Games, in-app review | `docs/store-ads.md` | `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`, `app/os_service.mojo` |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
+| Live operations: signed remote config, A/B buckets, content packs, server check of a submitted run | `docs/live-ops.md` | `platform/live_ops.mojo`, `game/remote_config.mojo`, `game/score_check.mojo`, `shell/web/live_host.mjs`, `scripts/live_ops.py` |
 | Asset import rules (triangles, bones, texture size, names) and per-platform variants | `docs/asset-rules.md` | `scripts/assets/validate.py`, `asset_rules.toml` in the game |
 | Licenses of what a build ships (THIRD_PARTY_NOTICES.txt), Spine / DragonBones data | `docs/third-party.md` | `scripts/third_party.py` |
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |

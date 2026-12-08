@@ -187,6 +187,8 @@ device-web = "python3 scripts/device_web_check.py"
 # #147: telemetry (opt-in, bounded queue, batches over a Transport) and crash reports (saved, sent on the next launch), standard
 # library only; then a wasm64 module that traps under node: the host writes the report, its stack mapped to the .mojo line
 # by a source map from the DWARF line tables (scripts/wasm_sourcemap.py); every file read back by scripts/telemetry_read.py.
+# #149: live operations. Ed25519 signer (RFC 8032 vectors), A/B buckets, remote config into the demo tuner, the run check, then the web host against Python-signed files.
+test-live-ops = "python3 scripts/live_ops.py --selftest && python3 scripts/test_native.py live_ops && node tests/test_live_host.mjs"
 test-telemetry = "python3 scripts/test_native.py platform_telemetry outbox_forward && python3 scripts/test_crash.py"
 # net_poll / os_poll: an oversized packet is dropped and counted, the packets behind it still arrive.
 test-net = "node tests/test_net.mjs"

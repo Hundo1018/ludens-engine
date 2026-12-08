@@ -95,3 +95,9 @@ basis = "contract"
 "platform/transport_udp.mojo" = "Transport backend"
 "platform/transport_web.mojo" = "Transport backend"
 "platform/telemetry.mojo" = "described under [telemetry]"
+
+[[service]]
+file = "platform/live_ops.mojo"
+data = "none sent by the engine: it reads a signed config the game fetched, and buckets the install id locally for A/B tests"
+destination = "the game's own server (the config and content packs are downloaded from it)"
+basis = "contract"
