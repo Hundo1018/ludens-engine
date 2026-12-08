@@ -1,7 +1,7 @@
 # Google Play (shell/android/).
 name = "android-play"
 include = ["common"]
-hosts = ["127.0.0.1"]
+hosts = ["127.0.0.1", "play.google.com"]   # play.google.com: the subscription page Billing.java opens in the browser
 min_target_sdk = 36      # new apps and updates from 2026-08-31 (developer.android.com/google/play/requirements/target-sdk)
 
 # Each permission in the manifest needs a reason here; a permission not listed fails `android_permissions`.

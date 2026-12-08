@@ -100,7 +100,8 @@ URL = re.compile(r"\b(?:https?|wss?)://([A-Za-z0-9.\-]+)")
 def network_hosts(root: Path, t: dict) -> tuple[bool, str]:
     allowed = set(t.get("hosts", []))
     seen: dict[str, list[str]] = {}
-    for base in ("shell/web", "shell/android/app/src/main"):
+    # A target scans the shells it ships (`shells` in its file); by default both.
+    for base in t.get("shells", ["shell/web", "shell/android/app/src/main"]):
         for p in sorted((root / base).rglob("*")):
             if p.suffix not in (".ts", ".mjs", ".js", ".html", ".java", ".kt", ".xml", ".c"):
                 continue

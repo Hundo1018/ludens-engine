@@ -1,6 +1,7 @@
 # The web build (shell/web/), hosted on our own site or on itch.io.
 name = "web"
 include = ["common"]
+shells = ["shell/web"]
 hosts = ["127.0.0.1"]   # ws://127.0.0.1:<port> for the network self-test only
 
 [[item]]

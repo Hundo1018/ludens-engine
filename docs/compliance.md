@@ -59,7 +59,7 @@ themselves run in their own CI steps.
 | `telemetry_opt_in` | `Telemetry.record` refuses events before consent as its first statement, and `tests/platform_telemetry.mojo` tests withdrawal and refusal |
 | `telemetry_numbers_only` | every field of `TelEvent` is an integer or a list of integers |
 | `privacy_inventory` | every `EV_*` kind of `platform/telemetry.mojo` and every `platform/*.mojo` file is in `compliance/privacy.toml` (a new event kind or seam fails CI until it is described) |
-| `network_hosts` | every host in a URL written in `shell/web` or `shell/android` is in the target's `hosts` |
+| `network_hosts` | every host in a URL written in the target's `shells` (default `shell/web` and `shell/android`; web and steam list only `shell/web`) is in the target's `hosts` |
 | `web_same_origin` | no script, stylesheet, import or fetch from another origin in `shell/web` |
 | `text_scale` | `TEXT_SCALE_MAX` is at least 200 % and `tests/access_app.mojo` draws the HUD at it |
 | `rebinding` | `tests/action_map.mojo` rebinds an action and saves the profile |

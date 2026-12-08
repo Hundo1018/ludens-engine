@@ -95,6 +95,7 @@ basis = "contract"
 "platform/transport_udp.mojo" = "Transport backend"
 "platform/transport_web.mojo" = "Transport backend"
 "platform/telemetry.mojo" = "described under [telemetry]"
+"platform/services.mojo" = "request numbers of the platform services; the services themselves are listed under [[service]]"
 
 [[service]]
 file = "platform/live_ops.mojo"

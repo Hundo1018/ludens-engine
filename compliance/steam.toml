@@ -1,6 +1,7 @@
 # Steam (no native desktop shell yet: AGENT.md "Not in the engine yet"). The structure is here so a release can fill it.
 name = "steam"
 include = ["common"]
+shells = ["shell/web"]   # a Steam build ships the web shell (no native desktop shell yet)
 hosts = ["127.0.0.1"]
 
 [[item]]
