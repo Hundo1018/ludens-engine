@@ -8,8 +8,9 @@ Shared UI toolkit for the game and the editor (ludens-engine #17).
 | `layout.mojo` | Flex-style rows and columns: fixed size, grow, shrink, padding, gap, align (start, centre, end, stretch, baseline), justify; measure + arrange |
 | `focus.mojo` | Directional focus navigation (arrow keys, d-pad, swipe) with Android's weighted distance, optional wrap |
 | `draw.mojo` | The draw list: fill, stroke, text run (with a `TextStyle`: kerning, tabular digits, outline, shadow), clip push / pop. No GPU object and no font; `DrawList.hash()` covers every field of every command |
-| `immediate.mojo` | Immediate-mode widgets (`button`, `checkbox`, `slider`, `label`) on a `Ui`: pointer clicks (press and release on the same widget), Enter / Space, arrow-key focus movement with Android's rule, sliders keep Left / Right, disabled widgets, a `Theme` |
+| `immediate.mojo` | Immediate-mode widgets (`button`, `checkbox`, `slider`, `label`) on a `Ui`: ids by call order or by key (`push_id` / `pop_id`, #202), layers (`begin_layer`, `modal_layer`), pointer clicks (press and release on the same widget), Enter / Space, arrow-key focus movement with Android's rule, sliders keep Left / Right, disabled widgets, a `Theme` |
 | `gesture.mojo` | Touch gestures: tap, double tap (off by default), long press, drag, pinch, cancel; thresholds in a `GestureConfig` (`from_dp` scales the slop by the screen density) |
+| `screen.mojo` | `ScreenStack`: push / pop screens, modal screens keep the pointer and arrow-key focus, focus returns to the opener on pop, each screen keeps its focus, scroll slots and a state while covered (#202) |
 | `testing.mojo` | Test helpers: parity hashes, `check_min_target(ui, min_px)` (widgets whose pointer area is too small) |
 | `sdf_font.mojo` | SDF font (`.lfont` from `scripts/assets/convert_font.py`): glyph lookup, wrapping with real advances, glyph quads, a missing glyph draws a box and is counted, a software rasteriser with the fragment shader's arithmetic. `FontMetrics` is the atlas-free part a game can hold |
 | `scale.mojo` | `UiScale` (reference resolution, text scale 0.5 to 2, safe-area insets) and `UiEnv` (what the host tells a game) |
@@ -50,3 +51,10 @@ centring. A default `TextStyle` takes the old code paths: the rasterised text ha
 change (`font-same`); the glyph quads gained a ninth float (the outline's bias), so their hash did. Kerning stays off by default:
 turning it on changes the pixels of Latin text (`text-shot`, `font-same` would be re-recorded). Checks: `ui_typography`
 (test-ui), `test-text-gpu` (lavapipe against the CPU model, every channel within 1 of 255 when measured).
+
+Screens and keyed ids (#202): wrap the widgets of one data item in `ui.push_id(item_key)` / `ui.pop_id()` and their ids follow the
+item, not the row: after a sort or an insert focus and a held press stay on the same item (`ui_screen`: Enter clicks item 20 after a
+row is inserted above it; with call-order ids it clicks item 30). `ScreenStack.push(ui, id, modal, initial_focus)` / `pop(ui)` with
+each screen drawn between `ui.begin_layer(id)` and `ui.end_layer()`: a modal screen keeps arrow keys and the pointer to itself,
+closing it gives focus back to the opener, and a covered page keeps its focus, `scroll` slots and `state`. No transition looks:
+animate with ludens-core's springs or tweens.

@@ -20,7 +20,13 @@ Touch (#203): `Ui.hit_pad` grows the area a widget answers the pointer in past w
 `Ui.cancel_pointer()` after `begin_frame`, in a frame where the platform cancelled the press (`pointercancel`), lets go of the
 pressed widget without a click. `Ui.hover_ms(id)` is how long the pointer has stayed on a widget (`Ui.dt_ms` per frame) and
 `Ui.pointer_speed()` how fast it moves, in pixels a second: what a game needs to decide when to open a tooltip or a submenu.
-`ui/testing.mojo` `check_min_target(ui, min_px)` lists the widgets of a frame whose pointer area is smaller than `min_px`."""
+`ui/testing.mojo` `check_min_target(ui, min_px)` lists the widgets of a frame whose pointer area is smaller than `min_px`.
+
+Keyed ids and layers (#202): `push_id(key)` / `pop_id()` around the widgets of one data item make their ids a hash of the key
+stack and their order inside it, so a list that is sorted again or gets a row inserted keeps focus and the pressed state on
+the same item (`id_for(key)` is the id the first widget under `key` gets). Without `push_id` ids are the call order, as
+before. `begin_layer(layer)` / `end_layer()` put widgets on a layer (a screen of `ui/screen.mojo`'s `ScreenStack`, which also
+keys them by the layer); while `modal_layer` is set, only that layer's widgets take the pointer and arrow-key focus."""
 from std.math import sqrt
 from ui.draw import Color, DrawList
 from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
@@ -38,6 +44,22 @@ comptime KEY_BACKSPACE = 7
 comptime KEY_DELETE = 8
 comptime KEY_HOME = 9
 comptime KEY_END = 10
+comptime _ROOT_SCOPE = UInt64(0xCBF29CE484222325)
+
+
+def _mix_key(scope: UInt64, key: UInt64) -> UInt64:
+    """FNV-1a over the 16 bytes of (scope, key)."""
+    var h = scope
+    for i in range(8):
+        h = (h ^ ((key >> UInt64(8 * i)) & 0xFF)) * UInt64(0x100000001B3)
+    for i in range(8):
+        h = (h ^ ((scope >> UInt64(8 * i)) & 0xFF)) * UInt64(0x100000001B3)
+    return h
+
+
+def keyed_id(scope: UInt64, index: Int) -> Int:
+    """The widget id of the `index`-th widget under a key scope: 2^61 or more, so it never meets a call-order id."""
+    return Int((_mix_key(scope, UInt64(index)) >> 3) | (UInt64(1) << 61))
 
 
 @fieldwise_init
@@ -93,6 +115,13 @@ struct Ui(Movable):
     var hover_for: Float64
     var speed: Float64  # pixels a second, last frame to this
     var hits: List[Rect]  # the pointer area of each focusable widget of this frame (with hit_pad), parallel to `ids`
+    var scopes: List[UInt64]  # the key stack (`push_id`), innermost last
+    var outer_counters: List[Int]  # the call-order counter of each enclosing scope, restored by `pop_id`
+    var layer: Int  # the layer of the next widgets (`begin_layer`), -1 = none
+    var layer_stack: List[Int]
+    var modal_layer: Int  # >= 0: only this layer's widgets take the pointer and focus movement
+    var layers: List[Int]  # parallel to `ids`
+    var prev_layers: List[Int]
 
     def __init__(out self, var theme: Theme):
         self.list = DrawList()
@@ -125,6 +154,13 @@ struct Ui(Movable):
         self.hover_for = 0
         self.speed = 0
         self.hits = List[Rect]()
+        self.scopes = List[UInt64]()
+        self.outer_counters = List[Int]()
+        self.layer = -1
+        self.layer_stack = List[Int]()
+        self.modal_layer = -1
+        self.layers = List[Int]()
+        self.prev_layers = List[Int]()
 
     def begin_frame_input(mut self, mx: Float32, my: Float32, down: Bool, key: Int, typed: List[Int], wheel: Float32):
         """`begin_frame_typed` plus the scroll wheel: notches since the last frame, positive = scroll down."""
@@ -161,6 +197,12 @@ struct Ui(Movable):
         self.prev_ids = self.ids^
         self.prev_sliders = self.sliders^
         self.prev_vlists = self.vlists^
+        self.prev_layers = self.layers^
+        self.layers = List[Int]()
+        self.scopes = List[UInt64]()
+        self.outer_counters = List[Int]()
+        self.layer = -1
+        self.layer_stack = List[Int]()
         self.vlists = List[Int]()
         self.rects = List[Rect]()
         self.ids = List[Int]()
@@ -184,7 +226,7 @@ struct Ui(Movable):
         for i in range(len(self.prev_vlists)):
             if self.prev_vlists[i] == self.focus and (dir == DIR_UP or dir == DIR_DOWN):
                 dir = -1  # a focused list box takes Up / Down to move its selection
-        if dir >= 0 and len(self.prev_rects) > 0:
+        if dir >= 0 and len(self.prev_rects) > 0 and self.modal_layer < 0:
             var at = -1
             for i in range(len(self.prev_ids)):
                 if self.prev_ids[i] == self.focus:
@@ -192,6 +234,54 @@ struct Ui(Movable):
             var to = focus_next(self.prev_rects, at, dir, self.wrap)
             if to >= 0:
                 self.focus = self.prev_ids[to]
+        elif dir >= 0 and len(self.prev_rects) > 0:
+            # a modal layer: focus moves only among its own widgets of the last frame
+            var rects = List[Rect]()
+            var ids = List[Int]()
+            var at = -1
+            for i in range(len(self.prev_ids)):
+                if i < len(self.prev_layers) and self.prev_layers[i] == self.modal_layer:
+                    if self.prev_ids[i] == self.focus:
+                        at = len(ids)
+                    rects.append(self.prev_rects[i])
+                    ids.append(self.prev_ids[i])
+            var to = focus_next(rects, at, dir, self.wrap)
+            if to >= 0:
+                self.focus = ids[to]
+
+    def push_id(mut self, key: UInt64):
+        """Key the widgets up to the matching `pop_id` by `key` (and the keys around it) instead of their call order."""
+        var scope = self.scopes[len(self.scopes) - 1] if len(self.scopes) > 0 else _ROOT_SCOPE
+        self.scopes.append(_mix_key(scope, key))
+        self.outer_counters.append(self.counter)
+        self.counter = 0
+
+    def pop_id(mut self):
+        if len(self.scopes) == 0:
+            return
+        _ = self.scopes.pop()
+        self.counter = self.outer_counters.pop()
+
+    def id_for(self, key: UInt64, index: Int = 0) -> Int:
+        """The id the `index`-th widget under `push_id(key)` gets at the current key depth (for setting `focus`)."""
+        var scope = self.scopes[len(self.scopes) - 1] if len(self.scopes) > 0 else _ROOT_SCOPE
+        return keyed_id(_mix_key(scope, key), index)
+
+    def begin_layer(mut self, layer: Int):
+        """The next widgets belong to `layer` (>= 0) and are keyed by it, so two screens never share an id."""
+        self.layer_stack.append(self.layer)
+        self.layer = layer
+        self.push_id(UInt64(layer) | (UInt64(1) << 63))
+
+    def end_layer(mut self):
+        if len(self.layer_stack) == 0:
+            return
+        self.pop_id()
+        self.layer = self.layer_stack.pop()
+
+    def layer_id(self, layer: Int, index: Int = 0) -> Int:
+        """The id of the `index`-th widget drawn directly in `layer` (outside any `push_id`)."""
+        return keyed_id(_mix_key(_ROOT_SCOPE, UInt64(layer) | (UInt64(1) << 63)), index)
 
     def pressed(self) -> Bool:
         return self.down and not self.was_down
@@ -214,14 +304,16 @@ struct Ui(Movable):
         return self.speed
 
     def _begin_widget(mut self, rect: Rect, enabled: Bool) -> Int:
-        var id = self.counter
+        var id = self.counter if len(self.scopes) == 0 else keyed_id(self.scopes[len(self.scopes) - 1], self.counter)
         self.counter += 1
+        var blocked = self.modal_layer >= 0 and self.layer != self.modal_layer  # under a modal layer: no pointer, no focus moves to it
         if enabled:
             var hit = rect if self.hit_pad <= 0 else Rect(rect.x - self.hit_pad, rect.y - self.hit_pad, rect.w + 2 * self.hit_pad, rect.h + 2 * self.hit_pad)
             self.rects.append(rect)
             self.ids.append(id)
+            self.layers.append(self.layer)
             self.hits.append(hit)
-            if hit.contains(self.mx, self.my):
+            if hit.contains(self.mx, self.my) and not blocked:
                 self.hot = id
         return id
 
