@@ -138,6 +138,12 @@ jobs:
       - name: Particles (#121), state and uploaded records, native == wasm64
         if: matrix.group == '3'
         run: pixi run -e wasm particles-same
+      - name: "2D sprites (#191): draw order, batching, flipbooks, snapping, atlas packer twice equal, reader"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-2d
+      - name: "2D sprites (#191): draw order and records, native == wasm64"
+        if: matrix.group == '3'
+        run: pixi run -e wasm sprites-same
       - name: Automation hook under node, divergence trace, batch runner (#115)
         if: matrix.group == '3'
         run: pixi run -e wasm test-automation
