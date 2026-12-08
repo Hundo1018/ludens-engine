@@ -46,7 +46,9 @@ Tests: `pixi run -e wasm test-telemetry` (CI: the `editor` workflow).
 | 3 | `EV_DEATH` | level | cause, x, y, z (the game's fixed-point units) |
 | 4 | `EV_PURCHASE` | item | price in the smallest currency unit, currency (ISO 4217 numeric) |
 | 5 | `EV_SETTING_CHANGED` | setting | old, new |
-| 6-255 | reserved | | |
+| 6 | `EV_POSITION` | level | x, y, z, sampled at a fixed interval (playtest heatmaps, `docs/playtest.md`) |
+| 7 | `EV_FEEDBACK` | prompt | answer: option index, -1 = dismissed (`game/feedback.mojo`) |
+| 8-255 | reserved | | |
 | 256-65535 | the game's own | | up to 6 |
 
 - The queue holds `capacity` events (default 1024). When it is full, the new event is dropped and counted (`TEL_DROPPED`,

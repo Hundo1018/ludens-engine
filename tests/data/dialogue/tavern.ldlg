@@ -1,0 +1,26 @@
+# entry: tavern_song
+# Storylets for the tavern (ludens-engine #170): the director picks one of these sections each evening.
+# @storylet rumor_bandits ? rep >= 3, bandits_seen == 0 | weight 5 | cooldown 3 | max 2
+# @storylet tavern_song | weight 1
+# @storylet old_friend ? quest_hunt == 2 | weight 3 | max 1
+# @storylet fight ? rep <= -5 | weight 4 | cooldown 2
+# @storylet royal_visit ? rep >= 100 | weight 9
+var rep = 0
+var bandits_seen = 0
+var quest_hunt = 0
+=== rumor_bandits
+barkeep: They say the bandits camp by the old mill.
+* Thank him ~ bandits_seen = 1 -> END
+=== tavern_song
+bard: A song for the road!
+-> END
+=== old_friend
+mara: You finished the hunt. Drinks are on me.
+-> END
+=== fight
+brute: You're not welcome here.
+* Leave -> END
+* Stand your ground ~ rep += -1 -> END
+=== royal_visit
+herald: The queen has come to the tavern.
+-> END
