@@ -5,11 +5,11 @@
 a list of text runs with the segment they belong to. Strokes become four rectangles inside the stroked one. Nested
 clips are intersected, so a segment's scissor is always the visible area. Text is not turned into glyph quads here: that
 needs a font atlas, which belongs to the renderer; the run carries the string, colour, size and rectangle.
-`build_batch_font` also turns every text run into glyph quads with an `SdfFont` (`Batch.glyph_verts`, 8 floats per vertex,
+`build_batch_font` also turns every text run into glyph quads with an `SdfFont` (`Batch.glyph_verts`, 9 floats per vertex,
 see ui/sdf_font.mojo), cut to the scissor of the segment the run belongs to.
 
 Standard library only, so a renderer other than wgpu (or a test) can use the same batches."""
-from ui.draw import CMD_CLIP_POP, CMD_CLIP_PUSH, CMD_FILL, CMD_STROKE, CMD_TEXT, Color, DrawList
+from ui.draw import CMD_CLIP_POP, CMD_CLIP_PUSH, CMD_FILL, CMD_STROKE, CMD_TEXT, Color, DrawList, TextStyle
 from ui.geom import Rect
 from ui.sdf_font import SdfFont, append_text
 
@@ -32,6 +32,7 @@ struct TextRun(Copyable, Movable):
     var color: Color
     var size: Float32
     var segment: Int  # index into Batch.segments, for the scissor
+    var style: TextStyle
 
 
 struct Batch(Movable):
@@ -116,7 +117,7 @@ def build_batch(list: DrawList) -> Batch:
                     _add_quad(b, clips, seg_open, Rect(r.x + r.w - w, r.y + w, w, r.h - 2 * w), c.color)
         elif c.kind == CMD_TEXT:
             _segment(b, clips, seg_open)
-            b.texts.append(TextRun(c.rect, c.text, c.color, c.value, len(b.segments) - 1))
+            b.texts.append(TextRun(c.rect, c.text, c.color, c.value, len(b.segments) - 1, c.style))
         elif c.kind == CMD_CLIP_PUSH:
             var r = c.rect
             if len(clips) > 0:
@@ -136,5 +137,5 @@ def build_batch_font(list: DrawList, mut font: SdfFont) -> Batch:
     for i in range(len(b.texts)):
         ref t = b.texts[i]
         ref seg = b.segments[t.segment]
-        append_text(b.glyph_verts, font, t.rect, t.text, t.color, t.size, seg.scissor, seg.clipped)
+        append_text(b.glyph_verts, font, t.rect, t.text, t.color, t.size, seg.scissor, seg.clipped, t.style)
     return b^

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a TTF / OTF into the engine's SDF font format (.lfont, v1; read by ui/sdf_font.mojo).
+"""Convert a TTF / OTF into the engine's SDF font format (.lfont, v2; read by ui/sdf_font.mojo, which also reads v1).
 
 Usage:
   python3 scripts/assets/convert_font.py <font.otf> <out.lfont> [--em 24] [--spread 4] [--extra "text"]
@@ -18,12 +18,15 @@ clamp(128 + 128 * d / spread, 0, 255) with d in atlas pixels, positive inside th
 Needs Pillow with FreeType (pinned in pixi.toml) and numpy.
 
 Format (little-endian):
-  0   magic b"LFNT"; u32 version = 1; u32 atlas_w; u32 atlas_h; u32 glyph_count
+  0   magic b"LFNT"; u32 version = 2; u32 atlas_w; u32 atlas_h; u32 glyph_count
   20  f32 em (px size of the glyphs in the atlas); f32 spread (px); f32 ascent; f32 descent; f32 line_gap (px at em)
-  40  8 zero bytes
+  40  f32 cap_height; f32 x_height (px at em, from the OS/2 table; 0 when the font has none)   [v1: 8 zero bytes]
   48  glyph_count records of 20 bytes, sorted by code point:
         u32 code point; u16 x, y, w, h (the glyph's cell in the atlas, padding included; w = h = 0: no image);
         i16 xoff, yoff (cell top-left relative to the pen on the baseline, px at em; yoff < 0 is above it); f32 advance
+  then (v2 only) u32 kern_count and kern_count records of 12 bytes, sorted by (left, right): u32 left code point,
+        u32 right code point, f32 adjustment (px at em, added to left's advance when right follows; nonzero only).
+        Pairs are read for the Latin glyphs (U+0020-007E, U+00A0-00FF) by scripts/assets/otf_kern.py (GPOS `kern`).
   then, from the next 16-byte boundary, atlas_w * atlas_h bytes of u8 distance, row-major, top row first.
 """
 import argparse
@@ -36,8 +39,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import otf_kern  # noqa: E402
+
 MAGIC = b"LFNT"
-VERSION = 1
+VERSION = 2
 HEADER_BYTES = 48
 RECORD_BYTES = 20
 SS = 2  # supersampling of the source rendering
@@ -173,16 +179,31 @@ def build(font_path: str | None, em: int, spread: int, extra: str, chars: list[s
             atlas[g.y:g.y + h, g.x:g.x + w] = g.cell
     asc, desc = big.getmetrics()
     line_gap = 0.0
+    cap = xh = 0.0
+    kerns: list[tuple[int, int, float]] = []
+    if font_path is not None:
+        k = otf_kern.read(font_path)
+        scale = em / k.upem
+        cap, xh = k.cap_height * scale, k.x_height * scale
+        latin = [g.cp for g in glyphs if 0x20 <= g.cp <= 0x7E or 0xA0 <= g.cp <= 0xFF]
+        for a in latin:
+            for b in latin:
+                v = k.pair(a, b)
+                if v:
+                    kerns.append((a, b, v * scale))
     out = bytearray()
     out += MAGIC + struct.pack("<IIII", VERSION, aw, ah, len(glyphs))
     out += struct.pack("<fffff", float(em), float(spread), asc / SS, desc / SS, line_gap)
-    out += bytes(8)
+    out += struct.pack("<ff", cap, xh)
     for g in glyphs:
         h, w = g.cell.shape if g.cell is not None else (0, 0)
         out += struct.pack("<IHHHHhhf", g.cp, g.x, g.y, w, h, g.xoff, g.yoff, g.advance)
+    out += struct.pack("<I", len(kerns))
+    for a, b, v in kerns:
+        out += struct.pack("<IIf", a, b, v)
     out += bytes(-len(out) % 16)
     out += atlas.tobytes()
-    stats = {"glyphs": len(glyphs), "atlas": (aw, ah), "bytes": len(out), "skipped": skipped,
+    stats = {"glyphs": len(glyphs), "atlas": (aw, ah), "bytes": len(out), "skipped": skipped, "kerns": len(kerns),
              "ink": sum(1 for g in glyphs if g.cell is not None)}
     return bytes(out), stats
 
@@ -194,7 +215,9 @@ def selftest() -> int:
     assert data[:4] == MAGIC and struct.unpack_from("<I", data, 4)[0] == VERSION
     aw, ah, n = struct.unpack_from("<III", data, 8)
     assert (aw, ah) == st["atlas"] and n == len(chars) + 1, (aw, ah, n)
-    atlas_off = (HEADER_BYTES + RECORD_BYTES * n + 15) // 16 * 16
+    kn = struct.unpack_from("<I", data, HEADER_BYTES + RECORD_BYTES * n)[0]
+    assert kn == 0, "Pillow's bundled font has no kerning"
+    atlas_off = (HEADER_BYTES + RECORD_BYTES * n + 4 + 12 * kn + 15) // 16 * 16
     assert len(data) == atlas_off + aw * ah
     atlas = np.frombuffer(data, dtype=np.uint8, offset=atlas_off).reshape(ah, aw)
     cps, boxes = [], {}
@@ -233,7 +256,7 @@ def main() -> int:
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_bytes(data)
     print(f"{a.out}: {st['glyphs']} glyphs ({st['ink']} with an image), atlas {st['atlas'][0]}x{st['atlas'][1]}, "
-          f"{st['bytes']} bytes, sha256 {hashlib.sha256(data).hexdigest()}")
+          f"{st['bytes']} bytes, {st['kerns']} kerning pairs, sha256 {hashlib.sha256(data).hexdigest()}")
     if st["skipped"]:
         print(f"skipped {len(st['skipped'])} code points the font has no outline for: " + "".join(st["skipped"][:60]))
     return 0

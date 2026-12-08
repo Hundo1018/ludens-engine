@@ -5,9 +5,9 @@ Shared UI toolkit for the game and the editor (ludens-engine #17).
 | Module | What |
 |---|---|
 | `geom.mojo` | `Rect`, `Insets` |
-| `layout.mojo` | Flex-style rows and columns: fixed size, grow, shrink, padding, gap, align, justify; measure + arrange |
+| `layout.mojo` | Flex-style rows and columns: fixed size, grow, shrink, padding, gap, align (start, centre, end, stretch, baseline), justify; measure + arrange |
 | `focus.mojo` | Directional focus navigation (arrow keys, d-pad, swipe) with Android's weighted distance, optional wrap |
-| `draw.mojo` | The draw list: fill, stroke, text run, clip push / pop. No GPU object and no font; `DrawList.hash()` covers every field of every command |
+| `draw.mojo` | The draw list: fill, stroke, text run (with a `TextStyle`: kerning, tabular digits, outline, shadow), clip push / pop. No GPU object and no font; `DrawList.hash()` covers every field of every command |
 | `immediate.mojo` | Immediate-mode widgets (`button`, `checkbox`, `slider`, `label`) on a `Ui`: pointer clicks (press and release on the same widget), Enter / Space, arrow-key focus movement with Android's rule, sliders keep Left / Right, disabled widgets, a `Theme` |
 | `gesture.mojo` | Touch gestures: tap, double tap (off by default), long press, drag, pinch, cancel; thresholds in a `GestureConfig` (`from_dp` scales the slop by the screen density) |
 | `testing.mojo` | Test helpers: parity hashes, `check_min_target(ui, min_px)` (widgets whose pointer area is too small) |
@@ -39,3 +39,14 @@ Text (#116): `batch.build_batch_font` turns text runs into glyph quads; `app/hud
 rectangles (so text is always above panels). Font file and license: `assets/fonts/`. Checks: `test-ui` (`ui_sdf_font`, `ui_scale`,
 `ui_loc`), `test-game` (HUD layout at 100 to 200 % text), `font-same` (native against wasm64), `text-shot` (headless Chrome frames),
 `test-font` (importer self-test, asset hash and license). Right-to-left shaping and complex scripts are not done: follow-up.
+
+Typography (#198): `.lfont` v2 carries the cap height, the x height and the font's pair kerning for the Latin glyphs (3351 pairs in
+the committed Noto Sans TC; `scripts/assets/otf_kern.py` reads GPOS `kern`). `DrawList.text_styled(rect, text, colour, size,
+TextStyle)` turns on, per run: `kerning`, `tabular_digits` (0-9 take the widest digit's advance, centred), `outline_px` /
+`outline_color` (the SDF edge moved outwards by that many pixels, up to the atlas spread: 4 px at 24 px text) and `shadow_dx` /
+`shadow_dy` / `shadow_color`. `FontMetrics.measure` / `wrap` / `text_height` take the style's `flags()`; `ink_bounds` gives the
+drawn glyphs' box and `baseline(size)` the distance from a run's top to its baseline, for `ALIGN_BASELINE` rows and optical
+centring. A default `TextStyle` takes the old code paths: the rasterised text hashes and `DrawList.hash()` of plain text did not
+change (`font-same`); the glyph quads gained a ninth float (the outline's bias), so their hash did. Kerning stays off by default:
+turning it on changes the pixels of Latin text (`text-shot`, `font-same` would be re-recorded). Checks: `ui_typography`
+(test-ui), `test-text-gpu` (lavapipe against the CPU model, every channel within 1 of 255 when measured).

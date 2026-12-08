@@ -10,6 +10,11 @@ A node is a box with a direction (`ROW` or `COLUMN`), an optional fixed `width` 
 the cross axis (`align`) and the main axis (`justify`). A leaf gets its content size from the caller
 (`content_w` / `content_h`: a measured text run, an image). Children that do not fit shrink in proportion to their
 size.
+
+`ALIGN_BASELINE` (#198) lines up the children of a row on one baseline: each child's `baseline` is the distance from its top
+to its first baseline (for text, `FontMetrics.baseline(size)` plus its top padding); a child without one (< 0) uses its
+bottom edge. The row is as tall as the largest ascent plus the largest descent, and reports the shared baseline to its own
+parent (`baseline_of`). In a column it acts as `ALIGN_START`.
 """
 from std.math import isfinite
 from ui.geom import Insets, Rect
@@ -21,6 +26,7 @@ comptime ALIGN_START = 0
 comptime ALIGN_CENTER = 1
 comptime ALIGN_END = 2
 comptime ALIGN_STRETCH = 3
+comptime ALIGN_BASELINE = 4  # rows: children share a baseline (#198)
 
 comptime JUSTIFY_START = 0
 comptime JUSTIFY_CENTER = 1
@@ -39,6 +45,7 @@ struct Node(Copyable, Movable):
     var justify: Int
     var content_w: Float32
     var content_h: Float32
+    var baseline: Float32  # from the top to the first baseline, < 0 = none (ALIGN_BASELINE)
     var children: List[Int]
     var rect: Rect
 
@@ -53,6 +60,7 @@ struct Node(Copyable, Movable):
         self.justify = JUSTIFY_START
         self.content_w = 0
         self.content_h = 0
+        self.baseline = -1
         self.children = List[Int]()
         self.rect = Rect(0, 0, 0, 0)
 
@@ -84,6 +92,33 @@ struct Tree(Movable):
 
     # ------------------------------------------------------------ measure
 
+    def _baseline_row(self, id: Int) -> Bool:
+        return self.nodes[id].direction == ROW and self.nodes[id].align == ALIGN_BASELINE and len(self.nodes[id].children) > 0
+
+    def baseline_of(self, id: Int) -> Float32:
+        """From the top of node `id` to its baseline: its own `baseline` when set, the shared baseline of a baseline-aligned
+        row (padding included), else -1."""
+        ref n = self.nodes[id]
+        if n.baseline >= 0:
+            return n.baseline
+        if self._baseline_row(id):
+            return n.padding.top + self._ascent(id)
+        return -1
+
+    def _child_baseline(self, c: Int, cross: Float32) -> Float32:
+        var b = self.baseline_of(c)
+        return b if b >= 0 else cross
+
+    def _ascent(self, id: Int) -> Float32:
+        """The largest baseline among the children of a baseline-aligned row."""
+        var a = Float32(0)
+        for k in range(len(self.nodes[id].children)):
+            var c = self.nodes[id].children[k]
+            var b = self._child_baseline(c, self.measure(c)[1])
+            if b > a:
+                a = b
+        return a
+
     def measure(self, id: Int) -> Tuple[Float32, Float32]:
         """The size node `id` wants: its fixed size where set, else what its content / children need."""
         ref n = self.nodes[id]
@@ -100,6 +135,16 @@ struct Tree(Movable):
                 if cc > cross:
                     cross = cc
             main += n.gap * Float32(len(n.children) - 1)
+            if self._baseline_row(id):
+                var asc = Float32(0)
+                var desc = Float32(0)
+                for k in range(len(n.children)):
+                    var c = n.children[k]
+                    var ch = self.measure(c)[1]
+                    var b = self._child_baseline(c, ch)
+                    asc = b if b > asc else asc
+                    desc = (ch - b) if ch - b > desc else desc
+                cross = asc + desc
             if n.direction == ROW:
                 w = main + n.padding.horizontal()
                 h = cross + n.padding.vertical()
@@ -178,6 +223,9 @@ struct Tree(Movable):
 
         var pos = start
         var a = self.nodes[id].align
+        var shared = Float32(0)
+        if a == ALIGN_BASELINE and row:
+            shared = self._ascent(id)
         for k in range(count):
             var c = self.nodes[id].children[k]
             var cross = cross_want[k]
@@ -190,6 +238,8 @@ struct Tree(Movable):
                 off = (inner_cross - cross) * 0.5
             elif a == ALIGN_END:
                 off = inner_cross - cross
+            elif a == ALIGN_BASELINE and row:
+                off = shared - self._child_baseline(c, cross)
             var cr: Rect
             if row:
                 cr = Rect(inner.x + pos, inner.y + off, sizes[k], cross)

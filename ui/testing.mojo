@@ -3,7 +3,7 @@ the rectangles they lay out to. Standard library only. The unit tests and the na
 (`app/ui_parity.mojo`) share them, so both look at the same trees."""
 from ui.batch import build_batch
 from ui.geom import Insets, Rect
-from ui.draw import Color
+from ui.draw import Color, TextStyle
 from ui.immediate import Ui
 from ui.layout import COLUMN, ROW, Node, Tree
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont, append_text, hash_bytes, render_text
@@ -159,13 +159,14 @@ def widget_parity_hash() raises -> UInt64:
 
 
 comptime FONT_PARITY_TEXT = "臺灣繁體中文 Taiwan 永遠，「你好」😀 ÅÉÎÕÜ 0123"
-comptime FONT_PARITY_VALUES = 6
+comptime FONT_PARITY_VALUES = 7
 
 
 def font_parity_hashes(var file: List[UInt8]) raises -> List[UInt64]:
-    """Six values from an `.lfont` file's bytes, for the native / wasm64 comparison (`app/font_parity.mojo`): a hash of the
+    """Seven values from an `.lfont` file's bytes, for the native / wasm64 comparison (`app/font_parity.mojo`): a hash of the
     glyph table, the hash of the rasterised sample text at 16, 24 and 48 px, a hash of the glyph quads of the sample wrapped
-    to 200 px at 20 px, and the number of missing glyphs that wrapped layout counted."""
+    to 200 px at 20 px, the number of missing glyphs that wrapped layout counted, and (#198) the sample with kerning, tabular
+digits, a 1.5 px outline and a shadow rasterised at 24 px."""
     var font = SdfFont(file^)
     var out = List[UInt64]()
     var h = UInt64(0xCBF29CE484222325)
@@ -187,6 +188,13 @@ def font_parity_hashes(var file: List[UInt8]) raises -> List[UInt64]:
         vh = fnv(vh, verts[i])
     out.append(vh)
     out.append(UInt64(font.missing))
+    var st = TextStyle()  # #198: every option at once
+    st.kerning = True
+    st.tabular_digits = True
+    st.outline_px = 1.5
+    st.shadow_dx = 2
+    st.shadow_dy = 2
+    out.append(hash_bytes(render_text(font, FONT_PARITY_TEXT + " AVATAR To 1188", 24, 600, 640, 80, st)))
     return out^
 
 

@@ -131,6 +131,10 @@ jobs:
         if: matrix.group == 'b'
         run: pixi run -e wasm test-access-gpu
 
+      - name: "HUD text (#198): outline, shadow, kerning and tabular digits on lavapipe against the CPU model"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-text-gpu
+
       - name: Texture checks (mip levels and triplanar, exact texels) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-texture

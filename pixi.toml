@@ -188,6 +188,8 @@ test-suspend = { cmd = "python3 scripts/test_suspend.py", depends-on = ["build-w
 test-access = "python3 scripts/test_native.py access && python3 scripts/test_audio.py access_app"
 # #118: the colour-blind stage, the flash limiter and the reduce-motion flag on lavapipe, pixel by pixel against the CPU model
 test-access-gpu = "python3 scripts/test_native.py access_native"
+# #198: HUD text on lavapipe (plain, outline, shadow, kerning and tabular digits) against the CPU model of ui/sdf_font.mojo, pixel by pixel
+test-text-gpu = "python3 scripts/test_native.py text_gpu_native"
 # #118: the settings, profile file, captions, shake and the mixed audio through the wasm64 app under node; builds build/app.wasm first
 test-access-app = { cmd = "python3 scripts/test_access.py", depends-on = ["build-wasm"] }
 # #118: one source change at a time; the covering test must fail (not in CI: about 6 minutes of builds)

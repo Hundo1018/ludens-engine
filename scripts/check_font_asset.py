@@ -59,8 +59,9 @@ def main() -> int:
         if data[:4] != b"LFNT":
             problems.append(f"{f.name}: bad magic")
             continue
-        _, aw, ah, n = struct.unpack_from("<IIII", data, 4)
-        off = (48 + 20 * n + 15) // 16 * 16
+        ver, aw, ah, n = struct.unpack_from("<IIII", data, 4)
+        kern = 0 if ver == 1 else 4 + 12 * struct.unpack_from("<I", data, 48 + 20 * n)[0]  # v2: the pair table
+        off = (48 + 20 * n + kern + 15) // 16 * 16
         if len(data) != off + aw * ah:
             problems.append(f"{f.name}: size {len(data)} does not match its header ({off + aw * ah})")
         m = re.search(re.escape(f.name) + r".*?(\d+) glyphs", readme, re.S)
