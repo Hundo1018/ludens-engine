@@ -6,6 +6,7 @@ these methods; see `game/demo_mode.mojo`. The game's own rules never import this
 from game.console import CommandSpec, ConsoleLine
 from game.cue import SoundCue
 from game.intent import Intent
+from game.services import ServiceRequest, ServiceResult, ServiceStatus
 from game.draw_item import DrawItem
 from procedural.camera_math import CameraPose
 from ui.draw import DrawList
@@ -64,6 +65,17 @@ trait GameMode(Movable, Deinitable):
         its strength where the motor can vary it (Android), as on / off steps where it cannot (the web), and as a rumble
         of the first gamepad where there is no vibration motor. The default raises none."""
         return List[List[Int]]()
+
+    def service_requests(mut self) -> List[ServiceRequest]:
+        """Store, subscription, ad, Play Games and review requests made since the last call (game/services.mojo: a game
+        holds a `Services` and returns its `take()`). The host sends them after `step`. The default makes none."""
+        return List[ServiceRequest]()
+
+    def service_results(mut self, status: ServiceStatus, results: List[ServiceResult]):
+        """Called every frame before `step`: which services the platform has (AVAIL_* per service; AVAIL_UNSUPPORTED
+        until the game's first request to it) and the answers that arrived, each with its request's id (0: a purchase
+        nobody asked for right now). The default ignores them."""
+        pass
 
     def audio_events(self) -> String:
         """The game's audio events as text (app/audio_event.mojo: clips, pitch and volume ranges, priority, limit). Clip names

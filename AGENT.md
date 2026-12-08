@@ -43,7 +43,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Console, cheats, photo mode | `docs/console.md` | `game/console.mojo`, `game/photo_camera.mojo` |
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
-| In-app purchases, ads, Play Games, in-app review | `docs/store-ads.md` | `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`, `app/os_service.mojo` |
+| In-app purchases, subscriptions, ads, Play Games, in-app review | `docs/store-ads.md` | from a game: `game/services.mojo` (`Services`, `GameMode.service_requests` / `service_results`); seams `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`; host `app/game_services.mojo`; fake web services `?services=fake` |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
@@ -64,7 +64,7 @@ change that adds the feature.
 |---|---|
 | 2D: sprites, sprite sheets, tilemaps, a 2D render path, draw layers | issue #191; the tile painter is #150. Nothing 2D exists: draw 2D with `DrawItem` quads or the HUD's `DrawList` until then |
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
-| In-app purchases and ads: a `GameMode` hook, subscriptions, the server that checks purchase tokens | the seams exist (`docs/store-ads.md`, `platform/store.mojo`, `platform/ads.mojo`, Android: Play Billing and AdMob) |
+| The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
 | Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
 | Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
