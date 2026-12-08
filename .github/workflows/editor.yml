@@ -9,6 +9,12 @@ on:
   workflow_dispatch:
 
 # #6 (E1): the directory rules and the command-layer test. Neither needs a GPU.
+# A newer push to the same PR cancels the run still going on the older commit (2026-12-08: 20 runs, 728 runner
+# minutes in one day were still running when their branch got a new commit). Nightly and manual runs are not cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # The nightly runs only on a commit no successful nightly of this workflow has run on yet.
   fresh:
@@ -22,6 +28,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A PR labelled `stacked` is a lower PR of a stack: the top PR (or the merge train, docs/merging.md)
+          # contains its commits and runs every job, so this one skips them.
+          if [ "${{ github.event_name }}" = "pull_request" ] && \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'stacked') }}" = "true" ]; then
+            echo "labelled stacked: the top of the stack runs the jobs"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           if [ "${{ github.event_name }}" != "schedule" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -32,7 +44,7 @@ jobs:
 
   layout:
     needs: fresh
-    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
+    if: needs.fresh.outputs.run == 'true'
     name: directory rules
     runs-on: ubuntu-latest
     steps:
@@ -50,7 +62,7 @@ jobs:
 
   command-layer:
     needs: fresh
-    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
+    if: needs.fresh.outputs.run == 'true'
     name: GUI/CLI command parity
     runs-on: ubuntu-latest
     steps:
@@ -64,7 +76,7 @@ jobs:
 
   cli:
     needs: fresh
-    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
+    if: needs.fresh.outputs.run == 'true'
     name: ludens command line (${{ matrix.group }})
     runs-on: ubuntu-latest
     # Three runners (2026-12-06): one ran every step in ~20 min. 1: the command line, hand-over, os and asset
@@ -82,6 +94,9 @@ jobs:
       - name: ludens new / cmd / script / run across processes
         if: matrix.group == '1'
         run: pixi run -e wasm test-cli
+      - name: Sessions - remote attach, cvar and reload at a tick boundary, watch (#13, #14)
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-session
       - name: Pinned dependencies (build/deps)
         run: bash scripts/deps.sh
       - name: Game loop (#126) ticks, interpolation, pause, input edges; native == wasm64
@@ -105,6 +120,9 @@ jobs:
       - name: os_* imports through a wasm64 module, node
         if: matrix.group == '1'
         run: pixi run -e wasm test-os
+      - name: GameMode store, subscription, ad and Play Games requests (native, then wasm64 under node with the fake web services)
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-services
       - name: Input profile, save seam and clipboard share one os_poll reader, node (#117)
         if: matrix.group == '1'
         run: pixi run -e wasm test-os-router
@@ -114,6 +132,12 @@ jobs:
       - name: "Telemetry and crash reports (#147): queue, consent, batches; a wasm64 trap saved, mapped to its .mojo line and sent on the next launch, node"
         if: matrix.group == '1'
         run: pixi run -e wasm test-telemetry
+      - name: "Mods (#148): import list, traps and fuel, save and restore, node"
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-mods
+      - name: "Live operations (#149): signed remote config, A/B buckets, content packs, run check; native and node"
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-live-ops
       - name: net_poll drops an oversized packet and delivers the next, node
         if: matrix.group == '1'
         run: pixi run -e wasm test-net
@@ -135,12 +159,21 @@ jobs:
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
         if: matrix.group == '3'
         run: pixi run -e wasm test-tables
+      - name: "Asset import rules and per-platform variants (#153): self-test"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-asset-rules
       - name: Particles (#121), simulation, budgets, LOD, packing, `particles` component
         if: matrix.group == '3'
         run: pixi run -e wasm test-particles
       - name: Particles (#121), state and uploaded records, native == wasm64
         if: matrix.group == '3'
         run: pixi run -e wasm particles-same
+      - name: "2D sprites (#191): draw order, batching, flipbooks, snapping, atlas packer twice equal, reader"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-2d
+      - name: "2D sprites (#191): draw order and records, native == wasm64"
+        if: matrix.group == '3'
+        run: pixi run -e wasm sprites-same
       - name: Automation hook under node, divergence trace, batch runner (#115)
         if: matrix.group == '3'
         run: pixi run -e wasm test-automation
@@ -150,6 +183,51 @@ jobs:
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access
+      - name: "Voice-over (#166): viseme timing, subtitles in sync, text-only fallback reported"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-voice
+      - name: "Staging cues (#165): cue order, waits, a skip at every tick ends at the played-through hash"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-staging
+      - name: "Bug reports and playtests (#156): report replays to its hash, heatmaps from recorded sessions"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-bug-report
+      - name: "Compliance checklists (#159): automatic items for web, Google Play, Steam"
+        if: matrix.group == '3'
+        run: pixi run -e wasm compliance
+      - name: "Release tool (#160): versions, changelog, checks, store plans (self-test)"
+        if: matrix.group == '3'
+        run: pixi run -e wasm release-selftest
+      - name: "Asset streaming (#154): order, budgets, eviction, a 4 096-tile flight; the web loader under node"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-streaming
+      - name: "Localization (#158): PO tool selftest; demo strings translated, not stale, inside their boxes with the real font"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-loc
+      - name: "Dialogue format (#161): parse, round trip, importers, recorded Ink / Yarn paths"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-dialogue
+      - name: "Rich text (#167): markup, variables, reveal timing, translation tag check, layout"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-rich-text
+      - name: "Narrative (#163, #164, #168): quests, standing, barks; save, load and replay"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-narrative
+      - name: "Difficulty and hints (#145): profiles, assists, replay, hints once, dialogue validator"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-assist
+      - name: "Narrative coverage (#169): walk every dialogue file and quest, report per file"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-narrative-walk
+      - name: "Storylets (#170): same seed same sequence, rules, weights, unmeetable preconditions"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-storylets
+      - name: "Spawning (#144): generational handles, pool capacity, lifetimes, replay, cost at 10 000 a second"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-spawn
+      - name: "Game feel (#143): hitstop and time scale keep the world hash, seeded shake, rumble patterns"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-feel
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access-app
@@ -168,12 +246,27 @@ jobs:
       - name: Asset converters and readers on synthetic inputs (#12)
         if: matrix.group == '1'
         run: pixi run -e wasm test-asset-formats
+      - name: "Starter asset pack (#155): rebuilt byte for byte, then read through app/assets.mojo"
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-starter-pack
+      - name: "Animation retargeting (#151): bone map, A -> B -> A, foot contacts with IK"
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-retarget
       - name: "Audio mixer (#120): events, buses, ducking, music, positioned voices, LUFS"
         if: matrix.group == '3'
         run: pixi run -e wasm test-audio
+      - name: "Spatial audio (#137): occlusion behind a wall, reverb zones, decay, cost"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-spatial-audio
       - name: Audio mixer, native == wasm64 byte for byte (#120)
         if: matrix.group == '3'
         run: pixi run -e wasm audio-same
+      - name: "Streamed MP3 / FLAC (#142): decode against the source, streamed against whole, loops, mixer"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-stream-fixtures && pixi run -e wasm test-audio-stream
+      - name: Streamed MP3 / FLAC, native == wasm64 byte for byte (#142)
+        if: matrix.group == '3'
+        run: pixi run -e wasm audio-stream-same
       - name: Audio assets are what the generator makes, and carry their license (#120)
         if: matrix.group == '3'
         run: pixi run -e wasm test-audio-assets
@@ -186,7 +279,7 @@ jobs:
 
   ui:
     needs: fresh
-    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
+    if: needs.fresh.outputs.run == 'true'
     name: ui/ toolkit and platform/ seams (standard library only)
     runs-on: ubuntu-latest
     steps:

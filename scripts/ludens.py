@@ -5,6 +5,8 @@
     ludens hash | list | check          the world hash, the bodies (index, handle, position), validate the scene
     ludens run <ticks> [-o OUT]         step the scene and print the world hash
     ludens cmd [-o OUT] <name> <args>   run one editor command on the scene, in place
+    ludens cmd --list                   every registered command and graph type, with its package (plugins.toml and the
+                                        project's `plugins = [...]` manifests; a name registered twice fails naming both)
     ludens script <file> [-o OUT]       run a file of commands (one per line, `#` comments, `undo`, `redo`)
     ludens build --target web           build build/web (wasm64 module + JS) and MANIFEST.sha256
     ludens capture <ticks> -o OUT.cap   record every tick;  ludens replay <file.cap>  verify it, naming the first bad frame
@@ -13,10 +15,14 @@
     ludens tune <table> <entry>.<field> <value> [...]   edit rows of a data table in place, checked by its schema
     ludens overlay <ticks> -o OUT.json  step the scene with the physics debug-draw on; prints the arrow count, writes the last frame as JSON
     ludens sim <mode> --seeds 1..1000 --ticks N --report FIELDS   run a game headless over many seeds and print a table
+    ludens session <file>               run a file of session lines (tick, cmd, cvar, reload, ...) on one world
+    ludens serve [--port P]             hold the scene in a running core and answer session lines over TCP
+    ludens attach --port P [LINE ...]   send session lines to a running core (stdin when none are given)
+    ludens watch [--ticks-per-poll K]   serve the scene and reload it at a tick boundary whenever the file changes
 
 Everything runs in `ludens-core`, the native build of the editor's Mojo command layer, so what the GUI does is what
-these do. Nothing is written when a command fails. Subcommands for assets, builds and replay follow with their
-issues (#12, #15, #13).
+these do. Nothing is written when a command fails. Subcommands for assets follow with their
+issues (#12, #15); sessions, attach and watch are in docs/debug-tools.md.
 
 The project is the nearest directory upward with a ludens.toml (`scene = "world.scene"` names the scene file);
 `--project DIR` names it. `LUDENS_CORE` points at a core binary instead of building one."""
@@ -138,7 +144,22 @@ def cmd_replay(a) -> int:
     return run_core("replay", scene_of(find_project(a.project)), a.capture)
 
 
+def cmd_list(a) -> int:
+    """`ludens cmd --list`: the registrations of plugins.toml (the built-ins, as compiled into ludens-core) and of the
+    project's plugin manifests (ludens.toml `plugins = [...]`), in registration order (#18)."""
+    import plugins
+    project = find_project(a.project)
+    linked = {(p, n) for p, n, _ in plugins.core_registry(core_path())}
+    lines, errors = plugins.listing([ROOT / "plugins.toml", *plugins.project_manifests(project)], linked)
+    print("\n".join(lines))
+    for e in errors:
+        print(f"ludens: {e}", file=sys.stderr)
+    return 1 if errors else 0
+
+
 def cmd_cmd(a) -> int:
+    if a.list:
+        return cmd_list(a)
     rest = a.rest[1:] if a.rest[:1] == ["--"] else a.rest
     if not rest:
         sys.exit("ludens: cmd needs a command name")
@@ -187,6 +208,48 @@ def cmd_sim(a) -> int:
     """Batch runs of a game over seeds (ludens-engine #115); the options are scripts/sim_batch.py's."""
     import sim_batch
     return sim_batch.main(a.rest)
+
+
+def cmd_session(a) -> int:
+    """Session lines on one world, in this process (editor/core_main.mojo `Session`); an error names the line."""
+    return run_core("session", scene_of(find_project(a.project)), a.file)
+
+
+def cmd_serve(a) -> int:
+    """`ludens-core serve`: the scene in a running core that answers session lines from one TCP peer at a time."""
+    return run_core("serve", scene_of(find_project(a.project)), str(a.port))
+
+
+def cmd_attach(a) -> int:
+    """Send session lines to a running core (`ludens serve` / `ludens watch`) and print each reply; exit 1 if any
+    line was refused."""
+    import session_client
+    lines = [" ".join(a.lines)] if a.lines else [l.strip() for l in sys.stdin if l.strip() and not l.startswith("#")]
+    bad = 0
+    with session_client.Client(a.port, a.host) as c:
+        for line in lines:
+            reply = c.ask(line)
+            print(reply)
+            bad += reply.startswith("error")
+    return 1 if bad else 0
+
+
+def cmd_watch(a) -> int:
+    """Serve the project's scene and send `reload` whenever the scene file changes (polled mtime). A file that does
+    not load is reported and the old world keeps running. Prints the port, so `ludens attach` can drive it too."""
+    import session_client
+    scene = Path(scene_of(find_project(a.project)))
+    proc, port = session_client.start_server(core_path(), scene, a.port)
+    print(f"watch: {scene} on port {port} (Ctrl-C ends)", flush=True)
+    try:
+        with session_client.Client(port) as c:
+            session_client.watch(c, [scene], interval=a.interval, ticks_per_poll=a.ticks_per_poll, polls=a.polls)
+            c.ask("quit")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        proc.kill() if proc.poll() is None else None
+    return 0
 
 
 def simple(sub: str):
@@ -241,12 +304,31 @@ def main() -> int:
     p.set_defaults(f=cmd_sim)
     p = sp.add_parser("cmd", help="run one editor command (in place)")
     p.add_argument("-o", "--output")
+    p.add_argument("--list", action="store_true", help="list every registered command and graph type with its package")
     p.add_argument("rest", nargs=argparse.REMAINDER, metavar="name args")
     p.set_defaults(f=cmd_cmd)
     p = sp.add_parser("script", help="run a file of commands")
     p.add_argument("file")
     p.add_argument("-o", "--output")
     p.set_defaults(f=cmd_script)
+
+    p = sp.add_parser("session", help="run a file of session lines (tick, hash, cmd, undo, cvar, reload, save, log) on one world")
+    p.add_argument("file")
+    p.set_defaults(f=cmd_session)
+    p = sp.add_parser("serve", help="hold the scene in a running core that answers session lines over TCP (127.0.0.1)")
+    p.add_argument("--port", type=int, default=0, help="0: the OS picks one (printed as `listening <port>`)")
+    p.set_defaults(f=cmd_serve)
+    p = sp.add_parser("attach", help="send session lines to a running core and print the replies")
+    p.add_argument("--port", type=int, required=True)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("lines", nargs="*", metavar="LINE", help="one session line (words); none: read lines from stdin")
+    p.set_defaults(f=cmd_attach)
+    p = sp.add_parser("watch", help="serve the scene and reload it at a tick boundary whenever the file changes")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--interval", type=float, default=0.25, help="seconds between polls")
+    p.add_argument("--ticks-per-poll", type=int, default=0, help="advance the world this many ticks per poll")
+    p.add_argument("--polls", type=int, default=None, help="stop after this many polls (default: run until Ctrl-C)")
+    p.set_defaults(f=cmd_watch)
 
     a = ap.parse_args()
     return a.f(a)

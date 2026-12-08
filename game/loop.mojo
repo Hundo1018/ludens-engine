@@ -27,6 +27,7 @@ ids): while paused no ticks run, no time accumulates and latched input is droppe
 gives the same state as not pausing. `step_once()` runs one tick on the next frame while paused."""
 from game.draw_item import DrawItem
 from game.game_loop import GameLoop, IntentLatch
+from game.game_input import GameInput
 from game.intent import Intent
 from game.mode import GameMode
 from geometry.quat import Quat
@@ -104,6 +105,18 @@ struct FrameLoop(Movable):
         """Frames that hit `max_steps` with time still owed, for a game on the loop's clock (a game with its own clock
         counts its own: `EmbedWorld.ticks_due`, GAMELOOP_DEBT_DROPPED)."""
         return self.clock.debt_dropped
+
+    def advance_input[M: GameMode](mut self, mut m: M, input: GameInput, frame_dt: Float64) raises -> Int:
+        """What the shell calls: `advance` with the frame's `GameInput` (game/game_input.mojo, #209). A game whose `tick_dt`
+        is 0 gets the whole `GameInput` through `step_input` once a frame, as before the loop existed; a game on the
+        loop's ticks reads `input.intent` through the latch (named-action edges are not latched per tick yet)."""
+        if m.tick_dt() <= 0:
+            m.step_input(input, frame_dt)
+            self.ticks = 0
+            self.alpha = 1.0
+            self.has_prev = False
+            return 0
+        return self.advance(m, input.intent, frame_dt)
 
     def advance[M: GameMode](mut self, mut m: M, intent: Intent, frame_dt: Float64) raises -> Int:
         """One display frame of `m`; returns the ticks it ran (0 while paused). A game whose `tick_dt` is 0 is stepped
