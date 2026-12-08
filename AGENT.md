@@ -36,6 +36,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound` |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
+| Dialogue as text, Ink / Yarn / Twine import | `docs/dialogue-format.md` | `game/dialogue_text.mojo`, `scripts/dialogue_import.py`; the graph: core `gameplay/dialogue.mojo` |
 | Dialogue text: markup, variables, plural and select forms, typewriter, wave and shake | `docs/rich-text.md` | `game/rich_text.mojo` |
 | Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
 | Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |

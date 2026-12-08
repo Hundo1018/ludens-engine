@@ -76,6 +76,7 @@ test-editor = "python3 scripts/test_editor.py"
 # #11 (E6): the native editor core, the `ludens` command line, and its test.
 build-core = "python3 scripts/build_core.py"
 # #17 (E12): the ui/ toolkit tests, built with the standard library only.
+test-dialogue = "python3 scripts/dialogue_import.py --selftest && python3 scripts/dialogue_import.py --check tests/data/dialogue && python3 scripts/test_native.py dialogue_text"
 test-rich-text = "python3 scripts/test_native.py rich_text"
 test-narrative = "python3 scripts/test_native.py narrative"
 test-spawn = "python3 scripts/test_native.py game_spawn"
