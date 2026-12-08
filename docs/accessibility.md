@@ -135,4 +135,4 @@ The page changes settings only through `access`; the demo page has no options sc
 - No options screen, and the demo game does not raise camera trauma or use `AccessPost`: both are a game's to wire.
 - Subtitles follow audio events and dialogue lines a game gives; there is no timing track synchronised to a voice clip's samples.
 - The mono check under node uses an off-centre impact (the ball walks into a crate in the arena scene): the stereo run has |L - R| above 0, the mono run has left equal to right and each frame is the mean of the stereo run's pair. The jump and the shipped music are centred and cannot show it.
-- Flash area and saturated-red rules; screen-reader text; high-contrast themes; input timing assists (hold-to-toggle) are not part of the acceptance list.
+- Flash area and saturated-red rules; screen-reader text; high-contrast themes. Hold-to-toggle is an input setting: `set <action>.toggle on` (docs/input.md "Triggers"); `Access` has no switch for it yet.

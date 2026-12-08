@@ -55,7 +55,19 @@ struct Controls(Movable):
         var g = GameInput()
         for i in range(len(self.actions.actions)):
             ref a = self.actions.actions[i]
-            g.actions.append(ActionState(a.name, a.kind, a.down, a.pressed, a.released, a.x, a.y, a.buffer_ms, a.press_ms))
+            g.actions.append(ActionState(a.name, a.kind, a.down, a.pressed, a.released, a.x, a.y, a.buffer_ms, a.press_ms, a.buffer.live()))
         g.pointer = pointer
         g.intent = self.intent()
+        g.context = self.actions.context()
         return g^
+
+    def apply(mut self, input: GameInput) raises:
+        """What the game asked back in its step: consume the buffered presses it took, then change contexts in the order asked.
+        Raises for an unknown context (after the presses are consumed)."""
+        for name in input.taken:
+            _ = self.actions.take(name)
+        for r in input.requests:
+            if r == "pop":
+                _ = self.actions.pop_context()
+            else:
+                self.actions.push_context(String(r[byte=5:]))

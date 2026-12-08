@@ -491,6 +491,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo_want = True
         self.run_console(m)
         var frame = read_frame(self.input)
+        frame.dt_ms = min(dt, 0.1) * 1000.0
         self.input_times.apply(frame)
         var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
         if self.console.open:
@@ -506,6 +507,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
         m.step_input(input, min(dt, 0.1))
+        self.controls.apply(input)
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
         self.stats.add(SEG_AI, m.ai_ns())
@@ -1293,7 +1295,8 @@ def _text_of(ptr: UInt64, length: UInt64) -> String:
 @export
 def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     """Rebind from one line of text, `<action>[.<slot>] <source> [take]` (for example `jump key:KeyJ`, `move.up key:KeyI take`),
-    and save the profile. 0 = applied. n > 0 = n slots already use that control and nothing changed (their names, space
+    or change a player setting, `<action>.<trigger|toggle|invert_x|invert_y|sensitivity> <value>` (`look.invert_y on`), and save
+    the profile. 0 = applied. n > 0 = n slots already use that control and nothing changed (their names, space
     separated, are in the text buffer); `take` moves the control here instead. -1 = the line is wrong (printed)."""
     try:
         var a = _app(app)
@@ -1307,7 +1310,12 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
         var ai = a[].controls.actions.index(name)
         if ai < 0:
             raise Error("no action `" + name + "`")
-        var slot = slot_of(a[].controls.actions.actions[ai].kind, "main" if dot < 0 else String(words[0][byte = dot + 1 :]))
+        var sn = "main" if dot < 0 else String(words[0][byte = dot + 1 :])
+        if len(words) == 2 and (sn == "trigger" or sn == "toggle" or sn == "invert_x" or sn == "invert_y" or sn == "sensitivity"):
+            a[].controls.actions.set_option(name, sn, words[1])  # a player setting (docs/input.md "Triggers")
+            _ = a[].profile.save(a[].controls.actions.profile())
+            return 0
+        var slot = slot_of(a[].controls.actions.actions[ai].kind, sn)
         if slot < 0:
             raise Error("no such slot in `" + words[0] + "`")
         var clash = a[].controls.actions.rebind(name, slot, parse_source(words[1]), len(words) == 3)
@@ -1326,9 +1334,10 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
 
 @export
 def app_bindings_reset(app: UInt64) abi("C") -> Int32:
-    """Every action back to its default bindings; the saved profile is rewritten (empty). 0 = ok."""
+    """Every action back to its default bindings and settings; the saved profile is rewritten (empty). 0 = ok."""
     var a = _app(app)
     a[].controls.actions.reset()
+    a[].controls.actions.reset_options()
     return a[].profile.save(a[].controls.actions.profile())
 
 

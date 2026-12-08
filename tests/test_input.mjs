@@ -128,6 +128,22 @@ game.resetBindings();
 await tick();
 check(new TextDecoder().decode(storage.files.get("profile/actions.txt")) === "ludens-profile 1\n" && game.prompt("jump", "keyboard") === "Space", "resetBindings puts the defaults back and rewrites the profile");
 
+// player settings (#197): written to the profile after the bindings, read back by a second instance (which rewrites them unchanged)
+check(game.rebind("look.invert_y on").ok && game.rebind("look.sensitivity 1.5").ok, "rebind() takes settings: look.invert_y on, look.sensitivity 1.5");
+const withSettings = new TextDecoder().decode(storage.files.get("profile/actions.txt"));
+check(withSettings === "ludens-profile 1\nset look.invert_y on\nset look.sensitivity 1.5\n", `the profile has the two setting rows: ${JSON.stringify(withSettings)}`);
+game = await boot();
+await run(game, 5);
+check(game.rebind("jump key:KeyJ").ok, "a second instance rebinds jump");
+const reread = new TextDecoder().decode(storage.files.get("profile/actions.txt"));
+check(reread === "ludens-profile 1\nset jump.main key:KeyJ pad:b0 vpad:b0\nset look.invert_y on\nset look.sensitivity 1.5\n", `the second instance read the settings back and keeps them: ${JSON.stringify(reread)}`);
+let refused = false;
+try { game.rebind("look.invert_y maybe"); } catch { refused = true; }
+check(refused, "a bad setting value is refused");
+game.resetBindings();
+await tick();
+check(new TextDecoder().decode(storage.files.get("profile/actions.txt")) === "ludens-profile 1\n", "resetBindings also puts the settings back");
+
 // event times (#209): a press sent with its time reaches the game as press_ms, the same number the native test gets for it
 // (tests/game_input.mojo: 7.5 ms); a press with no time reads 0; the next frame has none
 game.configure(0, "bare");

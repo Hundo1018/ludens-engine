@@ -39,9 +39,10 @@ trait GameMode(Movable, Deinitable):
         game's map (game/data/demo.actions: `move`, `look`, `jump`, `pause`, `restart`)."""
         return String()
 
-    def step_input(mut self, input: GameInput, frame_dt: Float64) raises:
+    def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         """Advance by one frame of wall time, reading any action of `actions_text` by name, the pointer and the time of each
-        press (game/game_input.mojo). The host calls this one; the default passes `input.intent` to `step`, so a game that
+        press (game/game_input.mojo). `input.take(name)` consumes a buffered press and `input.push_context` / `pop_context` change
+        the input context; the host applies both after the step. The host calls this one; the default passes `input.intent` to `step`, so a game that
         implements only `step` runs as before."""
         self.step(input.intent, frame_dt)
 

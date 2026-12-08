@@ -27,6 +27,7 @@ struct ActionState(Copyable, ImplicitlyCopyable, Movable):
     var y: Float64
     var buffer_ms: Float64  # the action's `buffer_ms` attribute
     var press_ms: Float64  # ms into the frame's window of the press; -1 when it did not go down this frame
+    var buffered: Bool  # a press is pending in the action's buffer (`buffer_ms`): what `GameInput.take` answers
 
 
 struct PointerState(Copyable, ImplicitlyCopyable, Movable):
@@ -63,11 +64,37 @@ struct GameInput(Copyable, Movable):
     var actions: List[ActionState]
     var pointer: PointerState
     var intent: Intent  # the demo game's reading of the same frame (`move`, `look`, `jump`, `pause`, `restart`)
+    var context: String  # the input context on top (docs/input.md "Contexts"); "" when the map declares none
+    var taken: List[String]  # actions whose buffered press the game took this frame; the host consumes them after the step
+    var requests: List[String]  # context changes asked for this frame, in order: "push <name>" or "pop"; applied after the step
 
     def __init__(out self):
         self.actions = List[ActionState]()
         self.pointer = PointerState()
         self.intent = Intent.idle()
+        self.context = String()
+        self.taken = List[String]()
+        self.requests = List[String]()
+
+    # ------------------------------------------------------------------ what the game asks back
+    def take(mut self, name: String) -> Bool:
+        """True once per buffered press (`buffer_ms`) while its window is open, also in a frame after the press; consumes it.
+        Call it where the action can happen (a jump on landing)."""
+        var i = self.index(name)
+        if i < 0 or not self.actions[i].buffered:
+            return False
+        self.actions[i].buffered = False
+        self.taken.append(name)
+        return True
+
+    def push_context(mut self, name: String):
+        """Make the input context `name` live on top from the next frame (a menu over gameplay). An unknown name is an error
+        the host raises after the step."""
+        self.requests.append("push " + name)
+
+    def pop_context(mut self):
+        """Take the top input context off from the next frame."""
+        self.requests.append("pop")
 
     @staticmethod
     def from_intent(intent: Intent) -> GameInput:
@@ -126,6 +153,10 @@ struct GameInput(Copyable, Movable):
         self.actions[i].x = 1.0 if down else 0.0
         self.actions[i].press_ms = press_ms if pressed else -1.0
 
+    def set_buffered(mut self, name: String, pending: Bool):
+        var i = self._slot(name, 0)
+        self.actions[i].buffered = pending
+
     def set_axes(mut self, name: String, x: Float64, y: Float64):
         var i = self._slot(name, 1)
         self.actions[i].x = x
@@ -135,6 +166,6 @@ struct GameInput(Copyable, Movable):
     def _slot(mut self, name: String, kind: Int) -> Int:
         var i = self.index(name)
         if i < 0:
-            self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0))
+            self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0, False))
             i = len(self.actions) - 1
         return i

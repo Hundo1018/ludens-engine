@@ -30,7 +30,7 @@ struct MyGame(GameMode):
     def actions_text(self) -> String:
         return MY_ACTIONS
 
-    def step_input(mut self, input: GameInput, frame_dt: Float64) raises:
+    def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         if input.pressed("attack"): ...         # also down / released / x / y / axis / buffer_ms
         var when = input.press_ms("attack")     # ms into this frame's window of input
         if input.pointer.pressed:               # canvas pixels, origin top-left; nx() / ny() are 0..1
@@ -79,9 +79,11 @@ bind jump pad:b0
 
 | kind | value | slots | attributes |
 |---|---|---|---|
-| `button` | `down`, `pressed` (one frame), `released` | `main` | `buffer_ms` 0..1000 |
+| `button` | `down`, `pressed` (one frame), `released` | `main` | `buffer_ms` 0..1000, `trigger` press / hold / double / toggle, `hold_ms` (300), `window_ms` (250), `press` / `release` 0..1 (0.5) |
 | `stick` | `x` right, `y` forward, each -1..1 | `up down left right` (keys, buttons), `x y` (axes) | `deadzone` 0..<1, `curve` > 0 |
-| `look` | `x`, `y` in pixels | `main` | none |
+| `look` | `x`, `y` in pixels | `main` | `invert_x`, `invert_y` on / off, `sensitivity` 0..20 (1) |
+
+Every kind also takes `context=<name>` (below). An attribute left out is the behaviour from before it existed.
 
 Sources are `device:code`. A leading `-` negates an axis (`-pad:a1`: the Gamepad API's y is down, a stick's forward is up).
 
@@ -137,6 +139,48 @@ within a frame or two.
 `window.game` (docs/automation.md): `rebind("jump key:KeyJ")`, `rebind("move.up key:KeyI take")`, `resetBindings()`, `prompt("jump", "gamepad")`,
 `axis(device, axis, value)`, `padButton(device, button, down)`. Exports: `app_rebind`, `app_bindings_reset`, `app_prompt`, `app_text_len`.
 
+## Contexts (#197)
+
+```
+context gameplay
+context menu over=gameplay block=move,look,fire
+context console block=*
+action confirm button context=menu
+```
+
+`context` rows come before the actions. The first one is always live at the bottom; an action without `context=` belongs to it. A map with
+no `context` rows has one implicit context and behaves as before. `ActionMap.push_context(name)` puts a context on top (raises for an unknown
+name, or when its `over=` context is not live); `pop_context()` takes it off (never the bottom one). An action is live when its context is
+on the stack and no context above it names it in `block=` (`*` = every action under it). A blocked action reads as nothing held; if it was
+held it reports `released` once. A button held when the stack changes, or pressed while it was blocked, is ignored until it is let go, so the
+key that opened a menu does not act in it and the key that closed it does not act in the game. A game asks from its step with
+`input.push_context("menu")` / `input.pop_context()`; the host applies the requests after the step (they hold from the next frame) and
+`input.context` names the top one. The in-game console still gives the game an empty `GameInput` while it is open.
+
+## Triggers, hysteresis, look settings (#197)
+
+| `trigger=` | `down` | `pressed` |
+|---|---|---|
+| `press` (default) | while held | the frame it goes down |
+| `hold` | once held for `hold_ms` | the frame it reaches `hold_ms`; a shorter tap does nothing |
+| `double` | while the second press is held | a second press within `window_ms` of the first; a later one is a new first press |
+| `toggle` | from one press to the next | each press that turns it on; `released` when the next press turns it off |
+
+Timers advance by `InputFrame.dt_ms` (the frame's length; the host sets it from the frame's dt, a test leaves the 1000 / 60 default), so
+the same inputs and frame lengths give the same states (`tests/input_triggers.mojo` replays 120 frames of all four twice, bit for bit).
+
+`press=` / `release=` on a button bound to an axis are two thresholds: it goes down above `press` and lets go below `release`, and between
+them it keeps its state, so a trigger resting near one value does not flicker. Without them both are 0.5 and the test is `> 0.5` as before.
+They are attributes of the action, not of a `bind` row, so a rebind keeps them.
+
+`invert_x`, `invert_y` and `sensitivity` scale a `look` action's pixels.
+
+The player overrides `trigger`, `invert_x`, `invert_y` and `sensitivity` with `ActionMap.set_option(action, option, value)`, where
+`toggle on` is `trigger toggle` and `toggle off` the map's own (hold-to-toggle for accessibility). The profile carries them as rows after
+the bindings, only where they differ from the map: `set sprint.trigger toggle`, `set look.invert_y on`, `set look.sensitivity 1.5`. A profile
+from before has no such rows and loads unchanged (`window.game.rebind("look.invert_y on")` sets one from a page or a test, and
+`resetBindings()` puts settings back too); a bad value is skipped and named like a bad binding. `reset_options()` gives the map's back.
+
 ## Input buffer
 
 `buffer_ms` on a button is passed to the game as `Intent.jump_buffer_ms` (for `jump`). The game keeps an `InputBuffer`: `press(window)`
@@ -147,6 +191,10 @@ pending press. `game/data/demo.actions` ships `buffer_ms=100`, and the batch run
 same window from the map, so `ludens sim` and the wasm64 hook run the same buffered path. Turning the window on changed all 16 rows of
 `tests/golden/sim_demo_table.txt` (the press at frame 0 is made while the ball is still falling and now fires on landing: 3 jumps per seed, not 2).
 
+Every button action with `buffer_ms` now has its own buffer in the map: a press stays pending for `buffer_ms`, and the game takes it with
+`input.take("fire")` (once; the host consumes it after the step) or reads `input.actions[i].buffered`. The demo game keeps its own
+`InputBuffer` for `jump` as before, so its numbers do not change.
+
 ## Prompts
 
 `prompt_text(map, loc, action, slot, device)` returns the name of the control that does the action on a device (`DEV_KEY`, `DEV_MOUSE`,
@@ -156,7 +204,7 @@ AZERTY player sees Z; the shell does not do that yet.
 
 ## Not done here
 
-- Contexts (menu, gameplay) with different maps; swap on conflict; hold and double-tap triggers; a rebinding screen.
+- Swap on conflict; a rebinding screen; settings rows for `hold_ms` / `window_ms` (only the map sets them).
 - The HUD hint (`hud.hint`) is still a fixed string; it does not use `prompt_text` yet.
 - Gamepad right stick still turns the camera as a virtual mouse drag in `shell/web/app.ts`, not as an axis of `look`.
 - Gamepad rumble, device hot-plug names, `navigator.keyboard.getLayoutMap()`.
