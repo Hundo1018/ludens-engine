@@ -20,12 +20,17 @@ one-pole filters per sample (5 ms level detector, attack and release on the gain
 frame. miniaudio smooths a gain change over the first block after it, so a voice that moves every block is not at its
 exact gain until it stops (see tests/audio_mixer.mojo).
 
-Not here: occlusion, reverb and HRTF (#137)."""
+Occlusion and reverb zones (#137, app/audio_space.mojo): `set_occlusion(voice, amount)` ducks and low-passes one
+voice; `set_reverb_zones` gives the listener's position a reverb that the Sfx, Ambience and Voice buses feed. With no
+occlusion set and no zone around the listener, both are skipped and the output is the same as without them.
+
+Not here: HRTF (#137)."""
 from std.math import sqrt
 from std.memory import ArcPointer
 
 from audio_stream import AudioStream
-from audio_event import AudioEvent, BUS_COUNT, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_VOICE
+from audio_event import AudioEvent, BUS_AMBIENCE, BUS_COUNT, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_VOICE
+from audio_space import Occlusion, Reverb, ReverbParams, ReverbZone, zone_params
 from audio_math import Rng, db_to_gain
 from loudness import LoudnessMeter
 from miniaudio import MaLib
@@ -110,6 +115,12 @@ struct Mixer(Movable):
     var meter: LoudnessMeter
     var scratch: List[List[Float32]]  # one stereo buffer per bus
     var streams: List[AudioStream]  # compressed music and ambience, decoded per block (#142)
+    var occl: List[Occlusion]  # one per voice slot (#137)
+    var reverb: Reverb
+    var zones: List[ReverbZone]
+    var reverb_send: List[Float32]  # per bus: how much of the bus feeds the reverb (Sfx, Ambience, Voice: 1)
+    var send_buf: List[Float32]
+    var reverb_out: List[Float32]
 
     def __init__(out self, rate: Int, seed: UInt64) raises:
         self.lib = ArcPointer(MaLib.default())
@@ -155,6 +166,17 @@ struct Mixer(Movable):
         self.track_names = List[String]()
         self.meter = LoudnessMeter()
         self.streams = List[AudioStream]()
+        self.occl = List[Occlusion]()
+        for _ in range(MAX_VOICES):
+            self.occl.append(Occlusion())
+        self.reverb = Reverb(rate)
+        self.zones = List[ReverbZone]()
+        self.reverb_send = List[Float32](length=BUS_COUNT, fill=0.0)
+        self.reverb_send[BUS_SFX] = 1.0
+        self.reverb_send[BUS_AMBIENCE] = 1.0
+        self.reverb_send[BUS_VOICE] = 1.0
+        self.send_buf = List[Float32]()
+        self.reverb_out = List[Float32]()
         self.set_ducking(BUS_VOICE, BUS_MUSIC, -12.0, 0.01, 10.0, 250.0)
 
     def __init__(out self, *, deinit move: Self):
@@ -192,6 +214,12 @@ struct Mixer(Movable):
         self.meter = move.meter^
         self.scratch = move.scratch^
         self.streams = move.streams^
+        self.occl = move.occl^
+        self.reverb = move.reverb^
+        self.zones = move.zones^
+        self.reverb_send = move.reverb_send^
+        self.send_buf = move.send_buf^
+        self.reverb_out = move.reverb_out^
 
     # ---- assets -------------------------------------------------------------------------------------------------
 
@@ -309,6 +337,28 @@ struct Mixer(Movable):
         self.listener_z = z
         self.listener.set_direction(fx, fy, fz)
         self.listener.set_world_up(ux, uy, uz)
+        if len(self.zones) > 0:
+            self.reverb.set(zone_params(self.zones, x, y, z))
+
+    def set_reverb_zones(mut self, var zones: List[ReverbZone]):
+        """Replace the reverb zones; the listener's position picks the reverb from the next `set_listener` on."""
+        self.zones = zones^
+        self.reverb.set(zone_params(self.zones, self.listener_x, self.listener_y, self.listener_z))
+
+    def set_reverb(mut self, p: ReverbParams):
+        """Set the reverb directly (room, damping, wet), for a game without zones; it glides there over 50 ms."""
+        self.reverb.set(p)
+
+    def set_reverb_send(mut self, bus: Int, amount: Float32):
+        self.reverb_send[bus] = amount
+
+    def set_occlusion(mut self, id: Int, amount: Float32):
+        """How hidden a playing voice is, 0 (clear) .. 1 (`audio_space.occlusion_amount` of the surfaces in between).
+        The voice glides there over OCC_GLIDE_MS. No effect once the voice has ended."""
+        var a = min(max(amount, Float32(0.0)), Float32(1.0))
+        for i in range(len(self.voices)):
+            if self.voices[i].active and self.voices[i].id == id:
+                self.occl[i].target = a
 
     # ---- playing ------------------------------------------------------------------------------------------------
 
@@ -382,6 +432,7 @@ struct Mixer(Movable):
         v.vy = vy
         v.vz = vz
         self.voices[slot] = v^
+        self.occl[slot] = Occlusion()
         return self.plays
 
     def move_voice(mut self, id: Int, x: Float32, y: Float32, z: Float32, vx: Float32 = 0.0, vy: Float32 = 0.0, vz: Float32 = 0.0) raises:
@@ -444,6 +495,8 @@ struct Mixer(Movable):
             left[i] = clip[2 * idx] + (clip[2 * nxt] - clip[2 * idx]) * frac
             right[i] = clip[2 * idx + 1] + (clip[2 * nxt + 1] - clip[2 * idx + 1]) * frac
             pos += step
+        if self.occl[slot].active():
+            self.occl[slot].process(left, right, frames, self.rate)
         ref buf = self.scratch[bus]
         if spatial:
             var mono = List[Float32](capacity=frames)
@@ -474,6 +527,19 @@ struct Mixer(Movable):
         for k in range(len(self.streams)):
             if self.streams[k].playing:
                 self.streams[k].render(self.scratch[self.streams[k].bus], frames)
+        var wet = not self.reverb.quiet()
+        if wet:
+            self.send_buf.resize(2 * frames, 0.0)
+            self.reverb_out.resize(2 * frames, 0.0)
+            for i in range(2 * frames):
+                self.send_buf[i] = 0.0
+                self.reverb_out[i] = 0.0
+            for b in range(1, BUS_COUNT):
+                if self.reverb_send[b] > 0.0:
+                    var g = self.bus_gain[b] * self.user_gain[b] * self.reverb_send[b]
+                    for i in range(2 * frames):
+                        self.send_buf[i] += self.scratch[b][i] * g
+            self.reverb.process(self.send_buf, self.reverb_out, frames)
         out.resize(2 * frames, 0.0)
         var master = self.bus_gain[BUS_MASTER] * self.user_gain[BUS_MASTER]
         for i in range(frames):
@@ -498,6 +564,9 @@ struct Mixer(Movable):
                     g = g * self.duck_now
                 l += self.scratch[b][2 * i] * g
                 r += self.scratch[b][2 * i + 1] * g
+            if wet:
+                l += self.reverb_out[2 * i]
+                r += self.reverb_out[2 * i + 1]
             if self.mono:
                 var m = (l + r) * 0.5
                 l = m

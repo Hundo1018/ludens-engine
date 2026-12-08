@@ -1,0 +1,11 @@
+# Consoles. Their requirements (Sony TRC, Microsoft XR, Nintendo Lotcheck guidelines) are under NDA: only the
+# structure is kept here. A licensed team copies this file outside the public repository and adds the items from the
+# platform's portal, one per requirement number.
+name = "console-template"
+include = ["common"]
+hosts = ["127.0.0.1"]   # the network self-test only
+
+[[item]]
+id = "console.requirements-imported"
+title = "The platform's requirement list for this SDK version is imported (private file)"
+kind = "manual"
