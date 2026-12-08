@@ -125,7 +125,7 @@ were listed the same day and deliberately left off the roadmap for now.
 Assets today: converters for glb meshes, skins and clips, textures and wav (`scripts/assets/`), read through
 `app/assets.mojo`. Already planned: the asset database #12, textures and materials #16, packing #15, hot reload #14,
 fonts #116, data tables #119, automation and batch runs #115, frame budgets #123, scene merging #125, Android
-packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; none is built. Version control
+packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrative.md`). Version control
 for large binary files (LFS policy, asset locking) was considered and left off.
 
 | issue | area | what |
@@ -150,18 +150,18 @@ and a state stack (`gameplay/flow`), event-driven objectives (`gameplay/objectiv
 (`gameplay/sequence_player`), checkpoints that carry all of it (`gameplay/checkpoint`) and localization keys
 (`gameplay/loc_keys`). None is exposed
 to a host yet (Hundo1018/ludens-core#159). The dialogue validator is #145. The items below had no issue. Put on the
-roadmap on 2026-11-23; none is built.
+roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrative.md`).
 
 | issue | what |
 |---|---|
 | #161 | a writing format for dialogue and quests; Ink / Yarn / Twine import |
 | #162 | dialogue and quest graph editor with in-editor preview |
-| #163 | quest structure: stages, failure, timers, exclusive branches, journal |
-| #164 | barks: contextual one-liners with priority, cooldown, repetition limits |
+| #163 | quest structure: stages, failure, timers, exclusive branches, journal: built, `game/quest.mojo` |
+| #164 | barks: contextual one-liners with priority, cooldown, repetition limits: built, `game/barks.mojo` |
 | #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through |
 | #166 | voice-over timing and lip sync |
 | #167 | text effects, markup and variables in lines |
-| #168 | relationships, affinity and reputation |
+| #168 | relationships, affinity and reputation: built, `game/standing.mojo` |
 | #169 | automated branch coverage of dialogue and quests |
 | #170 | storylets: quality-based, systemic narrative (lowest priority) |
 
