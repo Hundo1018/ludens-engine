@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """2D sprites native against wasm64 (#191): the hash of the draw order's entity ids, the hash of the records the sprite
-pass would upload over 120 ticks, the draw count and the sprite count, from app/sprites_parity.mojo. Equality, not
-tolerance.
+pass would upload over 120 ticks, the draw count and the sprite count, from app/sprites_parity.mojo; and the 2D camera's
+(#211) per-tick view bits over 600 ticks, from app/camera2d_parity.mojo. Equality, not tolerance.
 
     pixi run -e wasm sprites-same"""
 import re
@@ -32,6 +32,13 @@ def main() -> int:
     nat = re.search(r"order (\d+) records (\d+) draws (\d+) sprites (\d+)", out)
     wasm = parity.wasm_u64s(ROOT / "build/sprites_parity.wasm", "sprites_parity_run", 4)
     ok = parity.compare(["order hash", "record hash", "draws", "sprites"], [int(v) for v in nat.groups()], wasm, "sprites parity")
+    build("app/camera2d_parity.mojo", "--target", "native", "-o", "build/camera2d_parity")
+    build("app/camera2d_parity.mojo", "--target", "wasm64", "-o", "build/camera2d_parity.wasm", "--export", "camera2d_parity_*")
+    out = subprocess.run([str(ROOT / "build/camera2d_parity")], capture_output=True, text=True, check=True).stdout
+    print(out.strip())
+    nat = re.search(r"camera view (\d+) x (\d+) y (\d+) ticks (\d+)", out)
+    wasm = parity.wasm_u64s(ROOT / "build/camera2d_parity.wasm", "camera2d_parity_run", 4)
+    ok = parity.compare(["view hash", "x bits", "y bits", "ticks"], [int(v) for v in nat.groups()], wasm, "camera2d parity") and ok
     return 0 if ok else 1
 
 
