@@ -129,7 +129,7 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 | #151 | assets | animation retargeting between skeletons |
 | #152 | assets | material graph editor, compiling to the existing material interface |
 | #153 | assets | FBX import and DCC exporters, import validation rules, per-platform variants |
-| #154 | assets | asynchronous streaming of meshes, textures and audio at run time |
+| #154 | assets | asynchronous streaming of meshes, textures and audio at run time: scheduler, budgets, placeholders, eviction and the web loader built (`docs/streaming.md`); a native loader thread and a measurement in a rendered scene not yet |
 | #155 | assets | starter asset pack for prototyping (CC0 or own work) |
 | #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps |
 | #157 | flow | level blockout (greybox) tools |
