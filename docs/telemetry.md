@@ -163,8 +163,8 @@ The trap in that test is a load at address 2^40. The browser frame `wasm-functio
 
 The stripped module is **not** byte-identical to a build without `--debug`. Its code section is 51,499 bytes against
 50,998, and it has one more function. So the map belongs to the stripped line-tables build, and a game that wants mapped
-crash stacks ships that build. ludens-wasm-rt's `--debug` help says the code is byte-identical; on this module it is
-not. That should be followed up in ludens-wasm-rt.
+crash stacks ships that build. The cause is Mojo's frontend, which keeps a few more functions out of line when it emits debug info
+(ludens-wasm-rt #24: README "Debug info", and `python -m ludens_wasm_rt.moddiff` to compare two builds).
 
 ## Not built
 
