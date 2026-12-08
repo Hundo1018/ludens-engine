@@ -159,8 +159,10 @@ jobs:
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access
-      - name: "Staging cues (#165): cue order, waits, a skip at every tick ends at the played-through hash"
+      - name: "Voice-over (#166): viseme timing, subtitles in sync, text-only fallback reported"
         if: matrix.group == '3'
+        run: pixi run -e wasm test-voice
+      - name: "Staging cues (#165): cue order, waits, a skip at every tick ends at the played-through hash"
         run: pixi run -e wasm test-staging
       - name: "Bug reports and playtests (#156): report replays to its hash, heatmaps from recorded sessions"
         run: pixi run -e wasm test-bug-report

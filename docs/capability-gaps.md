@@ -173,6 +173,8 @@ roadmap on 2026-11-23; #163, #164 and #168 are built (2026-12-08, `docs/narrativ
 | #163 | quest structure: stages, failure, timers, exclusive branches, journal: built, `game/quest.mojo` |
 | #164 | barks: contextual one-liners with priority, cooldown, repetition limits: built, `game/barks.mojo` |
 | #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through |
+| #166 | voice-over timing and lip sync: built (`docs/voice.md`); visemes to a face rig's blend shapes is the game's |
+| #167 | text effects, markup and variables in lines |
 | #166 | voice-over timing and lip sync |
 | #167 | text effects, markup and variables in lines: built, `game/rich_text.mojo` |
 | #168 | relationships, affinity and reputation |
