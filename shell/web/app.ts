@@ -387,10 +387,10 @@ async function main() {
   // Background (#199): the game pauses and autosaves when the tab is hidden or the page is unloaded, and hears how long it was away.
   let hiddenAt = -1;
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { hiddenAt = performance.now(); x.app_suspend(app, 1); }
+    if (document.hidden) { hiddenAt = performance.now(); x.app_wall_clock(app, Date.now()); x.app_suspend(app, 1); }
     else if (hiddenAt >= 0) { x.app_resume(app, performance.now() - hiddenAt); hiddenAt = -1; }
   });
-  addEventListener("pagehide", () => { x.app_suspend(app, 2); });
+  addEventListener("pagehide", () => { x.app_wall_clock(app, Date.now()); x.app_suspend(app, 2); });
   const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app));
   let fillAudio: (() => void) | null = null;
   // Two keys pressed before the first start resolves must not start two contexts: both would render the same mixer.

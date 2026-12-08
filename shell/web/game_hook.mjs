@@ -71,6 +71,10 @@ export function createGameHook({ rt, app, keyCode }) {
     releaseAll() { rt.call("app_release_input", app); },
     // the page going to the background and coming back (#199): 1 = an autosave was queued
     suspend(reason = 1) { return rt.call("app_suspend", app, reason); },
+    wallClock(unixMs) { rt.call("app_wall_clock", app, Number(unixMs)); },
+    thumbnailEvery(frames) { rt.call("app_thumbnail_every", app, frames); }, // 0 = no thumbnails (the default)
+    playMs: () => rt.call("app_play_ms", app),
+    autosaveMeta: () => JSON.parse(text(rt.call("app_autosave_meta", app))),
     resume(hiddenMs) { rt.call("app_resume", app, Number(hiddenMs)); },
     loadAutosave() { return rt.call("app_load_autosave", app); },
     autosaveState() { return rt.call("app_load_autosave_state", app); }, // 0 idle, 1 waiting, 2 loaded, -1 failed

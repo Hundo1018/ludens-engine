@@ -43,7 +43,8 @@ from os_device import WebHaptics
 from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
 from os_cloud_save import OsCloudSave
-from platform.save_store import AUTOSAVE_SLOT, SaveStore
+from platform.save_meta import SlotMeta, THUMB_H, THUMB_W, make_thumbnail
+from platform.save_store import AUTOSAVE_SLOT, SAVE_OK, SAVE_WHAT_META, SaveStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf, DefaultPasses
 from app.render_pass import RenderPass, AuxTarget, NoAux
@@ -131,6 +132,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
     var saves: SaveStore[OsCloudSave]  # run saves through the host's files (platform/save_store.mojo): the autosave on suspend
     var load_state: Int  # app_load_autosave: 0 idle, 1 waiting for the file, 2 loaded, -1 failed
+    var play_ms: Float64  # play time of the run (game frames), carried on from the autosave's metadata (#214)
+    var wall_ms: Float64  # the page's Unix time in ms (app_wall_clock); 0 = not given
+    var autosave_meta: SlotMeta  # the autosave slot's metadata, as last read or written (app_autosave_meta)
+    var thumb: List[UInt8]  # the latest THUMB_W x THUMB_H RGBA thumbnail, written with the next autosave
+    var thumb_every: Int  # frames between thumbnails (app_thumbnail_every); 0 = none, the default
+    var thumb_count: Int
+    var thumb_capturing: Bool  # the capture in flight is a thumbnail, not the page's
+    var play_restored: Bool  # the autosave's play time has been added to play_ms
     var prefs_set: Bool  # the shell sent the system's preferences (app_system_prefs)
     var prefs_done: Bool  # they were applied, or a profile overrode them
     var pref_reduce_motion: Bool
@@ -215,6 +224,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.profile = ProfileStore(self.os_router)
         self.saves = SaveStore[OsCloudSave](OsCloudSave(self.os_router))
         self.load_state = 0
+        self.play_ms = 0.0
+        self.wall_ms = 0.0
+        self.autosave_meta = SlotMeta()
+        self.thumb = List[UInt8]()
+        self.thumb_every = 0
+        self.thumb_count = 0
+        self.thumb_capturing = False
+        self.play_restored = False
         self.prefs_set = False
         self.prefs_done = False
         self.pref_reduce_motion = False
@@ -297,6 +314,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.profile = move.profile^
         self.saves = move.saves^
         self.load_state = move.load_state
+        self.play_ms = move.play_ms
+        self.wall_ms = move.wall_ms
+        self.autosave_meta = move.autosave_meta^
+        self.thumb = move.thumb^
+        self.thumb_every = move.thumb_every
+        self.thumb_count = move.thumb_count
+        self.thumb_capturing = move.thumb_capturing
+        self.play_restored = move.play_restored
         self.prefs_set = move.prefs_set
         self.prefs_done = move.prefs_done
         self.pref_reduce_motion = move.pref_reduce_motion
@@ -402,7 +427,17 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _poll_saves(mut self):
         """Take the save store's results; a load of the autosave asked for by app_load_autosave goes into the game."""
         for ev in self.saves.poll():
+            if ev.what == SAVE_WHAT_META:
+                # the autosave's metadata, read when the game starts: the run's play time goes on from it
+                if ev.status == SAVE_OK and ev.meta.present:
+                    self.autosave_meta = ev.meta.copy()
+                    if not self.play_restored:
+                        self.play_ms += Float64(ev.meta.play_ms)
+                        self.play_restored = True
+                continue
             if not ev.is_load:
+                if ev.status == SAVE_OK and ev.key == String("run/") + String(AUTOSAVE_SLOT):
+                    self.autosave_meta.generation = ev.generation
                 continue
             if self.load_state != 1:
                 continue
@@ -424,8 +459,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var wrote: Int32 = 0
         if m.on_suspend(reason) and m.save_version() > 0:
             try:
-                if self.saves.autosave(m.save_version(), m.save_state()) >= 0:
+                var meta = SlotMeta(Int(self.wall_ms), Int(self.play_ms), m.save_summary())
+                var has_thumb = len(self.thumb) == THUMB_W * THUMB_H * 4
+                var op = self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta, self.thumb, THUMB_W, THUMB_H) if has_thumb else self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta)
+                if op >= 0:
                     wrote = 1
+                    self.autosave_meta = meta^
+                    self.autosave_meta.thumb_w = THUMB_W if has_thumb else 0
+                    self.autosave_meta.thumb_h = THUMB_H if has_thumb else 0
             except e:
                 print("autosave:", e)
         self.game = m^
@@ -439,6 +480,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 # read the autosave slot once so the store knows its files: SaveStore refuses to write a slot it has not looked
                 # at. The payload is not applied (load_state stays 0); app_load_autosave asks for it again.
                 _ = self.saves.begin_load(String(AUTOSAVE_SLOT), sv)
+                _ = self.saves.begin_load_meta(String(AUTOSAVE_SLOT))
             var own = self.game.value().actions_text()
             if own.byte_length() > 0:
                 # the game's own action map; a profile that has already arrived is put over it again
@@ -473,6 +515,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var failed = String()
             try:
                 self._step_mode(m, dt)
+                self.play_ms += dt * 1000.0
             except e:
                 failed = String(e)
             self.game = m^
@@ -791,6 +834,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         _ = self.stats.lap(SEG_DRAW, t)
 
     def _capture(mut self, format: UInt32) raises:
+        if self.thumb_every > 0 and self.mode == MODE_GAME:
+            self.thumb_count += 1
+            if self.thumb_count >= self.thumb_every and not self.want_capture and not self.capture_req and self.capture_ptr == 0:
+                self.thumb_count = 0
+                self.want_capture = True
+                self.thumb_capturing = True
         if self.want_capture and not self.capture_req:
             # Frames are read back from an app-owned target: headless Chrome cannot read a canvas texture.
             if self.capture and (self.capture_width != self.width or self.capture_height != self.height):
@@ -813,7 +862,16 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _finish_capture(mut self) raises:
         if self.capture_req and self.capture_req.value().ready():
             var req = self.capture_req.take()
-            self.capture_ptr = UInt64(Int(req.take()))
+            var ptr = UInt64(Int(req.take()))
+            if self.thumb_capturing:
+                # a thumbnail for the next autosave: shrunk here, the readback is unmapped and the page sees no capture
+                self.thumb_capturing = False
+                var fmt = self.surface.format() if not self.offscreen else WGPUTextureFormat.RGBA8Unorm
+                var bgra = fmt == WGPUTextureFormat.BGRA8Unorm or fmt == WGPUTextureFormat.BGRA8UnormSrgb
+                self.thumb = make_thumbnail(ptr, Int(self.capture_width), Int(self.capture_height), Int(padded_row_pitch(self.capture_width)), bgra, THUMB_W, THUMB_H)
+                self.capture.value().unmap()
+            else:
+                self.capture_ptr = ptr
 
     def frame(mut self, dt: Float64) raises -> Int32:
         """0 while the GPU is still being set up, 1 once a frame was drawn."""
@@ -1264,6 +1322,58 @@ def app_suspend(app: UInt64, reason: Int32) abi("C") -> Int32:
     """The page is hidden (reason 1) or being unloaded (2, `pagehide`): input is let go, `GameMode.on_suspend` runs, and the game's
     autosave is written if it asks for one. 1 = an autosave was queued, 0 = none."""
     return _app(app)[].suspend(Int(reason))
+
+
+@export
+def app_wall_clock(app: UInt64, unix_ms: Float64) abi("C"):
+    """The page's clock (`Date.now()`), written into the next autosave's metadata as its time (#214). The page sets it before
+    `app_suspend`; without it the time is 0."""
+    _app(app)[].wall_ms = unix_ms
+
+
+@export
+def app_thumbnail_every(app: UInt64, frames: Int32) abi("C"):
+    """Capture a THUMB_W x THUMB_H thumbnail every `frames` drawn game frames (one extra scene draw and a readback each time);
+    the next autosave carries the latest one. 0 (the default) captures none: headless runs and tests leave it off."""
+    var a = _app(app)
+    a[].thumb_every = max(Int(frames), 0)
+    a[].thumb_count = 0
+
+
+@export
+def app_play_ms(app: UInt64) abi("C") -> Float64:
+    """Play time of the run in ms: game frames since the start, on top of the autosave's when one was read."""
+    return _app(app)[].play_ms
+
+
+def _json_text(s: String) -> String:
+    var out = List[UInt8]()
+    out.append(34)
+    for b in s.as_bytes():
+        if b == 34 or b == 92:
+            out.append(92)
+            out.append(b)
+        elif b < 32:
+            var hex = String("0123456789abcdef").as_bytes()
+            for c in String("\\u00").as_bytes():
+                out.append(c)
+            out.append(hex[Int(b) >> 4])
+            out.append(hex[Int(b) & 15])
+        else:
+            out.append(b)
+    out.append(34)
+    return String(unsafe_from_utf8=out)
+
+
+@export
+def app_autosave_meta(app: UInt64) abi("C") -> Int32:
+    """The autosave slot's metadata as JSON {"present":B,"generation":N,"saved_at_ms":N,"play_ms":N,"summary":S,
+    "thumb_w":N,"thumb_h":N} in the text buffer (as read when the game started, or as the last autosave wrote it). Returns
+    the byte length."""
+    var a = _app(app)
+    var m = a[].autosave_meta.copy()
+    a[].out_text = String('{"present":') + String("true" if m.present else "false") + String(',"generation":') + String(m.generation) + String(',"saved_at_ms":') + String(m.saved_at_ms) + String(',"play_ms":') + String(m.play_ms) + String(',"summary":') + _json_text(m.summary) + String(',"thumb_w":') + String(m.thumb_w) + String(',"thumb_h":') + String(m.thumb_h) + String("}")
+    return Int32(a[].out_text.byte_length())
 
 
 @export

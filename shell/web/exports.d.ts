@@ -44,6 +44,10 @@ export interface AppExports {
   app_load_font(app: bigint, ptr: bigint, length: bigint): number;
   app_set_ui(app: bigint, text_scale: number, left: number, top: number, right: number, bottom: number, locale: number, pseudo: number): void;
   app_suspend(app: bigint, reason: number): number;
+  app_wall_clock(app: bigint, unix_ms: number): void;
+  app_thumbnail_every(app: bigint, frames: number): void;
+  app_play_ms(app: bigint): number;
+  app_autosave_meta(app: bigint): number;
   app_resume(app: bigint, hidden_ms: number): void;
   app_load_autosave(app: bigint): number;
   app_load_autosave_state(app: bigint): number;

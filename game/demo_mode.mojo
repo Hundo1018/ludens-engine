@@ -331,6 +331,9 @@ struct DemoMode(GameMode):
     def save_version(self) -> Int:
         return DEMO_SAVE_VERSION
 
+    def save_summary(self) -> String:
+        return self.scene_name + String(", tick ") + String(self.tick)
+
     def save_state(self) raises -> List[UInt8]:
         """Version 2: seed u64, scene length u8 and bytes, yaw (Float64 bits) u64, tick u64, jumps u64, paused u8, the pending
         jump press (milliseconds left, Float64 bits, u64; whether it was pressed in the frame being stepped, u8), then (version 3)

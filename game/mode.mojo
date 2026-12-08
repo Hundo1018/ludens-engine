@@ -190,6 +190,11 @@ trait GameMode(Movable, Deinitable):
         """What a save keeps: the data that rebuilds the run (seed, scene, counters, body poses), not objects. Empty by default."""
         return List[UInt8]()
 
+    def save_summary(self) -> String:
+        """A line a load screen shows for this save (chapter, place), written into the slot's metadata with every autosave
+        (platform/save_meta.mojo, issue #214). "" by default."""
+        return String()
+
     def load_state(mut self, data: List[UInt8]) raises -> Bool:
         """Restore a `save_state` payload of the current `save_version` (older ones are migrated first). Raise when the bytes
         do not parse; the game is then unchanged. False (the default) means the game cannot load saves."""

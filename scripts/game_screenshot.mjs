@@ -182,6 +182,34 @@ if (shots.paused && shots.photo) {
   if (n < 2000) problems.push(`entering photo mode changed only ${n} pixels: the HUD is still drawn`);
 }
 await key('keydown', 'F9'); await key('keyup', 'F9');
+// #214 save thumbnail: one every 2 drawn frames, shrunk to 320x180 in the module; the autosave on suspend writes it beside
+// the save (saves/run/auto.t<n> in OPFS) and its metadata names it
+const thumb = await js(`(async () => {
+  const g = window.game;
+  g.thumbnailEvery(2);
+  for (let i = 0; i < 30; i++) await new Promise((r) => requestAnimationFrame(r));
+  g.wallClock(Date.now());
+  const wrote = g.suspend(1);
+  for (let i = 0; i < 30; i++) await new Promise((r) => requestAnimationFrame(r));
+  g.resume(0);
+  g.thumbnailEvery(0);
+  const meta = g.autosaveMeta();
+  let dir = await navigator.storage.getDirectory();
+  for (const p of ['saves', 'run']) dir = await dir.getDirectoryHandle(p);
+  const out = { wrote, meta, files: {} };
+  for await (const [name, h] of dir.entries()) {
+    if (!name.startsWith('auto.')) continue;
+    const b = new Uint8Array(await (await h.getFile()).arrayBuffer());
+    const colours = new Set();
+    if (name.includes('.t')) for (let i = 8; i + 4 <= b.length - 8; i += 4) colours.add((b[i] << 16) | (b[i + 1] << 8) | b[i + 2]);
+    out.files[name] = { bytes: b.length, colours: colours.size };
+  }
+  return out;
+})().catch((e) => ({ error: String(e) }))`);
+console.log('save thumbnail:', JSON.stringify(thumb));
+const tfile = thumb?.files && Object.entries(thumb.files).find(([n]) => n.startsWith('auto.t'));
+if (!thumb?.meta?.present || thumb.meta.thumb_w !== 320 || thumb.meta.thumb_h !== 180) problems.push(`save thumbnail: the autosave's metadata names no 320x180 thumbnail: ${JSON.stringify(thumb)}`);
+else if (!tfile || tfile[1].bytes !== 8 + 320 * 180 * 4 + 8 || tfile[1].colours < 30) problems.push(`save thumbnail: the thumbnail file is missing, the wrong size or flat: ${JSON.stringify(thumb.files)}`);
 for (const p of problems) console.log('PROBLEM:', p);
 console.log('game-shot:', problems.length ? 'FAIL' : 'PASS');
 done(problems.length ? 1 : 0);

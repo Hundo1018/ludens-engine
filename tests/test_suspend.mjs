@@ -32,6 +32,8 @@ game.hold("KeyD");
 await run(game, 90);
 game.release("KeyD");
 check(game.state().paused === false, "running before the suspend");
+const playBefore = game.playMs();
+game.wallClock(1765180800000);
 const wrote = game.suspend(1);
 await run(game, 2);
 const at = game.state();
@@ -42,6 +44,11 @@ await run(game, 30);
 check(JSON.stringify(game.state()) === JSON.stringify(at), "paused: 30 more frames change nothing");
 game.resume(5000);
 const hash = at.hash;
+const meta = game.autosaveMeta();
+check(meta.present && meta.saved_at_ms === 1765180800000 && meta.generation === 1 && meta.thumb_w === 0, `the autosave carries metadata: ${JSON.stringify(meta)}`);
+check(Math.abs(meta.play_ms - Math.trunc(playBefore)) <= 0 && playBefore > 1500, `play time is the game frames so far (${playBefore.toFixed(1)} ms)`);
+check(meta.summary.startsWith("arena, tick "), `the game's summary: ${JSON.stringify(meta.summary)}`);
+check([...storage.files.keys()].includes("saves/run/auto.m0") && ![...storage.files.keys()].some((k) => k.includes("auto.t")), "metadata in run/auto.m0, no thumbnail file (thumbnails are off by default)");
 
 const second = await boot(storage);
 await run(second, 3);
@@ -49,6 +56,9 @@ check(second.state().hash !== hash, "a fresh instance starts elsewhere");
 check(second.loadAutosave() === 0, "the second instance asks for the autosave");
 let st = 1;
 for (let i = 0; i < 20 && st === 1; i++) { await run(second, 1); st = second.autosaveState(); }
+const meta2 = second.autosaveMeta();
+check(meta2.present && meta2.play_ms === meta.play_ms && meta2.summary === meta.summary, `a second instance reads the autosave's metadata at start: ${JSON.stringify(meta2)}`);
+check(second.playMs() >= meta.play_ms, `and its play time goes on from it (${second.playMs().toFixed(1)} ms >= ${meta.play_ms})`);
 check(st === 2 && second.state().hash === hash, `it loads to the same hash: state ${st}, ${second.state().hash} vs ${hash}`);
 
 // ---- system preferences: first run (no profile) takes them; a profile wins
