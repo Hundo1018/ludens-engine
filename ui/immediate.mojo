@@ -14,10 +14,12 @@ Pointer: a click is a press and a release both on the same widget; pressing else
 not a click. Keyboard: Enter and Space activate the focused widget, the arrow keys move focus to the nearest widget in
 that direction (`ui.focus`, one frame behind: the rectangles come from the previous frame, as in any immediate-mode
 toolkit), and a slider takes Left / Right as steps. A disabled widget draws dimmed, takes no pointer or key input and
-is skipped by focus movement."""
+is skipped by focus movement.
+
+Images (#210): `image`, `image_button` and `progress_bar` draw from the host's ImageAtlas (ui/image.mojo) by image id."""
 from ui.draw import Color, DrawList
 from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
-from ui.geom import Rect
+from ui.geom import Insets, Rect
 from ui.text import decode_utf8
 
 comptime KEY_NONE = 0
@@ -379,3 +381,48 @@ struct Ui(Movable):
     def label(mut self, rect: Rect, text: String):
         self.counter += 1
         self.list.text(rect, text, self.theme.text, self.theme.font_size)
+
+    def image(mut self, rect: Rect, image_id: Int, tint: Color = Color(1, 1, 1, 1)):
+        """An image of the host's ImageAtlas (#210); not focusable."""
+        self.counter += 1
+        self.list.image(rect, image_id, tint)
+
+    def image_button(mut self, rect: Rect, image_id: Int, enabled: Bool = True) -> Bool:
+        """A button that is an image: dimmed when disabled, brighter when hot, darker while pressed, with the focus
+        ring of the other buttons. Returns True on the frame it is clicked."""
+        var id = self._begin_widget(rect, enabled)
+        var clicked = self._clicked(id, rect, enabled)
+        var k = Float32(1)
+        if not enabled:
+            k = 0.45
+        elif self.active == id and self.down:
+            k = 0.75
+        elif self.hot == id:
+            k = 1.15
+        self.list.image(rect, image_id, Color(k, k, k, 1))
+        if enabled and self.focus == id:
+            self.list.stroke(rect, self.theme.focus_ring, 2)
+        return clicked
+
+    def progress_bar(
+        mut self, rect: Rect, value: Float32, lo: Float32, hi: Float32, back_image: Int = -1, fill_image: Int = -1,
+        insets: Insets = Insets(0, 0, 0, 0),
+    ):
+        """A bar filled from the left to (value - lo) / (hi - lo), clamped. With images: the back and the fill are
+        nine-slice panels of `insets`, the fill cut by a clip so its right end does not squash; without, theme fills."""
+        self.counter += 1
+        var t = (value - lo) / (hi - lo) if hi > lo else Float32(0)
+        t = Float32(0) if t < 0 else (Float32(1) if t > 1 else t)
+        if back_image >= 0:
+            self.list.nine_slice(rect, back_image, insets)
+        else:
+            self.list.fill(rect, self.theme.fill)
+            self.list.stroke(rect, self.theme.border, 1)
+        if t <= 0:
+            return
+        if fill_image >= 0:
+            self.list.push_clip(Rect(rect.x, rect.y, rect.w * t, rect.h))
+            self.list.nine_slice(rect, fill_image, insets)
+            self.list.pop_clip()
+        else:
+            self.list.fill(Rect(rect.x, rect.y, rect.w * t, rect.h), self.theme.accent)
