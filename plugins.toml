@@ -1,0 +1,20 @@
+# What each package linked into the editor core registers (ludens-engine #18), in registration order. One [[plugin]]
+# table per package; the keys are the registration points of editor/ext.mojo. `scripts/plugins.py --check` compares this
+# file with the registries compiled into ludens-core (editor/command.mojo), so the two cannot drift, and fails on a name
+# registered twice, naming both packages. A project lists its own plugin manifests in ludens.toml (`plugins = [...]`).
+
+[[plugin]]
+package = "editor.builtin"
+commands = ["move_body", "play", "tick", "stop", "select"]
+
+[[plugin]]
+package = "editor.builtin_curve"
+commands = ["curve_add", "curve_move", "curve_delete"]
+
+[[plugin]]
+package = "editor.builtin_graph"
+commands = ["graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove", "graph_type"]
+
+[[plugin]]
+package = "editor.builtin_anim_graph"
+graph_types = ["animation"]

@@ -5,9 +5,10 @@ is data, so adding one (an animation graph, a behaviour tree, a navmesh preview)
 file knows about animation. A `Graph` holds nodes (id, kind, key = value params) and edges (from node.port to node.port).
 
 Text format (canonical: nodes by id, edges by target then source, params by key; `graph_to_text` of a parsed graph is
-byte-identical to canonical input):
+byte-identical to canonical input). The header is `graph <name> [<type>]`; the type names a registered `GraphType`
+(`editor.ext.GraphKind`) and is what `ludens check` validates the graph against:
 
-    graph anim
+    graph anim animation
     node 1 clip name=walk
     node 2 clip name=run
     node 3 blend2 weight=0.5
@@ -74,11 +75,13 @@ struct Edge(Copyable, Movable):
 
 struct Graph(Copyable, Movable):
     var name: String
+    var type_name: String  # the registered GraphType this graph is checked against; "" = not set
     var nodes: List[Node]
     var edges: List[Edge]
 
     def __init__(out self, name: String):
         self.name = name
+        self.type_name = String()
         self.nodes = List[Node]()
         self.edges = List[Edge]()
 
@@ -159,7 +162,10 @@ def graph_to_text(g: Graph) -> String:
             order[j] = order[j - 1]
             j -= 1
         order[j] = i
-    var out = "graph " + g.name + "\n"
+    var out = "graph " + g.name
+    if g.type_name.byte_length() > 0:
+        out += " " + g.type_name
+    out += "\n"
     for oi in range(len(order)):
         ref n = g.nodes[order[oi]]
         var ks = List[Int]()
@@ -215,9 +221,11 @@ def graph_from_text(text: String) raises -> Graph:
             if s.byte_length() > 0:
                 w.append(s)
         if w[0] == "graph":
-            if len(w) != 2 or seen_header:
-                raise Error("line " + String(line_no) + ": expected one `graph <name>` line")
+            if len(w) < 2 or len(w) > 3 or seen_header:
+                raise Error("line " + String(line_no) + ": expected one `graph <name> [<type>]` line")
             g.name = w[1]
+            if len(w) == 3:
+                g.type_name = w[2]
             seen_header = True
         elif w[0] == "node":
             if len(w) < 3:
