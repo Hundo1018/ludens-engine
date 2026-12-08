@@ -37,6 +37,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
 | 2D sprites: atlases, draw layers, flipbooks, pixel snapping | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `scripts/assets/pack_atlas.py` |
+| 2D skeletal animation (DragonBones import) | `docs/2d.md` (Skeletons) | `game/skeleton2d.mojo`, `scripts/assets/convert_dragonbones.py` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |

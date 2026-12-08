@@ -111,6 +111,8 @@ struct Sprite(Copyable, ImplicitlyCopyable, Movable):
     var a: Float32
     var blend: Int
     var visible: Bool
+    var use_sort_y: Bool  # a y-sorted layer sorts by sort_y instead of y (the parts of one skeleton share their root's)
+    var sort_y: Float64
 
     def __init__(out self, id: Int, x: Float64, y: Float64, layer: Int, atlas: Int, frame: Int, order: Int = 0):
         self.id = id
@@ -132,6 +134,8 @@ struct Sprite(Copyable, ImplicitlyCopyable, Movable):
         self.a = 1.0
         self.blend = BLEND_ALPHA
         self.visible = True
+        self.use_sort_y = False
+        self.sort_y = 0.0
 
 
 def _float_key(v: Float64) -> Int:
@@ -206,7 +210,7 @@ def draw_order(sprites: List[Sprite], layers: DrawLayers, hint: List[Int] = List
         seen[i] = True
         ref s = sprites[i]
         if s.visible and s.layer >= 0 and s.layer < layers.count() and layers.visible[s.layer]:
-            var yk = _float_key(-s.y) if layers.y_sort[s.layer] else 0
+            var yk = _float_key(-(s.sort_y if s.use_sort_y else s.y)) if layers.y_sort[s.layer] else 0
             keys.append(_Key(s.layer * 4294967296 + (s.order + 2147483648), yk, s.id, i))
     var n = len(keys)
     var tmp = List[_Key](length=n, fill=_Key(0, 0, 0, 0))
