@@ -5,6 +5,8 @@
     ludens hash | list | check          the world hash, the bodies (index, handle, position), validate the scene
     ludens run <ticks> [-o OUT]         step the scene and print the world hash
     ludens cmd [-o OUT] <name> <args>   run one editor command on the scene, in place
+    ludens cmd --list                   every registered command and graph type, with its package (plugins.toml and the
+                                        project's `plugins = [...]` manifests; a name registered twice fails naming both)
     ludens script <file> [-o OUT]       run a file of commands (one per line, `#` comments, `undo`, `redo`)
     ludens build --target web           build build/web (wasm64 module + JS) and MANIFEST.sha256
     ludens capture <ticks> -o OUT.cap   record every tick;  ludens replay <file.cap>  verify it, naming the first bad frame
@@ -138,7 +140,22 @@ def cmd_replay(a) -> int:
     return run_core("replay", scene_of(find_project(a.project)), a.capture)
 
 
+def cmd_list(a) -> int:
+    """`ludens cmd --list`: the registrations of plugins.toml (the built-ins, as compiled into ludens-core) and of the
+    project's plugin manifests (ludens.toml `plugins = [...]`), in registration order (#18)."""
+    import plugins
+    project = find_project(a.project)
+    linked = {(p, n) for p, n, _ in plugins.core_registry(core_path())}
+    lines, errors = plugins.listing([ROOT / "plugins.toml", *plugins.project_manifests(project)], linked)
+    print("\n".join(lines))
+    for e in errors:
+        print(f"ludens: {e}", file=sys.stderr)
+    return 1 if errors else 0
+
+
 def cmd_cmd(a) -> int:
+    if a.list:
+        return cmd_list(a)
     rest = a.rest[1:] if a.rest[:1] == ["--"] else a.rest
     if not rest:
         sys.exit("ludens: cmd needs a command name")
@@ -241,6 +258,7 @@ def main() -> int:
     p.set_defaults(f=cmd_sim)
     p = sp.add_parser("cmd", help="run one editor command (in place)")
     p.add_argument("-o", "--output")
+    p.add_argument("--list", action="store_true", help="list every registered command and graph type with its package")
     p.add_argument("rest", nargs=argparse.REMAINDER, metavar="name args")
     p.set_defaults(f=cmd_cmd)
     p = sp.add_parser("script", help="run a file of commands")
