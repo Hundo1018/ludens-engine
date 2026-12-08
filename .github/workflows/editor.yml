@@ -159,6 +159,9 @@ jobs:
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access
+      - name: "Rich text (#167): markup, variables, reveal timing, translation tag check, layout"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-rich-text
       - name: "Narrative (#163, #164, #168): quests, standing, barks; save, load and replay"
         if: matrix.group == '3'
         run: pixi run -e wasm test-narrative
