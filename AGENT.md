@@ -34,6 +34,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Input: actions, rebinding, gamepad, touch, input buffer | `docs/input.md` | `game/action_map.mojo`, `game/controls.mojo`, `shell/web/vpad.ts` |
 | Character movement: walk, jump, coyote time, double jump, swim, ladders | core `gameplay/movement.mojo` docstring | core `gameplay/movement.mojo` (`Mover`), `gameplay/character.mojo` (`CharacterController`) |
 | Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`) |
+| Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound` |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |

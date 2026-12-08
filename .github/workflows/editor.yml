@@ -216,6 +216,9 @@ jobs:
       - name: "Starter asset pack (#155): rebuilt byte for byte, then read through app/assets.mojo"
         if: matrix.group == '1'
         run: pixi run -e wasm test-starter-pack
+      - name: "Animation retargeting (#151): bone map, A -> B -> A, foot contacts with IK"
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-retarget
       - name: "Audio mixer (#120): events, buses, ducking, music, positioned voices, LUFS"
         if: matrix.group == '3'
         run: pixi run -e wasm test-audio

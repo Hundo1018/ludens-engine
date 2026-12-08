@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (49 modules)
+### game (50 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -50,6 +50,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
 | `game/photo_camera.mojo` | Photo mode (docs/console.md, issue #146): a free camera inside a bound, lens and picture settings, and the size of the capture. | PhotoMode | AGENT.md, docs/console.md | tests/console.mojo, tests/photo_native.mojo |
 | `game/quest.mojo` | Quests made of stages, with failure, time limits, exclusive branches and a journal (ludens-engine #163). | Branch, JournalEntry, JournalObjective, ObjDef, QuestDef, QuestEvent (+2) | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo, tests/narrative_walk.mojo |
+| `game/retarget.mojo` | Animation retargeting between skeletons (issue #151): a bone map made from common naming schemes and editable as text, clip retargeting through the rest poses with root motion scaled by leg length, and foot contacts k... | BoneMap, Rig, ankle_track, apply_map_text, auto_map, canonical_bone (+12) | AGENT.md, docs/capability-gaps.md, docs/retargeting.md | tests/retarget.mojo |
 | `game/rich_text.mojo` | Lines with markup, variables and effects: emphasis, colour, size, pauses, speed, a typewriter reveal, wave and shake (ludens-engine #167). | PlacedGlyph, RichGlyph, RichStyle, RichText, Typewriter, Vars (+6) | AGENT.md, docs/capability-gaps.md, docs/rich-text.md | tests/rich_text.mojo |
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
 | `game/staging.mojo` | Staging cues for dialogue scenes: camera shots, animations, sounds, sequences, flags, waits, and skipping that leaves the world as if the scene had played (ludens-engine #165). | Cue, PropBinding, Scene, SceneRun, Stage, StageEvent (+1) | AGENT.md, docs/staging.md | tests/staging.mojo |
@@ -120,7 +121,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/access_host.mojo` | The host's side of the accessibility settings (ludens-engine #118): the player's `Access`, the caption queue and the camera shake, and the few lines that carry them to the mixer, the renderer and the HUD. | AccessHost | README.md, docs/accessibility.md |  |
 | `app/access_post.mojo` | The accessibility stages of the post-processing graph (app/post.mojo), switched by the player's settings (game/access.mojo) through `SceneRendererOf.post_user` (`Access.post_user(dt)`): a flash limiter and a colour-bl... | ColorBlind, FlashLimit, cb_to_linear, cb_to_srgb, style | README.md, docs/accessibility.md | tests/access_native.mojo |
 | `app/ao_bake.mojo` | Ambient occlusion over a floor, for MeshPass.set_ao (ludens-engine#79): the grid set_ao takes, traced on the CPU with ludens-core's BVH.raycast over the scene's static boxes. | ao_bake |  | tests/ao_bake.mojo, tests/scene_frame_native.mojo |
-| `app/assets.mojo` | Skinned characters and textures read from the engine's asset formats: .lcharacter v2 (LCHR) and .ltexture (LTEX v1) (moved from ludens-playground's app/frontier_assets.mojo, issue #12). | Character, locals_at, motion_clips, parse_character, parse_ltexture, parse_static_mesh (+6) | AGENT.md, docs/capability-gaps.md, docs/starter-pack.md | tests/asset_formats.mojo, tests/starter_pack.mojo |
+| `app/assets.mojo` | Skinned characters and textures read from the engine's asset formats: .lcharacter v2 (LCHR) and .ltexture (LTEX v1) (moved from ludens-playground's app/frontier_assets.mojo, issue #12). | Character, joint_names, locals_at, motion_clips, parse_character, parse_ltexture (+7) | AGENT.md, docs/capability-gaps.md, docs/retargeting.md | tests/asset_formats.mojo, tests/retarget.mojo, tests/starter_pack.mojo |
 | `app/audio_assets.mojo` | Audio files into the mixer (ludens-engine #120): `.lsound` clips (scripts/assets/convert_wav.py) and the track list. | TrackSpec, load_music, lsound_to_mono, parse_music | docs/audio.md |  |
 | `app/audio_bench.mojo` | Mixing cost per 128-frame block for N voices (ludens-engine #120), on native and wasm64 from one source. | audio_bench_run, main, run |  |  |
 | `app/audio_event.mojo` | Audio event assets: a named event that picks one of several clips at random, with pitch and volume ranges, a priority and a concurrency limit (ludens-engine #120). | AudioEvent, bus_by_name, bus_name, parse_events | docs/audio.md |  |

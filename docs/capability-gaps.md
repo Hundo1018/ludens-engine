@@ -136,7 +136,7 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 |---|---|---|
 | #150 | assets | 2D editor tools: tile painter (depends on the editor #10 and on #191) |
 | #191 | assets | 2D runtime: sprites, sprite sheets, tilemaps, atlas, a 2D render path, draw layers separate from z (nothing 2D exists today; split from #150 on 2026-11-25, no editor dependency) |
-| #151 | assets | animation retargeting between skeletons |
+| #151 | assets | animation retargeting between skeletons (`game/retarget.mojo`, `docs/retargeting.md`; no blend-out after a planted run yet) |
 | #152 | assets | material graph editor, compiling to the existing material interface |
 | #153 | assets | FBX import and DCC exporters, import validation rules, per-platform variants (rules and variants: `scripts/assets/validate.py`, `docs/asset-rules.md`; FBX import and the Blender exporter not yet) |
 | #154 | assets | asynchronous streaming of meshes, textures and audio at run time |
