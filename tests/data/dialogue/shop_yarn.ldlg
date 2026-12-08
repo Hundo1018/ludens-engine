@@ -1,0 +1,19 @@
+var gold = 12
+=== shop
+merchant: Welcome, traveller.
+merchant: Need anything?
+* Buy a sword ? gold >= 10 ~ gold += -10 -> shop__c1
+* Ask about the war -> shop__c2
+* Leave -> farewell
+=== shop__c1
+merchant: A fine blade.
+-> again
+=== shop__c2
+merchant: Dark times. The pass is closed.
+-> again
+=== again
+merchant: Anything else?
+* Buy another sword ? gold >= 10 ~ gold += -10 -> farewell
+* Leave -> farewell
+=== farewell
+merchant: Safe roads.
