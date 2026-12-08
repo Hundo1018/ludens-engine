@@ -131,11 +131,12 @@ test-particles-native = "python3 scripts/test_native.py particles_native"
 particles-same = "python3 scripts/particles_same.py"
 # #140: terrain (chunked LOD, stitched edges, splat), projected decals, trails / ribbons. CPU: tests/terrain.mojo, tests/decals_trails.mojo
 test-tier2 = "python3 scripts/test_native.py terrain decals_trails"
-# #191: 2D sprites: draw order, batching, flipbooks, pixel snapping, the atlas packer (same bytes twice) and its reader
-test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/test_native.py sprites"
+# #191: 2D sprites and tilemaps: draw order, batching, flipbooks, pixel snapping, autotiling, collision rectangles, the atlas
+# packer and the Tiled converter (same bytes twice) and their readers
+test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/assets/convert_tilemap.py --selftest --keep build/tilemap_selftest && python3 scripts/test_native.py sprites tilemap"
 # #191: sprite draw order and records, native against wasm64 (equal bytes)
 sprites-same = "python3 scripts/sprites_same.py"
-# #191: the sprite pass on lavapipe (exact texels, flips, tint, alpha, order, parallax, additive, draw counts, frame cost)
+# #191: the sprite pass on lavapipe (exact texels, flips, tint, alpha, order, parallax, additive, tile layers, draw counts, frame cost)
 test-2d-native = "python3 scripts/test_native.py sprites_native"
 # #140: the passes on lavapipe (cracks in pixels, splat, decal budget, trail order, tile means, frame cost incl. a 4097 x 4097 grid)
 test-tier2-native = "python3 scripts/test_native.py terrain_native tier2_native"

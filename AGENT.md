@@ -36,7 +36,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound` |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
-| 2D sprites: atlases, draw layers, flipbooks, pixel snapping | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py` |
+| 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
@@ -63,7 +63,7 @@ change that adds the feature.
 
 | Missing | State |
 |---|---|
-| 2D: tilemaps, a `GameMode` hook for sprites | issue #191; the tile painter is #150. Sprites exist (`docs/2d.md`: atlases, draw order, flipbooks, `SpritePass`); a host sets the pass's sprites directly until the hook lands |
+| 2D: a `GameMode` hook for sprites and tilemaps | issue #191; the tile painter is #150. Sprites and tilemaps exist (`docs/2d.md`); a host sets `SpritePass` fields directly until the hook lands |
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
 | In-app purchases and ads: a `GameMode` hook, subscriptions, the server that checks purchase tokens | the seams exist (`docs/store-ads.md`, `platform/store.mojo`, `platform/ads.mojo`, Android: Play Billing and AdMob) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |

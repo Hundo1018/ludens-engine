@@ -10,8 +10,9 @@ game fills them and sets the 2D camera; `prepare` orders and packs them (`Sprite
     var hero = r.passes.second.add_atlas(device, parse_latlas(bytes))
     r.passes.second.sprites.append(Sprite(1, 0.0, 0.0, world, hero, 0))
     r.passes.second.cam_x = 4.0
+    r.passes.second.maps.append(level^)                      # a TileMap whose tileset was bound to an atlas
 
-The 2D camera is its own: a centre (`cam_x`, `cam_y`) and `half_height` world units from the centre to the top edge
+Only the cells inside the view are written each frame. The 2D camera is its own: a centre (`cam_x`, `cam_y`) and `half_height` world units from the centre to the top edge
 (the width follows the frame's aspect). The pass ignores the 3D view except for its aspect. Sprites draw over what the
 passes before it drew: no depth test, no depth write, in the order `draw_order` gives. `nearest` (the default) samples
 texels without filtering, for pixel art; with `snap` the camera and every pivot are rounded to whole atlas pixels. A
@@ -24,6 +25,7 @@ from game.camera_view import View
 from game.draw_item import DrawItem
 from game.sprite_atlas import SpriteAtlas
 from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteBatch, SpriteDraw, SPRITE_FLOATS, snap
+from game.tilemap import TileMap, build_scene
 from wgpu import (
     WGPUBufferUsage, WGPUShaderStage, WGPU_WHOLE_SIZE, WGPUBufferBindingType, WGPUTextureFormat, WGPUTextureUsage,
     WGPUTextureAspect, WGPUOrigin3D, WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
@@ -94,6 +96,7 @@ struct SpritePass(RenderPass):
         return "Sprites"
 
     var sprites: List[Sprite]
+    var maps: List[TileMap]  # tile layers join the draw order (game/tilemap.mojo); bind each tile set to an atlas first
     var layers: DrawLayers
     var atlases: List[SpriteAtlas]
     var cam_x: Float64
@@ -155,6 +158,7 @@ struct SpritePass(RenderPass):
         self.nearest_sampler = device.create_sampler(mag_filter=1, min_filter=1, mipmap_filter=1, label="sprites_nearest")
         self.linear_sampler = device.create_sampler(mag_filter=2, min_filter=2, mipmap_filter=1, label="sprites_linear")
         self.sprites = List[Sprite]()
+        self.maps = List[TileMap]()
         self.layers = DrawLayers.standard()
         self.atlases = List[SpriteAtlas]()
         self.cam_x = 0.0
@@ -209,7 +213,11 @@ struct SpritePass(RenderPass):
         mut self, device: Device, items: List[DrawItem], meshes: MeshRegistry, mut gpu: GpuMeshCache,
         palette: List[Float32], view: View, res: RenderResources,
     ) raises:
-        self.batch.build(self.sprites, self.layers, self.atlases, self.cam_x, self.cam_y, self.ppu, self.snap)
+        var aspect = Float64(view.sy) / Float64(view.sx)  # width / height of the frame
+        build_scene(
+            self.batch, self.sprites, self.maps, self.layers, self.atlases, self.cam_x, self.cam_y, self.ppu, self.snap,
+            self.half_height * aspect, self.half_height,
+        )
         var n = min(self.batch.sprite_count(), SPRITE_RECORDS)
         self.dropped_render = self.batch.sprite_count() - n
         self.draws.clear()
@@ -217,7 +225,6 @@ struct SpritePass(RenderPass):
             if d.first >= n:
                 break
             self.draws.append(SpriteDraw(d.atlas, d.blend, d.first, min(d.count, n - d.first)))
-        var aspect = Float64(view.sy) / Float64(view.sx)  # width / height of the frame
         var cx = snap(self.cam_x, self.ppu) if self.snap else self.cam_x
         var cy = snap(self.cam_y, self.ppu) if self.snap else self.cam_y
         self.staging.clear()

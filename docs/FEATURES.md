@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (33 modules)
+### game (34 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -39,10 +39,11 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
 | `game/photo_camera.mojo` | Photo mode (docs/console.md, issue #146): a free camera inside a bound, lens and picture settings, and the size of the capture. | PhotoMode | AGENT.md, docs/console.md | tests/console.mojo, tests/photo_native.mojo |
-| `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/sprites.mojo, tests/sprites_native.mojo |
-| `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, draw_order (+2) | AGENT.md, docs/2d.md | tests/sprites.mojo, tests/sprites_native.mojo |
+| `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/sprites.mojo, tests/sprites_native.mojo, tests/tilemap.mojo |
+| `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, draw_order (+2) | AGENT.md, docs/2d.md | tests/sprites.mojo, tests/sprites_native.mojo, tests/tilemap.mojo |
 | `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |
+| `game/tilemap.mojo` | Tilemaps (#191): grids of atlas frames drawn by the sprite pass, autotiling, and collision rectangles for ludens-core. | Tile, TileLayer, TileMap, TileRect, TileSet, add_to_world (+6) | AGENT.md, docs/2d.md | tests/sprites_native.mojo, tests/tilemap.mojo |
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |
 | `game/tuning.mojo` | Live tuning of a data table (ludens-engine #119). | Change, Tuner, is_tunable, slider_range | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/tuning_panel.mojo` | The live tuning panel (ludens-engine #119): a `ui/` immediate-mode panel built from a table's schema. | TuningPanel | README.md, docs/data-tables.md | tests/game_table.mojo |
@@ -189,7 +190,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/skin_pass.mojo` | Skinning for the scene's meshes (step 5 PR B): the palette a skinned draw reads, and the CPU reference it is checked against. | CpuSkinning, SkinScene, Skinning, build_palette, build_palette_root, cpu_skin (+3) |  | tests/scene_frame_native.mojo, tests/skinning_parity.mojo |
 | `app/spike_probe.mojo` | Phase A probe for a sample game: do the engine's gameplay, ai and nav packages compile here, native and wasm64, and do they give the same answer? One world, a dynamic character, a spring-arm camera, rules, a behavior... | Host, main, run, spike_probe_run |  |  |
 | `app/sprite_pass.mojo` | 2D sprites (#191) as a RenderPass: one instanced draw per run of sprites with the same atlas and blend mode, vertex pulling from a storage buffer, each atlas page its own texture. | SOut, SpritePass, fs_main, vs_main | AGENT.md, docs/2d.md | tests/sprites_native.mojo |
-| `app/sprites_parity.mojo` | Native / wasm64 parity probe for 2D sprites (#191): 10 000 sprites on four layers (one y-sorted, one with parallax), two atlases, flipbook frames, flips, rotation and pixel snapping, ordered and batched over 120 fixed... | atlas, main, run, scene, sprites_parity_run |  |  |
+| `app/sprites_parity.mojo` | Native / wasm64 parity probe for 2D sprites (#191): 10 000 sprites on four layers (one y-sorted, one with parallax), two atlases, flipbook frames, flips, rotation and pixel snapping, plus a 128 x 64 autotiled tile lay... | atlas, main, run, scene, sprites_parity_run, tiles |  |  |
 | `app/ssao.mojo` | Screen-space ambient occlusion (horizon-based, with a depth-aware blur and temporal accumulation). | Ao, Ssao, dims, ign, lin_z, ssao_blur (+5) | docs/rendering-tier4.md |  |
 | `app/ssr.mojo` | Screen-space reflections as a post stage (app/post.mojo), falling back to the environment's reflection. | MatSurfPbr, MatSurfPlain, SsrStyle, ssr_inside, ssr_proj, style | docs/rendering-tier4.md | tests/ssr_native.mojo |
 | `app/strokes.mojo` | Strokes: a post effect that draws geometry instead of a full-screen triangle (app/post.mojo PostEffect). | SV, Stroke, StrokeKind, Strokes, fs_main, vs_main | docs/rendering-tier4.md |  |
