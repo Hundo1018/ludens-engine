@@ -36,6 +36,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound` |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
+| Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |
 | Game feel: hitstop, slow motion, screen shake, rumble patterns | `docs/game-feel.md` | `game/feel.mojo`, `game/camera_shake.mojo` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
