@@ -34,6 +34,7 @@ Read first:
 - [docs/save-games.md](docs/save-games.md): Save games (issue #122)
 - [docs/scene-format.md](docs/scene-format.md): Scene format v2 (design)
 - [docs/spatial-audio.md](docs/spatial-audio.md): Spatial audio (issue #137, a sub-issue of #120)
+- [docs/starter-pack.md](docs/starter-pack.md): Starter asset pack
 - [docs/store-ads.md](docs/store-ads.md): In-app purchases, ads, Play Games and reviews
 - [docs/telemetry.md](docs/telemetry.md): Telemetry and crash reports (issue #147)
 - [ui/README.md](ui/README.md): ui/

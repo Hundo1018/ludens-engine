@@ -165,6 +165,9 @@ jobs:
       - name: Asset converters and readers on synthetic inputs (#12)
         if: matrix.group == '1'
         run: pixi run -e wasm test-asset-formats
+      - name: "Starter asset pack (#155): rebuilt byte for byte, then read through app/assets.mojo"
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-starter-pack
       - name: "Audio mixer (#120): events, buses, ducking, music, positioned voices, LUFS"
         if: matrix.group == '3'
         run: pixi run -e wasm test-audio

@@ -148,6 +148,8 @@ test-assets = "node --no-warnings scripts/test_assets.mjs"
 test-view-refs = "node --no-warnings tests/test_view_refs.mjs"
 # #12: the asset converters (scripts/assets/) and readers (app/assets.mojo) on synthetic inputs.
 test-asset-formats = "python3 scripts/test_asset_formats.py"
+# #155: assets/starter/ against a fresh gen_starter.py build, then tests/starter_pack.mojo reads every file with app/assets.mojo.
+test-starter-pack = "python3 scripts/assets/gen_starter.py --check && python3 scripts/test_native.py starter_pack"
 # #116: the font importer on Pillow's bundled font, and the committed assets/fonts/*.lfont against the hash and license recorded beside them.
 test-font = "python3 scripts/assets/convert_font.py --selftest && python3 scripts/check_font_asset.py"
 # #120: the audio mixer (events, buses, ducking, music, positioned voices, LUFS) against worked values; native == wasm64 bytes; the shipped

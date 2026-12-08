@@ -130,7 +130,7 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 | #152 | assets | material graph editor, compiling to the existing material interface |
 | #153 | assets | FBX import and DCC exporters, import validation rules, per-platform variants |
 | #154 | assets | asynchronous streaming of meshes, textures and audio at run time |
-| #155 | assets | starter asset pack for prototyping (CC0 or own work) |
+| #155 | assets | starter asset pack for prototyping (CC0 or own work); `assets/starter/`, `docs/starter-pack.md` (no 2D tileset until #191) |
 | #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps |
 | #157 | flow | level blockout (greybox) tools |
 | #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale |
