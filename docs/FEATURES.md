@@ -213,7 +213,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/xfer_b.mojo` | Module B of the hand-over test: the same program plus code A does not have (a different build, as after a code reload), called from the load path so it is not dropped. | unrelated, xfer_extra, xfer_load, xfer_save |  |  |
 | `app/zone_main.mojo` | A zone of the world as its own wasm module: one simulation, stepped in a Web Worker beside the app. | Zone, app_zone_create, app_zone_hash, app_zone_items_len, app_zone_items_ptr, app_zone_tick (+2) | README.md |  |
 
-### editor (14 modules)
+### editor (16 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -222,14 +222,16 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `editor/builtin_curve.mojo` | Curve editing commands (ludens-engine #19): registered through `editor.ext` like any plugin's commands. | CurveAdd, CurveDelete, CurveMove |  | tests/editor_curve.mojo, tests/editor_graph_cmd.mojo |
 | `editor/builtin_graph.mojo` | Node graph editing commands (ludens-engine #20): registered through `editor.ext` like any plugin's commands. | GraphAdd, GraphConnect, GraphDisconnect, GraphRemove, GraphSet |  | tests/editor_graph_cmd.mojo |
 | `editor/command.mojo` | Editor command layer (ludens-engine #6, E1; registration #18). |  |  |  |
-| `editor/core_main.mojo` | The native entry of the editor core (`ludens-core`), the process `scripts/ludens.py` drives (ludens-engine #11). | demo, hex16, load, main, out_path, read_bytes (+13) | README.md |  |
+| `editor/core_main.mojo` | The native entry of the editor core (`ludens-core`), the process `scripts/ludens.py` drives (ludens-engine #11). | demo, hex16, import_assets, load, main, out_path (+14) | README.md |  |
 | `editor/curve.mojo` | A curve asset: Catmull-Rom control points (ludens-engine #19, engine 17.36). | CurveStep, curve_from_bytes, curve_to_bytes, sample_curve |  | tests/editor_curve.mojo |
 | `editor/cvar.mojo` | Live tuning: typed, range-checked settings applied at a tick boundary (ludens-engine #14, live tuning). | CVar, CVarSet | docs/capability-gaps.md | tests/editor_cvar.mojo |
 | `editor/entry.mojo` | The two ways into the command layer (ludens-engine #6): a GUI action and the CLI. | cli_run, cli_run_in, gui_move_body, gui_move_body_in |  | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
-| `editor/ext.mojo` | Extension API, first registration point: commands (ludens-engine #18, E13). | Command, CommandSet, DrawerRegistry, Importer, ImporterRegistry, Panel (+3) |  | tests/editor_assets.mojo, tests/editor_command.mojo, tests/editor_ext.mojo |
+| `editor/ext.mojo` | Extension API, first registration point: commands (ludens-engine #18, E13). | Command, CommandSet, DrawerRegistry, Importer, ImporterRegistry, Panel (+3) | README.md | tests/editor_assets.mojo, tests/editor_command.mojo, tests/editor_ext.mojo |
 | `editor/graph.mojo` | Node graphs: one data model for every graph type (ludens-engine #20, data layer). | Edge, Graph, GraphHistory, GraphType, KindDef, Node (+4) |  | tests/editor_graph.mojo, tests/editor_graph_cmd.mojo |
+| `editor/importers.mojo` | The built-in asset importers (ludens-engine #12): glTF meshes and WAV sounds, registered through `editor.ext.Importer`. | GlbImporter, GltfImporter, LMesh, MeshData, WavImporter, artifact_kind (+7) | README.md |  |
+| `editor/json_lite.mojo` | A small JSON reader for importers (ludens-engine #12): enough for a glTF document, nothing more. | JsonDoc, JsonNode, json_parse |  |  |
 | `editor/reload.mojo` | Hot reload of a scene (ludens-engine #14): replace the world with a changed scene file without restarting. | reload_scene, world_from_text | docs/scene-format.md | tests/editor_reload.mojo |
-| `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows, sheet_to_rows, sheet_with_handles | README.md, docs/scene-format.md | tests/editor_reload.mojo |
+| `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | scene_asset_rows, scene_asset_text, scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows (+2) | README.md, docs/scene-format.md | tests/editor_reload.mojo |
 | `editor/state.mojo` | The editor's state: the world being edited and its undo history (ludens-engine #6, #10). | Editor |  | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
 
 ## ludens-core
