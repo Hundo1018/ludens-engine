@@ -58,7 +58,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `ui/font.mojo` | A 5 x 7 dot font for HUD text, no font file and no atlas: every lit dot is one `DrawList.fill` square. | draw_text, glyph_row, text_width | docs/capability-gaps.md | tests/ui_font.mojo |
 | `ui/geom.mojo` | Rectangles and insets for the shared UI toolkit (ludens-engine #17). | Insets, Rect |  | tests/access.mojo, tests/demo_mode.mojo, tests/editor_ext.mojo |
 | `ui/gesture.mojo` | Touch gestures from raw touch points (ludens-engine #17): tap, long press, drag and pinch. | GestureEvent, GestureRecognizer, Touch |  | tests/ui_gesture.mojo |
-| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui | AGENT.md | tests/editor_ext.mojo, tests/ui_widgets.mojo |
+| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui | AGENT.md, docs/merging.md | tests/editor_ext.mojo, tests/ui_widgets.mojo |
 | `ui/layout.mojo` | A small flex-style layout: rows and columns of boxes (ludens-engine #17). | Node, Tree |  | tests/ui_layout.mojo |
 | `ui/loc.mojo` | Localized string tables (ludens-engine #116). | Entry, Localizer, StringTable, fmt, plural_category, pseudo_text | docs/capability-gaps.md | tests/ui_loc.mojo |
 | `ui/scale.mojo` | UI scaling and safe area (ludens-engine #116). | UiEnv, UiScale | docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/demo_mode.mojo |
