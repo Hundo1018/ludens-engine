@@ -49,6 +49,11 @@ comptime EV_PURCHASE: Int = 4
 """key: the item; values: [price in the smallest currency unit, currency (ISO 4217 numeric)]."""
 comptime EV_SETTING_CHANGED: Int = 5
 """key: the setting; values: [old value, new value]."""
+comptime EV_POSITION: Int = 6
+"""key: the level; values: [x, y, z] (the game's fixed-point units). Sampled at a fixed interval, so counts are time spent
+(scripts/heatmap.py)."""
+comptime EV_FEEDBACK: Int = 7
+"""key: the prompt (game/feedback.mojo); values: [answer: the option index, or -1 = dismissed]."""
 comptime EV_GAME_FIRST: Int = 256
 """Kinds from here to 65535 are the game's own."""
 
@@ -255,6 +260,12 @@ struct Telemetry(Movable):
 
     def setting_changed(mut self, tick: Int, time_ms: Int, setting: Int, old: Int, new: Int) -> Int:
         return self.record(EV_SETTING_CHANGED, tick, time_ms, setting, [old, new])
+
+    def position(mut self, tick: Int, time_ms: Int, level: Int, x: Int, y: Int, z: Int) -> Int:
+        return self.record(EV_POSITION, tick, time_ms, level, [x, y, z])
+
+    def feedback(mut self, tick: Int, time_ms: Int, prompt: Int, answer: Int) -> Int:
+        return self.record(EV_FEEDBACK, tick, time_ms, prompt, [answer])
 
     # batches
 

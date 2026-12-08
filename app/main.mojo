@@ -12,7 +12,8 @@ from access_host import AccessHost
 from audio_event import AudioEvent, BUS_MUSIC, parse_events
 from audio_math import Rng
 from controls import (
-    KEY_BACKSPACE, KEY_E, KEY_ENTER, KEY_F2, KEY_F3, KEY_F8, KEY_F9, KEY_GRAVE, KEY_Q, KEY_X, KEY_Z, MOUSE_LEFT, read_frame, typed_text,
+    KEY_BACKSPACE, KEY_E, KEY_ENTER, KEY_F2, KEY_F3, KEY_F8, KEY_F9, KEY_GRAVE, KEY_Q, KEY_X, KEY_Z, MOUSE_LEFT, InputTimes, pointer_state, read_frame,
+    typed_text,
 )
 from frame_stats import (
     FrameStats, now_ns, SEG_NET, SEG_STEP, SEG_PHYSICS, SEG_AI, SEG_SCENE, SEG_PUSH, SEG_HUD, SEG_DRAW, SEG_PRESENT, SEG_FRAME,
@@ -22,7 +23,7 @@ from perf_overlay import perf_overlay
 from game.demo_mode import DemoMode
 from game.mode import GameMode
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
-from game.intent import Intent
+from game.game_input import GameInput
 from game.photo_camera import PhotoMode
 from std.math import sqrt
 from photo import PhotoCapture, PhotoPost, apply_photo
@@ -37,6 +38,7 @@ from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
 from platform.transport import NET_DROPPED, NET_NONE
 from os_router import OsRouter
+from game_services import GameServiceHost
 from os_device import WebHaptics
 from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
@@ -120,9 +122,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var event_log: List[Int]  # (game frame, cue) pairs raised since the last app_events, flattened
     var out_text: String  # what app_state / app_events last wrote; app_text_ptr is its address
     var controls: Controls
+    var input_times: InputTimes  # when in the frame's window each key and button went down (app_input_at)
     var os_router: OsRouter  # the one reader of os_poll; the profile, and later the saves, take their results from it
     var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
     var haptics_played: Int  # vibrations the backend accepted
+    var services: GameServiceHost  # the game's store, ad, Play Games and review requests (GameMode.service_requests)
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
@@ -196,9 +200,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.event_log = List[Int]()
         self.out_text = String()
         self.controls = Controls()
+        self.input_times = InputTimes()
         self.os_router = OsRouter()
         self.haptics = WebHaptics(self.os_router)
         self.haptics_played = 0
+        self.services = GameServiceHost(self.os_router)
         self.profile = ProfileStore(self.os_router)
         self.acc = AccessHost()
         self.input_loc = input_localizer()
@@ -270,9 +276,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.event_log = move.event_log^
         self.out_text = move.out_text^
         self.controls = move.controls^
+        self.input_times = move.input_times^
         self.os_router = move.os_router
         self.haptics = move.haptics^
         self.haptics_played = move.haptics_played
+        self.services = move.services^
         self.profile = move.profile^
         self.acc = move.acc^
         self.input_loc = move.input_loc^
@@ -357,6 +365,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def start_game(mut self) raises:
         if not self.game:
             self.game = Self.M.create()
+            var own = self.game.value().actions_text()
+            if own.byte_length() > 0:
+                # the game's own action map; a profile that has already arrived is put over it again
+                self.controls = Controls.for_game(own)
+                self.profile.reapply(self.controls.actions)
             # The game's sounds go through the mixer: each clip is registered as `cueN`, and cue N plays the event of that name (the
             # game's own `audio_events()`, or a default spatial event).
             var clips = self.game.value().sounds(Int(SAMPLE_RATE))
@@ -400,6 +413,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self._net()
         self._advance(dt)
         self.input.begin_frame()
+        self.input_times.clear()
 
     def configure_game(mut self, seed: UInt64, scene: String) raises -> Int32:
         """Start the game over in `scene` with `seed` (`?seed=`, `?scene=`). 0 = ok, -1 = the game has no seeds or scenes."""
@@ -480,9 +494,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.photo.active and self.input.is_key_just_pressed(KEY_F8):
             self.photo_want = True
         self.run_console(m)
-        var intent = self.controls.poll(read_frame(self.input))
+        var frame = read_frame(self.input)
+        self.input_times.apply(frame)
+        var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
         if self.console.open:
-            intent = Intent.idle()  # the keys are typing
+            input = GameInput()  # the keys are typing
+        var intent = input.intent
         if self.photo.active:
             var up = Real(0)
             var zoom = Real(0)
@@ -492,7 +509,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.zoom(zoom, min(dt, 0.1))
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
-        m.step(intent, min(dt, 0.1))
+        m.service_results(self.services.status(), self.services.collect())
+        m.step_input(input, min(dt, 0.1))
+        self.services.send_all(m.service_requests())
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
         self.stats.add(SEG_AI, m.ai_ns())
@@ -723,6 +742,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var rc = self._frame(dt)
         # Every frame ends here, drawn or not: a key edge or a pointer movement lasts exactly one frame.
         self.input.begin_frame()
+        self.input_times.clear()
         _ = self.stats.lap(SEG_FRAME, t0)
         self.stats.end()
         return rc
@@ -830,6 +850,18 @@ def app_input(
 ) abi("C"):
     """A DOM event, already translated to the GLFW codes InputState uses."""
     _app(app)[].input.process_event(MojoInputEvent(kind, key, action, mods, x, y))
+
+
+@export
+def app_input_at(
+    app: UInt64, kind: Int32, key: Int32, action: Int32, mods: Int32, x: Float64, y: Float64, t_ms: Float64
+) abi("C"):
+    """`app_input` with the event's time: ms since the start of the window of input the next frame consumes (the shell's
+    `event.timeStamp` minus the time of the frame before). A press keeps the time of its first down in the frame
+    (`GameInput.press_ms`, docs/input.md)."""
+    var a = _app(app)
+    a[].input_times.record(kind, key, action, t_ms)
+    a[].input.process_event(MojoInputEvent(kind, key, action, mods, x, y))
 
 
 @export
@@ -1183,8 +1215,9 @@ def app_state(app: UInt64) abi("C") -> Int32:
 @export
 def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     """Hand over an audio file by name: `<clip>.lsound` registers a clip, `<name>.audio` adds the events of an event asset,
-    `<name>.music` adds the tracks of a track list (its layers must be loaded already). The bytes are copied. 0 = ok, -1 = the
-    file does not parse or names something unknown (the error is printed)."""
+    `<name>.music` adds the tracks of a track list (its layers must be loaded already), `<name>.flac` / `<name>.mp3` registers a
+    stream played with `app_stream` (#142; kept compressed, decoded per block). The bytes are copied. 0 = ok, -1 = the file
+    does not parse or names something unknown (the error is printed)."""
     try:
         var a = _app(app)
         var name_src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
@@ -1203,6 +1236,9 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
                 _ = a[].sim.mixer.add_event(ev.copy())
         elif name.endswith(".music"):
             _ = load_music(a[].sim.mixer, String(unsafe_from_utf8=Span(bytes)))
+        elif name.endswith(".flac") or name.endswith(".mp3"):
+            var dot = name.byte_length() - (5 if name.endswith(".flac") else 4)
+            _ = a[].sim.mixer.add_stream(String(name[byte=0:dot]), bytes^)
         else:
             raise Error("unknown audio file type: " + name)
         return 0
@@ -1225,6 +1261,30 @@ def app_music(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32
         return -1
     a[].sim.mixer.music.request_track(id)
     return 0
+
+
+@export
+def app_stream(app: UInt64, name_ptr: UInt64, name_len: UInt64, bus: Int32, gain: Float32, loop: Int32, loop_start: Int32) abi("C") -> Int32:
+    """Play the stream `name` (a `.flac` / `.mp3` given to app_load_audio) from its start on `bus` (1 music .. 5 voice) at
+    `gain`; `loop` != 0 goes back to frame `loop_start` (48 kHz) at the end. A negative `bus` stops it. 0 = ok, -1 = no such
+    stream or a bad bus."""
+    try:
+        var a = _app(app)
+        var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
+        var bytes = List[UInt8](length=Int(name_len), fill=0)
+        for i in range(Int(name_len)):
+            bytes[i] = src[i]
+        var id = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes)))
+        if id < 0:
+            return -1
+        if bus < 0:
+            a[].sim.mixer.stop_stream(id)
+        else:
+            a[].sim.mixer.play_stream(id, Int(bus), gain, loop != 0, Int(loop_start))
+        return 0
+    except e:
+        print("app_stream:", e)
+        return -1
 
 
 @export
@@ -1323,6 +1383,17 @@ def app_prompt(app: UInt64, ptr: UInt64, length: UInt64, device: Int32) abi("C")
     _ = a[].input_loc.set_locale("zh-TW" if a[].ui_env.locale == 1 else "en")
     a[].out_text = prompt_text(a[].controls.actions, a[].input_loc, an, slot, Int(device))
     return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_action_ms(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Float64:
+    """When the action named by the UTF-8 bytes went down in the last stepped frame, ms into that frame's window of input
+    (`GameInput.press_ms`): -1 when it did not go down, -2 when there is no such action."""
+    var a = _app(app)
+    var name = _text_of(ptr, length)
+    if a[].controls.actions.index(name) < 0:
+        return -2.0
+    return a[].controls.actions.press_ms(name)
 
 
 @export

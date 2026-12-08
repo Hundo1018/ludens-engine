@@ -16,10 +16,23 @@ that direction (`ui.focus`, one frame behind: the rectangles come from the previ
 toolkit), and a slider takes Left / Right as steps. A disabled widget draws dimmed, takes no pointer or key input and
 is skipped by focus movement.
 
+Text fields: with a font's metrics (`set_metrics`), the caret sits after the real glyph advances; without, at 0.6 em per
+character. An IME's composition string (`compose(text, cursor)`, from the host's text input events) is drawn at the caret,
+underlined, until it is committed (the committed text arrives as typed code points) or cancelled (`compose("", 0)`).
+`wants_text()` and `text_input_rect()` tell the host when to open text input and where the caret is, so the IME's
+candidate window opens next to it (app/os_text.mojo does this over the os_text_input_* imports).
+
+Themes: `Theme.from_text` reads `name = #rrggbb` / `font_size = 14` rows (the names of `Theme`'s fields), and
+`set_theme` swaps the theme at the next `begin_frame`, so a theme file can be edited and reloaded while the game runs.
+
+Touch targets: `MIN_TOUCH_DP` is Android's minimum (48 x 48 dp); `small_targets(px_per_dp)` lists this frame's
+interactive widgets that are smaller, for a test of a layout.
+
 Images (#210): `image`, `image_button` and `progress_bar` draw from the host's ImageAtlas (ui/image.mojo) by image id."""
 from ui.draw import Color, DrawList
 from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
 from ui.geom import Insets, Rect
+from ui.sdf_font import FontMetrics
 from ui.text import decode_utf8
 
 comptime KEY_NONE = 0
@@ -33,6 +46,51 @@ comptime KEY_BACKSPACE = 7
 comptime KEY_DELETE = 8
 comptime KEY_HOME = 9
 comptime KEY_END = 10
+comptime MIN_TOUCH_DP = Float32(48)  # Android's minimum touch target, 48 x 48 dp (ui/README.md cites the guideline)
+comptime CARET_EM_FALLBACK = Float32(0.6)  # caret step per character when no font metrics are set
+
+comptime _THEME_COLORS = 9
+
+
+def _hex_digit(b: UInt8) -> Int:
+    if b >= 48 and b <= 57:
+        return Int(b) - 48
+    if b >= 97 and b <= 102:
+        return Int(b) - 87
+    if b >= 65 and b <= 70:
+        return Int(b) - 55
+    return -1
+
+
+def _color_from_hex(t: String) raises -> Color:
+    """`#rrggbb` or `#rrggbbaa`."""
+    var b = t.as_bytes()
+    if not ((len(b) == 7 or len(b) == 9) and b[0] == 35):
+        raise Error("expected #rrggbb or #rrggbbaa, got `" + t + "`")
+    var ch = List[Float32]()
+    var i = 1
+    while i < len(b):
+        var hi = _hex_digit(b[i])
+        var lo = _hex_digit(b[i + 1])
+        if hi < 0 or lo < 0:
+            raise Error("expected #rrggbb or #rrggbbaa, got `" + t + "`")
+        ch.append(Float32(hi * 16 + lo) / 255)
+        i += 2
+    return Color(ch[0], ch[1], ch[2], ch[3] if len(ch) == 4 else Float32(1))
+
+
+def _hex2(v: Float32) -> String:
+    var n = Int(v * 255 + 0.5)
+    n = 0 if n < 0 else (255 if n > 255 else n)
+    var d = String("0123456789abcdef")
+    return String(d[byte = n // 16 : n // 16 + 1]) + String(d[byte = n % 16 : n % 16 + 1])
+
+
+def _color_to_hex(c: Color) -> String:
+    var out = "#" + _hex2(c.r) + _hex2(c.g) + _hex2(c.b)
+    if c.a < 1:
+        out += _hex2(c.a)
+    return out^
 
 
 @fieldwise_init
@@ -55,6 +113,94 @@ struct Theme(Copyable, Movable):
             Color.rgb(0.92, 0.93, 0.95), Color.rgb(0.50, 0.52, 0.55), Color.rgb(0.35, 0.38, 0.44), Color.rgb(1.00, 0.80, 0.20),
             Color.rgb(0.25, 0.60, 0.95), 14,
         )
+
+    @staticmethod
+    def names() -> List[String]:
+        """The row names of a theme file, in field order."""
+        return ["fill", "fill_hot", "fill_active", "fill_disabled", "text", "text_disabled", "border", "focus_ring", "accent", "font_size"]
+
+    def _color(self, i: Int) -> Color:
+        if i == 0:
+            return self.fill
+        if i == 1:
+            return self.fill_hot
+        if i == 2:
+            return self.fill_active
+        if i == 3:
+            return self.fill_disabled
+        if i == 4:
+            return self.text
+        if i == 5:
+            return self.text_disabled
+        if i == 6:
+            return self.border
+        if i == 7:
+            return self.focus_ring
+        return self.accent
+
+    def _set_color(mut self, i: Int, c: Color):
+        if i == 0:
+            self.fill = c
+        elif i == 1:
+            self.fill_hot = c
+        elif i == 2:
+            self.fill_active = c
+        elif i == 3:
+            self.fill_disabled = c
+        elif i == 4:
+            self.text = c
+        elif i == 5:
+            self.text_disabled = c
+        elif i == 6:
+            self.border = c
+        elif i == 7:
+            self.focus_ring = c
+        else:
+            self.accent = c
+
+    @staticmethod
+    def from_text(text: String, base: Theme) raises -> Theme:
+        """A theme file over `base`: `name = #rrggbb[aa]` for a color, `font_size = 14` (4 to 200); `#` at the start of a
+        line is a comment. Rows it does not name keep `base`'s value. An error names the line (1-based) and nothing is
+        applied, so a bad edit leaves the running theme as it was."""
+        var out = base.copy()
+        var names = Theme.names()
+        var lines = text.split("\n")
+        for li in range(len(lines)):
+            var line = String(lines[li].strip())
+            if line.byte_length() == 0 or line.startswith("#"):
+                continue
+            var eq = line.find("=")
+            if eq < 0:
+                raise Error("theme line " + String(li + 1) + ": expected `name = value`")
+            var key = String(line[byte=:eq].strip())
+            var value = String(line[byte = eq + 1 :].strip())
+            var idx = -1
+            for k in range(len(names)):
+                if names[k] == key:
+                    idx = k
+            if idx < 0:
+                raise Error("theme line " + String(li + 1) + ": unknown name `" + key + "`")
+            try:
+                if idx == _THEME_COLORS:
+                    var v = Float32(atof(value))
+                    if not (v >= 4 and v <= 200):
+                        raise Error("font_size must be 4 to 200, got " + value)
+                    out.font_size = v
+                else:
+                    out._set_color(idx, _color_from_hex(value))
+            except e:
+                raise Error("theme line " + String(li + 1) + ": " + String(e))
+        return out^
+
+    def to_text(self) -> String:
+        """Every row, in field order; `from_text` reads it back to the same theme (colors to 8 bits per channel)."""
+        var names = Theme.names()
+        var out = String()
+        for i in range(_THEME_COLORS):
+            out += names[i] + " = " + _color_to_hex(self._color(i)) + "\n"
+        out += "font_size = " + String(self.font_size) + "\n"
+        return out^
 
 
 struct Ui(Movable):
@@ -81,6 +227,12 @@ struct Ui(Movable):
     var wheel: Float32  # scroll wheel notches this frame, > 0 = down (`begin_frame_input`)
     var typed: List[Int]  # code points typed this frame (`begin_frame_typed`)
     var caret: Int  # in code points, for the focused text field
+    var metrics: Optional[FontMetrics]  # glyph advances for the caret; none = 0.6 em per character
+    var preedit: String  # the IME's composition string, shown at the caret of the focused text field
+    var preedit_cursor: Int  # in code points, inside `preedit`
+    var pending_theme: Optional[Theme]  # swapped in at the next begin_frame (`set_theme`)
+    var text_rect: Rect  # the caret rectangle of the focused text field this frame
+    var text_focus: Bool  # a text field has focus this frame
 
     def __init__(out self, var theme: Theme):
         self.list = DrawList()
@@ -106,6 +258,50 @@ struct Ui(Movable):
         self.wheel = 0
         self.typed = List[Int]()
         self.caret = 0
+        self.metrics = None
+        self.preedit = String()
+        self.preedit_cursor = 0
+        self.pending_theme = None
+        self.text_rect = Rect(0, 0, 0, 0)
+        self.text_focus = False
+
+    def set_metrics(mut self, metrics: FontMetrics):
+        """Place the text field's caret with this font's advances (`SdfFont` or a game's `FontMetrics`)."""
+        self.metrics = metrics.copy()
+
+    def set_theme(mut self, theme: Theme):
+        """Use `theme` from the next `begin_frame` on: a frame is drawn with one theme."""
+        self.pending_theme = theme.copy()
+
+    def compose(mut self, text: String, cursor: Int):
+        """The IME's current composition (empty = none) and its cursor in code points. Shown in the focused text field,
+        not part of its value; committed text arrives as typed code points (`begin_frame_typed`)."""
+        self.preedit = text
+        self.preedit_cursor = cursor
+
+    def wants_text(self) -> Bool:
+        """A text field had focus in the last frame: the host should have text input (and the IME) open."""
+        return self.text_focus
+
+    def text_input_rect(self) -> Rect:
+        """The caret of the focused text field in the last frame (where the IME's candidate window goes)."""
+        return self.text_rect
+
+    def text_width(self, text: String) -> Float32:
+        """The width of `text` at the theme's font size: the metrics' advances, or 0.6 em per character."""
+        if self.metrics:
+            return self.metrics.value().measure(text, self.theme.font_size)
+        return Float32(len(decode_utf8(text))) * self.theme.font_size * CARET_EM_FALLBACK
+
+    def small_targets(self, px_per_dp: Float32) -> List[Int]:
+        """The ids of this frame's interactive widgets narrower or shorter than `MIN_TOUCH_DP` at `px_per_dp` pixels per dp
+        (1 for CSS pixels on a phone's browser, `devicePixelRatio` for canvas pixels)."""
+        var min_px = MIN_TOUCH_DP * px_per_dp
+        var out = List[Int]()
+        for i in range(len(self.rects)):
+            if self.rects[i].w < min_px or self.rects[i].h < min_px:
+                out.append(self.ids[i])
+        return out^
 
     def begin_frame_input(mut self, mx: Float32, my: Float32, down: Bool, key: Int, typed: List[Int], wheel: Float32):
         """`begin_frame_typed` plus the scroll wheel: notches since the last frame, positive = scroll down."""
@@ -119,6 +315,9 @@ struct Ui(Movable):
         self.wheel = 0
 
     def begin_frame(mut self, mx: Float32, my: Float32, down: Bool, key: Int):
+        if self.pending_theme:
+            self.theme = self.pending_theme.take()
+        self.text_focus = False
         self.typed = List[Int]()
         self.was_down = self.down
         self.mx = mx
@@ -266,6 +465,7 @@ struct Ui(Movable):
         if enabled and self.focus == id and not was_focus:
             self.caret = len(cps)
         var next = value
+        var composing = self.preedit.byte_length() > 0
         if enabled and self.focus == id:
             if self.caret > len(cps):
                 self.caret = len(cps)
@@ -273,7 +473,9 @@ struct Ui(Movable):
             for b in value.as_bytes():
                 bytes.append(b)
             var at = cps[self.caret].start if self.caret < len(cps) else len(bytes)
-            if self.key == KEY_BACKSPACE and self.caret > 0:
+            if composing:
+                pass  # the IME owns the edit keys while it composes
+            elif self.key == KEY_BACKSPACE and self.caret > 0:
                 var from_b = cps[self.caret - 1].start
                 var out = List[UInt8]()
                 for i in range(len(bytes)):
@@ -311,18 +513,46 @@ struct Ui(Movable):
                     out.append(b)
                 for i in range(at, len(bytes)):
                     out.append(bytes[i])
-                if self.key == KEY_BACKSPACE or self.key == KEY_DELETE:
+                if (self.key == KEY_BACKSPACE or self.key == KEY_DELETE) and not composing:
                     pass  # an edit key and typed text in one frame: keep the edit, ignore the text
                 else:
                     bytes = out^
                     self.caret += added
+                    if composing:
+                        self.preedit = String()  # a commit ends the composition
+                        self.preedit_cursor = 0
+                        composing = False
             next = String(unsafe_from_utf8=bytes)
         self._chrome(id, rect, enabled)
-        self.list.text(Rect(rect.x + 4, rect.y, rect.w - 8, rect.h), next, self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
+        var color = self.theme.text if enabled else self.theme.text_disabled
+        var tx = rect.x + 4
         if enabled and self.focus == id:
-            # caret: a thin bar after `caret` characters, 0.6 em per character (the real advance is the renderer's job)
-            var cx = rect.x + 4 + Float32(self.caret) * self.theme.font_size * 0.6
+            var ncps = decode_utf8(next)
+            var nb = next.as_bytes()
+            var split = ncps[self.caret].start if self.caret < len(ncps) else len(nb)
+            var head = String(unsafe_from_utf8=nb[:split])
+            var head_w = self.text_width(head)
+            var cx = tx + head_w
+            if composing:
+                # value before the caret, the composition underlined, the rest after it; the caret inside the composition
+                var tail = String(unsafe_from_utf8=nb[split:])
+                var pre_w = self.text_width(self.preedit)
+                var pcps = decode_utf8(self.preedit)
+                var pc = self.preedit_cursor
+                pc = 0 if pc < 0 else (len(pcps) if pc > len(pcps) else pc)
+                var pb = self.preedit.as_bytes()
+                var pcut = pcps[pc].start if pc < len(pcps) else len(pb)
+                var shown = head + self.preedit + tail
+                self.list.text(Rect(tx, rect.y, rect.w - 8, rect.h), shown, color, self.theme.font_size)
+                self.list.fill(Rect(cx, rect.y + rect.h - 4, pre_w, 1), self.theme.accent)
+                cx += self.text_width(String(unsafe_from_utf8=pb[:pcut]))
+            else:
+                self.list.text(Rect(tx, rect.y, rect.w - 8, rect.h), next, color, self.theme.font_size)
             self.list.fill(Rect(cx, rect.y + 3, 1, rect.h - 6), self.theme.accent)
+            self.text_focus = True
+            self.text_rect = Rect(cx, rect.y, 1, rect.h)
+        else:
+            self.list.text(Rect(tx, rect.y, rect.w - 8, rect.h), next, color, self.theme.font_size)
         return next
 
     def list_box(mut self, rect: Rect, items: List[String], selected: Int, mut top: Int, row_h: Float32 = 24, enabled: Bool = True) -> Int:

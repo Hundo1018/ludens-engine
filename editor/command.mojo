@@ -10,13 +10,17 @@ Commands are registered through `editor.ext`; `Standard` is the registry of this
 links plugins declares its own `Registry[...]` listing them after the built-ins."""
 from editor.builtin import MoveBody, Play, Tick, Stop, Select
 from editor.builtin_curve import CurveAdd, CurveMove, CurveDelete
-from editor.builtin_graph import GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove
-from editor.ext import Registry
+from editor.builtin_anim_graph import AnimationGraph
+from editor.builtin_graph import GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd
+from editor.ext import GraphTypeRegistry, Registry
 from editor.state import Editor
 
 comptime Standard = Registry[
     MoveBody, Play, Tick, Stop, Select,
     CurveAdd, CurveMove, CurveDelete,
-    GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove,
+    GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd,
 ]
 """Every built-in command (editor/builtin*.mojo), the set `ludens cmd` / `script` / `gui-move` dispatch into."""
+
+comptime StandardGraphs = GraphTypeRegistry[AnimationGraph]
+"""Every built-in graph type, the set `ludens check` validates a scene's graph against."""

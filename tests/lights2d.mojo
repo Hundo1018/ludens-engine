@@ -1,0 +1,67 @@
+"""2D lights on the CPU (#218, game/lights2d.mojo): falloff, spot cone, ambient, the GPU packing, the 64-light cap.
+The lavapipe frame against these numbers is tests/lights2d_native.mojo."""
+from game.lights2d import LIGHTS2D_MAX, Light2D, Lights2D, light_at
+
+
+struct Check:
+    var passed: Int
+    var failed: Int
+
+    def __init__(out self):
+        self.passed = 0
+        self.failed = 0
+
+    def ok(mut self, cond: Bool, label: String):
+        if cond:
+            self.passed += 1
+            print("  [PASS]", label)
+        else:
+            self.failed += 1
+            print("  [FAIL]", label)
+
+
+def near(a: Float32, b: Float64, tol: Float64 = 1e-6) -> Bool:
+    return abs(Float64(a) - b) <= tol
+
+
+def main() raises:
+    var ck = Check()
+    print("lights2d")
+    var l = Lights2D()
+    l.set_ambient(0.1, 0.2, 0.3)
+    var at = light_at(l, 5.0, 5.0)
+    ck.ok(near(at[0], 0.1) and near(at[1], 0.2) and near(at[2], 0.3), "no lights: the ambient colour")
+    l.lights.append(Light2D(0.0, 0.0, 4.0, 1.0, 0.5, 0.25, 2.0))
+    var c = light_at(l, 0.0, 0.0)
+    ck.ok(near(c[0], 2.1) and near(c[1], 1.2) and near(c[2], 0.8), "at the light: ambient + colour x intensity (2.1, 1.2, 0.8)")
+    var h = light_at(l, 2.0, 0.0)
+    ck.ok(near(h[0], 0.1 + 2.0 * 0.25), "half the radius: falloff (1 - 1/2)^2 = 1/4")
+    var e = light_at(l, 0.0, 4.5)
+    ck.ok(near(e[0], 0.1), "past the radius: ambient only")
+    var sp = Lights2D()
+    sp.set_ambient(0.0, 0.0, 0.0)
+    var s = Light2D(0.0, 0.0, 100.0)
+    s.spot(0.0, 0.2, 0.5)
+    sp.lights.append(s)
+    var inside = light_at(sp, 10.0, 0.0)
+    var edge = light_at(sp, 10.0, 10.0)  # 45 degrees, outside 0.5 rad (28.6 degrees)
+    var mid = light_at(sp, 10.0, 3.5)  # atan(0.35) = 0.337 rad: between inner and outer
+    print("    spot: on axis", inside[0], " at 0.337 rad", mid[0], " at 45 degrees", edge[0])
+    ck.ok(near(inside[0], 0.81) and near(edge[0], 0.0) and mid[0] > 0.0 and mid[0] < inside[0], "spot: full on its axis, none outside the outer angle, partial between")
+    var back = light_at(sp, -10.0, 0.0)
+    ck.ok(near(back[0], 0.0), "spot: nothing behind it")
+    var packed = List[Float32]()
+    l.pack(packed)
+    ck.ok(len(packed) == 16 and packed[3] == 1.0 and packed[6] == Float32(0.25) and packed[11] == Float32(-2.0), "pack: header + 12 floats; 1/radius; a point light's cos outer -2")
+    var many = Lights2D()
+    for i in range(70):
+        many.lights.append(Light2D(Float64(i), 0.0, 1.0))
+    var off = Light2D(0.0, 0.0, 1.0)
+    off.on = False
+    many.lights.append(off)
+    var mp = List[Float32]()
+    many.pack(mp)
+    ck.ok(mp[3] == Float32(LIGHTS2D_MAX) and many.dropped == 6 and len(mp) == 4 + 12 * LIGHTS2D_MAX, "70 lights on, 1 off: 64 packed, 6 dropped, the off one not counted")
+    print("lights2d:", ck.passed, "passed,", ck.failed, "failed")
+    if ck.failed:
+        raise Error("lights2d failed")
