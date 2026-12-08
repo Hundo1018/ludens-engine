@@ -247,7 +247,8 @@ Verified: `tests/game_services.mojo` (the request texts and limits), `tests/test
 module over fake `navigator.share`, `Notification` and `geolocation`, including denied and unsupported), and os probe
 phase 5 on the CI emulator (`scripts/android_apk.py`, artifact `apk`: `logcat_os5.txt`, `share.png`,
 `notifications.txt`): permissions granted with `pm grant`, a notification posted 5 s later and a cancelled one not, at
-least two fixes from `adb emu geo fix`, the share sheet opened. Not verified: a real phone's GPS, Doze delaying the
+least two fixes from a test location provider in place of the fused one (`cmd location providers`; the
+emulator console's `geo fix` alone gave none in the first run), the share sheet opened. Not verified: a real phone's GPS, Doze delaying the
 alarm, and Safari / Firefox.
 
 **Availability.** `availability()` is `AVAIL_UNSUPPORTED` (no such API here, or an insecure page), `AVAIL_PROMPT` (usable
