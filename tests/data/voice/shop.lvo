@@ -1,0 +1,22 @@
+ludens-vo 1
+# dlg.shop.welcome: "Welcome, traveller." (hand marks for the test; real lines come from vo_import.py)
+line dlg.shop.welcome en vo/en/shop_welcome.lsound 1500
+mark 0 100 sil
+mark 100 250 W
+mark 250 400 EH1
+mark 400 520 L
+mark 520 640 K
+mark 640 760 AH0
+mark 760 900 M
+mark 900 1000 sil
+mark 1000 1120 T
+mark 1120 1260 R
+mark 1260 1400 AE1
+mark 1400 1500 V
+line dlg.shop.welcome zh-TW vo/zh-TW/shop_welcome.lsound 1200
+mark 0 300 aa
+mark 300 700 ih
+mark 700 1200 sil
+line dlg.shop.bye en vo/en/shop_bye.lsound 800
+mark 0 400 PP
+mark 400 800 aa

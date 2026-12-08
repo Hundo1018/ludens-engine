@@ -13,7 +13,7 @@ import sys
 import uuid
 from pathlib import Path
 
-KINDS = {1: "level_start", 2: "level_end", 3: "death", 4: "purchase", 5: "setting_changed"}
+KINDS = {1: "level_start", 2: "level_end", 3: "death", 4: "purchase", 5: "setting_changed", 6: "position", 7: "feedback"}
 
 
 def fnv1a64(data: bytes) -> int:
