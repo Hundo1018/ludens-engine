@@ -17,6 +17,11 @@ is one draw call per run of sprites that a sprite of another atlas does not inte
 Pixel-perfect: `PixelGrid` gives the integer scale and letterbox of a virtual resolution in a window, and
 `SpriteBatch.build(..., snap=True)` rounds each sprite's pivot and the camera to whole virtual pixels.
 
+Meshes (#218): a sprite with `mesh >= 0` draws triangles from a `SpriteMeshes` list instead of its frame's quad (a
+skinned part of a 2D skeleton). It keeps its place in the draw order; consecutive mesh sprites of the same atlas and
+blend mode are one draw of `MESH_FLOATS`-float vertices in `SpriteBatch.mesh_verts`, and a mesh between two quads
+splits their run.
+
 Record layout, 4 x vec4<f32> per sprite:
 
     [0] pivot x, pivot y (world, after parallax and snapping), half width, half height (world units)
@@ -29,6 +34,7 @@ from std.math import floor
 from game.sprite_atlas import SpriteAtlas
 
 comptime SPRITE_FLOATS = 16
+comptime MESH_FLOATS = 8  # per mesh vertex in SpriteBatch.mesh_verts
 
 comptime BLEND_ALPHA = 0  # premultiplied-free alpha blending: src * a + dst * (1 - a)
 comptime BLEND_ADD = 1  # additive: glows, sparks
@@ -113,6 +119,7 @@ struct Sprite(Copyable, ImplicitlyCopyable, Movable):
     var visible: Bool
     var use_sort_y: Bool  # a y-sorted layer sorts by sort_y instead of y (the parts of one skeleton share their root's)
     var sort_y: Float64
+    var mesh: Int  # -1: a quad from the frame; else a mesh in the SpriteMeshes given to build (x, y is its pivot)
 
     def __init__(out self, id: Int, x: Float64, y: Float64, layer: Int, atlas: Int, frame: Int, order: Int = 0):
         self.id = id
@@ -136,6 +143,7 @@ struct Sprite(Copyable, ImplicitlyCopyable, Movable):
         self.visible = True
         self.use_sort_y = False
         self.sort_y = 0.0
+        self.mesh = -1
 
 
 def _float_key(v: Float64) -> Int:
@@ -252,14 +260,59 @@ def snap(v: Float64, ppu: Float64) -> Float64:
     return floor(v * ppu + 0.5) / ppu
 
 
-@fieldwise_init
 struct SpriteDraw(Copyable, ImplicitlyCopyable, Movable):
-    """One draw call: `count` records from `first`, all with the same atlas and blend mode."""
+    """One draw call, all with the same atlas and blend mode: `count` records from `first`, or for a mesh draw
+    `count` vertices (whole triangles) from vertex `first` of `SpriteBatch.mesh_verts`."""
 
     var atlas: Int
     var blend: Int
     var first: Int
     var count: Int
+    var mesh: Bool
+
+    def __init__(out self, atlas: Int, blend: Int, first: Int, count: Int, mesh: Bool = False):
+        self.atlas = atlas
+        self.blend = blend
+        self.first = first
+        self.count = count
+        self.mesh = mesh
+
+
+struct SpriteMeshes(Copyable, Movable, Sized):
+    """Triangle meshes for sprites (skinned skeleton parts, #218): per mesh a run of vertices, three per triangle,
+    each x, y (world, y up, before parallax) and u, v (atlas texture coordinates, v down). A sprite with
+    `mesh = index` draws that mesh instead of its frame's quad, at the sprite's place in the draw order; its x, y is
+    the point parallax and snapping move, and every vertex moves with it. `clear` once per frame keeps capacity."""
+
+    var verts: List[Float32]
+    var first: List[Int]  # first vertex of each mesh
+    var count: List[Int]  # its vertex count, a multiple of 3
+
+    def __init__(out self):
+        self.verts = List[Float32]()
+        self.first = List[Int]()
+        self.count = List[Int]()
+
+    def clear(mut self):
+        self.verts.clear()
+        self.first.clear()
+        self.count.clear()
+
+    def __len__(self) -> Int:
+        return len(self.first)
+
+    def begin(mut self) -> Int:
+        """Start a mesh; vertices `add`ed until the next `begin` belong to it. Returns its index."""
+        self.first.append(len(self.verts) // 4)
+        self.count.append(0)
+        return len(self.first) - 1
+
+    def add(mut self, x: Float64, y: Float64, u: Float32, v: Float32):
+        self.verts.append(Float32(x))
+        self.verts.append(Float32(y))
+        self.verts.append(u)
+        self.verts.append(v)
+        self.count[len(self.count) - 1] += 1
 
 
 struct SpriteBatch(Movable):
@@ -267,14 +320,22 @@ struct SpriteBatch(Movable):
 
     var records: List[Float32]
     var draws: List[SpriteDraw]
-    var ids: List[Int]  # the entity id of each record, in draw order (what the ordering tests compare)
+    var ids: List[Int]  # the entity id of each drawn sprite, in draw order (what the ordering tests compare)
     var order: List[Int]  # the sprite indices of the last build, in draw order: the next build's sort hint
+    var mesh_verts: List[Float32]  # MESH_FLOATS per vertex: x, y (world, after parallax and snapping), u, v, r, g, b, a
 
     def __init__(out self):
         self.order = List[Int]()
         self.records = List[Float32]()
         self.draws = List[SpriteDraw]()
         self.ids = List[Int]()
+        self.mesh_verts = List[Float32]()
+
+    def record_count(self) -> Int:
+        return len(self.records) // SPRITE_FLOATS
+
+    def mesh_vertex_count(self) -> Int:
+        return len(self.mesh_verts) // MESH_FLOATS
 
     def sprite_count(self) -> Int:
         return len(self.ids)
@@ -288,12 +349,15 @@ struct SpriteBatch(Movable):
         cam_y: Float64,
         ppu: Float64,
         snap_pixels: Bool = False,
+        meshes: SpriteMeshes = SpriteMeshes(),
     ) raises:
         """Orders the sprites and writes their records. `ppu` is atlas pixels per world unit; the camera position is
-        what parallax is relative to (a layer with parallax p is shifted by cam * (1 - p))."""
+        what parallax is relative to (a layer with parallax p is shifted by cam * (1 - p)). A sprite with `mesh >= 0`
+        writes that mesh of `meshes` (tinted, shifted as its pivot is) to `mesh_verts` instead of a record."""
         self.records.clear()
         self.draws.clear()
         self.ids.clear()
+        self.mesh_verts.clear()
         self.order = draw_order(sprites, layers, self.order)
         ref order = self.order
         var cx = snap(cam_x, ppu) if snap_pixels else cam_x
@@ -312,6 +376,31 @@ struct SpriteBatch(Movable):
             if snap_pixels:
                 px = snap(px, ppu)
                 py = snap(py, ppu)
+            if s.mesh >= 0:
+                if s.mesh >= len(meshes):
+                    raise Error("sprite " + String(s.id) + ": mesh " + String(s.mesh) + " of " + String(len(meshes)))
+                var dx = px - s.x
+                var dy = py - s.y
+                var mf = meshes.first[s.mesh]
+                var mc = meshes.count[s.mesh]
+                var v0 = self.mesh_vertex_count()
+                for vi in range(mf, mf + mc):
+                    var o = vi * 4
+                    self.mesh_verts.append(Float32(Float64(meshes.verts[o]) + dx))
+                    self.mesh_verts.append(Float32(Float64(meshes.verts[o + 1]) + dy))
+                    self.mesh_verts.append(meshes.verts[o + 2])
+                    self.mesh_verts.append(meshes.verts[o + 3])
+                    self.mesh_verts.append(s.r)
+                    self.mesh_verts.append(s.g)
+                    self.mesh_verts.append(s.b)
+                    self.mesh_verts.append(s.a)
+                self.ids.append(s.id)
+                var md = len(self.draws)
+                if md > 0 and self.draws[md - 1].mesh and self.draws[md - 1].atlas == s.atlas and self.draws[md - 1].blend == s.blend:
+                    self.draws[md - 1].count += mc
+                else:
+                    self.draws.append(SpriteDraw(s.atlas, s.blend, v0, mc, True))
+                continue
             var sx = s.scale_x * inv
             var sy = s.scale_y * inv
             var hw = Float64(f.w) * 0.5 * sx
@@ -350,10 +439,10 @@ struct SpriteBatch(Movable):
             self.records.append(Float32(s.atlas))
             self.ids.append(s.id)
             var nd = len(self.draws)
-            if nd > 0 and self.draws[nd - 1].atlas == s.atlas and self.draws[nd - 1].blend == s.blend:
+            if nd > 0 and not self.draws[nd - 1].mesh and self.draws[nd - 1].atlas == s.atlas and self.draws[nd - 1].blend == s.blend:
                 self.draws[nd - 1].count += 1
             else:
-                self.draws.append(SpriteDraw(s.atlas, s.blend, k, 1))
+                self.draws.append(SpriteDraw(s.atlas, s.blend, self.record_count() - 1, 1))
 
 
 def ids_hash(ids: List[Int]) -> UInt64:

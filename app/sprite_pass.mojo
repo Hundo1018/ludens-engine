@@ -18,12 +18,16 @@ texels without filtering, for pixel art; with `snap` the camera and every pivot 
 frame at `half_height = frame height / (2 * ppu)` shows one atlas texel per frame pixel.
 
 Buffer layout (vec4<f32> elements): [0] camera x, camera y, 1 / half width, 1 / half height; then `SPRITE_FLOATS / 4`
-elements per sprite (the record layout in game/sprites.mojo). `SPRITE_RECORDS` records fit; a frame with more draws the
-first that many in draw order and counts the rest in `dropped_render`."""
+elements per sprite (the record layout in game/sprites.mojo); from element `MESH_BASE`, two per mesh vertex (x, y, u, v;
+tint). `SPRITE_RECORDS` records and `MESH_VERTS` mesh vertices fit; a frame with more draws the first that many in draw
+order and counts the rest (sprites, mesh triangles) in `dropped_render`.
+
+Meshes (#218): `meshes` holds triangles for sprites with `mesh >= 0` (skinned skeleton parts); they draw at their
+sprite's place in the draw order, a non-instanced draw per run of the same atlas and blend mode."""
 from game.camera_view import View
 from game.draw_item import DrawItem
 from game.sprite_atlas import SpriteAtlas
-from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteBatch, SpriteDraw, SPRITE_FLOATS, snap
+from game.sprites import BLEND_ADD, DrawLayers, MESH_FLOATS, Sprite, SpriteBatch, SpriteDraw, SpriteMeshes, SPRITE_FLOATS, snap
 from wgpu import (
     WGPUBufferUsage, WGPUShaderStage, WGPU_WHOLE_SIZE, WGPUBufferBindingType, WGPUTextureFormat, WGPUTextureUsage,
     WGPUTextureAspect, WGPUOrigin3D, WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
@@ -45,6 +49,38 @@ from app.render_pass import RenderPass, DrawCounts
 from app.textures import TextureArray
 
 comptime SPRITE_RECORDS = 65536  # per frame: 65536 x 64 B = 4 MB
+comptime MESH_VERTS = 131070  # mesh vertices per frame (a multiple of 3): 131070 x 32 B = 4 MB
+comptime MESH_BASE = 1 + SPRITE_RECORDS * SPRITE_FLOATS // 4  # first vec4 of the mesh vertices in the buffer
+
+comptime MESH_WGSL = """
+@group(0) @binding(0) var<storage, read> data : array<vec4<f32>>;
+@group(0) @binding(1) var tex : texture_2d<f32>;
+@group(0) @binding(2) var samp : sampler;
+struct SOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) uv : vec2<f32>,
+  @location(1) tint : vec4<f32>,
+};
+@vertex
+fn vs_main(@builtin(vertex_index) vi : u32) -> SOut {
+  let b = MESH_BASE + vi * 2u;
+  let p = data[b];
+  let cam = data[0];
+  var out : SOut;
+  out.pos = vec4<f32>((p.xy - cam.xy) * cam.zw, 0.5, 1.0);
+  out.uv = p.zw;
+  out.tint = data[b + 1u];
+  return out;
+}
+@fragment
+fn fs_main(in : SOut) -> @location(0) vec4<f32> {
+  let t = textureSampleLevel(tex, samp, in.uv, 0.0) * in.tint;
+  if ADDITIVE {
+    return vec4<f32>(t.rgb * t.a, t.a);
+  }
+  return t;
+}
+"""
 
 comptime SPRITE_WGSL = """
 @group(0) @binding(0) var<storage, read> data : array<vec4<f32>>;
@@ -94,6 +130,7 @@ struct SpritePass(RenderPass):
         return "Sprites"
 
     var sprites: List[Sprite]
+    var meshes: SpriteMeshes  # what a sprite with mesh >= 0 draws (game/skeleton2d.mojo push_skeleton fills it)
     var layers: DrawLayers
     var atlases: List[SpriteAtlas]
     var cam_x: Float64
@@ -102,9 +139,11 @@ struct SpritePass(RenderPass):
     var ppu: Float64  # atlas pixels per world unit
     var snap: Bool
     var batch: SpriteBatch
-    var dropped_render: Int  # sprites this frame past SPRITE_RECORDS, not drawn
+    var dropped_render: Int  # sprites this frame past SPRITE_RECORDS, and mesh triangles past MESH_VERTS, not drawn
     var alpha_pipeline: RenderPipeline
     var add_pipeline: RenderPipeline
+    var mesh_alpha_pipeline: RenderPipeline
+    var mesh_add_pipeline: RenderPipeline
     var bgl: BindGroupLayout
     var buffer: Buffer
     var nearest_sampler: Sampler
@@ -118,6 +157,9 @@ struct SpritePass(RenderPass):
     def __init__(out self, device: Device, color_format: UInt32, depth_format: UInt32, samples: UInt32 = 1) raises:
         var alpha_shader = device.create_shader_module_wgsl("const ADDITIVE : bool = false;\n" + String(SPRITE_WGSL), "sprites_alpha")
         var add_shader = device.create_shader_module_wgsl("const ADDITIVE : bool = true;\n" + String(SPRITE_WGSL), "sprites_add")
+        var mesh_consts = "const MESH_BASE : u32 = " + String(MESH_BASE) + "u;\n"
+        var mesh_alpha = device.create_shader_module_wgsl(mesh_consts + "const ADDITIVE : bool = false;\n" + String(MESH_WGSL), "sprite_mesh_alpha")
+        var mesh_add = device.create_shader_module_wgsl(mesh_consts + "const ADDITIVE : bool = true;\n" + String(MESH_WGSL), "sprite_mesh_add")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
                 null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
@@ -149,12 +191,19 @@ struct SpritePass(RenderPass):
         self.add_pipeline = pulled_pipeline(
             device, add_shader, layout, color_format, depth_format, 4, GPU_BLEND_ADD, 0, False, DEPTH_ALWAYS, samples,
         )
+        self.mesh_alpha_pipeline = pulled_pipeline(
+            device, mesh_alpha, layout, color_format, depth_format, 4, GPU_BLEND_ALPHA, 0, False, DEPTH_ALWAYS, samples,
+        )
+        self.mesh_add_pipeline = pulled_pipeline(
+            device, mesh_add, layout, color_format, depth_format, 4, GPU_BLEND_ADD, 0, False, DEPTH_ALWAYS, samples,
+        )
         self.buffer = device.create_buffer(
-            UInt64((1 + SPRITE_RECORDS * SPRITE_FLOATS // 4) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="sprites",
+            UInt64((MESH_BASE + MESH_VERTS * MESH_FLOATS // 4) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="sprites",
         )
         self.nearest_sampler = device.create_sampler(mag_filter=1, min_filter=1, mipmap_filter=1, label="sprites_nearest")
         self.linear_sampler = device.create_sampler(mag_filter=2, min_filter=2, mipmap_filter=1, label="sprites_linear")
         self.sprites = List[Sprite]()
+        self.meshes = SpriteMeshes()
         self.layers = DrawLayers.standard()
         self.atlases = List[SpriteAtlas]()
         self.cam_x = 0.0
@@ -209,14 +258,17 @@ struct SpritePass(RenderPass):
         mut self, device: Device, items: List[DrawItem], meshes: MeshRegistry, mut gpu: GpuMeshCache,
         palette: List[Float32], view: View, res: RenderResources,
     ) raises:
-        self.batch.build(self.sprites, self.layers, self.atlases, self.cam_x, self.cam_y, self.ppu, self.snap)
-        var n = min(self.batch.sprite_count(), SPRITE_RECORDS)
-        self.dropped_render = self.batch.sprite_count() - n
+        self.batch.build(self.sprites, self.layers, self.atlases, self.cam_x, self.cam_y, self.ppu, self.snap, self.meshes)
+        var n = min(self.batch.record_count(), SPRITE_RECORDS)
+        var nv = min(self.batch.mesh_vertex_count(), MESH_VERTS)
+        self.dropped_render = (self.batch.record_count() - n) + (self.batch.mesh_vertex_count() - nv) // 3
         self.draws.clear()
         for d in self.batch.draws:
-            if d.first >= n:
-                break
-            self.draws.append(SpriteDraw(d.atlas, d.blend, d.first, min(d.count, n - d.first)))
+            if d.mesh:
+                if d.first < nv:
+                    self.draws.append(SpriteDraw(d.atlas, d.blend, d.first, min(d.count, nv - d.first), True))
+            elif d.first < n:
+                self.draws.append(SpriteDraw(d.atlas, d.blend, d.first, min(d.count, n - d.first)))
         var aspect = Float64(view.sy) / Float64(view.sx)  # width / height of the frame
         var cx = snap(self.cam_x, self.ppu) if self.snap else self.cam_x
         var cy = snap(self.cam_y, self.ppu) if self.snap else self.cam_y
@@ -228,9 +280,22 @@ struct SpritePass(RenderPass):
         for i in range(n * SPRITE_FLOATS):
             self.staging.append(self.batch.records[i])
         device.queue_write_data(self.buffer, UInt64(0), self.staging)
+        if nv > 0:
+            self.staging.clear()
+            for i in range(nv * MESH_FLOATS):
+                self.staging.append(self.batch.mesh_verts[i])
+            device.queue_write_data(self.buffer, UInt64(MESH_BASE * 16), self.staging)
 
     def record_color(self, mut rpass: FrameRenderPass, meshes: MeshRegistry, gpu: GpuMeshCache):
         for d in self.draws:
+            if d.mesh:
+                if d.blend == BLEND_ADD:
+                    rpass.set_pipeline(self.mesh_add_pipeline)
+                else:
+                    rpass.set_pipeline(self.mesh_alpha_pipeline)
+                rpass.set_bind_group(UInt32(0), self.groups[d.atlas])
+                rpass.draw(UInt32(d.count), UInt32(1), UInt32(d.first), UInt32(0))
+                continue
             if d.blend == BLEND_ADD:
                 rpass.set_pipeline(self.add_pipeline)
             else:
@@ -241,5 +306,5 @@ struct SpritePass(RenderPass):
     def counts(self, meshes: MeshRegistry) -> DrawCounts:
         var tris = 0
         for d in self.draws:
-            tris += 2 * d.count
+            tris += d.count // 3 if d.mesh else 2 * d.count
         return DrawCounts(len(self.draws), tris)

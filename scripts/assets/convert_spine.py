@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a Spine JSON skeleton (3.8 or 4.x export) to .lskel v1, read by game/skeleton2d.mojo (#218).
+"""Convert a Spine JSON skeleton (3.8 or 4.x export) to .lskel (v1, or v2 with meshes), read by game/skeleton2d.mojo (#218).
 
 Usage:
   python3 scripts/assets/convert_spine.py hero.json out.lskel [--name hero] [--ppu 100] [--once die,attack]
@@ -10,14 +10,15 @@ read Spine data this way). The .lskel layout is in scripts/assets/lskel.py.
 
 What is read: bones (x, y, rotation, scaleX, scaleY), slots (bone, attachment, color "RRGGBBAA", blend "additive"),
 the default skin's region attachments (x, y, rotation, scaleX, scaleY; the atlas frame is `path` or the attachment
-name), and animations: bone rotate (`value`, or `angle` in 3.x), translate, scale; slot attachment, rgba (`color` in
+name) and mesh attachments (uvs, triangles, vertices: plain x, y in the slot's bone, or weighted per bone; the frame
+is `path` or the name, and uvs span the whole frame), and animations: bone rotate (`value`, or `angle` in 3.x), translate, scale; slot attachment, rgba (`color` in
 3.x). Curves: none = linear, "stepped", and Bezier (4.x: absolute [cx1, cy1, cx2, cy2] per channel, turned into the
 normalised form; 3.x: `curve` c1 with c2, c3, c4, already normalised). A key with two channels (translate, scale) keeps
 one curve: the first channel whose value changes; if the other channel's normalised curve differs by more than 1e-3, a
 warning names it.
 
 Refused with a message, because the runtime would draw them wrongly: shear, a bone `transform` other than "normal", a
-two-colour tint (`dark`), mesh / linkedmesh / clipping attachments, IK / transform / path constraints, split timelines
+two-colour tint (`dark`), linkedmesh / clipping attachments, a mesh with a `sequence`, IK / transform / path constraints, split timelines
 (translatex, scaley, ...), shear / deform / drawOrder timelines. Point, path and bounding-box attachments and events
 are skipped with a note.
 
@@ -96,6 +97,64 @@ def _curve(keys: list[dict], i: int, channels: list[str], defaults: list[float],
     return BEZIER, norms[0][1]
 
 
+def _mesh(a: dict, what: str, slot_bone: int | None, ppu: float, nbones: int) -> list:
+    """A Spine mesh's vertices as .lskel influences: [([(bone, x, y, weight)], u, v)]."""
+    if a.get("sequence"):
+        fail(f"{what}: a mesh with a sequence is not supported")
+    uvs = [float(x) for x in a.get("uvs") or []]
+    vs = [float(x) for x in a.get("vertices") or []]
+    if not uvs or len(uvs) % 2:
+        fail(f"{what}: mesh uvs missing or odd")
+    n = len(uvs) // 2
+    tris = a.get("triangles") or []
+    if not tris or len(tris) % 3 or any(not 0 <= int(i) < n for i in tris):
+        fail(f"{what}: mesh triangles must be whole triangles of its {n} vertices")
+    out = []
+    if len(vs) == 2 * n:  # plain: in the slot's bone
+        if slot_bone is None:
+            fail(f"{what}: its slot names a missing bone")
+        for k in range(n):
+            out.append(([(slot_bone, vs[2 * k] / ppu, vs[2 * k + 1] / ppu, 1.0)], uvs[2 * k], uvs[2 * k + 1]))
+        return out
+    i = 0
+    for k in range(n):  # weighted: count, then per bone: bone, x, y, weight
+        if i >= len(vs):
+            fail(f"{what}: weighted vertices end early")
+        c = int(vs[i])
+        i += 1
+        infl = []
+        for _ in range(c):
+            if i + 4 > len(vs):
+                fail(f"{what}: weighted vertices end early")
+            b = int(vs[i])
+            if not 0 <= b < nbones:
+                fail(f"{what}: vertex {k} names bone {b}")
+            infl.append((b, vs[i + 1] / ppu, vs[i + 2] / ppu, vs[i + 3]))
+            i += 4
+        if not infl:
+            fail(f"{what}: vertex {k} has no bones")
+        out.append((infl, uvs[2 * k], uvs[2 * k + 1]))
+    if i != len(vs):
+        fail(f"{what}: {len(vs) - i} numbers left after the weighted vertices")
+    return out
+
+
+def mesh_doc() -> dict:
+    """The sample with the arm drawn as a 4-vertex mesh: the two vertices at the shoulder follow the body as well."""
+    d = sample_doc()
+    att = d["skins"][0]["attachments"]["arm"]
+    att["hero/arm"] = {"type": "mesh", "uvs": [0, 0, 1, 0, 1, 1, 0, 1], "triangles": [0, 1, 2, 2, 3, 0], "hull": 4,
+                       "width": 8, "height": 8,
+                       # vertex: bone count, then (bone, x, y, weight); bones 1 body, 2 arm
+                       "vertices": [1, 2, 4, 4, 1,
+                                    1, 2, 12, 4, 1,
+                                    1, 2, 12, -4, 1,
+                                    2, 2, 4, -4, 0.5, 1, 14, 16, 0.5]}
+    att["hero/plain"] = {"type": "mesh", "uvs": [0, 0, 1, 0, 1, 1, 0, 1], "triangles": [0, 1, 2, 2, 3, 0],
+                         "vertices": [4, 4, 12, 4, 12, -4, 4, -4], "width": 8, "height": 8}
+    return d
+
+
 def _ms(k: dict) -> int:
     return round(float(k.get("time", 0.0)) * 1000.0)
 
@@ -130,6 +189,7 @@ def convert(doc: dict, skel_name: str, ppu: float, once: set[str]) -> bytes:
     else:
         skin = skins.get("default", {})
     atts = []
+    meshes = []
     att_of: dict[tuple[int, str], int] = {}
     for si, s in enumerate(slots):
         for an, a in skin.get(s["name"], {}).items():
@@ -137,8 +197,14 @@ def convert(doc: dict, skel_name: str, ppu: float, once: set[str]) -> bytes:
             if kind in ("point", "path", "boundingbox"):
                 note(f"slot {s['name']!r} attachment {an!r}: {kind} skipped")
                 continue
+            if kind == "mesh":
+                att_of[(si, an)] = len(atts)
+                meshes.append((len(atts), _mesh(a, f"slot {s['name']!r} attachment {an!r}", bone_ix.get(s.get("bone")), ppu,
+                                               len(bones)), list(a.get("triangles") or [])))
+                atts.append((a.get("path", an), si, (0.0, 0.0, 0.0, 1.0, 1.0)))
+                continue
             if kind != "region":
-                fail(f"slot {s['name']!r} attachment {an!r}: type {kind!r} is not supported (region only)")
+                fail(f"slot {s['name']!r} attachment {an!r}: type {kind!r} is not supported (region and mesh only)")
             att_of[(si, an)] = len(atts)
             atts.append((a.get("path", an), si, (
                 float(a.get("x", 0.0)) / ppu, float(a.get("y", 0.0)) / ppu, math.radians(float(a.get("rotation", 0.0))),
@@ -221,7 +287,7 @@ def convert(doc: dict, skel_name: str, ppu: float, once: set[str]) -> bytes:
                     end = max(end, _ms(k))
                 tls.append((COLOR, si, out))
         out_anims.append((aname, end, 1 if aname in once else 0, tls))
-    return lskel.write(skel_name, bones, out_slots, atts, out_anims)
+    return lskel.write(skel_name, bones, out_slots, atts, out_anims, meshes)
 
 
 def sample_doc() -> dict:
@@ -261,7 +327,7 @@ def sample_doc() -> dict:
     }
 
 
-def selftest() -> int:
+def selftest(keep: str | None = None) -> int:
     import convert_dragonbones
     doc = sample_doc()
     a = convert(doc, "hero", 16.0, {"wave"})
@@ -269,8 +335,17 @@ def selftest() -> int:
     db = convert_dragonbones.convert(convert_dragonbones.sample_doc(), None, 16.0)
     ha, hb, hd = (hashlib.sha256(x).hexdigest()[:16] for x in (a, b, db))
     ok = ha == hb == hd
+    m = convert(mesh_doc(), "hero_mesh", 16.0, {"wave"})
+    m2 = convert(mesh_doc(), "hero_mesh", 16.0, {"wave"})
+    hm = hashlib.sha256(m).hexdigest()[:16]
+    ok &= m == m2 and m[4:8] == bytes([2, 0, 0, 0]) and a[4:8] == bytes([1, 0, 0, 0])
+    if keep:
+        pathlib.Path(keep).mkdir(parents=True, exist_ok=True)
+        (pathlib.Path(keep) / "hero_mesh.lskel").write_bytes(m)
     for change, msg in [(lambda d: d["bones"][1].update(shearX=5), "shear"),
-                        (lambda d: d["skins"][0]["attachments"]["arm"]["hero/arm"].update(type="mesh"), "mesh"),
+                        (lambda d: d["skins"][0]["attachments"]["arm"]["hero/arm"].update(type="linkedmesh"), "linkedmesh"),
+                        (lambda d: d["skins"][0]["attachments"]["arm"]["hero/arm"].update(
+                            type="mesh", uvs=[0, 0, 1, 0, 1, 1], triangles=[0, 1, 3], vertices=[0] * 6), "triangles"),
                         (lambda d: d.update(ik=[{"name": "leg"}]), "ik")]:
         d = sample_doc()
         change(d)
@@ -279,8 +354,8 @@ def selftest() -> int:
             ok = False
         except SystemExit as e:
             ok &= msg in str(e)
-    print(f"convert_spine selftest: {len(a)} bytes, sha256 {ha} twice; the DragonBones sample gives {hd}: "
-          f"{'PASS (same bytes)' if ok else 'FAIL'}")
+    print(f"convert_spine selftest: {len(a)} bytes, sha256 {ha} twice; the DragonBones sample gives {hd}; "
+          f"with meshes (v2) {len(m)} bytes, sha256 {hm} twice: {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
 
 
@@ -292,9 +367,10 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--ppu", type=float, default=100.0, help="pixels per world unit (default 100)")
     ap.add_argument("--once", default="", help="comma-separated animations that play once instead of looping")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--keep", help="with --selftest: write the mesh sample to this directory as hero_mesh.lskel")
     a = ap.parse_args(argv)
     if a.selftest:
-        return selftest()
+        return selftest(a.keep)
     if not a.src or not a.out:
         ap.error("give the Spine JSON and the output .lskel")
     src = pathlib.Path(a.src)
