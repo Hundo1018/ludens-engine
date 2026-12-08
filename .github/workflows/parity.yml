@@ -87,6 +87,9 @@ jobs:
       - name: Particle pass (#121) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-particles-native
+      - name: Sprite pass (#191) on lavapipe
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-2d-native
       - name: Frame ring, counters and GPU timestamp timer (#123), on lavapipe
         if: matrix.group == 'b'
         run: |
