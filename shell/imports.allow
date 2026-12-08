@@ -1,0 +1,53 @@
+# Every import a game's wasm module may have (scripts/play_policy.py imports, ludens-engine #23). The module runs in the
+# shell's VM and reaches the device only through these, so this list is the module's whole reach (Play's Device and
+# Network Abuse policy: code in a VM that reaches Android only indirectly). `module.name  # reason`; `wgpu*` is a
+# wildcard. An `os_*` import never runs a command, loads code, installs anything or touches a path outside the app's
+# storage: the gate refuses those words in a name even when listed. Add an import here in the change that adds it to
+# the hosts (shell/web/*.mjs, shell/native/*.c), with its reason.
+
+# ludens-wasm-rt's runtime
+env.host_write  # text to the console / logcat
+env.host_now_ns  # a monotonic clock
+env.host_sinf  # musl's sinf, so native and wasm64 round alike
+env.host_cosf  # musl's cosf, same
+
+# WebGPU (webgpu.h, wgpu-mojo): drawing only
+env.wgpu*  # the WebGPU C API, implemented by the browser or wgpu-native; it has no way to load code or reach files
+
+# Network (B5): one WebSocket the game opened by URL
+env.net_send  # send a packet
+env.net_poll  # take a received packet
+
+# Platform services (#8, #135, #147, docs/platform.md, docs/store-ads.md)
+env.os_clipboard_read_request  # the clipboard: text only
+env.os_clipboard_write  # the clipboard: text only
+env.os_crash_arm  # where the crash report goes (the app's storage)
+env.os_dev_camera_close  # the camera, after the player's permission (#135)
+env.os_dev_camera_frame  # the camera, after the player's permission (#135)
+env.os_dev_camera_open  # the camera, after the player's permission (#135)
+env.os_dev_camera_size  # the camera, after the player's permission (#135)
+env.os_dev_camera_skipped  # the camera, after the player's permission (#135)
+env.os_dev_caps  # what the device has (#135)
+env.os_dev_mic_close  # the microphone, after the player's permission (#135)
+env.os_dev_mic_open  # the microphone, after the player's permission (#135)
+env.os_dev_mic_overruns  # the microphone, after the player's permission (#135)
+env.os_dev_mic_rate  # the microphone, after the player's permission (#135)
+env.os_dev_mic_read  # the microphone, after the player's permission (#135)
+env.os_dev_motion_read  # the motion sensors (#135)
+env.os_dev_motion_start  # the motion sensors (#135)
+env.os_dev_motion_stop  # the motion sensors (#135)
+env.os_dev_permission_request  # asks the player for a device permission (#135)
+env.os_dev_pointer_delta  # pointer lock (#135)
+env.os_dev_pointer_locked  # pointer lock (#135)
+env.os_dev_pointer_request  # pointer lock (#135)
+env.os_dev_rumble  # gamepad rumble (#135)
+env.os_dev_screen_request  # full screen, orientation, keep awake (#135)
+env.os_dev_screen_state  # full screen, orientation, keep awake (#135)
+env.os_dev_state  # a device's state (#135)
+env.os_dev_vibrate  # vibration (#135)
+env.os_dev_vibrate_wave  # vibration (#135)
+env.os_file_read_request  # files: relative paths inside the app's own storage only, no `..` (os_host.mjs validPath, w2c_android_os.c)
+env.os_file_write  # files: relative paths inside the app's own storage only, no `..` (os_host.mjs validPath, w2c_android_os.c)
+env.os_poll  # the results of every os_* request, as packets
+env.os_svc_available  # store, ads, Play Games and review requests, forwarded to Google's SDKs (docs/store-ads.md)
+env.os_svc_request  # store, ads, Play Games and review requests, forwarded to Google's SDKs (docs/store-ads.md)

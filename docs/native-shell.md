@@ -166,9 +166,37 @@ printed and the trap is "Unreachable instruction executed", as in node.
 Measured 2026-12-07: bundle 23,824,838 bytes; download 7,822,047 to 7,838,468 bytes on arm64-v8a, 7,947,401 to
 7,963,812 on x86_64; `jarsigner -verify`: jar verified.
 
+## Play policy gate (#23, 2026-12-08)
+
+Play forbids code downloaded from anywhere but Play, except code in a VM or interpreter that reaches Android only
+indirectly (Device and Network Abuse policy). Play says nothing about wasm by name, so the reach of the game's module
+is kept small and checked by `scripts/play_policy.py` (standard library only, `pixi run -e wasm play-policy`):
+
+| Check | What fails it | Where it runs |
+|---|---|---|
+| `imports build/app.wasm`: every import is in `shell/imports.allow` (each entry with its reason; `env.wgpu*` is the one wildcard) | an import outside the list, named; an `os_*` name with `exec`, `spawn`, `system`, `shell`, `dlopen`, `load_lib`, `load_code`, `install`, `abs_path` or `chmod`, even when listed | android workflow, after the build |
+| R9 of `scripts/check_layout.py`: every `w2c_env_<name>` a native host implements is in the same list (read with the same parser) | a host function outside the list | `check-layout` |
+| `aab <bundle>`: the native libraries are exactly `shell/android/aab_libs.allow` | an extra or a missing `.so` | `android-apk --aab` |
+| same: no dex code calls `DexClassLoader`, `PathClassLoader`, `InMemoryDexClassLoader`, `BaseDexClassLoader`, `DexFile`, `System.load` or `Runtime.load` outside `shell/android/code_loading.allow` | a call from any other class. The callers are found by walking the invoke instructions of every method and named through R8's map kept in the bundle (`proguard.map`) | `android-apk --aab` |
+| same: 16 KB alignment from each library's ELF program headers | a LOAD segment aligned below 16,384 | `android-apk --aab` |
+
+`--selftest` (in `lint`) injects one violation per row: an import outside the list, an `os_exec` import, an extra
+`.so`, a `DexClassLoader` call, a `System.load` call, a 4 KB-aligned library, a listed library missing; each must fail.
+
+Measured on the release bundle of main (2026-12-07, Billing 9.1.0, AdMob 25.5.0, UMP 4.0.0, Play Games 22.1.0,
+review 2.0.2): 4 native libraries, all 16,384-aligned; 1 dex file with 23,208 methods with code, every instruction walk
+ending exactly at its code size; 4 code loader calls, all in Google Play services client code
+(`com.google.android.gms.dynamite.DynamiteModule` -> `PathClassLoader`, three classes of
+`com.google.android.gms.internal.ads` -> `DexClassLoader`), listed with their reason; the shell's own classes call
+none. `app.wasm` imports 81 names, all listed. The check of a 28.8 MB bundle takes 0.4 s.
+
+Not covered: code loaded by reflection (a class name in a string) is not seen by the call walk; the Play Console's own
+pre-launch report is the check for that.
+
 ## Not done
 
 - A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
 - Android: the store side: Play Billing, AdMob, Play Games and in-app review are in (`docs/store-ads.md`); a `GameMode` hook for them is next.
+- Play: the internal test track (#22) needs a Play developer account; the gate above runs on every bundle CI builds.
 - Steamworks: host imports on top of this, not started.
 - Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.

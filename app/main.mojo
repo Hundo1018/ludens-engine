@@ -38,6 +38,7 @@ from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
 from platform.transport import NET_DROPPED, NET_NONE
 from os_router import OsRouter
+from game_services import GameServiceHost
 from os_device import WebHaptics
 from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
@@ -125,6 +126,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var os_router: OsRouter  # the one reader of os_poll; the profile, and later the saves, take their results from it
     var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
     var haptics_played: Int  # vibrations the backend accepted
+    var services: GameServiceHost  # the game's store, ad, Play Games and review requests (GameMode.service_requests)
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
@@ -202,6 +204,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.os_router = OsRouter()
         self.haptics = WebHaptics(self.os_router)
         self.haptics_played = 0
+        self.services = GameServiceHost(self.os_router)
         self.profile = ProfileStore(self.os_router)
         self.acc = AccessHost()
         self.input_loc = input_localizer()
@@ -277,6 +280,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.os_router = move.os_router
         self.haptics = move.haptics^
         self.haptics_played = move.haptics_played
+        self.services = move.services^
         self.profile = move.profile^
         self.acc = move.acc^
         self.input_loc = move.input_loc^
@@ -505,7 +509,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.zoom(zoom, min(dt, 0.1))
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
+        m.service_results(self.services.status(), self.services.collect())
         m.step_input(input, min(dt, 0.1))
+        self.services.send_all(m.service_requests())
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
         self.stats.add(SEG_AI, m.ai_ns())
@@ -1209,8 +1215,9 @@ def app_state(app: UInt64) abi("C") -> Int32:
 @export
 def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     """Hand over an audio file by name: `<clip>.lsound` registers a clip, `<name>.audio` adds the events of an event asset,
-    `<name>.music` adds the tracks of a track list (its layers must be loaded already). The bytes are copied. 0 = ok, -1 = the
-    file does not parse or names something unknown (the error is printed)."""
+    `<name>.music` adds the tracks of a track list (its layers must be loaded already), `<name>.flac` / `<name>.mp3` registers a
+    stream played with `app_stream` (#142; kept compressed, decoded per block). The bytes are copied. 0 = ok, -1 = the file
+    does not parse or names something unknown (the error is printed)."""
     try:
         var a = _app(app)
         var name_src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
@@ -1229,6 +1236,9 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
                 _ = a[].sim.mixer.add_event(ev.copy())
         elif name.endswith(".music"):
             _ = load_music(a[].sim.mixer, String(unsafe_from_utf8=Span(bytes)))
+        elif name.endswith(".flac") or name.endswith(".mp3"):
+            var dot = name.byte_length() - (5 if name.endswith(".flac") else 4)
+            _ = a[].sim.mixer.add_stream(String(name[byte=0:dot]), bytes^)
         else:
             raise Error("unknown audio file type: " + name)
         return 0
@@ -1251,6 +1261,30 @@ def app_music(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32
         return -1
     a[].sim.mixer.music.request_track(id)
     return 0
+
+
+@export
+def app_stream(app: UInt64, name_ptr: UInt64, name_len: UInt64, bus: Int32, gain: Float32, loop: Int32, loop_start: Int32) abi("C") -> Int32:
+    """Play the stream `name` (a `.flac` / `.mp3` given to app_load_audio) from its start on `bus` (1 music .. 5 voice) at
+    `gain`; `loop` != 0 goes back to frame `loop_start` (48 kHz) at the end. A negative `bus` stops it. 0 = ok, -1 = no such
+    stream or a bad bus."""
+    try:
+        var a = _app(app)
+        var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
+        var bytes = List[UInt8](length=Int(name_len), fill=0)
+        for i in range(Int(name_len)):
+            bytes[i] = src[i]
+        var id = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes)))
+        if id < 0:
+            return -1
+        if bus < 0:
+            a[].sim.mixer.stop_stream(id)
+        else:
+            a[].sim.mixer.play_stream(id, Int(bus), gain, loop != 0, Int(loop_start))
+        return 0
+    except e:
+        print("app_stream:", e)
+        return -1
 
 
 @export

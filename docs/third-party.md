@@ -43,6 +43,10 @@ How the Android part is found, so it stays right when a dependency moves:
 
 ## What a game has to add
 
+- A game in its own repository builds its own site: run the engine's script there with the game's export of the
+  dependencies, e.g. ludens-playground's `python3 build/deps/ludens-engine/scripts/third_party.py web build/page
+  --deps build/deps`.
+
 - Show the notices. A file in the APK meets the letter of MIT and Apache-2.0; Google asks apps that use Play services
   to show the notices to the user. Give the game a menu entry ("Licenses") that opens `THIRD_PARTY_NOTICES.txt`; on
   the web, a link to the file (ludens-playground links `credits.html`). An engine-side screen is not written yet.

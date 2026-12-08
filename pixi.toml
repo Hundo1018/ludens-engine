@@ -23,7 +23,7 @@ ruff = ">=0.17.6,<0.18"
 shellcheck = ">=0.11.0,<0.12"
 
 [feature.wasm.pypi-dependencies]
-ludens-wasm-rt = { git = "https://github.com/Hundo1018/ludens-wasm-rt", rev = "1034e60e3ee4acf08970c7f48f2fd46eadea344c" }
+ludens-wasm-rt = { git = "https://github.com/Hundo1018/ludens-wasm-rt", rev = "72f934eff9a121dc526d04f15d7a4058bb2f54ff" }
 
 [feature.wasm.tasks]
 parity = "python3 scripts/parity.py"
@@ -31,12 +31,16 @@ build-wasm = "bash scripts/build_wasm.sh"
 build-web = { cmd = "python3 scripts/build_web.py", depends-on = ["build-wasm"] }
 test-web = { cmd = "bash scripts/test_web.sh", depends-on = ["build-web"] }
 bench = "python3 scripts/bench.py"
+# ludens-core's parallel solver on ludens-wasm-rt's worker pool (rt_parallel_for, --threads) against native threads.
+bench-pool = "python3 scripts/bench_pool.py"
 # Native shell probe: the same app.wasm through wasm2c + clang, hashes against node; --gpu draws through wgpu-native (scripts/w2c_host.py)
 w2c-host = "python3 scripts/w2c_host.py"
 # Android APK of the wasm2c host (GameActivity, wgpu-native on Vulkan); --run installs it and compares hashes (scripts/android_apk.py)
 android-apk = "python3 scripts/android_apk.py"
 # E31 (#126): step pattern at 60-240 Hz displays and physics cost against a 144 Hz frame (scripts/frame_pacing.py)
 frame-pacing = "python3 scripts/frame_pacing.py"
+test-loop = "python3 scripts/test_native.py game_loop"
+loop-same = "python3 scripts/loop_same.py"
 # #123: per-segment frame breakdown (net, step, physics, scene, push, HUD, draw, present) against a 144 Hz frame (scripts/frame_budget.py)
 frame-budget = "python3 scripts/frame_budget.py"
 # #123: the frame ring (percentiles, 300 frames, counters, overlay text), no GPU; the renderer's draw / triangle / texture counters and the
@@ -76,6 +80,15 @@ test-editor = "python3 scripts/test_editor.py"
 # #11 (E6): the native editor core, the `ludens` command line, and its test.
 build-core = "python3 scripts/build_core.py"
 # #17 (E12): the ui/ toolkit tests, built with the standard library only.
+test-narrative = "python3 scripts/test_native.py narrative"
+test-assist = "python3 scripts/test_native.py assist"
+test-narrative-walk = "python3 scripts/test_native.py narrative_walk"
+test-storylets = "python3 scripts/test_native.py storylets"
+test-dialogue = "python3 scripts/dialogue_import.py --selftest && python3 scripts/dialogue_import.py --check tests/data/dialogue && python3 scripts/test_native.py dialogue_text"
+test-loc = "python3 scripts/loc.py --selftest && python3 scripts/loc.py check game/data/strings --font assets/fonts/NotoSansTC-Regular-24.lfont --strict"
+test-rich-text = "python3 scripts/test_native.py rich_text"
+test-spawn = "python3 scripts/test_native.py game_spawn"
+test-feel = "python3 scripts/test_native.py game_feel"
 test-ui = "python3 scripts/test_native.py"
 test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls game_input action_map camera_view input_path game_mode mesh_pass debug_view ao_bake palette_table"
 # #119: data tables (game/table.mojo), live tuning (game/tuning.mojo, game/tuning_panel.mojo), the generated accessors and `ludens check` on tables.
@@ -91,6 +104,7 @@ test-console = "python3 scripts/test_console.py"
 test-console-web = { cmd = "python3 scripts/test_console_web.py", depends-on = ["build-wasm"] }
 test-photo = "python3 scripts/test_native.py photo_native"
 test-skinning = "python3 scripts/test_native.py skinning_parity"
+test-rt = "python3 scripts/test_native.py rt_gpu_native"
 test-scene-probe = "python3 scripts/test_native.py scene_probe_native"
 # #90: a whole SceneRenderer frame with every pass and option on (tile means against tests/golden/scene_frame_tiles.txt).
 test-scene-frame = "python3 scripts/test_native.py scene_frame_native"
@@ -131,6 +145,13 @@ test-particles-native = "python3 scripts/test_native.py particles_native"
 particles-same = "python3 scripts/particles_same.py"
 # #140: terrain (chunked LOD, stitched edges, splat), projected decals, trails / ribbons. CPU: tests/terrain.mojo, tests/decals_trails.mojo
 test-tier2 = "python3 scripts/test_native.py terrain decals_trails"
+# #191: 2D sprites and tilemaps: draw order, batching, flipbooks, pixel snapping, autotiling, collision rectangles, the atlas
+# packer and the Tiled converter (same bytes twice) and their readers
+test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/assets/convert_tilemap.py --selftest --keep build/tilemap_selftest && python3 scripts/test_native.py sprites tilemap lights2d"
+# #191: sprite draw order and records, native against wasm64 (equal bytes)
+sprites-same = "python3 scripts/sprites_same.py"
+# #191: the sprite pass on lavapipe (exact texels, flips, tint, alpha, order, parallax, additive, tile layers, draw counts, frame cost)
+test-2d-native = "python3 scripts/test_native.py sprites_native lights2d_native"
 # #140: the passes on lavapipe (cracks in pixels, splat, decal budget, trail order, tile means, frame cost incl. a 4097 x 4097 grid)
 test-tier2-native = "python3 scripts/test_native.py terrain_native tier2_native"
 # #140: stitched terrain vertices, decal triangles and trail records, native against wasm64 (equal bytes)
@@ -148,19 +169,38 @@ test-assets = "node --no-warnings scripts/test_assets.mjs"
 test-view-refs = "node --no-warnings tests/test_view_refs.mjs"
 # #12: the asset converters (scripts/assets/) and readers (app/assets.mojo) on synthetic inputs.
 test-asset-formats = "python3 scripts/test_asset_formats.py"
+# #151: animation retargeting (game/retarget.mojo) between the starter humanoid and a Mixamo-named rig with other proportions and bone axes.
+test-retarget = "python3 scripts/test_native.py retarget"
+# #155: assets/starter/ against a fresh gen_starter.py build, then tests/starter_pack.mojo reads every file with app/assets.mojo.
+test-starter-pack = "python3 scripts/assets/gen_starter.py --check && python3 scripts/test_native.py starter_pack"
 # #116: the font importer on Pillow's bundled font, and the committed assets/fonts/*.lfont against the hash and license recorded beside them.
 test-font = "python3 scripts/assets/convert_font.py --selftest && python3 scripts/check_font_asset.py"
 # #120: the audio mixer (events, buses, ducking, music, positioned voices, LUFS) against worked values; native == wasm64 bytes; the shipped
 # music and its license; the mixer inside the real app under node; mixing cost for N voices.
 test-audio = "python3 scripts/test_audio.py audio_mixer"
 audio-same = "python3 scripts/audio_same.py"
+test-audio-stream = "python3 scripts/test_audio.py audio_streaming"
+audio-stream-same = "python3 scripts/audio_stream_same.py"
+test-stream-fixtures = "python3 scripts/assets/gen_stream_fixtures.py --check"
+# #137: occlusion behind a wall from a core ray query, reverb zones, decay, unchanged bytes without either, mixing cost.
+test-spatial-audio = "python3 scripts/test_audio.py spatial_audio"
 test-audio-assets = "python3 scripts/check_audio_asset.py"
 test-audio-app = "python3 scripts/audio_app_check.py"
 audio-bench = "python3 scripts/audio_bench.py"
 ludens = "python3 scripts/ludens.py"
 plugins = "python3 scripts/plugins.py"
 test-cli = "python3 tests/test_cli.py"
+# editor-core sessions: remote attach over TCP == local, cvar and reload at a tick boundary, ludens watch (#13, #14)
+test-session = "python3 tests/test_session.py"
+# per-tick cost of the trace and overlay builds against the plain core, 1000 boxes (#13)
+debug-cost = "python3 scripts/debug_cost.py"
 test-os = "python3 scripts/test_os.py"
+# GameMode's store, subscription, ad, Play Games and review requests (game/services.mojo) through AppOf's host path
+# (app/game_services.mojo): a wasm64 shop game played under node against the fake web services and against none.
+test-services = "python3 scripts/test_native.py game_services && python3 scripts/test_services.py"
+# #23: Play policy gate. `play-policy imports build/app.wasm` (imports against shell/imports.allow), `play-policy aab
+# <bundle>` (native libraries, dex code loader calls, 16 KB alignment; android-apk --aab runs it too), `--selftest`.
+play-policy = "python3 scripts/play_policy.py"
 # #8: the os_* imports in a real Chrome: clipboard, OPFS files and directory lists, open / save dialogs (input and download paths), IME composition over DevTools.
 os-web = "python3 scripts/os_web_check.py"
 # #117: the input profile, the save seam and the clipboard share one os_poll reader (app/os_router.mojo); their requests in flight together.
@@ -174,6 +214,10 @@ device-web = "python3 scripts/device_web_check.py"
 # #147: telemetry (opt-in, bounded queue, batches over a Transport) and crash reports (saved, sent on the next launch), standard
 # library only; then a wasm64 module that traps under node: the host writes the report, its stack mapped to the .mojo line
 # by a source map from the DWARF line tables (scripts/wasm_sourcemap.py); every file read back by scripts/telemetry_read.py.
+# #148: mods. C mods built for wasm32, then the web mod host: import checks, traps, fuel, save and restore.
+test-mods = "node tests/test_mods.mjs"
+# #149: live operations. Ed25519 signer (RFC 8032 vectors), A/B buckets, remote config into the demo tuner, the run check, then the web host against Python-signed files.
+test-live-ops = "python3 scripts/live_ops.py --selftest && python3 scripts/test_native.py live_ops && node tests/test_live_host.mjs"
 test-telemetry = "python3 scripts/test_native.py platform_telemetry outbox_forward && python3 scripts/test_crash.py"
 # net_poll / os_poll: an oversized packet is dropped and counted, the packets behind it still arrive.
 test-net = "node tests/test_net.mjs"
@@ -187,7 +231,15 @@ test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["bui
 test-input = { cmd = "python3 scripts/test_input.py", depends-on = ["build-wasm"] }
 # #118 (E24): accessibility. Settings and their profile rows, camera shake, captions, the CPU side of the colour-blind and flash filters (standard
 # library + ui/), then the host side (text scale into the HUD, volumes and mono into the mixer, events into captions; links miniaudio).
+# #153: asset import rules (triangles, bones, materials, texture size, names) and per-platform variants, on generated glb / png
+test-asset-rules = "python3 scripts/assets/validate.py --selftest"
+compliance = "python3 scripts/compliance.py --selftest && python3 scripts/compliance.py check web && python3 scripts/compliance.py check android-play && python3 scripts/compliance.py check steam"
+release-selftest = "python3 scripts/release.py --selftest"
 test-access = "python3 scripts/test_native.py access && python3 scripts/test_audio.py access_app"
+test-voice = "python3 scripts/test_native.py voice && python3 scripts/vo_import.py --selftest && python3 scripts/vo_import.py check tests/data/voice/shop.lvo --keys tests/data/voice/keys.txt --lang en"
+test-staging = "python3 scripts/test_native.py staging"
+test-bug-report = "rm -rf build/playtest && mkdir -p build/playtest && python3 scripts/test_native.py bug_report && python3 scripts/heatmap.py build/playtest/*.ltel --level 1 --cell 500 --out build/playtest/heat.png --expect build/playtest/expect.json && python3 scripts/heatmap.py --selftest"
+test-streaming = "python3 scripts/test_native.py streaming && node --no-warnings tests/test_stream_host.mjs"
 # #118: the colour-blind stage, the flash limiter and the reduce-motion flag on lavapipe, pixel by pixel against the CPU model
 test-access-gpu = "python3 scripts/test_native.py access_native"
 # #118: the settings, profile file, captions, shake and the mixed audio through the wasm64 app under node; builds build/app.wasm first
