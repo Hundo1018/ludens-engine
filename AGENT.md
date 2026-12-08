@@ -25,7 +25,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | The shell that runs a game | `app/main.mojo` (`AppOf[M: GameMode, P: RenderPass, ...]`), render passes `docs/PIPELINES.md` |
 | ludens-core (physics, collision, ECS, navigation, AI, gameplay systems) | `build/deps/ludens-core/` after `bash scripts/deps.sh`, at the rev in `deps.lock` (not core's main). A Mojo game imports any public core module directly (`from gameplay.movement import Mover`); core's `scripts/exposure.toml` "pending" only means the C-ABI host cannot reach it |
 | A whole game in its own repository | ludens-playground (`frontier/`, `arena/`, `app/main.mojo`, `scripts/build_wasm.sh`) |
-| Why things are as they are | `docs/capability-gaps.md` (what game production needs and what is missing, ranked), `docs/audit-2026-11-response.md` (the November 2026 audit's findings and what was done) |
+| Why things are as they are | `docs/capability-gaps.md` (what game production needs and what is missing, ranked), `docs/audit-2026-11-response.md` (the November 2026 audit's findings and what was done), `docs/interaction-notes.md` (24 interaction design terms with engine code for each, and a checklist for a new API) |
 
 ## Features by need
 
