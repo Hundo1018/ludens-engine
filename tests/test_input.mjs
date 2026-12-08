@@ -128,5 +128,20 @@ game.resetBindings();
 await tick();
 check(new TextDecoder().decode(storage.files.get("profile/actions.txt")) === "ludens-profile 1\n" && game.prompt("jump", "keyboard") === "Space", "resetBindings puts the defaults back and rewrites the profile");
 
+// event times (#209): a press sent with its time reaches the game as press_ms, the same number the native test gets for it
+// (tests/game_input.mojo: 7.5 ms); a press with no time reads 0; the next frame has none
+game.configure(0, "bare");
+await run(game, 2);
+game.pressAt("Space", 7.5);
+game.step(1, false);
+const t1 = game.actionMs("jump");
+game.step(1, false);
+const t2 = game.actionMs("jump");
+game.press("Space");
+game.step(1, false);
+const t3 = game.actionMs("jump");
+check(t1 === 7.5 && t2 === -1 && t3 === 0, `press_ms through app_input_at: ${t1} (7.5), next frame ${t2} (-1), a press with no time ${t3} (0)`);
+check(game.actionMs("nothing") === -2, "actionMs of an unknown action is -2");
+
 console.log(`test_input: ${passed} / ${passed + failed} checks`);
 process.exit(failed ? 1 : 0);
