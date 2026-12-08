@@ -36,6 +36,7 @@ one `SplitMix64` stream; seed 0 draws nothing, so a run with no seed has the sam
 | `state()` | the game's `state()` parsed |
 | `press(key)` | a tap: key down and up inside one frame. The game sees the press edge (jump, pause, restart), not a held key |
 | `hold(key)` / `release(key)` | key down until released; use for movement. `releaseAll()` lets go of every key |
+| `pressAt(key, ms)` / `holdAt(key, ms)` | a press with its time, `ms` into the next frame's window of input (`app_input_at`); `actionMs(name)` reads it back as the game got it (`GameInput.press_ms`; -1 no press, -2 no such action) |
 | `step(n = 1, draw = true)` | `n` frames of 1/60 s; returns the hash. `draw = false` steps with no drawing and no presenting (`app_step`): the network is read, the game steps, the key edges of the frame end. It does not need the GPU |
 | `hash()` | the state hash as a decimal string (a u64 does not fit a JS number) |
 | `events()` | sound cues raised since the last call: `[{"frame": N, "cue": C}]`, `N` counting game frames since the game started; clears the list |
