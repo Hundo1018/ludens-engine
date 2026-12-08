@@ -1,0 +1,16 @@
+=== gate
+narrator: The gate is shut. A guard watches you.
+* Bribe the guard -> bribe
+* Fight -> fight
+* Walk away -> away
+=== bribe
+narrator: The guard pockets the coin.
+* Go through ~ bribed = 1 -> inside
+=== fight
+narrator: You draw your sword.
+* Go through ~ fought += 1 -> inside
+* Walk away ~ fought += 1 -> away
+=== inside
+narrator: You are inside the walls.
+=== away
+narrator: You turn back.

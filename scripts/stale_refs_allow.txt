@@ -15,6 +15,7 @@ CharacterController  # ludens-core gameplay/character.mojo
 SaveWriter  # ludens-core gameplay/save.mojo
 save_bodies  # ludens-core gameplay/save.mojo
 load_bodies  # ludens-core gameplay/save.mojo
+HitStop  # ludens-core gameplay/combat.mojo, the per-owner freeze next to game/feel.mojo
 g_files_root  # shell/native/w2c_host.c (C is not indexed)
 g_wasm_rt_jmp_buf  # wasm2c's runtime (wasm-rt-impl.h)
 ClipboardManager  # Android SDK class
