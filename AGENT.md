@@ -75,6 +75,8 @@ change that adds the feature.
 ## Working in this repo
 
 - Environment: `pixi run -e wasm <task>`; tasks are in `pixi.toml`, build and tests in `README.md`.
+- Many PRs in one evening: merge them as one train with one CI run (`docs/merging.md`, `scripts/merge_train.py`);
+  label the lower PRs of a stack `stacked` so only the top runs every job.
 - Before a commit: `pixi run -e wasm lint` (about 5 s: code rules, stale names in docs, ruff, shellcheck, generated
   tables, the feature index) and `pixi run -e wasm check-layout`. `pixi run -e wasm install-hooks` makes git run them.
 - Directory rules (`README.md` "Rules", `scripts/check_layout.py`): `ui/` and `platform/` stand alone, the renderer
