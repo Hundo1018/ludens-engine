@@ -9,7 +9,9 @@
 #   - a hidden layer draws nothing; parallax 0.5 moves a sprite half as many pixels as the camera
 #   - additive sprites brighten; one atlas is one draw, two interleaved atlases are more
 #   - the same scene twice is the same bytes; frame hash printed for the web comparison
-#   - the cost of a frame with 1k / 10k sprites (printed; lavapipe is a CPU rasteriser, so these are not GPU times)
+#   - tile layers: a tile lands on its cell's pixels, a background tile layer with parallax 0.5 moves half as far,
+#     a sprite on the same layer and order draws over the tiles
+#   - the cost of a frame with 1k / 10k sprites and with a 256 x 256 tilemap (printed; lavapipe is a CPU rasteriser, so these are not GPU times)
 from std.time import perf_counter_ns
 from harness.runner import Suite
 from wgpu import Instance
@@ -20,6 +22,7 @@ from wgpu.device import Device
 from game.camera_view import View
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
 from game.sprites import BLEND_ADD, DrawLayers, Sprite
+from game.tilemap import Tile, TileLayer, TileMap, TileSet
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose
 from geometry.quat import Quat
@@ -77,6 +80,33 @@ def read_back(device: Device, mut cap: FrameCapture, target: Texture) raises -> 
             out.append(px[unsafe_offset=y * pitch + x])
     cap.unmap()
     return out^
+
+
+def tile_map(a: SpriteAtlas, atlas_index: Int, layers: DrawLayers, cols: Int, rows: Int) raises -> TileMap:
+    """Frames f0..f3 as tiles 0..3. Layer "sky" (background): row 0 all white. Layer "ground" (world): the bottom row
+    blue. The top-left corner is at (-cols / 4, rows / 4): tiles are half a unit, so the map is centred on the origin."""
+    var ts = TileSet(8, 8)
+    for f in range(4):
+        _ = ts.add(Tile("f" + String(f)))
+    ts.bind(atlas_index, a)
+    var m = TileMap(ts^)
+    var sky = TileLayer("sky", cols, rows, layers.index("background"))
+    var ground = TileLayer("ground", cols, rows, layers.index("world"))
+    for l in [0, 1]:
+        var ox = -Float64(cols) / 4.0
+        var oy = Float64(rows) / 4.0
+        if l == 0:
+            sky.origin_x = ox
+            sky.origin_y = oy
+        else:
+            ground.origin_x = ox
+            ground.origin_y = oy
+    for c in range(cols):
+        sky.set(c, 0, 2)
+        ground.set(c, rows - 1, 1)
+    m.layers.append(sky^)
+    m.layers.append(ground^)
+    return m^
 
 
 def frame(device: Device, mut cap: FrameCapture, target: Texture, hud: Hud, mut r: SceneRendererOf[SpritePass], sprites: List[Sprite], layers: DrawLayers, cam_x: Float64 = 0.0) raises -> List[UInt8]:
@@ -226,6 +256,24 @@ def main() raises:
     s.check(nd > 1, "two interleaved atlases: more than one draw")
     print("frame hash, 100 sprites:", bytes_hash(fmany))
 
+    # tile layers: an 8 x 6 map centred on the origin: x -2 .. 2, y -1.5 .. 1.5; sky row 0 = y 1 .. 1.5 (pixels 111..118
+    # from the top), ground row 5 = y -1.5 .. -1 (pixels 151..158); columns 0..7 = pixels 208..271
+    var tl = layers.copy()
+    tl.set_parallax(bg, 0.5, 0.5)
+    rig.passes.maps.append(tile_map(atlas(), a0, tl, 8, 6))
+    var ft0 = frame(device, cap, target, hud, rig, List[Sprite](), tl)
+    s.check(same(px(ft0, 208, 151), rgb(0, 0, 255)) and same(px(ft0, 271, 158), rgb(0, 0, 255)) and same(px(ft0, 207, 155), clear) and same(px(ft0, 240, 150), clear), "the ground row covers pixels 208..271 x 151..158 in blue")
+    s.check(same(px(ft0, 208, 111), rgb(255, 255, 255)) and same(px(ft0, 271, 118), rgb(255, 255, 255)) and same(px(ft0, 240, 119), clear), "the sky row covers 208..271 x 111..118 in white")
+    var ft1 = frame(device, cap, target, hud, rig, List[Sprite](), tl, 2.0)
+    s.check(same(px(ft1, 176, 155), rgb(0, 0, 255)) and same(px(ft1, 175, 155), clear) and same(px(ft1, 239, 155), rgb(0, 0, 255)) and same(px(ft1, 240, 155), clear), "camera 2 units right: the ground moves 32 px (176..239)")
+    s.check(same(px(ft1, 192, 115), rgb(255, 255, 255)) and same(px(ft1, 191, 115), clear) and same(px(ft1, 255, 115), rgb(255, 255, 255)), "the sky at parallax 0.5 moves 16 px (192..255)")
+    var on = List[Sprite]()
+    on.append(Sprite(1, 0.0, -1.25, world, a0, 3))  # on the ground row, same sort layer and order 0
+    var ft2 = frame(device, cap, target, hud, rig, on, tl)
+    s.check(same(px(ft2, 238, 155), rgb(64, 32, 16)) and same(px(ft2, 230, 155), rgb(0, 0, 255)), "a sprite on the ground row draws over the tiles")
+    print("frame hash, two tile layers + parallax + sprite:", bytes_hash(ft2))
+    _ = rig.passes.maps.pop()
+
     # cost
     for n in range(1000, 10001, 9000):
         var big = List[Sprite]()
@@ -243,4 +291,18 @@ def main() raises:
         for k in range(len(times)):
             lo = min(lo, times[k])
         print("frame cost,", n, "sprites:", Float64(lo) / 1e6, "ms draw + readback (fastest of 5);", rig.passes.counts(rig.meshes).draws, "draws")
+    rig.passes.maps.append(tile_map(atlas(), a0, layers, 256, 256))
+    for c in range(256):
+        for r in range(256):
+            rig.passes.maps[0].layers[1].set(c, r, (c + r) % 4)
+    var times = List[Int]()
+    for _ in range(5):
+        var t0 = perf_counter_ns()
+        _ = frame(device, cap, target, hud, rig, List[Sprite](), layers)
+        times.append(Int(perf_counter_ns() - t0))
+    var lo = times[0]
+    for k in range(len(times)):
+        lo = min(lo, times[k])
+    print("frame cost, 256 x 256 tilemap (two layers):", Float64(lo) / 1e6, "ms draw + readback (fastest of 5);", rig.passes.batch.sprite_count(), "tiles drawn,", rig.passes.counts(rig.meshes).draws, "draws")
+    s.check(rig.passes.batch.sprite_count() < 4000, "a 256 x 256 map draws only the cells in view")
     s.finish()

@@ -1,6 +1,6 @@
 """Native / wasm64 parity probe for 2D sprites (#191): 10 000 sprites on four layers (one y-sorted, one with parallax),
-two atlases, flipbook frames, flips, rotation and pixel snapping, ordered and batched over 120 fixed ticks while the
-camera scrolls. Returns the hash of the final draw order's ids, the hash of every tick's records, the draw count and
+two atlases, flipbook frames, flips, rotation and pixel snapping, plus a 128 x 64 autotiled tile layer and a parallax
+tile layer culled to the view, ordered and batched over 120 fixed ticks while the camera scrolls. Returns the hash of the final draw order's ids, the hash of every tick's records, the draw count and
 the sprite count. Same functions as game/sprites.mojo; `main` prints for native (and the CPU time of one build),
 `sprites_parity_run` is exported for wasm64."""
 from std.time import perf_counter_ns
@@ -9,6 +9,7 @@ from game.flipbook import Flipbook
 from game.particles import float_hash
 from game.sprite_atlas import ANIM_LOOP, ANIM_PING_PONG, AtlasAnim, AtlasFrame, SpriteAtlas
 from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteBatch, ids_hash
+from game.tilemap import AUTOTILE_4, Tile, TileLayer, TileMap, TileSet, autotile, build_scene
 
 comptime N = 10000
 
@@ -41,6 +42,32 @@ def scene() -> List[Sprite]:
     return sp^
 
 
+def tiles(a: SpriteAtlas, layers: DrawLayers) raises -> TileMap:
+    """Frames f0..f7 as 16-mask autotiles of terrain 1 (masks 0..7, then 8..15 reuse f0..f7)."""
+    var ts = TileSet(16, 16)
+    for m in range(16):
+        _ = ts.add(Tile("f" + String(m % 8), 1, AUTOTILE_4, m))
+    ts.bind(0, a)
+    var map = TileMap(ts^)
+    var ground = TileLayer("ground", 128, 64, layers.index("world"), 0)
+    ground.origin_x = -64.0
+    ground.origin_y = 20.0
+    var terrain = List[Int](length=128 * 64, fill=0)
+    var s = UInt64(777)
+    for i in range(128 * 64):
+        s = s * UInt64(6364136223846793005) + UInt64(1442695040888963407)
+        terrain[i] = 1 if (s >> 40) % 3 != 0 else 0
+    autotile(ground, terrain, map.tileset)
+    var far = TileLayer("far", 64, 8, layers.index("background"), 0)
+    far.origin_x = -32.0
+    far.origin_y = 10.0
+    for i in range(64 * 8):
+        far.cells[i] = i % 16
+    map.layers.append(ground^)
+    map.layers.append(far^)
+    return map^
+
+
 def run(mut build_ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
     var layers = DrawLayers.standard()
     layers.set_parallax(0, 0.25, 0.5)
@@ -52,6 +79,8 @@ def run(mut build_ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
         books.append(Flipbook(atlases[a].anims[0].copy(), atlases[a], 60))
         books.append(Flipbook(atlases[a].anims[1].copy(), atlases[a], 60))
     var sp = scene()
+    var maps = List[TileMap]()
+    maps.append(tiles(atlases[0], layers))
     var batch = SpriteBatch()
     var h = UInt64(0xCBF29CE484222325)
     build_ns = 0
@@ -61,7 +90,7 @@ def run(mut build_ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
         for i in range(len(sp)):
             sp[i].frame = books[2 * sp[i].atlas + i % 2].frame()
         var t0 = perf_counter_ns()
-        batch.build(sp, layers, atlases, Float64(t) * 0.37, Float64(t) * -0.11, 16.0, snap_pixels=True)
+        build_scene(batch, sp, maps, layers, atlases, Float64(t) * 0.37, Float64(t) * -0.11, 16.0, True, 30.0, 16.875)
         build_ns += Int(perf_counter_ns() - t0)
         h = (h ^ float_hash(batch.records)) * UInt64(0x100000001B3)
     return (ids_hash(batch.ids), h, UInt64(len(batch.draws)), UInt64(batch.sprite_count()))
