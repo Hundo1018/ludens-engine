@@ -153,6 +153,9 @@ jobs:
       - name: "Difficulty and hints (#145): profiles, assists, replay, hints once, dialogue validator"
         if: matrix.group == '3'
         run: pixi run -e wasm test-assist
+      - name: "Narrative coverage (#169): walk every dialogue file and quest, report per file"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-narrative-walk
       - name: "Dialogue format (#161): parse, round trip, importers, recorded Ink / Yarn paths"
         if: matrix.group == '3'
         run: pixi run -e wasm test-dialogue

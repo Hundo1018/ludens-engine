@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (205 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (206 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -26,6 +26,7 @@ Read first:
 - [docs/difficulty-hints.md](docs/difficulty-hints.md): Difficulty, assists, hints and the dialogue validator
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/input.md](docs/input.md): Input actions (#117)
+- [docs/narrative-coverage.md](docs/narrative-coverage.md): Narrative branch coverage
 - [docs/narrative.md](docs/narrative.md): Narrative state: quests, standing, barks
 - [docs/native-shell.md](docs/native-shell.md): Native shell probe: one app.wasm, compiled ahead of time by wasm2c
 - [docs/particles.md](docs/particles.md): Particles and effects (#121)
