@@ -8,7 +8,7 @@ the merges locally instead, in the given order, onto one branch cut from origin/
   build   merge each PR head into feature/merge-train-<date> (`git merge --no-ff`, so every PR head stays an
           ancestor and GitHub marks the PR merged when the train lands). Conflicts are resolved only where it is
           safe: a generated file takes either side and is rebuilt by --regen at the end; a hunk where both sides
-          only inserted lines (base empty) keeps both, and the file must still parse (YAML, TOML, JSON; Markdown
+          only inserted lines (base empty) keeps both, a hunk of Markdown table rows merges row by row (keyed by the first cell), and the file must still parse (YAML, TOML, JSON; Markdown
           tables keep their column count). Anything else: that PR is left out and reported.
   push    push the train branch and open (or update) one PR for it; its CI is the only full run of the night.
   status  CI state of the train PR.
@@ -87,6 +87,10 @@ def resolve_insertions(text):
             i += 1
         end_marker = lines[i] if i < len(lines) else ""
         i += 1
+        rows = merge_table_rows(ours, base, theirs) if part == "t" else None
+        if rows is not None:
+            out.extend(rows)
+            continue
         if part != "t" or any(b.strip() for b in base):
             bad += 1
             out.extend(lines[start:i - 1])
@@ -96,6 +100,52 @@ def resolve_insertions(text):
         out.extend(ours)
         out.extend(x for x in theirs if x not in seen)
     return "".join(out), bad
+
+
+def _row_key(line):
+    cells = line.strip().strip("|").split("|")
+    return cells[0].strip() if cells else ""
+
+
+def merge_table_rows(ours, base, theirs):
+    """Three-way merge of a hunk made only of Markdown table rows, row by row, keyed by the first cell: a row
+    changed (or added, or removed) on one side only takes that side. None when a row changed on both sides
+    differently, when a key repeats, or when the hunk is not all table rows."""
+    parts = (ours, base, theirs)
+    if not ours and not theirs:
+        return None
+    for part in parts:
+        if any(not ln.lstrip().startswith("|") for ln in part):
+            return None
+        keys = [_row_key(ln) for ln in part]
+        if len(set(keys)) != len(keys):
+            return None
+    o, b, t = ({_row_key(ln): ln for ln in part} for part in parts)
+    order = []
+    for part in (ours, theirs):  # ours' order, then rows only theirs has, after their predecessor
+        for ln in part:
+            k = _row_key(ln)
+            if k not in order:
+                prev = [_row_key(x) for x in part[:part.index(ln)]]
+                pos = max((order.index(x) + 1 for x in prev if x in order), default=0) if part is theirs else len(order)
+                order.insert(pos, k)
+    for k in b:
+        if k not in order:
+            order.append(k)
+    out = []
+    for k in order:
+        ov, bv, tv = o.get(k), b.get(k), t.get(k)
+        if ov == tv:
+            v = ov
+        elif ov == bv:
+            v = tv
+        elif tv == bv:
+            v = ov
+        else:
+            return None
+        if v is not None:
+            out.append(v)
+    return out
 
 
 def table_problems(text):

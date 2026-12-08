@@ -42,7 +42,8 @@ python3 scripts/merge_train.py land   --slug Hundo1018/ludens-engine --branch fe
   the PRs its head contains.
 - Conflicts are resolved only in two cases. A generated file takes the train's side and is rebuilt by `--regen` after
   the last merge. A hunk where both sides only inserted lines at one place (the base part of the diff3 hunk is empty)
-  keeps both, and the file must still parse: YAML (no key twice, no workflow step name twice), TOML, JSON, Markdown
+  keeps both; a hunk made only of Markdown table rows merges row by row, keyed by the first cell (a row changed on
+  one side only takes that side). The file must still parse: YAML (no key twice, no workflow step name twice), TOML, JSON, Markdown
   tables (same cell count as the header). A hunk where both sides changed the same lines is left alone: that PR, and
   every PR stacked on it, is skipped and listed with the file. Its thread merges `main` into it the next day, once.
 - `push` opens one PR for the train; its CI is the only full run. `land` merges it with a merge commit only when
