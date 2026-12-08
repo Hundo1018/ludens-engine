@@ -1,5 +1,6 @@
 # Allow list for scripts/stale_refs.py: backticked names in comments, docstrings and docs that are correct as written
 # although no such code is in this checkout (a dependency's API, an external API, history).
+# Java (shell/android) is indexed, so an Android SDK name the shell calls needs no line here.
 # Format: `path:token  # reason` (one file) or `token  # reason` (any file). Every entry needs a reason.
 
 host_now_ns  # ludens-wasm-rt's clock import, which std.time reaches in wasm64; not code of this repo
@@ -8,7 +9,6 @@ docs/audit-2026-11-response.md:c_defines  # ludens-wasm-rt build option the audi
 docs/audit-2026-11-response.md:bench_contact_model  # ludens-core benchmark cited
 docs/audit-2026-11-response.md:OwnedDLHandle.call  # Mojo standard library API, quoted from the audit reports
 docs/audit-2026-11-response.md:Runtime._tick  # ludens-core gameplay/runtime.mojo method named by a deferred finding
-docs/platform.md:CombinedVibration  # Android platform API the Android haptics backend uses (shell/android Haptics.java)
 docs/audio.md:ma_rsqrtf  # miniaudio's C function (vendored in miniaudio-mojo), a dependency
 CLAUDE.md  # the file Claude Code reads, which imports AGENT.md; a file name, not code
 CharacterController  # ludens-core gameplay/character.mojo
@@ -17,8 +17,5 @@ save_bodies  # ludens-core gameplay/save.mojo
 load_bodies  # ludens-core gameplay/save.mojo
 g_files_root  # shell/native/w2c_host.c (C is not indexed)
 g_wasm_rt_jmp_buf  # wasm2c's runtime (wasm-rt-impl.h)
-ClipboardManager  # Android SDK class
 return_call  # a WebAssembly instruction
 app.c  # wasm2c's output file, build/w2c/app.c
-AdsHost.java  # shell/android/app/src/main/java/dev/ludens/shell/AdsHost.java (Java is not indexed)
-ReviewHost.java  # shell/android/app/src/main/java/dev/ludens/shell/ReviewHost.java (Java is not indexed)

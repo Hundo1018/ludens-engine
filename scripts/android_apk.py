@@ -151,6 +151,7 @@ def fetch_wgpu() -> Path:
 
 
 GAMES_APP_ID = [""]  # --games-app-id, for every Gradle run of this process
+PERMISSIONS = [""]  # --permissions, likewise
 
 
 def gradle(tasks: list[str], props: dict | None = None, env: dict | None = None) -> str:
@@ -158,7 +159,8 @@ def gradle(tasks: list[str], props: dict | None = None, env: dict | None = None)
     sdk, exe, libs = fetch_sdk(), fetch_gradle(), fetch_wgpu()
     base = {"ludens.ndkVersion": ndk_version(), "ludens.w2c": w2c_host.OUT / "gpu", "ludens.wabt": w2c_host.wabt_prefix(),
             "ludens.native": ROOT / "shell/native", "ludens.wgpuInclude": w2c_host.DEPS / "wgpu-mojo/ffi/include",
-            "ludens.wgpuLibs": libs, "ludens.assets": stage_assets(), "ludens.gamesAppId": GAMES_APP_ID[0], **(props or {})}
+            "ludens.wgpuLibs": libs, "ludens.assets": stage_assets(), "ludens.gamesAppId": GAMES_APP_ID[0], "ludens.permissions": PERMISSIONS[0],
+            **(props or {})}
     return sh([str(exe), "-p", str(PROJECT), "--no-daemon", "--console=plain", *(f"-P{k}={v}" for k, v in base.items()),
                *tasks], env={**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk), **(env or {})})
 
@@ -417,6 +419,7 @@ def run_os_probe(adb: str, problems: list[str]) -> dict:
             problems += bad
     res["services"] = run_services_probe(adb, problems)
     res["games"] = run_games_probe(adb, problems)
+    res["devices"] = run_devices_probe(adb, problems)
     files = sh([adb, "shell", "run-as", APP_ID, "find", "files/ludens", "-type", "f"]).split()
     res["files"] = files
     print("  files:", files)
@@ -605,6 +608,62 @@ def run_games_probe(adb: str, problems: list[str]) -> dict | None:
     return d
 
 
+def run_devices_probe(adb: str, problems: list[str]) -> dict | None:
+    """Os probe phase 5 (w2c_os_probe.c): local notifications, location and the share sheet. Needs a bundle built with
+    `--permissions location_precise,notifications` (skipped otherwise); the permissions are granted with `pm grant` so
+    no prompt is in the way, and the fixes come from `adb emu geo fix` (an emulator) every 2 s until the probe ends.
+    Then `dumpsys notification` must hold the notification scheduled for 5 s and not the cancelled one. A screenshot of
+    the share sheet: build/android/share.png."""
+    wanted = {p.strip() for p in PERMISSIONS[0].split(",")}
+    if not {"location_precise", "notifications"} <= wanted:
+        print("os probe phase 5 skipped: build with --permissions location_precise,notifications")
+        return None
+    sh([adb, "shell", "am", "force-stop", APP_ID])
+    for perm in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS"):
+        sh([adb, "shell", "pm", "grant", APP_ID, f"android.permission.{perm}"])
+    sh([adb, "logcat", "-c"])
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ei", "ludens_os_probe", "5"])
+    t0, m, k = time.time(), None, 0
+    while time.time() - t0 < 180 and not m:
+        # Taipei 101, moving 1e-4 degrees a fix so every fix is a new one
+        subprocess.run([adb, "emu", "geo", "fix", f"{121.5645 + k * 1e-4:.6f}", "25.0340"], capture_output=True, check=False)
+        k += 1
+        time.sleep(2)
+        m = re.search(r"LUDENS_OS (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
+    time.sleep(3)
+    png_ = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
+    (BUILD / "share.png").write_bytes(png_)
+    t1 = time.time()
+    posted = ""
+    while time.time() - t1 < 30:
+        posted = sh([adb, "shell", "dumpsys", "notification", "--noredact"])
+        if re.search(r"tag=ludens-probe(?![-\w])", posted):
+            break
+        time.sleep(1)
+    sh([adb, "shell", "input", "keyevent", "KEYCODE_BACK"])
+    full = dump_logcat(adb)
+    (BUILD / "logcat_os5.txt").write_text(full)
+    (BUILD / "notifications.txt").write_text(posted)
+    if not m:
+        problems.append("os probe phase 5 wrote no LUDENS_OS line (build/android/logcat_os5.txt)")
+        return None
+    d = json.loads(m.group(1))
+    mine = [ln for ln in posted.splitlines() if APP_ID in ln and "NotificationRecord" in ln]
+    d["notificationPosted"] = any(re.search(r"tag=ludens-probe(?![-\w])", ln) for ln in mine)
+    d["cancelledPosted"] = any("tag=ludens-probe-later" in ln for ln in mine)
+    d["geoFixesSent"] = k
+    print("share, notifications and location:", json.dumps(d))
+    if not d.get("ok"):
+        problems.append(f"share / notification / location probe failed: {m.group(1)}")
+    if not d["notificationPosted"]:
+        problems.append("the notification scheduled for 5 s was not posted (build/android/notifications.txt)")
+    if d["cancelledPosted"]:
+        problems.append("the cancelled notification was posted (build/android/notifications.txt)")
+    if "FATAL EXCEPTION" in full or "Fatal signal" in full:
+        problems.append("the app crashed in os probe phase 5 (build/android/logcat_os5.txt)")
+    return d
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wasm", type=Path, default=ROOT / "build/app.wasm")
@@ -616,10 +675,13 @@ def main() -> int:
     ap.add_argument("--aab", action="store_true", help="also the signed release bundle (build/android/ludens-release.aab), "
                     "checked with bundletool; with --run, its APKs installed and run")
     ap.add_argument("--games-app-id", default="", help="Play Games Services project id (Play Console); empty: Play Games off")
+    ap.add_argument("--permissions", default="", help="run-time permissions to declare, comma-separated: location, "
+                    "location_precise, notifications (share needs none)")
     ap.add_argument("--version-code", type=int, default=1)
     ap.add_argument("--version-name", default="0.1")
     a = ap.parse_args()
     GAMES_APP_ID[0] = a.games_app_id
+    PERMISSIONS[0] = a.permissions
     BUILD.mkdir(parents=True, exist_ok=True)
     rep = {}
     if not a.no_build:

@@ -177,8 +177,9 @@ events). Nothing in `app/` uses these seams yet.
 
 Built on 2026-11-24 for phases 1 and 2 of the issue: a trait, an in-memory backend and a web backend for each of haptics,
 motion, screen, pointer lock, camera and microphone. Phase 3, the Android shell's backends, built 2026-12-07 (table
-below). Not built: geolocation, share, clipboard and notifications (phase 4). `app/main.mojo` uses only haptics
-(`GameMode.haptics`); a game uses the other seams through `app/os_device.mojo` directly.
+below). Phase 4, the share sheet, local notifications and location, built 2026-12-08 as game services (section "Share,
+notifications, location" below). `app/main.mojo` uses only haptics (`GameMode.haptics`); a game uses the other seams
+through `app/os_device.mojo` directly.
 
 | Seam | Trait and memory backend | Web backend (`app/os_device.mojo`) | Browser API the host uses (`shell/web/device_host.mjs`) |
 |---|---|---|---|
@@ -215,7 +216,39 @@ of the first gamepad (strongest step, weak motor at half, the wave's length) whe
 built in as a second wasm2c module, calls every seam against the emulator's devices and logs `LUDENS_DEVICE {...}`
 (CI artifact `apk`: `logcat_device.txt`, `camera.png`).
 
-Not on Android yet: geolocation, sharing, notifications (phase 4, no trait).
+### Share, notifications, location (phase 4, 2026-12-08)
+
+These are requests with one answer, or a stream of answers, like the store, so they go through the same path as the
+store and ads: `GameMode.service_requests` / `service_results` (`game/services.mojo`, `docs/store-ads.md` "From a
+game"), `os_svc_request` with SVC_SHARE (5), SVC_NOTIFY (6) and SVC_LOCATION (7) (`platform/services.mojo`), answers
+in packets KIND_SHARE (41), KIND_NOTIFY (42) and KIND_LOCATION (43). No device trait.
+
+| Call (`Services`) | Text sent | Web (`shell/web/web_services.mjs`) | Android (`ShareHost.java`, `NotifyHost.java`, `LocationHost.java`) |
+|---|---|---|---|
+| `share(text, title, url)` | `title \t text \t url` | `navigator.share`; OK `shared`, CANCELLED when the player closed it, ERROR `unsupported` (no Web Share) or the browser's reason (no user gesture) | `Intent.ACTION_SEND` in a chooser; OK `opened` (Android does not say whether the player picked an app) |
+| `notify(key, delay_s, title, body)` | `key \t delay \t title \t body` | `Notification` after a `setTimeout`: only while the page is open | `AlarmManager.set` (inexact, no exact-alarm permission) and `NotifyReceiver.java`: also when the game is closed, not after a restart of the phone. A key replaces the one scheduled under it |
+| `cancel_notification(key)` | `key` | clears the timer and closes a shown one | cancels the alarm and the shown notification |
+| `notification_permission()` | | `Notification.requestPermission`; OK `granted`, ERROR `denied` | `POST_NOTIFICATIONS` on Android 13 and later (granted before) |
+| `location_start(precise)` | `precise` or `coarse` | `navigator.geolocation.watchPosition` (`enableHighAccuracy` when precise) | `LocationManager` (the fused provider on Android 12 and later, else GPS / network), not Google Play services; updates about once a second |
+| `location_stop()` | | `clearWatch` | `removeUpdates` |
+
+Each location fix is a KIND_LOCATION packet with the start request's id, `lat \t lon \t accuracy m \t altitude m \t
+time ms`, read with `ServiceResult.location()`. A notification or location request asks for the permission when it is
+not granted yet and is answered after the player chose.
+
+**Android permissions are opt-in per game.** The bundle declares only what `scripts/android_apk.py --permissions` names
+(`location`: ACCESS_COARSE_LOCATION; `location_precise`: also ACCESS_FINE_LOCATION; `notifications`:
+POST_NOTIFICATIONS), through Gradle property `ludens.permissions` into the generated manifest
+(`shell/android/app/build.gradle.kts`, the `ludens:permissions` marker). A game that never asks has no location
+permission in its Play listing or data-safety form. Without the declaration a request answers ERROR `not declared` and
+`availability` is AVAIL_UNSUPPORTED. Sharing needs no permission.
+
+Verified: `tests/game_services.mojo` (the request texts and limits), `tests/test_services.mjs` (34 checks: the web
+module over fake `navigator.share`, `Notification` and `geolocation`, including denied and unsupported), and os probe
+phase 5 on the CI emulator (`scripts/android_apk.py`, artifact `apk`: `logcat_os5.txt`, `share.png`,
+`notifications.txt`): permissions granted with `pm grant`, a notification posted 5 s later and a cancelled one not, at
+least two fixes from `adb emu geo fix`, the share sheet opened. Not verified: a real phone's GPS, Doze delaying the
+alarm, and Safari / Firefox.
 
 **Availability.** `availability()` is `AVAIL_UNSUPPORTED` (no such API here, or an insecure page), `AVAIL_PROMPT` (usable
 after a request), `AVAIL_GRANTED` or `AVAIL_DENIED`. `request_permission(id)` (haptics, motion, camera, microphone) answers

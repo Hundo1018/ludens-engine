@@ -169,6 +169,8 @@ Measured 2026-12-07: bundle 23,824,838 bytes; download 7,822,047 to 7,838,468 by
 ## Not done
 
 - A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
-- Android: the store side: Play Billing, AdMob, Play Games and in-app review are in (`docs/store-ads.md`); a `GameMode` hook for them is next.
+- Android: the store side (Play Billing with subscriptions, AdMob, Play Games, in-app review) and the share sheet, local
+  notifications and location reach a game through `GameMode.service_requests` (`docs/store-ads.md`, `docs/platform.md`);
+  none has been run on a real phone, only the x86_64 emulator.
 - Steamworks: host imports on top of this, not started.
 - Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.

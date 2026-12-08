@@ -151,6 +151,7 @@ public class MainActivity extends GameActivity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
         device.permissionAnswered(code);
+        if (services != null) services.permissionAnswered(code);
     }
 
     private void hideBars() {
