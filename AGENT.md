@@ -47,6 +47,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
 | Display settings: window mode, render scale, vsync, fps cap | `docs/display.md` | `game/display.mojo` (`DisplaySettings`, `FrameCap`), `app_display_set` |
+| App icons, start screen, Steam Deck text size check | `docs/display.md` | `scripts/assets/make_icons.py`, `ui/legibility.mojo` (`legibility`) |
 | Screen transitions: fade, cross-fade, wipe | `docs/transitions.md` | `game/transition.mojo`, `app/transition_post.mojo` (`TransitionPost`), `GameMode.transition` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |

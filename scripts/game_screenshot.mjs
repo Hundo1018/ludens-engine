@@ -154,6 +154,10 @@ for (let i = 0; i < 400; i++) {
 }
 console.log(`skinning B2 on web: max |GPU - CPU| = ${skinErr}`);
 if (!(skinErr >= 0 && skinErr < 1e-5)) problems.push(`skinning B2 on web: max |GPU - CPU| is ${skinErr}, not below 1e-5`);
+// #215: the start screen is gone once a frame was drawn.
+const splash = await js(`(() => { const e = document.getElementById('splash'); return e ? (e.classList.contains('gone') ? 'gone' : 'shown') : 'absent'; })()`);
+console.log(`start screen: ${splash}`);
+if (splash !== 'gone') problems.push(`start screen is ${splash} after the first frames, not gone`);
 // #146 photo mode: F9 enters it (the game stands still, the HUD is hidden); a capture asked for is drawn with the next frame
 // at twice the canvas and handed over as a PNG (app_take_photo); F9 leaves it.
 await key('keydown', 'F9'); await key('keyup', 'F9'); await sleep(300);

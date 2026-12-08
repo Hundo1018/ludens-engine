@@ -377,6 +377,7 @@ async function main() {
     stats.error = why;
     const note = document.getElementById("log");
     if (note) note.textContent = why + " Chrome 133 or later, or Firefox 134 or later, on a desktop.";
+    document.getElementById("splash")?.classList.add("gone");
     return;
   }
   const { rt, x, app, crash } = await boot(canvas);
@@ -485,6 +486,7 @@ async function main() {
       takeExport();
       takePhoto();
       if (r === 1) {
+        if (stats.frames === 0) document.getElementById("splash")?.classList.add("gone"); // #215: the first drawn frame ends the splash
         stats.frames++;
         if (SELFTEST) stats.boundary = { exports: 1, imports: calls.imports, webgpu: calls.webgpu, names: { ...calls.names } };
       }
@@ -492,7 +494,7 @@ async function main() {
       fillAudio?.();
       stats.started = true;
       requestAnimationFrame(frame);
-    } catch (e) { stats.error = String(e); crash?.capture(e).catch(() => {}); }
+    } catch (e) { stats.error = String(e); document.getElementById("splash")?.classList.add("gone"); crash?.capture(e).catch(() => {}); }
   };
   if (MANUAL) stats.started = true; // frames come only from window.game.step
   else requestAnimationFrame(frame);
@@ -757,4 +759,4 @@ function selftestRecord(x: AppExports, rt: any, app: bigint) {
     } catch (e) { clearInterval(timer); report(false, "FAIL: " + e); }
   }, 250);
 }
-main().catch((e) => { stats.error = String(e); });
+main().catch((e) => { stats.error = String(e); document.getElementById("splash")?.classList.add("gone"); });

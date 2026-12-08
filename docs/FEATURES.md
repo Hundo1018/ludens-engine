@@ -48,7 +48,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/tuning_panel.mojo` | The live tuning panel (ludens-engine #119): a `ui/` immediate-mode panel built from a table's schema. | TuningPanel | README.md, docs/data-tables.md, ui/README.md | tests/game_table.mojo |
 | `game/zoom_lens.mojo` | Focal length in millimetres and a zoom that moves to it over time (docs/LIGHTS_CAMERA.md, "Focal length and zoom"). | ZoomLens, focal_from_fov, fov_from_focal | docs/LIGHTS_CAMERA.md, docs/console.md | tests/console.mojo |
 
-### ui (17 modules)
+### ui (18 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -61,11 +61,12 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `ui/gesture.mojo` | Touch gestures from raw touch points (ludens-engine #17): tap, long press, drag and pinch. | GestureConfig, GestureEvent, GestureRecognizer, Touch |  | tests/ui_gesture.mojo |
 | `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui, keyed_id | AGENT.md | tests/editor_ext.mojo, tests/ui_more_widgets.mojo, tests/ui_screen.mojo |
 | `ui/layout.mojo` | A small flex-style layout: rows and columns of boxes (ludens-engine #17). | Node, Tree |  | tests/ui_layout.mojo, tests/ui_typography.mojo |
+| `ui/legibility.mojo` | Text legibility and fit of a finished HUD (issue #215, the Steam Deck check): every text of a `DrawList` is at least a given height on screen and its ink stays inside the screen. | Legibility, legibility, text_px | AGENT.md, docs/display.md | tests/game_deck.mojo, tests/ui_legibility.mojo |
 | `ui/loc.mojo` | Localized string tables (ludens-engine #116). | Entry, Localizer, StringTable, fmt, plural_category, pseudo_text | docs/capability-gaps.md | tests/ui_loc.mojo |
 | `ui/scale.mojo` | UI scaling and safe area (ludens-engine #116). | UiEnv, UiScale | docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/demo_mode.mojo |
 | `ui/screen.mojo` | A stack of screens for menus and dialogs (ludens-engine #202): which screen is on top, where focus goes when one opens and when it closes, and what each screen keeps while another covers it. | Screen, ScreenStack | docs/capability-gaps.md | tests/ui_screen.mojo |
 | `ui/scroll.mojo` | Scroll state with inertia, snap points, overscroll and anchoring (ludens-engine #201). | ScrollState, ScrollState2 |  | tests/ui_scroll.mojo |
-| `ui/sdf_font.mojo` | A signed-distance-field font (ludens-engine #116): the `.lfont` atlas written by scripts/assets/convert_font.py, glyph lookup, text layout, and the glyph quads a renderer draws. | FontMetrics, Glyph, KernPair, SdfFont, append_text, coverage (+3) | README.md, AGENT.md | tests/demo_mode.mojo, tests/text_gpu_native.mojo, tests/ui_loc.mojo |
+| `ui/sdf_font.mojo` | A signed-distance-field font (ludens-engine #116): the `.lfont` atlas written by scripts/assets/convert_font.py, glyph lookup, text layout, and the glyph quads a renderer draws. | FontMetrics, Glyph, KernPair, SdfFont, append_text, coverage (+3) | README.md, AGENT.md | tests/demo_mode.mojo, tests/game_deck.mojo, tests/text_gpu_native.mojo |
 | `ui/testing.mojo` | Deterministic helpers for testing ui/ (ludens-engine #17): a seeded generator, random layout trees and a hash of the rectangles they lay out to. | Lcg, box, check_min_target, fnv, font_parity_hashes, hash_tree (+4) |  | tests/game_table.mojo, tests/ui_layout.mojo, tests/ui_widgets.mojo |
 | `ui/text.mojo` | Line breaking for UI text (ludens-engine #17): UTF-8 decoding and greedy wrapping with CJK rules. | Cp, GlyphMetrics, Line, break_lines, decode_utf8, is_space (+4) |  | tests/ui_loc.mojo, tests/ui_text.mojo, tests/ui_typography.mojo |
 | `ui/toast.mojo` | A queue of short notices (ludens-engine #213): priority, a lifetime each, at most `max_visible` on screen, at most `capacity` waiting; when full the oldest notice of the lowest priority is dropped and counted. | Toast, ToastQueue |  | tests/ui_more_widgets.mojo |

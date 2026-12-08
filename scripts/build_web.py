@@ -26,6 +26,10 @@ def main() -> None:
     for f in ("webgpu_host.mjs", "webgpu_impl.mjs", "webgpu_runtime.mjs", "webgpu_layout.json"):
         shutil.copy(WGPU / "web" / f, OUT / f)
     shutil.copy(ROOT / "shell/web/pixel_tolerance.json", OUT / "pixel_tolerance.json")
+    # #215: icons and the web app manifest (scripts/assets/make_icons.py writes them)
+    shutil.copytree(ROOT / "shell/web/icons", OUT / "icons", dirs_exist_ok=True)
+    for f in ("favicon.ico", "manifest.webmanifest"):
+        shutil.copy(ROOT / "shell/web" / f, OUT / f)
     native_px = ROOT / "build/pixels_native.rgba"
     if native_px.exists():  # the native reference for ?selftest=parity (scripts/parity_pixels_native.py)
         shutil.copy(native_px, OUT / "pixels_native.rgba")

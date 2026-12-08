@@ -30,6 +30,40 @@ not drop frames, and the slots restart after a gap of more than four slots or a 
 - `pixi run -e wasm game-shot` (headless Chrome): `scale 50` gives a 480x270 backing store shown 960 px wide and a 480x270
   frame capture; `fps 30` ran 60 frames in 2,016 ms over 121 refreshes; reset returns to 960x540.
 
+## Icons and the start screen
+
+`scripts/assets/make_icons.py` makes every icon the shells use from one 1024x1024 PNG, `assets/icon/icon.png` (the
+committed one is a placeholder drawn by `--make-source`; replace it with the game's art and run the script again):
+
+| Output | Sizes |
+|---|---|
+| `shell/web/icons/icon-*.png`, `shell/web/favicon.ico` | 16, 32, 48, 180 (Apple touch), 192, 512, a maskable 512 (icon inside the 80 % safe zone) |
+| `shell/web/manifest.webmanifest` | names the web icons, background and theme colour |
+| `assets/icon/app.ico` | Windows: 16, 24, 32, 48, 64, 128, 256 |
+| `shell/android/.../res/mipmap-*dpi/` | `ic_launcher.png` 48 .. 192 px, the adaptive `ic_launcher_foreground.png` (66 of 108 dp), `mipmap-anydpi-v26/ic_launcher.xml` |
+
+Sizes are shrunk with a box average in linear light; the bytes depend only on the source, so CI runs
+`make_icons.py --check` and fails when a committed icon is not what the source gives. The current set is 22 files,
+97,235 bytes; a run takes about 12 s.
+
+`shell/web/index.html` shows a start screen (`#splash`: the 192 px icon and "Loading" on the page colour) until the first
+frame is drawn, and removes it when start-up fails or the browser has no WebGPU, so the error text shows. The Android
+manifest names `@mipmap/ic_launcher`.
+
+## Text size on Steam Deck
+
+Valve's Steam Deck review asks that the smallest text be at least 9 px tall at 1280x800 and recommends 12 px.
+`ui/legibility.mojo` checks a finished `DrawList`: `legibility(dl, metrics, w, h, min_px)` measures each text by its cap
+height on screen and reports texts under `min_px` and texts or fills whose ink leaves the screen (`DECK_W`, `DECK_H`,
+`DECK_MIN_PX`, `DECK_GOOD_PX`). A game runs it on its own HUD in a test, the way `tests/game_deck.mojo` does for the demo.
+
+- `tests/ui_legibility.mojo` (`test-ui`): 5 checks: an 11 px font gives 8.1 px capitals and is reported; 9 px capitals
+  need a 12.28 px font; ink and fills outside the screen are reported.
+- `tests/game_deck.mojo` (`test-game`): the demo HUD at 1280x800 and 1280x720, UI scale 100, 150 and 200 %, English and
+  Traditional Chinese: 13 checks, no problem, smallest capitals 15.64 px. The F2 tuning overlay is left out: it uses the
+  5x7 dot font, which has no cap height to measure.
+
 ## Not done here
 
-Native shells (borderless, vsync off) are not built; the caps let them report it when they are.
+Native shells (borderless, vsync off) are not built; the caps let them report it when they are. A Windows `.ico` is made
+but nothing embeds it yet.

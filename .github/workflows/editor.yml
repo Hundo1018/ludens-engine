@@ -47,6 +47,10 @@ jobs:
           pixi run -e wasm check-layout
       - name: Lint (ruff, shellcheck, stale names in comments and docs, Mojo code rules)
         run: pixi run -e wasm lint
+      - name: "Icons (#215): every size is what make_icons.py builds from assets/icon/icon.png"
+        run: |
+          pixi run -e wasm python3 scripts/assets/make_icons.py --selftest
+          pixi run -e wasm python3 scripts/assets/make_icons.py --check
 
   command-layer:
     needs: fresh
