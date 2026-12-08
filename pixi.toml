@@ -136,6 +136,8 @@ test-tier2-native = "python3 scripts/test_native.py terrain_native tier2_native"
 # #140: stitched terrain vertices, decal triangles and trail records, native against wasm64 (equal bytes)
 tier2-same = "python3 scripts/tier2_same.py"
 game-shot = "python3 scripts/game_shot.py"
+# #204: the offline web build (scripts/offline_sw.py) in headless Chrome: reload with the server down, the next build replaces the cache
+test-offline = { cmd = "python3 scripts/offline_sw.py --selftest && python3 scripts/offline_check.py", depends-on = ["build-wasm"] }
 tuning-web = "python3 scripts/tuning_web.py"
 # #116: the HUD text at 100 % and 200 %, in English and Traditional Chinese, pseudo-localized, with a safe area (frames in build/shots/text_*.png)
 text-shot = "python3 scripts/text_shot.py"
@@ -176,7 +178,7 @@ test-telemetry = "python3 scripts/test_native.py platform_telemetry outbox_forwa
 test-net = "node tests/test_net.mjs"
 # platform/ seams (docs/platform.md), standard library only: one Transport send / poll script over the memory pipe, UDP
 # and TCP on loopback; then the local identity, achievements, cloud save and lobby implementations.
-test-transport = "python3 scripts/test_native.py platform_transport platform_services platform_save platform_save_meta platform_device platform_store"
+test-transport = "python3 scripts/test_native.py platform_transport platform_services platform_save platform_save_meta platform_save_sync platform_device platform_store"
 test-build = "python3 tests/test_build.py"
 # #115 (E21): window.game under node, divergence trace, `ludens sim` batch runner (docs/automation.md); builds build/app.wasm first.
 test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["build-wasm"] }

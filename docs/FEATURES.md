@@ -74,7 +74,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `ui/text.mojo` | Line breaking for UI text (ludens-engine #17): UTF-8 decoding and greedy wrapping with CJK rules. | Cp, GlyphMetrics, Line, break_lines, decode_utf8, is_space (+4) |  | tests/ui_loc.mojo, tests/ui_text.mojo, tests/ui_typography.mojo |
 | `ui/toast.mojo` | A queue of short notices (ludens-engine #213): priority, a lifetime each, at most `max_visible` on screen, at most `capacity` waiting; when full the oldest notice of the lowest priority is dropped and counted. | Toast, ToastQueue | docs/interaction-notes.md | tests/ui_more_widgets.mojo |
 
-### platform (27 modules)
+### platform (28 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -94,8 +94,9 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/png.mojo` | A PNG writer for the photo mode's capture (game/photo_camera.mojo, docs/photo-mode.md, issue #146). | crc32, crc32_table, encode_png | docs/console.md | tests/platform_png.mojo |
 | `platform/pointer_lock.mojo` | The PointerLock seam: mouse look (docs/platform.md, "Device seams"). | MemoryPointerLock, PointerLock | docs/platform.md | tests/platform_device.mojo |
 | `platform/review.mojo` | The Review seam (docs/store-ads.md): ask the platform's store to show its rating dialog inside the game (Google Play's in-app review on Android). | MemoryReview, Review | AGENT.md, docs/store-ads.md | tests/platform_store.mojo |
-| `platform/save_meta.mojo` | What a load screen shows for a save slot without reading the save (issue #214): when it was written (the host's wall clock), how long the run has been played, a summary the game writes (chapter, place), and a thumbnail. | SlotMeta, decode_meta, decode_thumb, encode_meta, encode_thumb, fnv1a64 (+4) | AGENT.md, docs/interaction-notes.md, docs/save-games.md | tests/platform_save_meta.mojo |
+| `platform/save_meta.mojo` | What a load screen shows for a save slot without reading the save (issue #214): when it was written (the host's wall clock), how long the run has been played, a summary the game writes (chapter, place), and a thumbnail. | SlotMeta, decode_meta, decode_thumb, encode_meta, encode_thumb, fnv1a64 (+4) | AGENT.md, docs/interaction-notes.md, docs/offline.md | tests/platform_save_meta.mojo |
 | `platform/save_store.mojo` | Save games over the CloudSave seam (docs/save-games.md, issue #122): slots, an autosave slot, a profile kept apart from the run saves, a version per save with a stepwise migration chain, a checksum, and a write that n... | DecodedFile, Migrator, SaveEvent, SaveStore, decode_save, encode_save (+2) | AGENT.md, docs/capability-gaps.md, docs/interaction-notes.md | tests/console.mojo, tests/game_save.mojo, tests/outbox_forward.mojo |
+| `platform/save_sync.mojo` | Local and cloud copies of one save slot (ludens-engine #204): the rule for when they differ. | SyncResult, compare_saves | AGENT.md, docs/offline.md, docs/save-games.md | tests/platform_save_sync.mojo |
 | `platform/screen.mojo` | The Screen seam: fullscreen, orientation lock, wake lock (docs/platform.md, "Device seams"). | MemoryScreen, Screen, op_cap | docs/platform.md | tests/platform_device.mojo |
 | `platform/socket.mojo` | libc sockets for the native Transport backends (platform/transport_udp.mojo, platform/transport_tcp.mojo), through `external_call`. | SockAddr, bind_to, close_fd, connect_to, errno, local_port (+6) | docs/platform.md | tests/platform_transport.mojo |
 | `platform/store.mojo` | The Store seam (docs/store-ads.md): in-app purchases through the platform's store (Google Play Billing on Android). | MemoryStore, Product, Purchase, Store, parse_products, parse_purchases (+3) | AGENT.md, docs/store-ads.md | tests/platform_store.mojo |

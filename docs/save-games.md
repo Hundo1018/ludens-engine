@@ -162,3 +162,6 @@ uninterrupted run.
 - Two devices writing one slot (a cloud save conflict) is still open (`docs/platform.md`).
 - No encryption or signing: the checksum detects damage, not tampering.
 - The profile has no migration example beyond the shared chain; it uses the same `Migrator` mechanism.
+
+A slot kept both on the device and in a `CloudSave`: `platform/save_sync.mojo` says which copy to use or hands both to the
+game on a conflict (`docs/offline.md`).

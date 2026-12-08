@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Assemble build/web: the wasm module, the shell's JS (TS stripped with node), and the shared host files."""
+"""Assemble build/web: the wasm module, the shell's JS (TS stripped with node), and the shared host files.
+
+    build_web.py [--offline]    --offline adds the service worker that caches the build (scripts/offline_sw.py, #204)"""
 import shutil
 import subprocess
 import sys
@@ -16,6 +18,7 @@ STRIP = "import {stripTypeScriptTypes as s} from 'node:module';import fs from 'n
 
 
 def main() -> None:
+    offline = "--offline" in sys.argv[1:]
     subprocess.run([sys.executable, str(ROOT / "scripts/gen_exports.py"), "--check"], check=True)
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
@@ -53,6 +56,10 @@ def main() -> None:
     problems = check_font_asset.check_built(OUT) + check_audio_asset.check_built(OUT)
     if problems:
         sys.exit("build_web: " + "; ".join(problems))
+    if offline:  # last, so the worker's file list and version cover every other file
+        import offline_sw
+        n, version = offline_sw.write(OUT)
+        print(f"build_web: offline service worker, {n} files cached as ludens-{version}")
     print(f"build_web: {OUT} ({sum(1 for _ in OUT.iterdir())} files)")
 
 
