@@ -150,6 +150,12 @@ jobs:
       - name: "Narrative (#163, #164, #168): quests, standing, barks; save, load and replay"
         if: matrix.group == '3'
         run: pixi run -e wasm test-narrative
+      - name: "Spawning (#144): generational handles, pool capacity, lifetimes, replay, cost at 10 000 a second"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-spawn
+      - name: "Game feel (#143): hitstop and time scale keep the world hash, seeded shake, rumble patterns"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-feel
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access-app

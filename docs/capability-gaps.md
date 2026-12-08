@@ -98,11 +98,17 @@ level flow, checkpoints, saves, a camera rig, characters, vehicles, rule tables,
 (behaviour trees, GOAP, EQS, perception, steering, influence maps). Most of them are not exposed to a host: the
 exposure list (core ROADMAP 17.101, Hundo1018/ludens-core#159) marks them pending. That is the largest gameplay gap.
 The items below are absent everywhere and had no issue. Put on the roadmap on 2026-11-23; #146 and #147 are built (2026-11-25),
-the others are not.
+#144 on 2026-12-08, the others are not.
 
 | issue | what |
 |---|---|
 | #143 | game feel: hitstop, time scale, screen shake, rumble timing (deterministic under replay) |
+| #144 | object pools and runtime spawning of prefabs (generational handles, capacity, deterministic order): built, `docs/spawning.md` |
+#143 on 2026-12-08, the others are not.
+
+| issue | what |
+|---|---|
+| #143 | game feel: hitstop, time scale, screen shake, rumble timing (deterministic under replay): built, `docs/game-feel.md` |
 | #144 | object pools and runtime spawning of prefabs (generational handles, capacity, deterministic order) |
 | #145 | difficulty and assist modes, tutorials and hints, dialogue graph validator |
 | #146 | in-game console and cheats (debug builds), photo mode: built, `docs/console.md` |
