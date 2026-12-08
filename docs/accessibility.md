@@ -84,7 +84,7 @@ inside it (tested at 640 x 360 with insets).
 the camera along its own right and up axes by `0.3 m * trauma^2 * scale * noise`, noise in [-1, 1] from an integer hash of (seed,
 frame, axis): the same calls give the same offsets. `scale` is `Access.shake_factor()`, 0 with reduce motion. At scale 0 the pose
 comes back bit for bit. The host exposes `app_shake(trauma)` and `window.game.shake(trauma)`; nothing in the demo game raises trauma
-(game feel, #143, decides when a game does).
+(`docs/game-feel.md` shows a game doing it on a hit).
 
 ## Flash limiter
 
