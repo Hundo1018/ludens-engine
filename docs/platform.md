@@ -320,3 +320,30 @@ owner has to measure those.
 
 Mutation check: `pixi run -e wasm mutation-device` applies 35 one-line breaks of the contract to the memory backends, the host and the
 router, and requires the covering test to fail. It is not in CI (it builds a test per mutation, about 2 minutes). Result in the PR.
+
+## Files, dialogs and text input (issue #8)
+
+The `os_*` imports of `app/os.mojo`, implemented for the web in `shell/web/os_host.mjs`. Results come back through `os_poll`
+and `OsRouter` (`app/os_router.mojo`) like every other seam; JS never calls into wasm from a promise.
+
+| Import | Result packet | Web backend |
+|---|---|---|
+| `os_clipboard_write`, `os_clipboard_read_request` | kind 1 | `navigator.clipboard` |
+| `os_file_write`, `os_file_read_request` | kind 2 | origin-private file system (`opfsStorage`) |
+| `os_dir_list_request(id, path)` | kind 3: names joined by `\n`, a directory ends in `/`; status 1 not found | the same storage; `""` is its root |
+| `os_file_open_dialog(id, accept)` | kind 4: `[name length u16][name][bytes]`; status 3 cancelled | `showOpenFilePicker`, else `<input type=file>` (`browserDialogs`) |
+| `os_file_save_dialog(id, name, bytes)` | kind 5: the name it was saved as; status 3 cancelled | `showSaveFilePicker`, else a download |
+| `os_text_input_start / _rect / _end(x, y, w, h)` | kind 6: status 0 commit, 1 composition (`[cursor u32][text]`), 2 cancel | a hidden `<textarea>` at the caret (`browserTextInput`), composition events |
+
+Limits (Play policy, #23): a path names only the app's own storage (relative, no `.` / `..` / empty segment); a dialog gives
+the game the bytes of the one file the user picked, never a path; a save dialog's suggested name is one file name. A browser
+opens a picker only shortly after a user gesture. `app/os_text.mojo` (`OsTextInput`) connects text input to a `ui/` text field:
+committed text becomes typed code points, the composition is drawn at the caret, and the host's `<textarea>` follows the caret so
+the IME's candidate window opens next to it.
+
+Checks: `pixi run -e wasm test-os` (node, injected backends: directory list, both dialogs with cancel and failure, refused paths,
+zhuyin and pinyin compositions through a text field) and `pixi run -e wasm os-web` (Chrome: clipboard with the permission granted,
+a 1000-byte OPFS round trip and directory lists, the download and `<input type=file>` paths, and IME composition sent over
+DevTools `Input.imeSetComposition` / `Input.insertText`). Not done: the native and Android shells (`shell/native/`,
+`shell/android/`) do not implement the directory, dialog and text input imports yet (`app/os_input_probe.mojo` is kept out of
+`app/os_probe.mojo` for that reason), and `app/main.mojo` does not open text input for a game.

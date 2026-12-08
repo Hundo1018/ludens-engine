@@ -46,6 +46,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Share sheet, local notifications, location | `docs/platform.md` "Share, notifications, location" | `game/services.mojo` (`Services.share` / `notify` / `location_start`) |
 | In-app purchases, subscriptions, ads, Play Games, in-app review | `docs/store-ads.md` | from a game: `game/services.mojo` (`Services`, `GameMode.service_requests` / `service_results`); seams `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`; host `app/game_services.mojo`; fake web services `?services=fake` |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
+| Licenses of what a build ships (THIRD_PARTY_NOTICES.txt), Spine / DragonBones data | `docs/third-party.md` | `scripts/third_party.py` |
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
