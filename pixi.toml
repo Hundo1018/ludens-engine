@@ -158,6 +158,7 @@ test-audio-assets = "python3 scripts/check_audio_asset.py"
 test-audio-app = "python3 scripts/audio_app_check.py"
 audio-bench = "python3 scripts/audio_bench.py"
 ludens = "python3 scripts/ludens.py"
+plugins = "python3 scripts/plugins.py"
 test-cli = "python3 tests/test_cli.py"
 test-os = "python3 scripts/test_os.py"
 # #8: the os_* imports in a real Chrome: clipboard, OPFS files and directory lists, open / save dialogs (input and download paths), IME composition over DevTools.
