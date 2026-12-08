@@ -76,6 +76,15 @@ test-editor = "python3 scripts/test_editor.py"
 # #11 (E6): the native editor core, the `ludens` command line, and its test.
 build-core = "python3 scripts/build_core.py"
 # #17 (E12): the ui/ toolkit tests, built with the standard library only.
+test-narrative = "python3 scripts/test_native.py narrative"
+test-assist = "python3 scripts/test_native.py assist"
+test-narrative-walk = "python3 scripts/test_native.py narrative_walk"
+test-storylets = "python3 scripts/test_native.py storylets"
+test-dialogue = "python3 scripts/dialogue_import.py --selftest && python3 scripts/dialogue_import.py --check tests/data/dialogue && python3 scripts/test_native.py dialogue_text"
+test-loc = "python3 scripts/loc.py --selftest && python3 scripts/loc.py check game/data/strings --font assets/fonts/NotoSansTC-Regular-24.lfont --strict"
+test-rich-text = "python3 scripts/test_native.py rich_text"
+test-spawn = "python3 scripts/test_native.py game_spawn"
+test-feel = "python3 scripts/test_native.py game_feel"
 test-ui = "python3 scripts/test_native.py"
 test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls action_map camera_view input_path game_mode mesh_pass debug_view ao_bake palette_table"
 # #119: data tables (game/table.mojo), live tuning (game/tuning.mojo, game/tuning_panel.mojo), the generated accessors and `ludens check` on tables.
@@ -160,6 +169,8 @@ audio-bench = "python3 scripts/audio_bench.py"
 ludens = "python3 scripts/ludens.py"
 test-cli = "python3 tests/test_cli.py"
 test-os = "python3 scripts/test_os.py"
+# #8: the os_* imports in a real Chrome: clipboard, OPFS files and directory lists, open / save dialogs (input and download paths), IME composition over DevTools.
+os-web = "python3 scripts/os_web_check.py"
 # #117: the input profile, the save seam and the clipboard share one os_poll reader (app/os_router.mojo); their requests in flight together.
 test-os-router = "python3 scripts/test_os_router.py"
 # #135: the web backends of the device seams (haptics, motion, screen, pointer lock, camera, microphone) over the real os_dev_* imports, against fake browser objects, node.
@@ -184,8 +195,12 @@ test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["bui
 test-input = { cmd = "python3 scripts/test_input.py", depends-on = ["build-wasm"] }
 # #118 (E24): accessibility. Settings and their profile rows, camera shake, captions, the CPU side of the colour-blind and flash filters (standard
 # library + ui/), then the host side (text scale into the HUD, volumes and mono into the mixer, events into captions; links miniaudio).
+compliance = "python3 scripts/compliance.py --selftest && python3 scripts/compliance.py check web && python3 scripts/compliance.py check android-play && python3 scripts/compliance.py check steam"
+release-selftest = "python3 scripts/release.py --selftest"
 test-access = "python3 scripts/test_native.py access && python3 scripts/test_audio.py access_app"
 test-staging = "python3 scripts/test_native.py staging"
+test-bug-report = "rm -rf build/playtest && mkdir -p build/playtest && python3 scripts/test_native.py bug_report && python3 scripts/heatmap.py build/playtest/*.ltel --level 1 --cell 500 --out build/playtest/heat.png --expect build/playtest/expect.json && python3 scripts/heatmap.py --selftest"
+test-streaming = "python3 scripts/test_native.py streaming && node --no-warnings tests/test_stream_host.mjs"
 # #118: the colour-blind stage, the flash limiter and the reduce-motion flag on lavapipe, pixel by pixel against the CPU model
 test-access-gpu = "python3 scripts/test_native.py access_native"
 # #118: the settings, profile file, captions, shake and the mixed audio through the wasm64 app under node; builds build/app.wasm first
