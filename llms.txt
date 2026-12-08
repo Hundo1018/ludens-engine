@@ -20,6 +20,7 @@ Read first:
 - [docs/audit-2026-11-response.md](docs/audit-2026-11-response.md): Response to the November 2026 ecosystem audit
 - [docs/automation.md](docs/automation.md): Automation contract (#115)
 - [docs/capability-gaps.md](docs/capability-gaps.md): Capability gaps against game production (2026-11-22)
+- [docs/compliance.md](docs/compliance.md): Compliance checklists
 - [docs/console.md](docs/console.md): In-game console, cheats and photo mode (#146)
 - [docs/data-tables.md](docs/data-tables.md): Data tables, schemas and live tuning (#119)
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)

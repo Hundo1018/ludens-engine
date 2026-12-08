@@ -134,7 +134,7 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 | #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps |
 | #157 | flow | level blockout (greybox) tools |
 | #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale |
-| #159 | flow | compliance checklists: platform requirements, age ratings, privacy inventory, accessibility |
+| #159 | flow | compliance checklists: platform requirements, age ratings, privacy inventory, accessibility: built (`docs/compliance.md`) |
 | #160 | flow | release pipeline: game versions, player changelog, store submission |
 
 ## Narrative (2026-11-23)
