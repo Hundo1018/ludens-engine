@@ -5,6 +5,7 @@ program is built and nothing is looked up at run time. A game conforms by wrappi
 these methods; see `game/demo_mode.mojo`. The game's own rules never import this file."""
 from game.console import CommandSpec, ConsoleLine
 from game.cue import SoundCue
+from game.game_input import GameInput
 from game.intent import Intent
 from game.services import ServiceRequest, ServiceResult, ServiceStatus
 from game.draw_item import DrawItem
@@ -33,9 +34,22 @@ trait GameMode(Movable, Deinitable):
         """The game at its start; the host calls this when the game is first selected."""
         ...
 
+    def actions_text(self) -> String:
+        """The game's action map as text (docs/input.md: `action attack button`, `bind attack key:KeyJ`, ...). The host builds
+        its controls from it when the game starts, and `step_input` reads these names. "" (the default) means the demo
+        game's map (game/data/demo.actions: `move`, `look`, `jump`, `pause`, `restart`)."""
+        return String()
+
+    def step_input(mut self, input: GameInput, frame_dt: Float64) raises:
+        """Advance by one frame of wall time, reading any action of `actions_text` by name, the pointer and the time of each
+        press (game/game_input.mojo). The host calls this one; the default passes `input.intent` to `step`, so a game that
+        implements only `step` runs as before."""
+        self.step(input.intent, frame_dt)
+
     def step(mut self, intent: Intent, frame_dt: Float64) raises:
-        """Advance by one frame of wall time (the game decides how many fixed ticks that is)."""
-        ...
+        """Advance by one frame of wall time (the game decides how many fixed ticks that is), reading the demo's `Intent`.
+        A game implements this or `step_input`; the default refuses, so a game that implements neither fails on its first frame."""
+        raise Error("GameMode: implement step or step_input")
 
     def scene(mut self) raises -> List[DrawItem]:
         """Everything to draw this frame, in world space."""

@@ -1,4 +1,4 @@
-"""Extension API, first registration point: commands (ludens-engine #18, E13).
+"""Extension API: commands, panels, type drawers, asset importers and graph types (ludens-engine #18, E13).
 
 A plugin is a Mojo package linked into the same module at build time (the module is statically linked and Mojo
 cannot load code at run time). A command is an empty struct that conforms to `Command`; a build lists the commands
@@ -10,7 +10,12 @@ it contains as the type parameters of `Registry`, and that list is the registrat
     Commands.names()                        # for `ludens cmd --list`, in registration order
 
 The registry is a type, so there is no table to fill in at run time and nothing a plugin can reach except the
-`Editor` state it is handed. Feasibility is measured in tests/editor_ext.mojo."""
+`Editor` state it is handed. Feasibility is measured in tests/editor_ext.mojo.
+
+What a build registers is also written in `plugins.toml` (one `[[plugin]]` table per package, its names per
+registration point); `scripts/plugins.py` reads it, fails on a name registered twice naming both packages, and checks it
+against the registries compiled into `ludens-core` (`ludens cmd --list`)."""
+from editor.graph import Graph, GraphType, PortDef, validate  # re-exported for graph-type plugins (R4)
 from editor.state import Editor
 from ui.geom import Rect
 from ui.immediate import Ui
@@ -211,3 +216,80 @@ struct ImporterRegistry[*Is: Importer]:
             if Self.Is[i].extension() == ext:
                 return Self.Is[i]().import_file(data)
         raise Error("no importer for ." + ext)
+
+
+# ---- graph types --------------------------------------------------------------------------------------------------
+
+
+trait GraphKind(Defaultable, Deinitable):
+    """A node-graph type (#20): its node kinds and ports as a `GraphType` table. Adding a graph type is registering one
+    of these; the node-graph data model, commands and checks do not change."""
+
+    @staticmethod
+    def type_name() -> String:
+        """The name a graph's header gives (`graph <name> <type>`)."""
+        ...
+
+    @staticmethod
+    def source() -> String:
+        """The package that registers it; named in a duplicate-name error."""
+        ...
+
+    def make(self) raises -> GraphType:
+        ...
+
+
+trait GraphTypeSet:
+    @staticmethod
+    def names() -> List[String]:
+        ...
+
+    @staticmethod
+    def problems(g: Graph) raises -> List[String]:
+        ...
+
+
+struct GraphTypeRegistry[*Ks: GraphKind](GraphTypeSet):
+    @staticmethod
+    def names() -> List[String]:
+        var out = List[String]()
+        comptime for i in range(len(Self.Ks)):
+            out.append(Self.Ks[i].type_name())
+        return out^
+
+    @staticmethod
+    def sources() -> List[String]:
+        var out = List[String]()
+        comptime for i in range(len(Self.Ks)):
+            out.append(Self.Ks[i].source())
+        return out^
+
+    @staticmethod
+    def check() raises:
+        var names = Self.names()
+        var sources = Self.sources()
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                if names[i] == names[j]:
+                    raise Error("duplicate graph type '" + names[i] + "' registered by " + sources[i] + " and " + sources[j])
+
+    @staticmethod
+    def find(type_name: String) raises -> GraphType:
+        comptime for i in range(len(Self.Ks)):
+            if Self.Ks[i].type_name() == type_name:
+                return Self.Ks[i]().make()
+        var known = String()
+        for n in Self.names():
+            known += (", " if known.byte_length() > 0 else "") + n
+        raise Error("unknown graph type `" + type_name + "` (registered: " + known + ")")
+
+    @staticmethod
+    def problems(g: Graph) raises -> List[String]:
+        """Every problem of `g` against its registered type, each naming the node. A graph with nodes and no type is
+        one problem; a type that is not registered raises."""
+        if g.type_name.byte_length() == 0:
+            var out = List[String]()
+            if len(g.nodes) > 0:
+                out.append("graph `" + g.name + "` has no type (header `graph <name> <type>`, command graph_type)")
+            return out^
+        return validate(g, Self.find(g.type_name))
