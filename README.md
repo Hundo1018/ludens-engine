@@ -228,6 +228,8 @@ pixi run -e wasm serve-web      # http://127.0.0.1:8000 (needs a WebGPU browser;
 pixi run -e wasm parity         # native vs wasm64 hash of a sin/cos orbit (the B4 gate's first step)
 pixi run -e wasm bench          # B3 table below
 pixi run -e wasm frame-pacing   # step pattern at 60-240 Hz displays, physics against a 144 Hz frame (#126)
+pixi run -e wasm test-loop      # the engine loop: ticks, interpolation, pause, slow motion, input edges (docs/game-loop.md)
+pixi run -e wasm loop-same      # the engine loop's ticks and alpha, native against wasm64
 pixi run -e wasm frame-budget   # per-segment frame breakdown, native and wasm64, against a 144 Hz frame (#123)
 pixi run -e wasm perf-gate      # the scripted scene against budgets.toml: counters fail, p95 warns (#123)
 ```

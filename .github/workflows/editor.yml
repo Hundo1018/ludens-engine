@@ -96,6 +96,9 @@ jobs:
         run: pixi run -e wasm test-cli
       - name: Pinned dependencies (build/deps)
         run: bash scripts/deps.sh
+      - name: Game loop (#126) ticks, interpolation, pause, input edges; native == wasm64
+        if: matrix.group == '2'
+        run: pixi run -e wasm test-loop && pixi run -e wasm loop-same
       - name: World hand-over between two modules (native == wasm64 == across modules)
         if: matrix.group == '1'
         run: pixi run -e wasm xfer-same
