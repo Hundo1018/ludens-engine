@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (34 modules)
+### game (35 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -41,6 +41,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENT.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
 | `game/photo_camera.mojo` | Photo mode (docs/console.md, issue #146): a free camera inside a bound, lens and picture settings, and the size of the capture. | PhotoMode | AGENT.md, docs/console.md | tests/console.mojo, tests/photo_native.mojo |
+| `game/rhythm.mojo` | Rhythm game timing (ludens-engine #217): the audio clock the game reads, beat and bar events, latency offsets with a tap calibration, and a chart format. | AudioClock, BeatEvent, BeatGrid, Chart, ChartNote, RhythmOffsets (+3) | AGENT.md, docs/audio.md, docs/rhythm.md | tests/game_rhythm.mojo |
 | `game/table.mojo` | Data tables with a schema (ludens-engine #119). | Entry, Field, Row, Schema, Table, Value (+12) | README.md, AGENT.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENT.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |
@@ -143,7 +144,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/lens.mojo` | The camera's lens as stages (app/post.mojo): depth of field, the bokeh's shape, motion blur and the anamorphic streak. | AnamorphicStreak, Bokeh, BokehMix, BokehSprites, DepthOfField, Exposure (+25) | docs/console.md, docs/rendering-tier4.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/lens_native.mojo |
 | `app/lights.mojo` | The lights a renderer's shaders read (app/wgsl.mojo POINT_LIGHTS_WGSL), on the CPU side: the light types, the layout of the `Lights` uniform, the environment as order-2 spherical harmonics, and the view-projections of... | AreaLight, DirLight, Environment, PointLight, SpotLight, apply_vp (+23) | docs/LIGHTS_CAMERA.md | tests/camera_native.mojo, tests/env_probe_native.mojo, tests/light_profiles_native.mojo |
 | `app/loudness.mojo` | Loudness of the master bus in LUFS (ITU-R BS.1770-4), a debug readout (ludens-engine #120). | LoudnessMeter | README.md, docs/audio.md |  |
-| `app/main.mojo` | Shell entry: one Mojo program, the C-ABI below is only the JS face. | AppOf, app_access_reset, app_access_set, app_access_text, app_action_ms, app_audio_render (+84) | README.md, AGENT.md, docs/PIPELINES.md |  |
+| `app/main.mojo` | Shell entry: one Mojo program, the C-ABI below is only the JS face. | AppOf, app_access_reset, app_access_set, app_access_text, app_action_ms, app_audio_clock (+86) | README.md, AGENT.md, docs/PIPELINES.md |  |
 | `app/material.mojo` | Surface materials as types (plan 2.5, issue #90). | MatColor, MatPbr, MatSky, MatTriplanar, MatUv, Material (+3) | docs/PIPELINES.md | tests/custom_pipeline_native.mojo |
 | `app/mesh_data.mojo` | The meshes a game registers, on the CPU: static meshes (positions, normals, uv, indices), dynamic meshes whose positions change, and skinned meshes (4 joints and 4 weights per vertex). | MeshData, MeshRegistry, SkinnedMeshData |  | tests/custom_pipeline_native.mojo, tests/mesh_lod.mojo |
 | `app/mesh_lod.mojo` | Mesh levels of detail (#141): a chain of simplified copies of a static mesh, made offline, and the choice of a level per instance from its size on the screen, with hysteresis. | LodChain, LodState, mesh_radius, simplify, surface_error, triangle_count (+1) | README.md, docs/rendering-tier3.md | tests/mesh_lod.mojo, tests/mesh_lod_native.mojo |

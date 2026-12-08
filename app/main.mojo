@@ -24,6 +24,7 @@ from game.demo_mode import DemoMode
 from game.mode import GameMode
 from game.transition import for_access
 from game.display import DisplaySettings, FrameCap
+from game.rhythm import AudioClock, beat_probe
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
 from game.photo_camera import PhotoMode
@@ -144,6 +145,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var display: DisplaySettings  # window mode, render scale, vsync, fps cap (game/display.mojo, #215), in the profile
     var display_gen: Int  # counts changes to `display` (a set, a reset, the profile arriving): the shell re-applies on a change
     var frame_cap: FrameCap
+    var audio_clock: AudioClock  # what the audio output has played (app_audio_clock), handed to the game as GameInput.audio
     var prefs_set: Bool  # the shell sent the system's preferences (app_system_prefs)
     var prefs_done: Bool  # they were applied, or a profile overrode them
     var pref_reduce_motion: Bool
@@ -239,6 +241,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.display = DisplaySettings()
         self.display_gen = 0
         self.frame_cap = FrameCap()
+        self.audio_clock = AudioClock()
         self.prefs_set = False
         self.prefs_done = False
         self.pref_reduce_motion = False
@@ -332,6 +335,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.display = move.display^
         self.display_gen = move.display_gen
         self.frame_cap = move.frame_cap^
+        self.audio_clock = move.audio_clock
         self.prefs_set = move.prefs_set
         self.prefs_done = move.prefs_done
         self.pref_reduce_motion = move.pref_reduce_motion
@@ -630,6 +634,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
         if self.console.open:
             input = GameInput()  # the keys are typing
+        input.audio = self.audio_clock
         var intent = input.intent
         if self.photo.active:
             var up = Real(0)
@@ -1733,6 +1738,21 @@ def app_frame_due(app: UInt64, now_ms: Float64, refresh_ms: Float64) abi("C") ->
     it. With no cap every refresh is due."""
     var a = _app(app)
     return 1 if a[].frame_cap.due(now_ms, a[].display.fps, refresh_ms) else 0
+
+
+@export
+def app_audio_clock(app: UInt64, played_frames: UInt64, rate: UInt32, latency_us: UInt32) abi("C"):
+    """The audio output's clock (game/rhythm.mojo): frames played since it started, its rate and the output latency. The
+    shell calls it before each `app_frame`; the game reads it as `GameInput.audio`."""
+    var a = _app(app)
+    a[].audio_clock = AudioClock(Int(rate), Int(played_frames), Int(latency_us), True)
+
+
+@export
+def app_beat_probe(bpm_milli: UInt32, beats_per_bar: UInt32, offset_ms: UInt32, step_us: UInt32, steps: UInt32) abi("C") -> UInt64:
+    """FNV-1a over the beat events of `steps` frames (game/rhythm.mojo `beat_probe`): tests/test_rhythm.mjs compares it with
+    the native build's value."""
+    return beat_probe(Int(bpm_milli), Int(beats_per_bar), Int(offset_ms), Int(step_us), Int(steps))
 
 
 @export

@@ -12,6 +12,7 @@ the action map (`game/action_map.mojo`) the game named with `GameMode.actions_te
 `press_ms` is measured from the start of the window of input this frame consumes (the previous frame's start): a rhythm game
 compares it with its beat, an input buffer subtracts it from its window. Sources with no event time (an axis crossing its
 threshold, a gamepad polled once per frame without one) give 0 for a press the frame saw."""
+from game.rhythm import AudioClock
 from game.intent import Intent
 
 
@@ -69,6 +70,7 @@ struct GameInput(Copyable, Movable):
     var context: String  # the input context on top (docs/input.md "Contexts"); "" when the map declares none
     var taken: List[String]  # actions whose buffered press the game took this frame; the host consumes them after the step
     var requests: List[String]  # context changes asked for this frame, in order: "push <name>" or "pop"; applied after the step
+    var audio: AudioClock  # what the audio output has played (game/rhythm.mojo); `valid` is False without audio
 
     def __init__(out self):
         self.actions = List[ActionState]()
@@ -77,6 +79,7 @@ struct GameInput(Copyable, Movable):
         self.context = String()
         self.taken = List[String]()
         self.requests = List[String]()
+        self.audio = AudioClock()
 
     # ------------------------------------------------------------------ what the game asks back
     def take(mut self, name: String) -> Bool:

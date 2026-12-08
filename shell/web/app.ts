@@ -480,6 +480,9 @@ async function main() {
       const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); last = now;
       calls.imports = 0; calls.webgpu = 0; calls.names = {};
       pollPads(dt * 1000);
+      // #217: what the worklet has played and the browser's output latency, for the game's audio clock (game/rhythm.mojo)
+      const au = (stats as any).audio;
+      if (au) x.app_audio_clock(app, BigInt(stats.played), SAMPLE_RATE, Math.round(((au.ctx.baseLatency || 0) + (au.ctx.outputLatency || 0)) * 1e6));
       const r = x.app_frame(app, dt);
       inputWindowStart = now; // events from here on are the next frame's
       if (r < 0) throw new Error("app_frame returned " + r);

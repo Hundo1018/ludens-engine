@@ -5,7 +5,8 @@ storage loads it and reaches the same state hash; app_system_prefs seeds reduced
 only while the profile holds no setting (tests/test_suspend.mjs).
 
     pixi run -e wasm test-suspend        # builds build/app.wasm first
-    pixi run -e wasm test-display        # the same harness for tests/test_display.mjs (#215)"""
+    pixi run -e wasm test-display        # the same harness for tests/test_display.mjs (#215)
+    pixi run -e wasm test-rhythm         # and for tests/test_rhythm.mjs (#217)"""
 import subprocess
 import sys
 from pathlib import Path
@@ -18,8 +19,8 @@ DEPS = ROOT / "build/deps"
 
 def main() -> int:
     name = sys.argv[1] if len(sys.argv) > 1 else "suspend"
-    if name not in ("suspend", "display"):
-        sys.exit(f"test_suspend: unknown test `{name}` (suspend, display)")
+    if name not in ("suspend", "display", "rhythm"):
+        sys.exit(f"test_suspend: unknown test `{name}` (suspend, display, rhythm)")
     wasm = ROOT / "build/app.wasm"
     if not wasm.exists():
         sys.exit(f"test_suspend: {wasm} is missing; run `pixi run -e wasm build-wasm`")

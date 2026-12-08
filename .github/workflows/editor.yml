@@ -154,6 +154,9 @@ jobs:
       - name: "Display settings (#215): caps, profile rows, fps cap, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-display
+      - name: "Rhythm clock (#217): beat events native == wasm64, node"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-rhythm
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access

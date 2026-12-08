@@ -76,6 +76,8 @@ export interface AppExports {
   app_display(app: bigint): number;
   app_display_gen(app: bigint): number;
   app_frame_due(app: bigint, now_ms: number, refresh_ms: number): number;
+  app_audio_clock(app: bigint, played_frames: bigint, rate: number, latency_us: number): void;
+  app_beat_probe(bpm_milli: number, beats_per_bar: number, offset_ms: number, step_us: number, steps: number): bigint;
   app_captions_load(app: bigint, ptr: bigint, length: bigint): number;
   app_caption_say(app: bigint, ptr: bigint, length: bigint, duration_ms: number): number;
   app_captions_state(app: bigint): number;
