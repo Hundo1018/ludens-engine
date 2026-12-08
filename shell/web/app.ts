@@ -7,6 +7,7 @@ import * as miniaudio from "./miniaudio_host.mjs";
 import * as net from "./net_host.mjs";
 import { createGameHook } from "./game_hook.mjs";
 import { browserTextInput, createOsImports, opfsStorage } from "./os_host.mjs";
+import { createFakeServices, domAdOverlay } from "./services_fake.mjs";
 import { withViewRefs } from "./view_refs.mjs";
 import { record } from "./record.js";
 import { ACTION, BUTTONS, EV, keyCode } from "./keys.js";
@@ -75,6 +76,11 @@ const json = async (u: string) => (await fetch(u)).json();
 const params = new URLSearchParams(location.search);
 const wsUrl = params.get("ws") ?? (/^net.*:(\d+)$/.exec(params.get("selftest") ?? "") ? "ws://127.0.0.1:" + /:(\d+)$/.exec(params.get("selftest")!)![1] : "");
 
+// ?services=fake answers the store, ad, Play Games and review requests with shell/web/services_fake.mjs (docs/store-ads.md);
+// its controls (answerNext, completePending, cancel, expire, failNextLoad, state) are window.ludensServices.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const fakeServices = params.get("services") === "fake" ? (push: any) => ((window as any).ludensServices = createFakeServices(push, { overlay: domAdOverlay() })) : null;
+
 async function boot(canvas: HTMLCanvasElement) {
   countWebGPU();
   if (wsUrl) net.connect(wsUrl);
@@ -86,7 +92,7 @@ async function boot(canvas: HTMLCanvasElement) {
   // #147: a throw out of app_frame is written as a crash report (shell/web/crash_host.mjs) when the module has armed one.
   let osHost = undefined as { crash: { capture(e: unknown): Promise<Uint8Array | null> } } | undefined;
   // wgpu's createImports returns the flat env table; the shared host wants {namespace: table}.
-  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }) }))] });
+  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }), services: fakeServices }))] });
   wrt.attach(rt);
   const x = rt.exports as unknown as AppExports;
   const [sel, len] = rt.str_in("#" + canvas.id);

@@ -114,6 +114,9 @@ jobs:
       - name: os_* imports through a wasm64 module, node
         if: matrix.group == '1'
         run: pixi run -e wasm test-os
+      - name: GameMode store, subscription, ad and Play Games requests (native, then wasm64 under node with the fake web services)
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-services
       - name: Input profile, save seam and clipboard share one os_poll reader, node (#117)
         if: matrix.group == '1'
         run: pixi run -e wasm test-os-router

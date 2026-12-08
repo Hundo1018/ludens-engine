@@ -38,6 +38,7 @@ from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
 from platform.transport import NET_DROPPED, NET_NONE
 from os_router import OsRouter
+from game_services import GameServiceHost
 from os_device import WebHaptics
 from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
@@ -125,6 +126,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var os_router: OsRouter  # the one reader of os_poll; the profile, and later the saves, take their results from it
     var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
     var haptics_played: Int  # vibrations the backend accepted
+    var services: GameServiceHost  # the game's store, ad, Play Games and review requests (GameMode.service_requests)
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
@@ -202,6 +204,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.os_router = OsRouter()
         self.haptics = WebHaptics(self.os_router)
         self.haptics_played = 0
+        self.services = GameServiceHost(self.os_router)
         self.profile = ProfileStore(self.os_router)
         self.acc = AccessHost()
         self.input_loc = input_localizer()
@@ -277,6 +280,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.os_router = move.os_router
         self.haptics = move.haptics^
         self.haptics_played = move.haptics_played
+        self.services = move.services^
         self.profile = move.profile^
         self.acc = move.acc^
         self.input_loc = move.input_loc^
@@ -505,7 +509,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.zoom(zoom, min(dt, 0.1))
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
+        m.service_results(self.services.status(), self.services.collect())
         m.step_input(input, min(dt, 0.1))
+        self.services.send_all(m.service_requests())
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
         self.stats.add(SEG_AI, m.ai_ns())
