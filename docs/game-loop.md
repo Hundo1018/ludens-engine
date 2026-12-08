@@ -1,11 +1,73 @@
-# The game loop: fixed ticks, input latch, interpolation (#126)
+# Game loop: fixed step, interpolation, pause
 
-`game/loop.mojo` `FrameLoop` runs a game's fixed simulation ticks for the host. The shell (`app/main.mojo`) calls
+Issue #126. `game/game_loop.mojo` is the loop a game runs instead of calling `EmbedWorld.ticks_due` itself: how many
+fixed ticks a display frame runs, how far the picture is between the last two ticks, pause states, slow motion, and
+the input a frame hands to its ticks.
+
+| Need | Code |
+|---|---|
+| Ticks per display frame, max ticks per frame, dropped debt | `GameLoop.advance(frame_dt)` / `advance_ns(ns)`, `max_steps`, `debt_dropped` |
+| Draw between ticks | `GameLoop.alpha()`; 2D: `History2D` (`capture`, `teleport`, `x` / `y` / `angle`); 3D: ludens-core `gameplay/interpolation.mojo` (PoseHistory) |
+| Pause menu, dialogs, photo mode, frame by frame | `GameLoop.pause(id)`, `push_state(id, mask)`, `resume()`, `step_once()` (ludens-core `gameplay/flow.mojo` `FlowStack`) |
+| Slow motion | `GameLoop.set_time_scale(num, den)` |
+| A press in a frame with no tick | `IntentLatch.frame(intent)` every frame, `IntentLatch.tick()` per tick |
+
+```mojo
+var loop = GameLoop(60)              # 60 ticks per second; max_steps 8
+var latch = IntentLatch()
+var hist = History2D()
+
+# each display frame:
+latch.frame(intent)
+for _ in range(loop.advance(frame_dt)):
+    var i = latch.tick()
+    # ...game rules, world.physics_tick()...
+    hist.capture(0, hero_x, hero_y, hero_angle)
+var a = loop.alpha()
+sprite.x = hist.x(0, a)
+sprite.y = hist.y(0, a)
+```
+
+Rules the code keeps (the reasons are in the module docstring):
+
+- Time is an integer accumulator in nanoseconds x tick rate, so tick counts and `alpha` depend only on the frame
+  times, and are the same on native and wasm64.
+- Paused: no ticks, no time accumulates, `alpha` holds. Resuming continues at the same fraction, so a pause does not
+  change what the game computes.
+- Edges (jump, pause, restart) wait for the first tick that runs; look deltas add up until then.
+
+## Measured
+
+`pixi run -e wasm test-loop` (30 checks): every display rate below shows 0 frames without motion and a worst step
+error under 1 % at a 60 Hz step; 900 scripted frames with 120 or 7 paused frames give the same hash, tick count and
+jump count (39) as without; a press in a 4 ms frame with 0 ticks reaches the tick two frames later, once; time scale
+1/2 runs 300 ticks in 600 frames of 1/60 s; a 0.5 s hitch with `max_steps` 4 runs 4 ticks and counts one debt.
+
+`pixi run -e wasm loop-same`: 5000 uneven frames with a pause, a single step, slow motion and a hitch; every frame's
+tick count, `alpha` and interpolated x are equal on native and wasm64 (4666 ticks, 1 debt).
+
+`pixi run -e wasm frame-pacing`, a body at 5 units/s in the real `EmbedWorld`, 60 Hz step, display rate across:
+
+| display Hz | frames that do not move, `ticks_due` and no interpolation | frames that do not move, `GameLoop` + `History2D` | worst step error, `GameLoop` |
+|---:|---:|---:|---:|
+| 60 | 0 of 60 | 0 of 60 | 0.0015 % |
+| 120 | 60 of 120 | 0 of 120 | 0.0015 % |
+| 144 | 84 of 144 | 0 of 144 | 0.0015 % |
+| 165 | 105 of 165 | 0 of 165 | 0.0015 % |
+| 240 | 180 of 240 | 0 of 240 | 0.0015 % |
+
+The 0.0015 % is the Float32 positions of the physics world; with Float64 positions (`tests/game_loop.mojo`) it is
+below 1e-5 %.
+
+## In the shell: `FrameLoop` and `GameMode`
+
+`game/loop.mojo` `FrameLoop` runs a game on `GameLoop` for the host. The shell (`app/main.mojo`) calls
 `FrameLoop.advance(game, intent, frame_dt)` once per display frame and draws `FrameLoop.items(game)` with
-`FrameLoop.camera(game)`, so a game writes one tick instead of its own accumulator loop, and motion is smooth on
-displays faster than the step.
+`FrameLoop.camera(game)`: the game writes one tick instead of its own accumulator loop, and the 3D scene and camera are
+interpolated between the last two ticks. `FrameLoop` keeps a `GameLoop` (clock, pause stack, `step_once`, debt) and an
+`IntentLatch` (edges to the first tick); `pause(id)` / `resume()` / `step_once()` are `GameLoop`'s.
 
-## What a game implements
+### What a game implements
 
 A game opts in by returning its step from `GameMode.tick_dt` (seconds; 60 Hz is `1.0 / 60.0`). The default 0 keeps the
 old contract: the host calls `GameMode.step` once a frame and draws the latest state, so a game that has not moved yet
@@ -14,7 +76,7 @@ runs as before.
 | Method | Called | What goes there |
 |---|---|---|
 | `begin_frame(intent, frame_dt) -> Bool` | once per display frame, before its ticks | what does not wait for a tick: a camera turn, the pause key. False = paused this frame (no ticks, no `end_frame`, the clock stands still) |
-| `ticks_due(frame_dt) -> Int` | after `begin_frame` | only for a game that keeps its own clock (a world whose saved state holds the accumulator): add `frame_dt`, return the ticks to run. -1 (default) uses the loop's accumulator |
+| `ticks_due(frame_dt) -> Int` | after `begin_frame` | only for a game that keeps its own clock (a world whose saved state holds the accumulator): add `frame_dt`, return the ticks to run. -1 (default) uses `GameLoop`'s accumulator |
 | `tick_alpha() -> Float64` | after the ticks | with its own clock: accumulator / step |
 | `fixed_tick(intent)` | once per tick | the game rules and the physics tick |
 | `end_frame(frame_dt)` | after the ticks, not while paused | per-frame bookkeeping (timers in wall time, HUD text) |
@@ -25,28 +87,19 @@ runs as before.
 world's saved state and hash), the pause key and the camera turn are in `begin_frame`, the movement and the physics tick
 in `fixed_tick`, the jump buffer's ageing in `end_frame`.
 
-## What the loop does
+### Drawing between ticks (3D)
 
-- **Ticks.** Without a game clock the loop accumulates `frame_dt` and runs one tick per whole step, at most `max_steps`
-  (8) per frame; time still owed after that is dropped and counted (`debt_dropped`), the rule of ludens-core
-  `scheduler.gameloop.FixedLoop`. A game with its own clock gets the same rule from `EmbedWorld.ticks_due`
-  (`GAMELOOP_DEBT_DROPPED`).
-- **Input.** `IntentLatch` collects the frames since the last tick: axes take the latest frame, look deltas add up, and a
-  key that went down (jump, pause, restart) stays down until a tick takes it. At 144 Hz with a 60 Hz step 169 of 288
-  frames run no tick; a press in one of them reaches the next tick, once (`tests/game_loop.mojo`).
-- **Pause.** `pause(reason)` / `resume(reason)` with `PAUSE_MENU`, `PAUSE_HIDDEN`, `PAUSE_HOST` as bits. While any is
-  held nothing ticks, no time accumulates and latched input is dropped, so pausing N frames and resuming equals not
-  pausing (test: 47 frames at 144 Hz, same hash). A game's own pause (`begin_frame` returning False) behaves the same.
-- **Interpolation.** Before the last tick of a frame the loop keeps `scene()` and `camera()`. `items` blends each item
-  from that copy to the current one by `alpha` (position lerp, rotation nlerp), when the item at that index has the same
-  kind and mesh; a changed count draws the current scene as it is. The camera keeps the game's current rotation (a mouse
-  turn shows in the same frame) and moves its position back by `(1 - alpha)` of its last tick's motion, so a camera that
-  follows a body stays on the interpolated body. The cost is one tick of latency (16.7 ms at 60 Hz).
-  `interpolate = False` draws the latest tick (the old picture, for comparison).
+Before the last tick of a frame the loop keeps `scene()` and `camera()`. `items` blends each item from that copy to the
+current one by `alpha` (position lerp, rotation nlerp), when the item at that index has the same kind and mesh; a
+changed count draws the current scene as it is, and nothing is blended after `snapped()`. The camera keeps the game's
+current rotation (a mouse turn shows in the same frame) and moves its position back by `(1 - alpha)` of its last tick's
+motion, so a camera that follows a body stays on the interpolated body. The cost is one tick of latency (16.7 ms at
+60 Hz). `interpolate = False` draws the latest tick (the old picture, for comparison). For a game with its own clock
+`alpha` is `tick_alpha()`; pausing drops the latched input.
 
-## Measured
+### Measured in the shell
 
-`pixi run -e wasm test-game` (`tests/game_loop.mojo`, 28 checks):
+`pixi run -e wasm test-game` (`tests/frame_loop.mojo`, 30 checks):
 
 - the demo's hash after 600 frames at 60, 120, 144, 165, 240 and 30 Hz frames, through `step` and through `advance`,
   equals the value recorded on main d3a110e before the move; `scripts/game_same.py` gives 16719938116476347502 native and
@@ -71,7 +124,8 @@ budget".
 ## Not done yet
 
 - ludens-playground's arena and Frontier still step themselves (`tick_dt` 0); moving them is a change in that repository,
-  with their hashes checked unchanged the same way.
-- The web shell does not yet hold `PAUSE_HIDDEN` when the tab is hidden; it clamps the frame time to 0.1 s as before.
+  with their hashes checked unchanged the same way. The playground hub's 144 Hz per-frame CPU row comes with that.
+- The web shell does not yet push a pause when the tab is hidden; it clamps the frame time to 0.1 s as before.
+- #209's game input edges get the same latch when that work reaches `app/main.mojo`.
 - ludens-core `gameplay/runtime.mojo` `Runtime` (ECS systems, timers, host inbox) is not wired in: the demo has no ECS
   world. A game built on `Runtime` calls `Runtime.advance` from its `fixed_tick`.

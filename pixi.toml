@@ -37,6 +37,8 @@ w2c-host = "python3 scripts/w2c_host.py"
 android-apk = "python3 scripts/android_apk.py"
 # E31 (#126): step pattern at 60-240 Hz displays and physics cost against a 144 Hz frame (scripts/frame_pacing.py)
 frame-pacing = "python3 scripts/frame_pacing.py"
+test-loop = "python3 scripts/test_native.py game_loop"
+loop-same = "python3 scripts/loop_same.py"
 # #123: per-segment frame breakdown (net, step, physics, scene, push, HUD, draw, present) against a 144 Hz frame (scripts/frame_budget.py)
 frame-budget = "python3 scripts/frame_budget.py"
 # #123: the frame ring (percentiles, 300 frames, counters, overlay text), no GPU; the renderer's draw / triangle / texture counters and the
@@ -77,7 +79,7 @@ test-editor = "python3 scripts/test_editor.py"
 build-core = "python3 scripts/build_core.py"
 # #17 (E12): the ui/ toolkit tests, built with the standard library only.
 test-ui = "python3 scripts/test_native.py"
-test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls action_map camera_view input_path game_mode game_loop mesh_pass debug_view ao_bake palette_table"
+test-game = "python3 scripts/build_core.py --selftest && python3 scripts/test_native.py demo_mode game_save game_controls action_map camera_view input_path game_mode frame_loop mesh_pass debug_view ao_bake palette_table"
 # #119: data tables (game/table.mojo), live tuning (game/tuning.mojo, game/tuning_panel.mojo), the generated accessors and `ludens check` on tables.
 gen-table = "python3 scripts/gen_table.py"
 # #117: game/demo_actions.mojo is game/data/demo.actions embedded as a constant
