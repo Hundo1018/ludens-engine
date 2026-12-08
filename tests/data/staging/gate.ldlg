@@ -1,0 +1,18 @@
+# entry: gate
+# Staging for the gate scene (ludens-engine #165); the dialogue parser skips these lines.
+#@ scene gate
+#@ shot gate_wide
+#@ anim guard wave 90
+#@ sound creak
+#@ sequence gate_open
+#@ wait
+#@ shot gate_close
+#@ anim guard bow 30
+#@ sequence cart_in
+#@ wait
+#@ set gate_open 1
+#@ sound fanfare
+#@ end
+=== gate
+guard: Open the gate!
+-> END

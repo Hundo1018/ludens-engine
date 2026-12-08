@@ -152,7 +152,7 @@ roadmap on 2026-11-23; none is built.
 | #162 | dialogue and quest graph editor with in-editor preview |
 | #163 | quest structure: stages, failure, timers, exclusive branches, journal |
 | #164 | barks: contextual one-liners with priority, cooldown, repetition limits |
-| #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through |
+| #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through: built for shots, clips, sounds, flags and props on sequences (`docs/staging.md`); physics bodies on `SequencePlayer` not covered by the skip |
 | #166 | voice-over timing and lip sync |
 | #167 | text effects, markup and variables in lines |
 | #168 | relationships, affinity and reputation |
