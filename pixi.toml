@@ -135,6 +135,8 @@ test-tier2 = "python3 scripts/test_native.py terrain decals_trails"
 test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/test_native.py sprites"
 # #191: sprite draw order and records, native against wasm64 (equal bytes)
 sprites-same = "python3 scripts/sprites_same.py"
+# #191: the sprite pass on lavapipe (exact texels, flips, tint, alpha, order, parallax, additive, draw counts, frame cost)
+test-2d-native = "python3 scripts/test_native.py sprites_native"
 # #140: the passes on lavapipe (cracks in pixels, splat, decal budget, trail order, tile means, frame cost incl. a 4097 x 4097 grid)
 test-tier2-native = "python3 scripts/test_native.py terrain_native tier2_native"
 # #140: stitched terrain vertices, decal triangles and trail records, native against wasm64 (equal bytes)
