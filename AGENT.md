@@ -42,6 +42,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Data tables and live tuning | `docs/data-tables.md` | `game/table.mojo`, `game/tuning.mojo` |
 | Console, cheats, photo mode | `docs/console.md` | `game/console.mojo`, `game/photo_camera.mojo` |
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
+| Dialogue on screen: letter-by-letter reveal, backlog, auto play, skip read lines | `docs/dialogue.md` | core `gameplay/dialogue.mojo` (the graph), `game/dialogue_view.mojo` (`DialogueView`, `Typewriter`) |
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
 | In-app purchases, ads, Play Games, in-app review | `docs/store-ads.md` | `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`, `app/os_service.mojo` |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |

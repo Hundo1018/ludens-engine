@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (33 modules)
+### game (34 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -30,6 +30,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/demo_mode.mojo` | The smallest game that runs through the `GameMode` seam, so the shell has something to play and the checks have something to measure. | DemoMigrator, DemoMode, Prop | README.md, AGENT.md, docs/automation.md | tests/access_app.mojo, tests/console.mojo, tests/demo_mode.mojo |
 | `game/demo_strings.mojo` | The demo game's string tables (ludens-engine #116): English (the source locale) and Traditional Chinese, with a context note and a maximum length for every key. | demo_localizer |  |  |
 | `game/demo_table.mojo` | Typed accessors of the `demo` data table. | DemoRow, demo_default_table, demo_row, demo_rows | AGENT.md, docs/data-tables.md | tests/game_table.mojo |
+| `game/dialogue_view.mojo` | Dialogue presentation state (ludens-engine #216): letter-by-letter reveal, a backlog of past lines, auto play and skipping lines already read. | Backlog, BacklogEntry, DialogueView, ReadSet, RevealConfig, Typewriter (+1) | AGENT.md, docs/dialogue.md | tests/game_dialogue_view.mojo |
 | `game/display.mojo` | Display settings the player chooses (issue #215): window mode, render scale, vertical sync and a frame cap. | DisplaySettings, FrameCap, display_rows | AGENT.md, docs/display.md | tests/game_display.mojo |
 | `game/draw_item.mojo` | What a game hands the renderer each frame: one DrawItem per thing to draw, and the built-in material IDs. | DrawItem | README.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet |  | tests/eventsheet.mojo |

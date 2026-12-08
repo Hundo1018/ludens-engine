@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (207 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (208 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -22,6 +22,7 @@ Read first:
 - [docs/capability-gaps.md](docs/capability-gaps.md): Capability gaps against game production (2026-11-22)
 - [docs/console.md](docs/console.md): In-game console, cheats and photo mode (#146)
 - [docs/data-tables.md](docs/data-tables.md): Data tables, schemas and live tuning (#119)
+- [docs/dialogue.md](docs/dialogue.md): Dialogue presentation
 - [docs/display.md](docs/display.md): Display settings (issue #215)
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/input.md](docs/input.md): Input actions (#117)
