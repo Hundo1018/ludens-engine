@@ -162,6 +162,8 @@ audio-bench = "python3 scripts/audio_bench.py"
 ludens = "python3 scripts/ludens.py"
 test-cli = "python3 tests/test_cli.py"
 test-os = "python3 scripts/test_os.py"
+# #8: the os_* imports in a real Chrome: clipboard, OPFS files and directory lists, open / save dialogs (input and download paths), IME composition over DevTools.
+os-web = "python3 scripts/os_web_check.py"
 # #117: the input profile, the save seam and the clipboard share one os_poll reader (app/os_router.mojo); their requests in flight together.
 test-os-router = "python3 scripts/test_os_router.py"
 # #135: the web backends of the device seams (haptics, motion, screen, pointer lock, camera, microphone) over the real os_dev_* imports, against fake browser objects, node.
