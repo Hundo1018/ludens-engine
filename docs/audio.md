@@ -78,7 +78,8 @@ The gain model, as measured (constant 0.5 input, 1 m minimum distance, listener 
 A track is a tempo, a bar length in beats, and a clip per layer, all layers the same length. `music.music` lists them
 (`assets/audio/`). A request to change track or to switch a layer is applied at the next bar line of the playback position, at
 that exact frame inside a block. A bar is `round(60 / bpm * beats * rate)` frames, an integer. The new track continues at the
-same offset inside its loop. Clips are held in memory as PCM; streaming from compressed files is #142.
+same offset inside its loop. Clips are held in memory as PCM. Long music and ambience can instead stream from an MP3 or FLAC file (`Mixer.add_stream`,
+`play_stream`; `docs/audio-streaming.md`, #142).
 
 ## Loudness
 

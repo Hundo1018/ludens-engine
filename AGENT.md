@@ -33,7 +33,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 |---|---|---|
 | Input: actions, rebinding, gamepad, touch, input buffer | `docs/input.md` | `game/action_map.mojo`, `game/controls.mojo`, `shell/web/vpad.ts` |
 | Character movement: walk, jump, coyote time, double jump, swim, ladders | core `gameplay/movement.mojo` docstring | core `gameplay/movement.mojo` (`Mover`), `gameplay/character.mojo` (`CharacterController`) |
-| Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound` |
+| Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md`, `docs/audio-streaming.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound`; MP3 / FLAC music: `Mixer.add_stream`, `app_stream` |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
 | HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
@@ -69,6 +69,7 @@ change that adds the feature.
 | Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
 | Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
 | Extension API for built-ins | issue #18 |
+| Video playback, voice chat | issue #142 (its MP3 / FLAC streaming is done: `docs/audio-streaming.md`) |
 | Occlusion, reverb, HRTF | issue #137 |
 
 ## Working in this repo

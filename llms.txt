@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (197 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (199 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -16,6 +16,7 @@ Read first:
 - [docs/PIPELINES.md](docs/PIPELINES.md): Render pipelines
 - [docs/STYLE_PIPELINES.md](docs/STYLE_PIPELINES.md): Style pipelines
 - [docs/accessibility.md](docs/accessibility.md): Accessibility baseline (#118)
+- [docs/audio-streaming.md](docs/audio-streaming.md): Streaming music from compressed files
 - [docs/audio.md](docs/audio.md): Audio mixer (issue #120, E26)
 - [docs/audit-2026-11-response.md](docs/audit-2026-11-response.md): Response to the November 2026 ecosystem audit
 - [docs/automation.md](docs/automation.md): Automation contract (#115)

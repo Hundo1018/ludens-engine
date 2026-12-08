@@ -171,6 +171,12 @@ jobs:
       - name: Audio mixer, native == wasm64 byte for byte (#120)
         if: matrix.group == '3'
         run: pixi run -e wasm audio-same
+      - name: "Streamed MP3 / FLAC (#142): decode against the source, streamed against whole, loops, mixer"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-stream-fixtures && pixi run -e wasm test-audio-stream
+      - name: Streamed MP3 / FLAC, native == wasm64 byte for byte (#142)
+        if: matrix.group == '3'
+        run: pixi run -e wasm audio-stream-same
       - name: Audio assets are what the generator makes, and carry their license (#120)
         if: matrix.group == '3'
         run: pixi run -e wasm test-audio-assets

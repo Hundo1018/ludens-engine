@@ -24,6 +24,7 @@ Not here: occlusion, reverb and HRTF (#137)."""
 from std.math import sqrt
 from std.memory import ArcPointer
 
+from audio_stream import AudioStream
 from audio_event import AudioEvent, BUS_COUNT, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_VOICE
 from audio_math import Rng, db_to_gain
 from loudness import LoudnessMeter
@@ -108,6 +109,7 @@ struct Mixer(Movable):
     var track_names: List[String]  # the name of each music track, by id
     var meter: LoudnessMeter
     var scratch: List[List[Float32]]  # one stereo buffer per bus
+    var streams: List[AudioStream]  # compressed music and ambience, decoded per block (#142)
 
     def __init__(out self, rate: Int, seed: UInt64) raises:
         self.lib = ArcPointer(MaLib.default())
@@ -152,6 +154,7 @@ struct Mixer(Movable):
         self.music = Music(rate)
         self.track_names = List[String]()
         self.meter = LoudnessMeter()
+        self.streams = List[AudioStream]()
         self.set_ducking(BUS_VOICE, BUS_MUSIC, -12.0, 0.01, 10.0, 250.0)
 
     def __init__(out self, *, deinit move: Self):
@@ -188,6 +191,7 @@ struct Mixer(Movable):
         self.track_names = move.track_names^
         self.meter = move.meter^
         self.scratch = move.scratch^
+        self.streams = move.streams^
 
     # ---- assets -------------------------------------------------------------------------------------------------
 
@@ -205,6 +209,30 @@ struct Mixer(Movable):
             stereo.append(s)
             stereo.append(s)
         return self.add_clip(name, stereo^)
+
+    def add_stream(mut self, name: String, var data: List[UInt8]) raises -> Int:
+        """Register a whole MP3 or FLAC file to stream (app/audio_stream.mojo); returns the stream id. Nothing plays
+        until `play_stream`."""
+        self.streams.append(AudioStream(self.lib, name, data^, self.rate))
+        return len(self.streams) - 1
+
+    def stream_id(self, name: String) -> Int:
+        for i in range(len(self.streams)):
+            if self.streams[i].name == name:
+                return i
+        return -1
+
+    def play_stream(mut self, id: Int, bus: Int = BUS_MUSIC, gain: Float32 = 1.0, loop: Bool = False, loop_start: Int = 0) raises:
+        """Start stream `id` from its first frame on `bus`; `loop_start` is the output-rate frame a loop goes back to."""
+        if id < 0 or id >= len(self.streams):
+            raise Error("no audio stream " + String(id))
+        if bus <= BUS_MASTER or bus >= BUS_COUNT:
+            raise Error("audio stream bus must be a bus other than master")
+        self.streams[id].play(bus, gain, loop, loop_start)
+
+    def stop_stream(mut self, id: Int):
+        if id >= 0 and id < len(self.streams):
+            self.streams[id].stop()
 
     def clip_id(self, name: String) -> Int:
         for i in range(len(self.clip_names)):
@@ -443,6 +471,9 @@ struct Mixer(Movable):
             if self.voices[slot].active:
                 self._mix_voice(slot, frames)
         self.music.render(self.clips, self.scratch[BUS_MUSIC], frames)
+        for k in range(len(self.streams)):
+            if self.streams[k].playing:
+                self.streams[k].render(self.scratch[self.streams[k].bus], frames)
         out.resize(2 * frames, 0.0)
         var master = self.bus_gain[BUS_MASTER] * self.user_gain[BUS_MASTER]
         for i in range(frames):

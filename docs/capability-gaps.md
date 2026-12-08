@@ -34,7 +34,7 @@ tested inside its own repository only, **L4** planned with an issue, **L5** abse
 | 7 | Input actions by intent, rebinding, analog axes, device prompts | H | L1: action map asset, analog sticks, rebinding saved to a profile, input buffer, prompts (`docs/input.md`) | no contexts, swap on conflict or rebinding screen; HUD hint not yet from prompts | #117 |
 | 8 | UI: scaling and safe area, gamepad focus, screen stack, data binding | H | L1: `ui/` layout, focus, gestures | SDF font with 5984 glyphs incl. Traditional Chinese, reference-resolution scale, text scale to 200 %, safe-area insets (#116); the 5 x 7 `ui/font.mojo` remains; no screen stack or data binding | #116, #17 |
 | 9 | Localization: string tables, plurals, font coverage, RTL | H | L1: `ui/loc.mojo` string tables (fallback chain, plurals for 4 rule families, pseudo-localization, glyph check); L3: core `gameplay/loc_keys` (ids only) | RTL shaping, plural categories zero / two, gender agreement not handled (follow-up) | #116 |
-| 10 | Audio: events, buses with ducking, adaptive music, 3D attenuation | H | L1: `app/mixer.mojo` (events with seeded clip / pitch / volume, 6 buses with dB and mute, sidechain ducking, music layers changed on the bar line, a miniaudio `Spatializer` per positioned voice, BS.1770 LUFS), `docs/audio.md` | occlusion, reverb and HRTF (#137); music streams are PCM in memory (#142); no event editor | #120 |
+| 10 | Audio: events, buses with ducking, adaptive music, 3D attenuation | H | L1: `app/mixer.mojo` (events with seeded clip / pitch / volume, 6 buses with dB and mute, sidechain ducking, music layers changed on the bar line, a miniaudio `Spatializer` per positioned voice, BS.1770 LUFS), `docs/audio.md` | occlusion, reverb and HRTF (#137); MP3 / FLAC streams decoded per block (`app/audio_stream.mojo`, `docs/audio-streaming.md`); video and voice chat (#142); no event editor | #120 |
 
 Next in emphasis: **accessibility** (H in one set, M in the other; built in #118: `docs/accessibility.md`), a **dialogue graph
 with a validator** (core `gameplay/dialogue` is L3 with no asset format or validator), **networking with a real
@@ -86,7 +86,7 @@ roadmap on 2026-11-23 in this order; none is built. The tiers rank how many game
 | 1 | #139 | anti-aliasing (MSAA, FXAA, TAA after measuring), bloom, colour-grading LUT | built: MSAA 4x, FXAA, bloom, LUT (`docs/rendering-tier1.md`); TAA measured, not built |
 | 2 | #140 | terrain renderer, decals, trails and ribbons | built: chunked LOD terrain from the collider's heights with splat map, projected decals with a budget, trails (`docs/rendering-tier2.md`) |
 | 3 | #141 | mesh LOD, volumetric fog / clouds / light shafts, global illumination | built: mesh LOD, froxel volumetric fog with light shafts, baked irradiance probes (`docs/rendering-tier3.md`); clouds and dynamic GI not built |
-| 4 | #142 | video playback, audio streaming and compressed formats, voice chat | clips are PCM in memory; miniaudio-mojo's decoders are bound but unused |
+| 4 | #142 | video playback, audio streaming and compressed formats, voice chat | MP3 / FLAC streaming done (`docs/audio-streaming.md`, native == wasm64); no video, no voice chat |
 
 Related, already planned: particles #121, audio events / buses / music / 3D #120, spatial audio beyond it #137,
 water / reflections / ray tracing #138, device seams #135.
