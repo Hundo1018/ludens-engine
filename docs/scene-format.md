@@ -10,7 +10,8 @@ an estimate, it says so.
 
 - A `.scene` file is rows `path = value` (`editor/scene_text.mojo`), and the rows are ludens-core's
   (`embed/scene_io.mojo`, `scene_to_fields` / `scene_from_fields`). They describe physics only: world settings,
-  `body.<i>.*`, `joint.<k>.*`, `material.<k>.*`, and this repo's `sheet.<n>` rows for the event sheet.
+  `body.<i>.*`, `joint.<k>.*`, `material.<k>.*`, and this repo's `sheet.<n>` rows for the event sheet, `curve.<n>` for
+  the edited curve's control points and `graph.<n>` for the node graph's text (README "Command line").
 - A body is addressed by its position `i`. Every body writes all 44 rows, defaults included, and there is a
   `bodies.count` row. `scene_diff`'s own comment: inserting a body in the middle shows up as the changes of every body
   after it.
