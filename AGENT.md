@@ -56,6 +56,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
 | Bug reports that replay, playtest heatmaps, feedback prompts | `docs/playtest.md` | `game/bug_report.mojo`, `game/feedback.mojo`, `scripts/heatmap.py` |
 | Store and privacy compliance: checklists per target, privacy inventory | `docs/compliance.md` | `compliance/*.toml`, `scripts/compliance.py` |
+| Releases: versions, player changelog, checks, upload to Steam, itch.io, Google Play | `docs/release.md` | `scripts/release.py` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
 | Streaming assets at run time: priorities, byte budgets, placeholders, memory cap | `docs/streaming.md` | `game/streaming.mojo` (`StreamSet`), `shell/web/stream_host.mjs` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |

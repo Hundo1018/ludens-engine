@@ -145,6 +145,7 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 | #157 | flow | level blockout (greybox) tools |
 | #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale |
 | #159 | flow | compliance checklists: platform requirements, age ratings, privacy inventory, accessibility: built (`docs/compliance.md`) |
+| #160 | flow | release pipeline: game versions, player changelog, store submission: built (`docs/release.md`); uploads run only as dry runs in CI |
 | #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale: built, `docs/localization-workflow.md` |
 | #159 | flow | compliance checklists: platform requirements, age ratings, privacy inventory, accessibility |
 | #160 | flow | release pipeline: game versions, player changelog, store submission |
