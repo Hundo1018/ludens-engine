@@ -3,11 +3,64 @@
 A game reads actions (`jump`, `move`, `look`), never keys. The bindings are an asset; a player's changes are a separate, small
 profile saved with the host's file storage and put over the defaults at start.
 
-Code: `game/action_map.mojo` (map, rebinding, profile, input buffer), `game/controls.mojo` (the demo game's actions to its `Intent`),
+Code: `game/action_map.mojo` (map, rebinding, profile, input buffer), `game/controls.mojo` (the map to `GameInput` and the demo's `Intent`),
+`game/game_input.mojo` (what `GameMode.step_input` reads),
 `game/input_strings.mojo` (names of keys and buttons for prompts, as string tables), `app/controls.mojo` (`InputState` to `InputFrame`),
 `app/profile.mojo` (profile through `os_file_*`), `shell/web/pad.ts` and `vpad.ts` (gamepad and on-screen pad events).
 Asset: `game/data/demo.actions`, embedded in `game/demo_actions.mojo` by `scripts/gen_actions.py` (`pixi run -e wasm gen-actions`;
 `lint` fails when the two differ).
+
+## A game's own actions (#209)
+
+A game names its actions in its own map and reads them by name; nothing in the host knows them.
+
+```mojo
+comptime MY_ACTIONS = """ludens-actions 1
+action move stick deadzone=0.2
+action attack button buffer_ms=120
+action interact button
+bind move.up key:KeyW
+bind move.x pad:a0
+bind attack key:KeyJ
+bind attack mouse:0
+bind interact key:KeyE
+"""
+
+struct MyGame(GameMode):
+    def actions_text(self) -> String:
+        return MY_ACTIONS
+
+    def step_input(mut self, input: GameInput, frame_dt: Float64) raises:
+        if input.pressed("attack"): ...         # also down / released / x / y / axis / buffer_ms
+        var when = input.press_ms("attack")     # ms into this frame's window of input
+        if input.pointer.pressed:               # canvas pixels, origin top-left; nx() / ny() are 0..1
+            var ray = View(self.camera(), aspect).unproject(input.pointer.x, input.pointer.y, input.pointer.width, input.pointer.height)
+```
+
+- `GameMode.actions_text()` (game/mode.mojo): the map as text. The host parses it when the game starts (`Controls.for_game`) and puts a
+  saved profile over it again (`ProfileStore.reapply`). "" (the default) is the demo map, so a game that does not override it runs as before.
+- `GameMode.step_input(input, frame_dt)`: the host calls this one. `GameInput` (game/game_input.mojo) has every action of the map
+  (`pressed`, `down`, `released`, `x`, `y`, `axis`, `buffer_ms`, `press_ms`), the primary pointer (`PointerState`: `x`, `y` in canvas
+  pixels, `width`, `height`, `nx()`, `ny()`, `down`, `pressed`, `released`, `press_ms`) and `intent`, the demo's reading of the same frame.
+  The default `step_input` calls `step(input.intent, frame_dt)`, so a game that implements only `step` is unchanged; one that implements
+  neither raises on its first frame. With the console open the game gets an empty `GameInput`. The batch runner (`game/batch.mojo`) passes
+  `GameInput.from_intent`.
+- `View.unproject(px, py, width, height)` (game/camera_view.mojo) is the ray under a pixel (from the eye for a perspective view, along the view
+  direction for an orthographic one); `ViewRay.hit_plane` meets a plane with it, core `collision/world_query.mojo` casts it into the world.
+  `View.screen(p, width, height)` is the other way. `tests/camera_view.mojo` checks that `unproject(screen(p))` passes within 1e-4 m of `p`.
+
+### Event times
+
+`press_ms` is when the press happened, in ms from the start of the window of input the frame consumes (the previous frame's start), so two
+presses inside one 16.7 ms frame keep their order and spacing. The web shell sends every event through `app_input_at(..., t_ms)` with
+`event.timeStamp` minus the time of the previous frame; a gamepad, polled once per frame, gets the time of the poll. An action bound to several
+sources takes the earliest time of those that went down; a press with no time (an axis crossing its threshold, `app_input` without a time,
+the Android shell today) reads 0; no press reads -1. The times are numbers the shell sends, not a clock the game reads, so a recorded input
+replays with the same times. `tests/game_input.mojo` (native) and `tests/test_input.mjs` (wasm64 under node, `window.game.pressAt`) send
+the same 7.5 ms press and read back 7.5.
+
+Order with #126 (an engine-owned loop with fixed ticks): this came first. Today the input of a frame is read once and the game spends it in
+its own ticks (`step_input` gets `frame_dt`); when the engine owns the ticks, `press_ms` is what places a press on the tick it fell in.
 
 ## Action map format
 
@@ -110,5 +163,5 @@ AZERTY player sees Z; the shell does not do that yet.
 
 ## Checks
 
-`pixi run -e wasm test-game` (`tests/action_map.mojo`, `game_controls`, `input_path`, `demo_mode`), `test-pad`, `test-vpad`, `test-input`
+`pixi run -e wasm test-game` (`tests/action_map.mojo`, `game_controls`, `game_input`, `input_path`, `demo_mode`, `camera_view`), `test-pad`, `test-vpad`, `test-input`
 (`tests/test_input.mjs`: the wasm64 app under node, axes, rebinding, profile restored by a second instance on the same storage).
