@@ -6,6 +6,7 @@ reports: clicks, values, focus, and the draw list's hash.
 Build and run: `pixi run -e wasm test-ui`."""
 from ui.draw import CMD_FILL, CMD_STROKE, CMD_TEXT, Color, DrawList
 from ui.geom import Rect
+from ui.testing import check_min_target
 from ui.immediate import KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_HOME, KEY_ENTER, KEY_DOWN, KEY_LEFT, KEY_NONE, KEY_RIGHT, KEY_SPACE, KEY_UP, Theme, Ui
 
 
@@ -299,6 +300,61 @@ def main() raises:
     wl.begin_frame_input(600, 600, False, KEY_NONE, no_keys, 3)
     wsel = wl.list_box(Rect(0, 0, 100, 72), items, wsel, wtop)
     c.eq(wtop, 0, "the wheel over another place does nothing to this list")
+
+    # pointer cancel (#203): press A, then the platform cancels; the release is no click
+    var cu = Ui(Theme.dark())
+    var cw = World()
+    _ = frame(cu, cw, 10, 10, False)
+    _ = frame(cu, cw, 10, 10, True)
+    cu.begin_frame(10, 10, False, KEY_NONE)
+    cu.cancel_pointer()
+    var cancelled_click = cu.button(Rect(0, 0, 100, 30), "A")
+    c.ok(not cancelled_click and cu.active == -1, "press then cancel: no click, nothing active")
+    _ = frame(cu, cw, 10, 10, True)
+    c.eq(frame(cu, cw, 10, 10, False), 1, "the next press and release clicks as before")
+
+    # hit_pad: a 20 x 20 button answers 8 px outside what it draws
+    var hp = Ui(Theme.dark())
+    var near_clicks = 0
+    for k in range(3):
+        hp.begin_frame(27, 5, k == 1, KEY_NONE)
+        hp.hit_pad = 8
+        if hp.button(Rect(0, 0, 20, 20), "x"):
+            near_clicks += 1
+        hp.hit_pad = 0
+    c.eq(near_clicks, 1, "hit_pad 8: a click 7 px right of a 20 px button counts")
+    var hp0 = Ui(Theme.dark())
+    near_clicks = 0
+    for k in range(3):
+        hp0.begin_frame(27, 5, k == 1, KEY_NONE)
+        if hp0.button(Rect(0, 0, 20, 20), "x"):
+            near_clicks += 1
+    c.eq(near_clicks, 0, "without hit_pad it does not")
+
+    # check_min_target: the 20 px button fails 44 px until hit_pad makes it 44
+    var mt = Ui(Theme.dark())
+    mt.begin_frame(0, 0, False, KEY_NONE)
+    _ = mt.button(Rect(0, 0, 20, 20), "small")
+    _ = mt.button(Rect(0, 40, 120, 48), "big")
+    var small = check_min_target(mt, 44)
+    c.ok(len(small) == 1 and small[0] == 0, "check_min_target(44): the 20 px button, not the 48 px one")
+    mt.begin_frame(0, 0, False, KEY_NONE)
+    mt.hit_pad = 12
+    _ = mt.button(Rect(0, 0, 20, 20), "small")
+    c.ok(len(check_min_target(mt, 44)) == 0, "with hit_pad 12 it is 44 px")
+
+    # hover time and pointer speed
+    var hv = Ui(Theme.dark())
+    hv.dt_ms = 10
+    for k in range(6):
+        hv.begin_frame(10 + Float32(k), 10, False, KEY_NONE)
+        _ = hv.button(Rect(0, 0, 100, 30), "A")
+    c.ok(hv.hover_ms(0) == 40, "hover_ms after 6 frames of 10 ms on A: 40 ms up to this frame's start (" + String(hv.hover_ms(0)) + ")")
+    c.ok(hv.pointer_speed() == 100, "1 px per 10 ms frame is 100 px/s (" + String(hv.pointer_speed()) + ")")
+    hv.begin_frame(500, 10, False, KEY_NONE)
+    _ = hv.button(Rect(0, 0, 100, 30), "A")
+    hv.begin_frame(500, 10, False, KEY_NONE)
+    c.ok(hv.hover_ms(0) == 0, "off the widget: 0")
 
     print("ui_widgets:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:

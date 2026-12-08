@@ -4,6 +4,7 @@ the rectangles they lay out to. Standard library only. The unit tests and the na
 from ui.batch import build_batch
 from ui.geom import Insets, Rect
 from ui.draw import Color
+from ui.immediate import Ui
 from ui.layout import COLUMN, ROW, Node, Tree
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont, append_text, hash_bytes, render_text
 
@@ -186,4 +187,14 @@ def font_parity_hashes(var file: List[UInt8]) raises -> List[UInt64]:
         vh = fnv(vh, verts[i])
     out.append(vh)
     out.append(UInt64(font.missing))
+    return out^
+
+
+def check_min_target(ui: Ui, min_px: Float32) -> List[Int]:
+    """The ids of this frame's widgets (as `Ui.ids` lists them) whose pointer area (drawn rectangle plus `hit_pad`) is narrower or
+    shorter than `min_px`; empty when every target is large enough (#17: 44 px on a phone, 48 dp on Android)."""
+    var out = List[Int]()
+    for i in range(len(ui.hits)):
+        if ui.hits[i].w < min_px or ui.hits[i].h < min_px:
+            out.append(ui.ids[i])
     return out^

@@ -651,9 +651,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.game_renderer.value().push(it)
         t = self.stats.lap(SEG_PUSH, t)
         var f2 = self.input.is_key_pressed(KEY_F2)  # the edge is taken here, so a draw that skips frames cannot miss a tap
+        # a cancelled press is let go off the canvas, so the overlay's widget sees no release over itself and makes no click
+        var cancel = self.input_times.mouse_cancel[0]
         var over = m.overlay(
-            Float32(self.width), Float32(self.height), Float32(self.input.mouse_x), Float32(self.input.mouse_y),
-            self.input.is_mouse_button_pressed(MOUSE_LEFT), f2 and not self.overlay_key_was,
+            Float32(self.width), Float32(self.height), Float32(-1.0e6) if cancel else Float32(self.input.mouse_x),
+            Float32(-1.0e6) if cancel else Float32(self.input.mouse_y), self.input.is_mouse_button_pressed(MOUSE_LEFT),
+            f2 and not self.overlay_key_was,
         )
         self.overlay_key_was = f2
         var f3 = self.input.is_key_pressed(KEY_F3)
@@ -845,7 +848,9 @@ def app_input(
     app: UInt64, kind: Int32, key: Int32, action: Int32, mods: Int32, x: Float64, y: Float64
 ) abi("C"):
     """A DOM event, already translated to the GLFW codes InputState uses."""
-    _app(app)[].input.process_event(MojoInputEvent(kind, key, action, mods, x, y))
+    var a = _app(app)
+    var act = a[].input_times.record(kind, key, action, -1.0)  # a cancel (ACTION_CANCEL) is an up for InputState
+    a[].input.process_event(MojoInputEvent(kind, key, act, mods, x, y))
 
 
 @export
@@ -856,8 +861,8 @@ def app_input_at(
     `event.timeStamp` minus the time of the frame before). A press keeps the time of its first down in the frame
     (`GameInput.press_ms`, docs/input.md)."""
     var a = _app(app)
-    a[].input_times.record(kind, key, action, t_ms)
-    a[].input.process_event(MojoInputEvent(kind, key, action, mods, x, y))
+    var act = a[].input_times.record(kind, key, action, t_ms)
+    a[].input.process_event(MojoInputEvent(kind, key, act, mods, x, y))
 
 
 @export

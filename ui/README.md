@@ -9,6 +9,8 @@ Shared UI toolkit for the game and the editor (ludens-engine #17).
 | `focus.mojo` | Directional focus navigation (arrow keys, d-pad, swipe) with Android's weighted distance, optional wrap |
 | `draw.mojo` | The draw list: fill, stroke, text run, clip push / pop. No GPU object and no font; `DrawList.hash()` covers every field of every command |
 | `immediate.mojo` | Immediate-mode widgets (`button`, `checkbox`, `slider`, `label`) on a `Ui`: pointer clicks (press and release on the same widget), Enter / Space, arrow-key focus movement with Android's rule, sliders keep Left / Right, disabled widgets, a `Theme` |
+| `gesture.mojo` | Touch gestures: tap, double tap (off by default), long press, drag, pinch, cancel; thresholds in a `GestureConfig` (`from_dp` scales the slop by the screen density) |
+| `testing.mojo` | Test helpers: parity hashes, `check_min_target(ui, min_px)` (widgets whose pointer area is too small) |
 | `sdf_font.mojo` | SDF font (`.lfont` from `scripts/assets/convert_font.py`): glyph lookup, wrapping with real advances, glyph quads, a missing glyph draws a box and is counted, a software rasteriser with the fragment shader's arithmetic. `FontMetrics` is the atlas-free part a game can hold |
 | `scale.mojo` | `UiScale` (reference resolution, text scale 0.5 to 2, safe-area insets) and `UiEnv` (what the host tells a game) |
 | `loc.mojo` | `Localizer` / `StringTable`: dot-keys with context and maximum length, fallback chain, plurals, run-time switch, pseudo-localization, validation, glyph coverage check |
@@ -23,7 +25,15 @@ Rules (checked by `scripts/check_layout.py`):
 - Imports the standard library, `wgpu` and `ui` itself. Never engine packages, `app/` or `editor/`,
   so the directory can become a standalone library without changes.
 
-Still to come with #17: more widgets (text field, scroll area, list), the wgpu draw path, touch gestures, IME.
+Still to come with #17: a scroll area, IME.
+
+Pointer and touch (#203): `Ui.hit_pad` makes a widget's pointer area larger than what it draws; `Ui.cancel_pointer()` lets go of a
+pressed widget with no click when the platform cancels the press (the web shell sends `pointercancel` as its own action, `ACTION.CANCEL`,
+and the app passes it to `GameMode.overlay` as a release off the canvas, to a game as `PointerState.cancelled`); `Ui.hover_ms(id)` and
+`Ui.pointer_speed()` (with `Ui.dt_ms`) are what a game needs to decide when to open a tooltip. `GestureRecognizer.cancel(now_ms)` ends
+a drag or pinch and makes no tap. The tuning panel (`game/tuning_panel.mojo`, 22 px rows) uses `hit_pad = 1` and `tests/game_table.mojo`
+checks every control answers in 24 x 24 px (WCAG 2.2 target size). The web shell captures the pointer on a mouse press, so a drag that
+leaves the canvas ends with its own release.
 
 Text (#116): `batch.build_batch_font` turns text runs into glyph quads; `app/hud.mojo` draws them from the atlas after the
 rectangles (so text is always above panels). Font file and license: `assets/fonts/`. Checks: `test-ui` (`ui_sdf_font`, `ui_scale`,

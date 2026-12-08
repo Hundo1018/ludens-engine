@@ -35,6 +35,7 @@ struct TuningPanel(Movable):
         """Draw the panel with its top-left corner at (x, y), `w` wide, and queue the edits the pointer made. Returns True
         in the frame the Export button was clicked. The draw list of the frame is `self.ui.list`."""
         self.ui.begin_frame(mx, my, down, key)
+        self.ui.hit_pad = 1.0  # 22 px rows answer the pointer in 24 px (WCAG 2.2 target size, ui/testing.mojo check_min_target)
         self.rows = 0
         var cx = x + PAD
         var cw = w - 2 * PAD

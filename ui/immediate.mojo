@@ -14,7 +14,14 @@ Pointer: a click is a press and a release both on the same widget; pressing else
 not a click. Keyboard: Enter and Space activate the focused widget, the arrow keys move focus to the nearest widget in
 that direction (`ui.focus`, one frame behind: the rectangles come from the previous frame, as in any immediate-mode
 toolkit), and a slider takes Left / Right as steps. A disabled widget draws dimmed, takes no pointer or key input and
-is skipped by focus movement."""
+is skipped by focus movement.
+
+Touch (#203): `Ui.hit_pad` grows the area a widget answers the pointer in past what it draws (the widgets after it is set);
+`Ui.cancel_pointer()` after `begin_frame`, in a frame where the platform cancelled the press (`pointercancel`), lets go of the
+pressed widget without a click. `Ui.hover_ms(id)` is how long the pointer has stayed on a widget (`Ui.dt_ms` per frame) and
+`Ui.pointer_speed()` how fast it moves, in pixels a second: what a game needs to decide when to open a tooltip or a submenu.
+`ui/testing.mojo` `check_min_target(ui, min_px)` lists the widgets of a frame whose pointer area is smaller than `min_px`."""
+from std.math import sqrt
 from ui.draw import Color, DrawList
 from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
 from ui.geom import Rect
@@ -79,6 +86,13 @@ struct Ui(Movable):
     var wheel: Float32  # scroll wheel notches this frame, > 0 = down (`begin_frame_input`)
     var typed: List[Int]  # code points typed this frame (`begin_frame_typed`)
     var caret: Int  # in code points, for the focused text field
+    var hit_pad: Float32  # pixels the pointer area of the next widgets reaches past their drawn rectangle on every side
+    var cancelled: Bool  # this frame's release is a cancel: no click (`cancel_pointer`)
+    var dt_ms: Float64  # the frame's length, for `hover_ms` and `pointer_speed` (1000 / 60 unless the caller sets it)
+    var hover_id: Int  # the widget the pointer was on last frame, and for how long
+    var hover_for: Float64
+    var speed: Float64  # pixels a second, last frame to this
+    var hits: List[Rect]  # the pointer area of each focusable widget of this frame (with hit_pad), parallel to `ids`
 
     def __init__(out self, var theme: Theme):
         self.list = DrawList()
@@ -104,6 +118,13 @@ struct Ui(Movable):
         self.wheel = 0
         self.typed = List[Int]()
         self.caret = 0
+        self.hit_pad = 0
+        self.cancelled = False
+        self.dt_ms = 1000.0 / 60.0
+        self.hover_id = -1
+        self.hover_for = 0
+        self.speed = 0
+        self.hits = List[Rect]()
 
     def begin_frame_input(mut self, mx: Float32, my: Float32, down: Bool, key: Int, typed: List[Int], wheel: Float32):
         """`begin_frame_typed` plus the scroll wheel: notches since the last frame, positive = scroll down."""
@@ -118,6 +139,16 @@ struct Ui(Movable):
 
     def begin_frame(mut self, mx: Float32, my: Float32, down: Bool, key: Int):
         self.typed = List[Int]()
+        self.cancelled = False
+        if self.hot >= 0 and self.hot == self.hover_id:
+            self.hover_for += self.dt_ms
+        else:
+            self.hover_id = self.hot
+            self.hover_for = 0
+        if self.dt_ms > 0:
+            var ddx = Float64(mx - self.mx)
+            var ddy = Float64(my - self.my)
+            self.speed = sqrt(ddx * ddx + ddy * ddy) * 1000.0 / self.dt_ms
         self.was_down = self.down
         self.mx = mx
         self.my = my
@@ -133,6 +164,7 @@ struct Ui(Movable):
         self.vlists = List[Int]()
         self.rects = List[Rect]()
         self.ids = List[Int]()
+        self.hits = List[Rect]()
         self.sliders = List[Int]()
         var dir = -1
         if key == KEY_LEFT:
@@ -167,13 +199,29 @@ struct Ui(Movable):
     def released(self) -> Bool:
         return self.was_down and not self.down
 
+    def cancel_pointer(mut self):
+        """The platform cancelled this frame's press (a `pointercancel`, a system gesture): the pressed widget lets go and
+        nothing is clicked. Call it after `begin_frame`."""
+        self.cancelled = True
+        self.active = -1
+
+    def hover_ms(self, id: Int) -> Float64:
+        """How long the pointer has stayed on widget `id` up to the start of this frame; 0 when it is not on it."""
+        return self.hover_for if id == self.hover_id and id >= 0 else 0.0
+
+    def pointer_speed(self) -> Float64:
+        """How fast the pointer moved from the last frame to this one, in pixels a second."""
+        return self.speed
+
     def _begin_widget(mut self, rect: Rect, enabled: Bool) -> Int:
         var id = self.counter
         self.counter += 1
         if enabled:
+            var hit = rect if self.hit_pad <= 0 else Rect(rect.x - self.hit_pad, rect.y - self.hit_pad, rect.w + 2 * self.hit_pad, rect.h + 2 * self.hit_pad)
             self.rects.append(rect)
             self.ids.append(id)
-            if rect.contains(self.mx, self.my):
+            self.hits.append(hit)
+            if hit.contains(self.mx, self.my):
                 self.hot = id
         return id
 
@@ -188,7 +236,7 @@ struct Ui(Movable):
             self.active = id
             self.focus = id
         if self.released() and self.active == id:
-            clicked = self.hot == id
+            clicked = self.hot == id and not self.cancelled
             self.active = -1
         if self.focus == id and (self.key == KEY_ENTER or self.key == KEY_SPACE):
             clicked = True

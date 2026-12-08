@@ -264,6 +264,7 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
   });
   canvas.addEventListener("pointerdown", (e) => {
     if (isTouch(e)) return;
+    canvas.setPointerCapture(e.pointerId); // a drag that leaves the canvas still ends here, not through blur's releaseAll
     send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.DOWN, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
   });
   const up = (e: PointerEvent) => {
@@ -271,7 +272,10 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.UP, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
   };
   canvas.addEventListener("pointerup", up);
-  canvas.addEventListener("pointercancel", up);
+  canvas.addEventListener("pointercancel", (e) => { // not a release the user made: the app lets go without a click (#203)
+    if (isTouch(e)) return;
+    send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.CANCEL, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
+  });
   canvas.addEventListener("wheel", (e) => send(EV.SCROLL, 0, 0, mods(e), 0, -e.deltaY / 100, inputMs(e.timeStamp)), { passive: true });
 
   // Focus lost: releases happen in another window and never arrive, so let go of everything, here and in the app.

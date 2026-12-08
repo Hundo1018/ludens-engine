@@ -41,7 +41,9 @@ def read_frame(input: InputState) -> InputFrame:
 
 comptime EV_KEY: Int32 = 1  # shell/web/keys.ts EV
 comptime EV_MOUSE_BUTTON: Int32 = 2
-comptime ACTION_DOWN: Int32 = 1  # shell/web/keys.ts ACTION
+comptime ACTION_UP: Int32 = 0  # shell/web/keys.ts ACTION
+comptime ACTION_DOWN: Int32 = 1
+comptime ACTION_CANCEL: Int32 = 3  # a press the platform took away (pointercancel): InputState sees an up, the frame a cancel
 
 
 struct InputTimes(Movable):
@@ -50,20 +52,28 @@ struct InputTimes(Movable):
     key edges end."""
     var key_ms: List[Float64]
     var mouse_ms: List[Float64]
+    var mouse_cancel: List[Bool]  # per mouse button: its release this frame was a cancel
 
     def __init__(out self):
         self.key_ms = List[Float64](length=MAX_KEYS, fill=-1.0)
         self.mouse_ms = List[Float64](length=MAX_MOUSE, fill=-1.0)
+        self.mouse_cancel = List[Bool](length=MAX_MOUSE, fill=False)
 
-    def record(mut self, kind: Int32, key: Int32, action: Int32, t_ms: Float64):
-        """A press keeps the time of the first down of the frame (a key pressed twice in one frame is one edge)."""
-        if action != ACTION_DOWN or t_ms < 0.0:
-            return
+    def record(mut self, kind: Int32, key: Int32, action: Int32, t_ms: Float64) -> Int32:
+        """Note the event's time and a cancel; returns the action to give InputState (a cancel is an up there). A press keeps
+        the time of the first down of the frame (a key pressed twice in one frame is one edge)."""
         var k = Int(key)
+        if action == ACTION_CANCEL:
+            if kind == EV_MOUSE_BUTTON and k >= 0 and k < MAX_MOUSE:
+                self.mouse_cancel[k] = True
+            return ACTION_UP
+        if action != ACTION_DOWN or t_ms < 0.0:
+            return action
         if kind == EV_KEY and k >= 0 and k < MAX_KEYS and self.key_ms[k] < 0.0:
             self.key_ms[k] = t_ms
         elif kind == EV_MOUSE_BUTTON and k >= 0 and k < MAX_MOUSE and self.mouse_ms[k] < 0.0:
             self.mouse_ms[k] = t_ms
+        return action
 
     def apply(self, mut f: InputFrame):
         for k in range(MAX_KEYS):
@@ -76,6 +86,7 @@ struct InputTimes(Movable):
             self.key_ms[k] = -1.0
         for b in range(MAX_MOUSE):
             self.mouse_ms[b] = -1.0
+            self.mouse_cancel[b] = False
 
 
 def pointer_state(input: InputState, width: Float64, height: Float64, times: InputTimes) -> PointerState:
@@ -90,6 +101,7 @@ def pointer_state(input: InputState, width: Float64, height: Float64, times: Inp
     p.released = input.is_mouse_button_just_released(MOUSE_LEFT)
     if p.pressed:
         p.press_ms = times.mouse_ms[0] if times.mouse_ms[0] >= 0.0 else 0.0
+    p.cancelled = times.mouse_cancel[0]
     return p
 
 

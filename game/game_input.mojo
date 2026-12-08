@@ -40,8 +40,10 @@ struct PointerState(Copyable, ImplicitlyCopyable, Movable):
     var pressed: Bool  # went down this frame
     var released: Bool  # went up this frame
     var press_ms: Float64  # ms into the frame's window of the press; -1 when it did not go down this frame
+    var cancelled: Bool  # this frame's release was the platform's (pointercancel), not the player's: do not treat it as a click
 
     def __init__(out self):
+        self.cancelled = False
         self.x = 0.0
         self.y = 0.0
         self.width = 0.0
