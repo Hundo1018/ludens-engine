@@ -6,7 +6,8 @@
 Builds app/frame_pacing.mojo natively (serial dispatch, the wasm code path) and app/bench.mojo as wasm64, then prints:
 1. the step pattern per (display Hz, simulation Hz): frames with 0 / 1 / 2 ticks, frames in which nothing moves, the
    on-screen step range today (no interpolation) and the worst step error with interpolation;
-2. the per-tick physics cost for 10 .. 1000 resting boxes, native and wasm64 under node, against the 6.94 ms frame
+2. the same through the engine loop (game/game_loop.mojo GameLoop + History2D): frames that do not move, worst step error;
+3. the per-tick physics cost for 10 .. 1000 resting boxes, native and wasm64 under node, against the 6.94 ms frame
    of a 144 Hz display for a 60 Hz and a 144 Hz simulation."""
 import json
 import re
@@ -67,6 +68,12 @@ def main() -> int:
     for m in re.findall(pat, out):
         d, s, t0, t1, t2, t3, still, of, lo, hi, err = m
         print(f"| {d} | {s} | {t0} / {t1} / {int(t2) + int(t3)} | {still} of {of} | {float(lo):.2f} to {float(hi):.2f} | {float(err) * 100:.2f} % |")
+
+    print("\n## Through the engine loop (GameLoop + History2D, #126)\n")
+    print("| display Hz | sim Hz | frames that do not move | worst step error |")
+    print("|---:|---:|---:|---:|")
+    for d, s, still, of, err in re.findall(r"loop display (\d+) sim (\d+) still_frames (\d+) of (\d+) err_max ([\d.e+-]+)", out):
+        print(f"| {d} | {s} | {still} of {of} | {float(err) * 100:.4f} % |")
 
     native = {int(n): float(p) + float(g) for n, p, g in re.findall(r"cost n (\d+) physics_ms ([\d.e+-]+) gather_ms ([\d.e+-]+)", out)}
     wasm = wasm_costs()

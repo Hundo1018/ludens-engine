@@ -5,12 +5,13 @@ Clips are made from integer arithmetic and an integer `Rng`, no sin / cos, so th
 with `voices` voices playing, the number the cost report varies."""
 from audio_event import AudioEvent, BUS_MUSIC, BUS_SFX, BUS_UI, BUS_VOICE
 from audio_math import Rng
+from audio_space import ReverbZone, occlusion_amount
 from mixer import Mixer
 from music import MusicTrack
 
 comptime SCENE_RATE = 48000
 comptime SCENE_BLOCK = 128
-comptime PARITY_VALUES = 6
+comptime PARITY_VALUES = 7
 
 
 def _saw(frames: Int, period: Int, amp: Float32) -> List[Float32]:
@@ -89,7 +90,7 @@ def _hash_into(h: UInt64, pcm: List[Float32]) -> UInt64:
 
 
 def parity_hashes() raises -> List[UInt64]:
-    """[all, 3D only, music + ducking only, voices at the end, plays dropped, momentary LUFS x 100 + 100000]."""
+    """[all, 3D only, music + ducking only, voices at the end, plays dropped, momentary LUFS x 100 + 100000, occlusion and reverb zones]."""
     var out = List[UInt64]()
     # 1. everything: events, positioned voices that move, the sidechain, a bar-quantized track change, a layer change
     var m = build_mixer(11)
@@ -147,6 +148,24 @@ def parity_hashes() raises -> List[UInt64]:
     out.append(UInt64(voices_end))
     out.append(UInt64(dropped))
     out.append(UInt64(Int(lufs * 100.0 + 100000.0)))
+    # 7. occlusion and reverb zones (#137): the listener walks through a hall zone; a voice goes behind walls and out
+    var o = build_mixer(14)
+    var zones = List[ReverbZone]()
+    zones.append(ReverbZone(-5.0, -2.0, -5.0, 5.0, 6.0, 5.0, 2.0, 0.85, 0.3, 0.5))
+    zones.append(ReverbZone(3.0, -2.0, -5.0, 15.0, 6.0, 5.0, 1.0, 0.3, 0.7, 0.2))
+    o.set_reverb_zones(zones^)
+    var ho = UInt64(0xCBF29CE484222325)
+    var held = -1
+    for block in range(900):
+        var t = Float32(block) / 900.0
+        o.set_listener(-12.0 + 30.0 * t, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0)
+        if block % 60 == 0:
+            held = o.play_event(hit, 4.0, 0.0, -6.0)
+        if held > 0:
+            o.set_occlusion(held, occlusion_amount((block // 150) % 3))
+        o.render(buf, SCENE_BLOCK)
+        ho = _hash_into(ho, buf)
+    out.append(ho)
     return out^
 
 

@@ -11,6 +11,12 @@ on:
 # One job, three comparisons (world hash, PCM hash, pixels), run by scripts/web_check.py.
 # Pixels render on Mesa lavapipe (software Vulkan) natively and in the runner's Firefox / Chrome.
 # Needs deps.lock revs to be reachable on GitHub (the clone fallback in scripts/deps.sh).
+# A newer push to the same PR cancels the run still going on the older commit (2026-12-08: 20 runs, 728 runner
+# minutes in one day were still running when their branch got a new commit). Nightly and manual runs are not cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # The nightly runs only on a commit no successful nightly of this workflow has run on yet.
   fresh:
@@ -24,6 +30,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A PR labelled `stacked` is a lower PR of a stack: the top PR (or the merge train, docs/merging.md)
+          # contains its commits and runs every job, so this one skips them.
+          if [ "${{ github.event_name }}" = "pull_request" ] && \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'stacked') }}" = "true" ]; then
+            echo "labelled stacked: the top of the stack runs the jobs"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           if [ "${{ github.event_name }}" != "schedule" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -34,7 +46,7 @@ jobs:
 
   parity:
     needs: fresh
-    if: github.event_name != 'schedule' || needs.fresh.outputs.run == 'true'
+    if: needs.fresh.outputs.run == 'true'
     name: native vs web parity (${{ matrix.group }})
     runs-on: ubuntu-latest
     # Three runners (2026-12-06): one ran every step in ~26 min. a: lavapipe passes and stages; b: lavapipe
@@ -84,9 +96,16 @@ jobs:
         if: matrix.group == 'a'
         run: pixi run -e wasm test-lights-camera
 
+      - name: "GPU ray trace without blocking: RtJob, AO grid GPU against CPU, on lavapipe"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-rt
+
       - name: Particle pass (#121) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-particles-native
+      - name: Sprite pass (#191) on lavapipe
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-2d-native
       - name: Frame ring, counters and GPU timestamp timer (#123), on lavapipe
         if: matrix.group == 'b'
         run: |

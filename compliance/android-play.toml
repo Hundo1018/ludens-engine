@@ -1,0 +1,45 @@
+# Google Play (shell/android/).
+name = "android-play"
+include = ["common"]
+hosts = ["127.0.0.1", "play.google.com"]   # play.google.com: the subscription page Billing.java opens in the browser
+min_target_sdk = 36      # new apps and updates from 2026-08-31 (developer.android.com/google/play/requirements/target-sdk)
+
+# Each permission in the manifest needs a reason here; a permission not listed fails `android_permissions`.
+[permissions]
+"android.permission.INTERNET" = "WebSocket multiplayer, telemetry after opt-in, Play services"
+"android.permission.VIBRATE" = "haptics (docs/platform.md)"
+"android.permission.CAMERA" = "the device-camera seam; asked at run time, only when the game uses it"
+"android.permission.RECORD_AUDIO" = "the microphone seam (voice); asked at run time, only when the game uses it"
+
+[[item]]
+id = "play.target-sdk"
+title = "targetSdk meets Google Play's minimum"
+kind = "auto"
+check = "android_target_sdk"
+
+[[item]]
+id = "play.permissions-declared"
+title = "Every manifest permission has a reason in this file"
+kind = "auto"
+check = "android_permissions"
+
+[[item]]
+id = "play.app-storage"
+title = "Saves stay in app-private storage: no external-storage API and no storage permission"
+kind = "auto"
+check = "android_app_storage"
+
+[[item]]
+id = "play.data-safety"
+title = "The Data safety form is filled from `scripts/compliance.py privacy` for this version"
+kind = "manual"
+
+[[item]]
+id = "play.ads-declaration"
+title = "The Play Console ads declaration matches the build (AdMob present or not)"
+kind = "manual"
+
+[[item]]
+id = "play.families"
+title = "If the target audience includes children: the Families policy (certified ad SDKs only, no AD_ID)"
+kind = "manual"

@@ -3,15 +3,21 @@ name: android
 on:
   push:
     branches: [main]
-    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "deps.lock", "app/**", "game/**"]
+    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/play_policy.py", "shell/imports.allow", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "deps.lock", "app/**", "game/**"]
   pull_request:
-    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml"]
+    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/play_policy.py", "shell/imports.allow", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 # The native shell probe (docs/native-shell.md) on the targets of the Android shell: the same app.wasm, wasm2c, then
 # (1) arm64 Linux with the runner's clang and (2) the NDK executable on an x86_64 Android emulator through adb.
 # Both compare meshHash, game hash and audio RMS with node's results from the first job. (3) The APK
 # (shell/android/, GameActivity + wgpu-native on Vulkan) on the emulator: hashes after the scripted frames and a screenshot.
+# A newer push to the same PR cancels the run still going on the older commit (2026-12-08: 20 runs, 728 runner
+# minutes in one day were still running when their branch got a new commit). Nightly and manual runs are not cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: app.wasm, node results, NDK executables
@@ -24,6 +30,8 @@ jobs:
           environments: wasm
       - name: Build app.wasm
         run: pixi run -e wasm build-wasm
+      - name: Play policy, the module's imports against shell/imports.allow (#23)
+        run: pixi run -e wasm play-policy imports build/app.wasm
       - name: wasm2c on x86-64 against node, NDK r30 executables (arm64-v8a, x86_64)
         run: pixi run -e wasm w2c-host -- --frames 600 --reps 1 --android
       - name: Files on disk and the crash report, two processes (app/os_probe.mojo)
@@ -139,4 +147,5 @@ jobs:
             build/android/ludens-release.aab
             build/android/logcat_release.txt
             build/android/report.json
+            build/android/play_policy.json
           if-no-files-found: ignore
