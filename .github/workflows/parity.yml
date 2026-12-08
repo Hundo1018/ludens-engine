@@ -84,6 +84,10 @@ jobs:
         if: matrix.group == 'a'
         run: pixi run -e wasm test-lights-camera
 
+      - name: "GPU ray trace without blocking: RtJob, AO grid GPU against CPU, on lavapipe"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-rt
+
       - name: Particle pass (#121) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-particles-native
