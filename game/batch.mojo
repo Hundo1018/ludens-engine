@@ -4,6 +4,7 @@
 entry point (see `app/sim_main.mojo`). Each run is a fresh game started with `reset(seed, scene)`, stepped `ticks` frames of
 1/60 s with one constant input, and written as one JSON line `{"seed":S,"state":<GameMode.state()>}`. The table, the
 statistics and the choice of fields are `scripts/sim_batch.py`'s: it reads these lines."""
+from game.game_input import GameInput
 from game.intent import Intent
 from game.mode import GameMode
 from geometry.vec import Real
@@ -33,5 +34,5 @@ def simulate[M: GameMode](seeds: List[UInt64], ticks: Int, scene: String, input:
         if not m.reset(seed, scene):
             raise Error("sim: this game has no seeds or scenes (GameMode.reset returned False)")
         for frame in range(ticks):
-            m.step(input.at(frame), 1.0 / 60.0)
+            m.step_input(GameInput.from_intent(input.at(frame)), 1.0 / 60.0)
         print(String('{"seed":') + String(seed) + String(',"state":') + m.state() + String("}"))

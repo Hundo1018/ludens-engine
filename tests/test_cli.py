@@ -9,11 +9,16 @@ Checks, each across process boundaries and through text scene files:
   - a control that differs by 1e-7 gives a different hash;
   - undo in a script returns the scene to the original bytes;
   - run -o writes the scene back byte for byte when nothing happened (text round trip);
-  - errors exit non-zero, name what is wrong and write nothing.
+  - errors exit non-zero, name what is wrong and write nothing;
+  - a curve (#19) and a node graph (#20) edited through `ludens cmd` are saved as scene rows and read back exactly, and
+    `ludens check` names every bad graph node;
+  - plugins.toml matches the registries compiled into ludens-core, and `ludens cmd --list` fails on a name a project
+    plugin registers twice, naming both packages (#18).
 """
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -192,7 +197,6 @@ def main() -> int:
         check(core_run("check", str(bad_row)).returncode == 1, "scene sheet: `sheet.x` is refused")
 
         # ---- capture and replay: a recording can be checked against a re-simulation
-        import struct
         cap = root / "run.cap"
         rc_ = core_run("capture", str(root / "copy.scene"), "120", str(cap))
         check(rc_.returncode == 0 and "captured 120 frames" in rc_.stdout and cap.exists(), "capture: 120 frames recorded")
@@ -223,14 +227,102 @@ def main() -> int:
         r = core_run("commands")
         names = r.stdout.split()
         want = ["move_body", "play", "tick", "stop", "select", "curve_add", "curve_move", "curve_delete",
-                "graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove"]
+                "graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove", "graph_type"]
         check(r.returncode == 0 and names == want, f"commands: the {len(want)} built-ins, in registry order ({names})")
+        want_names = want
         pl = root / "play.scene"
         pl.write_bytes(original)
         play = root / "play.txt"
         play.write_text("select " + handle + "\nplay\ntick 30\nstop\n")
         r = core_run("script", str(pl), str(play))
         check(r.returncode == 0 and world_hash(r) == h0, f"script: select, play, tick 30, stop run and leave the world as it was (hash {world_hash(r)})")
+
+        # ---- the curve in the scene (#19): edited through `ludens cmd`, saved as rows, read back exactly
+        cv = root / "curve.scene"
+        cv.write_bytes(original)
+        pts = [("0.1", "0.2", "0.3"), ("-3.7", "1e-7", "2.5"), ("3.4e38", "1.17549435e-38", "-0.0"), ("12.375", "-1", "7")]
+        for x, y, z in pts:
+            core_run("cmd", str(cv), "--", "curve_add", x, y, z)
+        core_run("cmd", str(cv), "--", "curve_move", "1", "4.25", "-0.5", "1.0e-3")
+        core_run("cmd", str(cv), "--", "curve_delete", "2")
+        rows = [l for l in cv.read_text().splitlines() if l.startswith("curve.")]
+
+        def f32(t: str) -> bytes:
+            return struct.pack("<f", float(t))
+
+        want = [f32(v) for v in ("0.1", "0.2", "0.3", "4.25", "-0.5", "1.0e-3", "12.375", "-1", "7")]
+        got = [f32(v) for r in rows for v in r.split("=")[1].split()]
+        check(len(rows) == 3 and got == want, f"curve: add 4, move 1, delete 1 through ludens cmd -> 3 `curve.<n>` rows whose f32 bytes equal the inputs ({len(rows)} rows)")
+        cv2 = root / "curve2.scene"
+        r = core_run("run", str(cv), "0", "-o", str(cv2))
+        check(r.returncode == 0 and cv2.read_bytes() == cv.read_bytes(), "curve: load and save again gives the same bytes")
+        check(world_hash(core_run("hash", str(cv))) == h0, "curve: the rows do not change the world hash")
+        undo_curve = root / "undo_curve.txt"
+        undo_curve.write_text("curve_add 9 9 9\ncurve_move 0 1 1 1\nundo\nundo\n")
+        r = core_run("script", str(cv), str(undo_curve), "-o", str(root / "curve3.scene"))
+        check(r.returncode == 0 and (root / "curve3.scene").read_bytes() == cv.read_bytes(), "curve: two edits and two undos in a script restore the scene bytes")
+        bad_curve = root / "bad_curve.scene"
+        bad_curve.write_text(original.decode() + "curve.1 = 1 2\n")
+        r = core_run("hash", str(bad_curve))
+        check(r.returncode == 1 and "curve.1" in r.stderr, "curve: a row with two numbers is an error naming the row")
+
+        # ---- the node graph in the scene (#20): an 8-node, 10-edge animation graph, then broken ways
+        gs = root / "graph.scene"
+        gs.write_bytes(original)
+        build = ["graph_type animation locomotion",
+                 "graph_add 1 clip", "graph_set 1 name walk", "graph_add 2 clip", "graph_set 2 name run",
+                 "graph_add 3 param", "graph_set 3 name speed", "graph_add 4 param", "graph_set 4 name lean",
+                 "graph_add 5 blend_w", "graph_add 6 blend_w", "graph_add 7 blend_w", "graph_add 8 output",
+                 "graph_connect 1.out 5.a", "graph_connect 2.out 5.b", "graph_connect 3.v 5.weight",
+                 "graph_connect 2.out 6.a", "graph_connect 1.out 6.b", "graph_connect 3.v 6.weight",
+                 "graph_connect 5.out 7.a", "graph_connect 6.out 7.b", "graph_connect 4.v 7.weight",
+                 "graph_connect 7.out 8.pose"]
+        gscript = root / "graph.txt"
+        gscript.write_text("\n".join(build) + "\n")
+        r = core_run("script", str(gs), str(gscript))
+        text = gs.read_text()
+        grows = [l for l in text.splitlines() if l.startswith("graph.")]
+        nodes = sum(" = node " in l for l in grows)
+        edges = sum(" = edge " in l for l in grows)
+        check(r.returncode == 0 and nodes == 8 and edges == 10 and "graph.1 = graph locomotion animation" in text and r.stderr == "", f"graph: built by a script and saved as {len(grows)} `graph.<n>` rows ({nodes} nodes, {edges} edges), no warnings")
+        r = core_run("check", str(gs))
+        check(r.returncode == 0, f"graph: ludens check passes the valid graph ({r.stderr.strip()})")
+        gs2 = root / "graph2.scene"
+        r = core_run("run", str(gs), "300", "-o", str(gs2))
+        check(r.returncode == 0 and [l for l in gs2.read_text().splitlines() if l.startswith("graph.")] == grows, "graph: load, 300 ticks and save keep the graph rows byte for byte")
+        undo_graph = root / "undo_graph.txt"
+        undo_graph.write_text("graph_remove 7\ngraph_set 3 name speed2\nundo\nundo\n")
+        r = core_run("script", str(gs), str(undo_graph), "-o", str(root / "graph3.scene"))
+        check(r.returncode == 0 and (root / "graph3.scene").read_bytes() == gs.read_bytes(), "graph: remove a node, set a param, undo both: the scene bytes are restored")
+        cyc = root / "cycle.scene"
+        r = core_run("cmd", str(gs), "-o", str(cyc), "--", "graph_disconnect", "5.a")
+        r2 = core_run("cmd", str(cyc), "--", "graph_connect", "7.out", "5.a")
+        r = core_run("check", str(cyc))
+        check(r2.returncode == 0 and "warning: graph: node 5" in r2.stderr and r.returncode == 1 and "node 5: is part of, or fed by, a cycle" in r.stderr and "node 7" in r.stderr, f"graph: a cycle is saved with a warning, and ludens check exits 1 naming nodes 5 and 7 ({r.stderr.strip().splitlines()[:2]})")
+        miss = root / "no_input.scene"
+        core_run("cmd", str(gs), "-o", str(miss), "--", "graph_disconnect", "8.pose")
+        r = core_run("check", str(miss))
+        check(r.returncode == 1 and "node 8: required input `pose` has no edge" in r.stderr, "graph: a missing required input names node 8 and the port")
+        unk = root / "unknown.scene"
+        unk.write_text(text.replace("graph.1 = graph locomotion animation", "graph.1 = graph locomotion ragdoll"))
+        r = core_run("check", str(unk))
+        check(r.returncode == 1 and "unknown graph type `ragdoll`" in r.stderr and "animation" in r.stderr, "graph: an unregistered type is named, with the registered ones")
+        r = ludens("--project", str(proj), "check", cwd=root)
+        check(r.returncode == 0, "check: the project scene without a graph passes")
+
+        # ---- plugins (#18): the manifest against the compiled registries, and `ludens cmd --list`
+        r = run([sys.executable, str(ROOT / "scripts/plugins.py"), "--check", "--core", str(core)])
+        check(r.returncode == 0, f"plugins.toml lists exactly what ludens-core registers, in order ({r.stdout.strip()} {r.stderr.strip()})")
+        r = ludens("cmd", "--list", cwd=proj)
+        lines = r.stdout.splitlines()
+        check(r.returncode == 0 and len(lines) == len(want_names) + 1 and lines[0].split()[:3] == ["command", "move_body", "editor.builtin"] and lines[-1].split() == ["graph_type", "animation", "editor.builtin_anim_graph"], f"cmd --list: {len(lines)} registrations with their packages")
+        (proj / "pl").mkdir()
+        (proj / "pl/plugin.toml").write_text('[[plugin]]\npackage = "my.plugin"\ncommands = ["jump_all", "curve_add"]\n')
+        cfg = (proj / "ludens.toml").read_text()
+        (proj / "ludens.toml").write_text(cfg + 'plugins = ["pl/plugin.toml"]\n')
+        r = ludens("cmd", "--list", cwd=proj)
+        check(r.returncode == 1 and "duplicate command 'curve_add' registered by editor.builtin_curve" in r.stderr and "my.plugin" in r.stderr and "jump_all" in r.stdout and "declared" in r.stdout, "cmd --list: a project plugin that registers curve_add again fails, naming both packages")
+        (proj / "ludens.toml").write_text(cfg)
 
         # ---- errors write nothing
         f = root / "f.scene"
