@@ -380,6 +380,31 @@ async function main() {
     return;
   }
   const { rt, x, app, crash } = await boot(canvas);
+  // #215 display settings: a browser can go fullscreen, draw the canvas at a lower resolution and skip refreshes; it has no
+  // borderless window and requestAnimationFrame is always synchronised to the display (game/display.mojo DISPLAY_CAP_*)
+  x.app_display_caps(app, (document.fullscreenEnabled ? 1 : 0) | 4 | 16);
+  const baseW = canvas.width, baseH = canvas.height;
+  let displayGen = -1, wantFullscreen = false;
+  const applyDisplay = () => {
+    const g = x.app_display_gen(app);
+    if (g === displayGen) return;
+    displayGen = g;
+    const n = x.app_display(app); // first: it writes the text the pointer then names
+    const d = JSON.parse(rt.str(x.app_text_ptr(app), n));
+    const w = Math.max(1, Math.round((baseW * d.scale) / 100)), h = Math.max(1, Math.round((baseH * d.scale) / 100));
+    if (w !== canvas.width || h !== canvas.height) {
+      // the canvas keeps its size on the page; its backing store (what the frame is drawn into) shrinks, the browser scales it up
+      canvas.style.width = baseW + "px"; canvas.style.aspectRatio = `${baseW} / ${baseH}`;
+      canvas.width = w; canvas.height = h;
+      x.app_resize(app, w, h);
+    }
+    wantFullscreen = d.window === "fullscreen";
+    if (!wantFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  };
+  // the Fullscreen API needs a user gesture: a fullscreen setting is applied on the next key or tap
+  const toFullscreen = () => { if (wantFullscreen && !document.fullscreenElement) canvas.requestFullscreen().catch(() => {}); };
+  addEventListener("pointerdown", toFullscreen);
+  addEventListener("keydown", toFullscreen);
   // The system's preferences are the first run's defaults (#199): reduced motion, the root font size, more contrast.
   const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   x.app_system_prefs(app, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0, Math.round((rootPx / 16) * 100),
@@ -443,9 +468,14 @@ async function main() {
       rt.free(buf);
     }
   };
-  let last = performance.now();
+  let last = performance.now(), prevRaf = 0, refreshMs = 0;
   const frame = (now: number) => {
     try {
+      applyDisplay();
+      // the display's refresh interval, smoothed, for the fps cap's slack; a refresh the cap skips runs nothing
+      if (prevRaf > 0) { const d = now - prevRaf; if (d > 0 && d < 100) refreshMs = refreshMs > 0 ? refreshMs * 0.9 + d * 0.1 : d; }
+      prevRaf = now;
+      if (!x.app_frame_due(app, now, refreshMs)) { requestAnimationFrame(frame); return; }
       const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); last = now;
       calls.imports = 0; calls.webgpu = 0; calls.names = {};
       pollPads(dt * 1000);

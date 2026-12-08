@@ -23,6 +23,7 @@ from perf_overlay import perf_overlay
 from game.demo_mode import DemoMode
 from game.mode import GameMode
 from game.transition import for_access
+from game.display import DisplaySettings, FrameCap
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
 from game.photo_camera import PhotoMode
@@ -140,6 +141,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var thumb_count: Int
     var thumb_capturing: Bool  # the capture in flight is a thumbnail, not the page's
     var play_restored: Bool  # the autosave's play time has been added to play_ms
+    var display: DisplaySettings  # window mode, render scale, vsync, fps cap (game/display.mojo, #215), in the profile
+    var display_gen: Int  # counts changes to `display` (a set, a reset, the profile arriving): the shell re-applies on a change
+    var frame_cap: FrameCap
     var prefs_set: Bool  # the shell sent the system's preferences (app_system_prefs)
     var prefs_done: Bool  # they were applied, or a profile overrode them
     var pref_reduce_motion: Bool
@@ -232,6 +236,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.thumb_count = 0
         self.thumb_capturing = False
         self.play_restored = False
+        self.display = DisplaySettings()
+        self.display_gen = 0
+        self.frame_cap = FrameCap()
         self.prefs_set = False
         self.prefs_done = False
         self.pref_reduce_motion = False
@@ -322,6 +329,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.thumb_count = move.thumb_count
         self.thumb_capturing = move.thumb_capturing
         self.play_restored = move.play_restored
+        self.display = move.display^
+        self.display_gen = move.display_gen
+        self.frame_cap = move.frame_cap^
         self.prefs_set = move.prefs_set
         self.prefs_done = move.prefs_done
         self.pref_reduce_motion = move.pref_reduce_motion
@@ -373,7 +383,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """Take every packet the host has queued; the newest stays readable through app_net_last_*. The saved input profile
         is asked for on the first frame and applied when it arrives."""
         _ = self.profile.request()
-        self.profile.poll(self.controls.actions, self.acc.access)
+        var was_loaded = self.profile.loaded
+        self.profile.poll(self.controls.actions, self.acc.access, self.display)
+        if self.profile.loaded and not was_loaded:
+            self.display_gen += 1
         if self.prefs_set and not self.prefs_done and self.profile.loaded:
             self._apply_prefs()
         self._poll_saves()
@@ -1664,6 +1677,62 @@ def app_access_text(app: UInt64) abi("C") -> Int32:
     var a = _app(app)
     a[].out_text = a[].acc.access.rows()
     return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_display_caps(app: UInt64, caps: Int32) abi("C"):
+    """What the shell can apply (game/display.mojo DISPLAY_CAP_*), once at start before the profile arrives. A setting the
+    profile holds that the platform cannot do stays at its default."""
+    _app(app)[].display.caps = Int(caps)
+
+
+@export
+def app_display_set(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Change one display setting from `<key> <value>` (`window fullscreen`, `scale 75`, `vsync off`, `fps 60`) and save the
+    profile. 0 = applied; -3 = unknown key or value (DEV_INVALID); -5 = the platform cannot do it (DEV_UNSUPPORTED)."""
+    var a = _app(app)
+    var rc = a[].display.set_line(_text_of(ptr, length))
+    if rc != 0:
+        return Int32(rc)
+    a[].display_gen += 1
+    a[].profile.set_display(a[].display)
+    _ = a[].profile.save(a[].controls.actions.profile())
+    return 0
+
+
+@export
+def app_display_reset(app: UInt64) abi("C") -> Int32:
+    """Every display setting back to its default; the profile is rewritten without the display rows. 0 = ok."""
+    var a = _app(app)
+    var caps = a[].display.caps
+    a[].display = DisplaySettings()
+    a[].display.caps = caps
+    a[].display_gen += 1
+    a[].profile.set_display(a[].display)
+    return a[].profile.save(a[].controls.actions.profile())
+
+
+@export
+def app_display(app: UInt64) abi("C") -> Int32:
+    """The display settings as JSON {"window":"windowed","scale":100,"vsync":true,"fps":0,"caps":N} in the text buffer.
+    Returns its byte length."""
+    var a = _app(app)
+    a[].out_text = a[].display.json()
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_display_gen(app: UInt64) abi("C") -> Int32:
+    """Counts changes to the display settings; the shell applies them again when it moves."""
+    return Int32(_app(app)[].display_gen)
+
+
+@export
+def app_frame_due(app: UInt64, now_ms: Float64, refresh_ms: Float64) abi("C") -> Int32:
+    """1 if the display refresh at `now_ms` should run `app_frame` under the fps cap (game/display.mojo FrameCap), 0 to skip
+    it. With no cap every refresh is due."""
+    var a = _app(app)
+    return 1 if a[].frame_cap.due(now_ms, a[].display.fps, refresh_ms) else 0
 
 
 @export

@@ -4,7 +4,8 @@ node with `window.game`; app_suspend writes an autosave through os_file_write, a
 storage loads it and reaches the same state hash; app_system_prefs seeds reduced motion, text scale and high contrast
 only while the profile holds no setting (tests/test_suspend.mjs).
 
-    pixi run -e wasm test-suspend        # builds build/app.wasm first"""
+    pixi run -e wasm test-suspend        # builds build/app.wasm first
+    pixi run -e wasm test-display        # the same harness for tests/test_display.mjs (#215)"""
 import subprocess
 import sys
 from pathlib import Path
@@ -16,10 +17,13 @@ DEPS = ROOT / "build/deps"
 
 
 def main() -> int:
+    name = sys.argv[1] if len(sys.argv) > 1 else "suspend"
+    if name not in ("suspend", "display"):
+        sys.exit(f"test_suspend: unknown test `{name}` (suspend, display)")
     wasm = ROOT / "build/app.wasm"
     if not wasm.exists():
         sys.exit(f"test_suspend: {wasm} is missing; run `pixi run -e wasm build-wasm`")
-    cmd = ["node", "--experimental-strip-types", "--no-warnings", str(ROOT / "tests/test_suspend.mjs"), str(wasm),
+    cmd = ["node", "--experimental-strip-types", "--no-warnings", str(ROOT / f"tests/test_{name}.mjs"), str(wasm),
            str(ludens_wasm_rt.HOST_MJS), str(DEPS / "wgpu-mojo"), str(DEPS / "miniaudio-mojo")]
     return subprocess.run(cmd, check=False).returncode
 

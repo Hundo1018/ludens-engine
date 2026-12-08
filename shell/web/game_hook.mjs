@@ -12,6 +12,9 @@
 //   prompt(action, device)   the name to show for an action on a device ("keyboard", "mouse", "gamepad", "touch"): "Space", "A"
 //   access(line)     one accessibility setting, `text_scale 150`, `volume.music 40`, `mono on` (docs/accessibility.md); throws for a bad key or value
 //   accessText()     the settings that differ from the defaults as profile rows;  resetAccess() puts them all back
+//   display(line)    one display setting, `window fullscreen`, `scale 75`, `vsync off`, `fps 60` (game/display.mojo): returns 0,
+//                    -3 (invalid) or -5 (not on this platform);  displayState()  the settings as an object;  resetDisplay()
+//   wallClock(ms), thumbnailEvery(frames), playMs(), autosaveMeta()   save slot metadata (docs/save-games.md)
 //   captionsLoad(text)   a caption track;  say(speaker, line, ms)   a dialogue line as a caption;  captions()   the strings up now
 //   shake(trauma)    camera shake trauma 0..1;  shakeOffset()   [x, y] metres the camera is moved at the player's scale
 //   step(n, draw)    n frames of 1/60 s; draw = false (default true) steps with no drawing and no presenting
@@ -108,6 +111,14 @@ export function createGameHook({ rt, app, keyCode }) {
       }
     },
     accessText() { const n = rt.call("app_access_text", app); return n === 0 ? "" : text(n); },
+    display(line) {
+      const [ptr, len] = rt.str_in(line);
+      try { return rt.call("app_display_set", app, ptr, len); } finally { rt.free(ptr); }
+    },
+    displayState: () => JSON.parse(text(rt.call("app_display", app))),
+    resetDisplay() { rt.call("app_display_reset", app); },
+    displayCaps(caps) { rt.call("app_display_caps", app, caps); },
+    frameDue: (nowMs, refreshMs = 0) => rt.call("app_frame_due", app, Number(nowMs), Number(refreshMs)) === 1,
     resetAccess() { rt.call("app_access_reset", app); },
     captionsLoad(track) {
       const [ptr, len] = rt.str_in(track);

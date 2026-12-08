@@ -9,6 +9,7 @@ host's queue itself, so a save result in flight is not taken here, and the profi
 Result packet: [kind u8][id u32 LE][status u8][payload] (shell/web/os_host.mjs)."""
 from game.access import Access, access_rows, without_access_rows
 from game.action_map import ActionMap
+from game.display import DisplaySettings
 from os import os_file_read_request, os_file_write
 from os_router import OsRouter, PROFILE_READ_ID
 
@@ -25,6 +26,7 @@ struct ProfileStore(Movable):
     var found: Bool  # it was a profile: the player has run the game before
     var problems: Int  # rows of the loaded profile that were skipped
     var access_text: String  # the access rows `save` appends to the binding rows it is given
+    var display_text: String  # the display rows (game/display.mojo) written after the access rows
     var bindings_text: String  # the binding rows of the loaded profile, for `reapply` when the game swaps its action map
 
     def __init__(out self, router: OsRouter):
@@ -35,6 +37,7 @@ struct ProfileStore(Movable):
         self.found = False
         self.problems = 0
         self.access_text = String()
+        self.display_text = String()
         self.bindings_text = String()
 
     def request(mut self) -> Int32:
@@ -48,12 +51,16 @@ struct ProfileStore(Movable):
     def save(self, text: String) -> Int32:
         """Write the profile. 0 = queued."""
         var path = String(PROFILE_PATH)
-        var whole = text + self.access_text
+        var whole = text + self.access_text + self.display_text
         return os_file_write(UInt64(Int(path.unsafe_ptr())), UInt64(path.byte_length()), UInt64(Int(whole.unsafe_ptr())), UInt64(whole.byte_length()))
 
     def set_access(mut self, access: Access):
         """The settings the next `save` writes after the bindings."""
         self.access_text = access.rows()
+
+    def set_display(mut self, display: DisplaySettings):
+        """The display settings the next `save` writes after the access rows."""
+        self.display_text = display.rows()
 
     def reapply(mut self, mut actions: ActionMap):
         """Put the loaded profile's bindings over `actions` again (a game replaced the demo map with its own). Nothing when no
@@ -67,8 +74,13 @@ struct ProfileStore(Movable):
         self.poll(actions, scratch)
 
     def poll(mut self, mut actions: ActionMap, mut access: Access):
-        """Take the profile result, if it has come; apply the bindings and the accessibility settings in it. Rows that cannot be
-        applied are counted in `problems` and the rest still apply."""
+        var scratch = DisplaySettings()
+        self.poll(actions, access, scratch)
+
+    def poll(mut self, mut actions: ActionMap, mut access: Access, mut display: DisplaySettings):
+        """Take the profile result, if it has come; apply the bindings, the accessibility settings and the display settings
+        in it. Rows that cannot be applied (a display row this platform cannot do, too) are counted in `problems` and the rest
+        still apply."""
         if not self.requested or self.loaded:
             return
         for _ in range(_PER_FRAME):
@@ -84,6 +96,7 @@ struct ProfileStore(Movable):
                 for i in range(6, n):
                     text += chr(Int(self.rx[i]))
                 self.bindings_text = without_access_rows(text)
-                self.problems = len(actions.load_profile(self.bindings_text)) + len(access.load_rows(text))
+                self.problems = len(actions.load_profile(self.bindings_text)) + len(access.load_rows(text)) + len(display.load_rows(text))
                 self.access_text = access.rows()
+                self.display_text = display.rows()
             return

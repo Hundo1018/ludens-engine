@@ -147,6 +147,9 @@ jobs:
       - name: "Suspend and resume (#199): autosave on suspend, load in a second instance, system preferences, node"
         if: matrix.group == '3'
         run: pixi run -e wasm test-suspend
+      - name: "Display settings (#215): caps, profile rows, fps cap, node"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-display
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access

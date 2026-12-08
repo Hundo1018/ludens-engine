@@ -70,6 +70,12 @@ export interface AppExports {
   app_access_set(app: bigint, ptr: bigint, length: bigint): number;
   app_access_reset(app: bigint): number;
   app_access_text(app: bigint): number;
+  app_display_caps(app: bigint, caps: number): void;
+  app_display_set(app: bigint, ptr: bigint, length: bigint): number;
+  app_display_reset(app: bigint): number;
+  app_display(app: bigint): number;
+  app_display_gen(app: bigint): number;
+  app_frame_due(app: bigint, now_ms: number, refresh_ms: number): number;
   app_captions_load(app: bigint, ptr: bigint, length: bigint): number;
   app_caption_say(app: bigint, ptr: bigint, length: bigint, duration_ms: number): number;
   app_captions_state(app: bigint): number;

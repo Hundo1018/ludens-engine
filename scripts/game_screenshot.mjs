@@ -210,6 +210,31 @@ console.log('save thumbnail:', JSON.stringify(thumb));
 const tfile = thumb?.files && Object.entries(thumb.files).find(([n]) => n.startsWith('auto.t'));
 if (!thumb?.meta?.present || thumb.meta.thumb_w !== 320 || thumb.meta.thumb_h !== 180) problems.push(`save thumbnail: the autosave's metadata names no 320x180 thumbnail: ${JSON.stringify(thumb)}`);
 else if (!tfile || tfile[1].bytes !== 8 + 320 * 180 * 4 + 8 || tfile[1].colours < 30) problems.push(`save thumbnail: the thumbnail file is missing, the wrong size or flat: ${JSON.stringify(thumb.files)}`);
+// #215 display settings: scale 50 draws into a 480x270 backing store (the canvas keeps its size on the page); fps 30 caps the
+// frames the module runs whatever the refresh rate
+const disp = await js(`(async () => {
+  const g = window.game, s = window.shell, c = document.querySelector('canvas');
+  const raf = () => new Promise((r) => requestAnimationFrame(r));
+  const rate = async (ms) => { const f0 = s.frames, t0 = performance.now(); let n = 0; while (performance.now() - t0 < ms) { await raf(); n++; } return { frames: s.frames - f0, refreshes: n, ms: performance.now() - t0 }; };
+  const free = await rate(2000);
+  const rc = [g.display('scale 50'), g.display('fps 30'), g.display('vsync off')];
+  for (let i = 0; i < 10; i++) await raf();
+  const size = [c.width, c.height, c.clientWidth, c.clientHeight];
+  const capped = await rate(2000);
+  const px = await s.capturePixels().catch((e) => String(e));
+  g.resetDisplay();
+  for (let i = 0; i < 10; i++) await raf();
+  return { rc, size, free, capped, after: [c.width, c.height], capture: typeof px === 'string' ? px : [px.w ?? px.width, px.h ?? px.height] };
+})().catch((e) => ({ error: String(e) }))`);
+console.log('display settings:', JSON.stringify(disp));
+if (!disp || disp.error) problems.push(`display settings: ${JSON.stringify(disp)}`);
+else {
+  if (disp.rc[0] !== 0 || disp.rc[1] !== 0 || disp.rc[2] !== -5) problems.push(`display settings: scale 50 / fps 30 / vsync off returned ${disp.rc}, want 0, 0, -5`);
+  if (disp.size[0] !== 480 || disp.size[1] !== 270 || disp.size[2] !== 960) problems.push(`display settings: scale 50 gave a ${disp.size[0]}x${disp.size[1]} backing store shown at ${disp.size[2]} px wide, want 480x270 at 960`);
+  const fps = (disp.capped.frames * 1000) / disp.capped.ms;
+  if (fps > 33 || fps < 20) problems.push(`display settings: fps 30 ran ${fps.toFixed(1)} frames a second (${disp.capped.refreshes} refreshes in ${disp.capped.ms.toFixed(0)} ms)`);
+  if (disp.after[0] !== 960 || disp.after[1] !== 540) problems.push(`display settings: reset left the canvas at ${disp.after}`);
+}
 for (const p of problems) console.log('PROBLEM:', p);
 console.log('game-shot:', problems.length ? 'FAIL' : 'PASS');
 done(problems.length ? 1 : 0);
