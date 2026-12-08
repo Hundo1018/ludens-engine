@@ -103,6 +103,40 @@ def _fps(b: List[UInt8]) raises -> Int:
     raise Error("lcharacter: no fps in the header")
 
 
+def joint_names(b: List[UInt8]) raises -> List[String]:
+    """The "joint_names" list of the JSON header, in joint order (names with no quote or backslash, as convert_glb.py
+    writes them for ordinary bone names)."""
+    var count = Int(_u32(b, 8))
+    var hpos = 12 + 12 * count
+    var hlen = Int(_u32(b, hpos))
+    var start = hpos + 4
+    var kb = "\"joint_names\":[".as_bytes()
+    var klen = len(kb)
+    for at in range(start, start + hlen - klen):
+        var hit = True
+        for k in range(klen):
+            if b[at + k] != kb[k]:
+                hit = False
+                break
+        if not hit:
+            continue
+        var out = List[String]()
+        var i = at + klen
+        while i < start + hlen and b[i] != UInt8(93):  # ]
+            if b[i] == UInt8(34):  # "
+                var name = String()
+                i += 1
+                while i < start + hlen and b[i] != UInt8(34):
+                    if b[i] == UInt8(92):
+                        raise Error("lcharacter: a joint name with a backslash escape")
+                    name += chr(Int(b[i]))
+                    i += 1
+                out.append(name)
+            i += 1
+        return out^
+    raise Error("lcharacter: no joint_names in the header")
+
+
 def motion_clips(b: List[UInt8]) raises -> List[List[Float32]]:
     """Every clip from kind 101 up, in kind order, until the first missing kind. Kind 100 is the rest clip."""
     var out = List[List[Float32]]()
