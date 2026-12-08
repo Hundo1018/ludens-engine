@@ -50,12 +50,13 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/tuning_panel.mojo` | The live tuning panel (ludens-engine #119): a `ui/` immediate-mode panel built from a table's schema. | TuningPanel | README.md, docs/data-tables.md, ui/README.md | tests/game_table.mojo |
 | `game/zoom_lens.mojo` | Focal length in millimetres and a zoom that moves to it over time (docs/LIGHTS_CAMERA.md, "Focal length and zoom"). | ZoomLens, focal_from_fov, fov_from_focal | docs/LIGHTS_CAMERA.md, docs/console.md | tests/console.mojo |
 
-### ui (18 modules)
+### ui (19 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
 | `ui/batch.mojo` | From draw list to GPU-ready batches (ludens-engine #17): the part of the wgpu draw path that needs no device. | Batch, Segment, TextRun, build_batch, build_batch_font |  | tests/demo_mode.mojo, tests/ui_batch.mojo, tests/ui_sdf_font.mojo |
 | `ui/chart.mojo` | Simple charts into a `DrawList` (ludens-engine #213): bars and a stepped line over values the caller gives, with the mapping from values to pixels as its own function (`chart_points`) for a renderer that draws real li... | bar_chart, chart_points, step_chart, value_range |  | tests/ui_more_widgets.mojo |
+| `ui/color.mojo` | OKLab colour helpers and a perceptual colour map (ludens-engine #205). | LCh, Lab, heat_map, heat_map_table, in_srgb_gamut, linear_srgb_to_oklab (+10) |  | tests/ui_color.mojo |
 | `ui/draw.mojo` | The draw list: what the widgets produce and a renderer consumes (ludens-engine #17). | Color, DrawCmd, DrawList, TextStyle |  | tests/access.mojo, tests/access_app.mojo, tests/access_native.mojo |
 | `ui/focus.mojo` | Directional focus navigation for a set of focusable rectangles (ludens-engine #17). | focus_next |  | tests/ui_layout.mojo |
 | `ui/font.mojo` | A 5 x 7 dot font for HUD text, no font file and no atlas: every lit dot is one `DrawList.fill` square. | draw_text, glyph_row, text_width | docs/capability-gaps.md | tests/ui_font.mojo |
