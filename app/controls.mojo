@@ -75,6 +75,17 @@ struct InputTimes(Movable):
             self.mouse_ms[k] = t_ms
         return action
 
+    def earliest_ms(self) -> Float64:
+        """The time of the frame's first press of any key or button, -1 when none came with a time."""
+        var best = -1.0
+        for k in range(MAX_KEYS):
+            if self.key_ms[k] >= 0.0 and (best < 0.0 or self.key_ms[k] < best):
+                best = self.key_ms[k]
+        for b in range(MAX_MOUSE):
+            if self.mouse_ms[b] >= 0.0 and (best < 0.0 or self.mouse_ms[b] < best):
+                best = self.mouse_ms[b]
+        return best
+
     def apply(self, mut f: InputFrame):
         for k in range(MAX_KEYS):
             f.edge_ms[k] = self.key_ms[k]

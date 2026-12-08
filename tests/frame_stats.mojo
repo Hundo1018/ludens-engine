@@ -5,12 +5,13 @@
 #   did not run   a segment recorded in some frames only has count = those frames, not 300, and its percentiles skip the rest
 #   counters      last / avg / max over the ring; a counter that is not set again keeps its value (texture bytes)
 #   audio         mixer render ns between frames lands in the next frame that ends; several calls add up
-#   ring export   write_ring lists the frames oldest first, 21 values each
+#   ring export   write_ring lists the frames oldest first, 23 values each
+#   input / long  input to frame keeps a frame's longest press; long frames count over the ring
 #   overlay       the text rows: ms with three decimals, the gpu row says "absent" when no frame had GPU timing
 from harness.runner import Suite
 from app.frame_stats import (
     FrameStats, FRAME_RING, SEGMENTS, COUNTERS, STAT_FIELDS, CTR_DRAWS, CTR_BODIES, CTR_TEXTURE_BYTES,
-    SEG_STEP, SEG_PHYSICS, SEG_AI, SEG_AUDIO, SEG_GPU_FRAME, SEG_FRAME,
+    SEG_STEP, SEG_PHYSICS, SEG_AI, SEG_AUDIO, SEG_GPU_FRAME, SEG_FRAME, SEG_INPUT, CTR_LONG_FRAMES,
 )
 from app.perf_overlay import ms_text, overlay_lines
 from wgpu import raw_alloc
@@ -93,7 +94,7 @@ def main() raises:
     s.eqi(Int(e.frame_ns(1, SEG_AUDIO)), 500, "two mixer renders (300 + 200 ns) land in the next frame that ends")
     s.eqi(Int(e.frame_ns(2, SEG_AUDIO)), -1, "and are not counted again")
 
-    # ring export: oldest first, 21 values a frame
+    # ring export: oldest first, 23 values a frame
     var f = FrameStats()
     for i in range(FRAME_RING + 5):
         f.begin()
@@ -125,4 +126,22 @@ def main() raises:
     s.check("absent" not in String("\n").join(overlay_lines(g)), "with GPU timing the absent row is gone")
     s.check("draw_calls" in text and "bodies" in text and "ai_agents" in text, "the overlay lists the six counters")
     s.eqi(STAT_FIELDS, 6, "six stat fields: avg, p50, p95, p99, max, count")
+    # input to frame (#200) and long frames
+    var li = FrameStats()
+    for i in range(10):
+        li.begin()
+        li.interval(40.0 if i == 3 or i == 7 else 16.7)  # 40 ms > 1.5 x 16.67 ms; 16.7 is not
+        if i % 2 == 0:
+            li.input_latency(Int64(12_000_000))
+            li.input_latency(Int64(9_000_000))  # a second press read the same frame: the frame keeps its longest
+        li.end()
+    var lr = li.summary(SEG_INPUT)
+    s.eqi(Int(lr[5]), 5, "input to frame: one sample per frame that read a press")
+    s.eqi(Int(lr[4]), 12_000_000, "and it is the frame's longest")
+    s.eqi(Int(li.counter_summary(CTR_LONG_FRAMES)[0]), 2, "two 40 ms intervals are 2 long frames")
+    for _ in range(FRAME_RING):
+        li.begin()
+        li.interval(16.0)
+        li.end()
+    s.eqi(Int(li.counter_summary(CTR_LONG_FRAMES)[0]), 0, "300 frames later they have left the ring")
     s.finish()

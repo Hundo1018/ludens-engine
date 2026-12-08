@@ -35,7 +35,7 @@ const out = {
 };
 if (statsFrames) {
   for (let f = 0; f < Number(statsFrames); f++) rt.call("app_frame", app, 1 / 60);
-  const SEGMENTS = 15, FIELDS = 6, COUNTERS = 6, CTR = 3, p = rt.alloc((SEGMENTS * FIELDS + COUNTERS * CTR) * 8);
+  const SEGMENTS = 16, FIELDS = 6, COUNTERS = 7, CTR = 3, p = rt.alloc((SEGMENTS * FIELDS + COUNTERS * CTR) * 8);
   out.statsFrames = rt.call("app_frame_stats", app, p);
   const v = new BigUint64Array(rt.mem(), Number(p), SEGMENTS * FIELDS);
   out.stats = Array.from({ length: SEGMENTS }, (_, s) => Array.from(v.subarray(s * FIELDS, s * FIELDS + FIELDS), Number));

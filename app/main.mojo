@@ -737,8 +737,15 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def frame(mut self, dt: Float64) raises -> Int32:
         """0 while the GPU is still being set up, 1 once a frame was drawn."""
         self.stats.begin()
+        self.stats.interval(dt * 1000.0)
         var t0 = now_ns()
         var rc = self._frame(dt)
+        # input to frame (#200): the oldest press this frame read happened `dt - t` before the frame started, and the frame's
+        # commands are out now (the display's own scan-out is not in it: the browser does not report it)
+        var first = self.input_times.earliest_ms()
+        if first >= 0.0:
+            var ms = max(dt * 1000.0 - first, 0.0)
+            self.stats.input_latency(Int64(ms * 1.0e6) + Int64(now_ns() - t0))
         # Every frame ends here, drawn or not: a key edge or a pointer movement lasts exactly one frame.
         self.input.begin_frame()
         self.input_times.clear()
@@ -829,17 +836,17 @@ def app_take_export(app: UInt64, out_ptr: UInt64, cap: UInt64) abi("C") -> Int32
 @export
 def app_frame_stats(app: UInt64, out_ptr: UInt64) abi("C") -> Int32:
     """Frame timings and counters over the last 300 frames (app/frame_stats.mojo). Writes to `out_ptr`, as u64:
-    15 segments x [avg, p50, p95, p99, max ns, frames it ran in] in the order net, step, physics (inside step), scene, push,
-    hud, draw, present, frame, ai (inside step), audio, gpu_shadow, gpu_scene, gpu_post, gpu_frame; then 6 counters x
-    [last, avg, max] in the order draw calls, triangles, texture bytes, particles, bodies, ai agents. 15 * 6 + 6 * 3 = 108
-    u64 (864 bytes). A segment that never ran has count 0. Returns the frames in the ring."""
+    16 segments x [avg, p50, p95, p99, max ns, frames it ran in] in the order net, step, physics (inside step), scene, push,
+    hud, draw, present, frame, ai (inside step), audio, gpu_shadow, gpu_scene, gpu_post, gpu_frame, input (input to frame);
+    then 7 counters x [last, avg, max] in the order draw calls, triangles, texture bytes, particles, bodies, ai agents, long
+    frames. 16 * 6 + 7 * 3 = 117 u64 (936 bytes). A segment that never ran has count 0. Returns the frames in the ring."""
     return _app(app)[].stats.write(out_ptr)
 
 
 @export
 def app_frame_ring(app: UInt64, out_ptr: UInt64) abi("C") -> Int32:
-    """The frames in the ring, oldest first, 21 i64 each: the 15 segment times in ns (-1 = did not run) then the 6
-    counters. Room for 300 frames is 50400 bytes. Returns the number of frames written (scripts/frame_trace.py)."""
+    """The frames in the ring, oldest first, 23 i64 each: the 16 segment times in ns (-1 = did not run) then the 7
+    counters. Room for 300 frames is 55200 bytes. Returns the number of frames written (scripts/frame_trace.py)."""
     return _app(app)[].stats.write_ring(out_ptr)
 
 
