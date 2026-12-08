@@ -46,6 +46,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | In-app purchases, ads, Play Games, in-app review | `docs/store-ads.md` | `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`, `app/os_service.mojo` |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
+| Fixed step, interpolation, pause, input between ticks | `docs/game-loop.md` | `game/loop.mojo` (`FrameLoop`), `GameMode.tick_dt` / `fixed_tick` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
 | Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |

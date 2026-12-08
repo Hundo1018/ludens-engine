@@ -21,6 +21,7 @@ from frame_stats import (
 from perf_overlay import perf_overlay
 from game.demo_mode import DemoMode
 from game.mode import GameMode
+from game.loop import FrameLoop
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.intent import Intent
 from game.photo_camera import PhotoMode
@@ -117,6 +118,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var game: Optional[Self.M]  # the game, behind the GameMode seam (game/mode.mojo)
     var frame_ms: Float32  # CPU time of the previous frame, as the page measured it
     var game_frames: Int  # game frames stepped since the game started (`window.game` events carry it)
+    var loop: FrameLoop  # the game's fixed ticks, input latch and draw interpolation (game/loop.mojo, #126)
     var event_log: List[Int]  # (game frame, cue) pairs raised since the last app_events, flattened
     var out_text: String  # what app_state / app_events last wrote; app_text_ptr is its address
     var controls: Controls
@@ -193,6 +195,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game = None
         self.frame_ms = 0
         self.game_frames = 0
+        self.loop = FrameLoop()
         self.event_log = List[Int]()
         self.out_text = String()
         self.controls = Controls()
@@ -267,6 +270,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game = move.game^
         self.frame_ms = move.frame_ms
         self.game_frames = move.game_frames
+        self.loop = move.loop^
         self.event_log = move.event_log^
         self.out_text = move.out_text^
         self.controls = move.controls^
@@ -405,6 +409,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """Start the game over in `scene` with `seed` (`?seed=`, `?scene=`). 0 = ok, -1 = the game has no seeds or scenes."""
         self.start_game()
         self.game_frames = 0
+        self.loop = FrameLoop()
         self.event_log.clear()
         self.sim.mixer.rng = Rng(seed)  # the clip and pitch drawn for each play follow the seed, so a replay sounds the same
         return 0 if self.game.value().reset(seed, scene) else -1
@@ -492,7 +497,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.zoom(zoom, min(dt, 0.1))
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
-        m.step(intent, min(dt, 0.1))
+        _ = self.loop.advance(m, intent, min(dt, 0.1))
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
         self.stats.add(SEG_AI, m.ai_ns())
@@ -609,7 +614,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self._draw_photo(m, target, format, aspect)
             return
         # a pipeline that draws the scene for a picture of its own proportions (SceneSize) sets the camera's
-        var view = View(self.acc.camera(m.camera()), Real(scene_aspect[Self.F](Float64(aspect))))
+        var view = View(self.acc.camera(self.loop.camera(m)), Real(scene_aspect[Self.F](Float64(aspect))))
         if self.game_format != format:  # the pipelines are built for one target format
             self.hud = None
             self.game_renderer = None
@@ -630,7 +635,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)
         self.game_renderer.value().reduce_motion = self.acc.access.reduce_motion
         var t = now_ns()
-        var items = m.scene()
+        var items = self.loop.items(m)  # blended between the last two ticks by alpha
         t = self.stats.lap(SEG_SCENE, t)
         for it in items:
             self.game_renderer.value().push(it)

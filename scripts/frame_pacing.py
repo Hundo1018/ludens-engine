@@ -7,7 +7,10 @@ Builds app/frame_pacing.mojo natively (serial dispatch, the wasm code path) and 
 1. the step pattern per (display Hz, simulation Hz): frames with 0 / 1 / 2 ticks, frames in which nothing moves, the
    on-screen step range today (no interpolation) and the worst step error with interpolation;
 2. the per-tick physics cost for 10 .. 1000 resting boxes, native and wasm64 under node, against the 6.94 ms frame
-   of a 144 Hz display for a 60 Hz and a 144 Hz simulation."""
+   of a 144 Hz display for a 60 Hz and a 144 Hz simulation;
+3. the demo game run through the engine's loop (game/loop.mojo, ludens-engine #126) at 60 .. 240 Hz with a 60 Hz step:
+   frames in which the drawn ball does not move and the worst drawn step of the ball and of the camera, without and with
+   interpolation, and the CPU per display frame (ticks + interpolation + scene extraction) native and wasm64."""
 import json
 import re
 import subprocess
@@ -50,6 +53,42 @@ def wasm_costs() -> dict[int, float]:
     return {int(k): v for k, v in json.loads(r.stdout).items()}
 
 
+DEMO_RATES = [60, 120, 144, 165, 240]
+
+
+def wasm_demo() -> dict[int, list[int]]:
+    js = f"""import('{ludens_wasm_rt.HOST_MJS}').then(async m => {{
+      const rt = await m.instantiate(require('fs').readFileSync('{ROOT / 'build/frame_pacing.wasm'}'));
+      const p = rt.alloc(24); const out = {{}};
+      for (const hz of {json.dumps(DEMO_RATES)}) {{
+        if (rt.call('pace_demo_frame', hz, p) !== 0) throw new Error('pace_demo_frame failed');
+        out[hz] = Array.from(new BigUint64Array(rt.mem(), Number(p), 3), Number);
+      }}
+      console.log(JSON.stringify(out));
+    }})"""
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=False)
+    if r.returncode:
+        sys.exit(r.stdout + r.stderr[-1500:])
+    return {int(k): v for k, v in json.loads(r.stdout).items()}
+
+
+def demo_report(out: str, wasm: dict[int, list[int]]) -> None:
+    pat = r"demo display (\d+) sim 60 interp (\d) still (\d+) of (\d+) ball_err ([\d.e+-]+) cam_err ([\d.e+-]+) frame_ns_tick (\d+) frame_ns (\d+)"
+    rows = {(int(d), int(i)): (int(st), float(be), float(ce), int(nt), int(na)) for d, i, st, _, be, ce, nt, na in re.findall(pat, out)}
+    print("\n## The demo game on the engine's loop (60 Hz step, ball rolling, 2 s per row, the second second counted)\n")
+    print("| display Hz | still frames, latest tick | still frames, interpolated | worst ball step error, interpolated | worst camera step error, interpolated |")
+    print("|---:|---:|---:|---:|---:|")
+    for d in DEMO_RATES:
+        raw, lerp = rows[(d, 0)], rows[(d, 1)]
+        print(f"| {d} | {raw[0]} of {d} | {lerp[0]} of {d} | {lerp[1] * 100:.3f} % | {lerp[2] * 100:.3f} % |")
+    print("\n## CPU per display frame, demo game interpolated (advance + items + camera; median)\n")
+    print("| display Hz | native, frame with a tick | native, median frame | wasm64, frame with a tick | wasm64, median frame | frame budget |")
+    print("|---:|---:|---:|---:|---:|---:|")
+    for d in DEMO_RATES:
+        n, w = rows[(d, 1)], wasm[d]
+        print(f"| {d} | {n[3] / 1e3:.1f} µs | {n[4] / 1e3:.1f} µs | {w[1] / 1e3:.1f} µs | {w[2] / 1e3:.1f} µs | {1000 / d:.2f} ms |")
+
+
 def main() -> int:
     subprocess.run(["bash", "scripts/deps.sh"], cwd=ROOT, check=True)
     (ROOT / "build").mkdir(exist_ok=True)
@@ -58,6 +97,7 @@ def main() -> int:
     eng = serial_engine()
     build("app/frame_pacing.mojo", "--target", "native", "-o", "build/frame_pacing", engine=eng)
     build("app/bench.mojo", "--target", "wasm64", "-o", "build/bench.wasm", "--export", "bench_*", engine=ROOT / "build/deps/ludens-core")
+    build("app/frame_pacing_wasm.mojo", "--target", "wasm64", "-o", "build/frame_pacing.wasm", "--export", "pace_*", engine=ROOT / "build/deps/ludens-core")
     out = subprocess.run([str(ROOT / "build/frame_pacing")], capture_output=True, text=True, check=True).stdout
 
     print("## Step pattern (2 s per row, the second second counted; exact frame times)\n")
@@ -76,6 +116,7 @@ def main() -> int:
     for n in SIZES:
         w = wasm[n]
         print(f"| {n} | {native[n]:.3f} | {w:.3f} | {w / BUDGET_MS * 100:.0f} % of the frame | {w / BUDGET_MS * 100:.0f} % of the frame | {w * 144 / 10:.1f} % |")
+    demo_report(out, wasm_demo())
     return 0
 
 

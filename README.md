@@ -123,6 +123,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/main.mojo` | The one Mojo entry. Calls `EmbedWorld`, wgpu and miniaudio Mojo to Mojo; the `app_*` exports are only the JS face. |
 | `app/render.mojo` | Draws the bodies as boxes: one storage buffer, vertex pulling, no vertex buffer. |
 | `app/bench.mojo` | The B3 bench entry (same source for native and wasm64). |
+| `game/loop.mojo` | The engine's frame loop: fixed ticks, the input latch, pause reasons, interpolation by `alpha` (#126): `docs/game-loop.md`. Test: `tests/game_loop.mojo` in `test-game`; pacing: `frame-pacing`. |
 | `app/mixer.mojo`, `app/music.mojo`, `app/audio_*.mojo`, `app/loudness.mojo`, `assets/audio/` | The audio mixer: events, buses with ducking, music on the bar line, positioned voices through miniaudio's spatializer, LUFS (#120): `docs/audio.md`. Tests: `test-audio`, `audio-same`, `test-audio-assets`, `test-audio-app`. |
 | `app/mesh_lod.mojo`, `app/volumetric.mojo`, `app/irradiance.mojo` | Mesh LOD chains, froxel volumetric fog, baked irradiance probes (#141): `docs/rendering-tier3.md`. Tests: `test-tier3`; images: `tier3-shots`. |
 | `app/post_fx.mojo`, `app/msaa.mojo` | FXAA, bloom and a colour-grading LUT as post stages, MSAA 4x as `RenderCaps.samples` (#139): `docs/rendering-tier1.md`. Tests: `test-post-fx`, `test-view-refs`; frame cost: `post-fx-cost`. |
@@ -170,8 +171,9 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
    `game/` only `game.draw_item` (the draw items and material IDs) and `game.camera_view` (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
-   `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the two scripted
-   native runners `app/game_parity.mojo` and `app/frame_budget.mojo` (`CONCRETE_GAME_IMPORTERS` in `check_layout.py`).
+   `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the scripted
+   runners `app/game_parity.mojo`, `app/frame_budget.mojo`, `app/sim_main.mojo` and `app/frame_pacing_demo.mojo`
+   (`CONCRETE_GAME_IMPORTERS` in `check_layout.py`).
    The engine is independent of any one game: games live in their own repositories (ludens-playground) and reach the
    shell through `GameMode` (`game/mode.mojo`).
 7. **Platform seams stand alone** (R8). `platform/` imports only the standard library and itself and holds Mojo and
@@ -211,7 +213,7 @@ pixi run -e wasm test-web       # headless Firefox (all checks) and Chrome (all 
 pixi run -e wasm serve-web      # http://127.0.0.1:8000 (needs a WebGPU browser; memory64 needs Chrome 133+ / Firefox 134+)
 pixi run -e wasm parity         # native vs wasm64 hash of a sin/cos orbit (the B4 gate's first step)
 pixi run -e wasm bench          # B3 table below
-pixi run -e wasm frame-pacing   # step pattern at 60-240 Hz displays, physics against a 144 Hz frame (#126)
+pixi run -e wasm frame-pacing   # step pattern at 60-240 Hz displays, physics against a 144 Hz frame, the demo on the engine's loop (#126)
 pixi run -e wasm frame-budget   # per-segment frame breakdown, native and wasm64, against a 144 Hz frame (#123)
 pixi run -e wasm perf-gate      # the scripted scene against budgets.toml: counters fail, p95 warns (#123)
 ```
@@ -264,6 +266,24 @@ not GPU time. The hash column compares the final pose array bit for bit.
 
 Pins when measured: ludens-core `61a7bfd86f93`, wgpu-mojo `57d28106cd15`, miniaudio-mojo `fc84c21d045d`,
 ludens-wasm-rt `b23d53d`.
+
+## 144 Hz frame budget
+
+The demo game on the engine's loop (`docs/game-loop.md`), 60 Hz step, interpolated: CPU per display frame for
+`FrameLoop.advance` (the frame's ticks) plus `items` and `camera` (interpolation and scene extraction), median over the
+second second of a 2 s run. From `pixi run -e wasm frame-pacing`; wasm64 under node 24; shared machine, one run.
+
+| display Hz | native, frame with a tick | native, median frame | wasm64, frame with a tick | wasm64, median frame | frame budget |
+|---:|---:|---:|---:|---:|---:|
+| 60 | 4.4 µs | 4.4 µs | 10.5 µs | 10.5 µs | 16.67 ms |
+| 120 | 4.4 µs | 4.4 µs | 10.7 µs | 10.1 µs | 8.33 ms |
+| 144 | 4.6 µs | 0.3 µs | 10.5 µs | 1.2 µs | 6.94 ms |
+| 165 | 4.4 µs | 0.2 µs | 10.9 µs | 1.6 µs | 6.06 ms |
+| 240 | 4.4 µs | 0.2 µs | 10.6 µs | 1.2 µs | 4.17 ms |
+
+The demo is two bodies on a floor, so this is the loop's own cost plus a tiny world; a heavier world adds its tick cost
+(the physics table of `frame-pacing`) to the frames that carry a tick. The playground hub's row follows when the
+playground moves onto the loop.
 
 ## Frame breakdown
 
