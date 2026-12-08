@@ -9,6 +9,7 @@
     ludens-core script <scene> <file> [-o <out>]
     ludens-core gui-move <scene> <handle> <x> <y> <z> [-o <out>]
     ludens-core commands                  (the command names `cmd` and `script` accept, one per line)
+    ludens-core registry                  (`<point> <name> <package>` for every registered command and graph type)
     ludens-core tables <schema> <table> [<schema> <table> ...]     validate data tables (#119); every error on stderr
     ludens-core tune   <schema> <table> <entry>.<field> <value> [...]   edit rows of a table in place, checked by the schema
     ludens-core session <scene> <file>    run a file of session lines (below) in one process; an error names its line
@@ -23,19 +24,24 @@ tick and keeps the old world when the new file does not load. Every line gets on
 messages framed by a u32 length), one peer at a time, so `ludens attach` drives a running core exactly as `session`
 does locally.
 
-A scene file is the flat text form of `embed.scene_io`. Commands and scripts edit in place unless `-o` names
+A scene file is the flat text form of `embed.scene_io`, with this repo's rows for the event sheet, the curve and the
+node graph (`editor/scene_text.mojo`). `check` also validates the graph against its registered type (#20) and fails
+naming each bad node; `save` prints the same problems as warnings and still writes, so a graph can be built one
+command at a time. Commands and scripts edit in place unless `-o` names
 another file; nothing is written when a command fails. `gui-move` goes through the GUI entry of the command
 layer and `cmd` through the CLI entry, so a test can compare the two across processes.
 
 Exit code: 0 ok, 1 error (message on stderr)."""
 from std.sys import argv, exit, stderr
-from editor.command import Standard
+from editor.command import Standard, StandardGraphs
+from editor.graph import graph_from_text, graph_to_text
 from game.eventsheet import Sheet
 from game.table import Table, check_refs, schema_from_text, table_from_text, table_load
 from game.tuning import Tuner
 from editor.state import Editor
 from editor.entry import cli_run_in, gui_move_body_in
 from editor.scene_text import (
+    GRAPH_PREFIX, curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines,
     scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows, sheet_to_rows, sheet_with_handles,
 )
 from embed.scene_io import export_scene, import_scene, scene_from_fields, scene_to_fields
@@ -94,6 +100,13 @@ def load(path: String) raises -> Editor:
         import_scene(w, doc)
         var ed = Editor(w^)
         ed.sheet_text = scene_sheet_from_text(text)
+        ed.curve = curve_from_text(text)
+        var graph_rows = numbered_rows(text, GRAPH_PREFIX)
+        if len(graph_rows) > 0:
+            try:
+                ed.graph = graph_from_text(rows_to_lines(graph_rows))
+            except e:
+                raise Error("graph rows: " + String(e))
         if ed.sheet_text.byte_length() > 0:
             try:
                 _ = scene_sheet(ed)  # a scene with a broken sheet does not load
@@ -167,6 +180,13 @@ def save(ed: Editor, path: String) raises:
     var rows = scene_to_fields(export_scene(ed.world))
     for r in sheet_to_rows(ed.sheet_text):  # the scene's event sheet goes back out as authored
         rows.append(r.copy())
+    for r in curve_to_rows(ed.curve):
+        rows.append(r.copy())
+    if len(ed.graph.nodes) > 0 or ed.graph.type_name.byte_length() > 0:
+        for r in lines_to_rows(graph_to_text(ed.graph), GRAPH_PREFIX):
+            rows.append(r.copy())
+        for msg in StandardGraphs.problems(ed.graph):
+            print("warning: graph:", msg, file=stderr)
     write_file(path, scene_rows_to_text(rows))
 
 
@@ -387,6 +407,12 @@ def run_command(args: List[String]) raises:
         if len(args) != 2:
             raise Error("usage: " + sub + " <scene>")
         var ed = load(args[1])
+        if sub == "check":
+            var problems = StandardGraphs.problems(ed.graph)
+            for msg in problems:
+                print(args[1] + ": graph `" + ed.graph.name + "`: " + msg, file=stderr)
+            if len(problems) > 0:
+                raise Error(String(len(problems)) + " problem(s) in the scene's graph")
         report(ed)
     elif sub == "list":
         if len(args) != 2:
@@ -517,6 +543,17 @@ def run_command(args: List[String]) raises:
         Standard.check()
         for n in Standard.names():
             print(n)
+    elif sub == "registry":
+        Standard.check()
+        StandardGraphs.check()
+        var names = Standard.names()
+        var sources = Standard.sources()
+        for i in range(len(names)):
+            print("command", names[i], sources[i])
+        var gnames = StandardGraphs.names()
+        var gsources = StandardGraphs.sources()
+        for i in range(len(gnames)):
+            print("graph_type", gnames[i], gsources[i])
     elif sub == "cmd":
         var dash = -1
         for i in range(len(args)):
@@ -587,7 +624,7 @@ def run_command(args: List[String]) raises:
         report(ed)
         save(ed, out_path(args, len(args), args[1]))
     else:
-        raise Error("unknown subcommand `" + sub + "` (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, cmd, script, session, serve, gui-move)")
+        raise Error("unknown subcommand `" + sub + "` (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, commands, registry, cmd, script, session, serve, gui-move)")
 
 
 def main():
