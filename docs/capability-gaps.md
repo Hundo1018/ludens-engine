@@ -119,7 +119,7 @@ were listed the same day and deliberately left off the roadmap for now.
 Assets today: converters for glb meshes, skins and clips, textures and wav (`scripts/assets/`), read through
 `app/assets.mojo`. Already planned: the asset database #12, textures and materials #16, packing #15, hot reload #14,
 fonts #116, data tables #119, automation and batch runs #115, frame budgets #123, scene merging #125, Android
-packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; none is built. Version control
+packaging #22 and #23. The items below had no issue. Put on the roadmap on 2026-11-23; #158 is built (2026-12-08). Version control
 for large binary files (LFS policy, asset locking) was considered and left off.
 
 | issue | area | what |
@@ -133,7 +133,7 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 | #155 | assets | starter asset pack for prototyping (CC0 or own work) |
 | #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps |
 | #157 | flow | level blockout (greybox) tools |
-| #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale |
+| #158 | flow | localization workflow: export, import, missing / stale / overflow checks, pseudo-locale: built, `docs/localization-workflow.md` |
 | #159 | flow | compliance checklists: platform requirements, age ratings, privacy inventory, accessibility |
 | #160 | flow | release pipeline: game versions, player changelog, store submission |
 
