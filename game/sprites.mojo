@@ -42,6 +42,7 @@ struct DrawLayers(Copyable, Movable):
     var parallax_x: List[Float64]
     var parallax_y: List[Float64]
     var y_sort: List[Bool]
+    var lit: List[Bool]  # 2D lights reach this layer (game/lights2d.mojo); off by default
 
     def __init__(out self):
         self.names = List[String]()
@@ -49,6 +50,7 @@ struct DrawLayers(Copyable, Movable):
         self.parallax_x = List[Float64]()
         self.parallax_y = List[Float64]()
         self.y_sort = List[Bool]()
+        self.lit = List[Bool]()
 
     @staticmethod
     def standard() -> Self:
@@ -67,6 +69,7 @@ struct DrawLayers(Copyable, Movable):
         self.parallax_x.append(parallax_x)
         self.parallax_y.append(parallax_y)
         self.y_sort.append(y_sort)
+        self.lit.append(False)
         return len(self.names) - 1
 
     def index(self, name: String) raises -> Int:
@@ -87,6 +90,10 @@ struct DrawLayers(Copyable, Movable):
 
     def set_y_sort(mut self, layer: Int, on: Bool):
         self.y_sort[layer] = on
+
+    def set_lit(mut self, layer: Int, on: Bool):
+        """Whether the 2D lights (game/lights2d.mojo) shade this layer. Unlit layers draw exactly as without lights."""
+        self.lit[layer] = on
 
 
 struct Sprite(Copyable, ImplicitlyCopyable, Movable):
@@ -248,14 +255,22 @@ def snap(v: Float64, ppu: Float64) -> Float64:
     return floor(v * ppu + 0.5) / ppu
 
 
-@fieldwise_init
 struct SpriteDraw(Copyable, ImplicitlyCopyable, Movable):
-    """One draw call: `count` records from `first`, all with the same atlas and blend mode."""
+    """One draw call: `count` records from `first`, all with the same atlas, blend mode and lighting (`lit`: on a layer
+    that 2D lights reach, game/lights2d.mojo)."""
 
     var atlas: Int
     var blend: Int
     var first: Int
     var count: Int
+    var lit: Bool
+
+    def __init__(out self, atlas: Int, blend: Int, first: Int, count: Int, lit: Bool = False):
+        self.atlas = atlas
+        self.blend = blend
+        self.first = first
+        self.count = count
+        self.lit = lit
 
 
 struct SpriteBatch(Movable):
@@ -283,6 +298,7 @@ struct SpriteBatch(Movable):
     def push_record(
         mut self, px: Float64, py: Float64, hw: Float64, hh: Float64, u0: Float32, v0: Float32, u1: Float32, v1: Float32,
         r: Float32, g: Float32, b: Float32, a: Float32, ox: Float64, oy: Float64, angle: Float64, atlas: Int, blend: Int, id: Int,
+        lit: Bool = False,
     ):
         """Appends one record (layout in the module docstring) and extends the last draw or starts a new one."""
         var k = len(self.ids)
@@ -304,10 +320,10 @@ struct SpriteBatch(Movable):
         self.records.append(Float32(atlas))
         self.ids.append(id)
         var nd = len(self.draws)
-        if nd > 0 and self.draws[nd - 1].atlas == atlas and self.draws[nd - 1].blend == blend:
+        if nd > 0 and self.draws[nd - 1].atlas == atlas and self.draws[nd - 1].blend == blend and self.draws[nd - 1].lit == lit:
             self.draws[nd - 1].count += 1
         else:
-            self.draws.append(SpriteDraw(atlas, blend, k, 1))
+            self.draws.append(SpriteDraw(atlas, blend, k, 1, lit))
 
     def push_sprite(
         mut self, s: Sprite, layers: DrawLayers, atlases: List[SpriteAtlas], cx: Float64, cy: Float64, ppu: Float64,
@@ -346,7 +362,9 @@ struct SpriteBatch(Movable):
             u0, u1 = u1, u0
         if s.flip_y:
             v0, v1 = v1, v0
-        self.push_record(px, py, hw, hh, u0, v0, u1, v1, s.r, s.g, s.b, s.a, ox, oy, s.angle, s.atlas, s.blend, s.id)
+        self.push_record(
+            px, py, hw, hh, u0, v0, u1, v1, s.r, s.g, s.b, s.a, ox, oy, s.angle, s.atlas, s.blend, s.id, layers.lit[s.layer],
+        )
 
     def build(
         mut self,

@@ -457,7 +457,7 @@ def push_tiles(
                 v0, v1 = v1, v0
             batch.push_record(
                 x, y, Float64(f.w) * 0.5 / ppu, Float64(f.h) * 0.5 / ppu, u0, v0, u1, v1, 1.0, 1.0, 1.0, 1.0,
-                0.0, 0.0, 0.0, ts.atlas, BLEND_ALPHA, -1,
+                0.0, 0.0, 0.0, ts.atlas, BLEND_ALPHA, -1, layers.lit[l.layer],
             )
 
 
