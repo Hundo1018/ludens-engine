@@ -20,7 +20,8 @@ Other people's game-development agent skills (genres, game feel, input, saves, A
 `docs/external-skills.toml` pins each one to a commit and maps its concepts to Ludens modules, and
 `.claude/skills/ludens-skill-router` fetches one when a request needs it (`scripts/external_skills.py route`, `fetch`).
 
-`llms.txt` lists every doc with its title. All three files are written by `scripts/features.py`; never edit them.
+`llms.txt` lists every doc with its title. All three files are written by `scripts/features.py` on main (CI); never edit
+or commit them.
 
 ## Where the code is
 
@@ -113,8 +114,10 @@ change that adds the feature.
   tables, the feature index) and `pixi run -e wasm check-layout`. `pixi run -e wasm install-hooks` makes git run them.
 - Directory rules (`README.md` "Rules", `scripts/check_layout.py`): `ui/` and `platform/` stand alone, the renderer
   knows no game, no concrete game outside the shell.
-- After changing a module docstring, a doc, a test's imports or `deps.lock`: `bash scripts/deps.sh` then
-  `pixi run -e wasm features`, and commit the three generated files with the change.
+- The feature index (`docs/FEATURES.md`, `docs/features.json`, `llms.txt`) is written on main by CI after every push
+  (`.github/workflows/features.yml`); a branch keeps main's version (lint checks it). Run `pixi run -e wasm features`
+  locally to search, but do not commit the three files: `git checkout origin/main -- docs/FEATURES.md
+  docs/features.json llms.txt` before committing.
 - A new doc in `docs/` must be linked from this file or `README.md` (`lint` checks it).
 - Commits: Conventional Commits with the package as scope, e.g. `feat(game): ...`, `docs: ...`; the commit-msg hook
   checks it. Branches: `feature/<issue>-<topic>`.

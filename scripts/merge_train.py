@@ -7,7 +7,8 @@ the merges locally instead, in the given order, onto one branch cut from origin/
 
   build   merge each PR head into feature/merge-train-<date> (`git merge --no-ff`, so every PR head stays an
           ancestor and GitHub marks the PR merged when the train lands). Conflicts are resolved only where it is
-          safe: a generated file takes either side and is rebuilt by --regen at the end; a hunk where both sides
+          safe: a generated file takes either side and is rebuilt by --regen at the end (or, with
+          --generated-from-main, set back to main's version for files CI writes on main); a hunk where both sides
           only inserted lines (base empty) keeps both, a hunk of Markdown table rows merges row by row (keyed by the first cell), and the file must still parse (YAML, TOML, JSON; Markdown
           tables keep their column count). Anything else: that PR is left out and reported.
   push    push the train branch and open (or update) one PR for it; its CI is the only full run of the night.
@@ -285,6 +286,11 @@ def build(a):
             git(repo, "commit", "-q", "--no-edit", "-m", msg + "\n\nmerge train: kept both sides in " + ", ".join(done))
             merged.append(n)
             auto[n] = done
+    if a.generated_from_main and generated and merged:
+        # The repo's CI writes these on main after the merge; the train keeps main's version.
+        git(repo, "checkout", "origin/main", "--", *generated)
+        if git(repo, "diff", "--cached", "--quiet", check=False).returncode:
+            git(repo, "commit", "-q", "-m", "chore: keep main's " + ", ".join(generated) + " (CI writes them on main)")
     regen = None
     if a.regen and merged:
         r = run(a.regen, cwd=repo, check=False, shell=True)
@@ -408,6 +414,8 @@ def main():
     b.add_argument("--auto-order", action="store_true", help="put stacked PRs after the PRs they contain")
     b.add_argument("--generated", help="comma-separated paths rebuilt by --regen")
     b.add_argument("--regen", help="shell command, run in the repo after the merges")
+    b.add_argument("--generated-from-main", action="store_true",
+                   help="end with main's version of --generated (for files CI writes on main) instead of --regen")
     b.add_argument("--check", help="shell command, run in the repo at the end (lint)")
     p = sub.add_parser("push")
     p.add_argument("--repo", required=True)
