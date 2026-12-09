@@ -147,7 +147,7 @@ particles-same = "python3 scripts/particles_same.py"
 test-tier2 = "python3 scripts/test_native.py terrain decals_trails"
 # #191: 2D sprites and tilemaps: draw order, batching, flipbooks, pixel snapping, autotiling, collision rectangles, the atlas
 # packer and the Tiled converter (same bytes twice) and their readers
-test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/assets/convert_tilemap.py --selftest --keep build/tilemap_selftest && python3 scripts/test_native.py sprites tilemap lights2d"
+test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/assets/convert_tilemap.py --selftest --keep build/tilemap_selftest && python3 scripts/assets/convert_dragonbones.py --selftest --keep build/skel_selftest && python3 scripts/assets/convert_spine.py --selftest && python3 scripts/test_native.py sprites tilemap lights2d skeleton2d"
 # #191: sprite draw order and records, native against wasm64 (equal bytes)
 sprites-same = "python3 scripts/sprites_same.py"
 # #191: the sprite pass on lavapipe (exact texels, flips, tint, alpha, order, parallax, additive, tile layers, draw counts, frame cost)
@@ -225,6 +225,8 @@ test-net = "node tests/test_net.mjs"
 # and TCP on loopback; then the local identity, achievements, cloud save and lobby implementations.
 test-transport = "python3 scripts/test_native.py platform_transport platform_services platform_save platform_device platform_store"
 test-build = "python3 tests/test_build.py"
+test-import = "python3 tests/test_import.py"
+import-bench = "python3 scripts/import_bench.py"
 # #115 (E21): window.game under node, divergence trace, `ludens sim` batch runner (docs/automation.md); builds build/app.wasm first.
 test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["build-wasm"] }
 # #117 (E23): axes, gamepad / on-screen pad events, rebinding and the saved profile through window.game (docs/input.md); builds build/app.wasm first.

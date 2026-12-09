@@ -33,6 +33,7 @@ struct Editor(Movable):
     var redo_order: List[Int]
     var steps_at_begin: Int
     var sheet_text: String  # the scene's event sheet as authored (bodies as `@<i>`); empty = none
+    var asset_text: String  # the scene's `asset.<name> = <path>` rows as authored (editor.scene_text); empty = none
 
     def __init__(out self, var world: EmbedWorld):
         self.world = world^
@@ -50,6 +51,7 @@ struct Editor(Movable):
         self.redo_order = List[Int]()
         self.steps_at_begin = 0
         self.sheet_text = String()
+        self.asset_text = String()
 
     def __init__(out self, *, deinit move: Self):
         self.world = move.world^
@@ -67,6 +69,7 @@ struct Editor(Movable):
         self.redo_order = move.redo_order^
         self.steps_at_begin = move.steps_at_begin
         self.sheet_text = move.sheet_text^
+        self.asset_text = move.asset_text^
 
     # ---- play in editor: run the world, then put it back exactly as it was
 
