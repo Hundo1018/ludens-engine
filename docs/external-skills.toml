@@ -282,6 +282,68 @@ reviewed = "38c4a02"
 "validator accepts complementary conditions" = "ludens-engine#304"
 "typewriter reveal and skip-read" = "ludens-engine#216"
 
+# ---- art and shaders ----------------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/create-game-assets"
+source = "gamedev"
+path = "skills/disciplines/create-game-assets/SKILL.md"
+sha256 = "64149a73a3fc1fad29d41b986b24a10943ac96f78b39aa7818faa7a526511606"
+when = ["art", "art style", "art direction", "style guide", "sprites", "sprite sheet", "pixel art", "tileset", "icons", "textures", "game art", "美術", "美术", "畫風", "画风", "像素風", "像素风", "像素美術", "素材", "貼圖", "贴图", "圖示"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"sprite sheet packed onto one page with pivots" = "engine:game.sprite_atlas SpriteAtlas,AtlasFrame,parse_latlas"
+"atlas edges extruded against bleeding" = "engine:game.sprite_atlas SpriteAtlas"
+"nearest filtering and integer scale for pixel art" = "engine:game.sprites PixelGrid,snap"
+"pixel art drawn without filtering" = "engine:app.sprite_pass SpritePass,add_atlas"
+"tileset tested as a repeat" = "engine:game.tilemap TileMap,TileSet,autotile"
+"animation strip frames and timing" = "engine:game.flipbook Flipbook"
+"UI art: images and nine-slice panels" = "engine:ui.image ImageAtlas,nine_slice_quads"
+"text stays code-native" = "engine:ui.sdf_font SdfFont"
+"parallax background layers" = "engine:game.sprites DrawLayers,set_parallax"
+
+[skill.game]
+"style guide, palette roles, hero asset" = "art direction is the game's; write it beside the asset manifest"
+"asset manifest with source, licence and changes" = "the game's assets/manifest.toml (ludens-playground: scripts/fetch_assets.py, CREDITS.md); shipped list: scripts/third_party.py"
+"pack frames into an atlas" = "python3 scripts/assets/pack_atlas.py (a TOML list of [[image]] with pivot and duration_ms; it prints the extrude check)"
+"size and power-of-two rules" = "python3 scripts/assets/validate.py check (docs/asset-rules.md)"
+"contact sheet and in-game check at native resolution" = "a headless frame of the game (scripts/game_run.mjs, ludens-check-game)"
+"3D models and LODs" = "scripts/assets/convert_glb.py and validate.py mesh rules"
+
+[skill.gaps]
+"fake transparency (opaque RGBA), colour count, block-size multiples" = "ludens-engine#310"
+"record which shipped assets are AI-generated (Steam survey)" = "ludens-engine#310"
+"normal maps for sprites" = "ludens-engine#218"
+
+[[skill]]
+id = "gamedev/shader-programming"
+source = "gamedev"
+path = "skills/disciplines/shader-programming/SKILL.md"
+sha256 = "6030cc5f4abbded4c45b5004509228ec7d16dba1dc8e949c8d8680e0d14962ff"
+when = ["shader", "shaders", "glsl", "hlsl", "wgsl", "dissolve", "fresnel", "rim light", "vignette", "color grading", "colour grading", "post effect", "post-processing", "toon shading", "著色器", "着色器", "溶解", "描邊", "描边", "邊緣光", "边缘光", "後處理", "后处理", "暈影", "調色"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"surface effect as a fragment function (3D)" = "engine:app.material Material,Materials,Surface"
+"fresnel rim from the surface normal" = "engine:app.material Surface"
+"full-screen effect in its own stage" = "engine:app.post Style,Stage,ThenPost"
+"vignette" = "engine:app.post vignette"
+"noise for dissolve and procedural looks" = "engine:app.post fbm,vnoise,hash21"
+"edge detection outline (screen space)" = "engine:app.post sobel,edge"
+"colour grading with a LUT" = "engine:app.post_fx LutStyle,neutral_lut,graded_lut"
+"bloom" = "engine:app.post_fx Bloom"
+"cel shading and thick outlines (3D)" = "engine:app.styles_material MatCel,MatHullThick"
+"sprite tint and additive glow" = "engine:game.sprites Sprite"
+
+[skill.game]
+"GLSL and HLSL snippets" = "Ludens shaders are WGSL: mix, step, smoothstep, clamp, fract and discard keep their names; texture(t, uv) is textureSample(t, s, uv); vec4 is vec4<f32>"
+"compile check" = "wgpu validates WGSL when the pipeline is made: run the game's native test (lavapipe in CI) and the web build"
+"endpoint checks (dissolve 0 shows no edge, vignette 0 leaves the image)" = "a native test that renders a frame and compares pixels, like app/post_fx_pixels.mojo"
+
+[skill.gaps]
+"per-sprite dissolve, outline, hit flash, scrolling UVs" = "ludens-engine#309"
+
 # ---- route cases --------------------------------------------------------------------------------------------------
 # [[case]] brief -> the skills `route` must pick (as a set; max 3). `when` entries with non-ASCII characters match as
 # substrings (Chinese has no spaces), ASCII ones as whole words. `check` runs them, so a change to a `when` list
@@ -328,3 +390,13 @@ expect = ["gamedev/visual-novel", "gamedev/dialogue-systems", "gamedev/save-syst
 [[case]]
 brief = "幫我把 CI 的快取設定改好"
 expect = []
+
+# Art for any of these games: the two skills the user added on 2026-12-09.
+
+[[case]]
+brief = "a pixel art art style for the roguelike: a style guide, sprites and a tileset from licensed packs, and a dissolve shader when an enemy dies"
+expect = ["gamedev/create-game-assets", "gamedev/shader-programming", "gamedev/roguelike"]
+
+[[case]]
+brief = "幫這幾款遊戲做統一的像素美術風格和素材，角色消失時用溶解著色器，畫面加暈影後處理"
+expect = ["gamedev/create-game-assets", "gamedev/shader-programming"]
