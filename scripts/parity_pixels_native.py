@@ -52,6 +52,14 @@ def main() -> int:
     r = subprocess.run([str(ROOT / "build/tier2_pixels"), str(ROOT / "build/tier2_native.rgba")],
                        capture_output=True, text=True, env=env, check=False)
     print((r.stdout + r.stderr).strip()[-600:])
+    if r.returncode:
+        return r.returncode
+    # #191, #218: the 2D frame (app/sprite_frame.mojo), 480 x 270, same device and driver
+    entry_build("app/sprite_pixels.mojo", [eng, wg, ma, Path(".")], [eng, wg, ma, ma / "examples/web", ROOT / "app", ROOT],
+                "--target", "native", "-o", "build/sprite_pixels")
+    r = subprocess.run([str(ROOT / "build/sprite_pixels"), str(ROOT / "build/sprites_native.rgba")],
+                       capture_output=True, text=True, env=env, check=False)
+    print((r.stdout + r.stderr).strip()[-600:])
     return r.returncode
 
 
