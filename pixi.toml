@@ -12,9 +12,9 @@ mojo = "==1.2.0"
 # wasm64 build and the parity gate: dev-only, see wasm.toml.
 [feature.wasm.dependencies]
 python = ">=3.11"
-clang = "23.1.4.*"
-lld = "23.1.4.*"
-llvm-tools = "23.1.4.*"
+clang = "23.1.5.*"
+lld = "23.1.5.*"
+llvm-tools = "23.1.5.*"
 nodejs = "24.*"
 # scripts/assets/convert_texture.py resizes with Lanczos; the output bytes are only stable for a fixed Pillow (issue #12).
 pillow = "==13.0.0"
