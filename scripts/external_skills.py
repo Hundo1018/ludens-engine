@@ -2,6 +2,8 @@
 
     python3 scripts/external_skills.py route "a roguelike with permadeath and procedural floors"
     python3 scripts/external_skills.py fetch gamedev/roguelike      # prints the cached SKILL.md path
+    python3 scripts/external_skills.py fetch omer/vfx-realtime --all-files   # also its pinned reference files
+    python3 scripts/external_skills.py files minimax/shader-dev       # the extra files a skill pins
     python3 scripts/external_skills.py check                       # the index against docs/features.json (lint)
     python3 scripts/external_skills.py gaps                        # concepts the engine lacks, most-named first
     python3 scripts/external_skills.py bump gamedev [SHA]          # move a source, rewrite sha256, list changed skills
@@ -87,6 +89,8 @@ def check(idx: dict, mods: dict[str, set[str]]) -> list[str]:
             errs.append(f"{where}: kind {s['kind']!r} not in {sorted(KINDS)}")
         if s.get("kind") == "mcp" and not s.get("mcp"):
             errs.append(f"{where}: kind mcp needs mcp = <package>")
+        for name, value in s.get("api", {}).items():
+            errs += target_errors(f"{where}: api {name!r}", value.split("; ")[0], mods, api=True)
     seen: set[str] = set()
     for k in idx.get("skill", []):
         sid = k.get("id", "?")
@@ -112,17 +116,12 @@ def check(idx: dict, mods: dict[str, set[str]]) -> list[str]:
         if src and not src.get("sha", "").startswith(k.get("reviewed", "-")):
             errs.append(f"{where}: reviewed {k.get('reviewed')} is not the source sha; review the tables, then set it")
         for concept, target in k.get("maps", {}).items():
-            m = TARGET.match(target)
-            if not m:
-                errs.append(f"{where}: maps {concept!r}: {target!r} is not '<engine|core>:<module> [Name,...]'")
-                continue
-            key = f"{m.group(1)}:{m.group(2)}"
-            if key not in mods:
-                errs.append(f"{where}: maps {concept!r}: no module {key} in docs/features.json")
-                continue
-            for name in (m.group(3) or "").split(",") if m.group(3) else []:
-                if name not in mods[key]:
-                    errs.append(f"{where}: maps {concept!r}: {key} has no public name or method {name}")
+            errs += target_errors(f"{where}: maps {concept!r}", target, mods)
+        for rel, digest in k.get("files", {}).items():
+            if rel.startswith("/") or ".." in rel.split("/") or rel == "SKILL.md":
+                errs.append(f"{where}: files {rel!r} must be a path below the skill's folder")
+            if not re.match(r"^[0-9a-f]{64}$", digest):
+                errs.append(f"{where}: files {rel!r}: sha256 must be 64 lowercase hex digits")
         for concept, issue in k.get("gaps", {}).items():
             if not ISSUE.match(issue):
                 errs.append(f"{where}: gaps {concept!r}: {issue!r} is not 'ludens-<repo>#<n>'; file the issue first")
@@ -131,6 +130,40 @@ def check(idx: dict, mods: dict[str, set[str]]) -> list[str]:
         if sorted(got) != sorted(c["expect"]):
             errs.append(f"case {c['brief'][:50]!r}...: route gives {got}, expected {c['expect']}")
     return errs
+
+
+def target_errors(where: str, target: str, mods: dict[str, set[str]], api: bool = False) -> list[str]:
+    """Problems with one `maps` target, or one `[source.api]` value (which may also be an issue, `offline: ...` or
+    `n/a: ...`)."""
+    if api and (ISSUE.match(target.split(" ")[0]) or target.startswith(("offline: ", "n/a: "))):
+        return []
+    m = TARGET.match(target)
+    if not m:
+        what = "'<engine|core>:<module> [Name,...]'" + (", 'ludens-<repo>#<n>', 'offline: ...' or 'n/a: ...'" if api else "")
+        return [f"{where}: {target!r} is not {what}"]
+    key = f"{m.group(1)}:{m.group(2)}"
+    if key not in mods:
+        return [f"{where}: no module {key} in docs/features.json"]
+    return [f"{where}: {key} has no public name or method {n}" for n in (m.group(3) or "").split(",")
+            if n and n not in mods[key]]
+
+
+def api_rows(idx: dict, k: dict, text: str | None) -> list[tuple[str, str]]:
+    """The `[source.api]` rows of the skill's source (another engine's names -> Ludens) that its file uses: a row whose
+    last dotted part (`THREE.Mesh` -> `Mesh`) occurs in `text` as a word; every row when the file is not at hand."""
+    rows = sources(idx)[k["source"]].get("api", {})
+    if text is None:
+        return list(rows.items())
+    return [(n, v) for n, v in rows.items() if re.search(r"\b" + re.escape(n.split(".")[-1]) + r"\b", text)]
+
+
+def extra_lines(idx: dict, k: dict, text: str | None, sep: str) -> list[str]:
+    out = [f"  api    {n} {sep} {v}" for n, v in api_rows(idx, k, text)]
+    files = list(k.get("files", {}))
+    if files:
+        shown = ", ".join(files) if len(files) <= 8 else f"{len(files)} files ({files[0]}, ...; list: files {k['id']})"
+        out.append(f"  files  pinned beside it, fetch with --file PATH or --all-files: {shown}")
+    return out
 
 
 # ---- route ----------------------------------------------------------------------------------------------------------
@@ -170,6 +203,12 @@ def print_route(idx: dict, brief: str, limit: int) -> int:
         for title, table in (("ludens", "maps"), ("game", "game"), ("gap", "gaps")):
             for concept, value in k.get(table, {}).items():
                 print(f"  {title:6s} {concept}: {value}")
+        try:
+            text = fetch(idx, k["id"], offline=True).read_text(encoding="utf-8", errors="replace")
+        except (OSError, SystemExit):
+            text = None
+        for line in extra_lines(idx, k, text, ":"):
+            print(line)
     return 0
 
 
@@ -217,14 +256,18 @@ def hook_text(idx: dict, prompt: str, session: str, limit: int = 3) -> str:
         if k["id"] in seen:
             again.append(k["id"])
             continue
+        text = None
         try:
-            where = f"file: {fetch(idx, k['id'])}"
+            path = fetch(idx, k["id"])
+            where = f"file: {path}"
+            text = path.read_text(encoding="utf-8", errors="replace")
         except (OSError, SystemExit) as e:  # offline, or the cached file changed: still give the tables
             where = f"not fetched ({str(e)[:80]}); run: python3 scripts/external_skills.py fetch {k['id']}"
         lines.append(f"## {k['id']} @{src['sha'][:7]} ({src['repo']}, {src['license']})  {where}")
         for title, table in (("ludens", "maps"), ("game", "game"), ("gap", "gaps")):
             for concept, value in k.get(table, {}).items():
                 lines.append(f"  {title:6s} {concept} -> {value}")
+        lines += extra_lines(idx, k, text, "->")
     if again:
         lines.append("Announced earlier in this session (read them again if needed): " + ", ".join(again))
     seen_file.parent.mkdir(parents=True, exist_ok=True)
@@ -316,21 +359,28 @@ def download(url: str) -> bytes:
         return r.read()
 
 
-def fetch(idx: dict, sid: str, offline: bool = False) -> Path:
+def fetch(idx: dict, sid: str, offline: bool = False, file: str | None = None) -> Path:
+    """Cache and return the skill's SKILL.md, or with `file` one of the extra files its `[skill.files]` pins (a path
+    relative to the SKILL.md's folder), checked against its sha256."""
     k = skills(idx).get(sid)
     if k is None:
         raise SystemExit(f"fetch: unknown skill {sid!r}; ids: {', '.join(sorted(skills(idx)))}")
     src = sources(idx)[k["source"]]
-    dest = cache_dir() / f"{src['repo'].replace('/', '__')}@{src['sha'][:12]}" / k["path"]
+    path, want = k["path"], k.get("sha256")
+    if file is not None:
+        if file not in k.get("files", {}):
+            raise SystemExit(f"fetch: {sid} pins no file {file!r}; pinned: {', '.join(k.get('files', {})) or 'none'}")
+        path, want = str(Path(k["path"]).parent / file), k["files"][file]
+    dest = cache_dir() / f"{src['repo'].replace('/', '__')}@{src['sha'][:12]}" / path
     if dest.exists():
         data = dest.read_bytes()
     elif offline:
-        raise SystemExit(f"fetch: {sid} is not cached and --offline was given ({dest})")
+        raise SystemExit(f"fetch: {sid} {file or ''} is not cached and --offline was given ({dest})")
     else:
-        data = download(raw_url(src, k["path"]))
+        data = download(raw_url(src, path))
     digest = hashlib.sha256(data).hexdigest()
-    if k.get("sha256") and digest != k["sha256"]:
-        raise SystemExit(f"fetch: {sid}: sha256 {digest} does not match the index {k['sha256']}; not written")
+    if want and digest != want:
+        raise SystemExit(f"fetch: {sid} {file or ''}: sha256 {digest} does not match the index {want}; not written")
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as t:
@@ -355,6 +405,12 @@ def gaps(idx: dict) -> list[tuple[str, list[str], list[str]]]:
 # ---- bump -----------------------------------------------------------------------------------------------------------
 
 
+def k_files(part: str) -> dict[str, str]:
+    """The `[skill.files]` table of one `[[skill]]` block of the index text."""
+    m = re.search(r"^\[skill\.files\]\n(.*?)(?=^\[|\Z)", part, re.M | re.S)
+    return tomllib.loads(m.group(1)) if m else {}
+
+
 def bump(index: Path, source_id: str, new_sha: str | None) -> list[str]:
     """Pin `source_id` to `new_sha` (default: keep its sha) and rewrite every sha256 of its skills.
 
@@ -374,10 +430,16 @@ def bump(index: Path, source_id: str, new_sha: str | None) -> list[str]:
         if k["source"] != source_id:
             continue
         digest = hashlib.sha256(download(raw_url(src, k["path"], sha))).hexdigest()
-        if digest != k.get("sha256"):
-            changed.append(k["id"])
+        same = digest == k.get("sha256")
         part = re.sub(r'^sha256 = "[0-9a-f]*"$', f'sha256 = "{digest}"', part, count=1, flags=re.M)
-        if digest == k.get("sha256") or not k.get("sha256"):
+        for rel, old in k_files(part).items():  # a changed extra file needs the same review as a changed SKILL.md
+            new = hashlib.sha256(download(raw_url(src, str(Path(k["path"]).parent / rel), sha))).hexdigest()
+            if new != old:
+                same = False
+                part = part.replace(f'"{rel}" = "{old}"', f'"{rel}" = "{new}"', 1)
+        if not same:
+            changed.append(k["id"])
+        if same or not k.get("sha256"):
             part = re.sub(r'^reviewed = "[0-9a-f]+"$', f'reviewed = "{sha[:7]}"', part, count=1, flags=re.M)
         parts[i] = part
     text = "[[skill]]\n".join(parts)
@@ -457,6 +519,17 @@ def selftest() -> int:
     expect(any(e.startswith("case ") for e in check(idx, mods)), "a failing route case is reported")
     del idx["case"]
     expect([i for i, _, _ in gaps(idx)][0] == "ludens-core#175", "gap named by two skills comes first")
+    api = tomllib.loads((SELFTEST_INDEX % (good, good)).replace('kind = "skills"\n', 'kind = "skills"\n\n[source.api]\n'
+                        '"THREE.Mesh" = "core:gameplay.movement Mover; a note"\n"Line" = "ludens-engine#314 lines"\n'
+                        '"GLSL3" = "n/a: WGSL"\n', 1))
+    expect(check(api, mods) == [], f"api rows of each kind pass: {check(api, mods)}")
+    expect([n for n, _ in api_rows(api, skills(api)["x/plat"], "new THREE.Mesh()")] == ["THREE.Mesh"],
+           "api rows are the names the file uses")
+    bad = tomllib.loads((SELFTEST_INDEX % (good, good)).replace('kind = "skills"\n', 'kind = "skills"\n\n[source.api]\n'
+                        '"Mesh" = "core:gameplay.movement Gone"\n', 1))
+    expect(any("api 'Mesh'" in e for e in check(bad, mods)), "an api row naming a missing name is reported")
+    bad = tomllib.loads(SELFTEST_INDEX % (good, good) + '\n[skill.files]\n"../x.md" = "abc"\n')
+    expect(len([e for e in check(bad, mods) if "files" in e]) == 2, "a file outside the folder or a bad sha is reported")
 
     with tempfile.TemporaryDirectory() as d:
         os.environ["LUDENS_SKILL_CACHE"] = d
@@ -505,6 +578,18 @@ def selftest() -> int:
         expect(check_hooks(root) == [], f"wired hook files pass: {check_hooks(root)}")
         (root / ".codex/hooks.json").write_text("{}")
         expect(len(check_hooks(root)) == 1, "a missing hook is reported")
+        ref = b"# reference\n"
+        idx3 = tomllib.loads(SELFTEST_INDEX % (hashlib.sha256(body).hexdigest(), good)
+                             + f'\n[skill.files]\n"refs/r.md" = "{hashlib.sha256(ref).hexdigest()}"\n')
+        rdest = Path(d) / "o__r@0123456789ab" / "b/refs/r.md"  # [skill.files] above landed in the last skill, x/vn
+        rdest.parent.mkdir(parents=True)
+        rdest.write_bytes(ref)
+        expect(fetch(idx3, "x/vn", offline=True, file="refs/r.md") == rdest, "a pinned extra file is fetched beside it")
+        try:
+            fetch(idx3, "x/vn", offline=True, file="other.md")
+            fails.append("an unpinned extra file must be refused")
+        except SystemExit:
+            pass
         dest.write_bytes(b"changed")
         try:
             fetch(idx2, "x/plat", offline=True)
@@ -514,7 +599,7 @@ def selftest() -> int:
     if fails:
         print("external_skills selftest FAILED:\n  " + "\n  ".join(fails))
         return 1
-    print("external_skills selftest ok (24 cases)")
+    print("external_skills selftest ok (30 cases)")
     return 0
 
 
@@ -530,6 +615,10 @@ def main() -> int:
     f = sub.add_parser("fetch")
     f.add_argument("id")
     f.add_argument("--offline", action="store_true")
+    f.add_argument("--file", help="one of the extra files the skill pins ([skill.files])")
+    f.add_argument("--all-files", action="store_true", help="the SKILL.md and every extra file it pins")
+    fl = sub.add_parser("files")
+    fl.add_argument("id")
     sub.add_parser("check")
     sub.add_parser("gaps")
     h = sub.add_parser("hook", help="prompt hook of any agent: JSON event on stdin, JSON context on stdout")
@@ -550,7 +639,15 @@ def main() -> int:
     if a.cmd == "route":
         return print_route(idx, a.brief, a.max)
     if a.cmd == "fetch":
-        print(fetch(idx, a.id, a.offline))
+        print(fetch(idx, a.id, a.offline, a.file))
+        if a.all_files:
+            for rel in skills(idx)[a.id].get("files", {}):
+                print(fetch(idx, a.id, a.offline, rel))
+        return 0
+    if a.cmd == "files":
+        k = skills(idx).get(a.id) or {}
+        for rel in k.get("files", {}):
+            print(rel)
         return 0
     if a.cmd == "gaps":
         for issue, concepts, ids in gaps(idx):
