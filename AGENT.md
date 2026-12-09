@@ -54,6 +54,7 @@ Other people's game-development agent skills (genres, game feel, input, saves, A
 | Dialogue text: markup, variables, plural and select forms, typewriter, wave and shake | `docs/rich-text.md` | `game/rich_text.mojo` |
 | Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |
 | Game feel: hitstop, slow motion, screen shake, rumble patterns | `docs/game-feel.md` | `game/feel.mojo`, `game/camera_shake.mojo` |
+| 2D skeletal animation (DragonBones and Spine import) | `docs/2d.md` (Skeletons) | `game/skeleton2d.mojo`, `scripts/assets/convert_dragonbones.py`, `scripts/assets/convert_spine.py` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
