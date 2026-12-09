@@ -17,8 +17,10 @@ Each check prints its own findings under its line. The checks (ported from luden
   features     docs/FEATURES.md, docs/features.json and llms.txt are what scripts/features.py writes (exports
                build/deps/ludens-core through scripts/deps.sh first when it is missing)
   doc-links    every docs/*.md is named in README.md or AGENT.md (scripts/doc_links.py)
+  external-skills docs/external-skills.toml against docs/features.json, and its route cases (#257)
   third-party  shell/android/licenses/wgpu-native.txt is for the pinned wgpu-native (scripts/third_party.py)
-  selftests    the selftests of code_rules, stale_refs, features, doc_links, hooks, third_party and play_policy
+  selftests    the selftests of code_rules, stale_refs, features, doc_links, external_skills, hooks, third_party and
+               play_policy
 
 CI runs it in the `directory rules` job (.github/workflows/editor.yml), next to check-layout.
 """
@@ -47,6 +49,7 @@ CHECKS = {
     "gen-strings": lambda: [PY, "scripts/loc.py", "gen", "game/data/strings", "--func", "demo_localizer", "-o", "game/demo_strings.mojo", "--check"],
     "features": lambda: [PY, "scripts/features.py", "--check"],
     "doc-links": lambda: [PY, "scripts/doc_links.py"],
+    "external-skills": lambda: [PY, "scripts/external_skills.py", "check"],
     "third-party": lambda: [PY, "scripts/third_party.py", "--check"],
     "selftests": lambda: None,
 }
@@ -63,8 +66,8 @@ def run(argv: list[str]) -> tuple[bool, str]:
 def run_check(name: str) -> tuple[bool, str]:
     if name == "selftests":
         outs, ok = [], True
-        for s in ("scripts/code_rules.py", "scripts/stale_refs.py", "scripts/features.py", "scripts/doc_links.py", "scripts/hooks.py",
-                  "scripts/third_party.py", "scripts/play_policy.py"):
+        for s in ("scripts/code_rules.py", "scripts/stale_refs.py", "scripts/features.py", "scripts/doc_links.py",
+                  "scripts/external_skills.py", "scripts/hooks.py", "scripts/third_party.py", "scripts/play_policy.py"):
             good, out = run([PY, s, "--selftest"])
             ok = ok and good
             if not good:
