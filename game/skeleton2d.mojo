@@ -1,10 +1,12 @@
-"""2D skeletal animation (#218): bones, slots with image attachments, keyed animations, crossfades, and the sprites a
-pose turns into. Read from `.lskel` v1, written by `scripts/assets/convert_dragonbones.py` from DragonBones JSON.
+"""2D skeletal animation (#218): bones, slots with image or mesh attachments, keyed animations, crossfades, and the
+sprites and skinned meshes a pose turns into. Read from `.lskel` (layout in scripts/assets/lskel.py), written by
+`scripts/assets/convert_dragonbones.py` from DragonBones JSON and `scripts/assets/convert_spine.py` from Spine JSON.
 
 Data (`SkeletonData`): bones in parent-first order, each with a setup transform relative to its parent (x, y in world
 units with y up, rotation in radians counter-clockwise, scale x / y); slots (draw order back to front), each on a bone
 with a setup attachment and colour; attachments (an atlas frame by name, placed relative to the slot's bone with the
-image centre at x, y); animations made of timelines. A timeline changes one bone's translation (added to the setup),
+image centre at x, y), or meshes (`Mesh2D`, from `.lskel` v2: vertices bound to one or more bones with weights, texture
+coordinates across the attachment's frame, triangles); animations made of timelines. A timeline changes one bone's translation (added to the setup),
 rotation (added) or scale (multiplied), or one slot's attachment (stepped) or colour (multiplied). Keys carry a time
 in milliseconds and a curve to the next key: linear, stepped, or a cubic Bezier from (0, 0) to (1, 1) as DragonBones
 writes it (`curve: [x1, y1, x2, y2]`).
@@ -18,7 +20,10 @@ match.
 Playing (`SkelPlayer`): fixed ticks, time from integers (ticks * 1000 / tick_hz ms), loops or a count of plays,
 `play(anim, fade_ticks)` crossfades from the current animation over that many ticks.
 
-Drawing: `push_sprites(data, world, slot_state, ...)` appends one `Sprite` per visible slot. The parts of one skeleton
+Drawing: `push_sprites(data, world, slot_state, ...)` appends one `Sprite` per visible slot with an image attachment;
+`push_skeleton(..., sprites, meshes)` does the same and also skins mesh attachments into `SpriteMeshes` (each vertex
+is the weighted sum of its bones' world transforms applied to its bone-space position, linear blend skinning), with
+a sprite per mesh at the root so it keeps its place in the draw order. The parts of one skeleton
 share `sort_y` (the root's y) and take ids `id_base + slot`, so in a y-sorted layer the skeleton sorts as one object
 and its parts keep slot order (keep `id_base` of two skeletons at least the slot count apart). Flipping the root on x
 mirrors positions, negates angles and flips every part's image.
@@ -30,9 +35,10 @@ from std.memory import bitcast
 
 from geometry.trig import cos as tcos, sin as tsin
 from game.sprite_atlas import SpriteAtlas
-from game.sprites import Sprite
+from game.sprites import Sprite, SpriteMeshes
 
 comptime LSKEL_VERSION = 1
+comptime LSKEL_VERSION_MESH = 2
 comptime TL_TRANSLATE = 0
 comptime TL_ROTATE = 1
 comptime TL_SCALE = 2
@@ -77,6 +83,49 @@ struct Attachment2D(Copyable, Movable):
     var sx: Float64
     var sy: Float64
     var frame: Int  # atlas frame index after `bind`; -1 before
+    var mesh: Int  # index into SkeletonData.meshes; -1: an image placed by x, y, rot, sx, sy
+
+
+struct Mesh2D(Copyable, Movable):
+    """A mesh attachment: vertex k has influences start[k] ..< start[k + 1] (bone, x, y in that bone's space,
+    weight), texture coordinates u[k], v[k] across the frame (0..1, v down); `tris` lists vertices, three per
+    triangle."""
+
+    var attachment: Int
+    var start: List[Int]
+    var bone: List[Int]
+    var x: List[Float64]
+    var y: List[Float64]
+    var w: List[Float64]
+    var u: List[Float32]
+    var v: List[Float32]
+    var tris: List[Int]
+
+    def __init__(out self, attachment: Int):
+        self.attachment = attachment
+        self.start = [0]
+        self.bone = List[Int]()
+        self.x = List[Float64]()
+        self.y = List[Float64]()
+        self.w = List[Float64]()
+        self.u = List[Float32]()
+        self.v = List[Float32]()
+        self.tris = List[Int]()
+
+    def vertex_count(self) -> Int:
+        return len(self.start) - 1
+
+    def add_influence(mut self, bone: Int, x: Float64, y: Float64, w: Float64):
+        """To the vertex being built (ended by `end_vertex`)."""
+        self.bone.append(bone)
+        self.x.append(x)
+        self.y.append(y)
+        self.w.append(w)
+
+    def end_vertex(mut self, u: Float32, v: Float32):
+        self.start.append(len(self.bone))
+        self.u.append(u)
+        self.v.append(v)
 
 
 @fieldwise_init
@@ -114,6 +163,7 @@ struct SkeletonData(Copyable, Movable):
     var slots: List[Slot2D]
     var attachments: List[Attachment2D]
     var anims: List[SkelAnim]
+    var meshes: List[Mesh2D]
     var atlas: Int  # the atlas index the sprites use (SpriteBatch.build's list)
 
     def __init__(out self, var name: String):
@@ -122,7 +172,23 @@ struct SkeletonData(Copyable, Movable):
         self.slots = List[Slot2D]()
         self.attachments = List[Attachment2D]()
         self.anims = List[SkelAnim]()
+        self.meshes = List[Mesh2D]()
         self.atlas = 0
+
+    def add_mesh(mut self, var m: Mesh2D) raises:
+        """Make attachment m.attachment draw as this mesh. Raises on an index out of range."""
+        if m.attachment < 0 or m.attachment >= len(self.attachments):
+            raise Error("skeleton: mesh names attachment " + String(m.attachment))
+        if len(m.tris) % 3 != 0:
+            raise Error("skeleton: mesh of '" + self.attachments[m.attachment].name + "' has a partial triangle")
+        for i in m.tris:
+            if i < 0 or i >= m.vertex_count():
+                raise Error("skeleton: mesh of '" + self.attachments[m.attachment].name + "' names vertex " + String(i))
+        for b in m.bone:
+            if b < 0 or b >= len(self.bones):
+                raise Error("skeleton: mesh of '" + self.attachments[m.attachment].name + "' names bone " + String(b))
+        self.attachments[m.attachment].mesh = len(self.meshes)
+        self.meshes.append(m^)
 
     def bone_index(self, name: String) raises -> Int:
         for i in range(len(self.bones)):
@@ -380,35 +446,105 @@ def world(data: SkeletonData, p: Pose2D, root: Root2D, mut w: World2D):
         w.sy[i] = psy * p.sy[i]
 
 
+def _push_region(data: SkeletonData, atlas: SpriteAtlas, p: Pose2D, w: World2D, root: Root2D, ppu: Float64, layer: Int,
+                 order: Int, id_base: Int, s: Int, ai: Int, mut sprites: List[Sprite]) -> Bool:
+    var sgn = -1.0 if root.flip_x else 1.0
+    ref at = data.attachments[ai]
+    if at.mesh >= 0:
+        return False
+    var bone = data.slots[s].bone
+    var fr = atlas.frames[at.frame]
+    # the frame's pivot, relative to the image centre, y up, in world units, in the attachment's space
+    var qx = (Float64(fr.pivot_x) - Float64(fr.w) * 0.5) / ppu * at.sx
+    var qy = (Float64(fr.h) * 0.5 - Float64(fr.pivot_y)) / ppu * at.sy
+    var ac = _sincos(at.rot)
+    var bx = at.x + ac[1] * qx - ac[0] * qy  # in the bone's space
+    var by = at.y + ac[0] * qx + ac[1] * qy
+    var bsc = _sincos(w.rot[bone])
+    var lx = w.sx[bone] * bx
+    var ly = w.sy[bone] * by
+    var wx = w.x[bone] + bsc[1] * lx - bsc[0] * ly
+    var wy = w.y[bone] + bsc[0] * lx + bsc[1] * ly
+    var sp = Sprite(id_base + s, root.x + sgn * wx, root.y + wy, layer, data.atlas, at.frame, order)
+    sp.scale_x = w.sx[bone] * at.sx
+    sp.scale_y = w.sy[bone] * at.sy
+    sp.angle = sgn * (w.rot[bone] + at.rot)
+    sp.flip_x = root.flip_x
+    sp.r = p.r[s]
+    sp.g = p.g[s]
+    sp.b = p.b[s]
+    sp.a = p.a[s]
+    sp.blend = data.slots[s].blend
+    sp.use_sort_y = True
+    sp.sort_y = root.y
+    sprites.append(sp)
+    return True
+
+
 def push_sprites(data: SkeletonData, atlas: SpriteAtlas, p: Pose2D, w: World2D, root: Root2D, ppu: Float64, layer: Int,
                  order: Int, id_base: Int, mut sprites: List[Sprite]) -> Int:
-    """Append one sprite per slot with an attachment, in slot order; returns how many. Positions are the atlas frame's
-    pivot carried through attachment, bone and root."""
+    """Append one sprite per slot with an image attachment, in slot order; returns how many. Positions are the atlas
+    frame's pivot carried through attachment, bone and root. Mesh attachments are skipped (`push_skeleton` draws
+    them)."""
     var added = 0
+    for s in range(len(data.slots)):
+        var ai = p.attachment[s]
+        if ai < 0 or ai >= len(data.attachments) or p.a[s] <= 0.0:
+            continue
+        if _push_region(data, atlas, p, w, root, ppu, layer, order, id_base, s, ai, sprites):
+            added += 1
+    return added
+
+
+def skin(data: SkeletonData, m: Mesh2D, w: World2D, root: Root2D, mut xs: List[Float64], mut ys: List[Float64]):
+    """The mesh's vertices in world space (after the root, mirrored when it flips): each the sum over its influences of
+    weight x (bone world transform applied to the influence's x, y)."""
+    var n = m.vertex_count()
+    xs.clear()
+    ys.clear()
     var sgn = -1.0 if root.flip_x else 1.0
+    for k in range(n):
+        var ax = 0.0
+        var ay = 0.0
+        for i in range(m.start[k], m.start[k + 1]):
+            var b = m.bone[i]
+            var sc = _sincos(w.rot[b])
+            var lx = w.sx[b] * m.x[i]
+            var ly = w.sy[b] * m.y[i]
+            ax += m.w[i] * (w.x[b] + sc[1] * lx - sc[0] * ly)
+            ay += m.w[i] * (w.y[b] + sc[0] * lx + sc[1] * ly)
+        xs.append(root.x + sgn * ax)
+        ys.append(root.y + ay)
+
+
+def push_skeleton(data: SkeletonData, atlas: SpriteAtlas, p: Pose2D, w: World2D, root: Root2D, ppu: Float64,
+                  layer: Int, order: Int, id_base: Int, mut sprites: List[Sprite], mut meshes: SpriteMeshes) -> Int:
+    """`push_sprites` for every slot, mesh attachments included: a mesh slot appends its triangles to `meshes` and a
+    sprite (`mesh` set, x, y at the root) in its slot's place. Returns how many sprites were added."""
+    var added = 0
+    var xs = List[Float64]()
+    var ys = List[Float64]()
+    var iw = 1.0 / Float64(atlas.width)
+    var ih = 1.0 / Float64(atlas.height)
     for s in range(len(data.slots)):
         var ai = p.attachment[s]
         if ai < 0 or ai >= len(data.attachments) or p.a[s] <= 0.0:
             continue
         ref at = data.attachments[ai]
-        var bone = data.slots[s].bone
+        if at.mesh < 0:
+            if _push_region(data, atlas, p, w, root, ppu, layer, order, id_base, s, ai, sprites):
+                added += 1
+            continue
+        ref m = data.meshes[at.mesh]
+        skin(data, m, w, root, xs, ys)
         var fr = atlas.frames[at.frame]
-        # the frame's pivot, relative to the image centre, y up, in world units, in the attachment's space
-        var qx = (Float64(fr.pivot_x) - Float64(fr.w) * 0.5) / ppu * at.sx
-        var qy = (Float64(fr.h) * 0.5 - Float64(fr.pivot_y)) / ppu * at.sy
-        var ac = _sincos(at.rot)
-        var bx = at.x + ac[1] * qx - ac[0] * qy  # in the bone's space
-        var by = at.y + ac[0] * qx + ac[1] * qy
-        var bsc = _sincos(w.rot[bone])
-        var lx = w.sx[bone] * bx
-        var ly = w.sy[bone] * by
-        var wx = w.x[bone] + bsc[1] * lx - bsc[0] * ly
-        var wy = w.y[bone] + bsc[0] * lx + bsc[1] * ly
-        var sp = Sprite(id_base + s, root.x + sgn * wx, root.y + wy, layer, data.atlas, at.frame, order)
-        sp.scale_x = w.sx[bone] * at.sx
-        sp.scale_y = w.sy[bone] * at.sy
-        sp.angle = sgn * (w.rot[bone] + at.rot)
-        sp.flip_x = root.flip_x
+        var mi = meshes.begin()
+        for t in m.tris:
+            var u = Float32((Float64(fr.x) + Float64(m.u[t]) * Float64(fr.w)) * iw)
+            var v = Float32((Float64(fr.y) + Float64(m.v[t]) * Float64(fr.h)) * ih)
+            meshes.add(xs[t], ys[t], u, v)
+        var sp = Sprite(id_base + s, root.x, root.y, layer, data.atlas, at.frame, order)
+        sp.mesh = mi
         sp.r = p.r[s]
         sp.g = p.g[s]
         sp.b = p.b[s]
@@ -540,15 +676,15 @@ struct _Reader:
 
 
 def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
-    """The skeleton in a `.lskel` v1 file (layout in scripts/assets/convert_dragonbones.py). Raises on a bad magic or
+    """The skeleton in a `.lskel` v1 or v2 file (layout in scripts/assets/lskel.py). Raises on a bad magic or
     version, an index out of range, a bone listed before its parent, or a truncated file."""
     if len(b) < 8 or b[0] != UInt8(76) or b[1] != UInt8(83) or b[2] != UInt8(75) or b[3] != UInt8(76):
         raise Error("lskel: bad magic (want LSKL)")
     var r = _Reader()
     r.pos = 4
     var ver = r.u32(b)
-    if ver != LSKEL_VERSION:
-        raise Error("lskel: version " + String(ver) + ", this reader knows 1")
+    if ver != LSKEL_VERSION and ver != LSKEL_VERSION_MESH:
+        raise Error("lskel: version " + String(ver) + ", this reader knows 1 and 2")
     var d = SkeletonData(r.name(b))
     var nb = r.u32(b)
     for i in range(nb):
@@ -571,7 +707,7 @@ def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
         var slot = r.u32(b)
         if slot >= ns:
             raise Error("lskel: attachment '" + name + "' names slot " + String(slot))
-        d.attachments.append(Attachment2D(name^, slot, r.f64(b), r.f64(b), r.f64(b), r.f64(b), r.f64(b), -1))
+        d.attachments.append(Attachment2D(name^, slot, r.f64(b), r.f64(b), r.f64(b), r.f64(b), r.f64(b), -1, -1))
     for s in range(ns):
         if d.slots[s].attachment >= na:
             raise Error("lskel: slot '" + d.slots[s].name + "' has attachment " + String(d.slots[s].attachment))
@@ -605,4 +741,23 @@ def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
                 keys.append(Key2D(t, curve, c0, c1, c2, c3, r.f64(b), r.f64(b), r.f64(b), r.f64(b)))
             tls.append(Timeline2D(kind, target, keys^))
         d.anims.append(SkelAnim(name^, dur, plays, tls^))
+    if ver == LSKEL_VERSION_MESH:
+        var nm = r.u32(b)
+        for _ in range(nm):
+            var m = Mesh2D(r.u32(b))
+            var nv = r.u32(b)
+            for _ in range(nv):
+                var ni = r.u32(b)
+                if ni == 0:
+                    raise Error("lskel: a mesh vertex without bones")
+                for _ in range(ni):
+                    var bone = r.u32(b)
+                    m.add_influence(bone, r.f64(b), r.f64(b), r.f64(b))
+                m.end_vertex(r.f32(b), r.f32(b))
+            var nt = r.u32(b)
+            for _ in range(nt):
+                m.tris.append(r.u32(b))
+            d.add_mesh(m^)
+    if r.pos != len(b):
+        raise Error("lskel: " + String(len(b) - r.pos) + " bytes after the end")
     return d^

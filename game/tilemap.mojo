@@ -35,7 +35,7 @@ from geometry.vec import Real, Vec3
 from std.math import floor
 
 from game.sprite_atlas import SpriteAtlas
-from game.sprites import BLEND_ALPHA, DrawLayers, Sprite, SpriteBatch, draw_order, snap
+from game.sprites import BLEND_ALPHA, DrawLayers, Sprite, SpriteBatch, SpriteMeshes, draw_order, snap
 
 comptime EMPTY = -1
 comptime FLIP_X = 1 << 29  # cell bits above the tile index
@@ -464,6 +464,7 @@ def push_tiles(
 def build_scene(
     mut batch: SpriteBatch, sprites: List[Sprite], maps: List[TileMap], layers: DrawLayers, atlases: List[SpriteAtlas],
     cam_x: Float64, cam_y: Float64, ppu: Float64, snap_pixels: Bool = False, half_w: Float64 = 0.0, half_h: Float64 = 0.0,
+    meshes: SpriteMeshes = SpriteMeshes(),
 ) raises:
     """`SpriteBatch.build` with tile layers in the same order: a tile layer is drawn before the sprites with the same
     (sort layer, order); tile layers among themselves by (sort layer, order, map, layer index). Hidden tile layers and
@@ -501,7 +502,7 @@ def build_scene(
         while t < len(tkey) and tkey[t] <= skey:
             push_tiles(batch, maps[tmap[t]], tlay[t], layers, atlases, cx, cy, ppu, snap_pixels, half_w, half_h)
             t += 1
-        batch.push_sprite(s, layers, atlases, cx, cy, ppu, snap_pixels)
+        batch.push_sprite(s, layers, atlases, cx, cy, ppu, snap_pixels, meshes)
     while t < len(tkey):
         push_tiles(batch, maps[tmap[t]], tlay[t], layers, atlases, cx, cy, ppu, snap_pixels, half_w, half_h)
         t += 1

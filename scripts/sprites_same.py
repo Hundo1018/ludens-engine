@@ -56,6 +56,11 @@ def same_skeletons() -> bool:
     ok = parity.compare(["sprite hash", "sprites", "ticks", "bones"], [int(v) for v in nat.groups()], wasm, "skeleton2d parity")
     cost = parity.wasm_u64s(ROOT / "build/skeleton2d_parity.wasm", "skeleton2d_cost_run", 4)
     print(f"skeleton cost per tick, 10 000 bones: wasm64 {cost[0] / 1e6:.2f} ms (node)")
+    natm = re.search(r"skeleton meshes (\d+) count (\d+) ticks (\d+) vertices (\d+)", out)
+    wm = parity.wasm_u64s(ROOT / "build/skeleton2d_parity.wasm", "skeleton2d_mesh_run", 5)
+    ok = parity.compare(["sprite and mesh hash", "sprites", "ticks", "mesh vertices"], [int(v) for v in natm.groups()], wm[:4],
+                        "skeleton2d mesh parity") and ok
+    print(f"skinned mesh cost per tick, 10 000 meshes: wasm64 {wm[4] / 1e6:.2f} ms (node)")
     return ok
 
 
