@@ -1,0 +1,303 @@
+# External game-development agent skills that Ludens routes to (ludens-engine #257).
+#
+# Nothing here is copied: `python3 scripts/external_skills.py fetch <id>` downloads one SKILL.md at the pinned commit
+# into ~/.cache/ludens/skills/ when an agent needs it. The skill `.claude/skills/ludens-skill-router` says when.
+#
+# [[source]]  one repository: id, repo (owner/name on GitHub), sha (40 hex, the reviewed commit), license, kind:
+#             skills            SKILL.md files that stand alone
+#             template          a whole project template; its skills depend on its own files, so none is listed
+#             skill-with-tools  a skill that ships its own programs; read its method, never run its programs
+#             mcp               an MCP server, no SKILL.md; `mcp` names the package to add to .mcp.json
+# [[skill]]   one SKILL.md: id (<source>/<name>), source, path, sha256 (of the file at the source sha), when (words of
+#             a request that select it), reviewed (the source sha the tables below were checked against), and
+#             [skill.maps]  concept -> "<repo>:<module> <Name>[,<Name>]", checked against docs/features.json
+#             [skill.game]  concept -> what the game writes itself (game rules, not an engine gap)
+#             [skill.gaps]  concept -> "<repo>#<issue>", an engine or core feature that does not exist yet
+#
+# `python3 scripts/external_skills.py check` (part of `pixi run -e wasm lint`) fails when a module or name in maps is
+# gone, an id or sha is malformed, or a gap has no issue. Moving a source to a new sha is `bump`, then a review of the
+# skills whose sha256 changed.
+
+[[source]]
+id = "gamedev"
+repo = "gamedev-skills/awesome-gamedev-agent-skills"
+sha = "38c4a0267b7fc7e454a53186992ba30d209f04ac"
+license = "Apache-2.0"
+kind = "skills"
+
+[[source]]
+id = "studios"
+repo = "Donchitos/Claude-Code-Game-Studios"
+sha = "abc0de79d6ceb0b5d7aa693945849b3937afbe6a"
+license = "MIT"
+kind = "template"
+
+[[source]]
+id = "pixelcore"
+repo = "xikhar/pixelcore"
+sha = "d6ed15e496217985402e6ef0f6c37bb6d35d7b42"
+license = "MIT"
+kind = "skill-with-tools"
+
+[[source]]
+id = "atelier"
+repo = "marmikshah/atelier"
+sha = "e826dff60667000b23e212fade89e1267231dd50"
+license = "MIT"
+kind = "mcp"
+mcp = "ghcr.io/marmikshah/atelier:0.3.0"
+
+# ---- platformer ---------------------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/platformer"
+source = "gamedev"
+path = "skills/genres/platformer/SKILL.md"
+sha256 = "3ab3e898b1785eb954a36343b757381b8f9b96188f7dd5d587073ec5162ba901"
+when = ["platformer", "platform game", "side-scroller", "jump", "coyote", "metroidvania"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"coyote time" = "core:gameplay.movement Mover,MoveConfig"
+"jump buffer" = "core:gameplay.movement Mover"
+"variable jump height" = "core:gameplay.movement MoveConfig"
+"double jump" = "core:gameplay.movement MoveConfig"
+"moving platform" = "core:gameplay.character CharacterController"
+"fixed physics tick" = "core:gameplay.runtime"
+"input latched per tick" = "engine:game.action_map InputBuffer"
+
+[skill.game]
+"feel targets in tiles and seconds" = "constants in the game's MoveConfig, derived from jump height and time to apex"
+"level sized to measured reach" = "level data; check reach with a native test that records one jump per tick"
+
+[skill.gaps]
+"wall slide and wall jump" = "ludens-core#175"
+"2D tilemap collision, one-way platforms" = "ludens-core#173"
+"tilemap and sprite drawing" = "ludens-engine#191"
+
+[[skill]]
+id = "gamedev/game-feel"
+source = "gamedev"
+path = "skills/disciplines/game-feel/SKILL.md"
+sha256 = "a34fd80a3c6b55df11df0cc2616b75ce029d631cd30b75de7164190052e5d2d6"
+when = ["game feel", "juice", "screen shake", "hit-stop", "hitstop", "squash", "impact", "feedback"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"screen shake from decaying trauma" = "engine:game.camera_shake CameraShake"
+"hit-stop" = "core:gameplay.combat HitStop"
+"easing and overshoot" = "core:procedural.tween Tween,ease"
+"particles per event" = "engine:game.particles"
+"sound per event" = "engine:app.audio_event"
+"shake strength and reduced flashing toggles" = "engine:game.access Access"
+
+[skill.game]
+"event tiers" = "a table from event name to the bundle of channels it fires"
+"squash and stretch" = "a scale on the draw item, driven by procedural.tween"
+
+[skill.gaps]
+
+[[skill]]
+id = "gamedev/input-systems"
+source = "gamedev"
+path = "skills/disciplines/input-systems/SKILL.md"
+sha256 = "3fccea4c4d81061538d5844b918f1193ceb5e753d4e4b2fa8ef53a853742c949"
+when = ["input", "controls", "rebind", "gamepad", "controller", "deadzone", "key binding"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"actions over raw keys" = "engine:game.action_map ActionMap,Action"
+"radial deadzone and response curve" = "engine:game.action_map shape_stick"
+"buffered presses" = "engine:game.action_map InputBuffer"
+"rebinding with conflict detection" = "engine:game.controls"
+"prompt for the last device used" = "engine:game.input_strings"
+
+[skill.game]
+
+[skill.gaps]
+
+# ---- roguelike ----------------------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/roguelike"
+source = "gamedev"
+path = "skills/genres/roguelike/SKILL.md"
+sha256 = "3eb0d258f59cb4e3af989b5b7c4d2b295916e426373a1323cb7f4dbb313070a2"
+when = ["roguelike", "roguelite", "permadeath", "dungeon crawler", "run-based"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"one run seed, sub-seeds per purpose" = "core:scheduler.rng Pcg32,SplitMix64"
+"run state apart from profile state" = "engine:platform.save_store SaveStore"
+"floor generation" = "core:procedural.levelgen bsp_rooms,maze,wfc"
+"loot" = "core:gameplay.inventory LootTable,Inventory"
+"world flags" = "core:gameplay.flow Flags"
+
+[skill.game]
+"energy scheduler for turn order" = "about 30 lines of game code over its own actor list"
+"enemy intent shown before it acts" = "game rules and HUD"
+"appearance names shuffled per run" = "game data, shuffled with the run's Rng"
+
+[skill.gaps]
+"symmetric shadowcasting field of view on a grid" = "ludens-core#174"
+"tile drawing for the dungeon" = "ludens-engine#191"
+
+[[skill]]
+id = "gamedev/procedural-gen"
+source = "gamedev"
+path = "skills/disciplines/procedural-gen/SKILL.md"
+sha256 = "9b6d6c8e64313b1d05bed7aa64cf2afb8163d9dadec85a0f8197e572efadb8f3"
+when = ["procedural", "procgen", "generate levels", "dungeon generation", "noise", "seed"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"seeded RNG with a sequence you own" = "core:scheduler.rng Pcg32,Rng"
+"noise for terrain" = "core:procedural.noise perlin2,fbm2,worley3"
+"BSP rooms, mazes, WFC" = "core:procedural.levelgen bsp_rooms,maze,wfc"
+"weighted drop table" = "core:gameplay.inventory LootTable"
+"object scatter" = "core:procedural.scatter"
+"connectivity check" = "core:nav.path GridAStar"
+
+[skill.game]
+"seed sweep" = "a native test over many seeds that prints counts, as tests/*_native.mojo do"
+
+[skill.gaps]
+"flood fill and region labels on a grid" = "ludens-core#174"
+
+[[skill]]
+id = "gamedev/save-systems"
+source = "gamedev"
+path = "skills/disciplines/save-systems/SKILL.md"
+sha256 = "84620777d23dd018665ba86254fcf52fbd88e517d4cfe41b112c720711d6c908"
+when = ["save", "load", "save game", "autosave", "slot", "checkpoint"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"state as plain data" = "core:gameplay.save SaveWriter,SaveReader"
+"version and stepwise migration" = "engine:platform.save_store Migrator"
+"atomic write with a previous copy" = "engine:platform.save_store SaveStore"
+"slots and autosave" = "engine:platform.save_store SaveStore"
+"checkpoints" = "core:gameplay.checkpoint save_checkpoint,restore_checkpoint"
+
+[skill.game]
+"what to save" = "GameMode.save_state / load_state (docs/save-games.md)"
+
+[skill.gaps]
+
+# ---- tower defense ------------------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/tower-defense"
+source = "gamedev"
+path = "skills/genres/tower-defense/SKILL.md"
+sha256 = "ade7127027da298197a7c19552e93c4ccaa7e0f0465dee92ea252b0be3c82a6f"
+when = ["tower defense", "tower defence", "td", "waves", "lanes", "turret"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"towers, enemies and waves as data" = "engine:game.table Table,Schema"
+"spawn spacing on the game clock" = "core:scheduler.timers TimerQueue"
+"maze placement keeps a path" = "core:nav.path GridAStar"
+"many enemies to one goal" = "core:nav.path FlowField"
+"enemies follow the path without stopping at corners" = "core:ai.steering follow_path"
+
+[skill.game]
+"targeting rule (first, strongest, closest)" = "game rules"
+"economy and wave curves" = "game data in a game.table, tuned with game.tuning"
+
+[skill.gaps]
+"grid occupancy and placement" = "ludens-core#174"
+"tower and enemy sprites" = "ludens-engine#191"
+
+[[skill]]
+id = "gamedev/game-ai"
+source = "gamedev"
+path = "skills/disciplines/game-ai/SKILL.md"
+sha256 = "5b36c3d22fbe60b3fdfd4baefaee4a8781cb1067a7ef7fa638cb04b4455491ca"
+when = ["enemy ai", "enemy", "patrol", "chase", "pathfinding", "state machine", "steering", "npc"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"perception with last known position" = "core:ai.perception Perception,Memory"
+"state machine" = "core:procedural.fsm StateMachine"
+"behaviour tree and utility" = "core:ai.bt"
+"grid A* without corner cutting" = "core:nav.path GridAStar"
+"navmesh paths" = "core:nav.path PathFinder"
+"steering and flocking" = "core:ai.steering Flock,arrive,pursue"
+"spatial hash for neighbours" = "core:spatial.hash_grid"
+
+[skill.game]
+"stuck and fairness guards" = "game rules around the path follower"
+
+[skill.gaps]
+
+# ---- visual novel -------------------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/visual-novel"
+source = "gamedev"
+path = "skills/genres/visual-novel/SKILL.md"
+sha256 = "f8267b369877820309fda4bbd0a2f0e96f2702fc33aea0ee47e90d9f3958a520"
+when = ["visual novel", "vn", "dating sim", "kinetic novel", "branching story", "story game"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"route flags and affection counters" = "core:gameplay.flow Flags"
+"branching script" = "core:gameplay.dialogue DialogueGraph,DialogueState"
+"stable line ids" = "core:gameplay.loc_keys"
+"text from a per-locale table" = "engine:ui.loc StringTable,Localizer"
+"save resumes the exact line" = "core:gameplay.dialogue DialogueState"
+"line wrapping with CJK rules" = "engine:ui.text break_lines"
+
+[skill.game]
+"route map and script size" = "writing, not code"
+
+[skill.gaps]
+"typewriter reveal, backlog, auto and skip-read" = "ludens-engine#216"
+"text effects and markup in lines" = "ludens-engine#167"
+"character and background images" = "ludens-engine#191"
+
+[[skill]]
+id = "gamedev/dialogue-systems"
+source = "gamedev"
+path = "skills/disciplines/dialogue-systems/SKILL.md"
+sha256 = "f96604a99dade2c186ea669450a9163ba95fb71b99192cb44376d60ea950d26c"
+when = ["dialogue", "dialog", "conversation", "ink", "yarn", "choices"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"engine-neutral dialogue graph" = "core:gameplay.dialogue DialogueGraph"
+"runner step over the graph" = "core:gameplay.dialogue DialogueState"
+"variables outside the UI" = "core:gameplay.flow Flags"
+"line ids and string tables" = "engine:ui.loc StringTable"
+"validate dead ends before running" = "core:gameplay.dialogue DialogueGraph"
+
+[skill.game]
+"Ink or Yarn files" = "not read by Ludens; write the graph as data, or convert with a game-side script"
+
+[skill.gaps]
+"typewriter reveal and skip-read" = "ludens-engine#216"
+
+# ---- route cases --------------------------------------------------------------------------------------------------
+# [[case]] brief -> the skills `route` must pick (as a set; max 3). `check` runs them, so a change to a `when` list
+# that breaks one of these games fails lint. They are the acceptance games of #257: four genres that share little.
+
+[[case]]
+brief = "a 2D side-scroller platformer: tight jump with coyote time, screen shake and hit-stop when stomping enemies, rebindable gamepad controls"
+expect = ["gamedev/platformer", "gamedev/game-feel", "gamedev/input-systems"]
+
+[[case]]
+brief = "a turn-based roguelike with permadeath, procedural dungeon generation from one seed, and a save that keeps unlocks between runs"
+expect = ["gamedev/roguelike", "gamedev/procedural-gen", "gamedev/save-systems"]
+
+[[case]]
+brief = "a tower defense with lanes, waves of enemies that use pathfinding to the goal, and a gold economy"
+expect = ["gamedev/tower-defense", "gamedev/game-ai"]
+
+[[case]]
+brief = "a branching visual novel with dialogue choices, affection flags, and a save that resumes the exact line"
+expect = ["gamedev/visual-novel", "gamedev/dialogue-systems", "gamedev/save-systems"]
+
+[[case]]
+brief = "a racing game with drift physics and a garage"
+expect = []

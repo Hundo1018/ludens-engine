@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (59 modules)
+### game (60 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -58,9 +58,10 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/rich_text.mojo` | Lines with markup, variables and effects: emphasis, colour, size, pauses, speed, a typewriter reveal, wave and shake (ludens-engine #167). | PlacedGlyph, RichGlyph, RichStyle, RichText, Typewriter, Vars (+6) | AGENT.md, docs/capability-gaps.md, docs/rich-text.md | tests/rich_text.mojo |
 | `game/score_check.mojo` | Server-side check of a submitted run (docs/live-ops.md, issue #149): replay the inputs and compare the result. | RunCheck, RunRecord, decode_run, encode_run, replay_hash, verify_run | AGENT.md, docs/live-ops.md | tests/live_ops.mojo |
 | `game/services.mojo` | In-app purchases, subscriptions, ads, Play Games and the store's review dialog, asked for by a game through `GameMode` (docs/store-ads.md "From a game"). | ServiceRequest, ServiceResult, ServiceStatus, Services, refused_result | AGENT.md, docs/store-ads.md | tests/game_services.mojo |
+| `game/skeleton2d.mojo` | 2D skeletal animation (#218): bones, slots with image attachments, keyed animations, crossfades, and the sprites a pose turns into. | Attachment2D, Bone2D, Key2D, Pose2D, Root2D, SkelAnim (+13) | AGENT.md, docs/2d.md | tests/skeleton2d.mojo |
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
-| `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/hud_images_native.mojo, tests/lights2d_native.mojo, tests/sprites.mojo |
-| `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, draw_order (+2) | AGENT.md, docs/2d.md | tests/lights2d_native.mojo, tests/sprites.mojo, tests/sprites_native.mojo |
+| `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/hud_images_native.mojo, tests/lights2d_native.mojo, tests/skeleton2d.mojo |
+| `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, draw_order (+2) | AGENT.md, docs/2d.md | tests/lights2d_native.mojo, tests/skeleton2d.mojo, tests/sprites.mojo |
 | `game/staging.mojo` | Staging cues for dialogue scenes: camera shots, animations, sounds, sequences, flags, waits, and skipping that leaves the world as if the scene had played (ludens-engine #165). | Cue, PropBinding, Scene, SceneRun, Stage, StageEvent (+1) | AGENT.md, docs/staging.md | tests/staging.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/storylets.mojo` | Storylets: small pieces of story picked from the world state by weight, with repetition and cooldown rules (ludens-engine #170). | StoryDirector, Storylet, missing_sections, parse_storylets, unmeetable | AGENT.md | tests/storylets.mojo |
@@ -126,7 +127,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (126 modules)
+### app (127 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -221,6 +222,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/shell.mojo` | Skeleton shell entry: a deterministic step function the parity gate runs on both targets. | main, shell_step |  |  |
 | `app/sim.mojo` | The shell's simulation, with no GPU in it: the ludens world, the audio scene and the contact tone. | Sim | docs/spatial-audio.md |  |
 | `app/sim_main.mojo` | `ludens sim demo`: the batch runner (game/batch.mojo) for the demo game, native and with no GPU. | main | docs/automation.md |  |
+| `app/skeleton2d_parity.mojo` | Native / wasm64 parity probe and cost of 2D skeletons (#218): 1000 skeletons of 10 bones each (10 000 bones, 10 000 sprites), built in code: a chain whose bones rotate on Bezier keys, move on linear keys and scale, on... | key, main, make_atlas, make_skeleton, run, skeleton2d_cost_run (+1) |  |  |
 | `app/skin_blend.mojo` | How a skinned vertex blends its joints (issue #90 step 5): a SkinBlend is the WGSL of `skin_position` and `skin_normal` over the palette (`palette : array<mat4x4<f32>>`, one rigid matrix per joint, base + joint index). | Dq, LinearBlend, MotorBlend, SkinBlend, dq_blend, dq_from_mat (+4) |  |  |
 | `app/skin_draw.mojo` | The skinned draw path (step 5 PR B): skinned meshes drawn with a palette that the vertex stage reads. | SVIn, SkinnedPassOf, VOut, fs_skin, vs_skin |  | tests/scene_frame_native.mojo |
 | `app/skin_gpu.mojo` | The GPU skinning path (step 5 PR B): a compute shader that skins every vertex, and its readback. | GpuSkinning, SkinJob, skin_cs, skin_normal, skin_position |  | tests/skinning_parity.mojo |

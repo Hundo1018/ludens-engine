@@ -147,7 +147,7 @@ particles-same = "python3 scripts/particles_same.py"
 test-tier2 = "python3 scripts/test_native.py terrain decals_trails"
 # #191: 2D sprites and tilemaps: draw order, batching, flipbooks, pixel snapping, autotiling, collision rectangles, the atlas
 # packer and the Tiled converter (same bytes twice) and their readers
-test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/assets/convert_tilemap.py --selftest --keep build/tilemap_selftest && python3 scripts/test_native.py sprites tilemap lights2d"
+test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/assets/convert_tilemap.py --selftest --keep build/tilemap_selftest && python3 scripts/assets/convert_dragonbones.py --selftest --keep build/skel_selftest && python3 scripts/assets/convert_spine.py --selftest && python3 scripts/test_native.py sprites tilemap lights2d skeleton2d"
 # #191: sprite draw order and records, native against wasm64 (equal bytes)
 sprites-same = "python3 scripts/sprites_same.py"
 # #210: HUD images and nine-slice panels on lavapipe (same bytes without images, exact texels, corners at three sizes, order)

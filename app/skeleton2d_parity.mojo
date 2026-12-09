@@ -1,0 +1,152 @@
+"""Native / wasm64 parity probe and cost of 2D skeletons (#218): 1000 skeletons of 10 bones each (10 000 bones, 10 000
+sprites), built in code: a chain whose bones rotate on Bezier keys, move on linear keys and scale, one slot per bone with
+a colour timeline and a stepped image swap. Each skeleton starts at its own tick and the even ones crossfade into a
+second animation at tick 40. 120 ticks; every tick samples, composes and emits sprites. Returns the hash of every
+tick's sprite x, y, angle, scale bits and frame, the sprite count, and the tick count. `main` also prints the CPU time
+per tick for the 10 000 bones (native)."""
+from std.time import perf_counter_ns
+
+from game.skeleton2d import (
+    Attachment2D, Bone2D, CURVE_BEZIER, CURVE_LINEAR, CURVE_STEP, Key2D, Pose2D, Root2D, SkelAnim, SkelPlayer,
+    SkeletonData, Slot2D, TL_ATTACHMENT, TL_COLOR, TL_ROTATE, TL_SCALE, TL_TRANSLATE, Timeline2D, World2D, push_sprites,
+    setup_pose, world,
+)
+from game.sprite_atlas import AtlasFrame, SpriteAtlas
+from game.sprites import Sprite
+
+comptime BONES = 10
+comptime SKELETONS = 1000
+comptime TICKS = 120
+
+
+def _fnv(h: UInt64, x: UInt64) -> UInt64:
+    return (h ^ x) * UInt64(0x100000001B3)
+
+
+def key(t: Int, curve: Int, v0: Float64, v1: Float64 = 0.0) -> Key2D:
+    return Key2D(t, curve, 0.42, 0.0, 0.58, 1.0, v0, v1, 1.0, 1.0)
+
+
+def make_atlas() -> SpriteAtlas:
+    var a = SpriteAtlas(64, 16)
+    _ = a.add_frame("seg", AtlasFrame(0, 0, 16, 8, 0, 4, 100))
+    _ = a.add_frame("seg_hot", AtlasFrame(16, 0, 16, 8, 0, 4, 100))
+    return a^
+
+
+def make_skeleton() raises -> SkeletonData:
+    var d = SkeletonData("chain")
+    for i in range(BONES):
+        d.bones.append(Bone2D("b" + String(i), i - 1, 1.0 if i > 0 else 0.0, 0.0, 0.1, 1.0, 1.0))
+        d.slots.append(Slot2D("s" + String(i), i, i * 2, 1.0, 1.0, 1.0, 1.0, 0))
+        d.attachments.append(Attachment2D("seg", i, 0.5, 0.0, 0.0, 1.0, 1.0, -1))
+        d.attachments.append(Attachment2D("seg_hot", i, 0.5, 0.0, 0.0, 1.0, 1.0, -1))
+    for a in range(2):
+        var tls = List[Timeline2D]()
+        for i in range(BONES):
+            var rk = List[Key2D]()
+            rk.append(key(0, CURVE_BEZIER, 0.0))
+            rk.append(key(400 + 50 * a, CURVE_BEZIER, 0.6 - 0.2 * Float64(i % 3)))
+            rk.append(key(1000, CURVE_LINEAR, 0.0))
+            tls.append(Timeline2D(TL_ROTATE, i, rk^))
+            var tk = List[Key2D]()
+            tk.append(key(0, CURVE_LINEAR, 0.0, 0.0))
+            tk.append(key(500, CURVE_LINEAR, 0.1 * Float64(a + 1), -0.05))
+            tk.append(key(1000, CURVE_LINEAR, 0.0, 0.0))
+            tls.append(Timeline2D(TL_TRANSLATE, i, tk^))
+            var sk = List[Key2D]()
+            sk.append(key(0, CURVE_LINEAR, 1.0, 1.0))
+            sk.append(key(700, CURVE_LINEAR, 1.1, 0.9))
+            tls.append(Timeline2D(TL_SCALE, i, sk^))
+            var ak = List[Key2D]()
+            ak.append(key(0, CURVE_STEP, Float64(i * 2)))
+            ak.append(key(300 + 20 * i, CURVE_STEP, Float64(i * 2 + 1)))
+            tls.append(Timeline2D(TL_ATTACHMENT, i, ak^))
+            var ck = List[Key2D]()
+            ck.append(Key2D(0, CURVE_LINEAR, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0))
+            ck.append(Key2D(1000, CURVE_LINEAR, 0.0, 0.0, 1.0, 1.0, 0.5, 0.8, 1.0, 0.6))
+            tls.append(Timeline2D(TL_COLOR, i, ck^))
+        d.anims.append(SkelAnim("a" + String(a), 1000, 0, tls^))
+    return d^
+
+
+def run(mut ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
+    var at = make_atlas()
+    var d = make_skeleton()
+    d.bind(at, 0)
+    var players = List[SkelPlayer]()
+    var poses = List[Pose2D]()
+    for s in range(SKELETONS):
+        var pl = SkelPlayer(0, 60)
+        for _ in range(s % 60):
+            pl.tick()
+        players.append(pl^)
+        poses.append(setup_pose(d))
+    var sa = setup_pose(d)
+    var sb = setup_pose(d)
+    var w = World2D()
+    var sprites = List[Sprite](capacity=SKELETONS * BONES)
+    var h = UInt64(0xCBF29CE484222325)
+    ns = 0
+    for t in range(TICKS):
+        sprites.clear()
+        var t0 = perf_counter_ns()
+        for s in range(SKELETONS):
+            if t == 40 and s % 2 == 0:
+                players[s].play(1, 12)
+            players[s].tick()
+            players[s].pose(d, poses[s], sa, sb)
+            var root = Root2D(Float64(s % 40) * 3.0, Float64(s // 40) * 2.0, 0.5 + Float64(s % 3) * 0.25, s % 5 == 0)
+            world(d, poses[s], root, w)
+            _ = push_sprites(d, at, poses[s], w, root, 16.0, 1, 0, s * BONES, sprites)
+        ns += Int(perf_counter_ns() - t0)
+        for i in range(len(sprites)):
+            ref p = sprites[i]
+            h = _fnv(h, UInt64(p.x.to_bits()))
+            h = _fnv(h, UInt64(p.y.to_bits()))
+            h = _fnv(h, UInt64(p.angle.to_bits()))
+            h = _fnv(h, UInt64(p.scale_x.to_bits()))
+            h = _fnv(h, UInt64(p.a.to_bits()))
+            h = _fnv(h, UInt64(p.frame))
+    return (h, UInt64(len(sprites)), UInt64(TICKS), UInt64(SKELETONS * BONES))
+
+
+@export
+def skeleton2d_parity_run(out_ptr: UInt64) abi("C") -> Int32:
+    """Writes [sprite hash, sprites, ticks, bones] to out_ptr (4 x u64). 0 = ok."""
+    try:
+        var ns = 0
+        var r = run(ns)
+        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[0] = r[0]
+        out[1] = r[1]
+        out[2] = r[2]
+        out[3] = r[3]
+        return 0
+    except e:
+        print("skeleton2d_parity_run:", e)
+        return -1
+
+
+@export
+def skeleton2d_cost_run(out_ptr: UInt64) abi("C") -> Int32:
+    """Writes [ns per tick for the 10 000 bones, 0, 0, 0] to out_ptr (4 x u64). 0 = ok."""
+    try:
+        var ns = 0
+        _ = run(ns)
+        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[0] = UInt64(ns // TICKS)
+        out[1] = 0
+        out[2] = 0
+        out[3] = 0
+        return 0
+    except e:
+        print("skeleton2d_cost_run:", e)
+        return -1
+
+
+def main() raises:
+    var ns = 0
+    var r = run(ns)
+    print("skeleton sprites", r[0], "count", r[1], "ticks", r[2], "bones", r[3])
+    print("skeleton_us_per_tick", ns // TICKS // 1000)
