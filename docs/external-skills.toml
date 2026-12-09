@@ -344,6 +344,68 @@ reviewed = "38c4a02"
 [skill.gaps]
 "per-sprite dissolve, outline, hit flash, scrolling UVs" = "ludens-engine#309"
 
+# ---- physics and camera feel --------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/physics-tuning"
+source = "gamedev"
+path = "skills/disciplines/physics-tuning/SKILL.md"
+sha256 = "0a1731f5752670547e10e0fa894cf6d383a07c2a691d4ee62e7155092b35ab27"
+when = ["physics", "rigid body", "rigidbody", "jitter", "tunneling", "tunnelling", "ccd", "damping", "restitution", "bounce", "friction", "collision layers", "floaty", "fixed timestep", "物理", "剛體", "刚体", "抖動", "抖动", "穿牆", "穿墙", "穿模", "阻尼", "彈跳", "摩擦", "碰撞層", "碰撞层"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"fixed step with a cap on steps per frame" = "core:scheduler.gameloop FixedLoop"
+"the game's fixed tick and interpolation fraction" = "engine:game.game_loop GameLoop,alpha"
+"interpolate rendering between ticks (3D)" = "core:gameplay.interpolation PoseHistory,LerpNlerp"
+"interpolate rendering between ticks (2D)" = "engine:game.game_loop History2D"
+"teleport without smearing" = "core:gameplay.interpolation PoseHistory,mark_teleport"
+"CCD against tunnelling" = "core:physics.ccd6 ccd_advance"
+"time of impact for fast boxes" = "core:collision.toi swept_box_toi"
+"ray and shape casts for bullets" = "core:collision.world_query ray_cast,shape_cast,sphere_cast"
+"projectiles with a cast per tick" = "core:gameplay.projectile ProjectileSet"
+"bounce and friction combine" = "core:physics.material combine"
+"solver iterations, sleep and restitution thresholds" = "core:physics.solver_config SolverConfig"
+"sleeping and waking islands" = "core:physics.islands update_sleep,wake_island"
+"collision layer and mask" = "core:collision.collider_set ColliderSet,set_filter"
+"queries that skip layers" = "core:collision.world_query QueryFilter"
+
+[skill.game]
+"tunnel test with the fastest body and thinnest wall" = "a native test that steps the game's world and checks the far side (tests/*_native.mojo in ludens-playground)"
+"frame-rate probe at 30 and 144 FPS" = "advance GameLoop with 1/30 and 1/144 s frames for 2 s of game time and compare the state hash; the ticks must be equal"
+"layer table with names" = "constants in the game, passed to set_filter"
+"gravity scale, mass and damping per body" = "game data in a game.table, tuned with game.tuning"
+
+[skill.gaps]
+"2D bodies and 2D queries (the solver is 3D)" = "ludens-core#173"
+
+[[skill]]
+id = "gamedev/camera-systems"
+source = "gamedev"
+path = "skills/disciplines/camera-systems/SKILL.md"
+sha256 = "21c572deed67fcffd6aadd32a9caf00725b2b6890f9b014b6bbcc4686d4820b7"
+when = ["camera", "follow camera", "dead zone", "look-ahead", "look ahead", "orbit camera", "third-person", "third person", "first-person", "first person", "split-screen", "split screen", "spring arm", "鏡頭", "镜头", "攝影機", "摄影机", "相機", "相机", "第三人稱", "第三人称", "第一人稱", "第一人称", "分割畫面", "分屏"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"2D follow with dead zone and look-ahead" = "engine:game.camera2d Camera2D,set_dead_zone,set_lead"
+"frame-rate independent smoothing" = "engine:game.camera2d Camera2D,set_smoothing,exp_neg"
+"clamp the view, not the centre, to the level" = "engine:game.camera2d Camera2D,set_room"
+"reset smoothing after a teleport" = "engine:game.camera2d Camera2D,reset"
+"third-person boom that pulls in at walls" = "core:gameplay.camera_rig SpringArm"
+"blend between cameras" = "core:gameplay.camera_rig CameraBrain"
+"shake added after the follow" = "engine:game.camera_shake CameraShake"
+"split screen" = "engine:app.viewports SplitScreen,split_rects"
+"screen to world for aiming" = "engine:game.camera2d Camera2D,screen_to_world"
+
+[skill.game]
+"what the camera serves (lead the jump, centre the top-down view)" = "the game's Camera2D settings"
+"first-person look with pitch clamp" = "yaw and pitch in the game, clamped, sent as the view each frame"
+"framing several targets" = "the game feeds Camera2D.step their midpoint and sets half_height from their spread"
+"lag check at dt 1/30 and 1/144" = "a native test like app/camera2d_parity.mojo"
+
+[skill.gaps]
+
 # ---- route cases --------------------------------------------------------------------------------------------------
 # [[case]] brief -> the skills `route` must pick (as a set; max 3). `when` entries with non-ASCII characters match as
 # substrings (Chinese has no spaces), ASCII ones as whole words. `check` runs them, so a change to a `when` list
@@ -366,8 +428,12 @@ brief = "a branching visual novel with dialogue choices, affection flags, and a 
 expect = ["gamedev/visual-novel", "gamedev/dialogue-systems", "gamedev/save-systems"]
 
 [[case]]
-brief = "a racing game with drift physics and a garage"
+brief = "a racing game with a garage and a career mode"
 expect = []
+
+[[case]]
+brief = "a racing game with drift physics, a follow camera and a garage"
+expect = ["gamedev/physics-tuning", "gamedev/camera-systems"]
 
 # The same games asked in Chinese, as a user types them (the hook routes the raw prompt; it does not translate).
 
@@ -400,3 +466,7 @@ expect = ["gamedev/create-game-assets", "gamedev/shader-programming", "gamedev/r
 [[case]]
 brief = "幫這幾款遊戲做統一的像素美術風格和素材，角色消失時用溶解著色器，畫面加暈影後處理"
 expect = ["gamedev/create-game-assets", "gamedev/shader-programming"]
+
+[[case]]
+brief = "物理手感太飄，高速子彈會穿牆，鏡頭跟隨角色時一直抖動"
+expect = ["gamedev/physics-tuning", "gamedev/camera-systems", "gamedev/game-feel"]
