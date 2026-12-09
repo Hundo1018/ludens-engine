@@ -42,7 +42,7 @@ Other people's game-development agent skills (genres, game feel, input, saves, A
 | Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`) |
 | Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
-| HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
+| HUD, menus, buttons, text, images, nine-slice panels, progress bars | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`, `Ui.image_button`, `Ui.progress_bar`), `ui/image.mojo`, `ui/sdf_font.mojo`, `GameMode.hud`, `app/ui_images.mojo` |
 | 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py` |
 | 2D lights: ambient, point and spot lights per layer | `docs/2d.md` (Lights) | `game/lights2d.mojo`, `SpritePass.lights` |
 | Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |

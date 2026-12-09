@@ -150,6 +150,9 @@ test-tier2 = "python3 scripts/test_native.py terrain decals_trails"
 test-2d = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selftest --keep build/sprites_selftest.latlas && python3 scripts/assets/convert_tilemap.py --selftest --keep build/tilemap_selftest && python3 scripts/assets/convert_dragonbones.py --selftest --keep build/skel_selftest && python3 scripts/assets/convert_spine.py --selftest && python3 scripts/test_native.py sprites tilemap lights2d skeleton2d"
 # #191: sprite draw order and records, native against wasm64 (equal bytes)
 sprites-same = "python3 scripts/sprites_same.py"
+# #210: HUD images and nine-slice panels on lavapipe (same bytes without images, exact texels, corners at three sizes, order)
+test-hud-images = "python3 scripts/test_native.py hud_images_native"
+
 # #191: the sprite pass on lavapipe (exact texels, flips, tint, alpha, order, parallax, additive, tile layers, draw counts, frame cost)
 test-2d-native = "python3 scripts/test_native.py sprites_native lights2d_native"
 # #140: the passes on lavapipe (cracks in pixels, splat, decal budget, trail order, tile means, frame cost incl. a 4097 x 4097 grid)
