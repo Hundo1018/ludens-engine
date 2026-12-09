@@ -1,13 +1,15 @@
 """2D skeletons (#218, game/skeleton2d.mojo): the .lskel reader against the converter's sample
 (scripts/assets/convert_dragonbones.py --selftest --keep build/skel_selftest), setup pose, world transforms, sprites,
 timelines (linear, stepped, Bezier, colour, image swap, a rotation through 180 degrees), the player's loops and
-crossfades, mirroring and y-sorting. `pixi run -e wasm test-2d` runs the converter first."""
+crossfades, mirroring and y-sorting; meshes (scripts/assets/convert_spine.py --selftest --keep build/skel_selftest
+writes hero_mesh.lskel): the v2 reader, plain and weighted skinning, the sprites and mesh vertices a mesh slot
+gives, the mesh draw in SpriteBatch. `pixi run -e wasm test-2d` runs the converters first."""
 from game.skeleton2d import (
-    Pose2D, Root2D, SkelPlayer, SkeletonData, World2D, bezier_ease, blend, parse_lskel, push_sprites, sample,
-    setup_pose, world,
+    Mesh2D, Pose2D, Root2D, SkelPlayer, SkeletonData, World2D, bezier_ease, blend, parse_lskel, push_skeleton,
+    push_sprites, sample, setup_pose, skin, world,
 )
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
-from game.sprites import DrawLayers, Sprite, draw_order
+from game.sprites import DrawLayers, MESH_FLOATS, Sprite, SpriteBatch, SpriteMeshes, draw_order
 
 comptime PI = 3.141592653589793
 
@@ -52,6 +54,7 @@ def atlas() -> SpriteAtlas:
     _ = a.add_frame("hero/body", AtlasFrame(0, 0, 16, 32, 8, 16, 100))
     _ = a.add_frame("hero/arm", AtlasFrame(16, 0, 8, 8, 4, 4, 100))
     _ = a.add_frame("hero/fist", AtlasFrame(24, 0, 8, 8, 0, 4, 100))  # pivot on the left edge
+    _ = a.add_frame("hero/plain", AtlasFrame(32, 8, 8, 8, 4, 4, 100))
     return a^
 
 
@@ -159,6 +162,64 @@ def main() raises:
     _ = push_sprites(d, at, mp, mw, Root2D(0.0, 5.0, 1.0, False), 16.0, 1, 0, 10, all)  # behind
     var o = draw_order(all, layers)
     ck.ok(all[o[0]].id == 10 and all[o[1]].id == 11 and all[o[2]].id == 0 and all[o[3]].id == 1, "y-sorted layer: the skeleton behind first, each in slot order")
+
+    # meshes (.lskel v2 from convert_spine.py's mesh sample: the arm is a 4-vertex mesh, "hero/plain" a plain one)
+    var md = parse_lskel(read_file("build/skel_selftest/hero_mesh.lskel"))
+    md.bind(at, 1)
+    ck.ok(len(md.meshes) == 2 and md.attachments[1].mesh == 0 and md.meshes[0].vertex_count() == 4 and len(md.meshes[0].tris) == 6, "v2 reader: two meshes; the arm attachment draws as mesh 0, 4 vertices, 2 triangles")
+    ck.ok(md.meshes[0].start[4] - md.meshes[0].start[3] == 2 and md.meshes[0].bone[md.meshes[0].start[3]] == 2, "the last arm vertex has two influences, the first on the arm bone")
+    var mpose = setup_pose(md)
+    var mwld = World2D()
+    world(md, mpose, root, mwld)
+    var xs = List[Float64]()
+    var ys = List[Float64]()
+    var plain = -1
+    for i in range(len(md.attachments)):
+        if md.attachments[i].name == "hero/plain":
+            plain = i
+    skin(md, md.meshes[md.attachments[plain].mesh], mwld, root, xs, ys)
+    ck.ok(near(xs[0], 0.96650635, 1e-6) and near(ys[0], 3.84150635, 1e-6), "plain mesh: (4, 4) px in the arm bone at (0.9665, 3.8415), the region image's top-left corner")
+    skin(md, md.meshes[0], mwld, root, xs, ys)
+    ck.ok(near(xs[3], 0.79575317, 1e-6) and near(ys[3], 3.45424683, 1e-6), "weighted vertex: half arm (4, -4), half body (14, 16) = (0.7958, 3.4542)")
+    mpose.rot[2] += PI / 2.0
+    world(md, mpose, root, mwld)
+    var xs2 = List[Float64]()
+    var ys2 = List[Float64]()
+    skin(md, md.meshes[0], mwld, root, xs2, ys2)
+    var dx_arm = (xs2[0] - xs[0]) * (xs2[0] - xs[0]) + (ys2[0] - ys[0]) * (ys2[0] - ys[0])
+    var dx_half = (xs2[3] - xs[3]) * (xs2[3] - xs[3]) + (ys2[3] - ys[3]) * (ys2[3] - ys[3])
+    ck.ok(dx_arm > 0.01 and dx_half > 0.0 and dx_half < dx_arm, "arm turned 90 degrees: the shoulder vertex (half on the body) moves less than an arm-only one")
+    mpose.rot[2] -= PI / 2.0
+    world(md, mpose, root, mwld)
+    var msp = List[Sprite]()
+    var mm = SpriteMeshes()
+    var added = push_skeleton(md, at, mpose, mwld, root, 16.0, 1, 0, 100, msp, mm)
+    ck.ok(added == 2 and msp[0].mesh == -1 and msp[1].mesh == 0 and msp[1].id == 101 and len(mm) == 1 and mm.count[0] == 6, "push_skeleton: the body image and the arm mesh (6 vertices) in slot order")
+    ck.ok(near(Float64(mm.verts[0]), xs[0], 1e-6) and mm.verts[2] == Float32(16.0 / 64.0) and mm.verts[3] == Float32(0.0) and mm.verts[4 * 2 + 2] == Float32(24.0 / 64.0) and mm.verts[4 * 2 + 3] == Float32(8.0 / 64.0), "mesh vertices carry atlas coordinates across the arm frame (16..24, 0..8 of 64)")
+    var nreg = List[Sprite]()
+    ck.ok(push_sprites(md, at, mpose, mwld, root, 16.0, 1, 0, 0, nreg) == 1, "push_sprites skips the mesh slot")
+    var mlayers = DrawLayers.standard()
+    mlayers.set_parallax(1, 0.5, 0.5)
+    var batch = SpriteBatch()
+    var atl = List[SpriteAtlas]()
+    atl.append(atlas())
+    atl.append(atlas())
+    batch.build(msp, mlayers, atl, 2.0, 0.0, 16.0, False, mm)
+    ck.ok(len(batch.draws) == 2 and not batch.draws[0].mesh and batch.draws[1].mesh and batch.draws[1].first == 0 and batch.draws[1].count == 6 and batch.record_count() == 1, "SpriteBatch: one quad draw, then one mesh draw of 6 vertices")
+    ck.ok(near(Float64(batch.mesh_verts[0]), xs[0] + 1.0, 1e-5) and near(Float64(batch.mesh_verts[7]), 0.8, 1e-6) and batch.mesh_vertex_count() == 6, "parallax 0.5 with the camera at x = 2 moves the mesh by 1, like a sprite; the slot alpha 0.8 in the vertex")
+    var mfl = List[Sprite]()
+    var mmf = SpriteMeshes()
+    var froot = Root2D(10.0, 0.0, 1.0, True)
+    world(md, mpose, froot, mwld)
+    _ = push_skeleton(md, at, mpose, mwld, froot, 16.0, 1, 0, 0, mfl, mmf)
+    ck.ok(near(Float64(mmf.verts[0]), 10.0 - xs[0], 1e-5), "flip_x mirrors the mesh about the root")
+    var bad_mesh = Mesh2D(99)
+    var mesh_raised = False
+    try:
+        md.add_mesh(bad_mesh^)
+    except:
+        mesh_raised = True
+    ck.ok(mesh_raised, "add_mesh with an attachment out of range raises")
 
     print("skeleton2d:", ck.passed, "passed,", ck.failed, "failed")
     if ck.failed:

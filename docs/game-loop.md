@@ -59,10 +59,73 @@ tick count, `alpha` and interpolated x are equal on native and wasm64 (4666 tick
 The 0.0015 % is the Float32 positions of the physics world; with Float64 positions (`tests/game_loop.mojo`) it is
 below 1e-5 %.
 
+## In the shell: `FrameLoop` and `GameMode`
+
+`game/loop.mojo` `FrameLoop` runs a game on `GameLoop` for the host. The shell (`app/main.mojo`) calls
+`FrameLoop.advance(game, intent, frame_dt)` once per display frame and draws `FrameLoop.items(game)` with
+`FrameLoop.camera(game)`: the game writes one tick instead of its own accumulator loop, and the 3D scene and camera are
+interpolated between the last two ticks. `FrameLoop` keeps a `GameLoop` (clock, pause stack, `step_once`, debt) and an
+`IntentLatch` (edges to the first tick); `pause(id)` / `resume()` / `step_once()` are `GameLoop`'s.
+
+### What a game implements
+
+A game opts in by returning its step from `GameMode.tick_dt` (seconds; 60 Hz is `1.0 / 60.0`). The default 0 keeps the
+old contract: the host calls `GameMode.step` once a frame and draws the latest state, so a game that has not moved yet
+runs as before.
+
+| Method | Called | What goes there |
+|---|---|---|
+| `begin_frame(intent, frame_dt) -> Bool` | once per display frame, before its ticks | what does not wait for a tick: a camera turn, the pause key. False = paused this frame (no ticks, no `end_frame`, the clock stands still) |
+| `ticks_due(frame_dt) -> Int` | after `begin_frame` | only for a game that keeps its own clock (a world whose saved state holds the accumulator): add `frame_dt`, return the ticks to run. -1 (default) uses `GameLoop`'s accumulator |
+| `tick_alpha() -> Float64` | after the ticks | with its own clock: accumulator / step |
+| `fixed_tick(intent)` | once per tick | the game rules and the physics tick |
+| `end_frame(frame_dt)` | after the ticks, not while paused | per-frame bookkeeping (timers in wall time, HUD text) |
+| `snapped() -> Bool` | after each frame | True once after the scene jumped (restart, load, teleport): no interpolation across it |
+| `step(intent, frame_dt)` | by tests and tools that drive the game directly | `game.loop.run_frame(self, intent, frame_dt)`, the same ticks without the latch or interpolation |
+
+`game/demo_mode.mojo` is the example: its world keeps the clock (`EmbedWorld.ticks_due`, whose accumulator is in the
+world's saved state and hash), the pause key and the camera turn are in `begin_frame`, the movement and the physics tick
+in `fixed_tick`, the jump buffer's ageing in `end_frame`.
+
+### Drawing between ticks (3D)
+
+Before the last tick of a frame the loop keeps `scene()` and `camera()`. `items` blends each item from that copy to the
+current one by `alpha` (position lerp, rotation nlerp), when the item at that index has the same kind and mesh; a
+changed count draws the current scene as it is, and nothing is blended after `snapped()`. The camera keeps the game's
+current rotation (a mouse turn shows in the same frame) and moves its position back by `(1 - alpha)` of its last tick's
+motion, so a camera that follows a body stays on the interpolated body. The cost is one tick of latency (16.7 ms at
+60 Hz). `interpolate = False` draws the latest tick (the old picture, for comparison). For a game with its own clock
+`alpha` is `tick_alpha()`; pausing drops the latched input.
+
+### Measured in the shell
+
+`pixi run -e wasm test-game` (`tests/frame_loop.mojo`, 30 checks):
+
+- the demo's hash after 600 frames at 60, 120, 144, 165, 240 and 30 Hz frames, through `step` and through `advance`,
+  equals the value recorded on main d3a110e before the move; `scripts/game_same.py` gives 16719938116476347502 native and
+  wasm64, the same as main;
+- a body at constant speed, 60 Hz step: 0 frames without motion at 60 / 120 / 144 / 165 / 240 Hz and a worst drawn step
+  error of 0.003 % (the Float32 position), for the item and the camera.
+
+`pixi run -e wasm frame-pacing`, the demo game (ball rolling in the "bare" scene, 60 Hz step), second second of two:
+
+| display Hz | still frames, latest tick | still frames, interpolated | worst ball step error, interpolated | worst camera step error, interpolated |
+|---:|---:|---:|---:|---:|
+| 60 | 0 of 60 | 0 of 60 | 0.000 % | 0.000 % |
+| 120 | 60 of 120 | 0 of 120 | 0.001 % | 0.001 % |
+| 144 | 84 of 144 | 0 of 144 | 0.002 % | 0.002 % |
+| 165 | 105 of 165 | 0 of 165 | 0.002 % | 0.002 % |
+| 240 | 180 of 240 | 0 of 240 | 0.002 % | 0.002 % |
+
+The step error is against the ball's own mean step over that second (rolling contact keeps it about 1 % under the
+velocity the game sets). CPU per display frame (advance + items + camera, median) is in the README section "144 Hz frame
+budget".
+
 ## Not done yet
 
-- `app/main.mojo` and `GameMode` hand the loop to the game, and the demo game, the playground's arena and Frontier move
-  to it with their hashes unchanged. That waits for the input work on `app/main.mojo` and `game/mode.mojo` (#209) to
-  merge, and the edges of #209's game input get the same latch then.
-- The 144 Hz per-frame CPU budget row (ticks + interpolation + scene extraction) for the demo game and the playground
-  hub, native and wasm64.
+- ludens-playground's arena and Frontier still step themselves (`tick_dt` 0); moving them is a change in that repository,
+  with their hashes checked unchanged the same way. The playground hub's 144 Hz per-frame CPU row comes with that.
+- The web shell does not yet push a pause when the tab is hidden; it clamps the frame time to 0.1 s as before.
+- #209's game input edges get the same latch when that work reaches `app/main.mojo`.
+- ludens-core `gameplay/runtime.mojo` `Runtime` (ECS systems, timers, host inbox) is not wired in: the demo has no ECS
+  world. A game built on `Runtime` calls `Runtime.advance` from its `fixed_tick`.

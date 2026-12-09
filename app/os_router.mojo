@@ -9,7 +9,8 @@ owner, chosen by what the packet is:
     kind 6 (text input: commit, composition)    -> the text input consumer (`take_text`, app/os_text.mojo)
     kind 32 (device permission result, #135)    -> one queue per device (the packet's first payload byte)
     kinds 33 to 39 (other device results)       -> one queue per kind: the device seams (app/os_device.mojo)
-    kinds 16 to 20 (sign in, achievements, saved games), 25 to 31 (store and ads), 40 (review)
+    kinds 16 to 20 (sign in, achievements, saved games), 25 to 31 (store and ads), 40 to 43 (review, share,
+    notifications, location)
                                                 -> one queue per kind: the service seams (app/os_service.mojo)
     anything else                               -> dropped and counted in `foreign()`
 
@@ -24,6 +25,7 @@ from os import os_poll
 from platform.device import DEV_KIND_COUNT, DEV_KIND_FIRST, KIND_DEV_PERMISSION
 from platform.packets import (
     KIND_ADS_SHOW,
+    KIND_LOCATION,
     KIND_REVIEW,
     KIND_SAVE_READ,
     KIND_SIGN_IN,
@@ -41,12 +43,12 @@ comptime KIND_OPEN = 4
 comptime KIND_SAVE_AS = 5
 comptime KIND_TEXT = 6
 comptime _PER_PUMP = 256
-comptime _SERVICE_KINDS = KIND_REVIEW + 1  # the service queues are indexed by kind; only service_kind() kinds are used
+comptime _SERVICE_KINDS = KIND_LOCATION + 1  # the service queues are indexed by kind; only service_kind() kinds are used
 
 
 def service_kind(kind: Int) -> Bool:
     """A result of the os_svc_* services (app/os_service.mojo)."""
-    return (kind >= KIND_SIGN_IN and kind <= KIND_SAVE_READ) or (kind >= KIND_STORE_PRODUCTS and kind <= KIND_ADS_SHOW) or kind == KIND_REVIEW
+    return (kind >= KIND_SIGN_IN and kind <= KIND_SAVE_READ) or (kind >= KIND_STORE_PRODUCTS and kind <= KIND_ADS_SHOW) or (kind >= KIND_REVIEW and kind <= KIND_LOCATION)
 
 
 struct _Inbox(Movable):
