@@ -156,7 +156,7 @@ reviewed = "38c4a02"
 "BSP rooms, mazes, WFC" = "core:procedural.levelgen bsp_rooms,maze,wfc"
 "weighted drop table" = "core:gameplay.inventory LootTable"
 "object scatter" = "core:procedural.scatter"
-"connectivity check" = "core:nav.path GridAStar"
+"connectivity check (Grid.reachable)" = "core:procedural.levelgen Grid"
 
 [skill.game]
 "seed sweep" = "a native test over many seeds that prints counts, as tests/*_native.mojo do"
@@ -197,8 +197,6 @@ reviewed = "38c4a02"
 [skill.maps]
 "towers, enemies and waves as data" = "engine:game.table Table,Schema"
 "spawn spacing on the game clock" = "core:scheduler.timers TimerQueue"
-"maze placement keeps a path" = "core:nav.path GridAStar"
-"many enemies to one goal" = "core:nav.path FlowField"
 "enemies follow the path without stopping at corners" = "core:ai.steering follow_path"
 
 [skill.game]
@@ -207,6 +205,8 @@ reviewed = "38c4a02"
 
 [skill.gaps]
 "grid occupancy and placement" = "ludens-core#174"
+"maze placement keeps a path (A* on a tile grid; nav.path GridAStar needs a NavMesh)" = "ludens-core#174"
+"many enemies to one goal (flow field on a tile grid; nav.path FlowField needs a NavMesh)" = "ludens-core#174"
 "tower and enemy sprites" = "ludens-engine#191"
 
 [[skill]]
@@ -221,7 +221,6 @@ reviewed = "38c4a02"
 "perception with last known position" = "core:ai.perception Perception,Memory"
 "state machine" = "core:procedural.fsm StateMachine"
 "behaviour tree and utility" = "core:ai.bt"
-"grid A* without corner cutting" = "core:nav.path GridAStar"
 "navmesh paths" = "core:nav.path PathFinder"
 "steering and flocking" = "core:ai.steering Flock,arrive,pursue"
 "spatial hash for neighbours" = "core:spatial.hash_grid"
@@ -230,6 +229,7 @@ reviewed = "38c4a02"
 "stuck and fairness guards" = "game rules around the path follower"
 
 [skill.gaps]
+"grid A* without corner cutting (on a tile grid; nav.path GridAStar needs a NavMesh)" = "ludens-core#174"
 
 # ---- visual novel -------------------------------------------------------------------------------------------------
 

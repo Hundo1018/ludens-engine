@@ -7,7 +7,7 @@ how, and why not one by one.
 
 Merged one at a time, each merge moves `main`. Every other PR that touches the same lines (the generated index
 `llms.txt`, `docs/FEATURES.md`, `docs/features.json`; the `pixi.toml` task list; the step lists in
-`.github/workflows/editor.yml` and `parity.yml`; the tables in `AGENT.md` and `docs/capability-gaps.md`) then conflicts,
+`.github/workflows/editor.yml` and `parity.yml`; the tables in `AGENTS.md` and `docs/capability-gaps.md`) then conflicts,
 gets `main` merged into it, and reruns all its jobs. Measured on 2026-12-08 (`ci_runs_day.py`, below):
 
 | | 2026-12-08, 00:00 to 13:30 UTC |

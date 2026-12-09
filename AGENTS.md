@@ -1,4 +1,4 @@
-# AGENT.md
+# AGENTS.md
 
 Instructions for an agent (or a person) that makes a game on ludens-engine or changes this repo. `CLAUDE.md` only
 imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`,
@@ -18,7 +18,19 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 
 Other people's game-development agent skills (genres, game feel, input, saves, AI, dialogue) are not copied here:
 `docs/external-skills.toml` pins each one to a commit and maps its concepts to Ludens modules, and
-`.claude/skills/ludens-skill-router` fetches one when a request needs it (`scripts/external_skills.py route`, `fetch`).
+`scripts/external_skills.py` fetches one when a request needs it (`.claude/skills/ludens-skill-router` says how).
+Each agent's hooks run it on every prompt, so routing does not wait for an agent to choose a skill:
+
+| Agent | Hook file | Event | What reaches the agent |
+|---|---|---|---|
+| Claude Code, GitHub Copilot CLI | `.claude/settings.json` | `UserPromptSubmit` | matched skills, their files and `ludens` / `game` / `gap` rows (Copilot drops this output) |
+| Codex | `.codex/hooks.json` | `UserPromptSubmit` | same |
+| Gemini CLI | `.gemini/settings.json` (also makes it read this file) | `BeforeAgent` | same |
+| Cursor | `.cursor/hooks.json` | `sessionStart` | the skill list and the instruction below; its prompt hook cannot add context |
+
+An agent with no prompt hook (Cursor, Copilot, any other): before designing or writing a game system, run
+`python3 scripts/external_skills.py route "<the request in English words>"` (in a game repository the script is
+`build/deps/ludens-engine/scripts/external_skills.py`), then `fetch <id>` for each skill it prints and read that file.
 
 `llms.txt` lists every doc with its title. All three files are written by `scripts/features.py`; never edit them.
 

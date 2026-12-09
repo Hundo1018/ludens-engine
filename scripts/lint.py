@@ -16,7 +16,7 @@ Each check prints its own findings under its line. The checks (ported from luden
   gen-particles game/particles_table.mojo is what scripts/gen_table.py writes from game/data/particles.schema (#121)
   features     docs/FEATURES.md, docs/features.json and llms.txt are what scripts/features.py writes (exports
                build/deps/ludens-core through scripts/deps.sh first when it is missing)
-  doc-links    every docs/*.md is named in README.md or AGENT.md (scripts/doc_links.py)
+  doc-links    every docs/*.md is named in README.md or AGENTS.md (scripts/doc_links.py)
   external-skills docs/external-skills.toml against docs/features.json, and its route cases (#257)
   third-party  shell/android/licenses/wgpu-native.txt is for the pinned wgpu-native (scripts/third_party.py)
   selftests    the selftests of code_rules, stale_refs, features, doc_links, external_skills, hooks, third_party and
