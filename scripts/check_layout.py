@@ -17,7 +17,8 @@ Rules (README "Rules"):
       repo needs from wgpu-mojo is imported from the top-level `wgpu` package, which is its public surface. The
       private paths are free to change, and used to be imported at 76 places.
   R5  the renderer (RENDER_MODULES in app/) knows no game: from game/ it may import only RENDER_GAME_ALLOWED (what a
-      game hands it: the draw items and the camera view). A game, its HUD and its rules stay out of the renderer.
+      game hands it: the draw items, the camera view, the 2D scene and atlases). A game, its HUD and its rules stay out
+      of the renderer.
   R7  no module in app/, editor/ or ui/ imports a concrete game (a `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except
       the shell that runs one (CONCRETE_GAME_IMPORTERS). The engine is independent of any one game: games live in their
       own repositories (ludens-playground) and reach the shell through `GameMode` (`game/mode.mojo`).
@@ -49,7 +50,8 @@ SHELL_SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".mjs", ".html", ".css", ".py"}
 MOJO_ONLY_ALLOWED_SUFFIXES = {".mojo", ".md"}
 RENDER_MODULES = {"render3d", "render_pass", "render_res", "primitive_pass", "mesh_pass", "mesh_data", "skin_draw",
                   "shadow_pass", "gpu_mesh", "material", "wgsl", "debug_view", "skin_blend"}  # R5: app/<name>.mojo
-RENDER_GAME_ALLOWED = {"game.draw_item", "game.camera_view"}
+# what a game hands the renderer: draw items, the camera view, and its 2D scene and atlases (#191, game/scene2d.mojo)
+RENDER_GAME_ALLOWED = {"game.draw_item", "game.camera_view", "game.scene2d", "game.sprite_atlas"}
 CONCRETE_GAME = re.compile(r"^game\.\w+_mode$")  # R7: game.demo_mode; game.mode is the seam, not a game
 CONCRETE_GAME_IMPORTERS = {"app/main.mojo", "app/game_parity.mojo", "app/frame_budget.mojo", "app/sim_main.mojo", "app/frame_pacing_demo.mojo"}  # the shell and the four scripted runners
 

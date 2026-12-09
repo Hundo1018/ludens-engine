@@ -11,7 +11,7 @@ game/dialogue_check.mojo.
 - Dialogue validator: a clean graph gives no issue; an unreachable node, a loop with no exit, a node whose choices
   all have conditions, a missing key and a condition on a flag nothing sets each give their issue.
 `pixi run -e wasm test-assist`."""
-from gameplay.dialogue import CMP_EQ, CMP_GE, DialogueGraph, EFF_SET
+from gameplay.dialogue import CMP_EQ, CMP_GE, CMP_LT, CMP_NE, DialogueGraph, EFF_SET
 from gameplay.flow import FLAG_INT, Flags
 from gameplay.loc_keys import loc_id
 from game.dialogue_check import (
@@ -281,6 +281,42 @@ def test_dialogue(mut c: Check) raises:
     pre.append("rep")
     var preset = check_dialogue(b, flags, starts, keys, List[String](), pre)
     c.ok(_count(preset, ISSUE_UNKNOWN_VAR) == 0, "a flag with a starting value is known")
+    test_cover(c, flags, rep, paid)
+
+
+def _stuck(flags: Flags, ops: List[Int], fl: List[Int], vals: List[Int]) raises -> Bool:
+    """One node with one choice per (op, flag, value): whether check_dialogue calls it stuck (#304)."""
+    var g = DialogueGraph()
+    var n0 = g.node(loc_id("npc"), loc_id("l.hi"))
+    for i in range(len(ops)):
+        g.choice(n0, loc_id("c.ok"), -1, cmp=ops[i], cmp_flag=fl[i], cmp_value=vals[i])
+    var starts = List[Int]()
+    starts.append(0)
+    var game = List[String]()
+    for n in flags.names:
+        game.append(n)
+    return _count(check_dialogue(g, flags, starts, List[Int](), game), ISSUE_STUCK) == 1
+
+
+def test_cover(mut c: Check, flags: Flags, a: Int, b: Int) raises:
+    """Complementary conditions on one flag always leave a choice open (ludens-engine #304)."""
+    var A = List[Int]()
+    for _ in range(3):
+        A.append(a)
+    var AB = List[Int]()
+    AB.append(a)
+    AB.append(b)
+    c.ok(not _stuck(flags, [CMP_GE, CMP_LT], A, [2, 2]), ">= 2 with < 2 is not stuck")
+    c.ok(not _stuck(flags, [CMP_GE, CMP_LT], A, [1, 3]), ">= 1 with < 3 (overlap) is not stuck")
+    c.ok(_stuck(flags, [CMP_GE, CMP_LT], A, [3, 1]), ">= 3 with < 1 leaves 1 and 2: stuck")
+    c.ok(not _stuck(flags, [CMP_LT, CMP_EQ, CMP_GE], A, [2, 2, 3]), "< 2, == 2, >= 3 is not stuck")
+    c.ok(_stuck(flags, [CMP_LT, CMP_EQ, CMP_GE], A, [2, 2, 4]), "< 2, == 2, >= 4 leaves 3: stuck")
+    c.ok(not _stuck(flags, [CMP_EQ, CMP_NE], A, [5, 5]), "== 5 with != 5 is not stuck")
+    c.ok(not _stuck(flags, [CMP_NE, CMP_NE], A, [1, 2]), "!= 1 with != 2 is not stuck")
+    c.ok(_stuck(flags, [CMP_NE, CMP_NE], A, [1, 1]), "!= 1 twice misses 1: stuck")
+    c.ok(not _stuck(flags, [CMP_NE, CMP_GE], A, [4, 4]), "!= 4 with >= 4 is not stuck")
+    c.ok(_stuck(flags, [CMP_EQ, CMP_EQ], A, [0, 1]), "== 0 with == 1 is stuck")
+    c.ok(_stuck(flags, [CMP_GE, CMP_LT], AB, [2, 2]), "a >= 2 with b < 2 (different flags) is stuck")
 
 
 def main() raises:
