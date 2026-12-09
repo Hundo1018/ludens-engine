@@ -8,6 +8,7 @@
 #     lower sprite on top
 #   - a hidden layer draws nothing; parallax 0.5 moves a sprite half as many pixels as the camera
 #   - additive sprites brighten; one atlas is one draw, two interleaved atlases are more
+#   - a mesh sprite (#218): two triangles over a frame give the same bytes as the frame's quad; it keeps its draw order
 #   - the same scene twice is the same bytes; frame hash printed for the web comparison
 #   - tile layers: a tile lands on its cell's pixels, a background tile layer with parallax 0.5 moves half as far,
 #     a sprite on the same layer and order draws over the tiles
@@ -21,7 +22,7 @@ from wgpu.texture import Texture
 from wgpu.device import Device
 from game.camera_view import View
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
-from game.sprites import BLEND_ADD, DrawLayers, Sprite
+from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteMeshes
 from game.tilemap import Tile, TileLayer, TileMap, TileSet
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose
@@ -109,8 +110,9 @@ def tile_map(a: SpriteAtlas, atlas_index: Int, layers: DrawLayers, cols: Int, ro
     return m^
 
 
-def frame(device: Device, mut cap: FrameCapture, target: Texture, hud: Hud, mut r: SceneRendererOf[SpritePass], sprites: List[Sprite], layers: DrawLayers, cam_x: Float64 = 0.0) raises -> List[UInt8]:
+def frame(device: Device, mut cap: FrameCapture, target: Texture, hud: Hud, mut r: SceneRendererOf[SpritePass], sprites: List[Sprite], layers: DrawLayers, cam_x: Float64 = 0.0, meshes: SpriteMeshes = SpriteMeshes()) raises -> List[UInt8]:
     r.passes.sprites = sprites.copy()
+    r.passes.meshes = meshes.copy()
     r.passes.layers = layers.copy()
     r.passes.cam_x = cam_x
     r.begin(view())
@@ -234,6 +236,39 @@ def main() raises:
     var fpa = frame(device, cap, target, hud, rig, pa, lp, 2.0)
     s.check(same(px(fpa, 220, 134), rgb(255, 255, 255)) and same(px(fpa, 219, 134), clear) and same(px(fpa, 228, 134), clear), "parallax 0.5: the camera moves 32 px, the background 16 px (220..227)")
     s.check(same(px(fpa, 204, 99), rgb(0, 0, 255)) and same(px(fpa, 203, 99), clear), "parallax 1: the world sprite moves the full 32 px (204..211)")
+
+    # meshes: the 8 x 8 frame 0 as two triangles at the origin
+    var sq = SpriteMeshes()
+    var m0 = sq.begin()
+    var cx = List[Float64]()
+    var cy = List[Float64]()
+    var cu = List[Float32]()
+    var cv = List[Float32]()
+    for k in [0, 1, 2, 2, 3, 0]:  # corners: top-left, top-right, bottom-right, bottom-left
+        var right = k == 1 or k == 2
+        var bottom = k == 2 or k == 3
+        sq.add(0.25 if right else -0.25, -0.25 if bottom else 0.25, Float32(8.0 / 32.0) if right else Float32(0.0), Float32(1.0) if bottom else Float32(0.0))
+    var ms = List[Sprite]()
+    ms.append(Sprite(1, 0.0, 0.0, world, a0, 0))
+    ms[0].mesh = m0
+    var fm = frame(device, cap, target, hud, rig, ms, layers, 0.0, sq)
+    s.check(equal(fm, f1), "a mesh of two triangles over frame 0: the same bytes as its quad")
+    s.eqi(rig.passes.counts(rig.meshes).triangles, 2, "one mesh draw, two triangles")
+    var mo = List[Sprite]()
+    mo.append(Sprite(1, 0.0, 0.0, world, a0, 1, 0))  # blue quad first
+    mo.append(Sprite(2, 0.0, 0.0, world, a0, 0, 1))  # then the mesh
+    mo[1].mesh = m0
+    var fmo = frame(device, cap, target, hud, rig, mo, layers, 0.0, sq)
+    mo[0].order = 2
+    var fmo2 = frame(device, cap, target, hud, rig, mo, layers, 0.0, sq)
+    s.check(same(px(fmo, 238, 134), rgb(255, 0, 0)) and same(px(fmo2, 238, 134), rgb(0, 0, 255)), "a mesh keeps its draw order against a quad (order 1 over 0, then under 2)")
+    s.eqi(rig.passes.counts(rig.meshes).draws, 2, "a quad and a mesh: two draws")
+    var bent = sq.copy()
+    bent.verts[4 * 1] = Float32(0.5)  # top-right corner pulled 4 px right
+    bent.verts[4 * 5] = Float32(0.5)
+    var fb = frame(device, cap, target, hud, rig, ms, layers, 0.0, bent)
+    s.check(not equal(fb, f1) and same(px(fb, 245, 131), rgb(0, 255, 0)), "a moved vertex stretches the image: green reaches column 245 on the top row")
+    print("frame hash, mesh:", bytes_hash(fm))
 
     # additive and draw counts
     var ad = List[Sprite]()

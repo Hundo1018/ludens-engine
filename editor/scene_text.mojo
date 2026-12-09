@@ -13,7 +13,11 @@ The same way, the curve being edited (#19) is rows `curve.<n> = <x> <y> <z>` (co
 graph (#20) rows `graph.<n> = <one line of its canonical text>` (`editor.graph.graph_to_text`). A number is written as
 the shortest decimal that reads back to the same 64-bit value, so a save and a load give the same control-point bytes.
 All three kinds are this format's rows: `scene_rows_from_text` leaves out every row that starts with one of
-`EDITOR_PREFIXES`."""
+`EDITOR_PREFIXES`.
+
+A scene names the assets it uses (#12, #15) as rows `asset.<name> = <source path>`, the path relative to the project
+and imported by `ludens import`. `scene_asset_rows` returns them, and `ludens pack` puts exactly the artifacts of these
+sources in a build."""
 from geometry.vec import Real, Vec3
 from embed.scene_io import SceneField
 
@@ -21,10 +25,11 @@ comptime SCENE_HEADER = "# ludens scene: one `path = value` row per line\n"
 comptime SHEET_PREFIX = "sheet."
 comptime CURVE_PREFIX = "curve."
 comptime GRAPH_PREFIX = "graph."
+comptime ASSET_PREFIX = "asset."
 
 
 def _editor_row(key: String) -> Bool:
-    return key.startswith(SHEET_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX)
+    return key.startswith(SHEET_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX)
 
 
 def scene_rows_to_text(rows: List[SceneField]) -> String:
@@ -187,4 +192,41 @@ def curve_from_text(text: String) raises -> List[Vec3]:
             except:
                 raise Error("row `" + rows[i].path + "`: `" + String(parts[k]) + "` is not a number")
         out.append(Vec3(c[0], c[1], c[2], 0))
+    return out^
+
+
+def scene_asset_rows(text: String) raises -> List[SceneField]:
+    """The scene's `asset.<name> = <path>` rows in file order. A name is letters, digits, `_` and `-`; the path is
+    relative (no leading `/`, no `..`) and uses `/`. An error names its line."""
+    var out = List[SceneField]()
+    var lines = text.split("\n")
+    for i in range(len(lines)):
+        var line = String(lines[i].strip())
+        if line.byte_length() == 0 or line.startswith("#"):
+            continue
+        var eq = line.find("=")
+        if eq < 0:
+            continue
+        var key = String(line[byte=:eq].strip())
+        if not key.startswith(ASSET_PREFIX):
+            continue
+        var name = String(key[byte = ASSET_PREFIX.byte_length() :])
+        var ok = name.byte_length() > 0
+        for b in name.as_bytes():
+            if not ((b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 or b == 45):
+                ok = False
+        if not ok:
+            raise Error("line " + String(i + 1) + ": `" + key + "` must be asset.<name> with a name of letters, digits, `_` or `-`")
+        var path = String(line[byte = eq + 1 :].strip())
+        if path.byte_length() == 0 or path.startswith("/") or path.find("..") >= 0 or path.find("\\") >= 0:
+            raise Error("line " + String(i + 1) + ": `" + key + "` must name a relative path inside the project, got `" + path + "`")
+        out.append(SceneField(key, path))
+    return out^
+
+
+def scene_asset_text(text: String) raises -> String:
+    """The asset rows as they go back into a saved scene, one per line."""
+    var out = String()
+    for r in scene_asset_rows(text):
+        out += r.path + " = " + r.text + "\n"
     return out^

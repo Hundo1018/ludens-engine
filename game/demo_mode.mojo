@@ -12,6 +12,7 @@ from game.table import table_load
 from game.action_map import InputBuffer
 from game.intent import Intent
 from game.mode import GameMode, FrameCounters
+from game.loop import run_frame
 from game.tuning import Tuner
 from game.tuning_panel import TuningPanel
 from platform.save_store import Migrator, get_uint, put_uint
@@ -95,6 +96,7 @@ struct DemoMode(GameMode):
     var cheats: CheatMark  # god / noclip and whether any cheat ran (game/cheats.mojo); saved, hashed when not all clear
     var spawned: Int  # crates added by `spawn`, after the scene's own bodies
     var cam_back: Real  # the `cam.distance` cvar: metres the camera sits behind the ball (a setting: not saved, not hashed)
+    var snap: Bool  # the scene jumped (restart, load) since the loop last asked (GameMode.snapped; not game state)
 
     def __init__(out self) raises:
         self.tuner = Tuner(demo_default_table(), DEMO_TABLE_TEXT)
@@ -128,6 +130,7 @@ struct DemoMode(GameMode):
         self.cheats = CheatMark()
         self.spawned = 0
         self.cam_back = 7.0
+        self.snap = False
         self._build()
         self._refresh_texts()
 
@@ -183,6 +186,7 @@ struct DemoMode(GameMode):
         self.cheats = move.cheats
         self.spawned = move.spawned
         self.cam_back = move.cam_back
+        self.snap = move.snap
 
     def _refresh_texts(mut self):
         var key = (UInt64(self.jumps) << 20) ^ UInt64(self.loc.version) ^ (self.env.key() << 1)
@@ -411,6 +415,7 @@ struct DemoMode(GameMode):
         return True
 
     def _restart(mut self) raises:
+        self.snap = True
         self.world = EmbedWorld(1.0 / 60.0, self._gravity())
         self.placed_cues.clear()
         self.props = List[Prop]()
@@ -425,10 +430,12 @@ struct DemoMode(GameMode):
         self._build()
 
     def step(mut self, intent: Intent, frame_dt: Float64) raises:
-        self._step(intent, frame_dt)
-        self._refresh_texts()
+        _ = run_frame(self, intent, frame_dt)
 
-    def _step(mut self, intent: Intent, frame_dt: Float64) raises:
+    def tick_dt(self) -> Float64:
+        return 1.0 / 60.0
+
+    def begin_frame(mut self, intent: Intent, frame_dt: Float64) raises -> Bool:
         self.step_physics_ns = 0
         self.impacts_this_step = 0
         if intent.restart:
@@ -438,41 +445,59 @@ struct DemoMode(GameMode):
         if not self.panel.open:  # a drag on the panel's sliders is not a camera turn
             self.yaw -= intent.look_dx * Real(self.tune.look_sensitivity)
         if self.paused:
-            return
+            self._refresh_texts()
+            return False
         if intent.jump:
             self.jump_buffer.press(Float64(intent.jump_buffer_ms))
-        for _ in range(self.world.ticks_due(frame_dt)):
-            if self.tuner.apply() > 0:  # queued edits take effect here, between two ticks
-                self.tune = demo_row(self.tuner.table, "main")
-                self.world.set_gravity(self._gravity())
-            var fwd = Vec3(-sin(self.yaw), 0.0, -cos(self.yaw), 0.0)
-            var right = Vec3(cos(self.yaw), 0.0, -sin(self.yaw), 0.0)
-            var v = (fwd * intent.forward + right * intent.right) * Real(self.tune.speed)
-            var vy = self.world.state(self.ball).vel[1]
-            if self.cheats.noclip:
-                var at = self.world.state(self.ball).pos
-                self.world.physics_tick()
-                self.world.teleport(self.ball, at + Vec3(v[0], 0.0, v[2], 0.0) * Real(1.0 / 60.0), Quat(0.0, 0.0, 0.0, 1.0))
-                self.world.set_velocity(self.ball, Vec3(0.0, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.0, 0.0))
-                self._impacts()
-                self.tick += 1
-                continue
-            var grounded = self.cheats.god or self.world.touching(self.ball, self.floor)
-            if self.jump_buffer.live() and self.tune.jump_enabled and grounded:
-                _ = self.jump_buffer.take()
-                vy = Real(self.tune.jump_speed)
-                self.jumps += 1
-                var at = self.world.state(self.ball).pos
-                self.placed_cues.append(SoundCue(CUE_JUMP, Float32(at[0]), Float32(at[1]), Float32(at[2]), 0.0, True, Float32(v[0]), Float32(vy), Float32(v[2])))
-                if len(self.buzz) < MAX_BUZZ:
-                    self.buzz.append([18, 255, 30, 0, 60, 70])  # a hard 18 ms kick, a gap, a soft 60 ms tail
-            self.world.set_velocity(self.ball, Vec3(v[0], vy, v[2], 0.0), Vec3(0.0, 0.0, 0.0, 0.0))
-            var t0 = perf_counter_ns()
+        return True
+
+    def ticks_due(mut self, frame_dt: Float64) raises -> Int:
+        """The world keeps the clock: its accumulator is in the world's saved state and hash."""
+        return self.world.ticks_due(frame_dt)
+
+    def tick_alpha(self) -> Float64:
+        return self.world.acc / self.world.dt
+
+    def fixed_tick(mut self, intent: Intent) raises:
+        if self.tuner.apply() > 0:  # queued edits take effect here, between two ticks
+            self.tune = demo_row(self.tuner.table, "main")
+            self.world.set_gravity(self._gravity())
+        var fwd = Vec3(-sin(self.yaw), 0.0, -cos(self.yaw), 0.0)
+        var right = Vec3(cos(self.yaw), 0.0, -sin(self.yaw), 0.0)
+        var v = (fwd * intent.forward + right * intent.right) * Real(self.tune.speed)
+        var vy = self.world.state(self.ball).vel[1]
+        if self.cheats.noclip:
+            var at = self.world.state(self.ball).pos
             self.world.physics_tick()
-            self.step_physics_ns += Int64(perf_counter_ns() - t0)
+            self.world.teleport(self.ball, at + Vec3(v[0], 0.0, v[2], 0.0) * Real(1.0 / 60.0), Quat(0.0, 0.0, 0.0, 1.0))
+            self.world.set_velocity(self.ball, Vec3(0.0, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.0, 0.0))
             self._impacts()
             self.tick += 1
+            return
+        var grounded = self.cheats.god or self.world.touching(self.ball, self.floor)
+        if self.jump_buffer.live() and self.tune.jump_enabled and grounded:
+            _ = self.jump_buffer.take()
+            vy = Real(self.tune.jump_speed)
+            self.jumps += 1
+            var at = self.world.state(self.ball).pos
+            self.placed_cues.append(SoundCue(CUE_JUMP, Float32(at[0]), Float32(at[1]), Float32(at[2]), 0.0, True, Float32(v[0]), Float32(vy), Float32(v[2])))
+            if len(self.buzz) < MAX_BUZZ:
+                self.buzz.append([18, 255, 30, 0, 60, 70])  # a hard 18 ms kick, a gap, a soft 60 ms tail
+        self.world.set_velocity(self.ball, Vec3(v[0], vy, v[2], 0.0), Vec3(0.0, 0.0, 0.0, 0.0))
+        var t0 = perf_counter_ns()
+        self.world.physics_tick()
+        self.step_physics_ns += Int64(perf_counter_ns() - t0)
+        self._impacts()
+        self.tick += 1
+
+    def end_frame(mut self, frame_dt: Float64) raises:
         self.jump_buffer.age(frame_dt * 1000.0)
+        self._refresh_texts()
+
+    def snapped(mut self) -> Bool:
+        var s = self.snap
+        self.snap = False
+        return s
 
     def overlay(mut self, width: Float32, height: Float32, pointer_x: Float32, pointer_y: Float32, pointer_down: Bool, toggle: Bool) raises -> DrawList:
         if toggle:

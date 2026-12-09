@@ -11,10 +11,10 @@ SDK) and `collect()` takes nothing."""
 from os_router import OsRouter
 from os_service import os_svc_available, os_svc_request
 from game.services import ServiceRequest, ServiceResult, ServiceStatus, refused_result
-from platform.packets import KIND_REVIEW, KIND_SIGN_IN, PACKET_HEADER
-from platform.services import MAX_GAMES_SAVE, MAX_SVC_REQUEST, SVC_ADS, SVC_GAMES, SVC_REVIEW, SVC_STORE, kind_service
+from platform.packets import KIND_LOCATION, KIND_SIGN_IN, PACKET_HEADER
+from platform.services import MAX_GAMES_SAVE, MAX_SVC_REQUEST, SVC_COUNT, kind_service
 
-comptime _SVC_SLOTS = 5
+comptime _SVC_SLOTS = SVC_COUNT
 
 
 struct GameServiceHost(Movable):
@@ -71,26 +71,21 @@ struct GameServiceHost(Movable):
 
     def status(self) -> ServiceStatus:
         var s = ServiceStatus()
-        if self._used[SVC_STORE]:
-            s.store = Int(os_svc_available(Int32(SVC_STORE)))
-        if self._used[SVC_ADS]:
-            s.ads = Int(os_svc_available(Int32(SVC_ADS)))
-        if self._used[SVC_GAMES]:
-            s.games = Int(os_svc_available(Int32(SVC_GAMES)))
-        if self._used[SVC_REVIEW]:
-            s.review = Int(os_svc_available(Int32(SVC_REVIEW)))
+        for svc in range(1, _SVC_SLOTS):
+            if self._used[svc]:
+                s.set(svc, Int(os_svc_available(Int32(svc))))
         return s
 
     def collect(mut self) -> List[ServiceResult]:
         """The answers waiting: refusals first, then the host's, by kind (sign in, achievements, saved games, store,
-        ads, review); the answers of one kind keep their order."""
+        ads, review, share, notifications, location); the answers of one kind keep their order."""
         var out = self._now^
         self._now = List[ServiceResult]()
         if not self.any_used():
             return out^
         var buf = UInt64(Int(self._buf.unsafe_ptr()))
         var cap = len(self._buf)
-        for kind in range(KIND_SIGN_IN, KIND_REVIEW + 1):
+        for kind in range(KIND_SIGN_IN, KIND_LOCATION + 1):
             var svc = kind_service(kind)
             if svc == 0 or not self._used[svc]:
                 continue

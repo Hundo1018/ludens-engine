@@ -123,6 +123,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/main.mojo` | The one Mojo entry. Calls `EmbedWorld`, wgpu and miniaudio Mojo to Mojo; the `app_*` exports are only the JS face. |
 | `app/render.mojo` | Draws the bodies as boxes: one storage buffer, vertex pulling, no vertex buffer. |
 | `app/bench.mojo` | The B3 bench entry (same source for native and wasm64). |
+| `game/loop.mojo` | The shell's frame loop on `game/game_loop.mojo` `GameLoop`: `GameMode` ticks, the input latch, pause, 3D interpolation by `alpha` (#126): `docs/game-loop.md`. Test: `tests/frame_loop.mojo` in `test-game`; pacing: `frame-pacing`. |
 | `app/mixer.mojo`, `app/music.mojo`, `app/audio_*.mojo`, `app/loudness.mojo`, `assets/audio/` | The audio mixer: events, buses with ducking, music on the bar line, positioned voices through miniaudio's spatializer, LUFS (#120): `docs/audio.md`. Tests: `test-audio`, `audio-same`, `test-audio-assets`, `test-audio-app`. MP3 / FLAC streams (#142): `app/audio_stream.mojo`, `docs/audio-streaming.md`, `test-audio-stream`, `audio-stream-same`. |
 | `app/mesh_lod.mojo`, `app/volumetric.mojo`, `app/irradiance.mojo` | Mesh LOD chains, froxel volumetric fog, baked irradiance probes (#141): `docs/rendering-tier3.md`. Tests: `test-tier3`; images: `tier3-shots`. |
 | `app/post_fx.mojo`, `app/msaa.mojo` | FXAA, bloom and a colour-grading LUT as post stages, MSAA 4x as `RenderCaps.samples` (#139): `docs/rendering-tier1.md`. Tests: `test-post-fx`, `test-view-refs`; frame cost: `post-fx-cost`. |
@@ -170,8 +171,9 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
    `game/` only `game.draw_item` (the draw items and material IDs) and `game.camera_view` (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
-   `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the two scripted
-   native runners `app/game_parity.mojo` and `app/frame_budget.mojo` (`CONCRETE_GAME_IMPORTERS` in `check_layout.py`).
+   `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the scripted
+   runners `app/game_parity.mojo`, `app/frame_budget.mojo`, `app/sim_main.mojo` and `app/frame_pacing_demo.mojo`
+   (`CONCRETE_GAME_IMPORTERS` in `check_layout.py`).
    The engine is independent of any one game: games live in their own repositories (ludens-playground) and reach the
    shell through `GameMode` (`game/mode.mojo`).
 7. **Platform seams stand alone** (R8). `platform/` imports only the standard library and itself and holds Mojo and
@@ -190,6 +192,8 @@ pixi run -e wasm ludens list             # index, handle, position of every body
 pixi run -e wasm ludens cmd move_body 2 0.7 3.0 -0.3     # edit the scene in place
 pixi run -e wasm ludens run 120          # step 120 ticks, print the world hash
 pixi run -e wasm ludens script edits.txt # a file of commands, one per line (`undo` allowed)
+pixi run -e wasm ludens import ~/rock.glb ~/hit.wav   # copy into assets/, import every asset there
+pixi run -e wasm ludens pack             # build/pack/assets: the artifacts of the assets the scene names
 pixi run -e wasm ludens cmd --list       # every registered command and graph type, with its package (plugins.toml)
 pixi run -e wasm ludens check            # the scene, its node graph against the graph's type, the data tables
 pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
@@ -197,12 +201,35 @@ pixi run -e wasm ludens attach --port P tick 60      # drive it: tick, hash, cmd
 pixi run -e wasm ludens watch --ticks-per-poll 10    # reload the scene at a tick boundary whenever the file changes
 pixi run -e wasm test-cli                # this section, end to end
 pixi run -e wasm test-session            # sessions: remote == local, cvar and reload at a tick boundary, watch
+pixi run -e wasm test-import             # import, pack and check on assets, end to end
 ```
 
 A scene file is `path = value` rows (`embed.scene_io` in ludens-core); it holds the authored state, not the
 deterministic snapshot. A failed command exits 1, names what is wrong (a script error names its line) and writes
-nothing. Subcommands for assets arrive with #12 and #15. Sessions, remote attach, live settings (`cvar`),
-scene reload and what the trace and overlay builds cost: [docs/debug-tools.md](docs/debug-tools.md).
+nothing.
+
+Assets (#12, `scripts/asset_pack.py`): a project's source files live in `assets/` and `ludens import` turns each into an
+artifact in `.ludens/import/`, named by its SHA-256, with `assets.manifest` listing `path key artifact` per asset. The
+import runs in `ludens-core` through the importer registration point (`editor.ext.Importer`, #18;
+`editor/importers.mojo`): `.glb` and `.gltf` (embedded base64 buffers) become `.lmesh` (the triangles as read plus a
+collision mesh welded and repaired by ludens-core's 17.45 bake), `.wav` becomes `.lsound` (the samples of
+`scripts/assets/convert_wav.py`). An unchanged source is not imported again; a source that fails is reported by name
+and the others still import. A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
+reports a named asset that is missing, not imported or changed since, and `ludens pack` (and `ludens build` inside a
+project) copies exactly those artifacts, by hash, with `assets/index.txt` (`<name> <file> <bytes>`). Import time and
+size by triangle count (`pixi run -e wasm import-bench`, best of 3, 1 run for 1e6; the whole process, 4 shared cores):
+
+| triangles | .glb bytes | .lmesh bytes | import ms |
+|---:|---:|---:|---:|
+| 1,000 | 36,524 | 55,604 | 14 |
+| 100,000 | 3,600,540 | 5,505,464 | 260 |
+| 1,000,000 | 36,000,548 | 55,017,164 | 4,626 |
+
+There is no `ludens bake` yet: the bake runs inside the mesh import with fixed settings, because `Importer.import_file`
+takes only the source bytes; per-asset settings (simplify budget, weld tolerance) need the seam to pass them.
+
+Sessions, remote attach, live settings (`cvar`), scene reload and what the trace and overlay builds cost:
+[docs/debug-tools.md](docs/debug-tools.md).
 
 A scene can carry its event sheet as rows `sheet.<n> = <one sheet line>`, read in the order of `n`. A body is written
 `@<i>` there (the scene's i-th body). `ludens run` steps the sheet before each physics tick, and the action
@@ -232,6 +259,7 @@ pixi run -e wasm test-web       # headless Firefox (all checks) and Chrome (all 
 pixi run -e wasm serve-web      # http://127.0.0.1:8000 (needs a WebGPU browser; memory64 needs Chrome 133+ / Firefox 134+)
 pixi run -e wasm parity         # native vs wasm64 hash of a sin/cos orbit (the B4 gate's first step)
 pixi run -e wasm bench          # B3 table below
+pixi run -e wasm frame-pacing   # step pattern at 60-240 Hz displays, physics against a 144 Hz frame, the demo on the engine's loop (#126)
 pixi run -e wasm frame-pacing   # step pattern at 60-240 Hz displays, physics against a 144 Hz frame (#126)
 pixi run -e wasm test-loop      # the engine loop: ticks, interpolation, pause, slow motion, input edges (docs/game-loop.md)
 pixi run -e wasm loop-same      # the engine loop's ticks and alpha, native against wasm64
@@ -287,6 +315,25 @@ not GPU time. The hash column compares the final pose array bit for bit.
 
 Pins when measured: ludens-core `61a7bfd86f93`, wgpu-mojo `57d28106cd15`, miniaudio-mojo `fc84c21d045d`,
 ludens-wasm-rt `b23d53d`.
+
+## 144 Hz frame budget
+
+The demo game on the engine's loop (`docs/game-loop.md`), 60 Hz step, interpolated: CPU per display frame for
+`FrameLoop.advance` (the frame's ticks) plus `items` and `camera` (interpolation and scene extraction), median over the
+second second of a 2 s run. From `pixi run -e wasm frame-pacing`; wasm64 under node 24; one run on a 4-core machine
+shared with two other builds, so the wasm64 column moves by about 2x between runs (an earlier run gave 10.5 µs).
+
+| display Hz | native, frame with a tick | native, median frame | wasm64, frame with a tick | wasm64, median frame | frame budget |
+|---:|---:|---:|---:|---:|---:|
+| 60 | 4.2 µs | 4.2 µs | 21.5 µs | 21.5 µs | 16.67 ms |
+| 120 | 4.2 µs | 4.1 µs | 20.4 µs | 17.3 µs | 8.33 ms |
+| 144 | 4.2 µs | 0.3 µs | 21.1 µs | 2.5 µs | 6.94 ms |
+| 165 | 4.4 µs | 0.2 µs | 18.2 µs | 2.0 µs | 6.06 ms |
+| 240 | 4.2 µs | 0.2 µs | 19.2 µs | 2.1 µs | 4.17 ms |
+
+The demo is two bodies on a floor, so this is the loop's own cost plus a tiny world; a heavier world adds its tick cost
+(the physics table of `frame-pacing`) to the frames that carry a tick. The playground hub's row follows when the
+playground moves onto the loop.
 
 ### The parallel solver on wasm threads
 

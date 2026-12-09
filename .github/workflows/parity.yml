@@ -103,6 +103,9 @@ jobs:
       - name: Particle pass (#121) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-particles-native
+      - name: HUD images and nine-slice panels (#210) on lavapipe
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-hud-images
       - name: Sprite pass (#191) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-2d-native

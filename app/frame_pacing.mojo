@@ -9,11 +9,15 @@ exact, so this isolates the step pattern from browser timer jitter.
 Part 2, the engine loop (#126): the same body through game/game_loop.mojo `GameLoop` (tick count and alpha) and
 `History2D` (the drawn x between the last two ticks), the path a game takes instead of `ticks_due`.
 
-Part 3, cost: per-tick physics cost for n resting boxes, from `app/bench.mojo`'s `run`."""
+Part 3, cost: per-tick physics cost for n resting boxes, from `app/bench.mojo`'s `run`.
+
+Part 4, the demo game through the shell's loop (`app/frame_pacing_demo.mojo`, game/loop.mojo `FrameLoop` on
+`GameLoop`), drawn with and without interpolation."""
 from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
 from scheduler.build_opts import SERIAL_ONLY
 from app.bench import run
+from app.frame_pacing_demo import demo_pace
 from game.game_loop import GameLoop, History2D
 
 comptime SPEED: Float64 = 5.0
@@ -93,3 +97,8 @@ def main() raises:
     for n in [10, 50, 100, 200, 500, 1000]:
         var r = run(n, 30)
         print("cost n", n, "physics_ms", Float64(r[0]) / 1e6, "gather_ms", Float64(r[1]) / 1e6)
+    for d in [60, 120, 144, 165, 240]:
+        for interp in [False, True]:
+            var r = demo_pace(d, interp)
+            print("demo display", d, "sim 60 interp", 1 if interp else 0, "still", r[0], "of", d, "ball_err", r[1],
+                  "cam_err", r[2], "frame_ns_tick", r[3], "frame_ns", r[4])

@@ -12,6 +12,9 @@
     ludens-core registry                  (`<point> <name> <package>` for every registered command and graph type)
     ludens-core tables <schema> <table> [<schema> <table> ...]     validate data tables (#119); every error on stderr
     ludens-core tune   <schema> <table> <entry>.<field> <value> [...]   edit rows of a table in place, checked by the schema
+    ludens-core import <out-dir> <root> <file> [...]   import asset files (paths relative to root) into out-dir (#12)
+    ludens-core importers                 (the file extensions `import` accepts, one per line)
+    ludens-core assets <scene>            (the scene's `asset.<name> = <path>` rows as `<name> <path>`)
     ludens-core session <scene> <file>    run a file of session lines (below) in one process; an error names its line
     ludens-core serve  <scene> [<port>]   hold the scene and answer session lines from a TCP peer (127.0.0.1; port 0 or
                                           none: the OS picks one, printed as `listening <port>`)
@@ -42,13 +45,15 @@ from editor.state import Editor
 from editor.entry import cli_run_in, gui_move_body_in
 from editor.scene_text import (
     GRAPH_PREFIX, curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines,
-    scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows, sheet_to_rows, sheet_with_handles,
+    scene_asset_rows, scene_asset_text, scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows, sheet_to_rows, sheet_with_handles,
 )
 from embed.scene_io import export_scene, import_scene, scene_from_fields, scene_to_fields
 from embed.world import EmbedWorld, pack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.capture import CaptureReader, verify
+from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
+from editor.importers import BuiltinImporters, GlbImporter, GltfImporter, WavImporter, artifact_kind
 from editor.cvar import CVarSet
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
@@ -100,6 +105,7 @@ def load(path: String) raises -> Editor:
         import_scene(w, doc)
         var ed = Editor(w^)
         ed.sheet_text = scene_sheet_from_text(text)
+        ed.asset_text = scene_asset_text(text)
         ed.curve = curve_from_text(text)
         var graph_rows = numbered_rows(text, GRAPH_PREFIX)
         if len(graph_rows) > 0:
@@ -180,6 +186,8 @@ def save(ed: Editor, path: String) raises:
     var rows = scene_to_fields(export_scene(ed.world))
     for r in sheet_to_rows(ed.sheet_text):  # the scene's event sheet goes back out as authored
         rows.append(r.copy())
+    for r in scene_asset_rows(ed.asset_text):  # and the assets it names
+        rows.append(r.copy())
     for r in curve_to_rows(ed.curve):
         rows.append(r.copy())
     if len(ed.graph.nodes) > 0 or ed.graph.type_name.byte_length() > 0:
@@ -233,6 +241,60 @@ def real_arg(text: String, what: String) raises -> Float64:
         return Float64(text)
     except:
         raise Error(what + " must be a number, got `" + text + "`")
+
+
+comptime ASSET_MANIFEST = "assets.manifest"
+
+
+def import_assets(args: List[String]) raises:
+    """`import <out-dir> <root> <file>...`: the asset database (editor.assets) over the given sources with the built-in
+    importers. out-dir holds `assets.manifest` (path, key, artifact hash per line) and one `<artifact hash>.<kind>` file
+    per artifact; a source whose key is in the manifest and whose artifact file is there is not imported again. Prints
+    one line per imported or failed asset; exit 1 when any import failed (the manifest is written either way)."""
+    if len(args) < 3:
+        raise Error("usage: import <out-dir> <root> <file> [<file> ...]")
+    BuiltinImporters.check()
+    var out_dir = args[1]
+    var root = args[2]
+    var db = AssetDb()
+    var old_text = String()
+    try:
+        old_text = read_file(out_dir + "/" + ASSET_MANIFEST)
+    except:
+        pass
+    for line in old_text.split("\n"):
+        var w = words(String(line))
+        if len(w) != 3 or w[2] == "FAILED":
+            continue
+        try:
+            var art = read_bytes(out_dir + "/" + w[2] + "." + artifact_kind(w[0]))
+            db.entries.append(AssetEntry(w[0], w[1], w[2], art^, STATUS_OK, String(), List[String](), String()))
+        except:
+            pass  # the artifact file is gone: import it again
+    var sources = List[SourceFile]()
+    for i in range(3, len(args)):
+        var data = List[UInt8]()
+        try:
+            data = read_bytes(root + "/" + args[i])
+        except e:
+            raise Error("cannot read `" + root + "/" + args[i] + "`: " + String(e))
+        sources.append(SourceFile(args[i], data^, String(), List[String]()))
+    var log = db.build[GlbImporter, GltfImporter, WavImporter](sources^)
+    var failed = 0
+    for path in log:
+        var k = db.find(path)
+        ref e = db.entries[k]
+        if e.status == STATUS_OK:
+            var name = e.artifact_hash + "." + artifact_kind(e.path)
+            write_bytes(out_dir + "/" + name, e.artifact)
+            print("imported", e.path, "->", name, len(e.artifact), "bytes")
+        else:
+            print("failed", e.path + ":", e.error, file=stderr)
+            failed += 1
+    write_file(out_dir + "/" + ASSET_MANIFEST, db.manifest())
+    print("import:", len(db.entries), "assets,", len(log) - failed, "imported,", len(db.entries) - len(log), "unchanged,", failed, "failed")
+    if failed > 0:
+        raise Error(String(failed) + " asset(s) failed to import")
 
 
 struct Session(Movable):
@@ -334,6 +396,7 @@ struct Session(Movable):
             var text = read_file(w[1])
             reload_scene(self.ed, text)
             self.ed.sheet_text = scene_sheet_from_text(text)
+            self.ed.asset_text = scene_asset_text(text)
             self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()
             self.path = w[1]
             self._settings(text)
@@ -539,6 +602,18 @@ def run_command(args: List[String]) raises:
             print("mismatch at frame", first_bad, "of", rd.frame_count())
             exit(1)
         print("verified", rd.frame_count(), "frames")
+    elif sub == "import":
+        import_assets(args)
+    elif sub == "assets":
+        # the scene's asset rows, `<name> <path>` per line (ludens pack, ludens check)
+        if len(args) != 2:
+            raise Error("usage: assets <scene>")
+        for r in scene_asset_rows(read_file(args[1])):
+            print(String(r.path[byte = 6 :]), r.text)
+    elif sub == "importers":
+        BuiltinImporters.check()
+        for e in BuiltinImporters.extensions():
+            print(e)
     elif sub == "commands":
         Standard.check()
         for n in Standard.names():
@@ -624,7 +699,7 @@ def run_command(args: List[String]) raises:
         report(ed)
         save(ed, out_path(args, len(args), args[1]))
     else:
-        raise Error("unknown subcommand `" + sub + "` (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, commands, registry, cmd, script, session, serve, gui-move)")
+        raise Error("unknown subcommand `" + sub + "` (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, commands, registry, cmd, script, session, serve, gui-move, import, importers, assets)")
 
 
 def main():
@@ -633,7 +708,7 @@ def main():
     for i in range(1, len(a)):
         args.append(String(a[i]))
     if len(args) == 0:
-        print("ludens-core: expected a subcommand (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, cmd, script, session, serve, gui-move)")
+        print("ludens-core: expected a subcommand (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, commands, registry, cmd, script, session, serve, gui-move, import, importers, assets)")
         exit(1)
     try:
         run_command(args)

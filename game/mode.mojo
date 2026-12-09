@@ -59,8 +59,42 @@ trait GameMode(Movable, Deinitable):
 
     def step(mut self, intent: Intent, frame_dt: Float64) raises:
         """Advance by one frame of wall time (the game decides how many fixed ticks that is), reading the demo's `Intent`.
-        A game implements this or `step_input`; the default refuses, so a game that implements neither fails on its first frame."""
+        A game that runs on the engine's loop (`tick_dt` > 0) implements it as
+        `game.loop.run_frame(self, intent, frame_dt)`; the host then calls the methods below instead (game/loop.mojo
+        `FrameLoop`). A game implements this or `step_input`; the default refuses, so a game that implements neither fails on its first frame."""
         raise Error("GameMode: implement step or step_input")
+
+    def tick_dt(self) -> Float64:
+        """The fixed step, in seconds, the engine's loop (game/loop.mojo `FrameLoop`) runs this game at. 0 (the default)
+        means the game runs its own ticks inside `step`: the host calls `step` once a frame and draws the latest state."""
+        return 0.0
+
+    def begin_frame(mut self, intent: Intent, frame_dt: Float64) raises -> Bool:
+        """Once per display frame before its ticks: what does not wait for a tick (a camera turn, the pause key). False =
+        the game is paused this frame: no ticks run, `end_frame` is not called and the clock does not move."""
+        return True
+
+    def ticks_due(mut self, frame_dt: Float64) raises -> Int:
+        """For a game that keeps its own clock (a world whose saved state holds the accumulator, `EmbedWorld.ticks_due`):
+        add `frame_dt` and return the ticks to run now. -1 (the default) lets the loop's own accumulator decide."""
+        return -1
+
+    def tick_alpha(self) -> Float64:
+        """With its own clock: the leftover fraction of a tick after `ticks_due` (accumulator / step), for interpolation."""
+        return 1.0
+
+    def fixed_tick(mut self, intent: Intent) raises:
+        """One fixed tick. `intent` holds the latest axes and every key that went down since the previous tick."""
+        pass
+
+    def end_frame(mut self, frame_dt: Float64) raises:
+        """Once per display frame after its ticks (not while paused)."""
+        pass
+
+    def snapped(mut self) -> Bool:
+        """True once after the scene jumped (a restart, a load, a teleport): the loop does not interpolate across it. The
+        default never snaps."""
+        return False
 
     def scene(mut self) raises -> List[DrawItem]:
         """Everything to draw this frame, in world space."""

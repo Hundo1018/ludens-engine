@@ -3,6 +3,7 @@
 
     pixi run -e wasm features              # write docs/FEATURES.md, docs/features.json, llms.txt
     pixi run -e wasm features -- --check   # exit 1 if any of the three is not what this script writes now
+    pixi run -e wasm features -- --check-main  # what lint runs: the script runs, and the three are main's version
     pixi run -e wasm features -- --selftest
 
 Sources, read with the standard library only (no Mojo build):
@@ -14,7 +15,10 @@ Sources, read with the standard library only (no Mojo build):
   its status in scripts/exposure.toml when that rev has one (exposed / internal / pending: reachable from the C-ABI
   host or not; a Mojo game imports any public module directly either way).
 
-Outputs (generated; do not edit by hand, the lint check and the pre-commit hook compare them):
+Outputs (generated; do not edit by hand). main owns them: after every push to main, .github/workflows/features.yml
+rewrites them and commits the result, and a branch keeps main's version (`--check-main`, in lint). A branch that wrote
+them conflicted with every other branch that did (docs/merging.md); run the script locally to search, then
+`git checkout origin/main -- docs/FEATURES.md docs/features.json llms.txt` before committing.
 
 - docs/FEATURES.md   one table per package: module, what it does, main names, docs, tests.
 - docs/features.json the same rows, one module per line, with every public name, the public method names and the
@@ -218,14 +222,38 @@ def selftest() -> int:
     return 0 if ok else 1
 
 
+def check_main(outs: dict[str, str]) -> int:
+    """The three files on this branch are origin/main's (or this is main and they are current)."""
+    ref = "origin/main"
+    have = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", ref], capture_output=True, text=True, check=False)
+    if have.returncode != 0:
+        print(f"features: no {ref} here; comparing with what the script writes instead")
+        stale = [p for p, t in outs.items() if not (ROOT / p).exists() or (ROOT / p).read_text(encoding="utf-8") != t]
+        return 1 if stale else 0
+    differ = []
+    for p in outs:
+        main_text = subprocess.run(["git", "-C", str(ROOT), "show", f"{ref}:{p}"], capture_output=True, text=True, check=False)
+        here = (ROOT / p).read_text(encoding="utf-8") if (ROOT / p).exists() else ""
+        if main_text.returncode == 0 and main_text.stdout != here:
+            differ.append(p)
+    if differ:
+        print("features: differ from origin/main (main's CI writes them): " + ", ".join(differ) +
+              "\n    git checkout origin/main -- " + " ".join(differ))
+        return 1
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--check-main", action="store_true", help="the files are main's version (the generator still runs)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
     outs = outputs(ROOT)
+    if a.check_main:
+        return check_main(outs)
     stale = [p for p, t in outs.items() if not (ROOT / p).exists() or (ROOT / p).read_text(encoding="utf-8") != t]
     if a.check:
         if stale:
