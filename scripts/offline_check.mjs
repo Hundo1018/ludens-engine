@@ -77,10 +77,16 @@ try {
   await ctl("serve/2");
   await load();
   let v2 = [];
-  for (let i = 0; i < 80; i++) {
+  // The new worker activates (and deletes the old cache) once the old one has no fetch in flight: on a slow runner the
+  // running game can keep one open, so every 5 s ask for an update and load the page again, which ends the old page's
+  // requests. Up to 60 s.
+  for (let i = 0; i < 240; i++) {
     v2 = await caches_();
     if (v2.length === 1 && v2[0] !== v1[0]) break;
-    if (i % 20 === 19) await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update()));
+    if (i % 20 === 19) {
+      await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update()));
+      await load();
+    }
     await sleep(250);
   }
   check(v2.length === 1 && v2[0] !== v1[0], `build 2 replaced the cache on the next load: ${JSON.stringify(v1)} -> ${JSON.stringify(v2)}`);
