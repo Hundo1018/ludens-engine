@@ -1,0 +1,569 @@
+"""The built-in asset importers (ludens-engine #12): glTF meshes and WAV sounds, registered through `editor.ext.Importer`.
+
+They are the first users of the importer registration point (#18): `ludens import` (#11) runs `BuiltinImporters`
+through `editor.assets.AssetDb`, so a third-party importer is one more type in that list and nothing else changes.
+
+`GlbImporter` (`.glb`) and `GltfImporter` (`.gltf`, buffers embedded as base64 `data:` URIs; an external `.bin` is an
+error that names it) read every triangle primitive of every mesh, in mesh and primitive order, in the mesh's own
+coordinates (node transforms are not applied). The artifact is an `.lmesh`: the draw mesh as read, plus a collision
+mesh baked by ludens-core's `geometry.mesh_bake.bake_collision_mesh` (17.45: weld at 1e-5 of the bounding box
+diagonal, repair, active edges; no simplification), so a level mesh is welded and repaired once at import and not at
+every load.
+
+`.lmesh`, little-endian: `LMSH`, u32 version = 1, u32 draw vertex count, u32 draw triangle count, u32 has-normals (0 or
+1), u32 collision vertex count, u32 collision triangle count, u32[6] bake report (welded, degenerate removed, duplicate
+removed, flipped, open edges, non-manifold edges); then f32 positions (3 per vertex), f32 normals (3 per vertex, when
+present), u32 indices (3 per triangle), f32 collision positions, u32 collision indices, u8 active-edge flags (one per
+collision triangle, bit k = edge k). `read_lmesh` reads it back.
+
+`WavImporter` (`.wav`): integer PCM, 8 / 16 / 24 / 32 bit, any channel count, to the engine's `.lsound` (48 kHz mono
+int16, the format of `scripts/assets/convert_wav.py`, read by `app/audio_assets.mojo` and `shell/web/assets.mjs`). The
+samples are computed the same way as that script (channels averaged, linear resampling, round half to even), so the
+PCM is identical to the script's; the header's `name` is empty, since an artifact is named by its hash."""
+from std.math import floor, sqrt
+from editor.ext import Importer, ImporterRegistry
+from editor.json_lite import J_ARR, J_NUM, J_OBJ, J_STR, JsonDoc, json_parse
+from geometry.mesh_bake import bake_collision_mesh
+from geometry.vec import Real
+
+comptime LMESH_VERSION = 1
+comptime MAX_TRIANGLES = 50_000_000
+
+
+# ------------------------------------------------------------------ bytes
+
+def _u32_at(b: List[UInt8], off: Int) raises -> Int:
+    if off < 0 or off + 4 > len(b):
+        raise Error("read past the end (offset " + String(off) + ", " + String(len(b)) + " bytes)")
+    return Int(b[off]) | (Int(b[off + 1]) << 8) | (Int(b[off + 2]) << 16) | (Int(b[off + 3]) << 24)
+
+
+def _u16_at(b: List[UInt8], off: Int) -> Int:
+    return Int(b[off]) | (Int(b[off + 1]) << 8)
+
+
+def _f32_at(b: List[UInt8], off: Int) -> Float32:
+    var u = UInt32(b[off]) | (UInt32(b[off + 1]) << 8) | (UInt32(b[off + 2]) << 16) | (UInt32(b[off + 3]) << 24)
+    return Pointer(to=u).unsafe_bitcast[Float32]()[]
+
+
+def _put_u32(mut out: List[UInt8], v: Int):
+    out.append(UInt8(v & 0xFF))
+    out.append(UInt8((v >> 8) & 0xFF))
+    out.append(UInt8((v >> 16) & 0xFF))
+    out.append(UInt8((v >> 24) & 0xFF))
+
+
+def _put_f32(mut out: List[UInt8], f: Float32):
+    _put_u32(out, Int(_f32_bits(f)))
+
+
+def _f32_bits(f: Float32) -> UInt32:
+    var x = f
+    return Pointer(to=x).unsafe_bitcast[UInt32]()[]
+
+
+def _b64_val(c: UInt8) -> Int:
+    if c >= 65 and c <= 90:
+        return Int(c) - 65
+    if c >= 97 and c <= 122:
+        return Int(c) - 71
+    if c >= 48 and c <= 57:
+        return Int(c) + 4
+    if c == 43 or c == 45:
+        return 62
+    if c == 47 or c == 95:
+        return 63
+    return -1
+
+
+def base64_decode(text: String) raises -> List[UInt8]:
+    """Standard or URL-safe base64; `=` padding optional, whitespace not allowed."""
+    var out = List[UInt8]()
+    var acc = 0
+    var bits = 0
+    for c in text.as_bytes():
+        if c == 61:
+            break
+        var v = _b64_val(c)
+        if v < 0:
+            raise Error("bad base64 character")
+        acc = (acc << 6) | v
+        bits += 6
+        if bits >= 8:
+            bits -= 8
+            out.append(UInt8((acc >> bits) & 0xFF))
+            acc &= (1 << bits) - 1
+    return out^
+
+
+# ------------------------------------------------------------------- glTF
+
+comptime GLB_MAGIC = 0x46546C67  # "glTF"
+comptime CHUNK_JSON = 0x4E4F534A
+
+
+@fieldwise_init
+struct MeshData(Movable):
+    """What the glTF importers read: positions (3 per vertex), normals (empty or 3 per vertex), indices (3 per
+    triangle)."""
+    var pos: List[Float32]
+    var nrm: List[Float32]
+    var idx: List[Int]
+
+
+def _component_size(ct: Int) raises -> Int:
+    if ct == 5120 or ct == 5121:
+        return 1
+    if ct == 5122 or ct == 5123:
+        return 2
+    if ct == 5125 or ct == 5126:
+        return 4
+    raise Error("unknown accessor componentType " + String(ct))
+
+
+def _type_count(t: String) raises -> Int:
+    if t == "SCALAR":
+        return 1
+    if t == "VEC2":
+        return 2
+    if t == "VEC3":
+        return 3
+    if t == "VEC4":
+        return 4
+    if t == "MAT4":
+        return 16
+    raise Error("unknown accessor type `" + t + "`")
+
+
+def _accessor_span(doc: JsonDoc, buffers: List[List[UInt8]], acc_i: Int) raises -> Tuple[Int, Int, Int, Int, Int, Int]:
+    """(buffer index, byte offset of element 0, stride, count, componentType, components) of accessor `acc_i`, every
+    element checked to lie inside its buffer."""
+    var acc = doc.at(doc.get(0, "accessors"), acc_i)
+    if acc < 0:
+        raise Error("accessor " + String(acc_i) + " does not exist")
+    if doc.get(acc, "sparse") >= 0:
+        raise Error("accessor " + String(acc_i) + ": sparse accessors are not supported")
+    var view_i = doc.int_of(acc, "bufferView", -1)
+    if view_i < 0:
+        raise Error("accessor " + String(acc_i) + " has no bufferView")
+    var view = doc.at(doc.get(0, "bufferViews"), view_i)
+    if view < 0:
+        raise Error("bufferView " + String(view_i) + " does not exist")
+    var buf = doc.int_of(view, "buffer", 0)
+    if buf >= len(buffers):
+        raise Error("bufferView " + String(view_i) + " names buffer " + String(buf) + ", which does not exist")
+    var ct = doc.int_of(acc, "componentType", 0)
+    var nc = _type_count(doc.str_of(acc, "type"))
+    var elem = _component_size(ct) * nc
+    var stride = doc.int_of(view, "byteStride", 0)
+    if stride == 0:
+        stride = elem
+    var count = doc.int_of(acc, "count", 0)
+    var start = doc.int_of(view, "byteOffset", 0) + doc.int_of(acc, "byteOffset", 0)
+    var view_end = doc.int_of(view, "byteOffset", 0) + doc.int_of(view, "byteLength", 0)
+    if count > 0 and (start + (count - 1) * stride + elem > view_end or view_end > len(buffers[buf])):
+        raise Error("accessor " + String(acc_i) + " runs past the end of its buffer")
+    return (buf, start, stride, count, ct, nc)
+
+
+def _read_floats(doc: JsonDoc, buffers: List[List[UInt8]], acc_i: Int, want: Int, mut out: List[Float32]) raises -> Int:
+    var s = _accessor_span(doc, buffers, acc_i)
+    if s[4] != 5126 or s[5] != want:
+        raise Error("accessor " + String(acc_i) + " must be float with " + String(want) + " components")
+    ref b = buffers[s[0]]
+    for i in range(s[3]):
+        for k in range(want):
+            out.append(_f32_at(b, s[1] + i * s[2] + 4 * k))
+    return s[3]
+
+
+def _read_indices(doc: JsonDoc, buffers: List[List[UInt8]], acc_i: Int, base: Int, nverts: Int, mut out: List[Int]) raises:
+    var s = _accessor_span(doc, buffers, acc_i)
+    if s[5] != 1 or (s[4] != 5121 and s[4] != 5123 and s[4] != 5125):
+        raise Error("index accessor " + String(acc_i) + " must be unsigned SCALAR")
+    if s[3] % 3 != 0:
+        raise Error("index accessor " + String(acc_i) + " has " + String(s[3]) + " indices, not a multiple of 3")
+    ref b = buffers[s[0]]
+    for i in range(s[3]):
+        var o = s[1] + i * s[2]
+        var v = Int(b[o]) if s[4] == 5121 else (_u16_at(b, o) if s[4] == 5123 else _u32_at(b, o))
+        if v >= nverts:
+            raise Error("index " + String(v) + " >= vertex count " + String(nverts) + " (accessor " + String(acc_i) + ")")
+        out.append(base + v)
+
+
+def gltf_meshes(doc: JsonDoc, buffers: List[List[UInt8]]) raises -> MeshData:
+    """Every triangle primitive (mode 4, or no mode) of every mesh, concatenated. Normals are kept only when every
+    primitive has them."""
+    var md = MeshData(List[Float32](), List[Float32](), List[Int]())
+    var all_normals = True
+    var meshes = doc.get(0, "meshes")
+    if doc.length(meshes) == 0:
+        raise Error("the file has no meshes")
+    for m in range(doc.length(meshes)):
+        var prims = doc.get(doc.at(meshes, m), "primitives")
+        for p in range(doc.length(prims)):
+            var prim = doc.at(prims, p)
+            if doc.int_of(prim, "mode", 4) != 4:
+                continue
+            var attrs = doc.get(prim, "attributes")
+            var pos_i = doc.int_of(attrs, "POSITION", -1)
+            if pos_i < 0:
+                raise Error("mesh " + String(m) + " primitive " + String(p) + " has no POSITION")
+            var base = len(md.pos) // 3
+            var n = _read_floats(doc, buffers, pos_i, 3, md.pos)
+            var nrm_i = doc.int_of(attrs, "NORMAL", -1)
+            if nrm_i >= 0 and all_normals:
+                _ = _read_floats(doc, buffers, nrm_i, 3, md.nrm)
+            else:
+                all_normals = False
+            var ind_i = doc.int_of(prim, "indices", -1)
+            if ind_i >= 0:
+                _read_indices(doc, buffers, ind_i, base, n, md.idx)
+            else:
+                if n % 3 != 0:
+                    raise Error("mesh " + String(m) + " primitive " + String(p) + ": " + String(n) + " vertices without indices, not a multiple of 3")
+                for i in range(n):
+                    md.idx.append(base + i)
+            if len(md.idx) // 3 > MAX_TRIANGLES:
+                raise Error("more than " + String(MAX_TRIANGLES) + " triangles")
+    if not all_normals:
+        md.nrm = List[Float32]()
+    if len(md.idx) == 0:
+        raise Error("the file has no triangles")
+    return md^
+
+
+def parse_glb(data: List[UInt8]) raises -> MeshData:
+    if len(data) < 12 or _u32_at(data, 0) != GLB_MAGIC:
+        raise Error("not a glTF binary (no `glTF` magic)")
+    if _u32_at(data, 4) != 2:
+        raise Error("glTF version " + String(_u32_at(data, 4)) + ", only 2 is read")
+    if _u32_at(data, 8) != len(data):
+        raise Error("header length " + String(_u32_at(data, 8)) + " != file size " + String(len(data)))
+    var off = 12
+    var json = List[UInt8]()
+    var bin = List[UInt8]()
+    var have_json = False
+    while off + 8 <= len(data):
+        var clen = _u32_at(data, off)
+        var ctype = _u32_at(data, off + 4)
+        if off + 8 + clen > len(data):
+            raise Error("chunk at byte " + String(off) + " runs past the end")
+        var body = List[UInt8](capacity=clen)
+        for k in range(clen):
+            body.append(data[off + 8 + k])
+        if ctype == CHUNK_JSON and not have_json:
+            json = body^
+            have_json = True
+        elif ctype == 0x004E4942 and len(bin) == 0:
+            bin = body^
+        off += 8 + clen
+    if not have_json:
+        raise Error("no JSON chunk")
+    var doc = json_parse(json^)
+    var buffers = List[List[UInt8]]()
+    var bl = doc.get(0, "buffers")
+    for i in range(doc.length(bl)):
+        var uri = doc.str_of(doc.at(bl, i), "uri")
+        if i == 0 and uri.byte_length() == 0:
+            buffers.append(bin.copy())
+        else:
+            buffers.append(_uri_bytes(uri, i))
+    return gltf_meshes(doc, buffers)
+
+
+def _uri_bytes(uri: String, i: Int) raises -> List[UInt8]:
+    if not uri.startswith("data:"):
+        raise Error("buffer " + String(i) + " is the external file `" + uri + "`: import a .glb, or embed the buffer as a data: URI")
+    var comma = uri.find(",")
+    if comma < 0 or uri.find(";base64") < 0 or uri.find(";base64") > comma:
+        raise Error("buffer " + String(i) + ": only base64 data: URIs are read")
+    return base64_decode(String(uri[byte = comma + 1 :]))
+
+
+def parse_gltf(data: List[UInt8]) raises -> MeshData:
+    var doc = json_parse(data.copy())
+    var buffers = List[List[UInt8]]()
+    var bl = doc.get(0, "buffers")
+    for i in range(doc.length(bl)):
+        buffers.append(_uri_bytes(doc.str_of(doc.at(bl, i), "uri"), i))
+    return gltf_meshes(doc, buffers)
+
+
+def lmesh_from(md: MeshData) raises -> List[UInt8]:
+    """Bake the collision mesh and write the `.lmesh` bytes."""
+    var nv = len(md.pos) // 3
+    var verts = List[Real](capacity=len(md.pos))
+    var lo = SIMD[DType.float64, 4](1e300)
+    var hi = SIMD[DType.float64, 4](-1e300)
+    for i in range(nv):
+        for k in range(3):
+            var v = Float64(md.pos[3 * i + k])
+            if v != v or v > 1e30 or v < -1e30:
+                raise Error("vertex " + String(i) + " is not a finite position")
+            verts.append(Real(v))
+            lo[k] = min(lo[k], v)
+            hi[k] = max(hi[k], v)
+    var d = hi - lo
+    var diag = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+    var tol = Real(diag * 1e-5) if diag > 0 else Real(1e-6)
+    var baked = bake_collision_mesh(verts, md.idx, tol)
+    var out = List[UInt8]()
+    for c in "LMSH".as_bytes():
+        out.append(c)
+    _put_u32(out, LMESH_VERSION)
+    _put_u32(out, nv)
+    _put_u32(out, len(md.idx) // 3)
+    _put_u32(out, 1 if len(md.nrm) > 0 else 0)
+    _put_u32(out, len(baked.verts) // 3)
+    _put_u32(out, baked.ntri())
+    ref r = baked.report
+    _put_u32(out, r.welded)
+    _put_u32(out, r.degenerate_removed)
+    _put_u32(out, r.duplicate_removed)
+    _put_u32(out, r.flipped)
+    _put_u32(out, r.open_edges)
+    _put_u32(out, r.nonmanifold_edges)
+    for f in md.pos:
+        _put_f32(out, f)
+    for f in md.nrm:
+        _put_f32(out, f)
+    for i in md.idx:
+        _put_u32(out, i)
+    for v in baked.verts:
+        _put_f32(out, Float32(v))
+    for i in baked.idx:
+        _put_u32(out, i)
+    for a in baked.active:
+        out.append(a)
+    return out^
+
+
+struct LMesh(Movable):
+    var pos: List[Float32]
+    var nrm: List[Float32]
+    var idx: List[Int]
+    var col_pos: List[Float32]
+    var col_idx: List[Int]
+    var active: List[UInt8]
+    var report: List[Int]  # welded, degenerate, duplicate, flipped, open edges, non-manifold edges
+
+    def __init__(out self):
+        self.pos = List[Float32]()
+        self.nrm = List[Float32]()
+        self.idx = List[Int]()
+        self.col_pos = List[Float32]()
+        self.col_idx = List[Int]()
+        self.active = List[UInt8]()
+        self.report = List[Int]()
+
+
+def read_lmesh(b: List[UInt8]) raises -> LMesh:
+    if len(b) < 48 or b[0] != 76 or b[1] != 77 or b[2] != 83 or b[3] != 72:
+        raise Error("not an .lmesh")
+    if _u32_at(b, 4) != LMESH_VERSION:
+        raise Error(".lmesh version " + String(_u32_at(b, 4)))
+    var nv = _u32_at(b, 8)
+    var nt = _u32_at(b, 12)
+    var hn = _u32_at(b, 16)
+    var cv = _u32_at(b, 20)
+    var ctn = _u32_at(b, 24)
+    var m = LMesh()
+    for k in range(6):
+        m.report.append(_u32_at(b, 28 + 4 * k))
+    var need = 52 + 4 * (3 * nv * (1 + hn) + 3 * nt + 3 * cv + 3 * ctn) + ctn
+    if len(b) != need:
+        raise Error(".lmesh is " + String(len(b)) + " bytes, its header says " + String(need))
+    var o = 52
+    for _ in range(3 * nv):
+        m.pos.append(_f32_at(b, o))
+        o += 4
+    if hn == 1:
+        for _ in range(3 * nv):
+            m.nrm.append(_f32_at(b, o))
+            o += 4
+    for _ in range(3 * nt):
+        m.idx.append(_u32_at(b, o))
+        o += 4
+    for _ in range(3 * cv):
+        m.col_pos.append(_f32_at(b, o))
+        o += 4
+    for _ in range(3 * ctn):
+        m.col_idx.append(_u32_at(b, o))
+        o += 4
+    for _ in range(ctn):
+        m.active.append(b[o])
+        o += 1
+    return m^
+
+
+struct GlbImporter(Importer):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "glb"
+
+    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
+        return lmesh_from(parse_glb(data))
+
+
+struct GltfImporter(Importer):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "gltf"
+
+    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
+        return lmesh_from(parse_gltf(data))
+
+
+# -------------------------------------------------------------------- WAV
+
+comptime LSOUND_RATE = 48000
+
+
+def _round_half_even(x: Float64) -> Float64:
+    var r = floor(x)
+    var d = x - r
+    if d > 0.5:
+        return r + 1.0
+    if d < 0.5:
+        return r
+    return r + 1.0 if (Int(r) % 2) != 0 else r
+
+
+def _micro_text(x: Float64) -> String:
+    """x rounded to 6 decimals, written the way Python's json writes round(x, 6): `0.5`, `1.0`, `0.123457`."""
+    var micro = Int(_round_half_even(x * 1e6))
+    var whole = micro // 1000000
+    var frac = String(micro % 1000000)
+    while frac.byte_length() < 6:
+        frac = "0" + frac
+    while frac.byte_length() > 1 and frac.endswith("0"):
+        var cut = String(frac[byte = : frac.byte_length() - 1])
+        frac = cut^
+    return String(whole) + "." + frac
+
+
+def wav_to_lsound(data: List[UInt8]) raises -> List[UInt8]:
+    if len(data) < 12 or data[0] != 82 or data[1] != 73 or data[2] != 70 or data[3] != 70 or data[8] != 87 or data[9] != 65 or data[10] != 86 or data[11] != 69:
+        raise Error("not a RIFF WAVE file")
+    var off = 12
+    var fmt_at = -1
+    var data_at = -1
+    var data_len = 0
+    while off + 8 <= len(data):
+        var clen = _u32_at(data, off + 4)
+        var id = String(unsafe_from_utf8=data[off : off + 4])
+        if id == "fmt ":
+            fmt_at = off + 8
+        elif id == "data":
+            data_at = off + 8
+            data_len = min(clen, len(data) - data_at)
+        off += 8 + clen + (clen & 1)
+    if fmt_at < 0 or fmt_at + 16 > len(data):
+        raise Error("no fmt chunk")
+    if data_at < 0:
+        raise Error("no data chunk")
+    var tag = _u16_at(data, fmt_at)
+    var ch = _u16_at(data, fmt_at + 2)
+    var rate = _u32_at(data, fmt_at + 4)
+    var bits = _u16_at(data, fmt_at + 14)
+    if tag == 0xFFFE and fmt_at + 26 <= len(data):
+        tag = _u16_at(data, fmt_at + 24)
+    if tag != 1:
+        raise Error("only integer PCM is read (format tag " + String(tag) + ")")
+    if ch < 1 or rate < 1:
+        raise Error("bad channel count or rate")
+    var width = bits // 8
+    if width < 1 or width > 4 or bits % 8 != 0:
+        raise Error("unsupported sample width " + String(bits) + " bits")
+    var frames = data_len // (width * ch)
+    var vals = List[Float64](capacity=frames)
+    for f in range(frames):
+        var s = 0.0
+        for c in range(ch):
+            var o = data_at + (f * ch + c) * width
+            var v: Float64
+            if width == 1:
+                v = (Float64(Int(data[o])) - 128.0) / 128.0
+            elif width == 2:
+                var u = _u16_at(data, o)
+                v = Float64(u - 65536 if u >= 32768 else u) / 32768.0
+            elif width == 3:
+                var u = Int(data[o]) | (Int(data[o + 1]) << 8) | (Int(data[o + 2]) << 16)
+                v = Float64(u - 16777216 if u >= 8388608 else u) / 8388608.0
+            else:
+                var u = _u32_at(data, o)
+                v = Float64(u - 4294967296 if u >= 2147483648 else u) / 2147483648.0
+            s = s + v if c > 0 else v
+        vals.append(s / Float64(ch) if ch > 1 else s)
+    var peak = 0.0
+    for v in vals:
+        peak = max(peak, abs(v))
+    # linear resampling to 48 kHz, as scripts/assets/convert_wav.py resample()
+    var res = List[Float64]()
+    if rate == LSOUND_RATE or len(vals) == 0:
+        res = vals.copy()
+    else:
+        var n_out = Int(_round_half_even(Float64(len(vals)) * Float64(LSOUND_RATE) / Float64(rate)))
+        var step = Float64(rate) / Float64(LSOUND_RATE)
+        var last = len(vals) - 1
+        for i in range(n_out):
+            var pos = Float64(i) * step
+            var k = Int(pos)
+            if k >= last:
+                res.append(vals[last])
+                continue
+            var frac = pos - Float64(k)
+            res.append(vals[k] + (vals[k + 1] - vals[k]) * frac)
+    var header = (
+        "{\"name\":\"\",\"rate\":" + String(LSOUND_RATE) + ",\"channels\":1,\"frames\":" + String(len(res))
+        + ",\"source_rate\":" + String(rate) + ",\"source_frames\":" + String(frames) + ",\"peak\":" + _micro_text(peak) + "}"
+    )
+    var out = List[UInt8]()
+    for c in "LSND".as_bytes():
+        out.append(c)
+    _put_u32(out, 1)
+    _put_u32(out, header.byte_length())
+    for c in header.as_bytes():
+        out.append(c)
+    for v in res:
+        var x = max(-1.0, min(1.0, v))
+        var q = Int(_round_half_even(x * 32767.0))
+        var u = q + 65536 if q < 0 else q
+        out.append(UInt8(u & 0xFF))
+        out.append(UInt8((u >> 8) & 0xFF))
+    return out^
+
+
+struct WavImporter(Importer):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "wav"
+
+    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
+        return wav_to_lsound(data)
+
+
+comptime BuiltinImporters = ImporterRegistry[GlbImporter, GltfImporter, WavImporter]
+"""The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
+
+
+def artifact_kind(path: String) -> String:
+    """The file extension an artifact of `path` gets in the import directory and in a build."""
+    var p = path.lower()
+    if p.endswith(".glb") or p.endswith(".gltf"):
+        return "lmesh"
+    if p.endswith(".wav"):
+        return "lsound"
+    return "bin"
