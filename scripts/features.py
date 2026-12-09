@@ -117,7 +117,7 @@ def build(root: Path) -> tuple[list[dict], str]:
     if not (core / "scripts/arch_layers.toml").exists():
         subprocess.run(["bash", "scripts/deps.sh"], cwd=root, check=True)
     rev = (core / ".rev").read_text().strip() if (core / ".rev").exists() else "unknown"
-    eng_docs = doc_texts(root, ["README.md", "AGENT.md", "docs/*.md", "ui/README.md"])
+    eng_docs = doc_texts(root, ["README.md", "AGENTS.md", "docs/*.md", "ui/README.md"])
     eng_uses = importers(root, ["tests/*.mojo"])
     rows = collect(root, "ludens-engine", PACKAGES, eng_docs, eng_uses, {})
     layers = tomllib.loads((core / "scripts/arch_layers.toml").read_text())["layers"]
@@ -146,7 +146,7 @@ def render_md(rows: list[dict], rev: str) -> str:
         "One row per module: the first sentence of its docstring, its main public names, and where it is",
         "explained and tested. Search this file for a feature word first; then read the module's docstring. A",
         "ludens-core module is imported by a Mojo game as `from <package>.<module> import Name` (its source is in",
-        f"`{CORE_DIR}/` after `bash scripts/deps.sh`). What does not exist yet is listed in `AGENT.md`.",
+        f"`{CORE_DIR}/` after `bash scripts/deps.sh`). What does not exist yet is listed in `AGENTS.md`.",
         "",
     ]
     for repo in ("ludens-engine", "ludens-core"):
@@ -184,7 +184,7 @@ def render_llms(root: Path, rows: list[dict], rev: str) -> str:
         "",
         "Read first:",
         "",
-        "- [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.",
+        "- [AGENTS.md](AGENTS.md): how to make a game on the engine, where each feature is, what does not exist yet.",
         f"- [docs/FEATURES.md](docs/FEATURES.md): every module with one line ({len(rows) - n_core} engine, {n_core} ludens-core at `{rev[:12]}`).",
         "- [docs/features.json](docs/features.json): the same, with every public name, for tools.",
         "- [README.md](README.md): layout, build, tests, measurements.",

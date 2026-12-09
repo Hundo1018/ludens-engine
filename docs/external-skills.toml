@@ -54,7 +54,7 @@ id = "gamedev/platformer"
 source = "gamedev"
 path = "skills/genres/platformer/SKILL.md"
 sha256 = "3ab3e898b1785eb954a36343b757381b8f9b96188f7dd5d587073ec5162ba901"
-when = ["platformer", "platform game", "side-scroller", "jump", "coyote", "metroidvania"]
+when = ["platformer", "platform game", "side-scroller", "jump", "coyote", "metroidvania", "平台跳躍", "平台跳跃", "橫向卷軸", "横版", "跳躍", "土狼時間"]
 reviewed = "38c4a02"
 
 [skill.maps]
@@ -72,6 +72,7 @@ reviewed = "38c4a02"
 
 [skill.gaps]
 "wall slide and wall jump" = "ludens-core#175"
+"jumping up beside a wall while holding toward it" = "ludens-core#185"
 "2D tilemap collision, one-way platforms" = "ludens-core#173"
 "tilemap and sprite drawing" = "ludens-engine#191"
 
@@ -80,7 +81,7 @@ id = "gamedev/game-feel"
 source = "gamedev"
 path = "skills/disciplines/game-feel/SKILL.md"
 sha256 = "a34fd80a3c6b55df11df0cc2616b75ce029d631cd30b75de7164190052e5d2d6"
-when = ["game feel", "juice", "screen shake", "hit-stop", "hitstop", "squash", "impact", "feedback"]
+when = ["game feel", "juice", "screen shake", "hit-stop", "hitstop", "squash", "impact", "feedback", "手感", "打擊感", "打击感", "畫面震動", "震屏", "頓幀", "卡肉"]
 reviewed = "38c4a02"
 
 [skill.maps]
@@ -102,7 +103,7 @@ id = "gamedev/input-systems"
 source = "gamedev"
 path = "skills/disciplines/input-systems/SKILL.md"
 sha256 = "3fccea4c4d81061538d5844b918f1193ceb5e753d4e4b2fa8ef53a853742c949"
-when = ["input", "controls", "rebind", "gamepad", "controller", "deadzone", "key binding"]
+when = ["input", "controls", "rebind", "gamepad", "controller", "deadzone", "key binding", "按鍵綁定", "重新綁定", "改鍵", "搖桿", "手把", "手柄", "操控"]
 reviewed = "38c4a02"
 
 [skill.maps]
@@ -123,7 +124,7 @@ id = "gamedev/roguelike"
 source = "gamedev"
 path = "skills/genres/roguelike/SKILL.md"
 sha256 = "3eb0d258f59cb4e3af989b5b7c4d2b295916e426373a1323cb7f4dbb313070a2"
-when = ["roguelike", "roguelite", "permadeath", "dungeon crawler", "run-based"]
+when = ["roguelike", "roguelite", "permadeath", "dungeon crawler", "run-based", "肉鴿", "肉鸽", "永久死亡", "地牢"]
 reviewed = "38c4a02"
 
 [skill.maps]
@@ -147,7 +148,7 @@ id = "gamedev/procedural-gen"
 source = "gamedev"
 path = "skills/disciplines/procedural-gen/SKILL.md"
 sha256 = "9b6d6c8e64313b1d05bed7aa64cf2afb8163d9dadec85a0f8197e572efadb8f3"
-when = ["procedural", "procgen", "generate levels", "dungeon generation", "noise", "seed"]
+when = ["procedural", "procgen", "generate levels", "dungeon generation", "noise", "seed", "程序生成", "程序化生成", "隨機生成", "随机生成", "種子", "雜訊"]
 reviewed = "38c4a02"
 
 [skill.maps]
@@ -156,7 +157,7 @@ reviewed = "38c4a02"
 "BSP rooms, mazes, WFC" = "core:procedural.levelgen bsp_rooms,maze,wfc"
 "weighted drop table" = "core:gameplay.inventory LootTable"
 "object scatter" = "core:procedural.scatter"
-"connectivity check" = "core:nav.path GridAStar"
+"connectivity check (Grid.reachable)" = "core:procedural.levelgen Grid"
 
 [skill.game]
 "seed sweep" = "a native test over many seeds that prints counts, as tests/*_native.mojo do"
@@ -169,7 +170,7 @@ id = "gamedev/save-systems"
 source = "gamedev"
 path = "skills/disciplines/save-systems/SKILL.md"
 sha256 = "84620777d23dd018665ba86254fcf52fbd88e517d4cfe41b112c720711d6c908"
-when = ["save", "load", "save game", "autosave", "slot", "checkpoint"]
+when = ["save", "load", "save game", "autosave", "slot", "checkpoint", "存檔", "存档", "讀檔", "自動存檔", "檢查點"]
 reviewed = "38c4a02"
 
 [skill.maps]
@@ -191,14 +192,12 @@ id = "gamedev/tower-defense"
 source = "gamedev"
 path = "skills/genres/tower-defense/SKILL.md"
 sha256 = "ade7127027da298197a7c19552e93c4ccaa7e0f0465dee92ea252b0be3c82a6f"
-when = ["tower defense", "tower defence", "td", "waves", "lanes", "turret"]
+when = ["tower defense", "tower defence", "td", "waves", "lanes", "turret", "塔防", "波次", "防禦塔", "防御塔"]
 reviewed = "38c4a02"
 
 [skill.maps]
 "towers, enemies and waves as data" = "engine:game.table Table,Schema"
 "spawn spacing on the game clock" = "core:scheduler.timers TimerQueue"
-"maze placement keeps a path" = "core:nav.path GridAStar"
-"many enemies to one goal" = "core:nav.path FlowField"
 "enemies follow the path without stopping at corners" = "core:ai.steering follow_path"
 
 [skill.game]
@@ -207,6 +206,8 @@ reviewed = "38c4a02"
 
 [skill.gaps]
 "grid occupancy and placement" = "ludens-core#174"
+"maze placement keeps a path (A* on a tile grid; nav.path GridAStar needs a NavMesh)" = "ludens-core#174"
+"many enemies to one goal (flow field on a tile grid; nav.path FlowField needs a NavMesh)" = "ludens-core#174"
 "tower and enemy sprites" = "ludens-engine#191"
 
 [[skill]]
@@ -214,14 +215,13 @@ id = "gamedev/game-ai"
 source = "gamedev"
 path = "skills/disciplines/game-ai/SKILL.md"
 sha256 = "5b36c3d22fbe60b3fdfd4baefaee4a8781cb1067a7ef7fa638cb04b4455491ca"
-when = ["enemy ai", "enemy", "patrol", "chase", "pathfinding", "state machine", "steering", "npc"]
+when = ["enemy ai", "enemy", "patrol", "chase", "pathfinding", "state machine", "steering", "npc", "敵人", "敌人", "巡邏", "追擊", "尋路", "寻路", "狀態機"]
 reviewed = "38c4a02"
 
 [skill.maps]
 "perception with last known position" = "core:ai.perception Perception,Memory"
 "state machine" = "core:procedural.fsm StateMachine"
 "behaviour tree and utility" = "core:ai.bt"
-"grid A* without corner cutting" = "core:nav.path GridAStar"
 "navmesh paths" = "core:nav.path PathFinder"
 "steering and flocking" = "core:ai.steering Flock,arrive,pursue"
 "spatial hash for neighbours" = "core:spatial.hash_grid"
@@ -230,6 +230,7 @@ reviewed = "38c4a02"
 "stuck and fairness guards" = "game rules around the path follower"
 
 [skill.gaps]
+"grid A* without corner cutting (on a tile grid; nav.path GridAStar needs a NavMesh)" = "ludens-core#174"
 
 # ---- visual novel -------------------------------------------------------------------------------------------------
 
@@ -238,12 +239,13 @@ id = "gamedev/visual-novel"
 source = "gamedev"
 path = "skills/genres/visual-novel/SKILL.md"
 sha256 = "f8267b369877820309fda4bbd0a2f0e96f2702fc33aea0ee47e90d9f3958a520"
-when = ["visual novel", "vn", "dating sim", "kinetic novel", "branching story", "story game"]
+when = ["visual novel", "vn", "dating sim", "kinetic novel", "branching story", "story game", "視覺小說", "视觉小说", "文字冒險", "戀愛模擬", "分支劇情", "galgame"]
 reviewed = "38c4a02"
 
 [skill.maps]
 "route flags and affection counters" = "core:gameplay.flow Flags"
 "branching script" = "core:gameplay.dialogue DialogueGraph,DialogueState"
+"script as a text file writers edit" = "engine:game.dialogue_text parse,DialogueScript"
 "stable line ids" = "core:gameplay.loc_keys"
 "text from a per-locale table" = "engine:ui.loc StringTable,Localizer"
 "save resumes the exact line" = "core:gameplay.dialogue DialogueState"
@@ -262,7 +264,7 @@ id = "gamedev/dialogue-systems"
 source = "gamedev"
 path = "skills/disciplines/dialogue-systems/SKILL.md"
 sha256 = "f96604a99dade2c186ea669450a9163ba95fb71b99192cb44376d60ea950d26c"
-when = ["dialogue", "dialog", "conversation", "ink", "yarn", "choices"]
+when = ["dialogue", "dialog", "conversation", "ink", "yarn", "choices", "對話", "对话", "劇情選項", "對話選項"]
 reviewed = "38c4a02"
 
 [skill.maps]
@@ -270,16 +272,19 @@ reviewed = "38c4a02"
 "runner step over the graph" = "core:gameplay.dialogue DialogueState"
 "variables outside the UI" = "core:gameplay.flow Flags"
 "line ids and string tables" = "engine:ui.loc StringTable"
-"validate dead ends before running" = "core:gameplay.dialogue DialogueGraph"
+"validate dead ends before running" = "engine:game.dialogue_check check_dialogue"
+"script as text with line keys" = "engine:game.dialogue_text parse,DialogueScript"
 
 [skill.game]
-"Ink or Yarn files" = "not read by Ludens; write the graph as data, or convert with a game-side script"
+"Ink or Yarn files" = "convert once with scripts/dialogue_import.py (Ink, Yarn, Twee to .ldlg; docs/dialogue-format.md)"
 
 [skill.gaps]
+"validator accepts complementary conditions" = "ludens-engine#304"
 "typewriter reveal and skip-read" = "ludens-engine#216"
 
 # ---- route cases --------------------------------------------------------------------------------------------------
-# [[case]] brief -> the skills `route` must pick (as a set; max 3). `check` runs them, so a change to a `when` list
+# [[case]] brief -> the skills `route` must pick (as a set; max 3). `when` entries with non-ASCII characters match as
+# substrings (Chinese has no spaces), ASCII ones as whole words. `check` runs them, so a change to a `when` list
 # that breaks one of these games fails lint. They are the acceptance games of #257: four genres that share little.
 
 [[case]]
@@ -300,4 +305,26 @@ expect = ["gamedev/visual-novel", "gamedev/dialogue-systems", "gamedev/save-syst
 
 [[case]]
 brief = "a racing game with drift physics and a garage"
+expect = []
+
+# The same games asked in Chinese, as a user types them (the hook routes the raw prompt; it does not translate).
+
+[[case]]
+brief = "做一個 2D 平台跳躍遊戲，要有土狼時間、打擊感和可以改鍵的手把操控"
+expect = ["gamedev/platformer", "gamedev/game-feel", "gamedev/input-systems"]
+
+[[case]]
+brief = "做一款回合制肉鴿：永久死亡、用種子隨機生成地牢、存檔保留解鎖"
+expect = ["gamedev/roguelike", "gamedev/procedural-gen", "gamedev/save-systems"]
+
+[[case]]
+brief = "做一個塔防，敵人沿路線尋路，一波一波來，波次之間可以蓋防禦塔"
+expect = ["gamedev/tower-defense", "gamedev/game-ai"]
+
+[[case]]
+brief = "做一部有分支劇情的視覺小說，對話選項會改變好感度，存檔要回到同一句"
+expect = ["gamedev/visual-novel", "gamedev/dialogue-systems", "gamedev/save-systems"]
+
+[[case]]
+brief = "幫我把 CI 的快取設定改好"
 expect = []

@@ -17,7 +17,7 @@ Each check prints its own findings under its line. The checks (ported from luden
   features     scripts/features.py runs, and docs/FEATURES.md, docs/features.json and llms.txt are main's version (main's
                CI writes them, .github/workflows/features.yml); exports
                build/deps/ludens-core through scripts/deps.sh first when it is missing)
-  doc-links    every docs/*.md is named in README.md or AGENT.md (scripts/doc_links.py)
+  doc-links    every docs/*.md is named in README.md or AGENTS.md (scripts/doc_links.py)
   external-skills docs/external-skills.toml against docs/features.json, and its route cases (#257)
   third-party  shell/android/licenses/wgpu-native.txt is for the pinned wgpu-native (scripts/third_party.py)
   selftests    the selftests of code_rules, stale_refs, features, doc_links, external_skills, hooks, third_party and
