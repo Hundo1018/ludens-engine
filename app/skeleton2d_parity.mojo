@@ -7,7 +7,8 @@ per tick for the 10 000 bones (native).
 
 The mesh variant (`skeleton2d_mesh_run`) gives every attachment a 4-vertex mesh (two triangles) whose two vertices at
 the bone's start are weighted half on the parent bone, and draws with `push_skeleton`: 10 000 meshes, 40 000 skinned
-vertices, 60 000 triangle vertices per tick; it hashes every mesh vertex as well as the sprites."""
+vertices, 60 000 triangle vertices per tick, two influences of each mesh moved by a deform timeline in every animation; it hashes
+every mesh vertex as well as the sprites."""
 from std.time import perf_counter_ns
 
 from game.skeleton2d import (
@@ -53,7 +54,20 @@ def add_meshes(mut d: SkeletonData) raises:
             m.end_vertex(Float32(x), Float32(0.0) if k < 2 else Float32(1.0))
         for i in [0, 1, 2, 2, 3, 0]:
             m.tris.append(i)
+        var ninf = len(m.bone)
         d.add_mesh(m^)
+        # deform: in every animation influences 1 and 2 move up and back on Bezier keys
+        for an in range(len(d.anims)):
+            var keys = List[Key2D]()
+            var offs = List[Float64]()
+            for j in range(3):
+                keys.append(key(j * 500, CURVE_BEZIER if j < 2 else CURVE_STEP, 0.0))
+                for i in range(ninf):
+                    var tip = i == 1 or i == 2
+                    var amt = 0.1 * Float64(1 + (ai + an) % 3) if tip and j == 1 else 0.0
+                    offs.append(0.05 * amt)
+                    offs.append(amt)
+            d.add_deform(an, ai, keys^, offs^)
 
 
 def make_skeleton() raises -> SkeletonData:
