@@ -33,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOW = "scripts/stale_refs_allow.txt"
-DOC_GLOBS = ["README.md", "AGENT.md", "docs/*.md", ".claude/skills/*/SKILL.md"]
+DOC_GLOBS = ["README.md", "AGENTS.md", "docs/*.md", ".claude/skills/*/SKILL.md"]
 DOC_SKIP = {"docs/scene-format.md", "docs/FEATURES.md"}
 GENERATED = {"docs/features.json", "docs/FEATURES.md", "llms.txt",  # scripts/features.py copies docstrings: not code, not prose to check
              "docs/external-skills.toml"}  # names other repos' modules; checked by scripts/external_skills.py instead

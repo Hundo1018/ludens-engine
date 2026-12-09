@@ -1,0 +1,13 @@
+{
+  "context": { "fileName": ["AGENTS.md"] },
+  "hooks": {
+    "BeforeAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "name": "ludens-skill-router", "type": "command", "command": "python3 \"$GEMINI_PROJECT_DIR\"/scripts/external_skills.py hook", "timeout": 20000 }
+        ]
+      }
+    ]
+  }
+}
