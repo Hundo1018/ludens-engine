@@ -31,6 +31,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
 
 try:
@@ -383,7 +384,12 @@ def land(a):
        "-f", f"sha={pr['head']['sha']}")
     body = pr.get("body") or ""
     nums = [int(x) for x in re.findall(r"^- #(\d+)$", body, re.M)]
-    merged = [n for n in nums if gh_json(f"repos/{a.slug}/pulls/{n}").get("merged")]
+    merged = []
+    for _ in range(12):  # GitHub marks the contained PRs merged a little after the push, not at once
+        merged = [n for n in nums if gh_json(f"repos/{a.slug}/pulls/{n}").get("merged")]
+        if len(merged) == len(nums):
+            break
+        time.sleep(10)
     print(f"landed train #{pr['number']}; GitHub shows merged {len(merged)}/{len(nums)}")
     rest = sorted(set(nums) - set(merged))
     if rest:
