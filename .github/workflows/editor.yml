@@ -58,7 +58,11 @@ jobs:
           pixi run -e wasm check-layout --selftest
           pixi run -e wasm check-layout
       - name: Lint (ruff, shellcheck, stale names in comments and docs, Mojo code rules)
-        run: pixi run -e wasm lint
+        # `features --check-main` compares the generated files with origin/main; the default checkout has no
+        # origin/main, and the fallback (compare with what the script writes) fails every PR that changes an input
+        run: |
+          git fetch -q --depth=1 origin main:refs/remotes/origin/main
+          pixi run -e wasm lint
 
   command-layer:
     needs: fresh
