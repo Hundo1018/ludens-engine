@@ -1,0 +1,49 @@
+name: features
+
+# docs/FEATURES.md, docs/features.json and llms.txt flow one way: this job writes them on main after every push and
+# commits the result; a branch keeps main's version (`scripts/features.py --check-main`, in lint). When every branch
+# wrote them, any two PRs conflicted there and a green PR had to merge main and rerun all its jobs (docs/merging.md).
+# The push uses GITHUB_TOKEN, so it starts no other workflow.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: features-main
+  cancel-in-progress: false
+
+jobs:
+  regenerate:
+    name: regenerate the feature index on main
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          cache: true
+          environments: wasm
+      - name: Write docs/FEATURES.md, docs/features.json, llms.txt and commit them to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch -q origin main
+            git checkout -q -B main origin/main
+            bash scripts/deps.sh
+            pixi run -e wasm features
+            if git diff --quiet -- docs/FEATURES.md docs/features.json llms.txt; then
+              echo "feature index already current"; exit 0
+            fi
+            git add docs/FEATURES.md docs/features.json llms.txt
+            git commit -q -m "docs: regenerate the feature index (docs/FEATURES.md, docs/features.json, llms.txt)"
+            if git push origin HEAD:main; then echo "pushed the regenerated index"; exit 0; fi
+            echo "push raced with another commit on main (attempt $attempt); retrying"
+          done
+          echo "could not push after 3 attempts" >&2
+          exit 1
