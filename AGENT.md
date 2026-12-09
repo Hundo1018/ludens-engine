@@ -1,7 +1,8 @@
 # AGENT.md
 
 Instructions for an agent (or a person) that makes a game on ludens-engine or changes this repo. `CLAUDE.md` only
-imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`).
+imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`,
+`ludens-skill-router`).
 
 ## Finding a feature
 
@@ -14,6 +15,10 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 4. Still nothing: check "Not in the engine yet" below and `docs/capability-gaps.md` before concluding it is missing.
    Do not write your own version of something the index lists: ludens-playground's `docs/engine-audit.md` counts 10
    pieces of game code that duplicated an engine API.
+
+Other people's game-development agent skills (genres, game feel, input, saves, AI, dialogue) are not copied here:
+`docs/external-skills.toml` pins each one to a commit and maps its concepts to Ludens modules, and
+`.claude/skills/ludens-skill-router` fetches one when a request needs it (`scripts/external_skills.py route`, `fetch`).
 
 `llms.txt` lists every doc with its title. All three files are written by `scripts/features.py`; never edit them.
 
@@ -37,7 +42,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`) |
 | Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
 | Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
-| HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
+| HUD, menus, buttons, text, images, nine-slice panels, progress bars | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`, `Ui.image_button`, `Ui.progress_bar`), `ui/image.mojo`, `ui/sdf_font.mojo`, `GameMode.hud`, `app/ui_images.mojo` |
 | 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py` |
 | 2D lights: ambient, point and spot lights per layer | `docs/2d.md` (Lights) | `game/lights2d.mojo`, `SpritePass.lights` |
 | Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
@@ -50,6 +55,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |
 | Game feel: hitstop, slow motion, screen shake, rumble patterns | `docs/game-feel.md` | `game/feel.mojo`, `game/camera_shake.mojo` |
 | 2D camera: follow, dead zone, look-ahead, room bounds, screen to world | `docs/2d.md` (Camera) | `game/camera2d.mojo` (`Camera2D`) |
+| 2D skeletal animation (DragonBones and Spine import) | `docs/2d.md` (Skeletons) | `game/skeleton2d.mojo`, `scripts/assets/convert_dragonbones.py`, `scripts/assets/convert_spine.py` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
