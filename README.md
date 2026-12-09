@@ -169,7 +169,8 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 4. **Built-ins use the extension API** (#18, R4). `editor/builtin*.mojo` import from `editor/` only `editor.ext` (the
    registration traits, with the graph types they build on) and `editor.state` (the `Editor` a command is handed).
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
-   `game/` only `game.draw_item` (the draw items and material IDs) and `game.camera_view` (R5).
+   `game/` only `game.draw_item` (the draw items and material IDs), `game.camera_view`, and `game.scene2d` /
+   `game.sprite_atlas` (the 2D scene and atlases a game hands the sprite pass, #191) (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
    `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the scripted
    runners `app/game_parity.mojo`, `app/frame_budget.mojo`, `app/sim_main.mojo` and `app/frame_pacing_demo.mojo`

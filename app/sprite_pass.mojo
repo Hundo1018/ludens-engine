@@ -32,6 +32,7 @@ sprite's place in the draw order, a non-instanced draw per run of the same atlas
 from game.camera_view import View
 from game.draw_item import DrawItem
 from game.lights2d import LIGHTS2D_MAX, LIGHT2D_FLOATS, Lights2D
+from game.scene2d import Scene2D
 from game.sprite_atlas import SpriteAtlas
 from game.sprites import BLEND_ADD, DrawLayers, MESH_FLOATS, Sprite, SpriteBatch, SpriteDraw, SpriteMeshes, SPRITE_FLOATS, snap
 from game.tilemap import TileMap, build_scene
@@ -321,6 +322,31 @@ struct SpritePass(RenderPass):
         ref res: RenderResources, caps: RenderCaps,
     ) raises -> Self:
         return Self(device, color_format, depth_format, UInt32(caps.samples))
+
+    def add_atlases(mut self, device: Device, atlases: List[SpriteAtlas]) raises:
+        """A game's atlases (`GameMode.sprite_atlases`), uploaded in order with nearest sampling."""
+        for a in atlases:
+            _ = self.add_atlas(device, a.copy())
+
+    def take_scene2d(mut self, mut s: Scene2D) raises:
+        """The frame's 2D scene (game/scene2d.mojo): the sprite and mesh lists are swapped with the pass's own, so no
+        sprite is copied; layers, lights and camera are copied (small); maps only when `s.maps_changed`."""
+        var sp = self.sprites^
+        self.sprites = s.sprites^
+        s.sprites = sp^
+        var me = self.meshes^
+        self.meshes = s.meshes^
+        s.meshes = me^
+        if s.maps_changed:
+            self.maps = s.maps.copy()
+            s.maps_changed = False
+        self.layers = s.layers.copy()
+        self.lights = s.lights.copy()
+        self.cam_x = s.cam_x
+        self.cam_y = s.cam_y
+        self.half_height = s.half_height
+        self.ppu = s.ppu
+        self.snap = s.snap
 
     def add_atlas(mut self, device: Device, var atlas: SpriteAtlas, nearest: Bool = True) raises -> Int:
         """Uploads the atlas page as a texture and keeps the atlas; returns its index (what `Sprite.atlas` holds).

@@ -20,6 +20,8 @@ from wgpu.device import Device
 from wgpu.render_pass import FrameRenderPass, RenderPassEncoder
 from game.draw_item import DrawItem
 from game.camera_view import View
+from game.scene2d import Scene2D
+from game.sprite_atlas import SpriteAtlas
 from app.mesh_data import MeshRegistry
 from app.gpu_mesh import GpuMeshCache
 from app.render_res import RenderResources, RenderCaps
@@ -81,6 +83,15 @@ trait RenderPass(Movable, Deinitable):
         pass the size of the scene, opened only while the renderer's contact shadows are on."""
         pass
 
+    def add_atlases(mut self, device: Device, atlases: List[SpriteAtlas]) raises:
+        """Upload a game's 2D atlases (`GameMode.sprite_atlases`), once per renderer. Only the sprite pass keeps them."""
+        pass
+
+    def take_scene2d(mut self, mut s: Scene2D) raises:
+        """Take the frame's 2D scene (`GameMode.scene2d`) before `prepare`. Only the sprite pass reads it; it swaps the
+        per-frame lists with its own, so `s` gets last frame's lists back (the host clears them)."""
+        pass
+
     @staticmethod
     def sig() -> String:
         """A short name of the pass (and of what configures it), for listing a pipeline's structure."""
@@ -125,6 +136,14 @@ struct Then[P: RenderPass, Q: RenderPass](RenderPass):
     @staticmethod
     def sig() -> String:
         return Self.P.sig() + " + " + Self.Q.sig()
+
+    def add_atlases(mut self, device: Device, atlases: List[SpriteAtlas]) raises:
+        self.first.add_atlases(device, atlases)
+        self.second.add_atlases(device, atlases)
+
+    def take_scene2d(mut self, mut s: Scene2D) raises:
+        self.first.take_scene2d(s)
+        self.second.take_scene2d(s)
 
     def record_shadow(self, mut rpass: RenderPassEncoder, meshes: MeshRegistry, gpu: GpuMeshCache):
         self.first.record_shadow(rpass, meshes, gpu)
