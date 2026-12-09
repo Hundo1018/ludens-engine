@@ -244,6 +244,7 @@ reviewed = "38c4a02"
 [skill.maps]
 "route flags and affection counters" = "core:gameplay.flow Flags"
 "branching script" = "core:gameplay.dialogue DialogueGraph,DialogueState"
+"script as a text file writers edit" = "engine:game.dialogue_text parse,DialogueScript"
 "stable line ids" = "core:gameplay.loc_keys"
 "text from a per-locale table" = "engine:ui.loc StringTable,Localizer"
 "save resumes the exact line" = "core:gameplay.dialogue DialogueState"
@@ -270,10 +271,11 @@ reviewed = "38c4a02"
 "runner step over the graph" = "core:gameplay.dialogue DialogueState"
 "variables outside the UI" = "core:gameplay.flow Flags"
 "line ids and string tables" = "engine:ui.loc StringTable"
-"validate dead ends before running" = "core:gameplay.dialogue DialogueGraph"
+"validate dead ends before running" = "engine:game.dialogue_check check_dialogue"
+"script as text with line keys" = "engine:game.dialogue_text parse,DialogueScript"
 
 [skill.game]
-"Ink or Yarn files" = "not read by Ludens; write the graph as data, or convert with a game-side script"
+"Ink or Yarn files" = "convert once with scripts/dialogue_import.py (Ink, Yarn, Twee to .ldlg; docs/dialogue-format.md)"
 
 [skill.gaps]
 "typewriter reveal and skip-read" = "ludens-engine#216"
