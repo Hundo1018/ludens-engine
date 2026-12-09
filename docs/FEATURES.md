@@ -61,7 +61,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/services.mojo` | In-app purchases, subscriptions, ads, Play Games and the store's review dialog, asked for by a game through `GameMode` (docs/store-ads.md "From a game"). | ServiceRequest, ServiceResult, ServiceStatus, Services, refused_result | AGENT.md, docs/store-ads.md | tests/game_services.mojo |
 | `game/skeleton2d.mojo` | 2D skeletal animation (#218): bones, slots with image attachments, keyed animations, crossfades, and the sprites a pose turns into. | Attachment2D, Bone2D, Key2D, Pose2D, Root2D, SkelAnim (+13) | AGENT.md, docs/2d.md | tests/skeleton2d.mojo |
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
-| `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/lights2d_native.mojo, tests/skeleton2d.mojo, tests/sprites.mojo |
+| `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/hud_images_native.mojo, tests/lights2d_native.mojo, tests/skeleton2d.mojo |
 | `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, draw_order (+2) | AGENT.md, docs/2d.md | tests/lights2d_native.mojo, tests/skeleton2d.mojo, tests/sprites.mojo |
 | `game/staging.mojo` | Staging cues for dialogue scenes: camera shots, animations, sounds, sequences, flags, waits, and skipping that leaves the world as if the scene had played (ludens-engine #165). | Cue, PropBinding, Scene, SceneRun, Stage, StageEvent (+1) | AGENT.md, docs/staging.md | tests/staging.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
@@ -76,17 +76,18 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/voice.mojo` | Voice-over per dialogue line: the clip for each line key and language, timing marks, lip sync to visemes, subtitles while the clip plays, and a timed text-only fallback when a clip is missing (ludens-engine #166). | Mark, VoLine, VoiceBank, VoicePlayer, viseme_names, viseme_of | AGENT.md | tests/voice.mojo |
 | `game/zoom_lens.mojo` | Focal length in millimetres and a zoom that moves to it over time (docs/LIGHTS_CAMERA.md, "Focal length and zoom"). | ZoomLens, focal_from_fov, fov_from_focal | docs/LIGHTS_CAMERA.md, docs/console.md | tests/console.mojo |
 
-### ui (13 modules)
+### ui (14 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
-| `ui/batch.mojo` | From draw list to GPU-ready batches (ludens-engine #17): the part of the wgpu draw path that needs no device. | Batch, Segment, TextRun, build_batch, build_batch_font |  | tests/demo_mode.mojo, tests/ui_batch.mojo, tests/ui_sdf_font.mojo |
+| `ui/batch.mojo` | From draw list to GPU-ready batches (ludens-engine #17): the part of the wgpu draw path that needs no device. | Batch, DrawRange, Segment, TextRun, build_batch, build_batch_font |  | tests/demo_mode.mojo, tests/ui_batch.mojo, tests/ui_image.mojo |
 | `ui/draw.mojo` | The draw list: what the widgets produce and a renderer consumes (ludens-engine #17). | Color, DrawCmd, DrawList |  | tests/access.mojo, tests/access_app.mojo, tests/access_native.mojo |
 | `ui/focus.mojo` | Directional focus navigation for a set of focusable rectangles (ludens-engine #17). | focus_next |  | tests/ui_layout.mojo |
 | `ui/font.mojo` | A 5 x 7 dot font for HUD text, no font file and no atlas: every lit dot is one `DrawList.fill` square. | draw_text, glyph_row, text_width | docs/capability-gaps.md | tests/ui_font.mojo |
 | `ui/geom.mojo` | Rectangles and insets for the shared UI toolkit (ludens-engine #17). | Insets, Rect |  | tests/access.mojo, tests/demo_mode.mojo, tests/editor_ext.mojo |
 | `ui/gesture.mojo` | Touch gestures from raw touch points (ludens-engine #17): tap, long press, drag and pinch. | GestureEvent, GestureRecognizer, Touch |  | tests/ui_gesture.mojo |
-| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui | AGENT.md, docs/merging.md | tests/editor_ext.mojo, tests/ui_widgets.mojo |
+| `ui/image.mojo` | Images for the UI (ludens-engine #210): the table of pictures in one RGBA8 page, and how `DrawList.image` and `DrawList.nine_slice` turn into textured quads. | ImageAtlas, image_quad, nine_slice_quads | AGENT.md | tests/ui_image.mojo |
+| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui | AGENT.md, docs/merging.md | tests/editor_ext.mojo, tests/hud_images_native.mojo, tests/ui_image.mojo |
 | `ui/layout.mojo` | A small flex-style layout: rows and columns of boxes (ludens-engine #17). | Node, Tree |  | tests/ui_layout.mojo |
 | `ui/loc.mojo` | Localized string tables (ludens-engine #116). | Entry, Localizer, StringTable, fmt, plural_category, pseudo_text | AGENT.md, docs/capability-gaps.md, docs/localization-workflow.md | tests/rich_text.mojo, tests/ui_loc.mojo |
 | `ui/scale.mojo` | UI scaling and safe area (ludens-engine #116). | UiEnv, UiScale | docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/demo_mode.mojo |
@@ -127,7 +128,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (128 modules)
+### app (129 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -249,6 +250,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/tier2_parity.mojo` | Native / wasm64 parity probe for the CPU side of rendering tier 2 (#140): the stitched vertices of every terrain chunk at levels picked by distance and at forced mixed levels, the clipped triangles of decals on that t... | field, main, run, tier2_parity_run |  |  |
 | `app/tier2_pixels.mojo` | Native side of the rendering tier 2 pixel parity (#140): render app/tier2_frame.mojo (terrain, decals, trails) with wgpu-native, headless, and write the raw RGBA bytes (480 x 270, tightly packed, no row padding). | main |  |  |
 | `app/trail_pass.mojo` | Trails and ribbons (#140) as a RenderPass: the segments of `game/trails.mojo`, two triangles each, built in the vertex shader from the two end points (vertex pulling, as the particle pass does). | TOut, TrailPass, fs_main, vs_main | README.md, docs/rendering-tier2.md |  |
+| `app/ui_images.mojo` | UI images from a sprite atlas (#210): the HUD's `ImageAtlas` (ui/image.mojo) is the atlas's frames, so an image id is a frame index and `atlas.frame_index("icon_coin")` names it. | image_atlas_of | AGENT.md, ui/README.md | tests/hud_images_native.mojo |
 | `app/ui_parity.mojo` | Native / wasm64 parity probe for ui/ (ludens-engine #17): layout hash and widget draw-list hash. | main, ui_parity_run | ui/README.md |  |
 | `app/velocity.mojo` | Per-pixel screen velocity of the frame's bodies, for motion blur of things that move (app/lens.mojo ObjectMotionBlur). | VOut, VelocityPass, as_mesh, clip, fs_main, match_previous (+2) | docs/LIGHTS_CAMERA.md | tests/motion_native.mojo |
 | `app/viewports.mojo` | Several views in one frame: split screen, a picture in a picture, an editor's four views. | Rect, Rects, SplitScreen, fs_main, inside, split_rects (+1) |  | tests/camera_native.mojo |

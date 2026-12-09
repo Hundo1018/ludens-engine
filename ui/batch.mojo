@@ -8,9 +8,15 @@ needs a font atlas, which belongs to the renderer; the run carries the string, c
 `build_batch_font` also turns every text run into glyph quads with an `SdfFont` (`Batch.glyph_verts`, 8 floats per vertex,
 see ui/sdf_font.mojo), cut to the scissor of the segment the run belongs to.
 
+Images (#210): with an `ImageAtlas`, `DrawList.image` and `nine_slice` become textured quads in `Batch.image_verts`
+(8 floats per vertex, ui/image.mojo), cut to the clip on the CPU. `Batch.ranges` lists the solid and image vertices in
+painter order (a solid range, then an image range, ...), so a renderer that draws the ranges in order keeps a fill drawn
+after an image on top of it. A list without images has one solid range, and its `verts` are unchanged.
+
 Standard library only, so a renderer other than wgpu (or a test) can use the same batches."""
-from ui.draw import CMD_CLIP_POP, CMD_CLIP_PUSH, CMD_FILL, CMD_STROKE, CMD_TEXT, Color, DrawList
+from ui.draw import CMD_CLIP_POP, CMD_CLIP_PUSH, CMD_FILL, CMD_IMAGE, CMD_NINE, CMD_STROKE, CMD_TEXT, Color, DrawList
 from ui.geom import Rect
+from ui.image import IMAGE_VERT_FLOATS, ImageAtlas, image_quad, nine_slice_quads
 from ui.sdf_font import SdfFont, append_text
 
 comptime FLOATS_PER_VERTEX = 6
@@ -23,6 +29,17 @@ struct Segment(Copyable, Movable):
     var vertex_count: Int
     var scissor: Rect
     var clipped: Bool  # False = the whole target
+
+
+comptime RANGE_SOLID = 0
+comptime RANGE_IMAGE = 1
+
+
+@fieldwise_init
+struct DrawRange(Copyable, ImplicitlyCopyable, Movable):
+    var kind: Int  # RANGE_SOLID: vertices of `verts`; RANGE_IMAGE: vertices of `image_verts`
+    var first: Int
+    var count: Int
 
 
 @fieldwise_init
@@ -39,8 +56,14 @@ struct Batch(Movable):
     var segments: List[Segment]
     var texts: List[TextRun]
     var glyph_verts: List[Float32]  # `build_batch_font` only
+    var image_verts: List[Float32]
+    var ranges: List[DrawRange]
+    var missing_images: Int  # image commands whose id the atlas does not have (drawn as nothing)
 
     def __init__(out self):
+        self.image_verts = List[Float32]()
+        self.ranges = List[DrawRange]()
+        self.missing_images = 0
         self.verts = List[Float32]()
         self.segments = List[Segment]()
         self.texts = List[TextRun]()
@@ -48,6 +71,18 @@ struct Batch(Movable):
 
     def vertex_count(self) -> Int:
         return len(self.verts) // FLOATS_PER_VERTEX
+
+    def image_vertex_count(self) -> Int:
+        return len(self.image_verts) // IMAGE_VERT_FLOATS
+
+    def _extend(mut self, kind: Int, first: Int, count: Int):
+        if count <= 0:
+            return
+        var n = len(self.ranges)
+        if n > 0 and self.ranges[n - 1].kind == kind:
+            self.ranges[n - 1].count += count
+        else:
+            self.ranges.append(DrawRange(kind, first, count))
 
 
 def _intersect(a: Rect, b: Rect) -> Rect:
@@ -91,11 +126,13 @@ def _segment(mut b: Batch, clips: List[Rect], mut seg_open: Bool):
 
 def _add_quad(mut b: Batch, clips: List[Rect], mut seg_open: Bool, r: Rect, c: Color):
     _segment(b, clips, seg_open)
+    var first = b.vertex_count()
     if _quad(b.verts, r, c):
         b.segments[len(b.segments) - 1].vertex_count += VERTS_PER_QUAD
+        b._extend(RANGE_SOLID, first, VERTS_PER_QUAD)
 
 
-def build_batch(list: DrawList) -> Batch:
+def build_batch(list: DrawList, images: ImageAtlas = ImageAtlas()) -> Batch:
     var b = Batch()
     var clips = List[Rect]()
     var seg_open = False
@@ -114,6 +151,24 @@ def build_batch(list: DrawList) -> Batch:
                     _add_quad(b, clips, seg_open, Rect(r.x, r.y + r.h - w, r.w, w), c.color)
                     _add_quad(b, clips, seg_open, Rect(r.x, r.y + w, w, r.h - 2 * w), c.color)
                     _add_quad(b, clips, seg_open, Rect(r.x + r.w - w, r.y + w, w, r.h - 2 * w), c.color)
+        elif c.kind == CMD_IMAGE or c.kind == CMD_NINE:
+            _segment(b, clips, seg_open)
+            if not images.has(c.image):
+                b.missing_images += 1
+                continue
+            var clipped = len(clips) > 0
+            var clip = clips[len(clips) - 1] if clipped else Rect(0, 0, 0, 0)
+            var first = b.image_vertex_count()
+            var n: Int
+            if c.kind == CMD_IMAGE:
+                ref ir = images.rects[c.image]
+                n = image_quad(
+                    b.image_verts, c.rect, images, c.image, c.src.x * ir.w, c.src.y * ir.h, (c.src.x + c.src.w) * ir.w,
+                    (c.src.y + c.src.h) * ir.h, c.color, clip, clipped,
+                )
+            else:
+                n = nine_slice_quads(b.image_verts, c.rect, images, c.image, c.insets, c.mode, c.color, clip, clipped)
+            b._extend(RANGE_IMAGE, first, n)
         elif c.kind == CMD_TEXT:
             _segment(b, clips, seg_open)
             b.texts.append(TextRun(c.rect, c.text, c.color, c.value, len(b.segments) - 1))
@@ -130,9 +185,9 @@ def build_batch(list: DrawList) -> Batch:
     return b^
 
 
-def build_batch_font(list: DrawList, mut font: SdfFont) -> Batch:
+def build_batch_font(list: DrawList, mut font: SdfFont, images: ImageAtlas = ImageAtlas()) -> Batch:
     """`build_batch` plus the glyph quads of every text run, drawn from `font`. Code points the font lacks are counted in `font.missing`."""
-    var b = build_batch(list)
+    var b = build_batch(list, images)
     for i in range(len(b.texts)):
         ref t = b.texts[i]
         ref seg = b.segments[t.segment]
