@@ -21,6 +21,7 @@ knows no game (layout rule R7). ludens-playground is the working template: copy 
 | `tests/<game>_native.mojo` | `tests/frontier_world.mojo` | checks with `print("native frames N <hash>")` lines |
 | `AGENT.md`, `CLAUDE.md` (`@AGENT.md`) | ludens-playground's | the game's own rules |
 | `.claude/skills/` | `bash scripts/deps.sh` copies ludens-engine's | nothing; do not edit the copies |
+| `.claude/settings.json` | ludens-playground's | keep the `UserPromptSubmit` hook that runs `build/deps/ludens-engine/scripts/external_skills.py hook`: it routes every prompt to the external skills in ludens-engine `docs/external-skills.toml` |
 
 ## Order
 

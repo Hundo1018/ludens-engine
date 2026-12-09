@@ -10,6 +10,16 @@ does not copy them. This skill picks the few that fit a request, fetches each at
 turns what they describe into Ludens calls. Engine-specific advice in them (Godot, Unity, Phaser APIs) is never used
 as code.
 
+## Automatic trigger
+
+A skill's description only lets an agent decide to load it, so this routing is not left to that decision: a
+`UserPromptSubmit` hook in `.claude/settings.json` runs `external_skills.py hook` on every prompt. When the prompt
+matches (English words, or Chinese substrings such as `塔防`, `平台跳躍`), the hook fetches the skills and adds their
+file paths and `ludens` / `game` / `gap` rows to the context; a prompt that matches nothing adds nothing. When that
+context is present, start at step 3 below. The steps are for prompts the hook missed or for picking skills by hand.
+
+## Where the script is
+
 In ludens-engine the script is `scripts/external_skills.py`; in a game repository it is
 `build/deps/ludens-engine/scripts/external_skills.py` (exported by `bash scripts/deps.sh`, at the engine rev in
 `deps.lock`). It reads the index and `docs/features.json` next to itself.
