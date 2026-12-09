@@ -44,6 +44,9 @@ comptime KIND_ADS_CONSENT = 29  # platform/ads.mojo
 comptime KIND_ADS_LOAD = 30
 comptime KIND_ADS_SHOW = 31
 comptime KIND_REVIEW = 40  # platform/review.mojo (32 to 39 are the device kinds, platform/device.mojo)
+comptime KIND_SHARE = 41  # platform/services.mojo: the share sheet
+comptime KIND_NOTIFY = 42  # local notifications
+comptime KIND_LOCATION = 43  # location fixes
 
 
 def packet(kind: Int, id: Int, status: Int, payload: List[UInt8]) -> List[UInt8]:

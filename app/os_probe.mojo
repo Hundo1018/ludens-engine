@@ -3,7 +3,7 @@ from std.memory import alloc
 from std.os import abort
 from os_crash import os_crash_arm
 from os_router import OsRouter
-from os_service import OsAchievements, OsAds, OsIdentity, OsReview, OsSavedGames, OsStore
+from os_service import OsAchievements, OsAds, OsIdentity, OsReview, OsSavedGames, OsStore, os_svc_available, os_svc_request
 from os_cloud_save import OsCloudSave
 from os import os_clipboard_read_request, os_clipboard_write, os_file_read_request, os_file_write, os_poll
 
@@ -81,8 +81,9 @@ def p_trap(x: Int32) abi("C") -> Int32:
 
 
 struct _Services(Movable):
-    """The service seams over one router, for the native os probe (shell/native/w2c_os_probe.c, phases 3 and 4)."""
+    """The service seams over one router, for the native os probe (shell/native/w2c_os_probe.c, phases 3 to 5)."""
 
+    var router: OsRouter
     var store: OsStore
     var ads: OsAds
     var identity: OsIdentity
@@ -93,6 +94,7 @@ struct _Services(Movable):
 
     def __init__(out self):
         var r = OsRouter(1024 * 1024)
+        self.router = r
         self.store = OsStore(r)
         self.ads = OsAds(r)
         self.identity = OsIdentity(r)
@@ -227,3 +229,20 @@ def p_rv_request(h: UInt64, id: Int32, fake: Int32) abi("C") -> Int32:
 @export
 def p_rv_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
     return Int32(_sv(h)[].review.poll(buf, Int(cap)))
+
+
+@export
+def p_svc_avail(svc: Int32) abi("C") -> Int32:
+    """os_svc_available as it is (phase 5: share, notifications, location)."""
+    return os_svc_available(svc)
+
+
+@export
+def p_svc_request(svc: Int32, op: Int32, id: Int32, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    return os_svc_request(svc, op, id, ptr, length)
+
+
+@export
+def p_svc_poll(h: UInt64, kind: Int32, buf: UInt64, cap: Int32) abi("C") -> Int32:
+    """The next result packet of `kind` (KIND_SHARE, KIND_NOTIFY, KIND_LOCATION, ...)."""
+    return Int32(_sv(h)[].router.take_service(Int(kind), buf, Int(cap)))

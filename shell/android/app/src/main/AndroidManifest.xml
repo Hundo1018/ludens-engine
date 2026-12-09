@@ -11,6 +11,8 @@
     <!-- asked at run time, only when the game opens them (os_dev_camera_open, os_dev_mic_open) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- ludens:permissions: build.gradle.kts puts the permissions of ludens.permissions (the permissions option of android_apk.py; XML comments cannot hold two hyphens) here:
+         location (ACCESS_COARSE_LOCATION), location_precise (+ ACCESS_FINE_LOCATION), notifications (POST_NOTIFICATIONS) -->
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
@@ -25,6 +27,8 @@
         <provider android:name="com.google.android.gms.games.provider.PlayGamesInitProvider"
             android:authorities="${applicationId}.playgamesinitprovider" android:exported="false"
             android:enabled="${playGamesEnabled}" />
+        <!-- local notifications scheduled by NotifyHost.java; only this app's alarms reach it -->
+        <receiver android:name=".NotifyReceiver" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:screenOrientation="sensorLandscape" android:resizeableActivity="true">

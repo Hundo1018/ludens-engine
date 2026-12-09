@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (60 modules)
+### game (61 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -20,7 +20,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/barks.mojo` | Barks: short contextual lines ("Reloading!", "Over there!", idle chatter) chosen by rules, with priority, cooldowns, a repeat limit and a seeded choice (ludens-engine #164). | Bark, BarkDirector, BarkLine, BarkRule | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/batch.mojo` | Run a game headless over many seeds and print what each run ended with (`ludens sim`, docs/automation.md). | SimInput, simulate | AGENT.md, docs/automation.md, docs/input.md |  |
 | `game/bug_report.mojo` | One-key bug reports a developer can replay to the same tick and hash (ludens-engine #156). | BugRecorder, BugReport, decode_report, reproduce | AGENT.md, docs/playtest.md | tests/bug_report.mojo |
-| `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/game_feel.mojo |
+| `game/camera2d.mojo` | 2D camera follow (#211): a dead zone, look-ahead, room bounds, critically damped smoothing and pixel snapping, one fixed tick at a time. | Camera2D, Spring1, exp_neg, in_grid | AGENT.md, docs/2d.md | tests/camera2d.mojo |
+| `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, AGENT.md, docs/2d.md | tests/access.mojo, tests/access_app.mojo, tests/camera2d.mojo |
 | `game/camera_view.mojo` | A camera pose as the numbers the vertex shader needs, and the same projection on the CPU so a test can check it. | Clip, View, ViewRay | README.md, docs/input.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/captions.mojo` | Captions and subtitles (ludens-engine #118): a line of text for a sound the player may not hear, and for each line of dialogue, with a speaker name, a size and a background the player sets (`Access.captions`, `caption... | CaptionLine, CaptionRow, Captions | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/voice.mojo |
 | `game/cheats.mojo` | Cheat commands and the cheated mark (docs/console.md, issue #146). | CheatMark, cheat_commands | docs/console.md | tests/console.mojo |
@@ -57,11 +58,11 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/retarget.mojo` | Animation retargeting between skeletons (issue #151): a bone map made from common naming schemes and editable as text, clip retargeting through the rest poses with root motion scaled by leg length, and foot contacts k... | BoneMap, Rig, ankle_track, apply_map_text, auto_map, canonical_bone (+12) | AGENT.md, docs/capability-gaps.md, docs/retargeting.md | tests/retarget.mojo |
 | `game/rich_text.mojo` | Lines with markup, variables and effects: emphasis, colour, size, pauses, speed, a typewriter reveal, wave and shake (ludens-engine #167). | PlacedGlyph, RichGlyph, RichStyle, RichText, Typewriter, Vars (+6) | AGENT.md, docs/capability-gaps.md, docs/rich-text.md | tests/rich_text.mojo |
 | `game/score_check.mojo` | Server-side check of a submitted run (docs/live-ops.md, issue #149): replay the inputs and compare the result. | RunCheck, RunRecord, decode_run, encode_run, replay_hash, verify_run | AGENT.md, docs/live-ops.md | tests/live_ops.mojo |
-| `game/services.mojo` | In-app purchases, subscriptions, ads, Play Games and the store's review dialog, asked for by a game through `GameMode` (docs/store-ads.md "From a game"). | ServiceRequest, ServiceResult, ServiceStatus, Services, refused_result | AGENT.md, docs/store-ads.md | tests/game_services.mojo |
+| `game/services.mojo` | In-app purchases, subscriptions, ads, Play Games, the store's review dialog, the share sheet, local notifications and location, asked for by a game through `GameMode` (docs/store-ads.md "From a game", docs/platform.md... | Location, ServiceRequest, ServiceResult, ServiceStatus, Services, refused_result | AGENT.md, docs/platform.md, docs/store-ads.md | tests/game_services.mojo |
 | `game/skeleton2d.mojo` | 2D skeletal animation (#218): bones, slots with image or mesh attachments, keyed animations, crossfades, and the sprites and skinned meshes a pose turns into. | Attachment2D, Bone2D, Key2D, Mesh2D, Pose2D, Root2D (+16) | AGENT.md, docs/2d.md | tests/skeleton2d.mojo |
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
-| `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/lights2d_native.mojo, tests/skeleton2d.mojo, tests/sprites.mojo |
-| `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, SpriteMeshes (+3) | AGENT.md, docs/2d.md | tests/lights2d_native.mojo, tests/skeleton2d.mojo, tests/sprites.mojo |
+| `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/hud_images_native.mojo, tests/lights2d_native.mojo, tests/skeleton2d.mojo |
+| `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, SpriteMeshes (+3) | AGENT.md, docs/2d.md | tests/camera2d.mojo, tests/lights2d_native.mojo, tests/skeleton2d.mojo |
 | `game/staging.mojo` | Staging cues for dialogue scenes: camera shots, animations, sounds, sequences, flags, waits, and skipping that leaves the world as if the scene had played (ludens-engine #165). | Cue, PropBinding, Scene, SceneRun, Stage, StageEvent (+1) | AGENT.md, docs/staging.md | tests/staging.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/storylets.mojo` | Storylets: small pieces of story picked from the world state by weight, with repetition and cooldown rules (ludens-engine #170). | StoryDirector, Storylet, missing_sections, parse_storylets, unmeetable | AGENT.md | tests/storylets.mojo |
@@ -75,17 +76,18 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/voice.mojo` | Voice-over per dialogue line: the clip for each line key and language, timing marks, lip sync to visemes, subtitles while the clip plays, and a timed text-only fallback when a clip is missing (ludens-engine #166). | Mark, VoLine, VoiceBank, VoicePlayer, viseme_names, viseme_of | AGENT.md | tests/voice.mojo |
 | `game/zoom_lens.mojo` | Focal length in millimetres and a zoom that moves to it over time (docs/LIGHTS_CAMERA.md, "Focal length and zoom"). | ZoomLens, focal_from_fov, fov_from_focal | docs/LIGHTS_CAMERA.md, docs/console.md | tests/console.mojo |
 
-### ui (13 modules)
+### ui (14 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
-| `ui/batch.mojo` | From draw list to GPU-ready batches (ludens-engine #17): the part of the wgpu draw path that needs no device. | Batch, Segment, TextRun, build_batch, build_batch_font |  | tests/demo_mode.mojo, tests/ui_batch.mojo, tests/ui_sdf_font.mojo |
+| `ui/batch.mojo` | From draw list to GPU-ready batches (ludens-engine #17): the part of the wgpu draw path that needs no device. | Batch, DrawRange, Segment, TextRun, build_batch, build_batch_font |  | tests/demo_mode.mojo, tests/ui_batch.mojo, tests/ui_image.mojo |
 | `ui/draw.mojo` | The draw list: what the widgets produce and a renderer consumes (ludens-engine #17). | Color, DrawCmd, DrawList |  | tests/access.mojo, tests/access_app.mojo, tests/access_native.mojo |
 | `ui/focus.mojo` | Directional focus navigation for a set of focusable rectangles (ludens-engine #17). | focus_next |  | tests/ui_layout.mojo |
 | `ui/font.mojo` | A 5 x 7 dot font for HUD text, no font file and no atlas: every lit dot is one `DrawList.fill` square. | draw_text, glyph_row, text_width | docs/capability-gaps.md | tests/ui_font.mojo |
 | `ui/geom.mojo` | Rectangles and insets for the shared UI toolkit (ludens-engine #17). | Insets, Rect |  | tests/access.mojo, tests/demo_mode.mojo, tests/editor_ext.mojo |
 | `ui/gesture.mojo` | Touch gestures from raw touch points (ludens-engine #17): tap, long press, drag and pinch. | GestureEvent, GestureRecognizer, Touch |  | tests/ui_gesture.mojo |
-| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui | AGENT.md, docs/merging.md | tests/editor_ext.mojo, tests/ui_widgets.mojo |
+| `ui/image.mojo` | Images for the UI (ludens-engine #210): the table of pictures in one RGBA8 page, and how `DrawList.image` and `DrawList.nine_slice` turn into textured quads. | ImageAtlas, image_quad, nine_slice_quads | AGENT.md | tests/ui_image.mojo |
+| `ui/immediate.mojo` | Immediate-mode widgets (ludens-engine #17): the caller describes the UI again every frame. | Theme, Ui | AGENT.md, docs/merging.md | tests/editor_ext.mojo, tests/hud_images_native.mojo, tests/ui_image.mojo |
 | `ui/layout.mojo` | A small flex-style layout: rows and columns of boxes (ludens-engine #17). | Node, Tree |  | tests/ui_layout.mojo |
 | `ui/loc.mojo` | Localized string tables (ludens-engine #116). | Entry, Localizer, StringTable, fmt, plural_category, pseudo_text | AGENT.md, docs/capability-gaps.md, docs/localization-workflow.md | tests/rich_text.mojo, tests/ui_loc.mojo |
 | `ui/scale.mojo` | UI scaling and safe area (ludens-engine #116). | UiEnv, UiScale | docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/demo_mode.mojo |
@@ -116,7 +118,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/review.mojo` | The Review seam (docs/store-ads.md): ask the platform's store to show its rating dialog inside the game (Google Play's in-app review on Android). | MemoryReview, Review | AGENT.md, docs/store-ads.md | tests/platform_store.mojo |
 | `platform/save_store.mojo` | Save games over the CloudSave seam (docs/save-games.md, issue #122): slots, an autosave slot, a profile kept apart from the run saves, a version per save with a stepwise migration chain, a checksum, and a write that n... | DecodedFile, Migrator, SaveEvent, SaveStore, decode_save, encode_save (+5) | AGENT.md, docs/capability-gaps.md, docs/save-games.md | tests/console.mojo, tests/game_save.mojo, tests/outbox_forward.mojo |
 | `platform/screen.mojo` | The Screen seam: fullscreen, orientation lock, wake lock (docs/platform.md, "Device seams"). | MemoryScreen, Screen, op_cap | docs/platform.md | tests/platform_device.mojo |
-| `platform/services.mojo` | The request numbers of the platform services (docs/store-ads.md): which service, which operation, and the kind of the packet that answers it. | games_slot_ok, kind_service, result_kind |  | tests/game_services.mojo |
+| `platform/services.mojo` | The request numbers of the platform services (docs/store-ads.md, docs/platform.md "Share, notifications, location"): which service, which operation, and the kind of the packet that answers it. | games_slot_ok, kind_service, result_kind | docs/platform.md | tests/game_services.mojo |
 | `platform/socket.mojo` | libc sockets for the native Transport backends (platform/transport_udp.mojo, platform/transport_tcp.mojo), through `external_call`. | SockAddr, bind_to, close_fd, connect_to, errno, local_port (+6) | docs/platform.md | tests/platform_transport.mojo |
 | `platform/store.mojo` | The Store seam (docs/store-ads.md): in-app purchases through the platform's store (Google Play Billing on Android). | MemoryStore, Product, Purchase, Store, parse_products, parse_purchases (+6) | AGENT.md, docs/live-ops.md, docs/store-ads.md | tests/game_services.mojo, tests/platform_store.mojo |
 | `platform/telemetry.mojo` | Telemetry events (docs/telemetry.md, issue #147): opt-in, a bounded queue, batches sent over the Transport seam. | TelEvent, Telemetry, clip_ascii, install_id_from, install_id_text | AGENT.md, docs/compliance.md, docs/telemetry.md | tests/bug_report.mojo, tests/live_ops.mojo, tests/outbox_forward.mojo |
@@ -126,7 +128,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (126 modules)
+### app (128 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -146,6 +148,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/bench.mojo` | B3 bench: per-frame cost of the shell's CPU work for n bodies, on wasm64 and native from one source. | bench_run, main, run | README.md, docs/native-shell.md |  |
 | `app/bench_pool.mojo` | B3 with the parallel solver: per-frame cost of n boxes on a floor with `cfg.parallel` and `cfg.parallel_collision` on, run by a chosen dispatcher, on wasm64 and native from one source (ludens-wasm-rt #10). | bench_pool_run, main, run, wasm_parallel_for | README.md |  |
 | `app/bind_entries.mojo` | Bind group layout entries the vertex-pulling passes repeat (the terrain, decal and trail passes of #140): a read-only storage buffer, a float 2D-array texture and a filtering sampler. | buffer_bind, sampler_bind, sampler_entry, storage_entry, texture_array_entry, view_bind |  |  |
+| `app/camera2d_parity.mojo` | Native / wasm64 parity probe for the 2D camera (#211): a scripted 600-tick walk through two rooms (smooth room change at tick 300) with dead zone, look-ahead, framing offset, smoothing and pixel snapping on. | camera2d_parity_run, main, run |  |  |
 | `app/contact_shadows.mojo` | Contact shadows: the sun's shadow over a short distance, by marching the depth buffer toward the sun. | Contact, ContactShadows, camera_vp, contact, lin_z, to_pixel (+1) | docs/LIGHTS_CAMERA.md | tests/shadows_native.mojo |
 | `app/controls.mojo` | Shell side of the controls: read `InputState` (filled by `app_input`) into the device-free `InputFrame`. | InputTimes, pointer_state, read_frame, typed_text | README.md, docs/console.md, docs/input.md |  |
 | `app/crash_probe.mojo` | A module for tests/test_crash.mjs (issue #147): arm a crash context, trap on purpose, and on the next launch read the report the host saved (through OsCloudSave, the real os_file_* imports) and send it over a MemoryTr... | Probe, c_crash, c_grant, c_new, c_sent_len, c_sent_ptr (+2) | docs/telemetry.md |  |
@@ -184,7 +187,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/os_crash.mojo` | The crash import (issue #147, docs/telemetry.md): where the packed crash context lies in wasm memory. | arm_web, os_crash_arm | docs/telemetry.md |  |
 | `app/os_device.mojo` | The web backends of the device seams (platform/haptics.mojo and the others) over the `os_dev_*` imports of shell/web/device_host.mjs, declared by wasm.toml's `os_*` pattern. | WebCamera, WebHaptics, WebMicrophone, WebMotion, WebPointerLock, WebScreen (+24) | README.md, docs/platform.md |  |
 | `app/os_input_probe.mojo` | A module that calls the directory, dialog and text input imports (ludens-engine #8) and runs a `ui/` text field over them, so a test can drive them from JS: tests/test_os_input.mjs under node, scripts/os_web_check.py... | p_dir, p_open, p_save, p_tf_active, p_tf_caret_x, p_tf_frame (+6) | docs/platform.md |  |
-| `app/os_probe.mojo` | A module that only calls the os_* imports, so a test can drive them from JS (tests/test_os.mjs). | p_ad_avail, p_ad_consent, p_ad_load, p_ad_poll, p_ad_show, p_clip_request (+28) | docs/native-shell.md, docs/platform.md |  |
+| `app/os_probe.mojo` | A module that only calls the os_* imports, so a test can drive them from JS (tests/test_os.mjs). | p_ad_avail, p_ad_consent, p_ad_load, p_ad_poll, p_ad_show, p_clip_request (+31) | docs/native-shell.md, docs/platform.md |  |
 | `app/os_router.mojo` | The one reader of `os_poll`. | OsRouter, service_kind | docs/platform.md |  |
 | `app/os_router_probe.mojo` | A module with the input profile, the save seam and the clipboard all reading results through one `OsRouter`, so a test can have their requests in flight together (tests/test_os_router.mjs). | Bundle, p_foreign, p_jump_key_is_j, p_new, p_poll_clipboard, p_poll_profile (+4) |  |  |
 | `app/os_service.mojo` | The store and ads imports (docs/store-ads.md) and the seams over them: OsStore (platform/store.mojo) and OsAds (platform/ads.mojo). | OsAchievements, OsAds, OsIdentity, OsReview, OsSavedGames, OsStore (+4) | docs/platform.md, docs/store-ads.md |  |
@@ -246,6 +249,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/tier2_parity.mojo` | Native / wasm64 parity probe for the CPU side of rendering tier 2 (#140): the stitched vertices of every terrain chunk at levels picked by distance and at forced mixed levels, the clipped triangles of decals on that t... | field, main, run, tier2_parity_run |  |  |
 | `app/tier2_pixels.mojo` | Native side of the rendering tier 2 pixel parity (#140): render app/tier2_frame.mojo (terrain, decals, trails) with wgpu-native, headless, and write the raw RGBA bytes (480 x 270, tightly packed, no row padding). | main |  |  |
 | `app/trail_pass.mojo` | Trails and ribbons (#140) as a RenderPass: the segments of `game/trails.mojo`, two triangles each, built in the vertex shader from the two end points (vertex pulling, as the particle pass does). | TOut, TrailPass, fs_main, vs_main | README.md, docs/rendering-tier2.md |  |
+| `app/ui_images.mojo` | UI images from a sprite atlas (#210): the HUD's `ImageAtlas` (ui/image.mojo) is the atlas's frames, so an image id is a frame index and `atlas.frame_index("icon_coin")` names it. | image_atlas_of | AGENT.md, ui/README.md | tests/hud_images_native.mojo |
 | `app/ui_parity.mojo` | Native / wasm64 parity probe for ui/ (ludens-engine #17): layout hash and widget draw-list hash. | main, ui_parity_run | ui/README.md |  |
 | `app/velocity.mojo` | Per-pixel screen velocity of the frame's bodies, for motion blur of things that move (app/lens.mojo ObjectMotionBlur). | VOut, VelocityPass, as_mesh, clip, fs_main, match_previous (+2) | docs/LIGHTS_CAMERA.md | tests/motion_native.mojo |
 | `app/viewports.mojo` | Several views in one frame: split screen, a picture in a picture, an editor's four views. | Rect, Rects, SplitScreen, fs_main, inside, split_rects (+1) |  | tests/camera_native.mojo |
@@ -257,7 +261,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/xfer_b.mojo` | Module B of the hand-over test: the same program plus code A does not have (a different build, as after a code reload), called from the load path so it is not dropped. | unrelated, xfer_extra, xfer_load, xfer_save |  |  |
 | `app/zone_main.mojo` | A zone of the world as its own wasm module: one simulation, stepped in a Web Worker beside the app. | Zone, app_zone_create, app_zone_hash, app_zone_items_len, app_zone_items_ptr, app_zone_tick (+2) | README.md |  |
 
-### editor (15 modules)
+### editor (17 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -267,14 +271,16 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `editor/builtin_curve.mojo` | Curve editing commands (ludens-engine #19): registered through `editor.ext` like any plugin's commands. | CurveAdd, CurveDelete, CurveMove |  | tests/editor_curve.mojo, tests/editor_graph_cmd.mojo |
 | `editor/builtin_graph.mojo` | Node graph editing commands (ludens-engine #20): registered through `editor.ext` like any plugin's commands. | GraphAdd, GraphConnect, GraphDisconnect, GraphRemove, GraphSet, GraphTypeCmd |  | tests/editor_graph_cmd.mojo |
 | `editor/command.mojo` | Editor command layer (ludens-engine #6, E1; registration #18). |  |  | tests/editor_scene_rows.mojo |
-| `editor/core_main.mojo` | The native entry of the editor core (`ludens-core`), the process `scripts/ludens.py` drives (ludens-engine #11). | Session, demo, hex16, load, main, out_path (+17) | README.md |  |
+| `editor/core_main.mojo` | The native entry of the editor core (`ludens-core`), the process `scripts/ludens.py` drives (ludens-engine #11). | Session, demo, hex16, import_assets, load, main (+18) | README.md |  |
 | `editor/curve.mojo` | A curve asset: Catmull-Rom control points (ludens-engine #19, engine 17.36). | CurveStep, curve_from_bytes, curve_to_bytes, sample_curve |  | tests/editor_curve.mojo, tests/editor_scene_rows.mojo |
 | `editor/cvar.mojo` | Live tuning: typed, range-checked settings applied at a tick boundary (ludens-engine #14, live tuning). | CVar, CVarSet | docs/capability-gaps.md, docs/debug-tools.md | tests/editor_cvar.mojo |
 | `editor/entry.mojo` | The two ways into the command layer (ludens-engine #6): a GUI action and the CLI. | cli_run, cli_run_in, gui_move_body, gui_move_body_in |  | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
 | `editor/ext.mojo` | Extension API: commands, panels, type drawers, asset importers and graph types (ludens-engine #18, E13). | Command, CommandSet, DrawerRegistry, GraphKind, GraphTypeRegistry, GraphTypeSet (+6) | README.md | tests/editor_assets.mojo, tests/editor_command.mojo, tests/editor_ext.mojo |
 | `editor/graph.mojo` | Node graphs: one data model for every graph type (ludens-engine #20, data layer). | Edge, Graph, GraphHistory, GraphType, KindDef, Node (+4) |  | tests/editor_graph.mojo, tests/editor_graph_cmd.mojo, tests/editor_scene_rows.mojo |
+| `editor/importers.mojo` | The built-in asset importers (ludens-engine #12): glTF meshes and WAV sounds, registered through `editor.ext.Importer`. | GlbImporter, GltfImporter, LMesh, MeshData, WavImporter, artifact_kind (+7) | README.md |  |
+| `editor/json_lite.mojo` | A small JSON reader for importers (ludens-engine #12): enough for a glTF document, nothing more. | JsonDoc, JsonNode, json_parse |  |  |
 | `editor/reload.mojo` | Hot reload of a scene (ludens-engine #14): replace the world with a changed scene file without restarting. | reload_scene, world_from_text | docs/scene-format.md | tests/editor_reload.mojo |
-| `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines, scene_rows_from_text (+5) | README.md, docs/scene-format.md | tests/editor_reload.mojo, tests/editor_scene_rows.mojo |
+| `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines, scene_asset_rows (+7) | README.md, docs/scene-format.md | tests/editor_reload.mojo, tests/editor_scene_rows.mojo |
 | `editor/state.mojo` | The editor's state: the world being edited and its undo history (ludens-engine #6, #10). | Editor | README.md | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
 
 ## ludens-core

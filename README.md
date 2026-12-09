@@ -190,6 +190,8 @@ pixi run -e wasm ludens list             # index, handle, position of every body
 pixi run -e wasm ludens cmd move_body 2 0.7 3.0 -0.3     # edit the scene in place
 pixi run -e wasm ludens run 120          # step 120 ticks, print the world hash
 pixi run -e wasm ludens script edits.txt # a file of commands, one per line (`undo` allowed)
+pixi run -e wasm ludens import ~/rock.glb ~/hit.wav   # copy into assets/, import every asset there
+pixi run -e wasm ludens pack             # build/pack/assets: the artifacts of the assets the scene names
 pixi run -e wasm ludens cmd --list       # every registered command and graph type, with its package (plugins.toml)
 pixi run -e wasm ludens check            # the scene, its node graph against the graph's type, the data tables
 pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
@@ -197,12 +199,35 @@ pixi run -e wasm ludens attach --port P tick 60      # drive it: tick, hash, cmd
 pixi run -e wasm ludens watch --ticks-per-poll 10    # reload the scene at a tick boundary whenever the file changes
 pixi run -e wasm test-cli                # this section, end to end
 pixi run -e wasm test-session            # sessions: remote == local, cvar and reload at a tick boundary, watch
+pixi run -e wasm test-import             # import, pack and check on assets, end to end
 ```
 
 A scene file is `path = value` rows (`embed.scene_io` in ludens-core); it holds the authored state, not the
 deterministic snapshot. A failed command exits 1, names what is wrong (a script error names its line) and writes
-nothing. Subcommands for assets arrive with #12 and #15. Sessions, remote attach, live settings (`cvar`),
-scene reload and what the trace and overlay builds cost: [docs/debug-tools.md](docs/debug-tools.md).
+nothing.
+
+Assets (#12, `scripts/asset_pack.py`): a project's source files live in `assets/` and `ludens import` turns each into an
+artifact in `.ludens/import/`, named by its SHA-256, with `assets.manifest` listing `path key artifact` per asset. The
+import runs in `ludens-core` through the importer registration point (`editor.ext.Importer`, #18;
+`editor/importers.mojo`): `.glb` and `.gltf` (embedded base64 buffers) become `.lmesh` (the triangles as read plus a
+collision mesh welded and repaired by ludens-core's 17.45 bake), `.wav` becomes `.lsound` (the samples of
+`scripts/assets/convert_wav.py`). An unchanged source is not imported again; a source that fails is reported by name
+and the others still import. A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
+reports a named asset that is missing, not imported or changed since, and `ludens pack` (and `ludens build` inside a
+project) copies exactly those artifacts, by hash, with `assets/index.txt` (`<name> <file> <bytes>`). Import time and
+size by triangle count (`pixi run -e wasm import-bench`, best of 3, 1 run for 1e6; the whole process, 4 shared cores):
+
+| triangles | .glb bytes | .lmesh bytes | import ms |
+|---:|---:|---:|---:|
+| 1,000 | 36,524 | 55,604 | 14 |
+| 100,000 | 3,600,540 | 5,505,464 | 260 |
+| 1,000,000 | 36,000,548 | 55,017,164 | 4,626 |
+
+There is no `ludens bake` yet: the bake runs inside the mesh import with fixed settings, because `Importer.import_file`
+takes only the source bytes; per-asset settings (simplify budget, weld tolerance) need the seam to pass them.
+
+Sessions, remote attach, live settings (`cvar`), scene reload and what the trace and overlay builds cost:
+[docs/debug-tools.md](docs/debug-tools.md).
 
 A scene can carry its event sheet as rows `sheet.<n> = <one sheet line>`, read in the order of `n`. A body is written
 `@<i>` there (the scene's i-th body). `ludens run` steps the sheet before each physics tick, and the action
