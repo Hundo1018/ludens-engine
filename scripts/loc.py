@@ -262,11 +262,12 @@ def translated(e: Entry | None) -> bool:
 
 
 class Font:
-    """Glyph advances of an .lfont (scripts/assets/convert_font.py format v1)."""
+    """Glyph advances of an .lfont (scripts/assets/convert_font.py format v1 or v2: the glyph records are the same; v2's
+    kerning pairs are not read, as plain HUD text is drawn without kerning)."""
 
     def __init__(self, data: bytes):
-        if data[:4] != b"LFNT" or struct.unpack_from("<I", data, 4)[0] != 1:
-            raise SystemExit("loc: not an .lfont v1 file")
+        if data[:4] != b"LFNT" or struct.unpack_from("<I", data, 4)[0] not in (1, 2):
+            raise SystemExit("loc: not an .lfont v1 or v2 file")
         n = struct.unpack_from("<I", data, 16)[0]
         self.em = struct.unpack_from("<f", data, 20)[0]
         self.adv: dict[int, float] = {}
