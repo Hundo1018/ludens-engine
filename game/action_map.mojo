@@ -285,6 +285,8 @@ struct InputFrame(Copyable, Movable):
     var axes: List[Float64]  # AXIS_DEVICES * MAX_AXES
     var mouse_dx: Float64
     var mouse_dy: Float64
+    var edge_ms: List[Float64]  # per key code: ms into the frame's window of its first press, -1 = none or no time sent
+    var mouse_edge_ms: List[Float64]
 
     def __init__(out self):
         self.down = List[Bool](length=MAX_KEYS, fill=False)
@@ -294,12 +296,21 @@ struct InputFrame(Copyable, Movable):
         self.axes = List[Float64](length=AXIS_DEVICES * MAX_AXES, fill=0.0)
         self.mouse_dx = 0.0
         self.mouse_dy = 0.0
+        self.edge_ms = List[Float64](length=MAX_KEYS, fill=-1.0)
+        self.mouse_edge_ms = List[Float64](length=MAX_MOUSE, fill=-1.0)
 
     def press(mut self, key: Int):
         """Held, and went down this frame."""
         if key >= 0 and key < MAX_KEYS:
             self.down[key] = True
             self.edge[key] = True
+
+    def press_at(mut self, key: Int, ms: Float64):
+        """Held, and went down `ms` into this frame's window of input."""
+        if key >= 0 and key < MAX_KEYS:
+            self.down[key] = True
+            self.edge[key] = True
+            self.edge_ms[key] = ms
 
     def hold(mut self, key: Int):
         """Held since an earlier frame."""
@@ -335,6 +346,7 @@ struct Action(Copyable, Movable):
     var released: Bool
     var x: Float64
     var y: Float64
+    var press_ms: Float64  # ms into the frame's window of the press (the earliest bound source's); 0 when no source sent a time; -1 = no press
 
     def __init__(out self, name: String, kind: Int):
         self.name = name
@@ -349,6 +361,7 @@ struct Action(Copyable, Movable):
         self.released = False
         self.x = 0.0
         self.y = 0.0
+        self.press_ms = -1.0
 
 
 def shape_stick(x: Float64, y: Float64, deadzone: Float64, curve: Float64) -> Tuple[Float64, Float64]:
@@ -408,6 +421,11 @@ struct ActionMap(Copyable, Movable):
         var i = self.index(name)
         return self.actions[i].buffer_ms if i >= 0 else 0.0
 
+    def press_ms(self, name: String) -> Float64:
+        """When in this frame's window of input the action went down, in ms; -1 when it did not."""
+        var i = self.index(name)
+        return self.actions[i].press_ms if i >= 0 else -1.0
+
     # ------------------------------------------------------------------ per frame
     def _held(self, b: Binding, f: InputFrame) -> Bool:
         if b.device == DEV_KEY:
@@ -435,6 +453,22 @@ struct ActionMap(Copyable, Movable):
                     return True
         return False
 
+    def _edge_ms(self, b: Binding, f: InputFrame) -> Float64:
+        """The time of a source's press this frame, -1 when it sent none."""
+        if b.device == DEV_KEY:
+            return f.edge_ms[b.code] if f.edge[b.code] else -1.0
+        if b.device == DEV_MOUSE:
+            return f.mouse_edge_ms[b.code] if f.mouse_edge[b.code] else -1.0
+        if b.analog:
+            return -1.0
+        var best = -1.0
+        var devs = GAMEPADS if b.device == DEV_PAD else 1
+        for d in range(devs):
+            var k = pad_button_key(d if b.device == DEV_PAD else VPAD_DEVICE, b.code)
+            if f.edge[k] and f.edge_ms[k] >= 0.0 and (best < 0.0 or f.edge_ms[k] < best):
+                best = f.edge_ms[k]
+        return best
+
     def _analog(self, b: Binding, f: InputFrame) -> Float64:
         """The value of an axis binding: the largest in magnitude over the gamepads for `pad`, signed."""
         if b.device == DEV_VPAD:
@@ -456,6 +490,7 @@ struct ActionMap(Copyable, Movable):
                 var held = False
                 var edge = False
                 var axis_held = False
+                var at = -1.0
                 for s in range(len(self.actions[i].bindings)):
                     var b = self.actions[i].bindings[s].b
                     if self._held(b, f):
@@ -464,6 +499,9 @@ struct ActionMap(Copyable, Movable):
                             axis_held = True
                     if self._edge(b, f):
                         edge = True
+                        var t = self._edge_ms(b, f)
+                        if t >= 0.0 and (at < 0.0 or t < at):
+                            at = t
                 var was = self.actions[i].down
                 if axis_held and not self._prev_axis_down[i] and not was:
                     edge = True
@@ -472,6 +510,7 @@ struct ActionMap(Copyable, Movable):
                 self.actions[i].released = was and not held
                 self.actions[i].down = held
                 self.actions[i].x = 1.0 if held else 0.0
+                self.actions[i].press_ms = (at if at >= 0.0 else 0.0) if self.actions[i].pressed else -1.0
             elif kind == KIND_STICK:
                 var up = False
                 var dn = False
@@ -535,6 +574,7 @@ struct ActionMap(Copyable, Movable):
             self.actions[i].released = False
             self.actions[i].x = 0.0
             self.actions[i].y = 0.0
+            self.actions[i].press_ms = -1.0
 
     # ------------------------------------------------------------------ parsing
     @staticmethod

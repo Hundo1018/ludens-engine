@@ -8,7 +8,7 @@ timeout before `accept`. No `fcntl` (a variadic C function, which `external_call
 
 The constants are the Linux values; this repo's test has run them on x86-64 only. The macOS branch is taken from the
 macOS headers and has not been built or run."""
-from std.ffi import external_call
+from std.ffi import external_call, get_errno
 from std.sys import CompilationTarget
 
 
@@ -38,12 +38,9 @@ comptime ECONNREFUSED = _pick(111, 61)
 
 
 def errno() -> Int:
-    var p: UInt64
-    comptime if CompilationTarget.is_macos():
-        p = external_call["__error", UInt64]()
-    else:
-        p = external_call["__errno_location", UInt64]()
-    return Int(Pointer[Int32, MutUntrackedOrigin](unsafe_from_address=Int(p))[])
+    """The calling thread's errno, through the standard library (`std.ffi.get_errno`). Declaring the errno location function
+    ourselves clashed with the standard library's own declaration in any program that also opens a file."""
+    return Int(get_errno().value)
 
 
 def would_block(e: Int) -> Bool:

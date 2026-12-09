@@ -1,0 +1,140 @@
+"""What a game reads each frame: every action of its own action map by name, the pointer, and `Intent` for the demo.
+
+`GameMode.step_input(input, frame_dt)` receives one (game/mode.mojo); `game/controls.mojo` `Controls.poll_input` builds it from
+the action map (`game/action_map.mojo`) the game named with `GameMode.actions_text`. A test builds one by hand with `set_*`.
+
+    if input.pressed("attack"): ...            # went down this frame
+    if input.down("block"): ...                # held
+    var mx = input.x("move")                   # a stick's x, a look's pixels, a button's 0 / 1
+    var at = input.press_ms("attack")          # when in this frame's window it went down, ms; -1 = no time known
+    var p = input.pointer                      # canvas pixels (origin top-left) and 0..1 coordinates
+
+`press_ms` is measured from the start of the window of input this frame consumes (the previous frame's start): a rhythm game
+compares it with its beat, an input buffer subtracts it from its window. Sources with no event time (an axis crossing its
+threshold, a gamepad polled once per frame without one) give 0 for a press the frame saw."""
+from game.intent import Intent
+
+
+@fieldwise_init
+struct ActionState(Copyable, ImplicitlyCopyable, Movable):
+    """One action of the map as this frame left it."""
+    var name: String
+    var kind: Int  # game/action_map.mojo KIND_BUTTON, KIND_STICK, KIND_LOOK
+    var down: Bool
+    var pressed: Bool
+    var released: Bool
+    var x: Float64
+    var y: Float64
+    var buffer_ms: Float64  # the action's `buffer_ms` attribute
+    var press_ms: Float64  # ms into the frame's window of the press; -1 when it did not go down this frame
+
+
+struct PointerState(Copyable, ImplicitlyCopyable, Movable):
+    """The primary pointer (the mouse, or a touch the shell sends as the mouse) in canvas pixels, origin top-left."""
+    var x: Float64
+    var y: Float64
+    var width: Float64  # the canvas, in pixels
+    var height: Float64
+    var down: Bool  # the primary button is held
+    var pressed: Bool  # went down this frame
+    var released: Bool  # went up this frame
+    var press_ms: Float64  # ms into the frame's window of the press; -1 when it did not go down this frame
+
+    def __init__(out self):
+        self.x = 0.0
+        self.y = 0.0
+        self.width = 0.0
+        self.height = 0.0
+        self.down = False
+        self.pressed = False
+        self.released = False
+        self.press_ms = -1.0
+
+    def nx(self) -> Float64:
+        """x over the canvas width: 0 at the left edge, 1 at the right; 0 when the size is not known."""
+        return self.x / self.width if self.width > 0.0 else 0.0
+
+    def ny(self) -> Float64:
+        """y over the canvas height: 0 at the top, 1 at the bottom; 0 when the size is not known."""
+        return self.y / self.height if self.height > 0.0 else 0.0
+
+
+struct GameInput(Copyable, Movable):
+    var actions: List[ActionState]
+    var pointer: PointerState
+    var intent: Intent  # the demo game's reading of the same frame (`move`, `look`, `jump`, `pause`, `restart`)
+
+    def __init__(out self):
+        self.actions = List[ActionState]()
+        self.pointer = PointerState()
+        self.intent = Intent.idle()
+
+    @staticmethod
+    def from_intent(intent: Intent) -> GameInput:
+        """An input with no named actions and no pointer, carrying only `intent` (the batch runner, `Intent`-based tests)."""
+        var g = GameInput()
+        g.intent = intent
+        return g^
+
+    def index(self, name: String) -> Int:
+        for i in range(len(self.actions)):
+            if self.actions[i].name == name:
+                return i
+        return -1
+
+    def has(self, name: String) -> Bool:
+        return self.index(name) >= 0
+
+    def down(self, name: String) -> Bool:
+        var i = self.index(name)
+        return i >= 0 and self.actions[i].down
+
+    def pressed(self, name: String) -> Bool:
+        var i = self.index(name)
+        return i >= 0 and self.actions[i].pressed
+
+    def released(self, name: String) -> Bool:
+        var i = self.index(name)
+        return i >= 0 and self.actions[i].released
+
+    def x(self, name: String) -> Float64:
+        var i = self.index(name)
+        return self.actions[i].x if i >= 0 else 0.0
+
+    def y(self, name: String) -> Float64:
+        var i = self.index(name)
+        return self.actions[i].y if i >= 0 else 0.0
+
+    def axis(self, name: String) -> Float64:
+        """A one-dimensional reading: a button's 0 / 1, a stick's or a look's x."""
+        return self.x(name)
+
+    def buffer_ms(self, name: String) -> Float64:
+        var i = self.index(name)
+        return self.actions[i].buffer_ms if i >= 0 else 0.0
+
+    def press_ms(self, name: String) -> Float64:
+        var i = self.index(name)
+        return self.actions[i].press_ms if i >= 0 else -1.0
+
+    # ------------------------------------------------------------------ building one by hand (tests)
+    def set_button(mut self, name: String, down: Bool, pressed: Bool, released: Bool = False, press_ms: Float64 = -1.0):
+        var i = self._slot(name, 0)
+        self.actions[i].down = down
+        self.actions[i].pressed = pressed
+        self.actions[i].released = released
+        self.actions[i].x = 1.0 if down else 0.0
+        self.actions[i].press_ms = press_ms if pressed else -1.0
+
+    def set_axes(mut self, name: String, x: Float64, y: Float64):
+        var i = self._slot(name, 1)
+        self.actions[i].x = x
+        self.actions[i].y = y
+        self.actions[i].down = x != 0.0 or y != 0.0
+
+    def _slot(mut self, name: String, kind: Int) -> Int:
+        var i = self.index(name)
+        if i < 0:
+            self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0))
+            i = len(self.actions) - 1
+        return i

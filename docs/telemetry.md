@@ -46,7 +46,9 @@ Tests: `pixi run -e wasm test-telemetry` (CI: the `editor` workflow).
 | 3 | `EV_DEATH` | level | cause, x, y, z (the game's fixed-point units) |
 | 4 | `EV_PURCHASE` | item | price in the smallest currency unit, currency (ISO 4217 numeric) |
 | 5 | `EV_SETTING_CHANGED` | setting | old, new |
-| 6-255 | reserved | | |
+| 6 | `EV_POSITION` | level | x, y, z, sampled at a fixed interval (playtest heatmaps, `docs/playtest.md`) |
+| 7 | `EV_FEEDBACK` | prompt | answer: option index, -1 = dismissed (`game/feedback.mojo`) |
+| 8-255 | reserved | | |
 | 256-65535 | the game's own | | up to 6 |
 
 - The queue holds `capacity` events (default 1024). When it is full, the new event is dropped and counted (`TEL_DROPPED`,
@@ -161,8 +163,8 @@ The trap in that test is a load at address 2^40. The browser frame `wasm-functio
 
 The stripped module is **not** byte-identical to a build without `--debug`. Its code section is 51,499 bytes against
 50,998, and it has one more function. So the map belongs to the stripped line-tables build, and a game that wants mapped
-crash stacks ships that build. ludens-wasm-rt's `--debug` help says the code is byte-identical; on this module it is
-not. That should be followed up in ludens-wasm-rt.
+crash stacks ships that build. The cause is Mojo's frontend, which keeps a few more functions out of line when it emits debug info
+(ludens-wasm-rt #24: README "Debug info", and `python -m ludens_wasm_rt.moddiff` to compare two builds).
 
 ## Not built
 
