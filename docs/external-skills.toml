@@ -273,13 +273,13 @@ reviewed = "38c4a02"
 "variables outside the UI" = "core:gameplay.flow Flags"
 "line ids and string tables" = "engine:ui.loc StringTable"
 "validate dead ends before running" = "engine:game.dialogue_check check_dialogue"
+"validator accepts complementary conditions" = "engine:game.dialogue_check check_dialogue"
 "script as text with line keys" = "engine:game.dialogue_text parse,DialogueScript"
 
 [skill.game]
 "Ink or Yarn files" = "convert once with scripts/dialogue_import.py (Ink, Yarn, Twee to .ldlg; docs/dialogue-format.md)"
 
 [skill.gaps]
-"validator accepts complementary conditions" = "ludens-engine#304"
 "typewriter reveal and skip-read" = "ludens-engine#216"
 
 # ---- route cases --------------------------------------------------------------------------------------------------

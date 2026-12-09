@@ -84,7 +84,7 @@ one is not marked seen.
 |---|---|
 | `ISSUE_UNREACHABLE` | no start reaches the node through any choice (conditions ignored) |
 | `ISSUE_NO_END` | no path from the node ends the conversation: a loop with no exit |
-| `ISSUE_STUCK` | every choice of the node has a condition, so when none holds the player cannot go on |
+| `ISSUE_STUCK` | every choice of the node has a condition and no flag's conditions cover every value (`>= n` with `< n`, `== n` with `!= n`, ranges whose gap `==` fills), so when none holds the player cannot go on; conditions on different flags are not combined |
 | `ISSUE_MISSING_KEY` | a speaker, line or choice key is not in `keys` (the `loc_id` values of the string table) |
 | `ISSUE_UNKNOWN_VAR` | a condition reads a flag that no choice writes, that has no starting value (`preset`) and that the game does not name (`game_flags`) |
 
