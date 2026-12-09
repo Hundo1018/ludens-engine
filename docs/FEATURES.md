@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (60 modules)
+### game (61 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -20,7 +20,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/barks.mojo` | Barks: short contextual lines ("Reloading!", "Over there!", idle chatter) chosen by rules, with priority, cooldowns, a repeat limit and a seeded choice (ludens-engine #164). | Bark, BarkDirector, BarkLine, BarkRule | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/batch.mojo` | Run a game headless over many seeds and print what each run ended with (`ludens sim`, docs/automation.md). | SimInput, simulate | AGENT.md, docs/automation.md, docs/input.md |  |
 | `game/bug_report.mojo` | One-key bug reports a developer can replay to the same tick and hash (ludens-engine #156). | BugRecorder, BugReport, decode_report, reproduce | AGENT.md, docs/playtest.md | tests/bug_report.mojo |
-| `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/access_app.mojo, tests/game_feel.mojo |
+| `game/camera2d.mojo` | 2D camera follow (#211): a dead zone, look-ahead, room bounds, critically damped smoothing and pixel snapping, one fixed tick at a time. | Camera2D, Spring1, exp_neg, in_grid | AGENT.md, docs/2d.md | tests/camera2d.mojo |
+| `game/camera_shake.mojo` | Camera shake with a player scale (ludens-engine #118). | CameraShake, shake_noise | README.md, AGENT.md, docs/2d.md | tests/access.mojo, tests/access_app.mojo, tests/camera2d.mojo |
 | `game/camera_view.mojo` | A camera pose as the numbers the vertex shader needs, and the same projection on the CPU so a test can check it. | Clip, View, ViewRay | README.md, docs/input.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
 | `game/captions.mojo` | Captions and subtitles (ludens-engine #118): a line of text for a sound the player may not hear, and for each line of dialogue, with a speaker name, a size and a background the player sets (`Access.captions`, `caption... | CaptionLine, CaptionRow, Captions | README.md, AGENT.md, docs/accessibility.md | tests/access.mojo, tests/voice.mojo |
 | `game/cheats.mojo` | Cheat commands and the cheated mark (docs/console.md, issue #146). | CheatMark, cheat_commands | docs/console.md | tests/console.mojo |
@@ -61,7 +62,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/skeleton2d.mojo` | 2D skeletal animation (#218): bones, slots with image attachments, keyed animations, crossfades, and the sprites a pose turns into. | Attachment2D, Bone2D, Key2D, Pose2D, Root2D, SkelAnim (+13) | AGENT.md, docs/2d.md | tests/skeleton2d.mojo |
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENT.md, docs/spawning.md | tests/game_spawn.mojo |
 | `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | AGENT.md, docs/2d.md | tests/hud_images_native.mojo, tests/lights2d_native.mojo, tests/skeleton2d.mojo |
-| `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, draw_order (+2) | AGENT.md, docs/2d.md | tests/lights2d_native.mojo, tests/skeleton2d.mojo, tests/sprites.mojo |
+| `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, draw_order (+2) | AGENT.md, docs/2d.md | tests/camera2d.mojo, tests/lights2d_native.mojo, tests/skeleton2d.mojo |
 | `game/staging.mojo` | Staging cues for dialogue scenes: camera shots, animations, sounds, sequences, flags, waits, and skipping that leaves the world as if the scene had played (ludens-engine #165). | Cue, PropBinding, Scene, SceneRun, Stage, StageEvent (+1) | AGENT.md, docs/staging.md | tests/staging.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENT.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/storylets.mojo` | Storylets: small pieces of story picked from the world state by weight, with repetition and cooldown rules (ludens-engine #170). | StoryDirector, Storylet, missing_sections, parse_storylets, unmeetable | AGENT.md | tests/storylets.mojo |
@@ -127,7 +128,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (127 modules)
+### app (128 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -147,6 +148,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/bench.mojo` | B3 bench: per-frame cost of the shell's CPU work for n bodies, on wasm64 and native from one source. | bench_run, main, run | README.md, docs/native-shell.md |  |
 | `app/bench_pool.mojo` | B3 with the parallel solver: per-frame cost of n boxes on a floor with `cfg.parallel` and `cfg.parallel_collision` on, run by a chosen dispatcher, on wasm64 and native from one source (ludens-wasm-rt #10). | bench_pool_run, main, run, wasm_parallel_for | README.md |  |
 | `app/bind_entries.mojo` | Bind group layout entries the vertex-pulling passes repeat (the terrain, decal and trail passes of #140): a read-only storage buffer, a float 2D-array texture and a filtering sampler. | buffer_bind, sampler_bind, sampler_entry, storage_entry, texture_array_entry, view_bind |  |  |
+| `app/camera2d_parity.mojo` | Native / wasm64 parity probe for the 2D camera (#211): a scripted 600-tick walk through two rooms (smooth room change at tick 300) with dead zone, look-ahead, framing offset, smoothing and pixel snapping on. | camera2d_parity_run, main, run |  |  |
 | `app/contact_shadows.mojo` | Contact shadows: the sun's shadow over a short distance, by marching the depth buffer toward the sun. | Contact, ContactShadows, camera_vp, contact, lin_z, to_pixel (+1) | docs/LIGHTS_CAMERA.md | tests/shadows_native.mojo |
 | `app/controls.mojo` | Shell side of the controls: read `InputState` (filled by `app_input`) into the device-free `InputFrame`. | InputTimes, pointer_state, read_frame, typed_text | README.md, docs/console.md, docs/input.md |  |
 | `app/crash_probe.mojo` | A module for tests/test_crash.mjs (issue #147): arm a crash context, trap on purpose, and on the next launch read the report the host saved (through OsCloudSave, the real os_file_* imports) and send it over a MemoryTr... | Probe, c_crash, c_grant, c_new, c_sent_len, c_sent_ptr (+2) | docs/telemetry.md |  |
