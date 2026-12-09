@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (61 modules)
+### game (62 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -42,12 +42,13 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/feel.mojo` | Game feel on the fixed step (ludens-engine #143): hitstop, time scale and rumble patterns timed to events. | RumblePattern, Rumbler, TimeControl | AGENT.md, docs/game-feel.md | tests/game_feel.mojo |
 | `game/flipbook.mojo` | Flipbook animation for sprites (#191): which atlas frame shows after a number of fixed ticks. | Flipbook | AGENT.md, docs/2d.md | tests/sprites.mojo |
 | `game/game_input.mojo` | What a game reads each frame: every action of its own action map by name, the pointer, and `Intent` for the demo. | ActionState, GameInput, PointerState | docs/input.md | tests/game_input.mojo |
-| `game/game_loop.mojo` | The engine's fixed-step game loop (#126): how many ticks a display frame runs, the interpolation fraction, pause states, slow motion, the input a frame hands to its ticks, and 2D interpolation history. | GameLoop, History2D, IntentLatch | AGENT.md, docs/game-loop.md | tests/game_loop.mojo |
+| `game/game_loop.mojo` | The engine's fixed-step game loop (#126): how many ticks a display frame runs, the interpolation fraction, pause states, slow motion, the input a frame hands to its ticks, and 2D interpolation history. | GameLoop, History2D, IntentLatch | README.md, AGENT.md, docs/game-loop.md | tests/frame_loop.mojo, tests/game_loop.mojo |
 | `game/hints.mojo` | Tutorials and contextual hints, each shown once and remembered in the save (ludens-engine #145). | Hint, HintBook | AGENT.md, docs/difficulty-hints.md | tests/assist.mojo |
 | `game/input_strings.mojo` | Display names of the input sources, as string tables (ludens-engine #116 tables, #117 prompts): English (the source locale) and Traditional Chinese. | input_localizer, prompt_text | README.md, docs/input.md | tests/action_map.mojo |
 | `game/intent.mojo` | What the player asked for in one frame, independent of the device that produced it. | Intent |  | tests/bug_report.mojo, tests/console.mojo, tests/demo_mode.mojo |
 | `game/lights2d.mojo` | 2D lights (#218): an ambient colour plus point and spot lights that shade the sprites and tiles of the draw layers marked lit (`DrawLayers.set_lit`). | Light2D, Lights2D, light_at | AGENT.md, docs/2d.md | tests/lights2d.mojo, tests/lights2d_native.mojo |
-| `game/mode.mojo` | The seam between a game and the host that runs it: what a game must provide each frame, as a compile-time trait. | FrameCounters, GameMode | README.md, AGENT.md, docs/automation.md | tests/bug_report.mojo, tests/console.mojo, tests/game_input.mojo |
+| `game/loop.mojo` | The shell's side of the engine loop (ludens-engine #126): the host calls `FrameLoop.advance(game, intent, frame_dt)` once per display frame and draws `FrameLoop.items(game)` with `FrameLoop.camera(game)`, so a game wr... | FrameLoop, blend_item, run_frame | README.md, AGENT.md, docs/game-loop.md | tests/frame_loop.mojo |
+| `game/mode.mojo` | The seam between a game and the host that runs it: what a game must provide each frame, as a compile-time trait. | FrameCounters, GameMode | README.md, AGENT.md, docs/automation.md | tests/bug_report.mojo, tests/console.mojo, tests/frame_loop.mojo |
 | `game/narrative_cond.mojo` | Conditions on world flags and the byte helpers the narrative modules save with (game/quest.mojo, game/standing.mojo, game/barks.mojo). | Cond, all_hold, fnv, fnv_str, get_int, get_str (+2) | docs/difficulty-hints.md, docs/narrative.md | tests/assist.mojo, tests/narrative.mojo, tests/narrative_walk.mojo |
 | `game/narrative_walk.mojo` | Walk every branch of dialogue and quests at run time and report what was reached (ludens-engine #169). | DialogueWalk, FlagRange, QuestWalk, coverage_text, walk_dialogue, walk_quests | AGENT.md, docs/narrative-coverage.md | tests/narrative_walk.mojo, tests/storylets.mojo |
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENT.md, docs/particles.md, docs/scene-format.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
@@ -128,7 +129,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (128 modules)
+### app (130 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -160,6 +161,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/font_parity.mojo` | Native / wasm64 parity probe for the SDF font (ludens-engine #116): glyph table hash, rasterised text hashes at three sizes, glyph quad hash and the missing-glyph count, all from `ui.testing.font_parity_hashes`. | font_parity_run, main |  |  |
 | `app/frame_budget.mojo` | Native frame breakdown for `scripts/frame_budget.py` and `scripts/perf_gate.py` (issue #123): the demo game's frame, segment by segment, on native wgpu (lavapipe on a machine with no GPU). | main, make_device, run | README.md, docs/frame-budgets.md |  |
 | `app/frame_pacing.mojo` | Frame pacing probe (`scripts/frame_pacing.py`): what a fixed-step simulation looks like on displays faster than it. | main, pace, pace_loop |  |  |
+| `app/frame_pacing_demo.mojo` | The demo game through the engine's loop (game/loop.mojo, ludens-engine #126) at a display rate, for `scripts/frame_pacing.py`: the ball rolls to the right in the "bare" scene (D held, 60 Hz step) and each display fram... | demo_pace | README.md |  |
+| `app/frame_pacing_wasm.mojo` | wasm64 entry of the demo-game pacing probe (`scripts/frame_pacing.py`, ludens-engine #126): `pace_demo_frame`. | main, pace_demo_frame |  |  |
 | `app/frame_stats.mojo` | Per-segment frame timings and per-frame counters (issue #123): where the time of one frame goes and how much work it did. | FrameStats, counter_name, now_ns, rank, segment_name | README.md, AGENT.md, docs/frame-budgets.md | tests/frame_stats.mojo, tests/gpu_timer_native.mojo |
 | `app/game_loop_parity.mojo` | Native / wasm64 parity probe for the game loop (#126, game/game_loop.mojo): 5000 frames of uneven frame times (about 1/240 .. | game_loop_parity_run, main, run |  |  |
 | `app/game_parity.mojo` | The scripted run `scripts/game_same.py` compares: native prints the numbers, the wasm64 app produces the same ones through its `app_*` exports (D held for 240 frames, Space pressed on frame 10). | main | README.md |  |
@@ -223,7 +226,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/sheet_parity.mojo` | Native / wasm64 parity probe for event sheets (ludens-engine #24): one sheet, one world, 300 ticks, hashed. | main, run, sheet_parity_run |  |  |
 | `app/shell.mojo` | Skeleton shell entry: a deterministic step function the parity gate runs on both targets. | main, shell_step |  |  |
 | `app/sim.mojo` | The shell's simulation, with no GPU in it: the ludens world, the audio scene and the contact tone. | Sim | docs/spatial-audio.md |  |
-| `app/sim_main.mojo` | `ludens sim demo`: the batch runner (game/batch.mojo) for the demo game, native and with no GPU. | main | docs/automation.md |  |
+| `app/sim_main.mojo` | `ludens sim demo`: the batch runner (game/batch.mojo) for the demo game, native and with no GPU. | main | README.md, docs/automation.md |  |
 | `app/skeleton2d_parity.mojo` | Native / wasm64 parity probe and cost of 2D skeletons (#218): 1000 skeletons of 10 bones each (10 000 bones, 10 000 sprites), built in code: a chain whose bones rotate on Bezier keys, move on linear keys and scale, on... | add_meshes, key, main, make_atlas, make_skeleton, run (+3) |  |  |
 | `app/skin_blend.mojo` | How a skinned vertex blends its joints (issue #90 step 5): a SkinBlend is the WGSL of `skin_position` and `skin_normal` over the palette (`palette : array<mat4x4<f32>>`, one rigid matrix per joint, base + joint index). | Dq, LinearBlend, MotorBlend, SkinBlend, dq_blend, dq_from_mat (+4) |  |  |
 | `app/skin_draw.mojo` | The skinned draw path (step 5 PR B): skinned meshes drawn with a palette that the vertex stage reads. | SVIn, SkinnedPassOf, VOut, fs_skin, vs_skin |  | tests/scene_frame_native.mojo |
