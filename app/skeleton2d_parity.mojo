@@ -3,16 +3,20 @@ sprites), built in code: a chain whose bones rotate on Bezier keys, move on line
 a colour timeline and a stepped image swap. Each skeleton starts at its own tick and the even ones crossfade into a
 second animation at tick 40. 120 ticks; every tick samples, composes and emits sprites. Returns the hash of every
 tick's sprite x, y, angle, scale bits and frame, the sprite count, and the tick count. `main` also prints the CPU time
-per tick for the 10 000 bones (native)."""
+per tick for the 10 000 bones (native).
+
+The mesh variant (`skeleton2d_mesh_run`) gives every attachment a 4-vertex mesh (two triangles) whose two vertices at
+the bone's start are weighted half on the parent bone, and draws with `push_skeleton`: 10 000 meshes, 40 000 skinned
+vertices, 60 000 triangle vertices per tick; it hashes every mesh vertex as well as the sprites."""
 from std.time import perf_counter_ns
 
 from game.skeleton2d import (
-    Attachment2D, Bone2D, CURVE_BEZIER, CURVE_LINEAR, CURVE_STEP, Key2D, Pose2D, Root2D, SkelAnim, SkelPlayer,
-    SkeletonData, Slot2D, TL_ATTACHMENT, TL_COLOR, TL_ROTATE, TL_SCALE, TL_TRANSLATE, Timeline2D, World2D, push_sprites,
-    setup_pose, world,
+    Attachment2D, Bone2D, CURVE_BEZIER, Mesh2D, CURVE_LINEAR, CURVE_STEP, Key2D, Pose2D, Root2D, SkelAnim, SkelPlayer,
+    SkeletonData, Slot2D, TL_ATTACHMENT, TL_COLOR, TL_ROTATE, TL_SCALE, TL_TRANSLATE, Timeline2D, World2D, push_skeleton,
+    push_sprites, setup_pose, world,
 )
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
-from game.sprites import Sprite
+from game.sprites import Sprite, SpriteMeshes
 
 comptime BONES = 10
 comptime SKELETONS = 1000
@@ -34,13 +38,31 @@ def make_atlas() -> SpriteAtlas:
     return a^
 
 
+def add_meshes(mut d: SkeletonData) raises:
+    for ai in range(len(d.attachments)):
+        var bone = d.attachments[ai].slot
+        var m = Mesh2D(ai)
+        for k in range(4):
+            var x = 1.0 if k == 1 or k == 2 else 0.0
+            var y = 0.25 if k < 2 else -0.25
+            if x == 0.0 and bone > 0:
+                m.add_influence(bone, x, y, 0.5)
+                m.add_influence(bone - 1, 1.0 + x, y, 0.5)  # the same point in the parent's space at setup
+            else:
+                m.add_influence(bone, x, y, 1.0)
+            m.end_vertex(Float32(x), Float32(0.0) if k < 2 else Float32(1.0))
+        for i in [0, 1, 2, 2, 3, 0]:
+            m.tris.append(i)
+        d.add_mesh(m^)
+
+
 def make_skeleton() raises -> SkeletonData:
     var d = SkeletonData("chain")
     for i in range(BONES):
         d.bones.append(Bone2D("b" + String(i), i - 1, 1.0 if i > 0 else 0.0, 0.0, 0.1, 1.0, 1.0))
         d.slots.append(Slot2D("s" + String(i), i, i * 2, 1.0, 1.0, 1.0, 1.0, 0))
-        d.attachments.append(Attachment2D("seg", i, 0.5, 0.0, 0.0, 1.0, 1.0, -1))
-        d.attachments.append(Attachment2D("seg_hot", i, 0.5, 0.0, 0.0, 1.0, 1.0, -1))
+        d.attachments.append(Attachment2D("seg", i, 0.5, 0.0, 0.0, 1.0, 1.0, -1, -1))
+        d.attachments.append(Attachment2D("seg_hot", i, 0.5, 0.0, 0.0, 1.0, 1.0, -1, -1))
     for a in range(2):
         var tls = List[Timeline2D]()
         for i in range(BONES):
@@ -70,10 +92,13 @@ def make_skeleton() raises -> SkeletonData:
     return d^
 
 
-def run(mut ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
+def run(mut ns: Int, mesh: Bool = False) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
     var at = make_atlas()
     var d = make_skeleton()
+    if mesh:
+        add_meshes(d)
     d.bind(at, 0)
+    var meshes = SpriteMeshes()
     var players = List[SkelPlayer]()
     var poses = List[Pose2D]()
     for s in range(SKELETONS):
@@ -90,6 +115,7 @@ def run(mut ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
     ns = 0
     for t in range(TICKS):
         sprites.clear()
+        meshes.clear()
         var t0 = perf_counter_ns()
         for s in range(SKELETONS):
             if t == 40 and s % 2 == 0:
@@ -98,8 +124,13 @@ def run(mut ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
             players[s].pose(d, poses[s], sa, sb)
             var root = Root2D(Float64(s % 40) * 3.0, Float64(s // 40) * 2.0, 0.5 + Float64(s % 3) * 0.25, s % 5 == 0)
             world(d, poses[s], root, w)
-            _ = push_sprites(d, at, poses[s], w, root, 16.0, 1, 0, s * BONES, sprites)
+            if mesh:
+                _ = push_skeleton(d, at, poses[s], w, root, 16.0, 1, 0, s * BONES, sprites, meshes)
+            else:
+                _ = push_sprites(d, at, poses[s], w, root, 16.0, 1, 0, s * BONES, sprites)
         ns += Int(perf_counter_ns() - t0)
+        for i in range(len(meshes.verts)):
+            h = _fnv(h, UInt64(meshes.verts[i].to_bits()))
         for i in range(len(sprites)):
             ref p = sprites[i]
             h = _fnv(h, UInt64(p.x.to_bits()))
@@ -108,7 +139,7 @@ def run(mut ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
             h = _fnv(h, UInt64(p.scale_x.to_bits()))
             h = _fnv(h, UInt64(p.a.to_bits()))
             h = _fnv(h, UInt64(p.frame))
-    return (h, UInt64(len(sprites)), UInt64(TICKS), UInt64(SKELETONS * BONES))
+    return (h, UInt64(len(sprites)), UInt64(TICKS), UInt64(len(meshes.verts) // 4))
 
 
 @export
@@ -121,10 +152,29 @@ def skeleton2d_parity_run(out_ptr: UInt64) abi("C") -> Int32:
         out[0] = r[0]
         out[1] = r[1]
         out[2] = r[2]
-        out[3] = r[3]
+        out[3] = UInt64(SKELETONS * BONES)
         return 0
     except e:
         print("skeleton2d_parity_run:", e)
+        return -1
+
+
+@export
+def skeleton2d_mesh_run(out_ptr: UInt64) abi("C") -> Int32:
+    """The mesh variant: [sprite and mesh vertex hash, sprites, ticks, mesh vertices of the last tick, ns per tick]
+    to out_ptr (5 x u64). 0 = ok."""
+    try:
+        var ns = 0
+        var r = run(ns, True)
+        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[0] = r[0]
+        out[1] = r[1]
+        out[2] = r[2]
+        out[3] = r[3]
+        out[4] = UInt64(ns // TICKS)
+        return 0
+    except e:
+        print("skeleton2d_mesh_run:", e)
         return -1
 
 
@@ -148,5 +198,9 @@ def skeleton2d_cost_run(out_ptr: UInt64) abi("C") -> Int32:
 def main() raises:
     var ns = 0
     var r = run(ns)
-    print("skeleton sprites", r[0], "count", r[1], "ticks", r[2], "bones", r[3])
+    print("skeleton sprites", r[0], "count", r[1], "ticks", r[2], "bones", SKELETONS * BONES)
     print("skeleton_us_per_tick", ns // TICKS // 1000)
+    var mns = 0
+    var m = run(mns, True)
+    print("skeleton meshes", m[0], "count", m[1], "ticks", m[2], "vertices", m[3])
+    print("skeleton_mesh_us_per_tick", mns // TICKS // 1000)
