@@ -62,7 +62,7 @@ def main() -> int:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     shutil.copy(ludens_wasm_rt.HOST_MJS, OUT / "host.mjs")
-    for f in ("os_host.mjs", "device_host.mjs", "crash_host.mjs"):
+    for f in ("os_host.mjs", "device_host.mjs", "crash_host.mjs", "web_services.mjs"):  # os_host.mjs imports the other three
         shutil.copy(ROOT / "shell/web" / f, OUT / f)
     for f in ("os_probe.wasm", "os_input_probe.wasm"):
         shutil.copy(ROOT / "build" / f, OUT / f)

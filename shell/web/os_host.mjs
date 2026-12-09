@@ -1,5 +1,6 @@
 import { createCrashImports } from "./crash_host.mjs";
 import { browserDevice, createDeviceImports } from "./device_host.mjs";
+import { browserServices, createWebServices, SVC_SHARE, SVC_LOCATION } from "./web_services.mjs";
 
 // os_* imports (ludens-engine #8): the platform services a game or an editor needs, as generic imports.
 //   os_clipboard_write(ptr, len)            -> 0 queued, -1 refused
@@ -24,7 +25,9 @@ import { browserDevice, createDeviceImports } from "./device_host.mjs";
 // is queued and the game takes it with os_poll inside a frame (ludens-wasm-rt's re-entry rule).
 // os_crash_arm(ptr, len) and `crash.capture(error)` (#147) are in crash_host.mjs; the report goes to the same storage.
 //   os_svc_available(svc) -> 0, os_svc_request(...) -> -5: no store or ads on the web (app/os_service.mojo), unless
-//   `services` is given: createFakeServices (services_fake.mjs) answers them, for `?services=fake` and the tests
+//   `services` is given: createFakeServices (services_fake.mjs) answers them, for `?services=fake` and the tests.
+//   The share sheet, notifications and location (svc 5 to 7) are the browser's own, in web_services.mjs (`webServices`
+//   injects fakes of the browser objects for tests).
 // The device imports (os_dev_*: haptics, motion, screen, pointer lock, camera, microphone; #135) are in device_host.mjs, and use the same os_poll queue.
 // What it cannot do, on purpose (Play policy, ludens-engine #23): load code, run commands, install anything, or touch a
 // path outside the app's own storage. File paths are relative, `/`-separated, with no `.` / `..` / empty segment.
@@ -224,7 +227,7 @@ export function browserTextInput({ doc = globalThis.document, canvas = null } = 
 export function createOsImports(rt, {
   clipboard = globalThis.navigator?.clipboard, storage = memoryStorage(), device = browserDevice(), sourceMap = null,
   dialogs = globalThis.document ? browserDialogs() : null, textInput = globalThis.document ? browserTextInput() : null,
-  services = null,
+  services = null, webServices = undefined,
 } = {}) {
   const inbox = [];
   const status = { clipboardWrites: 0, fileWrites: 0, fileReads: 0, dirLists: 0, dialogs: 0, textEvents: 0, textActive: false, refused: 0, dropped: 0 };
@@ -252,7 +255,10 @@ export function createOsImports(rt, {
   const dev = createDeviceImports(rt, (p) => inbox.push(p), device); // os_dev_*: shell/web/device_host.mjs
   const crash = createCrashImports(rt, storage, { sourceMap }); // os_crash_arm: shell/web/crash_host.mjs
   // services: a function (push) -> { available(svc), request(svc, op, id, bytes) }, e.g. createFakeServices
-  const svc = services ? services((kind, id, st, payload) => inbox.push(packet(kind, id, st, payload))) : null;
+  const pushSvc = (kind, id, st, payload) => inbox.push(packet(kind, id, st, payload));
+  const svc = services ? services(pushSvc) : null;
+  const web = createWebServices(pushSvc, webServices ?? (globalThis.navigator ? browserServices() : {}));
+  const isWeb = (s) => s >= SVC_SHARE && s <= SVC_LOCATION;
   return {
     status,
     device: dev.status,
@@ -261,10 +267,16 @@ export function createOsImports(rt, {
       ...dev.env,
       ...crash.env,
       // In-app purchases and ads (app/os_service.mojo, docs/store-ads.md): a web page has no store and no ad network.
-      os_svc_available(s) { return svc ? svc.available(Number(s)) : 0; },
+      os_svc_available(s) {
+        s = Number(s);
+        return isWeb(s) ? web.available(s) : svc ? svc.available(s) : 0;
+      },
       os_svc_request(s, op, id, ptr, len) {
+        s = Number(s);
+        const bytes = rt.bytes(ptr, len).slice();
+        if (isWeb(s)) return web.request(s, Number(op), Number(id) >>> 0, bytes);
         if (!svc) { status.refused++; return -5; }
-        return svc.request(Number(s), Number(op), Number(id) >>> 0, rt.bytes(ptr, len).slice());
+        return svc.request(s, Number(op), Number(id) >>> 0, bytes);
       },
       os_clipboard_write(ptr, len) {
         if (!clipboard || Number(len) > MAX_CLIPBOARD_BYTES) { status.refused++; return -1; }

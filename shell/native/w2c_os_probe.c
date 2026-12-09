@@ -11,6 +11,9 @@
  *   phase 4  (Android) Play Games and in-app review: sign in, an achievement, a leaderboard score, a saved game written
  *            and read back, Play's test review flow and the real one. Without a Play Games project id every Play Games
  *            request must be refused at once (-5); with one, each must be answered.
+ *   phase 5  (Android, built with --permissions location_precise,notifications and the permissions granted by the
+ *            script) the notification permission, a notification in 5 s, one scheduled and cancelled, location fixes
+ *            (the script sends `adb emu geo fix`), then the share sheet.
  *
  * Each step runs once a frame (os_probe_step returns 1 when done) so asynchronous results, like the Android clipboard
  * on the UI thread, arrive between steps as they would between game frames. The result is one JSON line,
@@ -262,12 +265,87 @@ static int os_probe_games(void) {
   return 1;
 }
 
+/* ---- phase 5: share sheet, local notifications and location (platform/services.mojo SVC_SHARE / NOTIFY / LOCATION) */
+
+#define K_SHARE 41
+#define K_NOTIFY 42
+#define K_LOCATION 43
+#define DV_N 6 /* notify permission, notify schedule, schedule to cancel, cancel, location start, share: ids 71 to 76 */
+static int dv_req[DV_N], dv_status[DV_N] = {-1, -1, -1, -1, -1, -1}, dv_fixes, dv_stop = -1;
+static char dv_text[DV_N][160];
+static const char* DV_NAME[DV_N] = {"notifyPermission", "notify", "notifyLater", "notifyCancel", "location", "share"};
+
+static void dv_take(void) {
+  static const int kinds[3] = {K_SHARE, K_NOTIFY, K_LOCATION};
+  for (int which = 0; which < 3; which++) {
+    for (;;) {
+      int n = (int)OSP(svc_poll, sv, kinds[which], opk, 1 << 20);
+      if (n < 6) break;
+      u8* b = oat(opk);
+      u32 id;
+      memcpy(&id, b + 1, 4);
+      if (id < 71 || id >= 71 + DV_N) continue;
+      int k = (int)id - 71;
+      if (k == 4 && b[5] == 0) dv_fixes++;
+      if (dv_status[k] < 0 || k == 4) dv_status[k] = b[5], sv_text(dv_text[k], sizeof dv_text[k], b + 6, n - 6);
+    }
+  }
+}
+
+static int dv_send(int k, int svc, int op, const char* text) {
+  u64 l = ostr(obuf + 256 * (u64)k, text);
+  return dv_req[k] = (int)OSP(svc_request, svc, op, 71 + k, obuf + 256 * (u64)k, l);
+}
+
+static int os_probe_devices(void) {
+  if (os_stage == 0) {
+    sv = OSP(sv_new);
+    OJ(",\"shareAvail\":%d,\"notifyAvail\":%d,\"locationAvail\":%d", (int)OSP(svc_avail, 5), (int)OSP(svc_avail, 6),
+       (int)OSP(svc_avail, 7));
+    dv_send(0, 6, 3, "");
+    dv_send(1, 6, 1, "ludens-probe\t5\tLudens probe\tnotification from os probe phase 5");
+    dv_send(2, 6, 1, "ludens-probe-later\t600\tLudens probe later\tcancelled before it is shown");
+    dv_send(4, 7, 1, "precise");
+#ifdef __ANDROID__
+    __android_log_print(ANDROID_LOG_INFO, "ludens", "LUDENS_LOCATION_STARTED");
+#endif
+    os_stage = 1, os_wait = 0;
+    return 0;
+  }
+  dv_take();
+  if (os_stage == 1) {
+    if ((dv_status[0] < 0 || dv_status[1] < 0 || dv_status[2] < 0 || dv_fixes < 2) && os_wait < 3600) return 0;
+    dv_send(3, 6, 2, "ludens-probe-later");
+    dv_stop = (int)OSP(svc_request, 7, 2, 75, obuf, 0);
+    os_stage = 2, os_wait = 0;
+    return 0;
+  }
+  if (os_stage == 2) {
+    if (dv_status[3] < 0 && os_wait < 600) return 0;
+    dv_send(5, 5, 1, "Ludens probe\tshared from os probe phase 5\thttps://example.com/ludens");
+    os_stage = 3, os_wait = 0;
+    return 0;
+  }
+  if (dv_status[5] < 0 && os_wait < 600) return 0;
+  OJ(",\"requests\":[%d,%d,%d,%d,%d,%d],\"locationStop\":%d,\"fixes\":%d", dv_req[0], dv_req[1], dv_req[2], dv_req[3],
+     dv_req[4], dv_req[5], dv_stop, dv_fixes);
+  for (int k = 0; k < DV_N; k++) OJ(",\"%s\":{\"status\":%d,\"text\":\"%s\"}", DV_NAME[k], dv_status[k], dv_text[k]);
+  /* Everything accepted and answered OK: the permission granted, both schedules, the cancel, at least two fixes, the
+   * share sheet opened. The script checks that the first notification was posted and the cancelled one was not. */
+  int ok = dv_stop == 0 && dv_fixes >= 2;
+  for (int k = 0; k < DV_N; k++) ok &= dv_req[k] == 0 && dv_status[k] == 0;
+  os_ok &= ok;
+  os_stage = 4;
+  return 1;
+}
+
 /* One step; 1 when the probe is done and ojson holds the result. */
 static int os_probe_step(void) {
   deliver_pending();
   os_wait++;
   if (os_phase == 3) return os_probe_services();
   if (os_phase == 4) return os_probe_games();
+  if (os_phase == 5) return os_probe_devices();
   os_take();
   if (os_phase == 1) {
     switch (os_stage) {
