@@ -1,4 +1,4 @@
-"""2D lights on the CPU (#218, game/lights2d.mojo): falloff, spot cone, ambient, the GPU packing, the 64-light cap.
+"""2D lights on the CPU (#218, game/lights2d.mojo): falloff, spot cone, ambient, the GPU packing, the 64-light cap, normal-map shading.
 The lavapipe frame against these numbers is tests/lights2d_native.mojo."""
 from game.lights2d import LIGHTS2D_MAX, Light2D, Lights2D, light_at
 
@@ -62,6 +62,19 @@ def main() raises:
     var mp = List[Float32]()
     many.pack(mp)
     ck.ok(mp[3] == Float32(LIGHTS2D_MAX) and many.dropped == 6 and len(mp) == 4 + 12 * LIGHTS2D_MAX, "70 lights on, 1 off: 64 packed, 6 dropped, the off one not counted")
+    ck.ok(packed[15] == Float32(1.0), "pack: the light's height (default 1) in the last float of its third vec4")
+    # normals: a light 3 units to the right at height 1, on a flat normal and on one turned towards it
+    var nl = Lights2D()
+    nl.set_ambient(0.0, 0.0, 0.0)
+    nl.lights.append(Light2D(3.0, 0.0, 100.0))
+    var flat = light_at(nl, 0.0, 0.0, 0.0, 0.0, 1.0)
+    var plain = light_at(nl, 0.0, 0.0)
+    var toward = light_at(nl, 0.0, 0.0, 0.6, 0.0, 0.8)
+    var away = light_at(nl, 0.0, 0.0, -0.6, 0.0, 0.8)
+    var lam_flat = Float32(1.0) / Float32(10.0) ** 0.5
+    var lam_toward = (Float32(0.6) * 3.0 + Float32(0.8)) / Float32(10.0) ** 0.5
+    ck.ok(near(flat[0], Float64(plain[0] * lam_flat), 1e-5) and near(toward[0], Float64(plain[0] * lam_toward), 1e-5), "normal map: the term times n . l (flat 0.316, turned towards the light 0.822)")
+    ck.ok(near(away[0], 0.0), "normal map: a normal facing away from the light gets none of it (n . l clamped at 0)")
     print("lights2d:", ck.passed, "passed,", ck.failed, "failed")
     if ck.failed:
         raise Error("lights2d failed")
