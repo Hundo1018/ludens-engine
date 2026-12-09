@@ -64,6 +64,7 @@ Other people's game-development agent skills (genres, game feel, input, saves, A
 | Voice-over per line, lip sync visemes, subtitles timed to the clip | `docs/voice.md` | `game/voice.mojo`, `scripts/vo_import.py` |
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
+| Share sheet, local notifications, location | `docs/platform.md` "Share, notifications, location" | `game/services.mojo` (`Services.share` / `notify` / `location_start`) |
 | In-app purchases, subscriptions, ads, Play Games, in-app review | `docs/store-ads.md` | from a game: `game/services.mojo` (`Services`, `GameMode.service_requests` / `service_results`); seams `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`; host `app/game_services.mojo`; fake web services `?services=fake` |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
 | Mods: wasm32 modules in their own checked instances, a versioned import list | `docs/mods.md` | `shell/web/mod_host.mjs`, `shell/web/mod_api.h`, `scripts/build_mod.py` |
@@ -96,7 +97,7 @@ change that adds the feature.
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
 | The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
-| Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
+| Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, share, local notifications, location, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
 | Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
 | Extension API for built-ins | issue #18 |
 | Video playback, voice chat | issue #142 (its MP3 / FLAC streaming is done: `docs/audio-streaming.md`) |

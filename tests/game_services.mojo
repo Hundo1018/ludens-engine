@@ -8,6 +8,9 @@ from platform.ads import AD_BANNER, AD_REWARDED, MemoryAds, TEST_UNIT_REWARDED
 from platform.device import AVAIL_GRANTED, AVAIL_UNSUPPORTED
 from platform.packets import (
     KIND_ADS_LOAD,
+    KIND_LOCATION,
+    KIND_NOTIFY,
+    KIND_SHARE,
     KIND_ADS_SHOW,
     KIND_SAVE_WRITE,
     KIND_STORE_FINISH,
@@ -29,7 +32,12 @@ from platform.services import (
     STORE_OP_OWNED,
     STORE_OP_QUERY,
     STORE_OP_SUBSCRIBE,
+    NOTIFY_OP_SCHEDULE,
+    LOCATION_OP_STOP,
     SVC_ADS,
+    SVC_LOCATION,
+    SVC_NOTIFY,
+    SVC_SHARE,
     SVC_GAMES,
     SVC_STORE,
     kind_service,
@@ -140,6 +148,28 @@ def main() raises:
         _ = r.owned()
     c.check(r.owned() == REQ_INVALID and r.pending() == MAX_PENDING_REQUESTS, "more than MAX_PENDING_REQUESTS in one frame is refused")
 
+    print("share, notifications, location")
+    var d = Services()
+    var sh = d.share("I scored 1200\nbeat that", title="Ludens", url="https://example.com/g")
+    var nt = d.notify("energy", 7200, "Energy is full", "Come back")
+    var np = d.notification_permission()
+    var lc = d.location_start(precise=True)
+    var ls = d.location_stop()
+    var dr = d.take()
+    c.check(sh == 1 and nt == 2 and np == 3 and lc == 4 and ls == 0, "ids: share, notify, permission, location; stop has none")
+    c.check(dr[0].svc == SVC_SHARE and dr[0].text == "Ludens\tI scored 1200\nbeat that\thttps://example.com/g" and dr[0].answer_kind() == KIND_SHARE, "share: title \\t text \\t url")
+    c.check(dr[1].svc == SVC_NOTIFY and dr[1].op == NOTIFY_OP_SCHEDULE and dr[1].text == "energy\t7200\tEnergy is full\tCome back" and dr[1].answer_kind() == KIND_NOTIFY, "notify: key \\t delay \\t title \\t body")
+    c.check(dr[3].svc == SVC_LOCATION and dr[3].text == "precise" and dr[3].answer_kind() == KIND_LOCATION and dr[4].op == LOCATION_OP_STOP, "location: precise, then stop")
+    c.check(d.share("") == REQ_INVALID and d.share("a\tb") == REQ_INVALID, "share: nothing to share, a tab")
+    c.check(d.notify("k", 0, "t", "b") == REQ_INVALID and d.notify("k", 31 * 86400, "t", "b") == REQ_INVALID and d.notify("", 10, "t", "b") == REQ_INVALID and d.notify("k", 10, "", "b") == REQ_INVALID, "notify: delay 0, more than 30 days, no key, no title")
+    var fix = result_of(packet(KIND_LOCATION, 4, STATUS_OK, text_bytes("25.033\t121.5654\t12.5\t9\t1796700000000")))
+    var loc = fix.location()
+    c.check(loc.latitude == 25.033 and loc.longitude == 121.5654 and loc.accuracy == 12.5 and loc.altitude == 9.0 and loc.time_ms == 1796700000000, "a location fix parsed")
+    c.check(result_of(packet(KIND_LOCATION, 4, STATUS_ERROR, text_bytes("denied"))).location().latitude == 0.0, "an error has no fix")
+    var st2 = ServiceStatus()
+    st2.set(SVC_LOCATION, AVAIL_GRANTED)
+    c.check(st2.location == AVAIL_GRANTED and st2.of(SVC_LOCATION) == AVAIL_GRANTED and st2.of(SVC_SHARE) == AVAIL_UNSUPPORTED, "status of the new services")
+
     print("answers")
     var g = result_of(packet(KIND_ADS_SHOW, 0x01020304, STATUS_OK, text_bytes("reward\t25\tcoins")))
     c.check(g.kind == KIND_ADS_SHOW and g.id == 0x01020304 and g.status == STATUS_OK and g.service() == SVC_ADS, "kind, id (u32 LE), status, service")
@@ -151,7 +181,8 @@ def main() raises:
     c.check(result_kind(SVC_STORE, STORE_OP_SUBSCRIBE) == KIND_STORE_PURCHASE and result_kind(SVC_ADS, ADS_OP_LOAD) == KIND_ADS_LOAD and result_kind(SVC_GAMES, GAMES_OP_SAVE) == KIND_SAVE_WRITE, "result_kind")
     c.check(kind_service(KIND_STORE_FINISH) == SVC_STORE and kind_service(KIND_SAVE_WRITE) == SVC_GAMES and kind_service(21) == 0, "kind_service (a lobby kind is none)")
     var none = ServiceStatus()
-    var some = ServiceStatus(AVAIL_GRANTED, AVAIL_UNSUPPORTED, AVAIL_UNSUPPORTED, AVAIL_UNSUPPORTED)
+    var some = ServiceStatus()
+    some.store = AVAIL_GRANTED
     c.check(none.of(SVC_STORE) == AVAIL_UNSUPPORTED and some.of(SVC_STORE) == AVAIL_GRANTED and none != some, "status by service")
 
     print("a shop loop on the in-memory store")
