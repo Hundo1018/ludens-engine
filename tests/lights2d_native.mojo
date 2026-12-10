@@ -7,6 +7,8 @@
 #   - a mesh part on the lit layer (two triangles over the frame) against light_at, like the sprite
 #   - a normal-mapped atlas (.latlas v2 page): the same frame against light_at with the texel's normal, also turned
 #     90 degrees and mirrored on x with the sprite; and the packer's v2 file read back with parse_latlas
+#   - shadows: occluders with no light casting shadows leave the frame's bytes alone; with shadows on, every 15th
+#     pixel against light_at (which tests the same segments); a pixel behind the box gets only the other lights
 #   - the cost of 10 000 lit sprites under 64 lights (printed; lavapipe is a CPU rasteriser)
 from std.time import perf_counter_ns
 from harness.runner import Suite
@@ -262,6 +264,40 @@ def main() raises:
         s.check(packed.has_normals() and len(packed.normals) == packed.width * packed.height * 4, "pack_atlas's v2 file: parse_latlas reads the normal page")
     rig.passes.meshes = SpriteMeshes()
 
+    # shadows: a box and a wall; first no light casts shadows, then the point light does
+    L.add_box(5.0, 0.0, 6.0, 3.0)
+    L.add_segment(-4.0, -5.0, -2.0, 4.0)
+    var no_cast = frame(device, cap, target, hud, rig, full, lit_layers)
+    s.check(equal(no_cast, on), "occluders without a light that casts shadows: the same bytes as without occluders")
+    L.lights[0].shadows = True
+    L.lights[1].shadows = True
+    var shadowed = frame(device, cap, target, hud, rig, full, lit_layers)
+    var mism = 0
+    var worst_s = 0
+    var ns = 0
+    for py in range(7, Int(H), 15):
+        for px in range(7, Int(W), 15):
+            var wx = ((Float64(px) + 0.5) / Float64(W) * 2.0 - 1.0) * half_w
+            var wy = (1.0 - (Float64(py) + 0.5) / Float64(H) * 2.0) * half_h
+            var c = light_at(rig.passes.lights, wx, wy)
+            var o = (py * Int(W) + px) * 4
+            var d = max(abs(Int(shadowed[o]) - expect(c[0])), abs(Int(shadowed[o + 1]) - expect(c[1])), abs(Int(shadowed[o + 2]) - expect(c[2])))
+            if d > 2:
+                mism += 1
+            else:
+                worst_s = max(worst_s, d)
+            ns += 1
+    print("shadowed frame against light_at:", ns, "pixels,", mism, "differ by more than 2 (on a shadow edge), worst of the rest", worst_s)
+    s.check(mism <= 3 and worst_s <= 2, "shadows match the CPU reference (" + String(mism) + " edge pixels of " + String(ns) + ")")
+    # (7.5, 1.5) is behind the box from the point light at (3, 2): only the spot (which also casts) and ambient reach
+    var bxp = Int((7.5 / half_w + 1.0) * 0.5 * Float64(W))
+    var byp = Int((1.0 - 1.5 / half_h) * 0.5 * Float64(H))
+    var bo = (byp * Int(W) + bxp) * 4
+    s.check(Int(shadowed[bo]) < Int(on[bo]) - 20, "behind the box the point light is gone (" + String(Int(on[bo])) + " -> " + String(Int(shadowed[bo])) + ")")
+    L.lights[0].shadows = False
+    L.lights[1].shadows = False
+    L.occluders.clear()
+
     # cost: 10 000 small lit sprites, 64 lights
     for i in range(62):
         L.lights.append(Light2D(Float64(i % 16) * 2.0 - 15.0, Float64(i // 16) * 2.0 - 4.0, 3.0, 0.5, 0.5, 0.5, 0.5))
@@ -278,5 +314,14 @@ def main() raises:
         _ = frame(device, cap, target, hud, rig, many, layers)
     var unlit_ms = Float64(perf_counter_ns() - t0) / 5e6
     print("10k sprites, 64 lights, lavapipe frame + read-back: lit", lit_ms, "ms, unlit", unlit_ms, "ms")
+    for i in range(16):
+        L.add_box(Float64(i) * 1.8 - 14.0, -1.0, Float64(i) * 1.8 - 13.5, -0.5)
+    for i in range(len(L.lights)):
+        L.lights[i].shadows = True
+    t0 = perf_counter_ns()
+    for _ in range(5):
+        _ = frame(device, cap, target, hud, rig, many, lit_layers)
+    var shadow_ms = Float64(perf_counter_ns() - t0) / 5e6
+    print("the same with 64 segments and every light casting shadows:", shadow_ms, "ms")
     s.check(rig.passes.lights.dropped == 0, "64 lights: none dropped")
     s.finish()

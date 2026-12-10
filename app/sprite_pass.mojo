@@ -33,7 +33,7 @@ Meshes (#218): `meshes` holds triangles for sprites with `mesh >= 0` (skinned sk
 sprite's place in the draw order, a non-instanced draw per run of the same atlas, blend mode and lighting."""
 from game.camera_view import View
 from game.draw_item import DrawItem
-from game.lights2d import LIGHTS2D_MAX, LIGHT2D_FLOATS, Lights2D
+from game.lights2d import LIGHTS2D_MAX, LIGHTS2D_VEC4S, Lights2D, SHADOW_BASE
 from game.scene2d import Scene2D
 from game.sprite_atlas import SpriteAtlas
 from game.sprites import BLEND_ADD, DrawLayers, MESH_FLOATS, Sprite, SpriteBatch, SpriteDraw, SpriteMeshes, SPRITE_FLOATS, snap
@@ -135,10 +135,29 @@ fn fs_main(in : SOut) -> @location(0) vec4<f32> {
 comptime LIT_FS_WGSL = """
 @group(0) @binding(3) var<storage, read> lights : array<vec4<f32>>;
 @group(0) @binding(4) var ntex : texture_2d<f32>;
+fn blocked(p : vec2<f32>, l : vec2<f32>, nocc : u32) -> bool {
+  let d1 = l - p;
+  for (var k = 0u; k < nocc; k = k + 1u) {
+    let sg = lights[SEG_BASE + k];
+    let d2 = sg.zw - sg.xy;
+    let den = d1.x * d2.y - d1.y * d2.x;
+    if den == 0.0 {
+      continue;
+    }
+    let ap = sg.xy - p;
+    let t = (ap.x * d2.y - ap.y * d2.x) / den;
+    let u = (ap.x * d1.y - ap.y * d1.x) / den;
+    if t > 0.0 && t < 1.0 && u >= 0.0 && u <= 1.0 {
+      return true;
+    }
+  }
+  return false;
+}
 fn light_at(wpos : vec2<f32>, n : vec3<f32>) -> vec3<f32> {
   let head = lights[0];
   var light = head.xyz;
   let count = u32(head.w);
+  let nocc = u32(lights[SHADOW_BASE].x);
   for (var i = 0u; i < count; i = i + 1u) {
     let a = lights[1u + i * 3u];
     let col = lights[2u + i * 3u];
@@ -151,6 +170,9 @@ fn light_at(wpos : vec2<f32>, n : vec3<f32>) -> vec3<f32> {
     if d > 0.0 {
       let t = clamp(((dir.x * dv.x + dir.y * dv.y) / d - col.w) / (dir.z - col.w), 0.0, 1.0);
       cone = t * t * (3.0 - 2.0 * t);
+    }
+    if f * cone > 0.0 && nocc > 0u && lights[SHADOW_BASE + 1u + i / 4u][i % 4u] > 0.5 && blocked(wpos, a.xy, nocc) {
+      continue;
     }
     if NORMALS {
       let lv = vec3<f32>(-dv.x, -dv.y, dir.w);
@@ -331,7 +353,9 @@ struct SpritePass(RenderPass):
         )
         self.lit_pipelines = List[RenderPipeline]()
         for i in range(8):
-            var consts = mesh_consts + "const ADDITIVE : bool = " + ("true" if i & 1 else "false") + ";\nconst NORMALS : bool = " + (
+            var consts = mesh_consts + "const SHADOW_BASE : u32 = " + String(SHADOW_BASE) + "u;\nconst SEG_BASE : u32 = " + String(
+                SHADOW_BASE + 1 + LIGHTS2D_MAX // 4
+            ) + "u;\nconst ADDITIVE : bool = " + ("true" if i & 1 else "false") + ";\nconst NORMALS : bool = " + (
                 "true" if i & 2 else "false"
             ) + ";\n"
             var src = consts + (String(MESH_LIT_WGSL) if i & 4 else String(SPRITE_LIT_WGSL))
@@ -341,7 +365,7 @@ struct SpritePass(RenderPass):
             ))
         self.has_normals = List[Bool]()
         self.light_buffer = device.create_buffer(
-            UInt64((4 + LIGHTS2D_MAX * LIGHT2D_FLOATS) * 4), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="sprite_lights",
+            UInt64(LIGHTS2D_VEC4S * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="sprite_lights",
         )
         self.light_staging = List[Float32]()
         self.lights = Lights2D()
