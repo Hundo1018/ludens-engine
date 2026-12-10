@@ -56,7 +56,7 @@ def main() -> None:
         subprocess.run(["node", "--input-type=module", "-e", STRIP, str(ROOT / "shell/web" / ts), str(OUT / js)], check=True)
     import third_party
     third_party.write("web", OUT)  # licenses of everything compiled or copied into the site (docs/third-party.md)
-    problems = check_font_asset.check_built(OUT) + check_audio_asset.check_built(OUT) + third_party.check_built(OUT)
+    problems = check_font_asset.check_built(OUT) + check_audio_asset.check_built(OUT) + third_party.check_built(OUT) + third_party.check_assets(OUT)
     if problems:
         sys.exit("build_web: " + "; ".join(problems))
     if offline:  # last, so the worker's file list and version cover every other file

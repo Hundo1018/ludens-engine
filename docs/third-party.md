@@ -6,10 +6,28 @@ notice of each component compiled or copied into it. `scripts/third_party.py` wr
 
 | Build | Where the file goes | Size (2026-12-08) |
 |---|---|---|
-| Web site (`build_web.py`) | `build/web/THIRD_PARTY_NOTICES.txt` | 25 234 bytes |
+| Web site (`build_web.py`) | `build/web/THIRD_PARTY_NOTICES.txt` | 30 106 bytes (2026-12-09, with the game assets) |
 | Android APK / AAB (`android_apk.py`) | `assets/THIRD_PARTY_NOTICES.txt` in the APK | 1 006 986 bytes |
 
 The font and the music keep their own files beside them (`font-LICENSE.txt`, `audio-LICENSE.txt`), as before.
+
+## Game assets (#219)
+
+`assets/shipped.toml` lists every asset file a build of this repository ships: `built` (its path in the build, a glob),
+`what`, `source`, `license`, `copyright` and `license_file`. The notices get a "Game assets" part with each asset file of
+the build and its entry, then each license text once. `build_web.py` and `android_apk.py` fail when the build holds an
+asset file (a font, sound, picture or mesh extension, `ASSET_EXT` in `third_party.py`) that no entry matches, or when an
+entry has a field missing or empty, or a `license_file` that does not exist:
+
+```
+$ python3 scripts/third_party.py --built build/web          # after deleting `license` from the font's entry
+third_party --built: shipped.toml: font.lfont lacks license; font.lfont has no license entry in shipped.toml
+```
+
+On 2026-12-09 the web site has 13 asset files (the font, 3 clips, the track list, the favicon and 7 icons), all matched, and
+its notices grew from 25 234 to 30 106 bytes. `python3 scripts/third_party.py --selftest` (in `pixi run -e wasm lint`) deletes each field in turn and adds an
+unlisted file, and expects a problem every time. A game passes its own list: `third_party.py web build/page --deps
+build/deps --assets assets/shipped.toml`, then `--built build/page --assets assets/shipped.toml`.
 
 ## What is in a build and what each license asks
 
@@ -51,7 +69,8 @@ How the Android part is found, so it stays right when a dependency moves:
   to show the notices to the user. Give the game a menu entry ("Licenses") that opens `THIRD_PARTY_NOTICES.txt`; on
   the web, a link to the file (ludens-playground links `credits.html`). An engine-side screen is not written yet.
 - Its own assets: every asset with its license and author, as ludens-playground's `assets/manifest.toml` and
-  `docs/asset-policy.md` do (CC0, CC-BY 4.0 with credit, OFL).
+  `docs/asset-policy.md` do (CC0, CC-BY 4.0 with credit, OFL). The same fields in a `shipped.toml` of the game's own,
+  passed with `--assets`, put them in the notices and fail the build on a missing one (above).
 
 ## Spine and DragonBones data
 

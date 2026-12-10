@@ -16,8 +16,15 @@ its AARs (`third_party_licenses.txt`).
                                                                  exported ludens-core, wgpu-mojo and miniaudio-mojo
                                                                  (ludens-playground: build/deps)
     python3 scripts/third_party.py --built DIR [--android]       problems with the notices in a built directory
+    python3 scripts/third_party.py --assets FILE ...             with web / android / --built: the asset list to use
+                                                                 (default assets/shipped.toml; a game passes its own)
     python3 scripts/third_party.py --check                       the committed crate notices match the wgpu-native pin
     python3 scripts/third_party.py --selftest                    no network: the text assembly on small inputs
+
+Game assets (#219): every asset file in the build (an extension in ASSET_EXT: fonts, sounds, pictures, meshes) must
+match an entry of assets/shipped.toml (`built` glob, `what`, `source`, `license`, `copyright`, `license_file`); the
+notices list each file with its license and attribution and carry each license text once. A file with no entry, or an
+entry with an empty or missing field, fails the build (`check_assets`, called by build_web.py and android_apk.py).
 
 Standard library only. Maven files are read from Gradle's cache when present, otherwise downloaded once into
 build/notices/ (Google's Maven, then Maven Central)."""
@@ -28,6 +35,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -44,6 +52,10 @@ CENTRAL = "https://repo.maven.apache.org/maven2/"
 GRADLE_CACHE = Path.home() / ".gradle/caches/modules-2/files-2.1"
 ANDROID_TARGETS = ("aarch64-linux-android", "x86_64-linux-android")  # the APK's two ABIs (android_apk.WGPU_ANDROID)
 RULE = "=" * 100
+ASSETS = ROOT / "assets/shipped.toml"
+ASSET_FIELDS = ("built", "what", "source", "license", "copyright", "license_file")
+ASSET_EXT = {".lfont", ".lsound", ".music", ".ltexture", ".lcharacter", ".lsprite", ".lmesh", ".png", ".jpg", ".jpeg",
+             ".webp", ".ico", ".gif", ".wav", ".ogg", ".mp3", ".flac", ".ttf", ".otf", ".woff", ".woff2", ".glb", ".gltf"}
 
 # Components of every build, in the order they are listed. `files` are read relative to ROOT; the first that exists is
 # used. A component whose license is Apache-2.0 gets the license text once, at the end of the notices.
@@ -352,9 +364,82 @@ def check_crates() -> list[str]:
     return [] if first == want else [f"{CRATES.relative_to(ROOT)} is for {first}, the pin is {want}: regenerate it"]
 
 
+# ---- game assets (#219) ---------------------------------------------------------------------------------------------
+
+def load_assets(manifest: Path) -> tuple[list[dict], list[str]]:
+    """The entries of an asset list and the problems with them (a missing or empty field, a license file that is not there)."""
+    if not manifest.is_file():
+        return [], [f"no asset list {manifest}"]
+    try:
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        return [], [f"{manifest.name}: {e}"]
+    entries, problems = [], []
+    for i, e in enumerate(data.get("asset", [])):
+        name = e.get("built") or f"entry {i + 1}"
+        missing = [f for f in ASSET_FIELDS if not str(e.get(f, "")).strip()]
+        if missing:
+            problems.append(f"{manifest.name}: {name} lacks {', '.join(missing)}")
+            continue
+        if not (manifest.parent.parent / e["license_file"]).is_file() and not (ROOT / e["license_file"]).is_file():
+            problems.append(f"{manifest.name}: {name}: license_file {e['license_file']} does not exist")
+            continue
+        entries.append(e)
+    return entries, problems
+
+
+def _asset_files(out: Path) -> list[str]:
+    return sorted(f.relative_to(out).as_posix() for f in out.rglob("*") if f.is_file() and f.suffix.lower() in ASSET_EXT)
+
+
+def _match(entries: list[dict], rel_path: str) -> dict | None:
+    for e in entries:
+        pat = e["built"]
+        if "/" not in pat and "/" in rel_path:
+            continue
+        if Path(rel_path).match(pat) and rel_path.count("/") == pat.count("/"):
+            return e
+    return None
+
+
+def check_assets(out: Path, manifest: Path = ASSETS) -> list[str]:
+    """Problems with the assets of a built directory: an asset file no entry of `manifest` matches, or a bad entry."""
+    entries, problems = load_assets(manifest)
+    for f in _asset_files(out):
+        if _match(entries, f) is None:
+            problems.append(f"{f} has no license entry in {manifest.name}")
+    return problems
+
+
+def _license_text(manifest: Path, rel: str) -> str:
+    for base in (manifest.parent.parent, ROOT):
+        if (base / rel).is_file():
+            return (base / rel).read_text(encoding="utf-8")
+    return ""
+
+
+def assets_text(out: Path, manifest: Path = ASSETS) -> str:
+    """The "Game assets" part of the notices: each asset file of `out` with its entry, then each license text once."""
+    entries, _ = load_assets(manifest)
+    rows, used = [], []
+    for f in _asset_files(out):
+        e = _match(entries, f)
+        if e is None:
+            continue
+        rows.append(f"{f}\n  {e['what']}\n  License: {e['license']}\n  {e['copyright']}\n  Source: {e['source']}")
+        if e["license_file"] not in used:
+            used.append(e["license_file"])
+    if not rows:
+        return ""
+    parts = [section("Game assets", "\n\n".join(rows))]
+    for rel in used:
+        parts.append(section(f"License text: {rel}", _license_text(manifest, rel)))
+    return "\n".join(parts)
+
+
 # ---- assembly -------------------------------------------------------------------------------------------------------
 
-def notices(target: str, maven: str | None = None) -> str:
+def notices(target: str, maven: str | None = None, out: Path | None = None, manifest: Path | None = None) -> str:
     comps = WEB + (ANDROID if target == "android" else [])
     parts = [f"Third-party notices of this build ({target})",
              "Generated by ludens-engine scripts/third_party.py. Each component keeps its own license; the game "
@@ -364,6 +449,10 @@ def notices(target: str, maven: str | None = None) -> str:
         text, mvn_apache = maven_text(parse_deps(maven))
         parts.append(text)
         apache |= mvn_apache
+    if out is not None and manifest is not None:
+        game = assets_text(out, manifest)
+        if game:
+            parts.append(game)
     if apache:
         parts.append(section("Apache License 2.0 (the text for every component above licensed under it)",
                              APACHE.read_text(encoding="utf-8")))
@@ -384,7 +473,10 @@ def check_built(out: Path, android: bool = False) -> list[str]:
     return [f"{NAME} lacks {w!r}" for w in want if w not in text]
 
 
-def write(target: str, out: Path, maven_deps: Path | None = None, deps: Path | None = None) -> Path:
+def write(target: str, out: Path, maven_deps: Path | None = None, deps: Path | None = None,
+          assets: Path | None = ASSETS) -> Path:
+    """Write the notices into `out`; with `assets` (an asset list), after the build's files are in `out`, also the
+    "Game assets" part for the asset files there."""
     global DEPS
     if deps is not None:
         DEPS = deps.resolve()
@@ -392,7 +484,7 @@ def write(target: str, out: Path, maven_deps: Path | None = None, deps: Path | N
     if target == "android" and maven is None:
         raise SystemExit("third_party: android needs --maven (gradle :app:ludensDeps output)")
     out.mkdir(parents=True, exist_ok=True)
-    (out / NAME).write_text(notices(target, maven), encoding="utf-8")
+    (out / NAME).write_text(notices(target, maven, out, assets), encoding="utf-8")
     return out / NAME
 
 
@@ -424,8 +516,39 @@ def selftest() -> int:
             {"id": "m", "deps": []}, {"id": "b", "deps": []}, {"id": "c", "deps": []}]}}
     if sorted(crate_graph([meta])) != sorted([root, "a", "c"]):
         fails.append(f"crate_graph {sorted(crate_graph([meta]))}")
-    print("third_party selftest:", "; ".join(fails) if fails else "ok (deps, embedded notices, crate graph)")
+    fails += _selftest_assets()
+    print("third_party selftest:", "; ".join(fails) if fails else "ok (deps, embedded notices, crate graph, asset list)")
     return 1 if fails else 0
+
+
+def _selftest_assets() -> list[str]:
+    """The committed asset list covers a site with every kind of shipped asset; deleting any one field of any entry, or
+    an asset file with no entry, is a problem (the build fails on it)."""
+    import tempfile
+    fails = []
+    with tempfile.TemporaryDirectory() as d:
+        out, repo = Path(d) / "site", Path(d) / "repo"
+        for f in ("font.lfont", "audio/calm_pad.lsound", "audio/music.music", "icons/icon-16.png", "favicon.ico", "app.js"):
+            (out / f).parent.mkdir(parents=True, exist_ok=True)
+            (out / f).write_bytes(b"x")
+        if check_assets(out, ASSETS):
+            fails.append(f"committed asset list: {check_assets(out, ASSETS)}")
+        text = assets_text(out, ASSETS)
+        for want in ("font.lfont", "SIL Open Font License 1.1", "audio/calm_pad.lsound", "icons/icon-16.png", "Copyright 2014-2021 Adobe"):
+            if want not in text:
+                fails.append(f"assets_text lacks {want!r}")
+        (repo / "assets").mkdir(parents=True)
+        src = ASSETS.read_text(encoding="utf-8")
+        for field in ASSET_FIELDS:
+            lines = src.splitlines()
+            i = next(k for k, ln in enumerate(lines) if ln.startswith(field + " = "))
+            (repo / "assets/shipped.toml").write_text("\n".join(lines[:i] + lines[i + 1:]) + "\n", encoding="utf-8")
+            if not any(field in p for p in check_assets(out, repo / "assets/shipped.toml")):
+                fails.append(f"deleting `{field}` of the first entry is not a problem")
+        (out / "audio/new.wav").write_bytes(b"x")
+        if check_assets(out, ASSETS) != ["audio/new.wav has no license entry in shipped.toml"]:
+            fails.append(f"an unlisted file: {check_assets(out, ASSETS)}")
+    return fails
 
 
 def main() -> int:
@@ -436,6 +559,7 @@ def main() -> int:
     ap.add_argument("--deps", type=Path, help="where ludens-core, wgpu-mojo and miniaudio-mojo are (default build/deps)")
     ap.add_argument("--built", type=Path, help="check a built directory")
     ap.add_argument("--android", action="store_true", help="with --built: the APK's assets")
+    ap.add_argument("--assets", type=Path, default=ASSETS, help="the asset list (default assets/shipped.toml)")
     ap.add_argument("--check", action="store_true", help="the committed crate notices match the wgpu-native pin")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
@@ -446,14 +570,14 @@ def main() -> int:
         print("third_party --check:", "; ".join(problems) if problems else "ok")
         return 1 if problems else 0
     if a.built:
-        problems = check_built(a.built, a.android)
+        problems = check_built(a.built, a.android) + check_assets(a.built, a.assets)
         print("third_party --built:", "; ".join(problems) if problems else "ok")
         return 1 if problems else 0
     if a.cmd == "crates":
         write_crates(a.path)
         return 0
     if a.cmd in ("web", "android") and a.path:
-        f = write(a.cmd, a.path, a.maven, a.deps)
+        f = write(a.cmd, a.path, a.maven, a.deps, a.assets)
         print(f"third_party: {f} ({f.stat().st_size:,} bytes)")
         return 0
     ap.print_help()

@@ -80,7 +80,7 @@ def stage_assets() -> Path:
     problems = check_font_asset.check_built(out) + check_audio_asset.check_built(out)
     if MAVEN_DEPS.is_file():
         third_party.write("android", out, MAVEN_DEPS)
-        problems += third_party.check_built(out, android=True)
+        problems += third_party.check_built(out, android=True) + third_party.check_assets(out)
     if problems:
         sys.exit("; ".join(problems))
     return out
