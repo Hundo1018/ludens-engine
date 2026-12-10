@@ -34,6 +34,9 @@ _ = layout(dl, rt, metrics, style, box, tw.visible(rt), time_s, frame, access.re
 runs: still glyphs of one colour and size share a run, each moving glyph is its own run. A space takes no reveal time.
 An unknown tag, a closing tag with nothing open, or an unknown variable is drawn as written and counted in `unknown`.
 
+In a dialogue box, use `DialogueView.show_rich(speaker, line, rt)` (`docs/dialogue.md`) instead of `Typewriter`: the same
+glyph times, plus the advance button, auto play, skipping read lines and the backlog.
+
 `markup_problems(source, translation)` lists tags and variables a translation lost or added (any order; values count,
 so `[pause=400]` must stay 400); the localization checks (#158) use it.
 

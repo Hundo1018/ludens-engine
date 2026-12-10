@@ -5,9 +5,9 @@ ludens-core's `gameplay/dialogue.mojo` decides which line comes next and which c
 much of the current line is shown and when the next one is asked for. Everything counts integer milliseconds and the
 game's fixed step, so a replay shows the same letters on the same tick on native and wasm64.
 
-`Typewriter` reveals a line one code point at a time (a CJK character and a Latin letter both count one):
+`LineReveal` reveals a line one code point at a time (a CJK character and a Latin letter both count one):
 
-    var tw = Typewriter()
+    var tw = LineReveal()
     tw.start("Hello, world.", RevealConfig())   # 40 code points a second
     tw.step(80)                                  # each fixed step: 25 ms a code point here
     var shown = tw.visible_text()                # "Hel"
@@ -15,7 +15,10 @@ game's fixed step, so a replay shows the same letters on the same tick on native
 
 Spaces cost no time. After a pause character the next one waits `pause_short_ms` (`, ; :` and `、，；：`) or
 `pause_long_ms` (`. ! ?`, `。！？` and `…`). `add_pause(at, ms)` and `set_speed(from_cp, percent)` add pauses and speed
-changes at code point positions: text markup (#167) is not parsed here; whatever parses it calls these after `start`.
+changes at code point positions. A line with markup goes through `game/rich_text.mojo` first: `start_rich(rt)` (and
+`DialogueView.show_rich`) takes the parsed `RichText`'s plain text and the time of each glyph (`[pause]`, `[speed]` and the
+style's characters a second), so the press, auto play, skip and the backlog work the same for both kinds of line.
+`rich_text.Typewriter` is the smaller reveal for text outside a dialogue box (no press, no punctuation pauses).
 `chars_per_s = 0` shows every line at once.
 
 `Backlog` keeps the last `capacity` lines (speaker key, line key, the choice picked after it or -1) as loc key ids, the
@@ -33,7 +36,8 @@ than in one save slot.
   or a line followed by choices, stops skipping (the mode falls back to `PLAY_MANUAL`).
 
 `step` and `press` return `VIEW_NEXT` when the game should advance the graph; the view marks the line read and adds it
-to the backlog when it is left. Standard library only."""
+to the backlog when it is left. Standard library and game/rich_text.mojo."""
+from game.rich_text import RichText
 
 comptime ADV_NONE = 0
 comptime ADV_REVEALED = 1  # the press showed the rest of the line
@@ -95,7 +99,7 @@ def _is_space(cp: Int) -> Bool:
     return cp == 0x20 or cp == 0x09 or cp == 0x0A or cp == 0x3000
 
 
-struct Typewriter(Copyable, Movable):
+struct LineReveal(Copyable, Movable):
     var text: String
     var ends: List[Int]  # byte offset after each code point
     var due_us: List[Int]  # the time from the line's start at which each code point shows
@@ -105,8 +109,10 @@ struct Typewriter(Copyable, Movable):
     var elapsed_us: Int
     var shown: Int  # code points visible
     var whole: Bool  # every code point is visible
+    var fixed: Bool  # the times came from a RichText (`start_rich`): add_pause and set_speed do nothing
 
     def __init__(out self):
+        self.fixed = False
         self.text = String()
         self.ends = List[Int]()
         self.due_us = List[Int]()
@@ -119,6 +125,7 @@ struct Typewriter(Copyable, Movable):
 
     def start(mut self, text: String, config: RevealConfig):
         """Begin revealing `text` from its first code point."""
+        self.fixed = False
         self.text = text
         self.config = config
         self.ends = List[Int]()
@@ -138,8 +145,36 @@ struct Typewriter(Copyable, Movable):
         self._schedule()
         self._update()
 
+    def start_rich(mut self, rt: RichText):
+        """Begin revealing a parsed markup line: its plain text, each code point at its glyph's `reveal_ms` (rounded to
+        the microsecond). The punctuation pauses of `RevealConfig` are not added: the markup's times are used as they are."""
+        self.text = rt.plain
+        self.ends = List[Int]()
+        self.extra_us = List[Int]()
+        self.speed = List[Int]()
+        self.due_us = List[Int]()
+        var b = self.text.as_bytes()
+        var i = 0
+        var k = 0
+        while i < len(b):
+            var r = _cp_at(b, i)
+            i += r[1]
+            self.ends.append(i)
+            self.extra_us.append(0)
+            self.speed.append(100)
+            var ms = rt.glyphs[k].reveal_ms if k < len(rt.glyphs) else rt.end_ms
+            self.due_us.append(Int(ms * 1000 + 0.5))
+            k += 1
+        self.fixed = True
+        self.elapsed_us = 0
+        self.shown = 0
+        self.whole = len(self.ends) == 0
+        self._update()
+
     def add_pause(mut self, at: Int, ms: Int):
         """Wait `ms` more before code point `at` shows (a markup pause). Out-of-range positions are ignored."""
+        if self.fixed:
+            return
         if at < 0 or at >= len(self.extra_us) or ms <= 0:
             return
         self.extra_us[at] += ms * 1000
@@ -148,7 +183,7 @@ struct Typewriter(Copyable, Movable):
 
     def set_speed(mut self, from_cp: Int, percent: Int):
         """Reveal from code point `from_cp` on at `percent` of the line's speed (10 .. 1000)."""
-        if from_cp < 0 or from_cp >= len(self.speed):
+        if self.fixed or from_cp < 0 or from_cp >= len(self.speed):
             return
         var p = max(10, min(1000, percent))
         for k in range(from_cp, len(self.speed)):
@@ -397,7 +432,7 @@ struct ReadSet(Copyable, Movable, Sized):
 
 
 struct DialogueView(Copyable, Movable):
-    var typewriter: Typewriter
+    var reveal: LineReveal
     var backlog: Backlog
     var read: ReadSet
     var config: RevealConfig
@@ -412,7 +447,7 @@ struct DialogueView(Copyable, Movable):
     var wait_ms: Int  # time since the line became whole (auto and skip)
 
     def __init__(out self, backlog_capacity: Int = 200):
-        self.typewriter = Typewriter()
+        self.reveal = LineReveal()
         self.backlog = Backlog(backlog_capacity)
         self.read = ReadSet()
         self.config = RevealConfig()
@@ -429,6 +464,18 @@ struct DialogueView(Copyable, Movable):
     def show(mut self, speaker: Int, line: Int, text: String, has_choices: Bool = False):
         """Start showing a line: `speaker` and `line` are loc key ids, `text` the looked-up string, `has_choices` whether
         choices follow it (auto and skip stop there)."""
+        self._enter(speaker, line, has_choices)
+        self.reveal.start(text, self.config)
+        self._skip_check()
+
+    def show_rich(mut self, speaker: Int, line: Int, rt: RichText, has_choices: Bool = False):
+        """`show` for a line with markup, parsed by `game.rich_text.parse`: the reveal follows the glyphs' times; draw
+        `reveal.visible()` glyphs of `rt` (with `rich_text.layout`)."""
+        self._enter(speaker, line, has_choices)
+        self.reveal.start_rich(rt)
+        self._skip_check()
+
+    def _enter(mut self, speaker: Int, line: Int, has_choices: Bool):
         if self.active:
             self._leave()
         self.speaker = speaker
@@ -436,10 +483,11 @@ struct DialogueView(Copyable, Movable):
         self.has_choices = has_choices
         self.active = True
         self.wait_ms = 0
-        self.typewriter.start(text, self.config)
+
+    def _skip_check(mut self):
         if self.mode == PLAY_SKIP:
-            if self.read.contains(line) and not has_choices:
-                self.typewriter.reveal_all()
+            if self.read.contains(self.line) and not self.has_choices:
+                self.reveal.reveal_all()
             else:
                 self.mode = PLAY_MANUAL
 
@@ -464,20 +512,20 @@ struct DialogueView(Copyable, Movable):
         self.wait_ms = 0
         if mode == PLAY_SKIP and self.active:
             if self.read.contains(self.line) and not self.has_choices:
-                self.typewriter.reveal_all()
+                self.reveal.reveal_all()
             else:
                 self.mode = PLAY_MANUAL
 
     def hold_ms(self) -> Int:
         """How long auto play keeps the current line once it is whole."""
-        return self.auto_base_ms + self.auto_per_char_ms * self.typewriter.count()
+        return self.auto_base_ms + self.auto_per_char_ms * self.reveal.count()
 
     def step(mut self, dt_ms: Int) -> Int:
         """One fixed step. VIEW_NEXT when auto play or skipping asks for the next line."""
         if not self.active:
             return VIEW_NONE
-        if not self.typewriter.whole:
-            self.typewriter.step(dt_ms)
+        if not self.reveal.whole:
+            self.reveal.step(dt_ms)
             return VIEW_NONE
         if self.has_choices or self.mode == PLAY_MANUAL:
             return VIEW_NONE
@@ -496,9 +544,9 @@ struct DialogueView(Copyable, Movable):
         if self.mode != PLAY_MANUAL:
             self.mode = PLAY_MANUAL
             self.wait_ms = 0
-            if self.typewriter.whole:
+            if self.reveal.whole:
                 return VIEW_NONE
-        var r = self.typewriter.press()
+        var r = self.reveal.press()
         if r == ADV_NEXT and not self.has_choices:
             self._leave()
             return VIEW_NEXT
