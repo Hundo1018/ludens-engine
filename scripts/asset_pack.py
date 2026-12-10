@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Asset import and packing for the `ludens` command line (ludens-engine #11, #12, #15).
+
+    ludens import [FILE ...]     copy FILEs into the project's asset directory, then import every asset there
+    ludens pack [-o DIR]         put the artifacts of the assets the scene names into DIR/assets (default build/pack)
+
+A project keeps its source assets in `assets/` (`assets = "..."` in ludens.toml) and the imported artifacts in
+`.ludens/import/`: `assets.manifest` (one `path key artifact` line per asset, written by the editor core's asset
+database, `editor/assets.mojo`) and one `<artifact sha256>.<kind>` file per artifact (`.lmesh` for glTF, `.lsound` for
+WAV; the importers are `editor/importers.mojo`). The import runs in the editor core, through the importer registration
+point of #18, so the CLI and a future asset browser panel import the same way. An asset whose source and settings are
+unchanged is not imported again.
+
+A scene names the assets it uses with rows `asset.<name> = <path under the project>`. `pack` copies exactly those
+artifacts, named by their hash, and writes `assets/index.txt` (`<name> <file> <bytes>` per line, in scene order); an
+asset the scene does not name is not packed. `ludens build --target web` packs into build/web when it is run inside a
+project."""
+import hashlib
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+IMPORT_DIR = ".ludens/import"
+MANIFEST = "assets.manifest"
+
+
+def asset_dir(project: Path) -> Path:
+    cfg = tomllib.loads((project / "ludens.toml").read_text(encoding="utf-8"))
+    return project / str(cfg.get("assets", "assets"))
+
+
+def extensions(core: Path) -> list[str]:
+    out = subprocess.run([str(core), "importers"], capture_output=True, text=True, check=True).stdout
+    return [e for e in out.split() if e]
+
+
+def read_manifest(project: Path) -> dict[str, tuple[str, str]]:
+    """source path -> (key, artifact hash or FAILED)."""
+    m = project / IMPORT_DIR / MANIFEST
+    out = {}
+    if m.exists():
+        for line in m.read_text(encoding="utf-8").splitlines():
+            w = line.split()
+            if len(w) == 3:
+                out[w[0]] = (w[1], w[2])
+    return out
+
+
+def kind_of(path: str) -> str:
+    p = path.lower()
+    if p.endswith((".glb", ".gltf")):
+        return "lmesh"
+    if p.endswith(".wav"):
+        return "lsound"
+    return "bin"
+
+
+def do_import(core: Path, project: Path, files: list[str]) -> int:
+    src_dir = asset_dir(project)
+    src_dir.mkdir(parents=True, exist_ok=True)
+    exts = extensions(core)
+    for f in files:
+        p = Path(f)
+        if not p.is_file():
+            print(f"ludens: import: no file {p}", file=sys.stderr)
+            return 1
+        if p.suffix.lower().lstrip(".") not in exts:
+            print(f"ludens: import: no importer for {p.name} (importers: {', '.join('.' + e for e in exts)})", file=sys.stderr)
+            return 1
+    for f in files:  # every file is checked before any is copied
+        p = Path(f)
+        dst = src_dir / p.name
+        if p.resolve() != dst.resolve():
+            shutil.copyfile(p, dst)
+            print(f"copied {p} -> {dst.relative_to(project)}")
+    rel = sorted(q.relative_to(project).as_posix() for q in src_dir.rglob("*") if q.is_file() and q.suffix.lower().lstrip(".") in exts)
+    out = project / IMPORT_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    if not rel:
+        (out / MANIFEST).write_text("", encoding="utf-8")
+        print("import: 0 assets")
+        return 0
+    rc = subprocess.run([str(core), "import", str(out), str(project), *rel], check=False).returncode
+    # drop artifact files no manifest line names (a source that changed or went away)
+    keep = {f"{h}.{kind_of(p)}" for p, (_, h) in read_manifest(project).items() if h != "FAILED"}
+    for f in out.iterdir():
+        if f.name != MANIFEST and f.name not in keep:
+            f.unlink()
+    return rc
+
+
+def scene_assets(core: Path, scene: str) -> list[tuple[str, str]]:
+    """(name, path) of the scene's asset rows, in file order."""
+    r = subprocess.run([str(core), "assets", scene], capture_output=True, text=True, check=False)
+    if r.returncode:
+        raise SystemExit(r.stderr.strip() or f"ludens: cannot read the asset rows of {scene}")
+    return [tuple(line.split(" ", 1)) for line in r.stdout.splitlines() if line]
+
+
+def check_assets(core: Path, project: Path, scene: str) -> list[str]:
+    """Errors for asset rows whose source is missing, not imported, failed, or changed since the import."""
+    errors = []
+    man = read_manifest(project)
+    for name, path in scene_assets(core, scene):
+        src = project / path
+        if not src.is_file():
+            errors.append(f"asset.{name}: no file {path}")
+        elif path not in man:
+            errors.append(f"asset.{name}: {path} is not imported (ludens import)")
+        elif man[path][1] == "FAILED":
+            errors.append(f"asset.{name}: the import of {path} failed (ludens import shows why)")
+        elif not (project / IMPORT_DIR / f"{man[path][1]}.{kind_of(path)}").is_file():
+            errors.append(f"asset.{name}: the artifact of {path} is missing (ludens import)")
+        else:
+            key = hashlib.sha256(src.read_bytes() + b"\0").hexdigest()  # editor/assets.mojo: sha256(bytes, \0, settings)
+            if key != man[path][0]:
+                errors.append(f"asset.{name}: {path} changed since it was imported (ludens import)")
+    return errors
+
+
+def pack(core: Path, project: Path, scene: str, out: Path) -> tuple[int, list[str]]:
+    """Copy the named artifacts into out/assets. Returns (exit code, index lines)."""
+    errors = check_assets(core, project, scene)
+    if errors:
+        for e in errors:
+            print(f"ludens: pack: {e}", file=sys.stderr)
+        return 1, []
+    man = read_manifest(project)
+    dst = out / "assets"
+    shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True)
+    index = []
+    for name, path in scene_assets(core, scene):
+        fname = f"{man[path][1]}.{kind_of(path)}"
+        if not (dst / fname).exists():
+            shutil.copyfile(project / IMPORT_DIR / fname, dst / fname)
+        index.append(f"{name} {fname} {(dst / fname).stat().st_size}")
+    (dst / "index.txt").write_text("".join(line + "\n" for line in index), encoding="utf-8")
+    return 0, index

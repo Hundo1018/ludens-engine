@@ -3,6 +3,7 @@
 
     pixi run -e wasm features              # write docs/FEATURES.md, docs/features.json, llms.txt
     pixi run -e wasm features -- --check   # exit 1 if any of the three is not what this script writes now
+    pixi run -e wasm features -- --check-main  # what lint runs: the script runs, and the three are main's version
     pixi run -e wasm features -- --selftest
 
 Sources, read with the standard library only (no Mojo build):
@@ -14,7 +15,10 @@ Sources, read with the standard library only (no Mojo build):
   its status in scripts/exposure.toml when that rev has one (exposed / internal / pending: reachable from the C-ABI
   host or not; a Mojo game imports any public module directly either way).
 
-Outputs (generated; do not edit by hand, the lint check and the pre-commit hook compare them):
+Outputs (generated; do not edit by hand). main owns them: after every push to main, .github/workflows/features.yml
+rewrites them and commits the result, and a branch keeps main's version (`--check-main`, in lint). A branch that wrote
+them conflicted with every other branch that did (docs/merging.md); run the script locally to search, then
+`git checkout origin/main -- docs/FEATURES.md docs/features.json llms.txt` before committing.
 
 - docs/FEATURES.md   one table per package: module, what it does, main names, docs, tests.
 - docs/features.json the same rows, one module per line, with every public name, the public method names and the
@@ -113,7 +117,7 @@ def build(root: Path) -> tuple[list[dict], str]:
     if not (core / "scripts/arch_layers.toml").exists():
         subprocess.run(["bash", "scripts/deps.sh"], cwd=root, check=True)
     rev = (core / ".rev").read_text().strip() if (core / ".rev").exists() else "unknown"
-    eng_docs = doc_texts(root, ["README.md", "AGENT.md", "docs/*.md", "ui/README.md"])
+    eng_docs = doc_texts(root, ["README.md", "AGENTS.md", "docs/*.md", "ui/README.md"])
     eng_uses = importers(root, ["tests/*.mojo"])
     rows = collect(root, "ludens-engine", PACKAGES, eng_docs, eng_uses, {})
     layers = tomllib.loads((core / "scripts/arch_layers.toml").read_text())["layers"]
@@ -142,7 +146,7 @@ def render_md(rows: list[dict], rev: str) -> str:
         "One row per module: the first sentence of its docstring, its main public names, and where it is",
         "explained and tested. Search this file for a feature word first; then read the module's docstring. A",
         "ludens-core module is imported by a Mojo game as `from <package>.<module> import Name` (its source is in",
-        f"`{CORE_DIR}/` after `bash scripts/deps.sh`). What does not exist yet is listed in `AGENT.md`.",
+        f"`{CORE_DIR}/` after `bash scripts/deps.sh`). What does not exist yet is listed in `AGENTS.md`.",
         "",
     ]
     for repo in ("ludens-engine", "ludens-core"):
@@ -180,7 +184,7 @@ def render_llms(root: Path, rows: list[dict], rev: str) -> str:
         "",
         "Read first:",
         "",
-        "- [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.",
+        "- [AGENTS.md](AGENTS.md): how to make a game on the engine, where each feature is, what does not exist yet.",
         f"- [docs/FEATURES.md](docs/FEATURES.md): every module with one line ({len(rows) - n_core} engine, {n_core} ludens-core at `{rev[:12]}`).",
         "- [docs/features.json](docs/features.json): the same, with every public name, for tools.",
         "- [README.md](README.md): layout, build, tests, measurements.",
@@ -218,14 +222,45 @@ def selftest() -> int:
     return 0 if ok else 1
 
 
+def check_main(outs: dict[str, str]) -> int:
+    """The three files on this branch are origin/main's (or this is main and they are current)."""
+    ref = "origin/main"
+    have = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", ref], capture_output=True, text=True, check=False)
+    if have.returncode != 0:
+        # A CI checkout of a pull request has no origin/main: fetch it (one commit is enough to read three files).
+        subprocess.run(["git", "-C", str(ROOT), "fetch", "-q", "--depth=1", "origin", f"main:refs/remotes/{ref}"],
+                       capture_output=True, text=True, check=False)
+        have = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", ref], capture_output=True,
+                              text=True, check=False)
+    if have.returncode != 0:
+        # Comparing with what the script writes would fail every branch that changes a docstring or a doc, so with no
+        # way to read main the check only proves that the generator runs.
+        print(f"features: no {ref} and it could not be fetched; checked only that the generator runs")
+        return 0
+    differ = []
+    for p in outs:
+        main_text = subprocess.run(["git", "-C", str(ROOT), "show", f"{ref}:{p}"], capture_output=True, text=True, check=False)
+        here = (ROOT / p).read_text(encoding="utf-8") if (ROOT / p).exists() else ""
+        if main_text.returncode == 0 and main_text.stdout != here:
+            differ.append(p)
+    if differ:
+        print("features: differ from origin/main (main's CI writes them): " + ", ".join(differ) +
+              "\n    git checkout origin/main -- " + " ".join(differ))
+        return 1
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--check-main", action="store_true", help="the files are main's version (the generator still runs)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
     outs = outputs(ROOT)
+    if a.check_main:
+        return check_main(outs)
     stale = [p for p, t in outs.items() if not (ROOT / p).exists() or (ROOT / p).read_text(encoding="utf-8") != t]
     if a.check:
         if stale:

@@ -606,6 +606,38 @@ async function tier2PixelParity(x: AppExports, rt: any, app: bigint) {
   return { browser, stats, limits, ok };
 }
 
+// #191, #218: the 2D frame (app/sprite_frame.mojo: sprites, tilemap, a mesh, lights, a normal map, shadows; 480 x 270)
+// against build/sprites_native.rgba, same tolerance row. More than 120 glow pixels (251 natively) and 5000 dark ones
+// (10 367: the shadow and the unlit ground) must be in the native frame, so an empty frame cannot pass.
+async function spritePixelParity(x: AppExports, rt: any, app: bigint) {
+  const W = 480, H = 270;
+  x.app_sprites_request(app);
+  for (let i = 0; i < 1200 && x.app_sprites_ptr(app) === 0n; i++) await new Promise((r) => requestAnimationFrame(r));
+  const ptr = x.app_sprites_ptr(app);
+  if (ptr === 0n) throw new Error("2D frame never completed");
+  const pitch = x.app_sprites_pitch(app);
+  const web = rt.bytes(ptr, pitch * H).slice() as Uint8Array;
+  const native = new Uint8Array(await (await fetch("./sprites_native.rgba")).arrayBuffer());
+  if (native.length !== W * H * 4) throw new Error("sprites_native.rgba has the wrong size " + native.length);
+  let maxDelta = 0, over8 = 0, over32 = 0, glow = 0, dark = 0;
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+    const a = y * pitch + xx * 4, b = (y * W + xx) * 4;
+    let d = 0;
+    for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(web[a + c] - native[b + c]));
+    if (d > maxDelta) maxDelta = d;
+    if (d > 8) over8++;
+    if (d > 32) over32++;
+    if (native[b] > 200 && native[b + 1] > 180 && native[b + 2] < 160) glow++;
+    if (Math.max(native[b], native[b + 1], native[b + 2]) < 40) dark++;
+  }
+  const browser = navigator.userAgent.includes("Firefox") ? "firefox" : "chrome";
+  const table = await (await fetch("./pixel_tolerance.json")).json();
+  const limits = table[browser];
+  const stats = { maxDelta, fracOver8: over8 / (W * H), fracOver32: over32 / (W * H), glowPixels: glow, darkPixels: dark };
+  const ok = glow > 120 && dark > 5000 && maxDelta <= limits.maxDelta && stats.fracOver8 <= limits.fracOver8 && stats.fracOver32 <= limits.fracOver32;
+  return { browser, stats, limits, ok };
+}
+
 // #139: the picture-effects frames (app/post_fx_frame.mojo, 480 x 270; 0 FXAA + bloom + grade, 1 MSAA 4x + bloom + grade)
 // against build/post_fx_native.rgba and build/post_fx_msaa_native.rgba, same tolerance row.
 async function postFxPixelParity(x: AppExports, rt: any, app: bigint, which: number) {
@@ -705,6 +737,9 @@ function selftest(x: AppExports, rt: any, app: bigint) {
         const t2 = await tier2PixelParity(x, rt, app);
         log.push(`tier 2 pixel parity vs native (${t2.browser}): ${JSON.stringify(t2.stats)} limits ${JSON.stringify(t2.limits)}`);
         if (!t2.ok) return fail("tier 2 pixels (terrain, decals, trails) differ from the native render beyond the tolerance row");
+        const sp = await spritePixelParity(x, rt, app);
+        log.push(`2D pixel parity vs native (${sp.browser}): ${JSON.stringify(sp.stats)} limits ${JSON.stringify(sp.limits)}`);
+        if (!sp.ok) return fail("2D pixels (sprites, tilemap, mesh, lights, normal map, shadows) differ from the native render beyond the tolerance row");
         for (const which of [0, 1]) {
           const pf = await postFxPixelParity(x, rt, app, which);
           log.push(`post fx frame ${which} pixel parity vs native (${pf.browser}): ${JSON.stringify(pf.stats)} limits ${JSON.stringify(pf.limits)}`);

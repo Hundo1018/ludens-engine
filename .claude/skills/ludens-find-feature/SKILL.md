@@ -20,7 +20,7 @@ re-implemented one of them is the most common waste (ludens-playground `docs/eng
 4. Open the module's docstring, then one test from the row's `tests` column: the test shows the calls in order.
    ludens-core modules are under `build/deps/ludens-core/<package>/<module>.mojo`; a Mojo game imports them directly
    (`from gameplay.movement import Mover`), whatever core's `scripts/exposure.toml` says.
-5. Still nothing: read the "Not in the engine yet" table of `AGENT.md` and `docs/capability-gaps.md`. If the feature
+5. Still nothing: read the "Not in the engine yet" table of `AGENTS.md` and `docs/capability-gaps.md`. If the feature
    is listed there, say so and name the issue; do not keep searching.
 
 ## Report

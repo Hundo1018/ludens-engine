@@ -1,5 +1,6 @@
-"""In-app purchases, subscriptions, ads, Play Games and the store's review dialog, asked for by a game through `GameMode`
-(docs/store-ads.md "From a game").
+"""In-app purchases, subscriptions, ads, Play Games, the store's review dialog, the share sheet, local notifications and
+location, asked for by a game through `GameMode` (docs/store-ads.md "From a game", docs/platform.md "Share,
+notifications, location").
 
 A game holds a `Services` and calls it where its rules decide (a shop button, the end of a level): each call checks its
 arguments, queues a `ServiceRequest` and returns the request's id (1 or more), or REQ_INVALID with nothing queued. The
@@ -14,6 +15,9 @@ the same id. Answers nobody asked for (a pending purchase paid later, one bought
     shop.subscribe("vip_monthly", offer_token)                  # an offer token from the products answer
     shop.load_ad(AD_REWARDED, TEST_UNIT_REWARDED); shop.show_ad(AD_REWARDED)   # r.ad_event(): shown, reward, closed
     shop.sign_in(); shop.unlock("CgkI..."); shop.submit_score("CgkI...", 1200); shop.review()
+    shop.share("I scored 1200", url="https://example.com/game")  # -> KIND_SHARE
+    shop.notify("energy", 2 * 3600, "Energy is full", "Come back and play")   # -> KIND_NOTIFY
+    shop.location_start(precise=False)                          # -> KIND_LOCATION per fix, r.location()
 
 A request the host cannot send (no such service on this platform, a refusal) is answered at once with STATUS_ERROR and
 the text `refused <code>`, so every request that returned an id gets exactly one answer, except an ad's show, which gets
@@ -25,7 +29,7 @@ SDK. Standard library and platform/ only."""
 from platform.ads import AD_INTERSTITIAL, AD_REWARDED, unit_ok
 from platform.achievements import MAX_NAME
 from platform.device import AVAIL_UNSUPPORTED
-from platform.packets import KIND_ADS_SHOW, PACKET_HEADER, REQ_INVALID, STATUS_ERROR, text_bytes
+from platform.packets import KIND_ADS_SHOW, KIND_LOCATION, PACKET_HEADER, REQ_INVALID, STATUS_ERROR, text_bytes
 from platform.services import (
     ADS_OP_BANNER,
     ADS_OP_CONSENT,
@@ -46,9 +50,20 @@ from platform.services import (
     STORE_OP_PURCHASE,
     STORE_OP_QUERY,
     STORE_OP_SUBSCRIBE,
+    LOCATION_OP_START,
+    LOCATION_OP_STOP,
+    MAX_NOTIFY_DELAY,
+    MAX_NOTIFY_KEY,
+    NOTIFY_OP_CANCEL,
+    NOTIFY_OP_PERMISSION,
+    NOTIFY_OP_SCHEDULE,
+    SHARE_OP_SHARE,
     SVC_ADS,
     SVC_GAMES,
+    SVC_LOCATION,
+    SVC_NOTIFY,
     SVC_REVIEW,
+    SVC_SHARE,
     SVC_STORE,
     games_slot_ok,
     kind_service,
@@ -65,6 +80,9 @@ from platform.store import (
     subscribe_text,
     text_ok,
 )
+
+comptime MAX_SHARE_TEXT = 16 * 1024
+"""The share sheet takes a short text: at most 16 KiB with its title and URL."""
 
 comptime MAX_PENDING_REQUESTS = 256
 """Requests queued in one frame beyond this are refused (REQ_INVALID): a game that asks every frame has a bug."""
@@ -96,6 +114,25 @@ struct ServiceRequest(Copyable, Movable):
         for b in self.data:
             out.append(b)
         return out^
+
+
+@fieldwise_init
+struct Location(Copyable, ImplicitlyCopyable, Movable):
+    """One location fix: degrees (WGS 84), the radius in metres that holds the true position with 68 % confidence,
+    the altitude in metres (0 when unknown) and the fix's time in milliseconds since 1970."""
+
+    var latitude: Float64
+    var longitude: Float64
+    var accuracy: Float64
+    var altitude: Float64
+    var time_ms: Int64
+
+
+def _f64(s: StringSlice) -> Float64:
+    try:
+        return Float64(String(s))
+    except:
+        return 0.0
 
 
 struct ServiceResult(Copyable, Movable):
@@ -149,6 +186,20 @@ struct ServiceResult(Copyable, Movable):
         var tab = t.find("\t")
         return String(t[byte=:tab]) if tab >= 0 else t
 
+    def location(self) -> Location:
+        """A KIND_LOCATION fix (all zero for anything else)."""
+        if self.kind != KIND_LOCATION or self.status != 0:
+            return Location(0, 0, 0, 0, 0)
+        var f = self.text().split("\t")
+        if len(f) < 5:
+            return Location(0, 0, 0, 0, 0)
+        var t = Int64(0)
+        try:
+            t = Int64(Int(String(f[4])))
+        except:
+            t = 0
+        return Location(_f64(f[0]), _f64(f[1]), _f64(f[2]), _f64(f[3]), t)
+
     def reward(self) -> Int:
         """The amount of a `reward` event, 0 otherwise."""
         if self.ad_event() != "reward":
@@ -164,19 +215,26 @@ struct ServiceResult(Copyable, Movable):
 
 @fieldwise_init
 struct ServiceStatus(Copyable, ImplicitlyCopyable, Movable):
-    """AVAIL_* per service, indexed by SVC_*: AVAIL_UNSUPPORTED (0) where the platform has none or the game has not
-    asked yet, AVAIL_PROMPT (1) while connecting, AVAIL_GRANTED (2) when ready."""
+    """AVAIL_* per service: AVAIL_UNSUPPORTED (0) where the platform has none or the game has not asked yet,
+    AVAIL_PROMPT (1) while connecting or before the player was asked, AVAIL_GRANTED (2) when ready, AVAIL_DENIED (3)
+    when the player said no (notifications, location)."""
 
     var store: Int
     var ads: Int
     var games: Int
     var review: Int
+    var share: Int
+    var notify: Int
+    var location: Int
 
     def __init__(out self):
         self.store = AVAIL_UNSUPPORTED
         self.ads = AVAIL_UNSUPPORTED
         self.games = AVAIL_UNSUPPORTED
         self.review = AVAIL_UNSUPPORTED
+        self.share = AVAIL_UNSUPPORTED
+        self.notify = AVAIL_UNSUPPORTED
+        self.location = AVAIL_UNSUPPORTED
 
     def of(self, svc: Int) -> Int:
         if svc == SVC_STORE:
@@ -187,10 +245,35 @@ struct ServiceStatus(Copyable, ImplicitlyCopyable, Movable):
             return self.games
         if svc == SVC_REVIEW:
             return self.review
+        if svc == SVC_SHARE:
+            return self.share
+        if svc == SVC_NOTIFY:
+            return self.notify
+        if svc == SVC_LOCATION:
+            return self.location
         return AVAIL_UNSUPPORTED
 
+    def set(mut self, svc: Int, avail: Int):
+        if svc == SVC_STORE:
+            self.store = avail
+        elif svc == SVC_ADS:
+            self.ads = avail
+        elif svc == SVC_GAMES:
+            self.games = avail
+        elif svc == SVC_REVIEW:
+            self.review = avail
+        elif svc == SVC_SHARE:
+            self.share = avail
+        elif svc == SVC_NOTIFY:
+            self.notify = avail
+        elif svc == SVC_LOCATION:
+            self.location = avail
+
     def __eq__(self, o: Self) -> Bool:
-        return self.store == o.store and self.ads == o.ads and self.games == o.games and self.review == o.review
+        return (
+            self.store == o.store and self.ads == o.ads and self.games == o.games and self.review == o.review
+            and self.share == o.share and self.notify == o.notify and self.location == o.location
+        )
 
     def __ne__(self, o: Self) -> Bool:
         return not self == o
@@ -347,6 +430,46 @@ struct Services(Movable):
     def review(mut self, fake: Bool = False) -> Int:
         """KIND_REVIEW once the flow ended (it does not say whether the dialog showed). `fake` runs Play's test flow."""
         return self._push(SVC_REVIEW, REVIEW_OP_REQUEST, "fake" if fake else "")
+
+    # The share sheet, local notifications, location (docs/platform.md "Share, notifications, location").
+
+    def share(mut self, text: String, title: String = "", url: String = "") -> Int:
+        """The platform's share sheet with `text` (and a title and a link). Ask right after a tap: browsers allow it
+        only then. KIND_SHARE: OK, STATUS_CANCELLED when the player closed it, ERROR `unsupported`."""
+        if not text_ok(title) or not text_ok(url) or "\t" in text:
+            return self._refuse()
+        var n = text.byte_length() + title.byte_length() + url.byte_length()
+        if n == 0 or n > MAX_SHARE_TEXT:
+            return self._refuse()
+        return self._push(SVC_SHARE, SHARE_OP_SHARE, title + "\t" + text + "\t" + url)
+
+    def notify(mut self, key: String, delay_s: Int, title: String, body: String) -> Int:
+        """Show a notification in `delay_s` seconds (1 to 30 days ahead), replacing one with the same key. On Android
+        it is shown when the game is closed too, until the phone restarts; on the web only while the page is open.
+        Asks the player for the permission first when it is undecided. KIND_NOTIFY: OK the key, ERROR `denied`."""
+        if key.byte_length() == 0 or key.byte_length() > MAX_NOTIFY_KEY or not text_ok(key):
+            return self._refuse()
+        if delay_s < 1 or delay_s > MAX_NOTIFY_DELAY or title.byte_length() == 0 or not text_ok(title) or not text_ok(body):
+            return self._refuse()
+        return self._push(SVC_NOTIFY, NOTIFY_OP_SCHEDULE, key + "\t" + String(delay_s) + "\t" + title + "\t" + body)
+
+    def cancel_notification(mut self, key: String) -> Int:
+        if key.byte_length() == 0 or key.byte_length() > MAX_NOTIFY_KEY or not text_ok(key):
+            return self._refuse()
+        return self._push(SVC_NOTIFY, NOTIFY_OP_CANCEL, key)
+
+    def notification_permission(mut self) -> Int:
+        """Ask for the permission now (at a moment the player understands why). KIND_NOTIFY: OK `granted`, ERROR `denied`."""
+        return self._push(SVC_NOTIFY, NOTIFY_OP_PERMISSION, String(""))
+
+    def location_start(mut self, precise: Bool = False) -> Int:
+        """Location fixes, each a KIND_LOCATION answer with this request's id (`r.location()`), until `location_stop`.
+        `precise` asks for GPS accuracy (Android: the fine location permission); coarse is about a city block. ERROR
+        `denied` or `unavailable` ends the updates."""
+        return self._push(SVC_LOCATION, LOCATION_OP_START, "precise" if precise else "coarse")
+
+    def location_stop(mut self) -> Int:
+        return self._push(SVC_LOCATION, LOCATION_OP_STOP, String(""))
 
 
 def refused_result(req: ServiceRequest, code: Int) -> ServiceResult:

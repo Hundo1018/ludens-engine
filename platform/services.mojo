@@ -1,12 +1,15 @@
-"""The request numbers of the platform services (docs/store-ads.md): which service, which operation, and the kind of the
-packet that answers it. The host imports `os_svc_available` / `os_svc_request` (app/os_service.mojo) take them, the game
+"""The request numbers of the platform services (docs/store-ads.md, docs/platform.md "Share, notifications, location"):
+which service, which operation, and the kind of the packet that answers it. The host imports `os_svc_available` / `os_svc_request` (app/os_service.mojo) take them, the game
 side (game/services.mojo) writes requests with them, and the hosts (shell/native/w2c_android_os.c with Services.java,
 shell/web/services_fake.mjs) read them. Standard library only."""
 from platform.packets import (
     KIND_ADS_CONSENT,
     KIND_ADS_LOAD,
     KIND_ADS_SHOW,
+    KIND_LOCATION,
+    KIND_NOTIFY,
     KIND_REVIEW,
+    KIND_SHARE,
     KIND_SAVE_READ,
     KIND_SAVE_WRITE,
     KIND_SIGN_IN,
@@ -22,7 +25,10 @@ comptime SVC_STORE = 1
 comptime SVC_ADS = 2
 comptime SVC_GAMES = 3
 comptime SVC_REVIEW = 4
-comptime SVC_COUNT = 5  # services are numbered 1 to SVC_COUNT - 1
+comptime SVC_SHARE = 5
+comptime SVC_NOTIFY = 6
+comptime SVC_LOCATION = 7
+comptime SVC_COUNT = 8  # services are numbered 1 to SVC_COUNT - 1
 
 comptime STORE_OP_QUERY = 1
 comptime STORE_OP_PURCHASE = 2
@@ -42,6 +48,18 @@ comptime GAMES_OP_SAVE = 4
 comptime GAMES_OP_LOAD = 5
 comptime GAMES_OP_SHOW = 6
 comptime REVIEW_OP_REQUEST = 1
+comptime SHARE_OP_SHARE = 1  # `title \t text \t url` -> KIND_SHARE: OK `shared` (web) or `opened` (Android: the chooser
+                             # does not say what the player picked), STATUS_CANCELLED, STATUS_ERROR `unsupported`
+comptime NOTIFY_OP_SCHEDULE = 1  # `key \t delay seconds \t title \t body` -> KIND_NOTIFY: OK the key, ERROR `denied`
+comptime NOTIFY_OP_CANCEL = 2  # the key -> KIND_NOTIFY: OK the key
+comptime NOTIFY_OP_PERMISSION = 3  # empty -> KIND_NOTIFY: OK `granted`, ERROR `denied` (asks the player when undecided)
+comptime LOCATION_OP_START = 1  # `coarse` or `precise` -> KIND_LOCATION per fix: OK `lat \t lon \t accuracy m \t
+                                # altitude m \t time ms`; ERROR `denied` or `unavailable` (then the updates stop)
+comptime LOCATION_OP_STOP = 2  # empty, no result
+
+comptime MAX_NOTIFY_DELAY = 30 * 24 * 3600
+"""A local notification is scheduled at most 30 days ahead."""
+comptime MAX_NOTIFY_KEY = 64
 
 comptime MAX_GAMES_SAVE = 3 * 1024 * 1024
 """Play's saved games hold at most 3 MiB of data (SnapshotsClient.getMaxDataSize on current devices)."""
@@ -82,6 +100,12 @@ def result_kind(svc: Int, op: Int) -> Int:
             return KIND_SAVE_READ
     elif svc == SVC_REVIEW and op == REVIEW_OP_REQUEST:
         return KIND_REVIEW
+    elif svc == SVC_SHARE and op == SHARE_OP_SHARE:
+        return KIND_SHARE
+    elif svc == SVC_NOTIFY and op >= NOTIFY_OP_SCHEDULE and op <= NOTIFY_OP_PERMISSION:
+        return KIND_NOTIFY
+    elif svc == SVC_LOCATION and op == LOCATION_OP_START:
+        return KIND_LOCATION
     return 0
 
 
@@ -95,6 +119,12 @@ def kind_service(kind: Int) -> Int:
         return SVC_GAMES
     if kind == KIND_REVIEW:
         return SVC_REVIEW
+    if kind == KIND_SHARE:
+        return SVC_SHARE
+    if kind == KIND_NOTIFY:
+        return SVC_NOTIFY
+    if kind == KIND_LOCATION:
+        return SVC_LOCATION
     return 0
 
 
