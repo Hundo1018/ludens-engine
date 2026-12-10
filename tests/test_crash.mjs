@@ -82,4 +82,4 @@ console.log("crash without a source map");
   writeFileSync(outPath + ".unmapped", report);
 }
 console.log(`test_crash: ${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

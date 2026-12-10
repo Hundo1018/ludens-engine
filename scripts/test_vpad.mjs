@@ -157,4 +157,4 @@ ok(t.pad.stickDown("move", 9, 50, 50), "and the stick takes a new finger");
 }
 
 console.log(`test_vpad: ${passed} / ${passed + failed} checks`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

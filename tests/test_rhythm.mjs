@@ -27,4 +27,4 @@ for (let i = 0; i < 30; i++) {
 }
 check(ok, "30 frames with app_audio_clock before each run");
 console.log(`test_rhythm: ${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

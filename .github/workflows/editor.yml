@@ -136,9 +136,11 @@ jobs:
         run: pixi run -e wasm test-os-router
       - name: Device seams (haptics, motion, screen, pointer lock, camera, microphone), web backends over fake browser objects, node (#135)
         if: matrix.group == '1'
+        timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-device
       - name: "Telemetry and crash reports (#147): queue, consent, batches; a wasm64 trap saved, mapped to its .mojo line and sent on the next launch, node"
         if: matrix.group == '1'
+        timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-telemetry
       - name: "Mods (#148): import list, traps and fuel, save and restore, node"
         if: matrix.group == '1'
@@ -190,18 +192,23 @@ jobs:
         run: pixi run -e wasm test-automation
       - name: Input actions through the wasm64 app (axes, rebinding, saved profile), node (#117)
         if: matrix.group == '3'
+        timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-input
       - name: "Suspend and resume (#199): autosave on suspend, load in a second instance, system preferences, node"
         if: matrix.group == '3'
+        timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-suspend
       - name: "Display settings (#215): caps, profile rows, fps cap, node"
         if: matrix.group == '3'
+        timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-display
       - name: "Rhythm clock (#217): beat events native == wasm64, node"
         if: matrix.group == '3'
+        timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-rhythm
       - name: "Memory report (#219): pages, font and audio bytes, node; Aseprite import selftest"
         if: matrix.group == '3'
+        timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-memory && pixi run -e wasm test-aseprite
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
@@ -253,6 +260,7 @@ jobs:
         run: pixi run -e wasm test-feel
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
         if: matrix.group == '3'
+        timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-access-app
       - name: Gamepad mapping, node
         if: matrix.group == '1'

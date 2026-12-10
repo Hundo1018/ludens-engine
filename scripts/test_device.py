@@ -11,6 +11,8 @@ from pathlib import Path
 import ludens_wasm_rt
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import node_run  # noqa: E402
 DEPS = ROOT / "build/deps"
 
 
@@ -29,7 +31,7 @@ def main() -> int:
     build()
     run = ["node", "--no-warnings", str(ROOT / "tests/test_device.mjs"), str(ROOT / "build/device_probe.wasm"),
            str(ludens_wasm_rt.HOST_MJS), str(DEPS / "wgpu-mojo"), str(DEPS / "miniaudio-mojo")]
-    return subprocess.run(run, check=False).returncode
+    return node_run.run(run)
 
 
 if __name__ == "__main__":

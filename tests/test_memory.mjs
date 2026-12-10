@@ -50,4 +50,4 @@ check(m2.peak_pages >= m1.peak_pages && m2.pages * 65536 === rt.memory.buffer.by
 check(m2.other === m2.linear_bytes - m2.font - m2.audio, `other = linear - font - audio = ${m2.other}`);
 console.log(`memory: ${JSON.stringify(m2)}`);
 console.log(`test_memory: ${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

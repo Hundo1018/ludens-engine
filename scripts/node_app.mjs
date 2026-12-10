@@ -6,6 +6,9 @@
 //
 // `storage` is the os_* file storage (default: a fresh in-memory one); pass the same object to a second `bootApp` to model a restart.
 // `sourceMap` (the JSON of a wasm source map) maps the frames of a crash report written by `os.crash.capture` (#147).
+// A harness ends with `process.exitCode = ...`, not `process.exit(...)`: node 24.22 deadlocked in process.exit in 30 of 40
+// runs of tests/test_memory.mjs (a background baseline compile waits for a GC the exiting main thread never runs).
+// scripts/node_run.py puts a time limit on the harnesses run from Python.
 // `device` replaces the browser objects the os_dev_* imports read (shell/web/device_host.mjs `browserDevice()`), so a test can fake a phone.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
