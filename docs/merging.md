@@ -56,6 +56,26 @@ them the whole stack; 29 skipped, all because of six PRs that changed the same l
 PRs stacked on those six. On the train's tree, `--regen` (deps and the feature index) and `pixi run -e wasm lint`
 took 35 s and passed.
 
+## After landing
+
+A train is not done when it lands: main runs its own workflows on the merge commit (the tests that run only on main
+or at night, the Pages deploy, the Android emulator). When the build job of `pages` fails, its deploy job ends as
+"skipped", which reads as harmless. On 2026-12-10 that happened on ludens-playground (Ember's page check, Pages not
+deployed for five hours) while ludens-engine's `android` was red on three main commits in a row, and no one looked.
+Three checks now cover it (`scripts/main_ci.py`):
+
+- `merge_train.py land --watch-main` waits for main's runs of the merge commit after landing, reruns a failed run's
+  failed jobs once, and exits 1 naming every run still red (exit 2 if one is still running after `--timeout-min`,
+  default 90). Without the flag, `land` prints the `main_ci.py watch` command to run. The agent that lands reports a
+  red result the same hour; a run that only finishes later is caught by the next two.
+- `.github/workflows/main-watch.yml` runs after every `android`, `editor`, `features`, `pages` or `parity` run on main.
+  A failure opens an issue `main CI red: <workflow>` with the label `main-red` (or comments on the open one), which
+  notifies the repository owner, and reruns the failed jobs once (first attempt only; a second failure is not rerun).
+  The next green run of that workflow on main closes the issue. It needs no session to be awake.
+- After each nightly merge, `python3 scripts/main_ci.py report --repos Hundo1018/ludens-engine,Hundo1018/ludens-core,
+  Hundo1018/ludens-wasm-rt,Hundo1018/ludens-playground --hours 24` lists every failed run on main in the four
+  repositories, its failed jobs and any skipped deploy, and whether the workflow is still red (exit 1) or green again.
+
 ## The feature index belongs to main
 
 `docs/FEATURES.md`, `docs/features.json` and `llms.txt` changed in 57 of 60 open PRs on 2026-12-08, so any two PRs

@@ -14,14 +14,15 @@ the merges locally instead, in the given order, onto one branch cut from origin/
   push    push the train branch and open (or update) one PR for it; its CI is the only full run of the night.
   status  CI state of the train PR.
   land    merge the train PR with a merge commit once every check run succeeded, then report which PRs GitHub
-          now shows as merged.
+          now shows as merged. With --watch-main it then waits for main's runs of the merge commit (tests on
+          main, deploys), reruns failed jobs once and exits 1 if one is still red (`main_ci.py watch`).
 
     python3 merge_train.py build  --repo /home/user/ludens-engine --slug Hundo1018/ludens-engine \
         --prs 233,234,237 --generated llms.txt,docs/FEATURES.md,docs/features.json \
         --regen 'bash scripts/deps.sh && pixi run -e wasm features' --check 'pixi run -e wasm lint'
     python3 merge_train.py push   --repo ... --slug ... [--body-extra FILE]
     python3 merge_train.py status --slug ... --branch feature/merge-train-20261208
-    python3 merge_train.py land   --slug ... --branch feature/merge-train-20261208
+    python3 merge_train.py land   --slug ... --branch feature/merge-train-20261208 [--watch-main]
 
 `build` writes merge-train.json in the repo's git dir (order, merged, skipped and why); `push` reads it.
 """
@@ -386,8 +387,8 @@ def land(a):
     if not cs or any(st != "completed" or c not in ("success", "skipped", "neutral") for _, st, c in cs):
         print("not landing: checks not all green")
         return status(a) or 1
-    gh(f"repos/{a.slug}/pulls/{pr['number']}/merge", "-X", "PUT", "-f", "merge_method=merge",
-       "-f", f"sha={pr['head']['sha']}")
+    merge_sha = json.loads(gh(f"repos/{a.slug}/pulls/{pr['number']}/merge", "-X", "PUT", "-f", "merge_method=merge",
+                              "-f", f"sha={pr['head']['sha']}").stdout)["sha"]
     body = pr.get("body") or ""
     nums = [int(x) for x in re.findall(r"^- #(\d+)$", body, re.M)]
     merged = []
@@ -400,6 +401,13 @@ def land(a):
     rest = sorted(set(nums) - set(merged))
     if rest:
         print("not shown merged (close them by hand if their head is on main):", rest)
+    # A landed train is not done until main's own runs (tests on main, the deploy) are green: watch them, rerun
+    # failed jobs once, and report what is still red (scripts/main_ci.py; docs/merging.md "After landing").
+    watch_cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "main_ci.py"), "watch",
+                 "--slug", a.slug, "--sha", merge_sha, "--rerun", "--timeout-min", str(a.timeout_min)]
+    print("main at", merge_sha[:7], "- watch its runs with:", " ".join(watch_cmd[1:]))
+    if a.watch_main:
+        return run(watch_cmd, check=False, capture=False).returncode
     return 0
 
 
@@ -426,6 +434,11 @@ def main():
         q = sub.add_parser(name)
         q.add_argument("--slug", required=True)
         q.add_argument("--branch", required=True)
+        if name == "land":
+            q.add_argument("--watch-main", action="store_true",
+                           help="after landing, wait for main's runs of the merge commit, rerun failed jobs once; "
+                                "exit 1 if one is still red (main_ci.py watch)")
+            q.add_argument("--timeout-min", type=float, default=90)
     a = ap.parse_args()
     return {"build": build, "push": push, "status": status, "land": land}[a.cmd](a)
 

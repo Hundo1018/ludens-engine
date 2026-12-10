@@ -68,7 +68,8 @@ def run_check(name: str) -> tuple[bool, str]:
     if name == "selftests":
         outs, ok = [], True
         for s in ("scripts/code_rules.py", "scripts/stale_refs.py", "scripts/features.py", "scripts/doc_links.py",
-                  "scripts/external_skills.py", "scripts/hooks.py", "scripts/third_party.py", "scripts/play_policy.py"):
+                  "scripts/external_skills.py", "scripts/hooks.py", "scripts/third_party.py", "scripts/play_policy.py",
+                  "scripts/main_ci.py"):
             good, out = run([PY, s, "--selftest"])
             ok = ok and good
             if not good:
