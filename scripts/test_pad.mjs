@@ -52,4 +52,4 @@ hk.set(new Set([1, 2]), s); hk.set(new Set([2, 3]), s);
 ok(s.log.join(" ") === "+1 +2 -1 +3", "HeldKeys reports only the difference");
 
 console.log(`test_pad: ${passed} / ${passed + failed} checks`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

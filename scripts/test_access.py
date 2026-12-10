@@ -4,13 +4,14 @@ the one profile file shared with the input bindings and restored by a second mod
 player's volume per bus and mono output in the mixed audio (tests/test_access.mjs).
 
     pixi run -e wasm test-access-app          # builds build/app.wasm first"""
-import subprocess
 import sys
 from pathlib import Path
 
 import ludens_wasm_rt
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import node_run  # noqa: E402
 DEPS = ROOT / "build/deps"
 
 
@@ -24,7 +25,7 @@ def main() -> int:
     check_audio_asset.copy_to_build(site)
     cmd = ["node", "--experimental-strip-types", "--no-warnings", str(ROOT / "tests/test_access.mjs"), str(wasm),
            str(ludens_wasm_rt.HOST_MJS), str(DEPS / "wgpu-mojo"), str(DEPS / "miniaudio-mojo"), str(site / "audio")]
-    return subprocess.run(cmd, check=False).returncode
+    return node_run.run(cmd)
 
 
 if __name__ == "__main__":

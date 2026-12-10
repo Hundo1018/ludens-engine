@@ -339,4 +339,4 @@ console.log("Shared os_poll reader");
 }
 
 console.log(`device: ${passed} / ${passed + failed} checks`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

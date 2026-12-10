@@ -185,4 +185,4 @@ check(game.actionMs("nothing") === -2, "actionMs of an unknown action is -2");
 }
 
 console.log(`test_input: ${passed} / ${passed + failed} checks`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)
