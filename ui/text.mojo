@@ -10,16 +10,25 @@ caller, so layout is testable without a font and the same code serves any render
 - at every `\n`, which also gives an empty line for `a\n\nb` and after a trailing `\n`.
 
 Text is decoded here (invalid bytes become U+FFFD, one per byte), and lines are reported as byte ranges into `text`.
+`flags` (`TEXT_KERN`, `TEXT_TABULAR`; 0 by default) are passed to `GlyphMetrics.advance_after`, so a font can apply pair
+kerning and same-width digits (#198); with 0 every width is what it was without them.
 Complex scripts (Arabic, Indic shaping), bidirectional text and hyphenation are not handled.
 """
 
 comptime REPLACEMENT = 0xFFFD
+comptime TEXT_KERN = 1  # pair kerning between neighbours on a line
+comptime TEXT_TABULAR = 2  # the digits 0-9 all take the widest digit's advance
 
 
 trait GlyphMetrics:
     def advance(self, cp: Int) -> Float32:
         """The horizontal advance of code point `cp`."""
         ...
+
+    def advance_after(self, prev: Int, cp: Int, flags: Int) -> Float32:
+        """The advance of `cp` when `prev` comes before it on the same line (-1 at a line start), with `flags`
+        (`TEXT_KERN`, `TEXT_TABULAR`). The default ignores both: `advance(cp)`."""
+        return self.advance(cp)
 
 
 @fieldwise_init
@@ -122,24 +131,34 @@ def _byte_of(cps: List[Cp], idx: Int, text: String) -> Int:
     return cps[idx].start if idx < len(cps) else text.byte_length()
 
 
-def _width[M: GlyphMetrics](cps: List[Cp], a: Int, b: Int, metrics: M) -> Float32:
+def _width[M: GlyphMetrics](cps: List[Cp], a: Int, b: Int, metrics: M, flags: Int = 0) -> Float32:
     var w = Float32(0)
     for i in range(a, b):
-        w += metrics.advance(cps[i].value)
+        if flags == 0:
+            w += metrics.advance(cps[i].value)
+        else:
+            w += metrics.advance_after(cps[i - 1].value if i > a else -1, cps[i].value, flags)
     return w
 
 
-def measure[M: GlyphMetrics](text: String, metrics: M) -> Float32:
+def measure[M: GlyphMetrics](text: String, metrics: M, flags: Int = 0) -> Float32:
     """The width of `text` on one line (newlines count as zero)."""
     var cps = decode_utf8(text)
     var w = Float32(0)
+    var prev = -1
     for i in range(len(cps)):
         if cps[i].value != 10:
-            w += metrics.advance(cps[i].value)
+            if flags == 0:
+                w += metrics.advance(cps[i].value)
+            else:
+                w += metrics.advance_after(prev, cps[i].value, flags)
+            prev = cps[i].value
+        else:
+            prev = -1
     return w
 
 
-def break_lines[M: GlyphMetrics](text: String, metrics: M, max_width: Float32) -> List[Line]:
+def break_lines[M: GlyphMetrics](text: String, metrics: M, max_width: Float32, flags: Int = 0) -> List[Line]:
     """Wrap `text` to `max_width`. Always returns at least one line (the empty text is one empty line)."""
     var cps = decode_utf8(text)
     var n = len(cps)
@@ -163,7 +182,7 @@ def break_lines[M: GlyphMetrics](text: String, metrics: M, max_width: Float32) -
                 start = j + 1
                 broke = True
                 break
-            var adv = metrics.advance(cp)
+            var adv = metrics.advance(cp) if flags == 0 else metrics.advance_after(cps[j - 1].value if j > start else -1, cp, flags)
             if is_space(cp):
                 if run_start < 0:
                     run_start = j
@@ -191,7 +210,7 @@ def break_lines[M: GlyphMetrics](text: String, metrics: M, max_width: Float32) -
                         at -= 1
                     while at - 1 > start and never_ends_line(cps[at - 1].value):
                         at -= 1
-                    lines.append(Line(_byte_of(cps, start, text), _byte_of(cps, at, text), _width(cps, start, at, metrics)))
+                    lines.append(Line(_byte_of(cps, start, text), _byte_of(cps, at, text), _width(cps, start, at, metrics, flags)))
                     start = at
                 while start < n and is_space(cps[start].value):
                     start += 1

@@ -63,6 +63,10 @@ jobs:
         run: |
           git fetch -q --depth=1 origin main:refs/remotes/origin/main
           pixi run -e wasm lint
+      - name: "Icons (#215): every size is what make_icons.py builds from assets/icon/icon.png"
+        run: |
+          pixi run -e wasm python3 scripts/assets/make_icons.py --selftest
+          pixi run -e wasm python3 scripts/assets/make_icons.py --check
 
   command-layer:
     needs: fresh
@@ -187,6 +191,18 @@ jobs:
       - name: Input actions through the wasm64 app (axes, rebinding, saved profile), node (#117)
         if: matrix.group == '3'
         run: pixi run -e wasm test-input
+      - name: "Suspend and resume (#199): autosave on suspend, load in a second instance, system preferences, node"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-suspend
+      - name: "Display settings (#215): caps, profile rows, fps cap, node"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-display
+      - name: "Rhythm clock (#217): beat events native == wasm64, node"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-rhythm
+      - name: "Memory report (#219): pages, font and audio bytes, node; Aseprite import selftest"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-memory && pixi run -e wasm test-aseprite
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
         if: matrix.group == '3'
         run: pixi run -e wasm test-access

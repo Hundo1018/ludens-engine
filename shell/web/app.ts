@@ -270,6 +270,7 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
   });
   canvas.addEventListener("pointerdown", (e) => {
     if (isTouch(e)) return;
+    canvas.setPointerCapture(e.pointerId); // a drag that leaves the canvas still ends here, not through blur's releaseAll
     send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.DOWN, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
   });
   const up = (e: PointerEvent) => {
@@ -277,7 +278,10 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.UP, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
   };
   canvas.addEventListener("pointerup", up);
-  canvas.addEventListener("pointercancel", up);
+  canvas.addEventListener("pointercancel", (e) => { // not a release the user made: the app lets go without a click (#203)
+    if (isTouch(e)) return;
+    send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.CANCEL, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
+  });
   canvas.addEventListener("wheel", (e) => send(EV.SCROLL, 0, 0, mods(e), 0, -e.deltaY / 100, inputMs(e.timeStamp)), { passive: true });
 
   // Focus lost: releases happen in another window and never arrive, so let go of everything, here and in the app.
@@ -379,9 +383,46 @@ async function main() {
     stats.error = why;
     const note = document.getElementById("log");
     if (note) note.textContent = why + " Chrome 133 or later, or Firefox 134 or later, on a desktop.";
+    document.getElementById("splash")?.classList.add("gone");
     return;
   }
   const { rt, x, app, crash } = await boot(canvas);
+  // #215 display settings: a browser can go fullscreen, draw the canvas at a lower resolution and skip refreshes; it has no
+  // borderless window and requestAnimationFrame is always synchronised to the display (game/display.mojo DISPLAY_CAP_*)
+  x.app_display_caps(app, (document.fullscreenEnabled ? 1 : 0) | 4 | 16);
+  const baseW = canvas.width, baseH = canvas.height;
+  let displayGen = -1, wantFullscreen = false;
+  const applyDisplay = () => {
+    const g = x.app_display_gen(app);
+    if (g === displayGen) return;
+    displayGen = g;
+    const n = x.app_display(app); // first: it writes the text the pointer then names
+    const d = JSON.parse(rt.str(x.app_text_ptr(app), n));
+    const w = Math.max(1, Math.round((baseW * d.scale) / 100)), h = Math.max(1, Math.round((baseH * d.scale) / 100));
+    if (w !== canvas.width || h !== canvas.height) {
+      // the canvas keeps its size on the page; its backing store (what the frame is drawn into) shrinks, the browser scales it up
+      canvas.style.width = baseW + "px"; canvas.style.aspectRatio = `${baseW} / ${baseH}`;
+      canvas.width = w; canvas.height = h;
+      x.app_resize(app, w, h);
+    }
+    wantFullscreen = d.window === "fullscreen";
+    if (!wantFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  };
+  // the Fullscreen API needs a user gesture: a fullscreen setting is applied on the next key or tap
+  const toFullscreen = () => { if (wantFullscreen && !document.fullscreenElement) canvas.requestFullscreen().catch(() => {}); };
+  addEventListener("pointerdown", toFullscreen);
+  addEventListener("keydown", toFullscreen);
+  // The system's preferences are the first run's defaults (#199): reduced motion, the root font size, more contrast.
+  const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  x.app_system_prefs(app, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0, Math.round((rootPx / 16) * 100),
+    matchMedia("(prefers-contrast: more)").matches ? 1 : 0);
+  // Background (#199): the game pauses and autosaves when the tab is hidden or the page is unloaded, and hears how long it was away.
+  let hiddenAt = -1;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { hiddenAt = performance.now(); x.app_wall_clock(app, Date.now()); x.app_suspend(app, 1); }
+    else if (hiddenAt >= 0) { x.app_resume(app, performance.now() - hiddenAt); hiddenAt = -1; }
+  });
+  addEventListener("pagehide", () => { x.app_wall_clock(app, Date.now()); x.app_suspend(app, 2); });
   const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app));
   let fillAudio: (() => void) | null = null;
   // Two keys pressed before the first start resolves must not start two contexts: both would render the same mixer.
@@ -434,18 +475,33 @@ async function main() {
       rt.free(buf);
     }
   };
-  let last = performance.now();
+  let last = performance.now(), prevRaf = 0, refreshMs = 0;
+  let memPages = 0, memGrows = 0;
   const frame = (now: number) => {
     try {
+      applyDisplay();
+      // the display's refresh interval, smoothed, for the fps cap's slack; a refresh the cap skips runs nothing
+      if (prevRaf > 0) { const d = now - prevRaf; if (d > 0 && d < 100) refreshMs = refreshMs > 0 ? refreshMs * 0.9 + d * 0.1 : d; }
+      prevRaf = now;
+      if (!x.app_frame_due(app, now, refreshMs)) { requestAnimationFrame(frame); return; }
       const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); last = now;
       calls.imports = 0; calls.webgpu = 0; calls.names = {};
       pollPads(dt * 1000);
+      // #219: the module's memory size, and the frames it grew in, for the F3 overlay and app_memory_report
+      const pages = rt.memory.buffer.byteLength / 65536;
+      if (pages > memPages) memGrows += 1;
+      memPages = pages;
+      x.app_memory_pages(app, pages, memGrows);
+      // #217: what the worklet has played and the browser's output latency, for the game's audio clock (game/rhythm.mojo)
+      const au = (stats as any).audio;
+      if (au) x.app_audio_clock(app, BigInt(stats.played), SAMPLE_RATE, Math.round(((au.ctx.baseLatency || 0) + (au.ctx.outputLatency || 0)) * 1e6));
       const r = x.app_frame(app, dt);
       inputWindowStart = now; // events from here on are the next frame's
       if (r < 0) throw new Error("app_frame returned " + r);
       takeExport();
       takePhoto();
       if (r === 1) {
+        if (stats.frames === 0) document.getElementById("splash")?.classList.add("gone"); // #215: the first drawn frame ends the splash
         stats.frames++;
         if (SELFTEST) stats.boundary = { exports: 1, imports: calls.imports, webgpu: calls.webgpu, names: { ...calls.names } };
       }
@@ -453,7 +509,7 @@ async function main() {
       fillAudio?.();
       stats.started = true;
       requestAnimationFrame(frame);
-    } catch (e) { stats.error = String(e); crash?.capture(e).catch(() => {}); }
+    } catch (e) { stats.error = String(e); document.getElementById("splash")?.classList.add("gone"); crash?.capture(e).catch(() => {}); }
   };
   if (MANUAL) stats.started = true; // frames come only from window.game.step
   else requestAnimationFrame(frame);
@@ -753,4 +809,4 @@ function selftestRecord(x: AppExports, rt: any, app: bigint) {
     } catch (e) { clearInterval(timer); report(false, "FAIL: " + e); }
   }, 250);
 }
-main().catch((e) => { stats.error = String(e); });
+main().catch((e) => { stats.error = String(e); document.getElementById("splash")?.classList.add("gone"); });

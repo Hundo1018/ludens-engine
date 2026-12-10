@@ -12,6 +12,7 @@ the action map (`game/action_map.mojo`) the game named with `GameMode.actions_te
 `press_ms` is measured from the start of the window of input this frame consumes (the previous frame's start): a rhythm game
 compares it with its beat, an input buffer subtracts it from its window. Sources with no event time (an axis crossing its
 threshold, a gamepad polled once per frame without one) give 0 for a press the frame saw."""
+from game.rhythm import AudioClock
 from game.intent import Intent
 
 
@@ -27,6 +28,7 @@ struct ActionState(Copyable, ImplicitlyCopyable, Movable):
     var y: Float64
     var buffer_ms: Float64  # the action's `buffer_ms` attribute
     var press_ms: Float64  # ms into the frame's window of the press; -1 when it did not go down this frame
+    var buffered: Bool  # a press is pending in the action's buffer (`buffer_ms`): what `GameInput.take` answers
 
 
 struct PointerState(Copyable, ImplicitlyCopyable, Movable):
@@ -39,8 +41,10 @@ struct PointerState(Copyable, ImplicitlyCopyable, Movable):
     var pressed: Bool  # went down this frame
     var released: Bool  # went up this frame
     var press_ms: Float64  # ms into the frame's window of the press; -1 when it did not go down this frame
+    var cancelled: Bool  # this frame's release was the platform's (pointercancel), not the player's: do not treat it as a click
 
     def __init__(out self):
+        self.cancelled = False
         self.x = 0.0
         self.y = 0.0
         self.width = 0.0
@@ -63,11 +67,39 @@ struct GameInput(Copyable, Movable):
     var actions: List[ActionState]
     var pointer: PointerState
     var intent: Intent  # the demo game's reading of the same frame (`move`, `look`, `jump`, `pause`, `restart`)
+    var context: String  # the input context on top (docs/input.md "Contexts"); "" when the map declares none
+    var taken: List[String]  # actions whose buffered press the game took this frame; the host consumes them after the step
+    var requests: List[String]  # context changes asked for this frame, in order: "push <name>" or "pop"; applied after the step
+    var audio: AudioClock  # what the audio output has played (game/rhythm.mojo); `valid` is False without audio
 
     def __init__(out self):
         self.actions = List[ActionState]()
         self.pointer = PointerState()
         self.intent = Intent.idle()
+        self.context = String()
+        self.taken = List[String]()
+        self.requests = List[String]()
+        self.audio = AudioClock()
+
+    # ------------------------------------------------------------------ what the game asks back
+    def take(mut self, name: String) -> Bool:
+        """True once per buffered press (`buffer_ms`) while its window is open, also in a frame after the press; consumes it.
+        Call it where the action can happen (a jump on landing)."""
+        var i = self.index(name)
+        if i < 0 or not self.actions[i].buffered:
+            return False
+        self.actions[i].buffered = False
+        self.taken.append(name)
+        return True
+
+    def push_context(mut self, name: String):
+        """Make the input context `name` live on top from the next frame (a menu over gameplay). An unknown name is an error
+        the host raises after the step."""
+        self.requests.append("push " + name)
+
+    def pop_context(mut self):
+        """Take the top input context off from the next frame."""
+        self.requests.append("pop")
 
     @staticmethod
     def from_intent(intent: Intent) -> GameInput:
@@ -126,6 +158,10 @@ struct GameInput(Copyable, Movable):
         self.actions[i].x = 1.0 if down else 0.0
         self.actions[i].press_ms = press_ms if pressed else -1.0
 
+    def set_buffered(mut self, name: String, pending: Bool):
+        var i = self._slot(name, 0)
+        self.actions[i].buffered = pending
+
     def set_axes(mut self, name: String, x: Float64, y: Float64):
         var i = self._slot(name, 1)
         self.actions[i].x = x
@@ -135,6 +171,6 @@ struct GameInput(Copyable, Movable):
     def _slot(mut self, name: String, kind: Int) -> Int:
         var i = self.index(name)
         if i < 0:
-            self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0))
+            self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0, False))
             i = len(self.actions) - 1
         return i

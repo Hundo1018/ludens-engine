@@ -62,6 +62,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var post_seed: Float32  # Frame.t.z
     var exposure_ev: Float32  # Frame.t.w: the photo mode's exposure in EV, read by app/lens.mojo `Exposure` (2^EV); 0 elsewhere
     var post_user: SIMD[DType.float32, 4]  # Frame.user: four numbers of the host's, read by its styles
+    var post_transition: SIMD[DType.float32, 8]  # Frame.xfade, Frame.xcol: game/transition.mojo `Transition.uniforms` (0 = none)
     var color_format: UInt32
     var scene: Optional[Texture]  # the passes' colour target while post is on
     var scene_view: Optional[TextureView]
@@ -196,6 +197,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.post_seed = 0.0
         self.exposure_ev = 0.0
         self.post_user = SIMD[DType.float32, 4](0.0)
+        self.post_transition = SIMD[DType.float32, 8](0.0)
         self.color_format = color_format
         self.scene = None
         self.scene_view = None
@@ -302,6 +304,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.post_seed = move.post_seed
         self.exposure_ev = move.exposure_ev
         self.post_user = move.post_user
+        self.post_transition = move.post_transition
         self.color_format = move.color_format
         self.scene = move.scene^
         self.scene_view = move.scene_view^
@@ -698,6 +701,8 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
                   self.streak_intensity, self.streak_threshold, self.streak_length, Float32(0.0),
                   Float32(self.streak_tint[0]), Float32(self.streak_tint[1]), Float32(self.streak_tint[2]), Float32(0.0)]:
             f.append(x)
+        for i in range(8):
+            f.append(self.post_transition[i])
         return f^
 
     def draw(mut self, device: Device, target: WGPUTextureHandle, width: UInt32, height: UInt32, hud: Hud) raises:

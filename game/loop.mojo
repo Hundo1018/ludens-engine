@@ -106,7 +106,7 @@ struct FrameLoop(Movable):
         counts its own: `EmbedWorld.ticks_due`, GAMELOOP_DEBT_DROPPED)."""
         return self.clock.debt_dropped
 
-    def advance_input[M: GameMode](mut self, mut m: M, input: GameInput, frame_dt: Float64) raises -> Int:
+    def advance_input[M: GameMode](mut self, mut m: M, mut input: GameInput, frame_dt: Float64) raises -> Int:
         """What the shell calls: `advance` with the frame's `GameInput` (game/game_input.mojo, #209). A game whose `tick_dt`
         is 0 gets the whole `GameInput` through `step_input` once a frame, as before the loop existed; a game on the
         loop's ticks reads `input.intent` through the latch (named-action edges are not latched per tick yet)."""

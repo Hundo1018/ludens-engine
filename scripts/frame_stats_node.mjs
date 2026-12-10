@@ -10,7 +10,7 @@ const [wasm, hostMjs, wgpuDir, maDir, jobFile] = process.argv.slice(2);
 const { bootApp } = await import(new URL("./node_app.mjs", import.meta.url));
 const { createGameHook } = await import(new URL("../shell/web/game_hook.mjs", import.meta.url));
 const { keyCode } = await import(new URL("../shell/web/keys.ts", import.meta.url));
-const SEGMENTS = 15, COUNTERS = 6, STAT_FIELDS = 6, CTR_FIELDS = 3, RING = 300;
+const SEGMENTS = 16, COUNTERS = 7, STAT_FIELDS = 6, CTR_FIELDS = 3, RING = 300;
 const { rt } = await bootApp({ wasm, hostMjs, wgpuDir, maDir });
 const job = { ticks: 600, seed: 0, scene: "", script: [], audio_frames: 800, ...JSON.parse(readFileSync(jobFile, "utf8")) };
 

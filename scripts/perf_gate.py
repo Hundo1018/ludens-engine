@@ -36,6 +36,7 @@ import frame_layout as L  # noqa: E402
 OUT = ROOT / "build/perf_gate"
 NATIVE_COUNTERS = {"draw_calls", "triangles", "texture_bytes"}  # counted by the renderer: only the native run has it
 SHARED_COUNTERS = {"particles", "bodies", "ai_agents"}  # counted by the game: the native and the wasm64 run both report them
+WASM_COUNTERS = {"long_frames"}  # from the frame interval the shell passes app_frame: only the wasm64 run has one
 KEYS = {"scene": {"name", "seed", "frames", "width", "height", "hold", "jump_every"}, "counters": set(L.COUNTERS), "frame_ms": set(L.SEGMENTS)}
 
 
@@ -66,7 +67,9 @@ def check(budgets: dict, measured: dict) -> tuple[list[str], list[str]]:
     """(failures, warnings). `measured`: {"counters": {name: max over the ring}, "ms": {segment: p95 in ms}}. Pure: no I/O."""
     failures, warnings = [], []
     for name, limit in budgets["counters"].items():
-        if name not in measured["counters"]:
+        if name not in measured["counters"] and name in WASM_COUNTERS:
+            warnings.append(f"counter `{name}` comes from the wasm64 run, which did not run")
+        elif name not in measured["counters"]:
             failures.append(f"counter `{name}` has a budget but the run did not report it")
         elif measured["counters"][name] > limit:
             failures.append(f"counter `{name}`: {measured['counters'][name]} > budget {limit}")
@@ -136,9 +139,12 @@ def merge(native: dict, wasm: dict | None) -> dict:
             if wasm["counters"][n]["max"] != counters[n]:
                 mismatch.append(f"counter `{n}`: native {counters[n]}, wasm64 {wasm['counters'][n]['max']}")
             counters[n] = max(counters[n], wasm["counters"][n]["max"])
+    if wasm is not None:
+        for n in WASM_COUNTERS:
+            counters[n] = wasm["counters"][n]["max"]
     ms = {n: v["p95"] / 1e6 for n, v in native["stats"].items() if v["count"] > 0}
     if wasm is not None:
-        for n in ("audio", "net"):  # only the wasm64 build has them
+        for n in ("audio", "net", "input"):  # only the wasm64 build has them
             if wasm["stats"][n]["count"] > 0:
                 ms[n] = wasm["stats"][n]["p95"] / 1e6
     return {"counters": counters, "ms": ms, "mismatch": mismatch}
@@ -148,7 +154,10 @@ def table(budgets: dict, native: dict, wasm: dict | None, measured: dict) -> str
     rows = ["| counter | max over 300 frames | budget | |", "|---|---:|---:|---|"]
     for n in L.COUNTERS:
         lim = budgets["counters"].get(n)
-        v = measured["counters"][n]
+        v = measured["counters"].get(n)
+        if v is None:  # a wasm64-only counter (WASM_COUNTERS) in a --no-wasm run
+            rows.append(f"| {n} | not measured (--no-wasm) | {'-' if lim is None else f'{lim:,}'} | |")
+            continue
         rows.append(f"| {n} | {v:,} | {'-' if lim is None else f'{lim:,}'} | {'' if lim is None else ('OVER' if v > lim else 'ok')} |")
     rows += ["", "| segment | avg | p50 | p95 | p99 | max (ms) | p95 budget | |", "|---|---:|---:|---:|---:|---:|---:|---|"]
     for src, st in (("native", native["stats"]), ("wasm64", wasm["stats"] if wasm else {})):

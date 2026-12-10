@@ -13,7 +13,7 @@ from ludens_wasm_rt import parity
 
 ROOT = Path(__file__).resolve().parent.parent
 FONT = ROOT / "assets/fonts/NotoSansTC-Regular-24.lfont"
-NAMES = ["glyph table", "text 16 px", "text 24 px", "text 48 px", "glyph quads", "missing glyphs"]
+NAMES = ["glyph table", "text 16 px", "text 24 px", "text 48 px", "glyph quads", "missing glyphs", "styled text 24 px"]
 
 
 def build(*args: str) -> None:

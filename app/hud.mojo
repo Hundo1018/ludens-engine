@@ -6,7 +6,8 @@ Buffer (f32): 4 header floats (width, height, 0, 0), then 6 per vertex: x y r g 
 
 Text (#116): once `set_font` has been given an `.lfont` file, every `DrawList.text` run is drawn from its SDF atlas by a second
 pass after the rectangles (alpha blended, so text is always on top of the panels): a storage buffer of glyph vertices
-(8 header floats: width, height, atlas width, atlas height, spread, 0 0 0; then 8 per vertex: x y u v r g b a) and the atlas
+(8 header floats: width, height, atlas width, atlas height, spread, 0 0 0; then 9 per vertex: x y u v r g b a bias, the
+bias moving the edge outwards for an outline, #198) and the atlas
 as a storage buffer of packed bytes, bilinear-filtered in the fragment shader (`GLYPH_WGSL`). Without a font, text runs draw nothing.
 
 Images (#210): once `set_images` has been given an `ImageAtlas` and its RGBA8 page, `DrawList.image` and `nine_slice`
@@ -86,15 +87,16 @@ comptime GLYPH_WGSL = """
 @group(0) @binding(0) var<storage, read> data : array<f32>;
 @group(0) @binding(1) var<storage, read> atlas : array<u32>;
 
-struct VOut { @builtin(position) pos : vec4<f32>, @location(0) uv : vec2<f32>, @location(1) color : vec4<f32> };
+struct VOut { @builtin(position) pos : vec4<f32>, @location(0) uv : vec2<f32>, @location(1) color : vec4<f32>, @location(2) bias : f32 };
 
 @vertex
 fn vs_main(@builtin(vertex_index) vi : u32) -> VOut {
-  let b = 8u + vi * 8u;
+  let b = 8u + vi * 9u;
   var out : VOut;
   out.pos = vec4<f32>(data[b] / data[0] * 2.0 - 1.0, 1.0 - data[b + 1u] / data[1] * 2.0, 0.0, 1.0);
   out.uv = vec2<f32>(data[b + 2u], data[b + 3u]);
   out.color = vec4<f32>(data[b + 4u], data[b + 5u], data[b + 6u], data[b + 7u]);
+  out.bias = data[b + 8u];
   return out;
 }
 
@@ -119,7 +121,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
         + (texel(x0, y0 + 1) * (1.0 - tx) + texel(x0 + 1, y0 + 1) * tx) * ty;
   let dist = (s - 128.0) * data[4] / 128.0;
   let tpp = max(fwidth(in.uv.x), 0.0001);
-  let cov = clamp(dist / tpp + 0.5, 0.0, 1.0);
+  let cov = clamp(dist / tpp + 0.5 + in.bias, 0.0, 1.0);
   return vec4<f32>(in.color.rgb, in.color.a * cov);
 }
 """

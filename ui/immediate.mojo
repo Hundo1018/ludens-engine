@@ -28,10 +28,35 @@ Themes: `Theme.from_text` reads `name = #rrggbb` / `font_size = 14` rows (the na
 Touch targets: `MIN_TOUCH_DP` is Android's minimum (48 x 48 dp); `small_targets(px_per_dp)` lists this frame's
 interactive widgets that are smaller, for a test of a layout.
 
+Touch (#203): `Ui.hit_pad` grows the area a widget answers the pointer in past what it draws (the widgets after it is set);
+`Ui.cancel_pointer()` after `begin_frame`, in a frame where the platform cancelled the press (`pointercancel`), lets go of the
+pressed widget without a click. `Ui.hover_ms(id)` is how long the pointer has stayed on a widget (`Ui.dt_ms` per frame) and
+`Ui.pointer_speed()` how fast it moves, in pixels a second: what a game needs to decide when to open a tooltip or a submenu.
+`ui/testing.mojo` `check_min_target(ui, min_px)` lists the widgets of a frame whose pointer area is smaller than `min_px`.
+
+Keyed ids and layers (#202): `push_id(key)` / `pop_id()` around the widgets of one data item make their ids a hash of the key
+stack and their order inside it, so a list that is sorted again or gets a row inserted keeps focus and the pressed state on
+the same item (`id_for(key)` is the id the first widget under `key` gets). Without `push_id` ids are the call order, as
+before. `begin_layer(layer)` / `end_layer()` put widgets on a layer (a screen of `ui/screen.mojo`'s `ScreenStack`, which also
+keys them by the layer); while `modal_layer` is set, only that layer's widgets take the pointer and arrow-key focus.
+
+Scroll areas (#201): `top = Ui.begin_scroll(rect, state, content_h)` ... widgets at `top + y` ... `Ui.end_scroll()`. A press
+that moves more than `scroll_slop` pixels inside the area becomes a drag of the content (the widget it started on lets go with no
+click), the wheel scrolls it, and `state.step` runs once a frame there; widgets outside the visible part take no pointer.
+
+More widgets (#213): `tabs`, `dropdown` (its open list is modal: arrow keys and the pointer stay in it, Escape or a press
+outside closes it), `tooltip` (after `delay_ms` of hover, of a held touch, or of keyboard focus; placed below the widget, above
+it when that would leave `screen`, kept inside `screen`, which the caller sets to the safe area), and drag and drop
+(`drag_source` / `drop_target`: a pointer press moved past `drag_slop`, or Enter on a source then Enter on a target, so a gamepad
+can do it). The open list, tooltips and the dragged ghost go to `popup`; `end_frame()` appends them to `list` so they draw on
+top. A screen that uses none of these has an empty `popup`, and its `list` is what it was.
+
 Images (#210): `image`, `image_button` and `progress_bar` draw from the host's ImageAtlas (ui/image.mojo) by image id."""
+from std.math import sqrt
 from ui.draw import Color, DrawList
 from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
 from ui.geom import Insets, Rect
+from ui.scroll import ScrollState
 from ui.sdf_font import FontMetrics
 from ui.text import decode_utf8
 
@@ -91,6 +116,23 @@ def _color_to_hex(c: Color) -> String:
     if c.a < 1:
         out += _hex2(c.a)
     return out^
+comptime KEY_ESCAPE = 11  # closes an open dropdown
+comptime _DROPDOWN_LAYER = 0x7FFF0000  # the layer of an open dropdown's rows
+comptime DRAG_NONE = 0
+comptime DRAG_POINTER = 1
+comptime DRAG_KEYS = 2  # picked up with Enter, carried by moving focus
+comptime _ROOT_SCOPE = UInt64(0xCBF29CE484222325)
+def _mix_key(scope: UInt64, key: UInt64) -> UInt64:
+    """FNV-1a over the 16 bytes of (scope, key)."""
+    var h = scope
+    for i in range(8):
+        h = (h ^ ((key >> UInt64(8 * i)) & 0xFF)) * UInt64(0x100000001B3)
+    for i in range(8):
+        h = (h ^ ((scope >> UInt64(8 * i)) & 0xFF)) * UInt64(0x100000001B3)
+    return h
+def keyed_id(scope: UInt64, index: Int) -> Int:
+    """The widget id of the `index`-th widget under a key scope: 2^61 or more, so it never meets a call-order id."""
+    return Int((_mix_key(scope, UInt64(index)) >> 3) | (UInt64(1) << 61))
 
 
 @fieldwise_init
@@ -233,6 +275,40 @@ struct Ui(Movable):
     var pending_theme: Optional[Theme]  # swapped in at the next begin_frame (`set_theme`)
     var text_rect: Rect  # the caret rectangle of the focused text field this frame
     var text_focus: Bool  # a text field has focus this frame
+    var hit_pad: Float32  # pixels the pointer area of the next widgets reaches past their drawn rectangle on every side
+    var cancelled: Bool  # this frame's release is a cancel: no click (`cancel_pointer`)
+    var dt_ms: Float64  # the frame's length, for `hover_ms` and `pointer_speed` (1000 / 60 unless the caller sets it)
+    var hover_id: Int  # the widget the pointer was on last frame, and for how long
+    var hover_for: Float64
+    var speed: Float64  # pixels a second, last frame to this
+    var hits: List[Rect]  # the pointer area of each focusable widget of this frame (with hit_pad), parallel to `ids`
+    var scopes: List[UInt64]  # the key stack (`push_id`), innermost last
+    var outer_counters: List[Int]  # the call-order counter of each enclosing scope, restored by `pop_id`
+    var layer: Int  # the layer of the next widgets (`begin_layer`), -1 = none
+    var layer_stack: List[Int]
+    var modal_layer: Int  # >= 0: only this layer's widgets take the pointer and focus movement
+    var layers: List[Int]  # parallel to `ids`
+    var prev_layers: List[Int]
+    var time_ms: Float32  # the sum of `dt_ms` over the frames, for scroll drag samples
+    var scroll_slop: Float32  # pixels a press moves before a scroll area takes it as a drag
+    var scroll_drag: Int  # the scroll area being dragged, -1 = none
+    var scroll_last: Float32  # the pointer's y at the last drag sample
+    var press_x: Float32
+    var press_y: Float32
+    var clips: List[Rect]  # the visible part of each open scroll area
+    var popup: DrawList  # drawn over `list` by `end_frame`: an open dropdown, tooltips, the dragged ghost
+    var screen: Rect  # where popups must stay (the safe area); w = 0: no limit
+    var focus_seen: Int  # the widget focused last frame, and for how long
+    var focus_for: Float64
+    var dropdown_open: Int  # the id of the dropdown whose list is open, -1 = none
+    var dropdown_prev_modal: Int
+    var tooltip_rect: Rect  # where the last tooltip was placed (w = 0: none this frame)
+    var drag_mode: Int  # DRAG_NONE, DRAG_POINTER, DRAG_KEYS
+    var drag_payload: Int
+    var drag_from: Int  # the source widget's id
+    var drag_pending: Int  # a source pressed but not yet moved past drag_slop
+    var drag_slop: Float32
+    var drag_cancels: Int  # drags let go over no target
 
     def __init__(out self, var theme: Theme):
         self.list = DrawList()
@@ -264,6 +340,40 @@ struct Ui(Movable):
         self.pending_theme = None
         self.text_rect = Rect(0, 0, 0, 0)
         self.text_focus = False
+        self.hit_pad = 0
+        self.cancelled = False
+        self.dt_ms = 1000.0 / 60.0
+        self.hover_id = -1
+        self.hover_for = 0
+        self.speed = 0
+        self.hits = List[Rect]()
+        self.scopes = List[UInt64]()
+        self.outer_counters = List[Int]()
+        self.layer = -1
+        self.layer_stack = List[Int]()
+        self.modal_layer = -1
+        self.layers = List[Int]()
+        self.prev_layers = List[Int]()
+        self.time_ms = 0
+        self.scroll_slop = 8
+        self.scroll_drag = -1
+        self.scroll_last = 0
+        self.press_x = 0
+        self.press_y = 0
+        self.clips = List[Rect]()
+        self.popup = DrawList()
+        self.screen = Rect(0, 0, 0, 0)
+        self.focus_seen = -1
+        self.focus_for = 0
+        self.dropdown_open = -1
+        self.dropdown_prev_modal = -1
+        self.tooltip_rect = Rect(0, 0, 0, 0)
+        self.drag_mode = DRAG_NONE
+        self.drag_payload = -1
+        self.drag_from = -1
+        self.drag_pending = -1
+        self.drag_slop = 6
+        self.drag_cancels = 0
 
     def set_metrics(mut self, metrics: FontMetrics):
         """Place the text field's caret with this font's advances (`SdfFont` or a game's `FontMetrics`)."""
@@ -319,11 +429,37 @@ struct Ui(Movable):
             self.theme = self.pending_theme.take()
         self.text_focus = False
         self.typed = List[Int]()
+        self.cancelled = False
+        if self.hot >= 0 and self.hot == self.hover_id:
+            self.hover_for += self.dt_ms
+        else:
+            self.hover_id = self.hot
+            self.hover_for = 0
+        if self.dt_ms > 0:
+            var ddx = Float64(mx - self.mx)
+            var ddy = Float64(my - self.my)
+            self.speed = sqrt(ddx * ddx + ddy * ddy) * 1000.0 / self.dt_ms
+        self.time_ms += Float32(self.dt_ms)
+        self.clips = List[Rect]()
+        self.popup = DrawList()
+        self.tooltip_rect = Rect(0, 0, 0, 0)
+        if self.focus >= 0 and self.focus == self.focus_seen:
+            self.focus_for += self.dt_ms
+        else:
+            self.focus_seen = self.focus
+            self.focus_for = 0
         self.was_down = self.down
         self.mx = mx
         self.my = my
         self.down = down
         self.key = key
+        if down and not self.was_down:
+            self.press_x = mx
+            self.press_y = my
+        if self.drag_mode == DRAG_POINTER and not down and not self.was_down:
+            self._end_drag(True)  # released last frame over no target
+        if not down:
+            self.drag_pending = -1
         self.hot = -1
         self.counter = 0
         self.list = DrawList()
@@ -331,9 +467,16 @@ struct Ui(Movable):
         self.prev_ids = self.ids^
         self.prev_sliders = self.sliders^
         self.prev_vlists = self.vlists^
+        self.prev_layers = self.layers^
+        self.layers = List[Int]()
+        self.scopes = List[UInt64]()
+        self.outer_counters = List[Int]()
+        self.layer = -1
+        self.layer_stack = List[Int]()
         self.vlists = List[Int]()
         self.rects = List[Rect]()
         self.ids = List[Int]()
+        self.hits = List[Rect]()
         self.sliders = List[Int]()
         var dir = -1
         if key == KEY_LEFT:
@@ -353,7 +496,7 @@ struct Ui(Movable):
         for i in range(len(self.prev_vlists)):
             if self.prev_vlists[i] == self.focus and (dir == DIR_UP or dir == DIR_DOWN):
                 dir = -1  # a focused list box takes Up / Down to move its selection
-        if dir >= 0 and len(self.prev_rects) > 0:
+        if dir >= 0 and len(self.prev_rects) > 0 and self.modal_layer < 0:
             var at = -1
             for i in range(len(self.prev_ids)):
                 if self.prev_ids[i] == self.focus:
@@ -361,6 +504,54 @@ struct Ui(Movable):
             var to = focus_next(self.prev_rects, at, dir, self.wrap)
             if to >= 0:
                 self.focus = self.prev_ids[to]
+        elif dir >= 0 and len(self.prev_rects) > 0:
+            # a modal layer: focus moves only among its own widgets of the last frame
+            var rects = List[Rect]()
+            var ids = List[Int]()
+            var at = -1
+            for i in range(len(self.prev_ids)):
+                if i < len(self.prev_layers) and self.prev_layers[i] == self.modal_layer:
+                    if self.prev_ids[i] == self.focus:
+                        at = len(ids)
+                    rects.append(self.prev_rects[i])
+                    ids.append(self.prev_ids[i])
+            var to = focus_next(rects, at, dir, self.wrap)
+            if to >= 0:
+                self.focus = ids[to]
+
+    def push_id(mut self, key: UInt64):
+        """Key the widgets up to the matching `pop_id` by `key` (and the keys around it) instead of their call order."""
+        var scope = self.scopes[len(self.scopes) - 1] if len(self.scopes) > 0 else _ROOT_SCOPE
+        self.scopes.append(_mix_key(scope, key))
+        self.outer_counters.append(self.counter)
+        self.counter = 0
+
+    def pop_id(mut self):
+        if len(self.scopes) == 0:
+            return
+        _ = self.scopes.pop()
+        self.counter = self.outer_counters.pop()
+
+    def id_for(self, key: UInt64, index: Int = 0) -> Int:
+        """The id the `index`-th widget under `push_id(key)` gets at the current key depth (for setting `focus`)."""
+        var scope = self.scopes[len(self.scopes) - 1] if len(self.scopes) > 0 else _ROOT_SCOPE
+        return keyed_id(_mix_key(scope, key), index)
+
+    def begin_layer(mut self, layer: Int):
+        """The next widgets belong to `layer` (>= 0) and are keyed by it, so two screens never share an id."""
+        self.layer_stack.append(self.layer)
+        self.layer = layer
+        self.push_id(UInt64(layer) | (UInt64(1) << 63))
+
+    def end_layer(mut self):
+        if len(self.layer_stack) == 0:
+            return
+        self.pop_id()
+        self.layer = self.layer_stack.pop()
+
+    def layer_id(self, layer: Int, index: Int = 0) -> Int:
+        """The id of the `index`-th widget drawn directly in `layer` (outside any `push_id`)."""
+        return keyed_id(_mix_key(_ROOT_SCOPE, UInt64(layer) | (UInt64(1) << 63)), index)
 
     def pressed(self) -> Bool:
         return self.down and not self.was_down
@@ -368,13 +559,32 @@ struct Ui(Movable):
     def released(self) -> Bool:
         return self.was_down and not self.down
 
+    def cancel_pointer(mut self):
+        """The platform cancelled this frame's press (a `pointercancel`, a system gesture): the pressed widget lets go and
+        nothing is clicked. Call it after `begin_frame`."""
+        self.cancelled = True
+        self.active = -1
+
+    def hover_ms(self, id: Int) -> Float64:
+        """How long the pointer has stayed on widget `id` up to the start of this frame; 0 when it is not on it."""
+        return self.hover_for if id == self.hover_id and id >= 0 else 0.0
+
+    def pointer_speed(self) -> Float64:
+        """How fast the pointer moved from the last frame to this one, in pixels a second."""
+        return self.speed
+
     def _begin_widget(mut self, rect: Rect, enabled: Bool) -> Int:
-        var id = self.counter
+        var id = self.counter if len(self.scopes) == 0 else keyed_id(self.scopes[len(self.scopes) - 1], self.counter)
         self.counter += 1
+        var blocked = self.modal_layer >= 0 and self.layer != self.modal_layer  # under a modal layer: no pointer, no focus moves to it
         if enabled:
+            var hit = rect if self.hit_pad <= 0 else Rect(rect.x - self.hit_pad, rect.y - self.hit_pad, rect.w + 2 * self.hit_pad, rect.h + 2 * self.hit_pad)
             self.rects.append(rect)
             self.ids.append(id)
-            if rect.contains(self.mx, self.my):
+            self.layers.append(self.layer)
+            self.hits.append(hit)
+            var clipped_out = len(self.clips) > 0 and not self.clips[len(self.clips) - 1].contains(self.mx, self.my)
+            if hit.contains(self.mx, self.my) and not blocked and not clipped_out:
                 self.hot = id
         return id
 
@@ -389,7 +599,7 @@ struct Ui(Movable):
             self.active = id
             self.focus = id
         if self.released() and self.active == id:
-            clicked = self.hot == id
+            clicked = self.hot == id and not self.cancelled
             self.active = -1
         if self.focus == id and (self.key == KEY_ENTER or self.key == KEY_SPACE):
             clicked = True
@@ -607,6 +817,227 @@ struct Ui(Movable):
             self.list.text(Rect(r.x + 4, r.y, r.w - 8, r.h), items[i], self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
         self.list.pop_clip()
         return next
+
+    def begin_scroll(mut self, rect: Rect, mut state: ScrollState, content_h: Float32) -> Float32:
+        """Open a vertical scroll area: handles the drag, the wheel and the frame step of `state`, clips what follows to
+        `rect`, and returns the y of the content's top (`rect.y - state.pos`). Close it with `end_scroll`."""
+        var id = self.counter if len(self.scopes) == 0 else keyed_id(self.scopes[len(self.scopes) - 1], self.counter)
+        self.counter += 1
+        state.set_extent(content_h, rect.h)
+        var blocked = self.modal_layer >= 0 and self.layer != self.modal_layer
+        var inside = rect.contains(self.mx, self.my) and not blocked
+        if self.scroll_drag == id:
+            if self.down and not self.cancelled:
+                state.drag(self.scroll_last - self.my, self.time_ms)
+                self.scroll_last = self.my
+            else:
+                state.release(self.time_ms)
+                self.scroll_drag = -1
+        elif self.down and self.scroll_drag < 0 and rect.contains(self.press_x, self.press_y) and not blocked:
+            var dy = self.my - self.press_y
+            if dy > self.scroll_slop or dy < -self.scroll_slop:
+                self.scroll_drag = id
+                self.active = -1  # the widget under the press lets go: no click
+                state.drag(self.press_y - self.my, self.time_ms)
+                self.scroll_last = self.my
+        if inside and self.wheel != 0:
+            state.wheel(self.wheel * 40)
+        state.step(Float32(self.dt_ms))
+        self.list.push_clip(rect)
+        var visible = rect
+        if len(self.clips) > 0:
+            ref o = self.clips[len(self.clips) - 1]
+            var x0 = max(o.x, rect.x)
+            var y0 = max(o.y, rect.y)
+            var x1 = min(o.x + o.w, rect.x + rect.w)
+            var y1 = min(o.y + o.h, rect.y + rect.h)
+            visible = Rect(x0, y0, max(Float32(0), x1 - x0), max(Float32(0), y1 - y0))
+        self.clips.append(visible)
+        return rect.y - state.pos
+
+    def end_scroll(mut self):
+        if len(self.clips) > 0:
+            _ = self.clips.pop()
+            self.list.pop_clip()
+
+    def end_frame(mut self):
+        """Append `popup` (open dropdown, tooltips, the dragged ghost) to `list`, so it is drawn over everything else."""
+        self.list.extend(self.popup)
+        self.popup = DrawList()
+
+    def _to_popup(mut self, start: Int):
+        """Move what was drawn into `list` from command `start` on to `popup`."""
+        self.popup.take_from(self.list, start)
+
+    def tabs(mut self, rect: Rect, labels: List[String], selected: Int, enabled: Bool = True) -> Int:
+        """A row of tabs of equal width; returns the selected index. Click or Enter selects; arrow keys move focus between
+        tabs. The selected tab has an accent bar under it."""
+        var n = len(labels)
+        var next = selected
+        if n == 0:
+            return -1
+        var w = rect.w / Float32(n)
+        for i in range(n):
+            var r = Rect(rect.x + Float32(i) * w, rect.y, w, rect.h)
+            var id = self._begin_widget(r, enabled)
+            if self._clicked(id, r, enabled):
+                next = i
+            self._chrome(id, r, enabled)
+            self.list.text(Rect(r.x + 6, r.y, r.w - 12, r.h), labels[i], self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
+        if next >= 0 and next < n:
+            self.list.fill(Rect(rect.x + Float32(next) * w, rect.y + rect.h - 3, w, 3), self.theme.accent)
+        return next
+
+    def dropdown(mut self, rect: Rect, items: List[String], selected: Int, row_h: Float32 = 24, enabled: Bool = True) -> Int:
+        """A closed box showing `items[selected]`; a click or Enter opens the list (below the box, above it when `screen`
+        has no room below). The open list is modal: Up / Down move focus in it, Enter or a click picks a row and closes it,
+        Escape or a press outside closes it unchanged; focus returns to the box. Returns the selected index."""
+        var id = self._begin_widget(rect, enabled)
+        var clicked = self._clicked(id, rect, enabled)
+        var next = selected
+        var label = items[selected] if selected >= 0 and selected < len(items) else String()
+        self._chrome(id, rect, enabled)
+        self.list.text(Rect(rect.x + 6, rect.y, rect.w - 24, rect.h), label, self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
+        self.list.fill(Rect(rect.x + rect.w - 14, rect.y + rect.h * 0.5 - 2, 8, 4), self.theme.border)
+        var just_opened = False
+        if clicked and self.dropdown_open != id and len(items) > 0:
+            self.dropdown_open = id
+            self.dropdown_prev_modal = self.modal_layer
+            self.modal_layer = _DROPDOWN_LAYER
+            self.focus = self.layer_id(_DROPDOWN_LAYER, selected if selected >= 0 else 0)
+            just_opened = True
+        if self.dropdown_open != id:
+            return next
+        var total = row_h * Float32(len(items))
+        var y = rect.y + rect.h
+        if self.screen.w > 0 and y + total > self.screen.y + self.screen.h and rect.y - total >= self.screen.y:
+            y = rect.y - total
+        var close = False
+        var any_hot = False
+        var start = len(self.list.cmds)
+        self.begin_layer(_DROPDOWN_LAYER)
+        for i in range(len(items)):
+            var r = Rect(rect.x, y + Float32(i) * row_h, rect.w, row_h)
+            var rid = self._begin_widget(r, True)
+            if self.hot == rid:
+                any_hot = True
+            if self._clicked(rid, r, True) and not just_opened:
+                next = i
+                close = True
+            self._chrome(rid, r, True)
+            if i == next:
+                self.list.fill(Rect(r.x, r.y, 3, r.h), self.theme.accent)
+            self.list.text(Rect(r.x + 6, r.y, r.w - 12, r.h), items[i], self.theme.text, self.theme.font_size)
+        self.end_layer()
+        self._to_popup(start)
+        if not just_opened and ((self.pressed() and not any_hot) or self.key == KEY_ESCAPE):
+            close = True
+        if close:
+            self.dropdown_open = -1
+            self.modal_layer = self.dropdown_prev_modal
+            self.focus = id
+            self.active = -1
+        return next
+
+    def tooltip(mut self, id: Int, text: String, delay_ms: Float64 = 500, text_w: Float32 = -1):
+        """Show `text` beside widget `id` (drawn this frame) once the pointer has rested on it, a touch has been held on
+        it, or it has had keyboard focus, for `delay_ms`. `text_w` is the text's measured width (`FontMetrics.measure`);
+        < 0 estimates 0.6 em a character."""
+        var show = self.hover_ms(id) >= delay_ms or (self.focus == id and self.focus_seen == id and self.focus_for >= delay_ms)
+        if not show:
+            return
+        var at = -1
+        for i in range(len(self.ids)):
+            if self.ids[i] == id:
+                at = i
+        if at < 0:
+            return
+        var r = self.rects[at]
+        var tw = text_w if text_w >= 0 else Float32(len(decode_utf8(text))) * self.theme.font_size * 0.6
+        var w = tw + 12
+        var h = self.theme.font_size + 10
+        var x = r.x
+        var y = r.y + r.h + 4
+        if self.screen.w > 0:
+            if y + h > self.screen.y + self.screen.h:
+                y = r.y - 4 - h
+            if x + w > self.screen.x + self.screen.w:
+                x = self.screen.x + self.screen.w - w
+            if x < self.screen.x:
+                x = self.screen.x
+            if y < self.screen.y:
+                y = self.screen.y
+        var box = Rect(x, y, w, h)
+        self.tooltip_rect = box
+        self.popup.fill(box, self.theme.fill)
+        self.popup.stroke(box, self.theme.border, 1)
+        self.popup.text(Rect(x + 6, y, w - 12, h), text, self.theme.text, self.theme.font_size)
+
+    def dragging(self) -> Bool:
+        return self.drag_mode != DRAG_NONE
+
+    def _end_drag(mut self, cancelled: Bool):
+        if cancelled:
+            self.drag_cancels += 1
+        self.drag_mode = DRAG_NONE
+        self.drag_payload = -1
+        self.drag_from = -1
+
+    def drag_source(mut self, rect: Rect, payload: Int, label: String = String(), enabled: Bool = True) -> Bool:
+        """Something that can be picked up, carrying `payload` (>= 0). Pointer or touch: press and move past `drag_slop`.
+        Keys or gamepad: Enter picks it up, focus moves to a target, Enter there drops it; Enter on the source again puts
+        it back. True while this source's payload is being carried."""
+        var id = self._begin_widget(rect, enabled)
+        if enabled:
+            if self.pressed() and self.hot == id and self.drag_mode == DRAG_NONE:
+                self.drag_pending = id
+                self.focus = id
+            if self.drag_pending == id and self.down:
+                var dx = self.mx - self.press_x
+                var dy = self.my - self.press_y
+                if dx * dx + dy * dy > self.drag_slop * self.drag_slop:
+                    self.drag_mode = DRAG_POINTER
+                    self.drag_payload = payload
+                    self.drag_from = id
+                    self.drag_pending = -1
+                    self.active = -1
+            if self.focus == id and self.key == KEY_ENTER:
+                if self.drag_mode == DRAG_KEYS and self.drag_from == id:
+                    self._end_drag(True)
+                elif self.drag_mode == DRAG_NONE:
+                    self.drag_mode = DRAG_KEYS
+                    self.drag_payload = payload
+                    self.drag_from = id
+        self._chrome(id, rect, enabled)
+        if label.byte_length() > 0:
+            self.list.text(Rect(rect.x + 6, rect.y, rect.w - 12, rect.h), label, self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
+        var carried = self.drag_from == id and self.drag_mode != DRAG_NONE
+        if carried:
+            self.list.stroke(rect, self.theme.accent, 2)
+            if self.drag_mode == DRAG_POINTER:
+                var g = Rect(self.mx - rect.w * 0.5, self.my - rect.h * 0.5, rect.w, rect.h)
+                self.popup.fill(g, Color(self.theme.fill.r, self.theme.fill.g, self.theme.fill.b, 0.8))
+                self.popup.stroke(g, self.theme.accent, 2)
+                if label.byte_length() > 0:
+                    self.popup.text(Rect(g.x + 6, g.y, g.w - 12, g.h), label, self.theme.text, self.theme.font_size)
+        return carried
+
+    def drop_target(mut self, rect: Rect, enabled: Bool = True) -> Int:
+        """A place to drop on: returns the payload dropped on it this frame, -1 otherwise."""
+        var id = self._begin_widget(rect, enabled)
+        var got = -1
+        if enabled and self.drag_mode == DRAG_POINTER and self.released() and self.hot == id:
+            got = self.drag_payload
+            self._end_drag(False)
+        elif enabled and self.drag_mode == DRAG_KEYS and self.focus == id and self.key == KEY_ENTER and self.drag_from != id:
+            got = self.drag_payload
+            self._end_drag(False)
+        if enabled and self.pressed() and self.hot == id:
+            self.focus = id
+        self._chrome(id, rect, enabled)
+        if enabled and self.drag_mode != DRAG_NONE and (self.hot == id or self.focus == id):
+            self.list.stroke(rect, self.theme.accent, 2)
+        return got
 
     def label(mut self, rect: Rect, text: String):
         self.counter += 1

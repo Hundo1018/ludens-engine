@@ -78,16 +78,16 @@ const back = region(closed, hidden, 8, 8, Math.min(400, w), 200);
 console.log('after F3 again: ' + back + ' pixels differ from the first frame');
 if (back > 200) problems.push('F3 again did not hide the overlay');
 
-// the counters through app_frame_stats: 15 segments x 6 fields, then 6 counters x 3 fields, u64
+// the counters through app_frame_stats: 16 segments x 6 fields, then 7 counters x 3 fields, u64 (scripts/frame_layout.py)
 const stats = await js(`(() => {
-  const s = window.shell, rt = s.rt, p = rt.alloc((15 * 6 + 6 * 3) * 8);
+  const s = window.shell, rt = s.rt, p = rt.alloc((16 * 6 + 7 * 3) * 8);
   const frames = s.x.app_frame_stats(s.app, p);
-  const v = new BigUint64Array(rt.mem().buffer ?? rt.mem(), Number(p), 15 * 6 + 6 * 3);
+  const v = new BigUint64Array(rt.mem().buffer ?? rt.mem(), Number(p), 16 * 6 + 7 * 3);
   const c = document.querySelector('canvas');
-  return { frames, w: c.width, h: c.height, seg: Array.from(v.subarray(0, 90), Number), ctr: Array.from(v.subarray(90), Number) };
+  return { frames, w: c.width, h: c.height, seg: Array.from(v.subarray(0, 96), Number), ctr: Array.from(v.subarray(96), Number) };
 })()`);
-const SEG = ['net', 'step', 'physics', 'scene', 'push', 'hud', 'draw', 'present', 'frame', 'ai', 'audio', 'gpu_shadow', 'gpu_scene', 'gpu_post', 'gpu_frame'];
-const CTR = ['draw_calls', 'triangles', 'texture_bytes', 'particles', 'bodies', 'ai_agents'];
+const SEG = ['net', 'step', 'physics', 'scene', 'push', 'hud', 'draw', 'present', 'frame', 'ai', 'audio', 'gpu_shadow', 'gpu_scene', 'gpu_post', 'gpu_frame', 'input'];
+const CTR = ['draw_calls', 'triangles', 'texture_bytes', 'particles', 'bodies', 'ai_agents', 'long_frames'];
 const seg = (n) => stats.seg.slice(SEG.indexOf(n) * 6, SEG.indexOf(n) * 6 + 6); // avg p50 p95 p99 max count
 const ctr = (n) => stats.ctr.slice(CTR.indexOf(n) * 3, CTR.indexOf(n) * 3 + 3); // last avg max
 console.log('frames in ring', stats.frames, 'canvas', stats.w + 'x' + stats.h);
@@ -102,6 +102,10 @@ if (ctr('texture_bytes')[2] !== expectBytes) problems.push(`texture bytes ${ctr(
 for (const n of ['gpu_shadow', 'gpu_scene', 'gpu_post', 'gpu_frame']) if (seg(n)[5] !== 0) problems.push(`${n} has ${seg(n)[5]} frames in a browser without timestamp queries`);
 // ?offscreen draws on capture requests only, so `draw` ran in the frames that were captured, not in all 300
 if (seg('draw')[5] < 10 || seg('frame')[5] !== 300) problems.push(`draw ran in ${seg('draw')[5]} frames and frame in ${seg('frame')[5]}`);
+// input to frame (#200): the four F3 key events went through app_input_at with their event times
+const inp = seg('input');
+console.log(`input to frame: ${inp[5]} samples, p50 ${(inp[1] / 1e6).toFixed(2)} ms, p95 ${(inp[2] / 1e6).toFixed(2)} ms, max ${(inp[4] / 1e6).toFixed(2)} ms; long frames ${ctr('long_frames')[0]} of 300`);
+if (inp[5] < 1 || inp[4] <= 0 || inp[4] > 1e9) problems.push(`input to frame: ${inp[5]} samples, max ${inp[4]} ns`);
 if (problems.length) { console.log('problems:\n  ' + problems.join('\n  ')); done(1); }
 console.log('perf_overlay_shot: PASS');
 done(0);

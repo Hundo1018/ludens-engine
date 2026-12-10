@@ -153,6 +153,14 @@ jobs:
         if: matrix.group == 'b'
         run: pixi run -e wasm test-access-gpu
 
+      - name: "HUD text (#198): outline, shadow, kerning and tabular digits on lavapipe against the CPU model"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-text-gpu
+
+      - name: "Screen transitions (#212): fades, cross-fade, wipes, circle on lavapipe against the CPU model"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-transition-gpu
+
       - name: Texture checks (mip levels and triplanar, exact texels) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-texture
@@ -171,6 +179,9 @@ jobs:
       - name: Demo game in headless Chrome (software WebGPU), frames checked
         if: matrix.group == 'c'
         run: pixi run -e wasm game-shot
+      - name: "Offline build (#204): service worker cache, reload with the server down, the next build replaces it, headless Chrome"
+        if: matrix.group == 'c'
+        run: pixi run -e wasm test-offline
       - name: HUD text at 100 and 200 %, en and zh-TW, pseudo-localized, safe area (#116), headless Chrome
         if: matrix.group == 'c'
         run: pixi run -e wasm text-shot --no-build

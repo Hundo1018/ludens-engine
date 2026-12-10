@@ -11,6 +11,7 @@
     ludens import [FILE ...]            copy FILEs into the project's assets/, import every asset there (glTF, WAV)
     ludens pack [-o DIR]                the artifacts of the assets the scene names, by content hash, in DIR/assets
     ludens build --target web           build build/web (wasm64 module + JS + the scene's assets) and MANIFEST.sha256
+    ludens build --target web --offline the same with a service worker that caches it (#204)
     ludens capture <ticks> -o OUT.cap   record every tick;  ludens replay <file.cap>  verify it, naming the first bad frame
     ludens trace <ticks> -o OUT.json    step the scene with profiling spans on and write a Chrome trace (Perfetto) file
     ludens sheet <file>                 validate an event sheet (errors name the line and the event)
@@ -144,7 +145,7 @@ def cmd_build(a) -> int:
     rc = subprocess.run(["bash", str(ROOT / "scripts/build_wasm.sh")], cwd=ROOT, check=False, env=env).returncode
     if rc:
         return rc
-    rc = subprocess.run([sys.executable, str(ROOT / "scripts/build_web.py")], cwd=ROOT, check=False).returncode
+    rc = subprocess.run([sys.executable, str(ROOT / "scripts/build_web.py"), *(["--offline"] if a.offline else [])], cwd=ROOT, check=False).returncode
     if rc:
         return rc
     out = ROOT / "build/web"
@@ -155,6 +156,10 @@ def cmd_build(a) -> int:
         if rc:
             return rc
         print(f"build: packed {len(index)} asset(s) of {project}")
+        if a.offline:  # the worker's file list and version must cover the packed assets too
+            sys.path.insert(0, str(ROOT / "scripts"))
+            import offline_sw
+            offline_sw.write(out)
     lines = []
     total = 0
     for f in sorted((p for p in out.rglob("*") if p.is_file() and p.name != "MANIFEST.sha256"), key=lambda p: p.relative_to(out).as_posix()):  # by path string, so audio-LICENSE.txt sorts before audio/
@@ -324,6 +329,7 @@ def main() -> int:
     p = sp.add_parser("build", help="build the game: --target web writes build/web (module, JS, the project's assets, manifest)")
     p.add_argument("--target", choices=["web", "native", "android"], default="web")
     p.add_argument("--config", choices=["debug", "release"], default="release")
+    p.add_argument("--offline", action="store_true", help="add a service worker that caches the site, so it reloads offline (#204)")
     p.set_defaults(f=cmd_build)
     p = sp.add_parser("capture", help="step the scene and record every tick to a capture file")
     p.add_argument("ticks", type=int)

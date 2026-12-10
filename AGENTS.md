@@ -43,7 +43,7 @@ or commit them.
 | The shell that runs a game | `app/main.mojo` (`AppOf[M: GameMode, P: RenderPass, ...]`), render passes `docs/PIPELINES.md` |
 | ludens-core (physics, collision, ECS, navigation, AI, gameplay systems) | `build/deps/ludens-core/` after `bash scripts/deps.sh`, at the rev in `deps.lock` (not core's main). A Mojo game imports any public core module directly (`from gameplay.movement import Mover`); core's `scripts/exposure.toml` "pending" only means the C-ABI host cannot reach it |
 | A whole game in its own repository | ludens-playground (`frontier/`, `arena/`, `app/main.mojo`, `scripts/build_wasm.sh`) |
-| Why things are as they are | `docs/capability-gaps.md` (what game production needs and what is missing, ranked), `docs/audit-2026-11-response.md` (the November 2026 audit's findings and what was done) |
+| Why things are as they are | `docs/capability-gaps.md` (what game production needs and what is missing, ranked), `docs/audit-2026-11-response.md` (the November 2026 audit's findings and what was done), `docs/interaction-notes.md` (24 interaction design terms with engine code for each, and a checklist for a new API) |
 
 ## Features by need
 
@@ -54,7 +54,8 @@ or commit them.
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md`, `docs/audio-streaming.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound`; MP3 / FLAC music: `Mixer.add_stream`, `app_stream` |
 | Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`) |
 | Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
-| Save games | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state`, `platform/save_store.mojo` |
+| Rhythm games: audio clock, beat events, latency offsets and calibration, charts | `docs/rhythm.md` | `game/rhythm.mojo` (`BeatGrid`, `SongClock`, `TapCalibration`, `Chart`), `GameInput.audio` |
+| Save games, load-screen slot info (time, play time, summary, thumbnail) | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state` / `save_summary`, `platform/save_store.mojo`, `platform/save_meta.mojo` |
 | HUD, menus, buttons, text, images, nine-slice panels, progress bars | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`, `Ui.image_button`, `Ui.progress_bar`), `ui/image.mojo`, `ui/sdf_font.mojo`, `GameMode.hud`, `app/ui_images.mojo` |
 | 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py`, `game/scene2d.mojo` (`GameMode.sprite_atlases` / `scene2d`) |
 | 2D lights: ambient, point and spot lights per layer, lit skeleton meshes, normal maps, hard shadows from occluder segments | `docs/2d.md` (Lights) | `game/lights2d.mojo`, `SpritePass.lights`, `SpriteAtlas.normals` (`pack_atlas.py` manifest `normal`) |
@@ -77,9 +78,11 @@ or commit them.
 | Console, cheats, photo mode | `docs/console.md` | `game/console.mojo`, `game/photo_camera.mojo` |
 | Voice-over per line, lip sync visemes, subtitles timed to the clip | `docs/voice.md` | `game/voice.mojo`, `scripts/vo_import.py` |
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
+| Dialogue on screen: letter-by-letter reveal, backlog, auto play, skip read lines | `docs/dialogue.md` | core `gameplay/dialogue.mojo` (the graph), `game/dialogue_view.mojo` (`DialogueView`, `Typewriter`) |
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
 | Share sheet, local notifications, location | `docs/platform.md` "Share, notifications, location" | `game/services.mojo` (`Services.share` / `notify` / `location_start`) |
 | In-app purchases, subscriptions, ads, Play Games, in-app review | `docs/store-ads.md` | from a game: `game/services.mojo` (`Services`, `GameMode.service_requests` / `service_results`); seams `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`; host `app/game_services.mojo`; fake web services `?services=fake` |
+| Offline web build (service worker), local against cloud save conflicts | `docs/offline.md` | `scripts/offline_sw.py` (`ludens build --target web --offline`), `platform/save_sync.mojo` (`compare_saves`) |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
 | Mods: wasm32 modules in their own checked instances, a versioned import list | `docs/mods.md` | `shell/web/mod_host.mjs`, `shell/web/mod_api.h`, `scripts/build_mod.py` |
 | Live operations: signed remote config, A/B buckets, content packs, server check of a submitted run | `docs/live-ops.md` | `platform/live_ops.mojo`, `game/remote_config.mojo`, `game/score_check.mojo`, `shell/web/live_host.mjs`, `scripts/live_ops.py` |
@@ -92,6 +95,10 @@ or commit them.
 | Releases: versions, player changelog, checks, upload to Steam, itch.io, Google Play | `docs/release.md` | `scripts/release.py` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
 | Streaming assets at run time: priorities, byte budgets, placeholders, memory cap | `docs/streaming.md` | `game/streaming.mojo` (`StreamSet`), `shell/web/stream_host.mjs` |
+| Display settings: window mode, render scale, vsync, fps cap | `docs/display.md` | `game/display.mojo` (`DisplaySettings`, `FrameCap`), `app_display_set` |
+| App icons, start screen, Steam Deck text size check | `docs/display.md` | `scripts/assets/make_icons.py`, `ui/legibility.mojo` (`legibility`) |
+| Screen transitions: fade, cross-fade, wipe | `docs/transitions.md` | `game/transition.mojo`, `app/transition_post.mojo` (`TransitionPost`), `GameMode.transition` |
+| Memory: wasm linear memory, peak, growth, bytes per asset kind; Aseprite import | `docs/memory.md` | `app/memory_report.mojo`, `app_memory_report`, `scripts/assets/convert_aseprite.py` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
 | Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |
 

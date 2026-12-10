@@ -81,6 +81,8 @@ that exact frame inside a block. A bar is `round(60 / bpm * beats * rate)` frame
 same offset inside its loop. Clips are held in memory as PCM. Long music and ambience can instead stream from an MP3 or FLAC file (`Mixer.add_stream`,
 `play_stream`; `docs/audio-streaming.md`, #142).
 
+A rhythm game reads the time heard and the beats from `GameInput.audio` and `game/rhythm.mojo`: `docs/rhythm.md`.
+
 ## Loudness
 
 `LoudnessMeter` follows ITU-R BS.1770-4 at 48 kHz: the published K-weighting coefficients, 400 ms windows every 100 ms, the

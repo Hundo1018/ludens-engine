@@ -261,6 +261,12 @@ struct Mixer(Movable):
     def stop_stream(mut self, id: Int):
         if id >= 0 and id < len(self.streams):
             self.streams[id].stop()
+    def clip_bytes(self) -> Int:
+        """Bytes of every registered clip (interleaved stereo f32)."""
+        var n = 0
+        for c in self.clips:
+            n += len(c) * 4
+        return n
 
     def clip_id(self, name: String) -> Int:
         for i in range(len(self.clip_names)):

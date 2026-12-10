@@ -3,7 +3,8 @@ the rectangles they lay out to. Standard library only. The unit tests and the na
 (`app/ui_parity.mojo`) share them, so both look at the same trees."""
 from ui.batch import build_batch
 from ui.geom import Insets, Rect
-from ui.draw import Color
+from ui.draw import Color, TextStyle
+from ui.immediate import Ui
 from ui.layout import COLUMN, ROW, Node, Tree
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont, append_text, hash_bytes, render_text
 
@@ -77,6 +78,50 @@ def layout_parity_hash(seed: UInt64, trees: Int) raises -> UInt64:
         t.layout(rt, Rect(0, 0, 500, 400))
         all_hash = (all_hash ^ hash_tree(t)) * UInt64(0x100000001B3)
     return all_hash
+
+
+def scroll_parity_hash() -> UInt64:
+    """ScrollState (#201) through a fling with friction and snap points, a pull past the top with overscroll, and a 2D pan,
+    stepped at 60 frames a second; the hash of every frame's position and velocity (native == wasm64: `ui-same`)."""
+    from ui.scroll import ScrollState, ScrollState2
+
+    var acc = UInt64(0xCBF29CE484222325)
+    var dt = Float32(1000.0 / 60.0)
+    var a = ScrollState()
+    a.set_extent(5000, 300)
+    a.friction = 0.997
+    for k in range(20):
+        a.snap.append(Float32(k) * 250)
+    var t = Float32(0)
+    for _ in range(6):
+        t += dt
+        a.drag(13.5, t)
+    a.release(t)
+    for _ in range(240):
+        a.step(dt)
+        acc = fnv(fnv(acc, a.pos), a.vel)
+    var o = ScrollState()
+    o.set_extent(800, 300)
+    o.overscroll = 70
+    for _ in range(12):
+        t += dt
+        o.drag(-17.25, t)
+    o.release(t)
+    for _ in range(120):
+        o.step(dt)
+        acc = fnv(acc, o.pos)
+    var m = ScrollState2()
+    m.set_extent(4000, 3000, 800, 600)
+    m.x.friction = 0.996
+    m.y.friction = 0.996
+    for _ in range(5):
+        t += dt
+        m.drag(11.0, 7.5, t)
+    m.release(t)
+    for _ in range(200):
+        m.step(dt)
+        acc = fnv(fnv(acc, m.x.pos), m.y.pos)
+    return acc
 
 
 def widget_parity_hash() raises -> UInt64:
@@ -158,13 +203,14 @@ def widget_parity_hash() raises -> UInt64:
 
 
 comptime FONT_PARITY_TEXT = "臺灣繁體中文 Taiwan 永遠，「你好」😀 ÅÉÎÕÜ 0123"
-comptime FONT_PARITY_VALUES = 6
+comptime FONT_PARITY_VALUES = 7
 
 
 def font_parity_hashes(var file: List[UInt8]) raises -> List[UInt64]:
-    """Six values from an `.lfont` file's bytes, for the native / wasm64 comparison (`app/font_parity.mojo`): a hash of the
+    """Seven values from an `.lfont` file's bytes, for the native / wasm64 comparison (`app/font_parity.mojo`): a hash of the
     glyph table, the hash of the rasterised sample text at 16, 24 and 48 px, a hash of the glyph quads of the sample wrapped
-    to 200 px at 20 px, and the number of missing glyphs that wrapped layout counted."""
+    to 200 px at 20 px, the number of missing glyphs that wrapped layout counted, and (#198) the sample with kerning, tabular
+digits, a 1.5 px outline and a shadow rasterised at 24 px."""
     var font = SdfFont(file^)
     var out = List[UInt64]()
     var h = UInt64(0xCBF29CE484222325)
@@ -186,4 +232,21 @@ def font_parity_hashes(var file: List[UInt8]) raises -> List[UInt64]:
         vh = fnv(vh, verts[i])
     out.append(vh)
     out.append(UInt64(font.missing))
+    var st = TextStyle()  # #198: every option at once
+    st.kerning = True
+    st.tabular_digits = True
+    st.outline_px = 1.5
+    st.shadow_dx = 2
+    st.shadow_dy = 2
+    out.append(hash_bytes(render_text(font, FONT_PARITY_TEXT + " AVATAR To 1188", 24, 600, 640, 80, st)))
+    return out^
+
+
+def check_min_target(ui: Ui, min_px: Float32) -> List[Int]:
+    """The ids of this frame's widgets (as `Ui.ids` lists them) whose pointer area (drawn rectangle plus `hit_pad`) is narrower or
+    shorter than `min_px`; empty when every target is large enough (#17: 44 px on a phone, 48 dp on Android)."""
+    var out = List[Int]()
+    for i in range(len(ui.hits)):
+        if ui.hits[i].w < min_px or ui.hits[i].h < min_px:
+            out.append(ui.ids[i])
     return out^

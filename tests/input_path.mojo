@@ -1,6 +1,6 @@
 """The shell's input path with the real device struct: events into wgpu's `InputState`, `app/controls.read_frame` into
 `InputFrame`, `game/controls` into an `Intent`, frame by frame as `App.frame` does it. Native only: `pixi run -e wasm test-game`."""
-from controls import read_frame
+from controls import ACTION_CANCEL, InputTimes, pointer_state, read_frame
 from game.controls import Controls
 from game.intent import Intent
 from wgpu.rendercanvas.glfw import MojoInputEvent
@@ -103,6 +103,23 @@ def main() raises:
     input.release_all()
     i = frame(ctl, input)
     c.ok(i.forward == 0 and i.right == 0 and not i.jump, "after a focus loss nothing is held")
+
+    # a pointer cancel (#203) through the host's event path: InputState sees an up, the frame sees a cancel, the next frame none
+    var times = InputTimes()
+    var pin = InputState()
+    pin.process_event(MojoInputEvent(CURSOR, 0, 0, 0, 100.0, 50.0))
+    pin.process_event(MojoInputEvent(BUTTON, 0, times.record(BUTTON, 0, DOWN, 4.0), 0, 100.0, 50.0))
+    var p0 = pointer_state(pin, 200.0, 100.0, times)
+    c.ok(p0.pressed and p0.down and p0.press_ms == 4.0 and p0.nx() == 0.5 and p0.ny() == 0.5, "mouse down at (100, 50) of 200 x 100, 4 ms in")
+    pin.begin_frame()
+    times.clear()
+    var act = times.record(BUTTON, 0, ACTION_CANCEL, 9.0)
+    pin.process_event(MojoInputEvent(BUTTON, 0, act, 0, 100.0, 50.0))
+    var p1 = pointer_state(pin, 200.0, 100.0, times)
+    c.ok(act == UP and p1.released and not p1.down and p1.cancelled, "cancel: released, not held, and marked cancelled")
+    pin.begin_frame()
+    times.clear()
+    c.ok(not pointer_state(pin, 200.0, 100.0, times).cancelled, "the mark lasts one frame")
 
     print("input_path:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:

@@ -66,6 +66,52 @@ comptime BUTTON_AXIS_THRESHOLD = 0.5  # an axis bound to a button counts as held
 comptime PROFILE_HEADER = "ludens-profile 1"
 comptime MAP_HEADER = "ludens-actions 1"
 
+comptime TRIGGER_PRESS = 0  # down while held (the default)
+comptime TRIGGER_HOLD = 1  # down once held for hold_ms
+comptime TRIGGER_DOUBLE = 2  # down from a second press within window_ms of the first, while that press is held
+comptime TRIGGER_TOGGLE = 3  # each press flips down
+comptime HOLD_MS_DEFAULT = 300.0
+comptime WINDOW_MS_DEFAULT = 250.0
+comptime FRAME_MS_DEFAULT = 1000.0 / 60.0
+
+
+def trigger_name(t: Int) -> String:
+    if t == TRIGGER_HOLD:
+        return "hold"
+    if t == TRIGGER_DOUBLE:
+        return "double"
+    if t == TRIGGER_TOGGLE:
+        return "toggle"
+    return "press"
+
+
+def trigger_of(name: String) -> Int:
+    """The trigger called `name`, or -1."""
+    if name == "press":
+        return TRIGGER_PRESS
+    if name == "hold":
+        return TRIGGER_HOLD
+    if name == "double":
+        return TRIGGER_DOUBLE
+    if name == "toggle":
+        return TRIGGER_TOGGLE
+    return -1
+
+
+def _on_off(v: String) raises -> Bool:
+    if v == "on":
+        return True
+    if v == "off":
+        return False
+    raise Error("`" + v + "` is not on or off")
+
+
+def _num(v: String) raises -> Float64:
+    try:
+        return Float64(v)
+    except:
+        raise Error("`" + v + "` is not a number")
+
 
 def pad_button_key(device: Int, button: Int) -> Int:
     """The key code a gamepad (or on-screen pad) button is sent as."""
@@ -287,6 +333,7 @@ struct InputFrame(Copyable, Movable):
     var mouse_dy: Float64
     var edge_ms: List[Float64]  # per key code: ms into the frame's window of its first press, -1 = none or no time sent
     var mouse_edge_ms: List[Float64]
+    var dt_ms: Float64  # the frame's length: hold and double-press timers and input buffers advance by it
 
     def __init__(out self):
         self.down = List[Bool](length=MAX_KEYS, fill=False)
@@ -298,6 +345,7 @@ struct InputFrame(Copyable, Movable):
         self.mouse_dy = 0.0
         self.edge_ms = List[Float64](length=MAX_KEYS, fill=-1.0)
         self.mouse_edge_ms = List[Float64](length=MAX_MOUSE, fill=-1.0)
+        self.dt_ms = FRAME_MS_DEFAULT
 
     def press(mut self, key: Int):
         """Held, and went down this frame."""
@@ -338,6 +386,19 @@ struct Action(Copyable, Movable):
     var deadzone: Float64  # stick only: fraction of full travel that reads as zero
     var curve: Float64  # stick only: exponent applied to the length after the dead zone (1 = linear)
     var buffer_ms: Float64  # button only: how long a press stays pending for the game
+    var trigger: Int  # button only: TRIGGER_*
+    var trigger_default: Int
+    var hold_ms: Float64  # trigger=hold: how long the button is held before the action is down
+    var window_ms: Float64  # trigger=double: the longest gap between the two presses
+    var press_at: Float64  # button bound to an axis: the value that presses it ...
+    var release_at: Float64  # ... and the value under which it lets go (hysteresis)
+    var invert_x: Bool  # look only
+    var invert_y: Bool
+    var sensitivity: Float64  # look only: pixels are multiplied by it
+    var invert_x_default: Bool
+    var invert_y_default: Bool
+    var sensitivity_default: Float64
+    var context: Int  # the context (index into ActionMap.contexts) the action belongs to
     var bindings: List[SlotBinding]
     var defaults: List[SlotBinding]
     # this frame
@@ -347,6 +408,14 @@ struct Action(Copyable, Movable):
     var x: Float64
     var y: Float64
     var press_ms: Float64  # ms into the frame's window of the press (the earliest bound source's); 0 when no source sent a time; -1 = no press
+    # trigger state
+    var raw_was: Bool  # the sources were held last frame
+    var timer_ms: Float64  # hold: time held; double: time since the first press
+    var armed: Bool  # double: a first press is waiting for its second
+    var latched: Bool  # held while blocked or since a context change: ignored until let go
+    var toggled: Bool
+    var second: Bool  # double: the second press is still held
+    var buffer: InputBuffer
 
     def __init__(out self, name: String, kind: Int):
         self.name = name
@@ -354,6 +423,19 @@ struct Action(Copyable, Movable):
         self.deadzone = 0.0
         self.curve = 1.0
         self.buffer_ms = 0.0
+        self.trigger = TRIGGER_PRESS
+        self.trigger_default = TRIGGER_PRESS
+        self.hold_ms = HOLD_MS_DEFAULT
+        self.window_ms = WINDOW_MS_DEFAULT
+        self.press_at = BUTTON_AXIS_THRESHOLD
+        self.release_at = BUTTON_AXIS_THRESHOLD
+        self.invert_x = False
+        self.invert_y = False
+        self.sensitivity = 1.0
+        self.invert_x_default = False
+        self.invert_y_default = False
+        self.sensitivity_default = 1.0
+        self.context = 0
         self.bindings = List[SlotBinding]()
         self.defaults = List[SlotBinding]()
         self.down = False
@@ -362,6 +444,103 @@ struct Action(Copyable, Movable):
         self.x = 0.0
         self.y = 0.0
         self.press_ms = -1.0
+        self.raw_was = False
+        self.timer_ms = 0.0
+        self.armed = False
+        self.latched = False
+        self.toggled = False
+        self.second = False
+        self.buffer = InputBuffer()
+
+    def clear_state(mut self):
+        """Nothing held, no timer, no pending press: what an action is while a context blocks it."""
+        self.down = False
+        self.pressed = False
+        self.released = False
+        self.x = 0.0
+        self.y = 0.0
+        self.press_ms = -1.0
+        self.timer_ms = 0.0
+        self.armed = False
+        self.toggled = False
+        self.second = False
+        self.buffer = InputBuffer()
+
+
+@fieldwise_init
+struct InputContext(Copyable, Movable):
+    """A set of actions that are live together (`context menu over=gameplay block=move,look`). Pushed over others, it blocks the
+    actions of the contexts under it that `block` names (`*` = all of them)."""
+    var name: String
+    var over: String  # the context that must be on the stack when this one is pushed ("" = any)
+    var block: List[String]
+    var block_all: Bool
+
+
+def _set_attr(contexts: List[InputContext], mut a: Action, key: String, val: String, kind_name: String) raises:
+    var kind = a.kind
+    if key == "context":
+        var c = -1
+        for i in range(1, len(contexts)):
+            if contexts[i].name == val:
+                c = i
+        if c < 1:
+            raise Error("`" + val + "` is not a context defined above")
+        a.context = c
+    elif key == "deadzone" and kind == KIND_STICK:
+        var f = _num(val)
+        if f < 0.0 or f >= 1.0:
+            raise Error("deadzone is 0 up to (not including) 1")
+        a.deadzone = f
+    elif key == "curve" and kind == KIND_STICK:
+        var f = _num(val)
+        if f <= 0.0:
+            raise Error("curve is an exponent above 0")
+        a.curve = f
+    elif key == "buffer_ms" and kind == KIND_BUTTON:
+        var f = _num(val)
+        if f < 0.0 or f > 1000.0:
+            raise Error("buffer_ms is 0 to 1000")
+        a.buffer_ms = f
+    elif key == "trigger" and kind == KIND_BUTTON:
+        var t = trigger_of(val)
+        if t < 0:
+            raise Error("trigger is press, hold, double or toggle, not `" + val + "`")
+        a.trigger = t
+    elif key == "hold_ms" and kind == KIND_BUTTON:
+        var f = _num(val)
+        if f < 0.0 or f > 10000.0:
+            raise Error("hold_ms is 0 to 10000")
+        a.hold_ms = f
+    elif key == "window_ms" and kind == KIND_BUTTON:
+        var f = _num(val)
+        if f <= 0.0 or f > 2000.0:
+            raise Error("window_ms is above 0, up to 2000")
+        a.window_ms = f
+    elif (key == "press" or key == "release") and kind == KIND_BUTTON:
+        var f = _num(val)
+        if f <= 0.0 or f >= 1.0:
+            raise Error(key + " is an axis value above 0 and below 1")
+        if key == "press":
+            a.press_at = f
+            if a.release_at > f:
+                a.release_at = f
+        else:
+            if f > a.press_at:
+                raise Error("release (" + val + ") must not be above press (" + String(a.press_at) + ")")
+            a.release_at = f
+    elif (key == "invert_x" or key == "invert_y") and kind == KIND_LOOK:
+        if key == "invert_x":
+            a.invert_x = _on_off(val)
+        else:
+            a.invert_y = _on_off(val)
+    elif key == "sensitivity" and kind == KIND_LOOK:
+        var f = _num(val)
+        if f <= 0.0 or f > 20.0:
+            raise Error("sensitivity is above 0, up to 20")
+        a.sensitivity = f
+    else:
+        raise Error("`" + key + "` is not an attribute of a " + kind_name)
 
 
 def shape_stick(x: Float64, y: Float64, deadzone: Float64, curve: Float64) -> Tuple[Float64, Float64]:
@@ -383,12 +562,91 @@ struct ActionMap(Copyable, Movable):
     var primed: Bool  # the first pointer event reports a move from (0, 0); it is not a camera turn
     var key_labels: List[String]  # layout labels: "KeyW=Z" pairs a shell can fill from the keyboard layout map
     var _prev_axis_down: List[Bool]  # per action: the last frame's held state, for axis-bound buttons
+    var contexts: List[InputContext]  # declared contexts; without `context` rows one implicit context ""
+    var stack: List[Int]  # the live contexts, bottom first; the first declared one is always at the bottom
 
     def __init__(out self):
         self.actions = List[Action]()
         self.primed = False
         self.key_labels = List[String]()
         self._prev_axis_down = List[Bool]()
+        self.contexts = List[InputContext]()
+        self.contexts.append(InputContext("", "", List[String](), False))
+        self.stack = List[Int]()
+        self.stack.append(0)
+
+    # ------------------------------------------------------------------ contexts
+    def context_index(self, name: String) -> Int:
+        for i in range(len(self.contexts)):
+            if self.contexts[i].name == name:
+                return i
+        return -1
+
+    def context(self) -> String:
+        """The name of the context on top of the stack."""
+        return self.contexts[self.stack[len(self.stack) - 1]].name
+
+    def push_context(mut self, name: String) raises:
+        """Make `name` live on top of the others. Raises for an unknown context, or when its `over` context is not on the stack.
+        A button held at the push is ignored until it is let go, in every action, so the press that opened a menu does not also
+        act in it."""
+        var c = self.context_index(name)
+        if c < 0:
+            raise Error("no input context `" + name + "`")
+        var over = self.contexts[c].over
+        if over.byte_length() > 0:
+            var oi = self.context_index(over)
+            var found = False
+            for k in range(len(self.stack)):
+                if self.stack[k] == oi:
+                    found = True
+            if not found:
+                raise Error("input context `" + name + "` goes over `" + over + "`, which is not live")
+        self.stack.append(c)
+        self._latch_held()
+
+    def pop_context(mut self) -> Bool:
+        """Take the top context off; False (and nothing changes) when only the bottom one is left."""
+        if len(self.stack) <= 1:
+            return False
+        _ = self.stack.pop()
+        self._latch_held()
+        return True
+
+    def _latch_held(mut self):
+        for i in range(len(self.actions)):
+            if self.actions[i].kind == KIND_BUTTON and self.actions[i].raw_was:
+                self.actions[i].latched = True
+
+    def active(self, i: Int) -> Bool:
+        """Action `i` is live: its context is on the stack and no context above it blocks it."""
+        var ctx = self.actions[i].context
+        var at = -1
+        for k in range(len(self.stack)):
+            if self.stack[k] == ctx:
+                at = k
+        if at < 0:
+            return False
+        for k in range(at + 1, len(self.stack)):
+            ref c = self.contexts[self.stack[k]]
+            if c.block_all:
+                return False
+            for b in range(len(c.block)):
+                if c.block[b] == self.actions[i].name:
+                    return False
+        return True
+
+    # ------------------------------------------------------------------ input buffer
+    def take(mut self, name: String) -> Bool:
+        """True once per press of a button action while its `buffer_ms` window is open (a press in an earlier frame still counts
+        until the window ends); consumes it."""
+        var i = self.index(name)
+        return i >= 0 and self.actions[i].buffer.take()
+
+    def buffered(self, name: String) -> Bool:
+        """A press of the action is pending in its buffer (what `take` would answer, without consuming it)."""
+        var i = self.index(name)
+        return i >= 0 and self.actions[i].buffer.live()
 
     # ------------------------------------------------------------------ lookup
     def index(self, name: String) -> Int:
@@ -491,26 +749,31 @@ struct ActionMap(Copyable, Movable):
                 var edge = False
                 var axis_held = False
                 var at = -1.0
+                var axis_prev = self._prev_axis_down[i]
                 for s in range(len(self.actions[i].bindings)):
                     var b = self.actions[i].bindings[s].b
-                    if self._held(b, f):
-                        held = True
-                        if b.analog:
+                    if b.analog and b.device != DEV_MOUSE:
+                        # hysteresis: pressed past press_at, let go under release_at (both 0.5 by default)
+                        var v = self._analog(b, f)
+                        var on = v >= self.actions[i].release_at if axis_prev else v > self.actions[i].press_at
+                        if axis_prev and self.actions[i].release_at == self.actions[i].press_at:
+                            on = v > self.actions[i].press_at  # the single threshold of before: strictly above it
+                        if on:
+                            held = True
                             axis_held = True
+                    elif self._held(b, f):
+                        held = True
                     if self._edge(b, f):
                         edge = True
                         var t = self._edge_ms(b, f)
                         if t >= 0.0 and (at < 0.0 or t < at):
                             at = t
-                var was = self.actions[i].down
-                if axis_held and not self._prev_axis_down[i] and not was:
+                var raw_was = self.actions[i].raw_was
+                if axis_held and not axis_prev and not raw_was:
                     edge = True
                 self._prev_axis_down[i] = axis_held
-                self.actions[i].pressed = edge or (held and not was)
-                self.actions[i].released = was and not held
-                self.actions[i].down = held
-                self.actions[i].x = 1.0 if held else 0.0
-                self.actions[i].press_ms = (at if at >= 0.0 else 0.0) if self.actions[i].pressed else -1.0
+                self.actions[i].raw_was = held
+                self._step_button(i, held, edge or (held and not raw_was), at, f.dt_ms)
             elif kind == KIND_STICK:
                 var up = False
                 var dn = False
@@ -537,6 +800,9 @@ struct ActionMap(Copyable, Movable):
                             lf = True
                         elif sb.slot == SLOT_RIGHT:
                             rt = True
+                if not self.active(i):
+                    self.actions[i].clear_state()
+                    continue
                 var dx = (1.0 if rt else 0.0) - (1.0 if lf else 0.0)
                 var dy = (1.0 if up else 0.0) - (1.0 if dn else 0.0)
                 var shaped = shape_stick(ax, ay, self.actions[i].deadzone, self.actions[i].curve)
@@ -557,14 +823,77 @@ struct ActionMap(Copyable, Movable):
                     var b = self.actions[i].bindings[s].b
                     if b.device == DEV_MOUSE and b.analog and f.mouse_down[b.code]:
                         drag = True
-                if self.primed and drag:
-                    self.actions[i].x = f.mouse_dx
-                    self.actions[i].y = f.mouse_dy
+                if self.primed and drag and self.active(i):
+                    var sx = -self.actions[i].sensitivity if self.actions[i].invert_x else self.actions[i].sensitivity
+                    var sy = -self.actions[i].sensitivity if self.actions[i].invert_y else self.actions[i].sensitivity
+                    self.actions[i].x = f.mouse_dx * sx if sx != 1.0 else f.mouse_dx
+                    self.actions[i].y = f.mouse_dy * sy if sy != 1.0 else f.mouse_dy
                 else:
                     self.actions[i].x = 0.0
                     self.actions[i].y = 0.0
         if f.mouse_dx != 0.0 or f.mouse_dy != 0.0:
             self.primed = True
+
+    def _step_button(mut self, i: Int, held: Bool, raw_pressed: Bool, at: Float64, dt_ms: Float64):
+        """The trigger of button action `i`, from its sources' held state and press edge this frame."""
+        var live = self.active(i)
+        ref a = self.actions[i]
+        var was = a.down
+        a.buffer.age(dt_ms)
+        if not live:
+            a.clear_state()
+            a.released = was
+            a.latched = held  # a press made while blocked does not act once unblocked, until it is let go
+            return
+        if a.latched:
+            if held:
+                a.down = False
+                a.pressed = False
+                a.released = was
+                a.x = 0.0
+                a.press_ms = -1.0
+                return
+            a.latched = False
+        var down = held
+        var pressed = raw_pressed
+        if a.trigger == TRIGGER_HOLD:
+            if raw_pressed:
+                a.timer_ms = 0.0
+            elif held:
+                a.timer_ms += dt_ms
+            down = held and a.timer_ms >= a.hold_ms - 1e-6  # 12 frames of 1000 / 60 ms are 200 ms, not 199.99999
+            pressed = down and not was
+        elif a.trigger == TRIGGER_DOUBLE:
+            if a.armed:
+                a.timer_ms += dt_ms
+            pressed = False
+            if raw_pressed:
+                if a.armed and a.timer_ms <= a.window_ms:
+                    pressed = True
+                    a.armed = False
+                    a.second = True
+                else:
+                    a.armed = True
+                    a.timer_ms = 0.0
+            elif a.armed and a.timer_ms > a.window_ms:
+                a.armed = False
+            if not held:
+                a.second = False
+            down = a.second
+        elif a.trigger == TRIGGER_TOGGLE:
+            if raw_pressed:
+                a.toggled = not a.toggled
+            down = a.toggled
+            pressed = down and not was
+        a.down = down
+        a.pressed = pressed
+        a.released = was and not down
+        a.x = 1.0 if down else 0.0
+        if pressed:
+            a.press_ms = (at if at >= 0.0 else 0.0) if raw_pressed else 0.0
+            a.buffer.press(a.buffer_ms)
+        else:
+            a.press_ms = -1.0
 
     def release_all(mut self):
         """Focus was lost: nothing is held any more."""
@@ -575,6 +904,11 @@ struct ActionMap(Copyable, Movable):
             self.actions[i].x = 0.0
             self.actions[i].y = 0.0
             self.actions[i].press_ms = -1.0
+            self.actions[i].raw_was = False
+            self.actions[i].timer_ms = 0.0
+            self.actions[i].armed = False
+            self.actions[i].second = False
+            self.actions[i].latched = False
 
     # ------------------------------------------------------------------ parsing
     @staticmethod
@@ -614,32 +948,47 @@ struct ActionMap(Copyable, Movable):
                 else:
                     raise Error(ln + ": the kind of `" + w[1] + "` is `" + w[2] + "`; use button, stick or look")
                 var a = Action(w[1], kind)
+                a.context = 0 if len(m.contexts) == 1 else 1  # the first declared context, else the implicit one
                 for k in range(3, len(w)):
                     var eq = w[k].find("=")
                     if eq < 0:
                         raise Error(ln + ": `" + w[k] + "` is not key=value")
                     var key = String(w[k][byte=:eq])
                     var val = String(w[k][byte = eq + 1 :])
-                    var f = Float64(0)
                     try:
-                        f = Float64(val)
-                    except:
-                        raise Error(ln + ": `" + val + "` is not a number")
-                    if key == "deadzone" and kind == KIND_STICK:
-                        if f < 0.0 or f >= 1.0:
-                            raise Error(ln + ": deadzone is 0 up to (not including) 1")
-                        a.deadzone = f
-                    elif key == "curve" and kind == KIND_STICK:
-                        if f <= 0.0:
-                            raise Error(ln + ": curve is an exponent above 0")
-                        a.curve = f
-                    elif key == "buffer_ms" and kind == KIND_BUTTON:
-                        if f < 0.0 or f > 1000.0:
-                            raise Error(ln + ": buffer_ms is 0 to 1000")
-                        a.buffer_ms = f
-                    else:
-                        raise Error(ln + ": `" + key + "` is not an attribute of a " + w[2])
+                        _set_attr(m.contexts, a, key, val, w[2])
+                    except e:
+                        raise Error(ln + ": " + String(e))
+                a.trigger_default = a.trigger
+                a.invert_x_default = a.invert_x
+                a.invert_y_default = a.invert_y
+                a.sensitivity_default = a.sensitivity
                 m.actions.append(a^)
+            elif w[0] == "context":
+                if len(w) < 2:
+                    raise Error(ln + ": expected `context <name> [over=<context>] [block=<action>,...|*]`")
+                if len(m.actions) > 0:
+                    raise Error(ln + ": `context` rows come before the actions")
+                if m.context_index(w[1]) >= 1:
+                    raise Error(ln + ": context `" + w[1] + "` is defined twice")
+                var c = InputContext(w[1], "", List[String](), False)
+                for k in range(2, len(w)):
+                    if w[k].startswith("over="):
+                        c.over = String(w[k][byte=5:])
+                        if m.context_index(c.over) < 1:
+                            raise Error(ln + ": `" + c.over + "` is not a context defined above")
+                    elif w[k].startswith("block="):
+                        var list = String(w[k][byte=6:])
+                        if list == "*":
+                            c.block_all = True
+                        else:
+                            for nm in list.split(","):
+                                c.block.append(String(nm))
+                    else:
+                        raise Error(ln + ": `" + w[k] + "` is not over=<context> or block=<actions>")
+                m.contexts.append(c^)
+                if len(m.contexts) == 2:
+                    m.stack[0] = 1  # the first declared context is the bottom one
             elif w[0] == "bind":
                 if len(w) != 3:
                     raise Error(ln + ": expected `bind <action>[.<slot>] <source>`")
@@ -660,9 +1009,13 @@ struct ActionMap(Copyable, Movable):
                 m._check_fits(ai, slot, b, ln)
                 m.actions[ai].bindings.append(SlotBinding(slot, b))
             else:
-                raise Error(ln + ": `" + w[0] + "` is not `action` or `bind`")
+                raise Error(ln + ": `" + w[0] + "` is not `context`, `action` or `bind`")
         if first:
             raise Error("empty: the first row must be `" + MAP_HEADER + "`")
+        for c in range(1, len(m.contexts)):
+            for b in range(len(m.contexts[c].block)):
+                if m.index(m.contexts[c].block[b]) < 0:
+                    raise Error("context `" + m.contexts[c].name + "` blocks `" + m.contexts[c].block[b] + "`, which is not an action")
         for i in range(len(m.actions)):
             m.actions[i].defaults = m.actions[i].bindings.copy()
         return m^
@@ -752,7 +1105,50 @@ struct ActionMap(Copyable, Movable):
                     for k in range(len(now)):
                         line += " " + now[k]
                     out += line + "\n"
+        out += self.option_rows()
         return out^
+
+    def option_rows(self) -> String:
+        """The player's settings that differ from the map's: `set sprint.trigger toggle`, `set look.invert_y on`, `set look.sensitivity 1.5`."""
+        var out = String()
+        for i in range(len(self.actions)):
+            ref a = self.actions[i]
+            if a.trigger != a.trigger_default:
+                out += "set " + a.name + ".trigger " + trigger_name(a.trigger) + "\n"
+            if a.invert_x != a.invert_x_default:
+                out += "set " + a.name + ".invert_x " + ("on" if a.invert_x else "off") + "\n"
+            if a.invert_y != a.invert_y_default:
+                out += "set " + a.name + ".invert_y " + ("on" if a.invert_y else "off") + "\n"
+            if a.sensitivity != a.sensitivity_default:
+                out += "set " + a.name + ".sensitivity " + String(a.sensitivity) + "\n"
+        return out^
+
+    def set_option(mut self, action: String, option: String, value: String) raises:
+        """A player's setting on one action: `trigger` (press, hold, double, toggle), `toggle` (on = trigger toggle, off = the
+        map's trigger), `invert_x` / `invert_y` (on, off), `sensitivity` (above 0, up to 20). Raises for anything else."""
+        var ai = self.index(action)
+        if ai < 0:
+            raise Error("no action `" + action + "`")
+        var ctxs = self.contexts.copy()
+        ref a = self.actions[ai]
+        if option == "toggle" and a.kind == KIND_BUTTON:
+            a.trigger = TRIGGER_TOGGLE if _on_off(value) else a.trigger_default
+        elif option == "trigger" or option == "invert_x" or option == "invert_y" or option == "sensitivity":
+            var kind_name = "button" if a.kind == KIND_BUTTON else ("stick" if a.kind == KIND_STICK else "look")
+            _set_attr(ctxs, a, option, value, kind_name)
+        else:
+            raise Error("`" + option + "` is not a setting of `" + action + "`")
+        a.toggled = False
+        a.timer_ms = 0.0
+        a.armed = False
+
+    def reset_options(mut self):
+        """Every player setting back to the map's."""
+        for i in range(len(self.actions)):
+            self.actions[i].trigger = self.actions[i].trigger_default
+            self.actions[i].invert_x = self.actions[i].invert_x_default
+            self.actions[i].invert_y = self.actions[i].invert_y_default
+            self.actions[i].sensitivity = self.actions[i].sensitivity_default
 
     def load_profile(mut self, text: String) -> List[String]:
         """Put a profile over the current bindings. A row that is wrong (unknown action, slot or source) is skipped and named in
@@ -794,6 +1190,15 @@ struct ActionMap(Copyable, Movable):
                 problems.append(ln + ": no action `" + an + "`")
                 continue
             var sn = "main" if dot < 0 else String(w[1][byte = dot + 1 :])
+            if sn == "trigger" or sn == "toggle" or sn == "invert_x" or sn == "invert_y" or sn == "sensitivity":
+                if len(w) != 3:
+                    problems.append(ln + ": expected `set " + an + "." + sn + " <value>`")
+                    continue
+                try:
+                    self.set_option(an, sn, w[2])
+                except e:
+                    problems.append(ln + ": " + String(e))
+                continue
             var slot = slot_of(self.actions[ai].kind, sn)
             if slot < 0:
                 problems.append(ln + ": no slot `" + sn + "` on `" + an + "`")

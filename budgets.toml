@@ -20,6 +20,9 @@ texture_bytes = 30000000
 particles = 0
 bodies = 12
 ai_agents = 0
+# frames in the last 300 whose interval (app_frame's dt) was over 1.5 times 1000 / 60 ms (#200). The wasm64 run steps a fixed
+# 1 / 60 s, so it is 0 unless the frame accounting breaks; a browser run with real intervals reads it from the F3 overlay.
+long_frames = 0
 
 # p95 of a segment in ms, native on lavapipe. Wall clock on a shared runner is noisy, so a value above its budget only WARNS
 # (CI runs 3 native runs and judges the median one). `frame` is the CPU time of the frame's own work: step, scene, draw (encode and

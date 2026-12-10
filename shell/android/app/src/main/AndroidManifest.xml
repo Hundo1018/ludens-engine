@@ -17,7 +17,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
-    <application android:label="Ludens" android:hasCode="true" android:theme="@style/Theme.Ludens"
+    <application android:label="Ludens" android:icon="@mipmap/ic_launcher" android:hasCode="true" android:theme="@style/Theme.Ludens"
         android:appCategory="game">
         <!-- AdMob (AdsHost.java): the app id from build.gradle.kts (Google's test id unless ludens.admobAppId is set) -->
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
