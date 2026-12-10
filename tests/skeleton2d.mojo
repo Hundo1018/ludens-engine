@@ -3,10 +3,11 @@
 timelines (linear, stepped, Bezier, colour, image swap, a rotation through 180 degrees), the player's loops and
 crossfades, mirroring and y-sorting; meshes (scripts/assets/convert_spine.py --selftest --keep build/skel_selftest
 writes hero_mesh.lskel): the v2 reader, plain and weighted skinning, the sprites and mesh vertices a mesh slot
-gives, the mesh draw in SpriteBatch. `pixi run -e wasm test-2d` runs the converters first."""
+gives, the mesh draw in SpriteBatch; deform timelines (.lskel v3: per-influence offsets, linear and Bezier keys,
+blending). `pixi run -e wasm test-2d` runs the converters first."""
 from game.skeleton2d import (
     Mesh2D, Pose2D, Root2D, SkelPlayer, SkeletonData, World2D, bezier_ease, blend, parse_lskel, push_skeleton,
-    push_sprites, sample, setup_pose, skin, world,
+    push_sprites, sample, setup_pose, skin, skin_pose, world,
 )
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
 from game.sprites import DrawLayers, MESH_FLOATS, Sprite, SpriteBatch, SpriteMeshes, draw_order
@@ -213,6 +214,59 @@ def main() raises:
     world(md, mpose, froot, mwld)
     _ = push_skeleton(md, at, mpose, mwld, froot, 16.0, 1, 0, 0, mfl, mmf)
     ck.ok(near(Float64(mmf.verts[0]), 10.0 - xs[0], 1e-5), "flip_x mirrors the mesh about the root")
+    # deform (.lskel v3): animation "bend" pushes the arm mesh's tip vertices up 4 px (in the arm bone, turned -30
+    # degrees) and moves the plain mesh's last vertex 8 px along the arm at t = 0, back to 0 at t = 1000
+    ck.ok(len(md.deform_at) == 3 and md.deform_at[1] == 10 and md.deform_at[2] == 18 and len(mpose.deform) == 18, "deform offsets: 2 per influence, 10 for the arm mesh (5 influences), 8 for the plain one")
+    var bend = md.anim_index("bend")
+    var dp = setup_pose(md)
+    var bx = List[Float64]()
+    var by = List[Float64]()
+    var s30 = 0.5
+    var c30 = 0.8660254037844386
+    sample(md, bend, 500.0, dp)
+    skin_pose(md, 0, dp, mwld, root, bx, by)
+    ck.ok(near(bx[1] - xs[1], 0.25 * s30, 1e-6) and near(by[1] - ys[1], 0.25 * c30, 1e-6) and near(bx[0], xs[0], 1e-12) and near(bx[3], xs[3], 1e-12), "t = 500: arm vertex 1 moved 4 px along the arm bone's y (0.125, 0.2165); vertices 0 and 3 unchanged")
+    sample(md, bend, 250.0, dp)
+    skin_pose(md, 0, dp, mwld, root, bx, by)
+    ck.ok(near(by[2] - ys[2], 0.125 * c30, 1e-6), "t = 250: halfway on the linear key, 2 px")
+    sample(md, bend, 750.0, dp)
+    skin_pose(md, 0, dp, mwld, root, bx, by)
+    ck.ok(near(by[2] - ys[2], 0.25 * c30 * (1.0 - bezier_ease(0.5, 0.2, 0.25, 0.8, 1.0)), 1e-6), "t = 750: the Bezier key's curve (4.x times turned into fractions)")
+    var pm = md.attachments[plain].mesh
+    sample(md, bend, 500.0, dp)
+    var px = List[Float64]()
+    var py = List[Float64]()
+    skin_pose(md, pm, dp, mwld, root, px, py)
+    var sx0 = List[Float64]()
+    var sy0 = List[Float64]()
+    skin(md, md.meshes[pm], mwld, root, sx0, sy0)
+    ck.ok(near(px[3] - sx0[3], 0.25 * c30, 1e-6) and near(py[3] - sy0[3], -0.25 * s30, 1e-6), "plain mesh (3.8 / 4.0 layout): vertex 3 4 px along the arm bone's x at t = 500")
+    var d0 = setup_pose(md)
+    var d1 = setup_pose(md)
+    var dmix = setup_pose(md)
+    sample(md, bend, 500.0, d1)
+    blend(d0, d1, 0.25, dmix)
+    ck.ok(near(dmix.deform[3], 0.25 * d1.deform[3], 1e-12) and near(d1.deform[3], 0.25, 1e-9), "blend: deform offsets mix like positions")
+    var dsp = List[Sprite]()
+    var dmm = SpriteMeshes()
+    _ = push_skeleton(md, at, d1, mwld, root, 16.0, 1, 0, 0, dsp, dmm)
+    ck.ok(near(Float64(dmm.verts[4 * 1 + 1]), ys[1] + 0.25 * c30, 1e-5), "push_skeleton draws the deformed mesh")
+    # the DragonBones form of the same sample (convert_dragonbones.py --selftest --keep): weighted by bind poses, ffd
+    var dbm = parse_lskel(read_file("build/skel_selftest/hero_mesh_db.lskel"))
+    dbm.bind(at, 1)
+    var dbp = setup_pose(dbm)
+    sample(dbm, dbm.anim_index("bend"), 750.0, dbp)
+    var dbw = World2D()
+    world(dbm, dbp, root, dbw)
+    var gx = List[Float64]()
+    var gy = List[Float64]()
+    skin_pose(dbm, 0, dbp, dbw, root, gx, gy)
+    sample(md, bend, 750.0, dp)
+    skin_pose(md, 0, dp, mwld, root, bx, by)
+    var worst = 0.0
+    for k in range(4):
+        worst = max(worst, abs(gx[k] - bx[k]), abs(gy[k] - by[k]))
+    ck.ok(worst < 1e-6, String("DragonBones mesh + ffd at t = 750 skins to the Spine sample's vertices (worst ") + String(worst) + ")")
     var bad_mesh = Mesh2D(99)
     var mesh_raised = False
     try:

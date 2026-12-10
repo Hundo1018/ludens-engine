@@ -1,15 +1,18 @@
 """A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations.
 
-The file is `.latlas` v1, written by `scripts/assets/pack_atlas.py` (the same inputs give the same bytes). Nothing here
+The file is `.latlas` v1 (or v2 with a normal map page), written by `scripts/assets/pack_atlas.py` (the same inputs give the same bytes). Nothing here
 reads a file: callers pass the bytes, so the same code runs natively and in the wasm64 module.
 
 Format (little-endian, no padding except before the page):
 
-    magic b"LATL", u32 version = 1, u32 page width, u32 page height, u32 frame count, u32 animation count
+    magic b"LATL", u32 version (1, or 2 with a normal map), u32 page width, u32 page height, u32 frame count, u32 animation count
     each frame:      u32 name length, name (UTF-8), i32 x, y, w, h (pixels in the page, y down),
                      i32 pivot x, pivot y (pixels from the frame's top-left), u32 duration in ms
     each animation:  u32 name length, name, u32 mode (ANIM_LOOP, ANIM_ONCE, ANIM_PING_PONG), u32 n, n x u32 frame index
     the page:        starts on a 16-byte boundary, width * height * 4 bytes of RGBA8, rows top to bottom
+    v2 only:         the normal map page, width * height * 4 bytes right after the page: r, g, b = the surface normal
+                     * 0.5 + 0.5 (x right, y up, z out of the page, as image-space normal maps are drawn), a unused;
+                     frames packed without a normal map hold (128, 128, 255)
 
 Frame names: an image packed alone is named after its file stem; a cell of a sprite sheet is `<stem>/<index>`, row by
 row. A frame's duration is the time it shows in a flipbook (`game/flipbook.mojo`)."""
@@ -19,6 +22,7 @@ comptime ANIM_ONCE = 1  # 0 1 2 2 2 ...
 comptime ANIM_PING_PONG = 2  # 0 1 2 1 0 1 2 ...
 
 comptime LATLAS_VERSION = 1
+comptime LATLAS_VERSION_NORMALS = 2
 
 
 @fieldwise_init
@@ -52,6 +56,7 @@ struct SpriteAtlas(Copyable, Movable):
     var frames: List[AtlasFrame]
     var anims: List[AtlasAnim]
     var pixels: List[UInt8]  # RGBA8, width * height * 4
+    var normals: List[UInt8]  # the normal map page, width * height * 4, or empty: no normal map
 
     def __init__(out self, width: Int, height: Int):
         self.width = width
@@ -60,6 +65,10 @@ struct SpriteAtlas(Copyable, Movable):
         self.frames = List[AtlasFrame]()
         self.anims = List[AtlasAnim]()
         self.pixels = List[UInt8](length=width * height * 4, fill=0)
+        self.normals = List[UInt8]()
+
+    def has_normals(self) -> Bool:
+        return len(self.normals) == len(self.pixels) and len(self.normals) > 0
 
     def add_frame(mut self, var name: String, f: AtlasFrame) -> Int:
         """Appends a frame (for atlases built in code, as the tests do); returns its index."""
@@ -112,11 +121,13 @@ def _name(b: List[UInt8], mut pos: Int) raises -> String:
 
 
 def parse_latlas(b: List[UInt8]) raises -> SpriteAtlas:
-    """The atlas in a `.latlas` v1 file. Raises on a bad magic, version, a frame outside the page or a truncated file."""
+    """The atlas in a `.latlas` v1 or v2 file. Raises on a bad magic, version, a frame outside the page or a truncated
+    file."""
     if len(b) < 24 or b[0] != UInt8(76) or b[1] != UInt8(65) or b[2] != UInt8(84) or b[3] != UInt8(76):
         raise Error("latlas: bad magic (want LATL)")
-    if _u32(b, 4) != LATLAS_VERSION:
-        raise Error("latlas: version " + String(_u32(b, 4)) + ", this reader knows 1")
+    var ver = _u32(b, 4)
+    if ver != LATLAS_VERSION and ver != LATLAS_VERSION_NORMALS:
+        raise Error("latlas: version " + String(ver) + ", this reader knows 1 and 2")
     var w = _u32(b, 8)
     var h = _u32(b, 12)
     var nf = _u32(b, 16)
@@ -149,9 +160,14 @@ def parse_latlas(b: List[UInt8]) raises -> SpriteAtlas:
         atlas.anims.append(AtlasAnim(name^, mode, fr^))
     pos = (pos + 15) & ~15
     var nbytes = w * h * 4
-    if pos + nbytes != len(b):
-        raise Error("latlas: the page has " + String(len(b) - pos) + " bytes, want " + String(nbytes))
+    var pages = 2 if ver == LATLAS_VERSION_NORMALS else 1
+    if pos + pages * nbytes != len(b):
+        raise Error("latlas: the pages have " + String(len(b) - pos) + " bytes, want " + String(pages * nbytes))
     atlas.pixels = List[UInt8](length=nbytes, fill=0)
     for i in range(nbytes):
         atlas.pixels[i] = b[pos + i]
+    if pages == 2:
+        atlas.normals = List[UInt8](length=nbytes, fill=0)
+        for i in range(nbytes):
+            atlas.normals[i] = b[pos + nbytes + i]
     return atlas^

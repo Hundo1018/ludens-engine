@@ -7,7 +7,9 @@ units with y up, rotation in radians counter-clockwise, scale x / y); slots (dra
 with a setup attachment and colour; attachments (an atlas frame by name, placed relative to the slot's bone with the
 image centre at x, y), or meshes (`Mesh2D`, from `.lskel` v2: vertices bound to one or more bones with weights, texture
 coordinates across the attachment's frame, triangles); animations made of timelines. A timeline changes one bone's translation (added to the setup),
-rotation (added) or scale (multiplied), or one slot's attachment (stepped) or colour (multiplied). Keys carry a time
+rotation (added) or scale (multiplied), one slot's attachment (stepped) or colour (multiplied), or (`.lskel` v3) one
+mesh attachment's deform: an x, y offset per influence, in that influence's bone space, kept in `Timeline2D.deform` and
+sampled into `Pose2D.deform` (mesh m's offsets at `SkeletonData.deform_at[m]`). Keys carry a time
 in milliseconds and a curve to the next key: linear, stepped, or a cubic Bezier from (0, 0) to (1, 1) as DragonBones
 writes it (`curve: [x1, y1, x2, y2]`).
 
@@ -22,7 +24,8 @@ Playing (`SkelPlayer`): fixed ticks, time from integers (ticks * 1000 / tick_hz 
 
 Drawing: `push_sprites(data, world, slot_state, ...)` appends one `Sprite` per visible slot with an image attachment;
 `push_skeleton(..., sprites, meshes)` does the same and also skins mesh attachments into `SpriteMeshes` (each vertex
-is the weighted sum of its bones' world transforms applied to its bone-space position, linear blend skinning), with
+is the weighted sum of its bones' world transforms applied to its bone-space position plus the pose's deform offset,
+linear blend skinning; `skin` without deform, `skin_pose` with it), with
 a sprite per mesh at the root so it keeps its place in the draw order. The parts of one skeleton
 share `sort_y` (the root's y) and take ids `id_base + slot`, so in a y-sorted layer the skeleton sorts as one object
 and its parts keep slot order (keep `id_base` of two skeletons at least the slot count apart). Flipping the root on x
@@ -39,11 +42,13 @@ from game.sprites import Sprite, SpriteMeshes
 
 comptime LSKEL_VERSION = 1
 comptime LSKEL_VERSION_MESH = 2
+comptime LSKEL_VERSION_DEFORM = 3
 comptime TL_TRANSLATE = 0
 comptime TL_ROTATE = 1
 comptime TL_SCALE = 2
 comptime TL_ATTACHMENT = 3
 comptime TL_COLOR = 4
+comptime TL_DEFORM = 5
 comptime CURVE_LINEAR = 0
 comptime CURVE_STEP = 1
 comptime CURVE_BEZIER = 2
@@ -142,11 +147,20 @@ struct Key2D(Copyable, ImplicitlyCopyable, Movable):
     var v3: Float64  # a
 
 
-@fieldwise_init
 struct Timeline2D(Copyable, Movable):
+    """`target` is a bone (translate, rotate, scale), a slot (attachment, colour) or a mesh attachment (deform).
+    A deform timeline keeps 2 offsets (x, y) per influence of its mesh for every key in `deform`, key after key."""
+
     var kind: Int
-    var target: Int  # bone or slot index
+    var target: Int
     var keys: List[Key2D]
+    var deform: List[Float64]
+
+    def __init__(out self, kind: Int, target: Int, var keys: List[Key2D], var deform: List[Float64] = List[Float64]()):
+        self.kind = kind
+        self.target = target
+        self.keys = keys^
+        self.deform = deform^
 
 
 @fieldwise_init
@@ -164,6 +178,7 @@ struct SkeletonData(Copyable, Movable):
     var attachments: List[Attachment2D]
     var anims: List[SkelAnim]
     var meshes: List[Mesh2D]
+    var deform_at: List[Int]  # mesh m's deform offsets are Pose2D.deform[deform_at[m] ..< deform_at[m + 1]]
     var atlas: Int  # the atlas index the sprites use (SpriteBatch.build's list)
 
     def __init__(out self, var name: String):
@@ -173,6 +188,7 @@ struct SkeletonData(Copyable, Movable):
         self.attachments = List[Attachment2D]()
         self.anims = List[SkelAnim]()
         self.meshes = List[Mesh2D]()
+        self.deform_at = [0]
         self.atlas = 0
 
     def add_mesh(mut self, var m: Mesh2D) raises:
@@ -188,7 +204,20 @@ struct SkeletonData(Copyable, Movable):
             if b < 0 or b >= len(self.bones):
                 raise Error("skeleton: mesh of '" + self.attachments[m.attachment].name + "' names bone " + String(b))
         self.attachments[m.attachment].mesh = len(self.meshes)
+        self.deform_at.append(self.deform_at[len(self.deform_at) - 1] + 2 * len(m.bone))
         self.meshes.append(m^)
+
+    def add_deform(mut self, anim: Int, attachment: Int, var keys: List[Key2D], var offsets: List[Float64]) raises:
+        """A deform timeline on mesh attachment `attachment`: `offsets` holds 2 per influence of the mesh per key.
+        Raises when the attachment is not a mesh or the count is wrong."""
+        if attachment < 0 or attachment >= len(self.attachments) or self.attachments[attachment].mesh < 0:
+            raise Error("skeleton: deform on attachment " + String(attachment) + ", which is not a mesh")
+        var mi = self.attachments[attachment].mesh
+        var n = self.deform_at[mi + 1] - self.deform_at[mi]
+        if len(offsets) != n * len(keys):
+            raise Error("skeleton: deform of '" + self.attachments[attachment].name + "' has " + String(len(offsets))
+                        + " offsets, want " + String(n) + " per key for " + String(len(keys)) + " keys")
+        self.anims[anim].timelines.append(Timeline2D(TL_DEFORM, attachment, keys^, offsets^))
 
     def bone_index(self, name: String) raises -> Int:
         for i in range(len(self.bones)):
@@ -226,6 +255,7 @@ struct Pose2D(Copyable, Movable):
     var g: List[Float32]
     var b: List[Float32]
     var a: List[Float32]
+    var deform: List[Float64]  # per mesh influence: x, y offset in that bone's space (SkeletonData.deform_at)
 
     def __init__(out self):
         self.x = List[Float64]()
@@ -238,6 +268,7 @@ struct Pose2D(Copyable, Movable):
         self.g = List[Float32]()
         self.b = List[Float32]()
         self.a = List[Float32]()
+        self.deform = List[Float64]()
 
 
 def setup_pose(data: SkeletonData) -> Pose2D:
@@ -256,6 +287,7 @@ def setup_pose(data: SkeletonData) -> Pose2D:
         p.g.append(s.g)
         p.b.append(s.b)
         p.a.append(s.a)
+    p.deform = List[Float64](length=data.deform_at[len(data.deform_at) - 1], fill=0.0)
     return p^
 
 
@@ -275,6 +307,12 @@ def reset_pose(data: SkeletonData, mut p: Pose2D):
         p.g[i] = s.g
         p.b[i] = s.b
         p.a[i] = s.a
+    var nd = data.deform_at[len(data.deform_at) - 1]
+    if len(p.deform) != nd:
+        p.deform = List[Float64](length=nd, fill=0.0)
+    else:
+        for i in range(nd):
+            p.deform[i] = 0.0
 
 
 def bezier_ease(u: Float64, x1: Float64, y1: Float64, x2: Float64, y2: Float64) -> Float64:
@@ -336,7 +374,16 @@ def sample(data: SkeletonData, anim: Int, t_ms: Float64, mut p: Pose2D):
         var v0 = k0.v0 + (k1.v0 - k0.v0) * f
         var v1 = k0.v1 + (k1.v1 - k0.v1) * f
         var i = tl.target
-        if tl.kind == TL_TRANSLATE:
+        if tl.kind == TL_DEFORM:
+            var mi = data.attachments[i].mesh
+            var base = data.deform_at[mi]
+            var n = data.deform_at[mi + 1] - base
+            var o0 = k * n
+            var o1 = o0 + n if f > 0.0 else o0
+            for j in range(n):
+                var d0 = tl.deform[o0 + j]
+                p.deform[base + j] = d0 + (tl.deform[o1 + j] - d0) * f
+        elif tl.kind == TL_TRANSLATE:
             p.x[i] += v0
             p.y[i] += v1
         elif tl.kind == TL_ROTATE:
@@ -377,6 +424,8 @@ def blend(a: Pose2D, b: Pose2D, w: Float64, mut out: Pose2D):
         out.g[i] = a.g[i] + (b.g[i] - a.g[i]) * wf
         out.b[i] = a.b[i] + (b.b[i] - a.b[i]) * wf
         out.a[i] = a.a[i] + (b.a[i] - a.a[i]) * wf
+    for i in range(len(a.deform)):
+        out.deform[i] = a.deform[i] + (b.deform[i] - a.deform[i]) * w
 
 
 @fieldwise_init
@@ -498,7 +547,19 @@ def push_sprites(data: SkeletonData, atlas: SpriteAtlas, p: Pose2D, w: World2D, 
 
 def skin(data: SkeletonData, m: Mesh2D, w: World2D, root: Root2D, mut xs: List[Float64], mut ys: List[Float64]):
     """The mesh's vertices in world space (after the root, mirrored when it flips): each the sum over its influences of
-    weight x (bone world transform applied to the influence's x, y)."""
+    weight x (bone world transform applied to the influence's x, y). No deform (`skin_pose` adds the pose's)."""
+    _skin(m, w, root, xs, ys, List[Float64](), -1)
+
+
+def skin_pose(data: SkeletonData, mesh: Int, p: Pose2D, w: World2D, root: Root2D, mut xs: List[Float64],
+              mut ys: List[Float64]):
+    """`skin` of mesh `mesh` with the pose's deform offsets added to each influence's x, y before the bone
+    transform."""
+    _skin(data.meshes[mesh], w, root, xs, ys, p.deform, data.deform_at[mesh])
+
+
+def _skin(m: Mesh2D, w: World2D, root: Root2D, mut xs: List[Float64], mut ys: List[Float64], deform: List[Float64],
+          base: Int):
     var n = m.vertex_count()
     xs.clear()
     ys.clear()
@@ -509,8 +570,13 @@ def skin(data: SkeletonData, m: Mesh2D, w: World2D, root: Root2D, mut xs: List[F
         for i in range(m.start[k], m.start[k + 1]):
             var b = m.bone[i]
             var sc = _sincos(w.rot[b])
-            var lx = w.sx[b] * m.x[i]
-            var ly = w.sy[b] * m.y[i]
+            var mx = m.x[i]
+            var my = m.y[i]
+            if base >= 0:
+                mx += deform[base + 2 * i]
+                my += deform[base + 2 * i + 1]
+            var lx = w.sx[b] * mx
+            var ly = w.sy[b] * my
             ax += m.w[i] * (w.x[b] + sc[1] * lx - sc[0] * ly)
             ay += m.w[i] * (w.y[b] + sc[0] * lx + sc[1] * ly)
         xs.append(root.x + sgn * ax)
@@ -536,7 +602,7 @@ def push_skeleton(data: SkeletonData, atlas: SpriteAtlas, p: Pose2D, w: World2D,
                 added += 1
             continue
         ref m = data.meshes[at.mesh]
-        skin(data, m, w, root, xs, ys)
+        skin_pose(data, at.mesh, p, w, root, xs, ys)
         var fr = atlas.frames[at.frame]
         var mi = meshes.begin()
         for t in m.tris:
@@ -623,7 +689,7 @@ struct SkelPlayer(Copyable, Movable):
         blend(scratch_a, scratch_b, Float64(self.fade_at) / Float64(self.fade), out)
 
 
-# --- .lskel v1 reader -------------------------------------------------------------------------------------------------
+# --- .lskel v1 / v2 / v3 reader -------------------------------------------------------------------------------------------------
 
 
 struct _Reader:
@@ -676,15 +742,16 @@ struct _Reader:
 
 
 def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
-    """The skeleton in a `.lskel` v1 or v2 file (layout in scripts/assets/lskel.py). Raises on a bad magic or
-    version, an index out of range, a bone listed before its parent, or a truncated file."""
+    """The skeleton in a `.lskel` v1, v2 or v3 file (layout in scripts/assets/lskel.py). Raises on a bad magic or
+    version, an index out of range, a bone listed before its parent, a deform timeline on an attachment that is not a
+    mesh or with the wrong number of offsets, or a truncated file."""
     if len(b) < 8 or b[0] != UInt8(76) or b[1] != UInt8(83) or b[2] != UInt8(75) or b[3] != UInt8(76):
         raise Error("lskel: bad magic (want LSKL)")
     var r = _Reader()
     r.pos = 4
     var ver = r.u32(b)
-    if ver != LSKEL_VERSION and ver != LSKEL_VERSION_MESH:
-        raise Error("lskel: version " + String(ver) + ", this reader knows 1 and 2")
+    if ver != LSKEL_VERSION and ver != LSKEL_VERSION_MESH and ver != LSKEL_VERSION_DEFORM:
+        raise Error("lskel: version " + String(ver) + ", this reader knows 1, 2 and 3")
     var d = SkeletonData(r.name(b))
     var nb = r.u32(b)
     for i in range(nb):
@@ -712,6 +779,9 @@ def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
         if d.slots[s].attachment >= na:
             raise Error("lskel: slot '" + d.slots[s].name + "' has attachment " + String(d.slots[s].attachment))
     var nanim = r.u32(b)
+    var pending = List[Timeline2D]()  # deform timelines: checked against their meshes, which come later in the file
+    var pending_anim = List[Int]()
+    var offs = List[Float64]()
     for _ in range(nanim):
         var name = r.name(b)
         var dur = r.u32(b)
@@ -721,9 +791,11 @@ def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
         for _ in range(nt):
             var kind = r.u8(b)
             var target = r.u32(b)
-            if kind > TL_COLOR:
+            if kind > TL_DEFORM or (kind == TL_DEFORM and ver < LSKEL_VERSION_DEFORM):
                 raise Error("lskel: timeline kind " + String(kind))
-            if (kind <= TL_SCALE and target >= nb) or (kind > TL_SCALE and target >= ns):
+            if (kind <= TL_SCALE and target >= nb) or (kind > TL_SCALE and kind < TL_DEFORM and target >= ns) or (
+                kind == TL_DEFORM and target >= na
+            ):
                 raise Error("lskel: animation '" + name + "' timeline target " + String(target) + " out of range")
             var nk = r.u32(b)
             var keys = List[Key2D](capacity=nk)
@@ -739,9 +811,19 @@ def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
                 var c2 = r.f32(b)
                 var c3 = r.f32(b)
                 keys.append(Key2D(t, curve, c0, c1, c2, c3, r.f64(b), r.f64(b), r.f64(b), r.f64(b)))
+                if kind == TL_DEFORM:
+                    var nd = r.u32(b)
+                    r.need(b, 8 * nd)
+                    for _ in range(nd):
+                        offs.append(r.f64(b))
+            if kind == TL_DEFORM:
+                pending.append(Timeline2D(kind, target, keys^, offs^))
+                pending_anim.append(len(d.anims))
+                offs = List[Float64]()
+                continue
             tls.append(Timeline2D(kind, target, keys^))
         d.anims.append(SkelAnim(name^, dur, plays, tls^))
-    if ver == LSKEL_VERSION_MESH:
+    if ver >= LSKEL_VERSION_MESH:
         var nm = r.u32(b)
         for _ in range(nm):
             var m = Mesh2D(r.u32(b))
@@ -758,6 +840,9 @@ def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
             for _ in range(nt):
                 m.tris.append(r.u32(b))
             d.add_mesh(m^)
+    for i in range(len(pending)):
+        ref tl = pending[i]
+        d.add_deform(pending_anim[i], tl.target, tl.keys.copy(), tl.deform.copy())
     if r.pos != len(b):
         raise Error("lskel: " + String(len(b) - r.pos) + " bytes after the end")
     return d^
