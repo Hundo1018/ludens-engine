@@ -11,7 +11,10 @@ from platform.ads import AD_REWARDED, TEST_UNIT_REWARDED
 from platform.packets import (
     KIND_ADS_LOAD,
     KIND_ADS_SHOW,
+    KIND_LOCATION,
+    KIND_NOTIFY,
     KIND_REVIEW,
+    KIND_SHARE,
     KIND_SAVE_READ,
     KIND_SIGN_IN,
     KIND_STAT,
@@ -36,6 +39,11 @@ comptime ACT_REVIEW = 8
 comptime ACT_UPGRADE = 9  # monthly to yearly
 comptime ACT_MANAGE = 10
 comptime ACT_MISSING = 11  # read a saved game nobody wrote
+comptime ACT_SHARE = 12
+comptime ACT_NOTIFY = 13  # schedule "energy" in 2 s
+comptime ACT_LOCATION = 14  # coarse
+comptime ACT_LOCATION_STOP = 15
+comptime ACT_NOTIFY_CANCEL = 16
 
 
 struct ShopGame(Movable):
@@ -55,6 +63,11 @@ struct ShopGame(Movable):
     var ad_events: String
     var errors: String
     var answers: Int
+    var shares: String
+    var notified: String
+    var fixes: Int
+    var lat: Float64
+    var lon: Float64
 
     def __init__(out self):
         self.svc = Services()
@@ -73,11 +86,19 @@ struct ShopGame(Movable):
         self.ad_events = String("")
         self.errors = String("")
         self.answers = 0
+        self.shares = String("")
+        self.notified = String("")
+        self.fixes = 0
+        self.lat = 0
+        self.lon = 0
 
     def service_results(mut self, status: ServiceStatus, results: List[ServiceResult]):
         self.status = status
         for r in results:
             self.answers += 1
+            if r.kind == KIND_SHARE:
+                self.shares += String(r.status) + ":" + r.text() + ","
+                continue
             if r.status != STATUS_OK and r.kind != KIND_SAVE_READ:
                 self.errors += String(r.kind) + ":" + String(r.status) + ":" + r.text().replace(" ", "_") + ";"
                 continue
@@ -115,6 +136,13 @@ struct ShopGame(Movable):
                 self.cloud = r.text() if r.status == STATUS_OK else "missing"
             elif r.kind == KIND_REVIEW:
                 self.reviews += 1
+            elif r.kind == KIND_NOTIFY:
+                self.notified += r.text() + ","
+            elif r.kind == KIND_LOCATION:
+                var fix = r.location()
+                self.fixes += 1
+                self.lat = fix.latitude
+                self.lon = fix.longitude
 
     def act(mut self, action: Int):
         if action == ACT_QUERY:
@@ -150,13 +178,26 @@ struct ShopGame(Movable):
             _ = self.svc.manage_subscription("vip")
         elif action == ACT_MISSING:
             _ = self.svc.cloud_read("slot-2")
+        elif action == ACT_SHARE:
+            _ = self.svc.share("I scored 4200", title="Ludens", url="https://example.com/ludens")
+        elif action == ACT_NOTIFY:
+            _ = self.svc.notify("energy", 2, "Energy is full", "Come back and play")
+        elif action == ACT_NOTIFY_CANCEL:
+            _ = self.svc.cancel_notification("energy")
+        elif action == ACT_LOCATION:
+            _ = self.svc.location_start()
+        elif action == ACT_LOCATION_STOP:
+            _ = self.svc.location_stop()
 
     def state(self) -> String:
         return (
             "coins=" + String(self.coins) + " vip=" + self.vip + " products=" + String(self.products) + " player=" + self.player
             + " unlocked=" + String(self.unlocked) + " scores=" + String(self.scores) + " cloud=" + self.cloud + " reviews="
             + String(self.reviews) + " ads=" + self.ad_events + " store=" + String(self.status.store) + " games="
-            + String(self.status.games) + " answers=" + String(self.answers) + " errors=" + self.errors
+            + String(self.status.games) + " answers=" + String(self.answers) + " errors=" + self.errors + " shares="
+            + self.shares.replace(" ", "_") + " notified=" + self.notified.replace(" ", "_") + " fixes=" + String(self.fixes)
+            + " lat=" + String(self.lat) + " lon=" + String(self.lon) + " notify=" + String(self.status.notify)
+            + " location=" + String(self.status.location)
         )
 
 

@@ -7,7 +7,7 @@ how, and why not one by one.
 
 Merged one at a time, each merge moves `main`. Every other PR that touches the same lines (the generated index
 `llms.txt`, `docs/FEATURES.md`, `docs/features.json`; the `pixi.toml` task list; the step lists in
-`.github/workflows/editor.yml` and `parity.yml`; the tables in `AGENT.md` and `docs/capability-gaps.md`) then conflicts,
+`.github/workflows/editor.yml` and `parity.yml`; the tables in `AGENTS.md` and `docs/capability-gaps.md`) then conflicts,
 gets `main` merged into it, and reruns all its jobs. Measured on 2026-12-08 (`ci_runs_day.py`, below):
 
 | | 2026-12-08, 00:00 to 13:30 UTC |
@@ -30,8 +30,8 @@ for all of them:
 
 ```sh
 python3 scripts/merge_train.py build --repo . --slug Hundo1018/ludens-engine --auto-order \
-    --prs 233,234,237,... --generated llms.txt,docs/FEATURES.md,docs/features.json \
-    --regen 'bash scripts/deps.sh && pixi run -e wasm features' --check 'pixi run -e wasm lint'
+    --prs 233,234,237,... --generated llms.txt,docs/FEATURES.md,docs/features.json --generated-from-main \
+    --check 'bash scripts/deps.sh && pixi run -e wasm lint'
 python3 scripts/merge_train.py push   --repo . --slug Hundo1018/ludens-engine --body-head attribution.md
 python3 scripts/merge_train.py status --slug Hundo1018/ludens-engine --branch feature/merge-train-YYYYMMDD
 python3 scripts/merge_train.py land   --slug Hundo1018/ludens-engine --branch feature/merge-train-YYYYMMDD
@@ -55,6 +55,18 @@ them the whole stack; 29 skipped, all because of six PRs that changed the same l
 (`docs/capability-gaps.md` rows, `ui/immediate.mojo`, `README.md`, `scripts/lint.py`, `docs/native-shell.md`) and the
 PRs stacked on those six. On the train's tree, `--regen` (deps and the feature index) and `pixi run -e wasm lint`
 took 35 s and passed.
+
+## The feature index belongs to main
+
+`docs/FEATURES.md`, `docs/features.json` and `llms.txt` changed in 57 of 60 open PRs on 2026-12-08, so any two PRs
+conflicted there even when their code did not, and a PR that was green had to merge main and rerun all its jobs (#249
+three times on 2026-12-09). Since then `.github/workflows/features.yml` writes them on main after every push and
+commits the result (the same flow as ludens-core's `docs/STRUCTURE.md`), and lint's `features` check
+(`scripts/features.py --check-main`) runs the generator and requires the branch's three files to equal `origin/main`'s.
+A branch runs `pixi run -e wasm features` to search, then `git checkout origin/main -- docs/FEATURES.md
+docs/features.json llms.txt` before committing. A PR opened before this change still carries its own copy: take
+main's version once and it stops conflicting there. A merge driver would not help: GitHub's merge button ignores
+`.gitattributes` drivers, so the PR would still show the conflict.
 
 ## A stack's lower PRs
 

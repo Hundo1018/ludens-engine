@@ -26,6 +26,8 @@ from game.transition import for_access
 from game.display import DisplaySettings, FrameCap
 from game.rhythm import AudioClock, beat_probe
 from app.memory_report import MemoryReport
+from game.scene2d import Scene2D
+from game.loop import FrameLoop
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
 from game.photo_camera import PhotoMode
@@ -60,6 +62,7 @@ from geometry.vec import Vec3
 from reference import Reference, fill
 from particle_frame import ParticleReference
 from tier2_frame import Tier2Reference
+from sprite_frame import SpriteReference
 from post_fx_frame import PostFxFrames
 from render import Renderer
 from sim import Sim, SAMPLE_RATE
@@ -110,6 +113,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var tier2_reference: Optional[Tier2Reference]  # #140: terrain, decals and trails, for the pixel parity
     var tier2_requested: Bool
     var tier2_ptr: UInt64
+    var sprite_reference: Optional[SpriteReference]  # #191: the 2D frame of the pixel parity
+    var sprites_requested: Bool
+    var sprites_ptr: UInt64
     var post_fx_frames: Optional[PostFxFrames]  # #139: the picture-effects frames of the pixel parity
     var post_fx_requested: Bool
     var post_fx_ptr: List[UInt64]
@@ -126,6 +132,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var game: Optional[Self.M]  # the game, behind the GameMode seam (game/mode.mojo)
     var frame_ms: Float32  # CPU time of the previous frame, as the page measured it
     var game_frames: Int  # game frames stepped since the game started (`window.game` events carry it)
+    var loop: FrameLoop  # the game's fixed ticks, input latch and draw interpolation (game/loop.mojo, #126)
     var event_log: List[Int]  # (game frame, cue) pairs raised since the last app_events, flattened
     var out_text: String  # what app_state / app_events last wrote; app_text_ptr is its address
     var controls: Controls
@@ -158,6 +165,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
     var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0)
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
+    var scene2d: Scene2D  # the game's 2D scene (GameMode.scene2d), kept across frames; drawn by a SpritePass in P
     var hud: Optional[Hud]
     var memory: MemoryReport  # wasm memory size from the shell and the assets' bytes (app/memory_report.mojo)
     var font_data: List[UInt8]  # the .lfont the page loaded (app_load_font); the HUD's atlas is made from it
@@ -208,6 +216,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tier2_reference = None
         self.tier2_requested = False
         self.tier2_ptr = 0
+        self.sprite_reference = None
+        self.sprites_requested = False
+        self.sprites_ptr = 0
         self.post_fx_frames = None
         self.post_fx_requested = False
         self.post_fx_ptr = [UInt64(0), UInt64(0)]
@@ -224,6 +235,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game = None
         self.frame_ms = 0
         self.game_frames = 0
+        self.loop = FrameLoop()
         self.event_log = List[Int]()
         self.out_text = String()
         self.controls = Controls()
@@ -256,6 +268,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.input_loc = input_localizer()
         self.cue_events = List[Int]()
         self.game_renderer = None
+        self.scene2d = Scene2D()
         self.hud = None
         self.font_data = List[UInt8]()
         self.memory = MemoryReport()
@@ -304,6 +317,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tier2_reference = move.tier2_reference^
         self.tier2_requested = move.tier2_requested
         self.tier2_ptr = move.tier2_ptr
+        self.sprite_reference = move.sprite_reference^
+        self.sprites_requested = move.sprites_requested
+        self.sprites_ptr = move.sprites_ptr
         self.post_fx_frames = move.post_fx_frames^
         self.post_fx_requested = move.post_fx_requested
         self.post_fx_ptr = move.post_fx_ptr^
@@ -320,6 +336,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game = move.game^
         self.frame_ms = move.frame_ms
         self.game_frames = move.game_frames
+        self.loop = move.loop^
         self.event_log = move.event_log^
         self.out_text = move.out_text^
         self.controls = move.controls^
@@ -352,6 +369,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.input_loc = move.input_loc^
         self.cue_events = move.cue_events^
         self.game_renderer = move.game_renderer^
+        self.scene2d = move.scene2d^
         self.hud = move.hud^
         self.font_data = move.font_data^
         self.memory = move.memory^
@@ -427,6 +445,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.tier2_reference.value().start(self.boot.device())
         if self.tier2_reference and self.tier2_ptr == 0:
             self.tier2_ptr = self.tier2_reference.value().poll()
+        if self.sprites_requested and not self.sprite_reference:
+            self.sprite_reference = SpriteReference(self.boot.device())
+            self.sprite_reference.value().start(self.boot.device())
+        if self.sprite_reference and self.sprites_ptr == 0:
+            self.sprites_ptr = self.sprite_reference.value().poll()
         if self.post_fx_requested and not self.post_fx_frames:
             self.post_fx_frames = PostFxFrames(self.boot.device())
             self.post_fx_frames.value().start(self.boot.device())
@@ -506,6 +529,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 # at. The payload is not applied (load_state stays 0); app_load_autosave asks for it again.
                 _ = self.saves.begin_load(String(AUTOSAVE_SLOT), sv)
                 _ = self.saves.begin_load_meta(String(AUTOSAVE_SLOT))
+            self.scene2d = Scene2D()
             var own = self.game.value().actions_text()
             if own.byte_length() > 0:
                 # the game's own action map; a profile that has already arrived is put over it again
@@ -561,6 +585,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """Start the game over in `scene` with `seed` (`?seed=`, `?scene=`). 0 = ok, -1 = the game has no seeds or scenes."""
         self.start_game()
         self.game_frames = 0
+        self.loop = FrameLoop()
         self.event_log.clear()
         self.sim.mixer.rng = Rng(seed)  # the clip and pitch drawn for each play follow the seed, so a replay sounds the same
         return 0 if self.game.value().reset(seed, scene) else -1
@@ -654,7 +679,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
         m.service_results(self.services.status(), self.services.collect())
-        m.step_input(input, min(dt, 0.1))
+        _ = self.loop.advance_input(m, input, min(dt, 0.1))
         self.services.send_all(m.service_requests())
         self.controls.apply(input)
         self.game_frames += 1
@@ -734,11 +759,15 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var view = View(self.photo.pose(), Real(aspect))
         if not self.photo_renderer:
             self.photo_renderer = SceneRendererOf[Self.P, PhotoPost, Self.A](self.boot.device(), format, view)
+            self.photo_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
             self.photo_hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.photo_hud.value().set_font(self.boot.device(), self.font_data.copy())
         apply_photo(self.photo_renderer.value(), self.photo)
         var items = m.scene()
+        self.scene2d.begin_frame()
+        m.scene2d(self.scene2d)
+        self.photo_renderer.value().passes.take_scene2d(self.scene2d)
         if self.photo_want and not self.photo_capture:
             self.photo_want = False
             var size = self.photo.capture_size(Int(self.width), Int(self.height))
@@ -779,7 +808,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self._draw_photo(m, target, format, aspect)
             return
         # a pipeline that draws the scene for a picture of its own proportions (SceneSize) sets the camera's
-        var view = View(self.acc.camera(m.camera()), Real(scene_aspect[Self.F](Float64(aspect))))
+        var view = View(self.acc.camera(self.loop.camera(m)), Real(scene_aspect[Self.F](Float64(aspect))))
         if self.game_format != format:  # the pipelines are built for one target format
             self.hud = None
             self.game_renderer = None
@@ -796,6 +825,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.set_ui_env(env)
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](self.boot.device(), format, view)
+            self.game_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
         self.game_renderer.value().begin(view)
         self.game_renderer.value().probe = self.probe_cube
         self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)
@@ -803,10 +833,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         # a screen transition (#212); drawn only when the pipeline F has app/transition_post.mojo's stage
         self.game_renderer.value().post_transition = for_access(m.transition(self.acc.access.reduce_motion), self.acc.access.reduce_motion)
         var t = now_ns()
-        var items = m.scene()
+        var items = self.loop.items(m)  # blended between the last two ticks by alpha
         t = self.stats.lap(SEG_SCENE, t)
         for it in items:
             self.game_renderer.value().push(it)
+        self.scene2d.begin_frame()
+        m.scene2d(self.scene2d)
+        self.game_renderer.value().passes.take_scene2d(self.scene2d)
         t = self.stats.lap(SEG_PUSH, t)
         var f2 = self.input.is_key_pressed(KEY_F2)  # the edge is taken here, so a draw that skips frames cannot miss a tap
         # a cancelled press is let go off the canvas, so the overlay's widget sees no release over itself and makes no click
@@ -1184,6 +1217,28 @@ def app_tier2_pitch(app: UInt64) abi("C") -> UInt32:
     if not a[].tier2_reference:
         return 0
     return a[].tier2_reference.value().pitch()
+
+
+@export
+def app_sprites_request(app: UInt64) abi("C"):
+    """Render the 2D frame (app/sprite_frame.mojo: sprites, tilemap, mesh, lights, normal map, shadows; 480 x 270) for
+    the pixel parity (#191)."""
+    _app(app)[].sprites_requested = True
+
+
+@export
+def app_sprites_ptr(app: UInt64) abi("C") -> UInt64:
+    """Address of the 2D frame's pixels (RGBA8, rows of app_sprites_pitch bytes), 0 until ready."""
+    return _app(app)[].sprites_ptr
+
+
+@export
+def app_sprites_pitch(app: UInt64) abi("C") -> UInt32:
+    """Bytes per row of the 2D frame; 0 before app_sprites_request has started it."""
+    var a = _app(app)
+    if not a[].sprite_reference:
+        return 0
+    return a[].sprite_reference.value().pitch()
 
 
 @export

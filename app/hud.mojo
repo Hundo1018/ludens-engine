@@ -8,8 +8,14 @@ Text (#116): once `set_font` has been given an `.lfont` file, every `DrawList.te
 pass after the rectangles (alpha blended, so text is always on top of the panels): a storage buffer of glyph vertices
 (8 header floats: width, height, atlas width, atlas height, spread, 0 0 0; then 9 per vertex: x y u v r g b a bias, the
 bias moving the edge outwards for an outline, #198) and the atlas
-as a storage buffer of packed bytes, bilinear-filtered in the fragment shader (`GLYPH_WGSL`). Without a font, text runs draw nothing."""
-from ui.batch import FLOATS_PER_VERTEX, build_batch, build_batch_font
+as a storage buffer of packed bytes, bilinear-filtered in the fragment shader (`GLYPH_WGSL`). Without a font, text runs draw nothing.
+
+Images (#210): once `set_images` has been given an `ImageAtlas` and its RGBA8 page, `DrawList.image` and `nine_slice`
+draw from it (alpha blended, `IMAGE_WGSL`; nearest or linear sampling as the atlas says). The rectangles and the images are
+then drawn as the batch's ranges in painter order, so a fill after an image covers it; text stays last. A HUD without
+image commands draws exactly as before: one draw of all rectangles. `app/ui_images.mojo` makes the atlas from a sprite atlas."""
+from ui.batch import FLOATS_PER_VERTEX, RANGE_IMAGE, DrawRange, build_batch, build_batch_font
+from ui.image import IMAGE_VERT_FLOATS, ImageAtlas
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont
 from ui.draw import DrawList
 from game.mode import GameMode
@@ -24,12 +30,38 @@ from wgpu.buffer import Buffer
 from wgpu.device import Device
 from wgpu.pipeline import RenderPipeline
 from wgpu.bind_group import BindGroup
-from wgpu import WGPUTextureFormat
+from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUTextureAspect, WGPUOrigin3D
 from wgpu.render_pass import FrameRenderPass
+from wgpu.sampler import Sampler
+from wgpu.texture import Texture, TextureView
 
 comptime MAX_VERTS = 65536
 comptime MAX_GLYPH_VERTS = 49152  # 8192 glyphs
 comptime GLYPH_HEADER = 8
+comptime MAX_IMAGE_VERTS = 49152  # 8192 image quads
+
+comptime IMAGE_WGSL = """
+@group(0) @binding(0) var<storage, read> data : array<f32>;
+@group(0) @binding(1) var page : texture_2d<f32>;
+@group(0) @binding(2) var samp : sampler;
+
+struct VOut { @builtin(position) pos : vec4<f32>, @location(0) uv : vec2<f32>, @location(1) color : vec4<f32> };
+
+@vertex
+fn vs_main(@builtin(vertex_index) vi : u32) -> VOut {
+  let b = 4u + vi * 8u;
+  var out : VOut;
+  out.pos = vec4<f32>(data[b] / data[0] * 2.0 - 1.0, 1.0 - data[b + 1u] / data[1] * 2.0, 0.0, 1.0);
+  out.uv = vec2<f32>(data[b + 2u], data[b + 3u]);
+  out.color = vec4<f32>(data[b + 4u], data[b + 5u], data[b + 6u], data[b + 7u]);
+  return out;
+}
+
+@fragment
+fn fs_main(in : VOut) -> @location(0) vec4<f32> {
+  return textureSampleLevel(page, samp, in.uv, 0.0) * in.color;
+}
+"""
 
 comptime WGSL = """
 @group(0) @binding(0) var<storage, read> data : array<f32>;
@@ -113,6 +145,16 @@ struct Hud(Movable):
     var glyph_group: Optional[BindGroup]
     var glyph_staging: List[Float32]
     var glyph_verts: Int
+    var images: ImageAtlas
+    var image_pipeline: Optional[RenderPipeline]
+    var image_buffer: Optional[Buffer]
+    var image_texture: Optional[Texture]
+    var image_view: Optional[TextureView]
+    var image_sampler: Optional[Sampler]
+    var image_group: Optional[BindGroup]
+    var image_staging: List[Float32]
+    var image_verts: Int
+    var ranges: List[DrawRange]  # painter order of the rectangles and images, when there are images
 
     def __init__(out self, device: Device, color_format: UInt32) raises:
         var shader = device.create_shader_module_wgsl(WGSL, "hud")
@@ -152,6 +194,16 @@ struct Hud(Movable):
         self.glyph_group = None
         self.glyph_staging = List[Float32]()
         self.glyph_verts = 0
+        self.images = ImageAtlas()
+        self.image_pipeline = None
+        self.image_buffer = None
+        self.image_texture = None
+        self.image_view = None
+        self.image_sampler = None
+        self.image_group = None
+        self.image_staging = List[Float32]()
+        self.image_verts = 0
+        self.ranges = List[DrawRange]()
 
     def __init__(out self, *, deinit move: Self):
         self.pipeline = move.pipeline^
@@ -171,6 +223,77 @@ struct Hud(Movable):
         self.glyph_group = move.glyph_group^
         self.glyph_staging = move.glyph_staging^
         self.glyph_verts = move.glyph_verts
+        self.images = move.images^
+        self.image_pipeline = move.image_pipeline^
+        self.image_buffer = move.image_buffer^
+        self.image_texture = move.image_texture^
+        self.image_view = move.image_view^
+        self.image_sampler = move.image_sampler^
+        self.image_group = move.image_group^
+        self.image_staging = move.image_staging^
+        self.image_verts = move.image_verts
+        self.ranges = move.ranges^
+
+    def set_images(mut self, device: Device, var atlas: ImageAtlas, pixels: List[UInt8]) raises:
+        """The images `DrawList.image` / `nine_slice` refer to: the table and its RGBA8 page (page_w * page_h * 4 bytes),
+        uploaded once. Image commands draw from the next `set`."""
+        if atlas.page_w <= 0 or atlas.page_h <= 0 or len(pixels) != atlas.page_w * atlas.page_h * 4:
+            raise Error("Hud.set_images: a " + String(atlas.page_w) + " x " + String(atlas.page_h) + " page with " + String(len(pixels)) + " bytes")
+        var w = UInt32(atlas.page_w)
+        var h = UInt32(atlas.page_h)
+        var tex = device.create_texture(
+            w, h, 1, WGPUTextureFormat.RGBA8Unorm, WGPUTextureUsage.TEXTURE_BINDING | WGPUTextureUsage.COPY_DST,
+            dimension=2, mip_level_count=1, label="hud_images",
+        )
+        device.queue_write_texture(
+            tex, UInt32(0), WGPUOrigin3D(UInt32(0), UInt32(0), UInt32(0)), WGPUTextureAspect.All, pixels.copy(), w * 4, h, w, h, UInt32(1),
+        )
+        var view = tex.create_view_default()
+        var f = UInt32(2) if atlas.linear else UInt32(1)
+        var samp = device.create_sampler(mag_filter=f, min_filter=f, mipmap_filter=1, label="hud_images")
+        var entries: List[WGPUBindGroupLayoutEntry] = [
+            WGPUBindGroupLayoutEntry(
+                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
+                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            ),
+            WGPUBindGroupLayoutEntry(
+                null_opaque(), UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
+                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(2), UInt32(0)),  # float, 2D
+                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            ),
+            WGPUBindGroupLayoutEntry(
+                null_opaque(), UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),  # filtering
+                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            ),
+        ]
+        var bgl = device.create_bind_group_layout(entries)
+        var layout = device.create_pipeline_layout(bgl, "hud_image_layout")
+        var shader = device.create_shader_module_wgsl(IMAGE_WGSL, "hud_image")
+        self.image_pipeline = pulled_pipeline(
+            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BLEND_ALPHA,
+            depth_write=False, depth_compare=DEPTH_ALWAYS,
+        )
+        var bytes = UInt64((4 + MAX_IMAGE_VERTS * IMAGE_VERT_FLOATS) * 4)
+        self.image_buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_image_verts")
+        var bg_entries: List[WGPUBindGroupEntry] = [
+            WGPUBindGroupEntry(null_opaque(), 0, self.image_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(null_opaque(), 1, null_opaque(), 0, UInt64(0), null_opaque(), view.handle().raw),
+            WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), samp.handle().raw, null_opaque()),
+        ]
+        self.image_group = device.create_bind_group(bgl, bg_entries, "hud_image_group")
+        self.image_texture = tex^
+        self.image_view = view^  # kept: the bind group refers to it
+        self.image_sampler = samp^
+        self.images = atlas^
+        self.key = -2  # rebuild the next frame
 
     def set_font(mut self, device: Device, var bytes: List[UInt8]) raises:
         """Load an `.lfont` file (scripts/assets/convert_font.py): the atlas goes to the GPU once, text runs are drawn from it
@@ -221,7 +344,7 @@ struct Hud(Movable):
         self.width = width
         self.height = height
         self.dirty = True
-        var b = build_batch_font(list, self.font.value()) if self.font else build_batch(list)
+        var b = build_batch_font(list, self.font.value(), self.images) if self.font else build_batch(list, self.images)
         self.staging.clear()
         self.staging.append(width)
         self.staging.append(height)
@@ -230,6 +353,21 @@ struct Hud(Movable):
         self.verts = min(b.vertex_count(), MAX_VERTS)
         for i in range(self.verts * FLOATS_PER_VERTEX):
             self.staging.append(b.verts[i])
+        self.image_staging.clear()
+        self.ranges.clear()
+        self.image_verts = 0
+        if self.image_pipeline and b.image_vertex_count() > 0:
+            self.image_verts = min(b.image_vertex_count(), MAX_IMAGE_VERTS)
+            self.image_staging.append(width)
+            self.image_staging.append(height)
+            self.image_staging.append(0.0)
+            self.image_staging.append(0.0)
+            for i in range(self.image_verts * IMAGE_VERT_FLOATS):
+                self.image_staging.append(b.image_verts[i])
+            for r in b.ranges:  # clipped to what was uploaded
+                var cap = self.image_verts if r.kind == RANGE_IMAGE else self.verts
+                if r.first < cap:
+                    self.ranges.append(DrawRange(r.kind, r.first, min(r.count, cap - r.first)))
         self.glyph_staging.clear()
         self.glyph_verts = 0
         if self.font:
@@ -250,22 +388,34 @@ struct Hud(Movable):
         """Write the vertices to the GPU buffer when they changed since the last `uploaded` (the buffer keeps them)."""
         if self.dirty and len(self.staging) > 0:
             device.queue_write_data(self.buffer, UInt64(0), self.staging)
+        if self.dirty and self.image_buffer and len(self.image_staging) > 0:
+            device.queue_write_data(self.image_buffer.value(), UInt64(0), self.image_staging)
         if self.dirty and self.glyph_buffer and len(self.glyph_staging) > 0:
             device.queue_write_data(self.glyph_buffer.value(), UInt64(0), self.glyph_staging)
 
     def draws(self) -> Int:
         """Draw calls `record` issues."""
-        return (1 if self.verts > 0 else 0) + (1 if self.glyph_verts > 0 and self.glyph_pipeline else 0)
+        var shapes = len(self.ranges) if len(self.ranges) > 0 else (1 if self.verts > 0 else 0)
+        return shapes + (1 if self.glyph_verts > 0 and self.glyph_pipeline else 0)
 
     def triangles(self) -> Int:
-        return self.verts // 3 + (self.glyph_verts // 3 if self.glyph_pipeline else 0)
+        return self.verts // 3 + self.image_verts // 3 + (self.glyph_verts // 3 if self.glyph_pipeline else 0)
 
     def uploaded(mut self):
         """The host calls this after the frame that uploaded the vertices was drawn."""
         self.dirty = False
 
     def record(self, rpass: FrameRenderPass):
-        if self.verts > 0:
+        if len(self.ranges) > 0:
+            for r in self.ranges:
+                if r.kind == RANGE_IMAGE:
+                    rpass.set_pipeline(self.image_pipeline.value())
+                    rpass.set_bind_group(UInt32(0), self.image_group.value())
+                else:
+                    rpass.set_pipeline(self.pipeline)
+                    rpass.set_bind_group(UInt32(0), self.group)
+                rpass.draw(UInt32(r.count), UInt32(1), UInt32(r.first), UInt32(0))
+        elif self.verts > 0:
             rpass.set_pipeline(self.pipeline)
             rpass.set_bind_group(UInt32(0), self.group)
             rpass.draw(UInt32(self.verts), UInt32(1), UInt32(0), UInt32(0))

@@ -103,6 +103,9 @@ jobs:
       - name: Particle pass (#121) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-particles-native
+      - name: HUD images and nine-slice panels (#210) on lavapipe
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-hud-images
       - name: Sprite pass (#191) on lavapipe
         if: matrix.group == 'b'
         run: pixi run -e wasm test-2d-native
@@ -176,7 +179,7 @@ jobs:
       - name: Demo game in headless Chrome (software WebGPU), frames checked
         if: matrix.group == 'c'
         run: pixi run -e wasm game-shot
-      - name: Offline build (#204): service worker cache, reload with the server down, the next build replaces it, headless Chrome
+      - name: "Offline build (#204): service worker cache, reload with the server down, the next build replaces it, headless Chrome"
         if: matrix.group == 'c'
         run: pixi run -e wasm test-offline
       - name: HUD text at 100 and 200 %, en and zh-TW, pseudo-localized, safe area (#116), headless Chrome

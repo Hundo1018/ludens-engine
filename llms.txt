@@ -5,7 +5,7 @@
 
 Read first:
 
-- [AGENT.md](AGENT.md): how to make a game on the engine, where each feature is, what does not exist yet.
+- [AGENTS.md](AGENTS.md): how to make a game on the engine, where each feature is, what does not exist yet.
 - [docs/FEATURES.md](docs/FEATURES.md): every module with one line (254 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
@@ -28,23 +28,18 @@ Read first:
 - [docs/data-tables.md](docs/data-tables.md): Data tables, schemas and live tuning (#119)
 - [docs/debug-tools.md](docs/debug-tools.md): Debug tools, sessions and reload (ludens-engine #13, #14)
 - [docs/dialogue-format.md](docs/dialogue-format.md): Dialogue writing format and Ink / Yarn / Twine import
-- [docs/dialogue.md](docs/dialogue.md): Dialogue presentation
 - [docs/difficulty-hints.md](docs/difficulty-hints.md): Difficulty, assists, hints and the dialogue validator
-- [docs/display.md](docs/display.md): Display settings (issue #215)
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/game-feel.md](docs/game-feel.md): Game feel: hitstop, time scale, screen shake, rumble
 - [docs/game-loop.md](docs/game-loop.md): Game loop: fixed step, interpolation, pause
 - [docs/input.md](docs/input.md): Input actions (#117)
-- [docs/interaction-notes.md](docs/interaction-notes.md): Interaction design notes
 - [docs/live-ops.md](docs/live-ops.md): Live operations
 - [docs/localization-workflow.md](docs/localization-workflow.md): Localization workflow: PO files, translators, CI checks
-- [docs/memory.md](docs/memory.md): Memory report
 - [docs/merging.md](docs/merging.md): Merging many PRs in one evening
 - [docs/mods.md](docs/mods.md): Mods
 - [docs/narrative-coverage.md](docs/narrative-coverage.md): Narrative branch coverage
 - [docs/narrative.md](docs/narrative.md): Narrative state: quests, standing, barks
 - [docs/native-shell.md](docs/native-shell.md): Native shell probe: one app.wasm, compiled ahead of time by wasm2c
-- [docs/offline.md](docs/offline.md): Offline play and cloud save conflicts
 - [docs/particles.md](docs/particles.md): Particles and effects (#121)
 - [docs/platform.md](docs/platform.md): Platform seams
 - [docs/playtest.md](docs/playtest.md): Bug reports and playtests
@@ -54,7 +49,6 @@ Read first:
 - [docs/rendering-tier3.md](docs/rendering-tier3.md): Rendering tier 3: mesh LOD, volumetric fog, baked irradiance probes (#141)
 - [docs/rendering-tier4.md](docs/rendering-tier4.md): Rendering tier 4: lens shapes and screen-space effects
 - [docs/retargeting.md](docs/retargeting.md): Animation retargeting
-- [docs/rhythm.md](docs/rhythm.md): Rhythm timing
 - [docs/rich-text.md](docs/rich-text.md): Lines with markup, variables and a typewriter reveal
 - [docs/save-games.md](docs/save-games.md): Save games (issue #122)
 - [docs/scene-format.md](docs/scene-format.md): Scene format v2 (design)
@@ -67,6 +61,5 @@ Read first:
 - [docs/streaming.md](docs/streaming.md): Streaming assets at run time
 - [docs/telemetry.md](docs/telemetry.md): Telemetry and crash reports (issue #147)
 - [docs/third-party.md](docs/third-party.md): Third-party licenses in what a build ships
-- [docs/transitions.md](docs/transitions.md): Screen transitions (#212)
 - [docs/voice.md](docs/voice.md): Voice-over and lip sync
 - [ui/README.md](ui/README.md): ui/

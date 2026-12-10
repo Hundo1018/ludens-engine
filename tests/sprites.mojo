@@ -3,7 +3,7 @@ and the .latlas reader (game/sprite_atlas.mojo). Native: `pixi run -e wasm test-
 wasm64: `pixi run -e wasm sprites-same`."""
 from game.flipbook import Flipbook
 from game.sprite_atlas import ANIM_LOOP, ANIM_ONCE, ANIM_PING_PONG, AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas
-from game.sprites import BLEND_ADD, DrawLayers, PixelGrid, Sprite, SpriteBatch, draw_order, ids_hash, snap
+from game.sprites import BLEND_ADD, DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteMeshes, draw_order, ids_hash, snap
 
 
 struct Check:
@@ -270,6 +270,33 @@ def main() raises:
     c.ok(pa.pixels[t0] == 120 and pa.pixels[t0 + 1] == 0 and pa.pixels[t0 + 3] == 255, "packer output: hero/2's first texel is the sheet's (120, 0, 7)")
     var walk = pa.anims[pa.anim_index("walk")].copy()
     c.ok(walk.mode == ANIM_LOOP and len(walk.frames) == 4 and pa.names[walk.frames[2]] == "hero/2", "packer output: the walk animation names hero/0 .. hero/3")
+
+    # a mesh sprite between two quads of the same atlas splits their run and keeps its place
+    var ms = SpriteMeshes()
+    var m0 = ms.begin()
+    for k in range(3):
+        ms.add(Float64(k), 0.0, Float32(0.0), Float32(0.0))
+    var mixed = List[Sprite]()
+    mixed.append(Sprite(1, 0.0, 0.0, 0, 0, 0, 0))
+    var msprite = Sprite(2, 0.0, 0.0, 0, 0, 0, 1)
+    msprite.mesh = m0
+    mixed.append(msprite)
+    mixed.append(Sprite(3, 0.0, 0.0, 0, 0, 0, 2))
+    var mb = SpriteBatch()
+    var one_atlas = List[SpriteAtlas]()
+    one_atlas.append(atlas4())
+    mb.build(mixed, DrawLayers.standard(), one_atlas, 0.0, 0.0, 16.0, False, ms)
+    c.ok(len(mb.draws) == 3 and mb.draws[1].mesh and mb.draws[2].first == 1 and mb.record_count() == 2 and mb.ids[1] == 2, "quad, mesh, quad: three draws; the second quad is record 1")
+    var mbad = List[Sprite]()
+    var mbs = Sprite(9, 0.0, 0.0, 0, 0, 0, 0)
+    mbs.mesh = 5
+    mbad.append(mbs)
+    var mraised = False
+    try:
+        mb.build(mbad, DrawLayers.standard(), one_atlas, 0.0, 0.0, 16.0, False, ms)
+    except:
+        mraised = True
+    c.ok(mraised, "a sprite naming a missing mesh raises")
 
     print("sprites:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:

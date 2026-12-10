@@ -58,7 +58,11 @@ jobs:
           pixi run -e wasm check-layout --selftest
           pixi run -e wasm check-layout
       - name: Lint (ruff, shellcheck, stale names in comments and docs, Mojo code rules)
-        run: pixi run -e wasm lint
+        # `features --check-main` compares the generated files with origin/main; the default checkout has no
+        # origin/main, and the fallback (compare with what the script writes) fails every PR that changes an input
+        run: |
+          git fetch -q --depth=1 origin main:refs/remotes/origin/main
+          pixi run -e wasm lint
       - name: "Icons (#215): every size is what make_icons.py builds from assets/icon/icon.png"
         run: |
           pixi run -e wasm python3 scripts/assets/make_icons.py --selftest
@@ -145,7 +149,10 @@ jobs:
       - name: net_poll drops an oversized packet and delivers the next, node
         if: matrix.group == '1'
         run: pixi run -e wasm test-net
-      - name: ludens build --target web twice, byte-identical manifests
+      - name: ludens import / pack / check on glTF and WAV assets (#12, #15)
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-import
+      - name: "ludens build --target web twice, byte-identical manifests; new -> import -> build -> run with packed assets, debug and release sizes"
         if: matrix.group == '1'
         run: pixi run -e wasm test-build
       - name: Demo game, scripted games natively

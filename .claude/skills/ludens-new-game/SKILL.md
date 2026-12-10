@@ -19,12 +19,13 @@ knows no game (layout rule R7). ludens-playground is the working template: copy 
 | `<game>/mode.mojo` | `arena/arena_mode.mojo` | your state; `create`, `step`, `scene`, `camera`, `hud`, `hash`, `state`, `reset` |
 | `app/main.mojo` | `app/main.mojo` | `@export def <game>_hash(frames: Int32) abi("C") -> UInt64` that steps the mode with `Intent.idle()` |
 | `tests/<game>_native.mojo` | `tests/frontier_world.mojo` | checks with `print("native frames N <hash>")` lines |
-| `AGENT.md`, `CLAUDE.md` (`@AGENT.md`) | ludens-playground's | the game's own rules |
+| `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) | ludens-playground's | the game's own rules |
 | `.claude/skills/` | `bash scripts/deps.sh` copies ludens-engine's | nothing; do not edit the copies |
+| `.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`, `.cursor/hooks.json` | ludens-playground's | keep the hooks that run `build/deps/ludens-engine/scripts/external_skills.py hook`: they route every prompt (Cursor: every session) of Claude Code, Codex, Gemini CLI and Cursor to the external skills in ludens-engine `docs/external-skills.toml` |
 
 ## Order
 
-1. `bash scripts/deps.sh`, then read `build/deps/ludens-engine/AGENT.md` and `game/demo_mode.mojo` (the smallest game).
+1. `bash scripts/deps.sh`, then read `build/deps/ludens-engine/AGENTS.md` and `game/demo_mode.mojo` (the smallest game).
 2. Before each system, run the `ludens-find-feature` skill; use the module it finds.
 3. Write the mode with no rendering first; a native test steps it and prints a hash:
    `pixi run --manifest-path build/deps/ludens-engine/pixi.toml -e wasm bash scripts/test_native.sh tests/<game>_native.mojo`.

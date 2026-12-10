@@ -1,7 +1,8 @@
-# AGENT.md
+# AGENTS.md
 
 Instructions for an agent (or a person) that makes a game on ludens-engine or changes this repo. `CLAUDE.md` only
-imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`).
+imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`,
+`ludens-skill-router`).
 
 ## Finding a feature
 
@@ -15,7 +16,24 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
    Do not write your own version of something the index lists: ludens-playground's `docs/engine-audit.md` counts 10
    pieces of game code that duplicated an engine API.
 
-`llms.txt` lists every doc with its title. All three files are written by `scripts/features.py`; never edit them.
+Other people's game-development agent skills (genres, game feel, input, saves, AI, dialogue) are not copied here:
+`docs/external-skills.toml` pins each one to a commit and maps its concepts to Ludens modules, and
+`scripts/external_skills.py` fetches one when a request needs it (`.claude/skills/ludens-skill-router` says how).
+Each agent's hooks run it on every prompt, so routing does not wait for an agent to choose a skill:
+
+| Agent | Hook file | Event | What reaches the agent |
+|---|---|---|---|
+| Claude Code, GitHub Copilot CLI | `.claude/settings.json` | `UserPromptSubmit` | matched skills, their files and `ludens` / `game` / `gap` rows (Copilot drops this output) |
+| Codex | `.codex/hooks.json` | `UserPromptSubmit` | same |
+| Gemini CLI | `.gemini/settings.json` (also makes it read this file) | `BeforeAgent` | same |
+| Cursor | `.cursor/hooks.json` | `sessionStart` | the skill list and the instruction below; its prompt hook cannot add context |
+
+An agent with no prompt hook (Cursor, Copilot, any other): before designing or writing a game system, run
+`python3 scripts/external_skills.py route "<the request in English words>"` (in a game repository the script is
+`build/deps/ludens-engine/scripts/external_skills.py`), then `fetch <id>` for each skill it prints and read that file.
+
+`llms.txt` lists every doc with its title. All three files are written by `scripts/features.py` on main (CI); never edit
+or commit them.
 
 ## Where the code is
 
@@ -38,9 +56,9 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
 | Rhythm games: audio clock, beat events, latency offsets and calibration, charts | `docs/rhythm.md` | `game/rhythm.mojo` (`BeatGrid`, `SongClock`, `TapCalibration`, `Chart`), `GameInput.audio` |
 | Save games, load-screen slot info (time, play time, summary, thumbnail) | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state` / `save_summary`, `platform/save_store.mojo`, `platform/save_meta.mojo` |
-| HUD, menus, buttons, text | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`), `ui/sdf_font.mojo`, `GameMode.hud` |
-| 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py` |
-| 2D lights: ambient, point and spot lights per layer | `docs/2d.md` (Lights) | `game/lights2d.mojo`, `SpritePass.lights` |
+| HUD, menus, buttons, text, images, nine-slice panels, progress bars | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`, `Ui.image_button`, `Ui.progress_bar`), `ui/image.mojo`, `ui/sdf_font.mojo`, `GameMode.hud`, `app/ui_images.mojo` |
+| 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py`, `game/scene2d.mojo` (`GameMode.sprite_atlases` / `scene2d`) |
+| 2D lights: ambient, point and spot lights per layer, lit skeleton meshes, normal maps, hard shadows from occluder segments | `docs/2d.md` (Lights) | `game/lights2d.mojo`, `SpritePass.lights`, `SpriteAtlas.normals` (`pack_atlas.py` manifest `normal`) |
 | Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
 | Difficulty profiles, aim and steering assists, tutorial hints, dialogue graph checks | `docs/difficulty-hints.md` | `game/difficulty.mojo`, `game/hints.mojo`, `game/dialogue_check.mojo` |
 | Dialogue as text, Ink / Yarn / Twine import | `docs/dialogue-format.md` | `game/dialogue_text.mojo`, `scripts/dialogue_import.py`; the graph: core `gameplay/dialogue.mojo` |
@@ -50,6 +68,8 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Dialogue text: markup, variables, plural and select forms, typewriter, wave and shake | `docs/rich-text.md` | `game/rich_text.mojo` |
 | Spawning many copies at run time: projectiles, enemies, pickups, pools | `docs/spawning.md` | `game/spawn.mojo` (`Spawner`) |
 | Game feel: hitstop, slow motion, screen shake, rumble patterns | `docs/game-feel.md` | `game/feel.mojo`, `game/camera_shake.mojo` |
+| 2D camera: follow, dead zone, look-ahead, room bounds, screen to world | `docs/2d.md` (Camera) | `game/camera2d.mojo` (`Camera2D`) |
+| 2D skeletal animation and mesh skinning (DragonBones and Spine import) | `docs/2d.md` (Skeletons) | `game/skeleton2d.mojo`, `scripts/assets/convert_dragonbones.py`, `scripts/assets/convert_spine.py` |
 | Particles, decals, trails | `docs/particles.md`, `docs/rendering-tier2.md` | `game/particles.mojo`, `game/decals.mojo`, `game/trails.mojo` |
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
@@ -60,6 +80,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
 | Dialogue on screen: letter-by-letter reveal, backlog, auto play, skip read lines | `docs/dialogue.md` | core `gameplay/dialogue.mojo` (the graph), `game/dialogue_view.mojo` (`DialogueView`, `Typewriter`) |
 | Platform services: achievements, cloud save, identity, haptics | `docs/platform.md` | `platform/` |
+| Share sheet, local notifications, location | `docs/platform.md` "Share, notifications, location" | `game/services.mojo` (`Services.share` / `notify` / `location_start`) |
 | In-app purchases, subscriptions, ads, Play Games, in-app review | `docs/store-ads.md` | from a game: `game/services.mojo` (`Services`, `GameMode.service_requests` / `service_results`); seams `platform/store.mojo`, `platform/ads.mojo`, `platform/review.mojo`; host `app/game_services.mojo`; fake web services `?services=fake` |
 | Offline web build (service worker), local against cloud save conflicts | `docs/offline.md` | `scripts/offline_sw.py` (`ludens build --target web --offline`), `platform/save_sync.mojo` (`compare_saves`) |
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
@@ -68,7 +89,7 @@ imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, 
 | Asset import rules (triangles, bones, texture size, names) and per-platform variants | `docs/asset-rules.md` | `scripts/assets/validate.py`, `asset_rules.toml` in the game |
 | Licenses of what a build ships (THIRD_PARTY_NOTICES.txt), Spine / DragonBones data | `docs/third-party.md` | `scripts/third_party.py` |
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
-| Fixed step, interpolation between ticks, pause states, slow motion | `docs/game-loop.md` | `game/game_loop.mojo` (`GameLoop`, `IntentLatch`, `History2D`) |
+| Fixed step, interpolation between ticks, pause states, slow motion | `docs/game-loop.md` | `game/game_loop.mojo` (`GameLoop`, `IntentLatch`, `History2D`); the shell runs it as `game/loop.mojo` (`FrameLoop`) over `GameMode.tick_dt` / `fixed_tick` |
 | Bug reports that replay, playtest heatmaps, feedback prompts | `docs/playtest.md` | `game/bug_report.mojo`, `game/feedback.mojo`, `scripts/heatmap.py` |
 | Store and privacy compliance: checklists per target, privacy inventory | `docs/compliance.md` | `compliance/*.toml`, `scripts/compliance.py` |
 | Releases: versions, player changelog, checks, upload to Steam, itch.io, Google Play | `docs/release.md` | `scripts/release.py` |
@@ -93,11 +114,10 @@ change that adds the feature.
 
 | Missing | State |
 |---|---|
-| 2D: a `GameMode` hook for sprites and tilemaps | issue #191; the tile painter is #150. Sprites and tilemaps exist (`docs/2d.md`); a host sets `SpritePass` fields directly until the hook lands |
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
 | The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
-| Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
+| Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, share, local notifications, location, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
 | Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
 | Extension API for built-ins | issue #18 |
 | Video playback, voice chat | issue #142 (its MP3 / FLAC streaming is done: `docs/audio-streaming.md`) |
@@ -112,8 +132,10 @@ change that adds the feature.
   tables, the feature index) and `pixi run -e wasm check-layout`. `pixi run -e wasm install-hooks` makes git run them.
 - Directory rules (`README.md` "Rules", `scripts/check_layout.py`): `ui/` and `platform/` stand alone, the renderer
   knows no game, no concrete game outside the shell.
-- After changing a module docstring, a doc, a test's imports or `deps.lock`: `bash scripts/deps.sh` then
-  `pixi run -e wasm features`, and commit the three generated files with the change.
+- The feature index (`docs/FEATURES.md`, `docs/features.json`, `llms.txt`) is written on main by CI after every push
+  (`.github/workflows/features.yml`); a branch keeps main's version (lint checks it). Run `pixi run -e wasm features`
+  locally to search, but do not commit the three files: `git checkout origin/main -- docs/FEATURES.md
+  docs/features.json llms.txt` before committing.
 - A new doc in `docs/` must be linked from this file or `README.md` (`lint` checks it).
 - Commits: Conventional Commits with the package as scope, e.g. `feat(game): ...`, `docs: ...`; the commit-msg hook
   checks it. Branches: `feature/<issue>-<topic>`.

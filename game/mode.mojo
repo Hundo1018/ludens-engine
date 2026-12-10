@@ -9,6 +9,8 @@ from game.game_input import GameInput
 from game.intent import Intent
 from game.services import ServiceRequest, ServiceResult, ServiceStatus
 from game.draw_item import DrawItem
+from game.scene2d import Scene2D
+from game.sprite_atlas import SpriteAtlas
 from procedural.camera_math import CameraPose
 from ui.draw import DrawList
 from ui.scale import UiEnv
@@ -59,8 +61,42 @@ trait GameMode(Movable, Deinitable):
 
     def step(mut self, intent: Intent, frame_dt: Float64) raises:
         """Advance by one frame of wall time (the game decides how many fixed ticks that is), reading the demo's `Intent`.
-        A game implements this or `step_input`; the default refuses, so a game that implements neither fails on its first frame."""
+        A game that runs on the engine's loop (`tick_dt` > 0) implements it as
+        `game.loop.run_frame(self, intent, frame_dt)`; the host then calls the methods below instead (game/loop.mojo
+        `FrameLoop`). A game implements this or `step_input`; the default refuses, so a game that implements neither fails on its first frame."""
         raise Error("GameMode: implement step or step_input")
+
+    def tick_dt(self) -> Float64:
+        """The fixed step, in seconds, the engine's loop (game/loop.mojo `FrameLoop`) runs this game at. 0 (the default)
+        means the game runs its own ticks inside `step`: the host calls `step` once a frame and draws the latest state."""
+        return 0.0
+
+    def begin_frame(mut self, intent: Intent, frame_dt: Float64) raises -> Bool:
+        """Once per display frame before its ticks: what does not wait for a tick (a camera turn, the pause key). False =
+        the game is paused this frame: no ticks run, `end_frame` is not called and the clock does not move."""
+        return True
+
+    def ticks_due(mut self, frame_dt: Float64) raises -> Int:
+        """For a game that keeps its own clock (a world whose saved state holds the accumulator, `EmbedWorld.ticks_due`):
+        add `frame_dt` and return the ticks to run now. -1 (the default) lets the loop's own accumulator decide."""
+        return -1
+
+    def tick_alpha(self) -> Float64:
+        """With its own clock: the leftover fraction of a tick after `ticks_due` (accumulator / step), for interpolation."""
+        return 1.0
+
+    def fixed_tick(mut self, intent: Intent) raises:
+        """One fixed tick. `intent` holds the latest axes and every key that went down since the previous tick."""
+        pass
+
+    def end_frame(mut self, frame_dt: Float64) raises:
+        """Once per display frame after its ticks (not while paused)."""
+        pass
+
+    def snapped(mut self) -> Bool:
+        """True once after the scene jumped (a restart, a load, a teleport): the loop does not interpolate across it. The
+        default never snaps."""
+        return False
 
     def scene(mut self) raises -> List[DrawItem]:
         """Everything to draw this frame, in world space."""
@@ -113,6 +149,17 @@ trait GameMode(Movable, Deinitable):
         that keeps a `Transition`. Drawn only when the host's pipeline has `TransitionPost` (app/transition_post.mojo). The
         default is no transition."""
         return SIMD[DType.float32, 8](0.0)
+
+    def sprite_atlases(self) raises -> List[SpriteAtlas]:
+        """The game's 2D atlases (game/sprite_atlas.mojo); the host uploads them once, when it builds the renderer, and
+        `Sprite.atlas` indexes this list. Drawn only by a pass list with `SpritePass` (game/scene2d.mojo). The default, a
+        game without 2D, is empty."""
+        return List[SpriteAtlas]()
+
+    def scene2d(mut self, mut s: Scene2D) raises:
+        """Fill the frame's 2D scene: sprites, meshes, maps, layers, lights, camera (game/scene2d.mojo). Called once per
+        drawn frame after the ticks, with `s.sprites` and `s.meshes` emptied. The default draws nothing."""
+        pass
 
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
         """The 2D overlay in pixels, origin top-left."""

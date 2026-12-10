@@ -11,6 +11,28 @@ fun propOr(name: String, default: String): String = providers.gradleProperty(nam
 val uploadStore = providers.gradleProperty("ludens.uploadStore").orNull
 val bundletool: Configuration by configurations.creating
 
+// Run-time permissions the game uses (ludens.permissions, comma-separated; android_apk.py --permissions). A permission
+// that is not declared is not asked for: NotifyHost / LocationHost answer `not declared`, and Play's data-safety form
+// stays shorter. The manifest is copied with the lines at the `ludens:permissions` marker.
+val permissionLines = mapOf(
+    "location" to listOf("android.permission.ACCESS_COARSE_LOCATION"),
+    "location_precise" to listOf("android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"),
+    "notifications" to listOf("android.permission.POST_NOTIFICATIONS"),
+)
+val wantedPermissions = propOr("ludens.permissions", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    .flatMap { permissionLines[it] ?: throw GradleException("ludens.permissions: unknown '$it' (${permissionLines.keys})") }
+    .distinct()
+val generatedManifest = layout.buildDirectory.file("generated/ludens/AndroidManifest.xml").get().asFile
+run {
+    val src = file("src/main/AndroidManifest.xml").readText()
+    val marker = "    <!-- ludens:permissions"
+    check(src.contains(marker)) { "AndroidManifest.xml lost its ludens:permissions marker" }
+    val lines = wantedPermissions.joinToString("") { "    <uses-permission android:name=\"$it\" />\n" }
+    val out = src.replace(marker, lines + marker)
+    generatedManifest.parentFile.mkdirs()
+    if (!generatedManifest.isFile || generatedManifest.readText() != out) generatedManifest.writeText(out)
+}
+
 android {
     namespace = "dev.ludens.shell"
     compileSdk = 36
@@ -62,6 +84,7 @@ android {
             if (uploadStore != null) signingConfig = signingConfigs.getByName("upload")
         }
     }
+    sourceSets["main"].manifest.srcFile(generatedManifest) // src/main/AndroidManifest.xml plus ludens.permissions
     sourceSets["main"].jniLibs.directories.add(prop("ludens.wgpuLibs"))
     sourceSets["main"].assets.directories.add(prop("ludens.assets")) // font and sounds, staged by android_apk.py
     compileOptions {

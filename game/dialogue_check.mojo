@@ -8,16 +8,20 @@ and returns one `DialogueIssue` per problem (empty = clean):
 |---|---|
 | `ISSUE_UNREACHABLE` | a node no start reaches through any choice |
 | `ISSUE_NO_END` | a node from which no path ends the conversation (a loop with no way out) |
-| `ISSUE_STUCK` | a node whose choices all have conditions: when none holds, the player cannot go on |
+| `ISSUE_STUCK` | a node whose choices all have conditions and no flag's conditions cover every value: when none holds, the player cannot go on |
 | `ISSUE_MISSING_KEY` | a speaker, line or choice key id that is not among `keys` (the ids of the string table) |
 | `ISSUE_UNKNOWN_VAR` | a condition reads a flag that no choice of the graph writes, that has no starting value in the script and that the game does not name in `game_flags` |
+
+A node is not stuck when the conditions on one flag cover every integer, so one of those choices is always open:
+`>= n` with `< n`, `== n` with `!= n`, two `!=` of different values, or ranges whose gap is filled by `==` values
+(`< 2`, `== 2`, `>= 3`). Conditions on different flags are not combined: `a >= 1` and `b < 1` stay reported.
 
 Reachability ignores conditions (a choice may open later), so "unreachable" means unreachable whatever the flags.
 Start nodes are the sections the game opens a conversation at. The ids in `keys` are `loc_id` values
 (core `gameplay/loc_keys.mojo`); `game/dialogue_text.mojo` lists a script's keys.
 
 Standard library and ludens-core's `gameplay/dialogue.mojo`, `gameplay/flow.mojo`."""
-from gameplay.dialogue import CMP_NONE, DialogueGraph, EFF_NONE
+from gameplay.dialogue import CMP_EQ, CMP_GE, CMP_LT, CMP_NE, CMP_NONE, DialogueGraph, EFF_NONE
 from gameplay.flow import Flags
 
 comptime ISSUE_UNREACHABLE = 0
@@ -40,6 +44,43 @@ def _has(ids: List[Int], v: Int) -> Bool:
         if x == v:
             return True
     return False
+
+
+def _covers_all(graph: DialogueGraph, first: Int, count: Int, flag: Int) -> Bool:
+    """Whether the conditions on `flag` among choices first .. first + count - 1 hold for every integer value of it."""
+    var eqs = List[Int]()
+    var nes = List[Int]()
+    var has_ge = False
+    var has_lt = False
+    var lo = 0  # the smallest `>=` value: [lo, inf) is covered
+    var hi = 0  # the largest `<` value: (-inf, hi) is covered
+    for c in range(first, first + count):
+        ref ch = graph.choices[c]
+        if ch.cmp == CMP_NONE or ch.cmp_flag != flag:
+            continue
+        if ch.cmp == CMP_EQ:
+            eqs.append(ch.cmp_value)
+        elif ch.cmp == CMP_NE:
+            nes.append(ch.cmp_value)
+        elif ch.cmp == CMP_GE:
+            lo = ch.cmp_value if not has_ge else min(lo, ch.cmp_value)
+            has_ge = True
+        elif ch.cmp == CMP_LT:
+            hi = ch.cmp_value if not has_lt else max(hi, ch.cmp_value)
+            has_lt = True
+    if len(nes) > 0:
+        # `!= n` misses only n: covered if another `!=` differs, or n is equal, at least lo, or below hi
+        var n = nes[0]
+        for v in nes:
+            if v != n:
+                return True
+        return _has(eqs, n) or (has_ge and n >= lo) or (has_lt and n < hi)
+    if not has_ge or not has_lt:
+        return False  # one side is unbounded and `==` values are finitely many
+    for v in range(hi, lo):  # the gap [hi, lo - 1], empty when the ranges overlap or join
+        if not _has(eqs, v):
+            return False
+    return True
 
 
 def check_dialogue(
@@ -97,6 +138,10 @@ def check_dialogue(
             for c in range(nd.first, nd.first + nd.count):
                 if graph.choices[c].cmp == CMP_NONE:
                     all_cond = False
+            if all_cond:
+                for c in range(nd.first, nd.first + nd.count):
+                    if all_cond and _covers_all(graph, nd.first, nd.count, graph.choices[c].cmp_flag):
+                        all_cond = False
             if all_cond:
                 out.append(DialogueIssue(ISSUE_STUCK, v, -1, "every choice of node " + String(v) + " has a condition"))
         if not _has(keys, nd.speaker):
