@@ -62,6 +62,7 @@ from geometry.vec import Vec3
 from reference import Reference, fill
 from particle_frame import ParticleReference
 from tier2_frame import Tier2Reference
+from sprite_frame import SpriteReference
 from post_fx_frame import PostFxFrames
 from render import Renderer
 from sim import Sim, SAMPLE_RATE
@@ -112,6 +113,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var tier2_reference: Optional[Tier2Reference]  # #140: terrain, decals and trails, for the pixel parity
     var tier2_requested: Bool
     var tier2_ptr: UInt64
+    var sprite_reference: Optional[SpriteReference]  # #191: the 2D frame of the pixel parity
+    var sprites_requested: Bool
+    var sprites_ptr: UInt64
     var post_fx_frames: Optional[PostFxFrames]  # #139: the picture-effects frames of the pixel parity
     var post_fx_requested: Bool
     var post_fx_ptr: List[UInt64]
@@ -212,6 +216,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tier2_reference = None
         self.tier2_requested = False
         self.tier2_ptr = 0
+        self.sprite_reference = None
+        self.sprites_requested = False
+        self.sprites_ptr = 0
         self.post_fx_frames = None
         self.post_fx_requested = False
         self.post_fx_ptr = [UInt64(0), UInt64(0)]
@@ -310,6 +317,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tier2_reference = move.tier2_reference^
         self.tier2_requested = move.tier2_requested
         self.tier2_ptr = move.tier2_ptr
+        self.sprite_reference = move.sprite_reference^
+        self.sprites_requested = move.sprites_requested
+        self.sprites_ptr = move.sprites_ptr
         self.post_fx_frames = move.post_fx_frames^
         self.post_fx_requested = move.post_fx_requested
         self.post_fx_ptr = move.post_fx_ptr^
@@ -435,6 +445,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.tier2_reference.value().start(self.boot.device())
         if self.tier2_reference and self.tier2_ptr == 0:
             self.tier2_ptr = self.tier2_reference.value().poll()
+        if self.sprites_requested and not self.sprite_reference:
+            self.sprite_reference = SpriteReference(self.boot.device())
+            self.sprite_reference.value().start(self.boot.device())
+        if self.sprite_reference and self.sprites_ptr == 0:
+            self.sprites_ptr = self.sprite_reference.value().poll()
         if self.post_fx_requested and not self.post_fx_frames:
             self.post_fx_frames = PostFxFrames(self.boot.device())
             self.post_fx_frames.value().start(self.boot.device())
@@ -1202,6 +1217,28 @@ def app_tier2_pitch(app: UInt64) abi("C") -> UInt32:
     if not a[].tier2_reference:
         return 0
     return a[].tier2_reference.value().pitch()
+
+
+@export
+def app_sprites_request(app: UInt64) abi("C"):
+    """Render the 2D frame (app/sprite_frame.mojo: sprites, tilemap, mesh, lights, normal map, shadows; 480 x 270) for
+    the pixel parity (#191)."""
+    _app(app)[].sprites_requested = True
+
+
+@export
+def app_sprites_ptr(app: UInt64) abi("C") -> UInt64:
+    """Address of the 2D frame's pixels (RGBA8, rows of app_sprites_pitch bytes), 0 until ready."""
+    return _app(app)[].sprites_ptr
+
+
+@export
+def app_sprites_pitch(app: UInt64) abi("C") -> UInt32:
+    """Bytes per row of the 2D frame; 0 before app_sprites_request has started it."""
+    var a = _app(app)
+    if not a[].sprite_reference:
+        return 0
+    return a[].sprite_reference.value().pitch()
 
 
 @export

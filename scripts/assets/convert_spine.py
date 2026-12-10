@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a Spine JSON skeleton (3.8 or 4.x export) to .lskel (v1, or v2 with meshes), read by game/skeleton2d.mojo (#218).
+"""Convert a Spine JSON skeleton (3.8 or 4.x export) to .lskel (v1, v2 with meshes, v3 with deform), read by game/skeleton2d.mojo (#218).
 
 Usage:
   python3 scripts/assets/convert_spine.py hero.json out.lskel [--name hero] [--ppu 100] [--once die,attack]
@@ -12,14 +12,16 @@ What is read: bones (x, y, rotation, scaleX, scaleY), slots (bone, attachment, c
 the default skin's region attachments (x, y, rotation, scaleX, scaleY; the atlas frame is `path` or the attachment
 name) and mesh attachments (uvs, triangles, vertices: plain x, y in the slot's bone, or weighted per bone; the frame
 is `path` or the name, and uvs span the whole frame), and animations: bone rotate (`value`, or `angle` in 3.x), translate, scale; slot attachment, rgba (`color` in
-3.x). Curves: none = linear, "stepped", and Bezier (4.x: absolute [cx1, cy1, cx2, cy2] per channel, turned into the
+3.x); mesh deform of the default skin (`attachments` -> skin -> slot -> attachment -> `deform` in 4.1+, `deform` ->
+skin -> slot -> attachment in 3.8 / 4.0; `offset` and `vertices`, missing numbers are 0; a weighted mesh's offsets are
+per influence, a plain mesh's per vertex, as .lskel keeps them; a 4.x deform curve's y is already a fraction). Curves: none = linear, "stepped", and Bezier (4.x: absolute [cx1, cy1, cx2, cy2] per channel, turned into the
 normalised form; 3.x: `curve` c1 with c2, c3, c4, already normalised). A key with two channels (translate, scale) keeps
 one curve: the first channel whose value changes; if the other channel's normalised curve differs by more than 1e-3, a
 warning names it.
 
 Refused with a message, because the runtime would draw them wrongly: shear, a bone `transform` other than "normal", a
 two-colour tint (`dark`), linkedmesh / clipping attachments, a mesh with a `sequence`, IK / transform / path constraints, split timelines
-(translatex, scaley, ...), shear / deform / drawOrder timelines. Point, path and bounding-box attachments and events
+(translatex, scaley, ...), shear / drawOrder timelines, deform of a skin other than the default. Point, path and bounding-box attachments and events
 are skipped with a note.
 
 Spine has y up and counter-clockwise degrees like .lskel; positions are divided by ppu. Times are seconds, written as
@@ -36,7 +38,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import lskel  # noqa: E402
-from lskel import ATTACHMENT, BEZIER, COLOR, LINEAR, ROTATE, SCALE, STEP, TRANSLATE  # noqa: E402
+from lskel import ATTACHMENT, BEZIER, COLOR, DEFORM, LINEAR, ROTATE, SCALE, STEP, TRANSLATE  # noqa: E402
 
 DEFAULT_C = (0.0, 0.0, 1.0, 1.0)
 
@@ -152,7 +154,47 @@ def mesh_doc() -> dict:
                                     2, 2, 4, -4, 0.5, 1, 14, 16, 0.5]}
     att["hero/plain"] = {"type": "mesh", "uvs": [0, 0, 1, 0, 1, 1, 0, 1], "triangles": [0, 1, 2, 2, 3, 0],
                          "vertices": [4, 4, 12, 4, 12, -4, 4, -4], "width": 8, "height": 8}
+    # bend: the arm mesh's tip vertices pushed up 4 px and back (4.1 layout), the plain mesh's last vertex (4.0 layout)
+    d["animations"]["bend"] = {
+        "attachments": {"default": {"arm": {"hero/arm": {"deform": [
+            {}, {"time": 0.5, "offset": 2, "vertices": [0, 4, 0, 4], "curve": [0.6, 0.25, 0.9, 1]}, {"time": 1, "curve": "stepped"}]}}}},
+        "deform": {"default": {"arm": {"hero/plain": [{"offset": 6, "vertices": [8, 0]}, {"time": 1, "curve": "stepped"}]}}},
+    }
     return d
+
+
+def _deform_curve(keys: list[dict], i: int, v4: bool, what: str):
+    """A deform key's curve: like `_curve`, but in 4.x the Bezier's y is already the fraction of the way (0..1)."""
+    k = keys[i]
+    c = k.get("curve")
+    if not v4 or c is None or c == "stepped":
+        return _curve(keys, i, [], [], v4, what)
+    if not isinstance(c, list) or len(c) != 4:
+        fail(f"{what}: a 4.x deform curve needs 4 numbers")
+    if i + 1 >= len(keys):
+        return LINEAR, DEFAULT_C
+    t0 = float(k.get("time", 0.0))
+    dt = float(keys[i + 1].get("time", 0.0)) - t0
+    if dt <= 0.0:
+        return LINEAR, DEFAULT_C
+    return BEZIER, ((float(c[0]) - t0) / dt, float(c[1]), (float(c[2]) - t0) / dt, float(c[3]))
+
+
+def _deforms(an: dict) -> list[tuple[str, str, str, list]]:
+    """(skin, slot, attachment, keys) of an animation, from the 4.1+ or the 3.8 / 4.0 layout."""
+    out = []
+    for skin, slots in (an.get("deform") or {}).items():
+        for sname, atts in slots.items():
+            for aname, keys in atts.items():
+                out.append((skin, sname, aname, keys))
+    for skin, slots in (an.get("attachments") or {}).items():
+        for sname, atts in slots.items():
+            for aname, tls in atts.items():
+                for tname, keys in tls.items():
+                    if tname != "deform":
+                        fail(f"attachment {aname!r}: {tname} timelines are not supported")
+                    out.append((skin, sname, aname, keys))
+    return out
 
 
 def _ms(k: dict) -> int:
@@ -223,7 +265,7 @@ def convert(doc: dict, skel_name: str, ppu: float, once: set[str]) -> bytes:
                           1 if s.get("blend") == "additive" else 0))
     out_anims = []
     for aname, an in doc.get("animations", {}).items():
-        for key in ("ik", "transform", "path", "deform", "drawOrder", "draworder"):
+        for key in ("ik", "transform", "path", "drawOrder", "draworder"):
             if an.get(key):
                 fail(f"animation {aname!r}: {key} timelines are not supported")
         if an.get("events"):
@@ -286,6 +328,26 @@ def convert(doc: dict, skel_name: str, ppu: float, once: set[str]) -> bytes:
                     out.append((_ms(k), cv, cc, tuple((v / b if b > 0 else 0.0) for v, b in zip(c, base, strict=True))))
                     end = max(end, _ms(k))
                 tls.append((COLOR, si, out))
+        for skin_name, sname, att_name, dkeys in _deforms(an):
+            what = f"animation {aname!r} deform {sname!r}/{att_name!r}"
+            if skin_name != "default":
+                fail(f"{what}: skin {skin_name!r} (only the default skin is read)")
+            ai = att_of.get((slot_ix.get(sname, -1), att_name))
+            mesh = next((m for m in meshes if m[0] == ai), None) if ai is not None else None
+            if mesh is None:
+                fail(f"{what}: not a mesh of the default skin")
+            n = 2 * sum(len(infl) for infl, _, _ in mesh[1])
+            out = []
+            for i, k in enumerate(dkeys):
+                vs = [float(x) / ppu for x in k.get("vertices") or []]
+                off = int(k.get("offset", 0))
+                if off < 0 or off + len(vs) > n:
+                    fail(f"{what} key {i}: offset {off} + {len(vs)} numbers, the mesh has {n}")
+                offs = [0.0] * off + vs + [0.0] * (n - off - len(vs))
+                cv, cc = _deform_curve(dkeys, i, v4, f"{what} key {i}")
+                out.append((_ms(k), cv, cc, (0.0, 0.0, 0.0, 0.0), offs))
+                end = max(end, _ms(k))
+            tls.append((DEFORM, ai, out))
         out_anims.append((aname, end, 1 if aname in once else 0, tls))
     return lskel.write(skel_name, bones, out_slots, atts, out_anims, meshes)
 
@@ -338,7 +400,10 @@ def selftest(keep: str | None = None) -> int:
     m = convert(mesh_doc(), "hero_mesh", 16.0, {"wave"})
     m2 = convert(mesh_doc(), "hero_mesh", 16.0, {"wave"})
     hm = hashlib.sha256(m).hexdigest()[:16]
-    ok &= m == m2 and m[4:8] == bytes([2, 0, 0, 0]) and a[4:8] == bytes([1, 0, 0, 0])
+    nd = mesh_doc()
+    del nd["animations"]["bend"]
+    m_nodeform = convert(nd, "hero_mesh", 16.0, {"wave"})
+    ok &= m == m2 and m[4:8] == bytes([3, 0, 0, 0]) and m_nodeform[4:8] == bytes([2, 0, 0, 0]) and a[4:8] == bytes([1, 0, 0, 0])
     if keep:
         pathlib.Path(keep).mkdir(parents=True, exist_ok=True)
         (pathlib.Path(keep) / "hero_mesh.lskel").write_bytes(m)
@@ -346,8 +411,11 @@ def selftest(keep: str | None = None) -> int:
                         (lambda d: d["skins"][0]["attachments"]["arm"]["hero/arm"].update(type="linkedmesh"), "linkedmesh"),
                         (lambda d: d["skins"][0]["attachments"]["arm"]["hero/arm"].update(
                             type="mesh", uvs=[0, 0, 1, 0, 1, 1], triangles=[0, 1, 3], vertices=[0] * 6), "triangles"),
-                        (lambda d: d.update(ik=[{"name": "leg"}]), "ik")]:
-        d = sample_doc()
+                        (lambda d: d.update(ik=[{"name": "leg"}]), "ik"),
+                        (lambda d: d["animations"]["bend"]["deform"]["default"]["arm"]["hero/plain"][0].update(offset=7), "offset"),
+                        (lambda d: d["animations"]["bend"]["attachments"]["default"]["arm"].update(
+                            {"hero/fist": {"deform": [{}]}}), "not a mesh")]:
+        d = mesh_doc()
         change(d)
         try:
             convert(d, "hero", 16.0, set())
@@ -355,7 +423,7 @@ def selftest(keep: str | None = None) -> int:
         except SystemExit as e:
             ok &= msg in str(e)
     print(f"convert_spine selftest: {len(a)} bytes, sha256 {ha} twice; the DragonBones sample gives {hd}; "
-          f"with meshes (v2) {len(m)} bytes, sha256 {hm} twice: {'PASS' if ok else 'FAIL'}")
+          f"with meshes and deform (v3) {len(m)} bytes, sha256 {hm} twice: {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
 
 
