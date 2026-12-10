@@ -103,6 +103,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      # Gradle's downloaded dependencies (Billing, AdMob, Play Games, AGP, bundletool, ...): without them every run fetches
+      # a few hundred artifacts from Maven Central and Google, and Maven Central answered 429 (run 48455695743).
+      # A changed build file still restores the newest older cache and downloads only what is new.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-${{ runner.os }}-${{ hashFiles('shell/android/**/*.gradle.kts', 'shell/android/gradle.properties', 'scripts/android_apk.py') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Build the APK and the release bundle (SDK, Gradle and wgpu-native fetched and hash-checked by the script; a throwaway upload key)
         run: |
           bash scripts/deps.sh
