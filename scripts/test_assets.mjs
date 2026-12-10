@@ -69,4 +69,4 @@ ok(refused, "lsoundToStereo refuses a file without the LSND magic");
 
 server.close();
 console.log(`test_assets: ${passed} / ${passed + failed} checks`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

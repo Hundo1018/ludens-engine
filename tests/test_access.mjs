@@ -185,4 +185,4 @@ check(rms(musicBase) > 1e-4, `the music plays: rms ${rms(musicBase).toExponentia
 check(Math.abs(rms(musicQuiet) / rms(musicBase) - 0.5) < 0.01, `volume.music 50: the music's rms ratio ${(rms(musicQuiet) / rms(musicBase)).toFixed(4)} (0.5 expected)`);
 
 console.log(`test_access: ${passed} / ${passed + failed} checks`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

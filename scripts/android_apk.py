@@ -86,8 +86,44 @@ def stage_assets() -> Path:
     return out
 
 
+# Failures that are the network's or the emulator's, not the build's: retried with a wait instead of failing the run.
+# CI, 2026-12-09 / 10: Maven Central answered 429 Too Many Requests to Gradle (run 48455695743), and the emulator's
+# adb connection went `device offline` for a moment after the device probe (runs 48279998597, 48444293368).
+ADB_TRANSIENT = ("device offline", "no devices/emulators found", "device still connecting", "error: closed",
+                 "adb: device '", "protocol fault")
+GRADLE_TRANSIENT = ("Received status code 429", "Too Many Requests", "Received status code 50", "Connection reset",
+                    "Read timed out", "connect timed out", "Could not GET", "Could not HEAD", "Remote host terminated")
+RETRY_WAITS = {"adb": (5, 15, 30), "gradle": (60, 180, 300)}
+RETRIES: list[str] = []  # one line per retry, printed and written into report.json
+
+
+def transient(out: str, markers: tuple[str, ...]) -> bool:
+    return any(m in out for m in markers)
+
+
 def sh(cmd: list[str], **kw) -> str:
-    return w2c_host.sh(cmd, **kw)
+    """w2c_host.sh, except that an adb call that failed because the device was offline, and a Gradle run that failed on
+    a download, are retried (RETRY_WAITS). Before an adb retry: `adb reconnect offline`, then `adb wait-for-device`."""
+    exe = Path(str(cmd[0])).name
+    kind = "adb" if exe == "adb" else "gradle" if exe == "gradle" else None
+    if kind is None:
+        return w2c_host.sh(cmd, **kw)
+    markers = ADB_TRANSIENT if kind == "adb" else GRADLE_TRANSIENT
+    for wait in (*RETRY_WAITS[kind], None):
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False, **kw)
+        out = p.stdout + p.stderr
+        if p.returncode == 0:
+            return p.stdout
+        if wait is None or not transient(out, markers):
+            sys.exit(f"{' '.join(map(str, cmd[:6]))} ... failed ({p.returncode}):\n{out[-3000:]}")
+        line = next((ln.strip() for ln in out.splitlines() if transient(ln + "\n", markers)), out.strip()[-200:])
+        RETRIES.append(f"{kind} {' '.join(map(str, cmd[1:4]))}: {line[:160]}; retry in {wait} s")
+        print("retry:", RETRIES[-1], flush=True)
+        time.sleep(wait)
+        if kind == "adb":
+            subprocess.run([cmd[0], "reconnect", "offline"], capture_output=True, check=False)
+            subprocess.run([cmd[0], "wait-for-device"], capture_output=True, check=False, timeout=180)
+    raise AssertionError("unreachable")
 
 
 def dump_logcat(adb: str, *filters: str) -> str:
@@ -746,6 +782,7 @@ def main() -> int:
             upload_key()  # the password bundletool's APK set was signed with
             rep["release"] = run_aab(a.timeout, a.expect)
             ok = ok and rep["release"]["equal"]
+    rep["retries"] = RETRIES
     (BUILD / "report.json").write_text(json.dumps(rep, indent=1))
     return 0 if ok else 1
 

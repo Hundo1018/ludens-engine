@@ -11,6 +11,8 @@ from pathlib import Path
 import ludens_wasm_rt
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import node_run  # noqa: E402
 DEPS = ROOT / "build/deps"
 sys.path.insert(0, str(ROOT / "scripts"))
 import telemetry_read  # noqa: E402
@@ -39,9 +41,9 @@ def main() -> int:
          "--map", "build/crash_probe.wasm.map"])
     line = crash_line()
     out = ROOT / "build/crash_web.report"
-    rc = subprocess.run(["node", "--no-warnings", str(ROOT / "tests/test_crash.mjs"), str(ROOT / "build/crash_probe.wasm"),
-                         str(ROOT / "build/crash_probe.wasm.map"), str(ludens_wasm_rt.HOST_MJS), str(DEPS / "wgpu-mojo"),
-                         str(DEPS / "miniaudio-mojo"), str(line), str(out)], check=False).returncode
+    rc = node_run.run(["node", "--no-warnings", str(ROOT / "tests/test_crash.mjs"), str(ROOT / "build/crash_probe.wasm"),
+                       str(ROOT / "build/crash_probe.wasm.map"), str(ludens_wasm_rt.HOST_MJS), str(DEPS / "wgpu-mojo"),
+                       str(DEPS / "miniaudio-mojo"), str(line), str(out)])
     if rc:
         return rc
     failed = passed = 0

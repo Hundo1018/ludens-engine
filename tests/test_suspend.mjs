@@ -77,4 +77,4 @@ await run(none, 5);
 check(none.accessText() === "", "no preferences: the defaults");
 
 console.log(`test_suspend: ${passed} / ${passed + failed} checks`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)
