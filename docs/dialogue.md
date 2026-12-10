@@ -8,21 +8,25 @@ draw spoken lines through `game/captions.mojo` (`Captions.say`) to use the playe
 
 ## Letter by letter
 
-`Typewriter.start(text, RevealConfig(chars_per_s, pause_short_ms, pause_long_ms))`, then `step(dt_ms)` each fixed step.
+`LineReveal.start(text, RevealConfig(chars_per_s, pause_short_ms, pause_long_ms))`, then `step(dt_ms)` each fixed step.
 `visible_text()` (or `text[byte=:visible_bytes()]`) is what to draw; it never cuts a UTF-8 sequence.
 
 - Every code point costs `1000 / chars_per_s` ms (a CJK character and a Latin letter both count one); spaces cost nothing.
 - After `, ; :` and `、，；：` the next code point waits `pause_short_ms` more; after `. ! ?` and `。！？…`, `pause_long_ms`.
   Defaults: 40 a second, 120 ms, 300 ms. `chars_per_s = 0` shows each line at once.
-- `add_pause(at, ms)` and `set_speed(from_cp, percent)` take code point positions. Text markup (#167) is not parsed here;
-  its parser calls these after `start`.
+- `add_pause(at, ms)` and `set_speed(from_cp, percent)` take code point positions.
+- A line with markup (`[pause=400]`, `[speed=2]`, colours, variables: `docs/rich-text.md`) is parsed by
+  `game.rich_text.parse` first; `LineReveal.start_rich(rt)` (or `DialogueView.show_rich`) then reveals `rt.plain` at the
+  glyphs' own times, without the punctuation pauses above. Draw the first `visible()` glyphs of `rt` with
+  `rich_text.layout`. `tests/game_dialogue_view.mojo` checks a line with a 400 ms pause and a speed change.
+- `rich_text.Typewriter` is the smaller reveal for text outside a dialogue box: no press, no auto play, no backlog.
 - `press()`: `ADV_REVEALED` (the rest of the line shows) or, when the line is already whole, `ADV_NEXT`.
 
 Times are integer microseconds from the line's start, so the same steps show the same letters on native and wasm64.
 
 ## Backlog, read lines, auto and skip
 
-`DialogueView` combines a `Typewriter`, a `Backlog` and a `ReadSet`:
+`DialogueView` combines a `LineReveal`, a `Backlog` and a `ReadSet`:
 
 ```mojo
 var view = DialogueView()
