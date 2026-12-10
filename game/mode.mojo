@@ -9,6 +9,8 @@ from game.game_input import GameInput
 from game.intent import Intent
 from game.services import ServiceRequest, ServiceResult, ServiceStatus
 from game.draw_item import DrawItem
+from game.scene2d import Scene2D
+from game.sprite_atlas import SpriteAtlas
 from procedural.camera_math import CameraPose
 from ui.draw import DrawList
 from ui.scale import UiEnv
@@ -147,6 +149,17 @@ trait GameMode(Movable, Deinitable):
         that keeps a `Transition`. Drawn only when the host's pipeline has `TransitionPost` (app/transition_post.mojo). The
         default is no transition."""
         return SIMD[DType.float32, 8](0.0)
+
+    def sprite_atlases(self) raises -> List[SpriteAtlas]:
+        """The game's 2D atlases (game/sprite_atlas.mojo); the host uploads them once, when it builds the renderer, and
+        `Sprite.atlas` indexes this list. Drawn only by a pass list with `SpritePass` (game/scene2d.mojo). The default, a
+        game without 2D, is empty."""
+        return List[SpriteAtlas]()
+
+    def scene2d(mut self, mut s: Scene2D) raises:
+        """Fill the frame's 2D scene: sprites, meshes, maps, layers, lights, camera (game/scene2d.mojo). Called once per
+        drawn frame after the ticks, with `s.sprites` and `s.meshes` emptied. The default draws nothing."""
+        pass
 
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
         """The 2D overlay in pixels, origin top-left."""

@@ -57,7 +57,7 @@ or commit them.
 | Rhythm games: audio clock, beat events, latency offsets and calibration, charts | `docs/rhythm.md` | `game/rhythm.mojo` (`BeatGrid`, `SongClock`, `TapCalibration`, `Chart`), `GameInput.audio` |
 | Save games, load-screen slot info (time, play time, summary, thumbnail) | `docs/save-games.md` | `GameMode.save_version` / `save_state` / `load_state` / `save_summary`, `platform/save_store.mojo`, `platform/save_meta.mojo` |
 | HUD, menus, buttons, text, images, nine-slice panels, progress bars | `ui/README.md` | `ui/immediate.mojo` (`Ui.button`, `Ui.image_button`, `Ui.progress_bar`), `ui/image.mojo`, `ui/sdf_font.mojo`, `GameMode.hud`, `app/ui_images.mojo` |
-| 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py` |
+| 2D sprites and tilemaps: atlases, draw layers, flipbooks, pixel snapping, Tiled import, autotiling, tile collision | `docs/2d.md` | `game/sprites.mojo`, `game/sprite_atlas.mojo`, `game/flipbook.mojo`, `game/tilemap.mojo`, `app/sprite_pass.mojo`, `scripts/assets/pack_atlas.py`, `scripts/assets/convert_tilemap.py`, `game/scene2d.mojo` (`GameMode.sprite_atlases` / `scene2d`) |
 | 2D lights: ambient, point and spot lights per layer | `docs/2d.md` (Lights) | `game/lights2d.mojo`, `SpritePass.lights` |
 | Quests and journal, affinity and reputation, barks | `docs/narrative.md` | `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`; dialogue graphs: core `gameplay/dialogue.mojo` |
 | Difficulty profiles, aim and steering assists, tutorial hints, dialogue graph checks | `docs/difficulty-hints.md` | `game/difficulty.mojo`, `game/hints.mojo`, `game/dialogue_check.mojo` |
@@ -114,7 +114,6 @@ change that adds the feature.
 
 | Missing | State |
 |---|---|
-| 2D: a `GameMode` hook for sprites and tilemaps | issue #191; the tile painter is #150. Sprites and tilemaps exist (`docs/2d.md`); a host sets `SpritePass` fields directly until the hook lands |
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
 | The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |

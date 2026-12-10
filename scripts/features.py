@@ -227,9 +227,16 @@ def check_main(outs: dict[str, str]) -> int:
     ref = "origin/main"
     have = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", ref], capture_output=True, text=True, check=False)
     if have.returncode != 0:
-        print(f"features: no {ref} here; comparing with what the script writes instead")
-        stale = [p for p, t in outs.items() if not (ROOT / p).exists() or (ROOT / p).read_text(encoding="utf-8") != t]
-        return 1 if stale else 0
+        # A CI checkout of a pull request has no origin/main: fetch it (one commit is enough to read three files).
+        subprocess.run(["git", "-C", str(ROOT), "fetch", "-q", "--depth=1", "origin", f"main:refs/remotes/{ref}"],
+                       capture_output=True, text=True, check=False)
+        have = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", ref], capture_output=True,
+                              text=True, check=False)
+    if have.returncode != 0:
+        # Comparing with what the script writes would fail every branch that changes a docstring or a doc, so with no
+        # way to read main the check only proves that the generator runs.
+        print(f"features: no {ref} and it could not be fetched; checked only that the generator runs")
+        return 0
     differ = []
     for p in outs:
         main_text = subprocess.run(["git", "-C", str(ROOT), "show", f"{ref}:{p}"], capture_output=True, text=True, check=False)

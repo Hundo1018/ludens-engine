@@ -26,6 +26,7 @@ from game.transition import for_access
 from game.display import DisplaySettings, FrameCap
 from game.rhythm import AudioClock, beat_probe
 from app.memory_report import MemoryReport
+from game.scene2d import Scene2D
 from game.loop import FrameLoop
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
@@ -160,6 +161,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
     var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0)
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
+    var scene2d: Scene2D  # the game's 2D scene (GameMode.scene2d), kept across frames; drawn by a SpritePass in P
     var hud: Optional[Hud]
     var memory: MemoryReport  # wasm memory size from the shell and the assets' bytes (app/memory_report.mojo)
     var font_data: List[UInt8]  # the .lfont the page loaded (app_load_font); the HUD's atlas is made from it
@@ -259,6 +261,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.input_loc = input_localizer()
         self.cue_events = List[Int]()
         self.game_renderer = None
+        self.scene2d = Scene2D()
         self.hud = None
         self.font_data = List[UInt8]()
         self.memory = MemoryReport()
@@ -356,6 +359,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.input_loc = move.input_loc^
         self.cue_events = move.cue_events^
         self.game_renderer = move.game_renderer^
+        self.scene2d = move.scene2d^
         self.hud = move.hud^
         self.font_data = move.font_data^
         self.memory = move.memory^
@@ -510,6 +514,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 # at. The payload is not applied (load_state stays 0); app_load_autosave asks for it again.
                 _ = self.saves.begin_load(String(AUTOSAVE_SLOT), sv)
                 _ = self.saves.begin_load_meta(String(AUTOSAVE_SLOT))
+            self.scene2d = Scene2D()
             var own = self.game.value().actions_text()
             if own.byte_length() > 0:
                 # the game's own action map; a profile that has already arrived is put over it again
@@ -739,11 +744,15 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var view = View(self.photo.pose(), Real(aspect))
         if not self.photo_renderer:
             self.photo_renderer = SceneRendererOf[Self.P, PhotoPost, Self.A](self.boot.device(), format, view)
+            self.photo_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
             self.photo_hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.photo_hud.value().set_font(self.boot.device(), self.font_data.copy())
         apply_photo(self.photo_renderer.value(), self.photo)
         var items = m.scene()
+        self.scene2d.begin_frame()
+        m.scene2d(self.scene2d)
+        self.photo_renderer.value().passes.take_scene2d(self.scene2d)
         if self.photo_want and not self.photo_capture:
             self.photo_want = False
             var size = self.photo.capture_size(Int(self.width), Int(self.height))
@@ -801,6 +810,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.set_ui_env(env)
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](self.boot.device(), format, view)
+            self.game_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
         self.game_renderer.value().begin(view)
         self.game_renderer.value().probe = self.probe_cube
         self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)
@@ -812,6 +822,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         t = self.stats.lap(SEG_SCENE, t)
         for it in items:
             self.game_renderer.value().push(it)
+        self.scene2d.begin_frame()
+        m.scene2d(self.scene2d)
+        self.game_renderer.value().passes.take_scene2d(self.scene2d)
         t = self.stats.lap(SEG_PUSH, t)
         var f2 = self.input.is_key_pressed(KEY_F2)  # the edge is taken here, so a draw that skips frames cannot miss a tap
         # a cancelled press is let go off the canvas, so the overlay's widget sees no release over itself and makes no click

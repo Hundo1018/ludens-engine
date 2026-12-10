@@ -13,6 +13,11 @@
 #             [skill.maps]  concept -> "<repo>:<module> <Name>[,<Name>]", checked against docs/features.json
 #             [skill.game]  concept -> what the game writes itself (game rules, not an engine gap)
 #             [skill.gaps]  concept -> "<repo>#<issue>", an engine or core feature that does not exist yet
+#             [skill.files] path below the SKILL.md's folder -> sha256: reference files the skill tells its reader to
+#                           open; `fetch <id> --file PATH` or `--all-files` gets them, checked like the SKILL.md
+# [source.api]  another engine's API name -> what a Ludens game uses instead: a maps-style target (then "; " and a
+#             note), an issue, "offline: ..." (done at import) or "n/a: ...". The hook prints the rows whose name
+#             occurs in the fetched skill, so a three.js example is read with the Ludens module beside each class.
 #
 # `python3 scripts/external_skills.py check` (part of `pixi run -e wasm lint`) fails when a module or name in maps is
 # gone, an id or sha is malformed, or a gap has no issue. Moving a source to a new sha is `bump`, then a review of the
@@ -46,6 +51,128 @@ sha = "e826dff60667000b23e212fade89e1267231dd50"
 license = "MIT"
 kind = "mcp"
 mcp = "ghcr.io/marmikshah/atelier:0.3.0"
+
+[[source]]
+id = "cloudai"
+repo = "CloudAI-X/threejs-skills"
+sha = "0e181866f095b5f06d005133876e926515390d95"
+license = "MIT"
+kind = "skills"
+
+# three.js names the cloudai skills use -> what a Ludens game uses instead (measured on 2026-12-09:
+# 62 names in 40 three.js SKILL.md files: 48 direct, 2 at import, 7 gaps, 5 not applicable). The hook prints the rows
+# whose name occurs in the fetched skill. A value is a Ludens target ("; " then a note), "offline: ...", an issue, or
+# "n/a: ...".
+[source.api]
+"WebGLRenderer" = "engine:app.render3d SceneRendererOf; one renderer on wgpu; no WebGL/WebGPU choice"
+"WebGPURenderer" = "n/a: Ludens is wgpu on both native and web"
+"Color" = "engine:ui.draw Color; 3D colours are DrawItem floats"
+"Mesh" = "engine:game.draw_item DrawItem; a draw item per frame instead of a retained object"
+"Scene" = "engine:game.draw_item DrawItem; the game hands the list each frame (GameMode)"
+"Vector3" = "core:geometry.vec dot,cross,normalize"
+"Vector2" = "core:geometry.vec dot,length"
+"Vector4" = "core:geometry.vec dot"
+"Matrix4" = "core:geometry.quat compose_trs4"
+"Quaternion" = "core:geometry.quat Quat,slerp"
+"Euler" = "core:geometry.quat Quat; build from axis angles"
+"MathUtils" = "core:geometry.vec length"
+"Box3" = "core:geometry.ray ray_aabb"
+"PerspectiveCamera" = "engine:game.camera_view View,Clip"
+"Camera" = "engine:game.camera_view View"
+"DirectionalLight" = "engine:app.lights DirLight"
+"PointLight" = "engine:app.lights PointLight"
+"SpotLight" = "engine:app.lights SpotLight"
+"HemisphereLight" = "engine:app.lights Environment; sky and ground ambient"
+"AmbientLight" = "engine:app.lights Environment"
+"RectAreaLight" = "engine:app.lights AreaLight"
+"MeshStandardMaterial" = "engine:app.material MatPbr"
+"MeshPhysicalMaterial" = "engine:app.material MatPbr; no clearcoat / transmission"
+"MeshBasicMaterial" = "engine:app.material MatColor"
+"MeshLambertMaterial" = "engine:app.material MatColor"
+"MeshToonMaterial" = "engine:app.styles_material MatCel"
+"MeshNormalMaterial" = "engine:app.gbuffer MatNormalOut"
+"ShaderMaterial" = "engine:app.material Material; WGSL body, not GLSL"
+"RawShaderMaterial" = "engine:app.material Material; WGSL body, not GLSL"
+"GLSL3" = "n/a: Ludens shaders are WGSL"
+"MeshBasicNodeMaterial" = "n/a: TSL node materials: Ludens writes WGSL"
+"MeshStandardNodeMaterial" = "n/a: TSL node materials: Ludens writes WGSL"
+"PointsNodeMaterial" = "n/a: TSL"
+"BoxGeometry" = "engine:app.mesh_pass add_unit_cube"
+"SphereGeometry" = "engine:app.mesh_pass add_unit_sphere"
+"PlaneGeometry" = "offline: scripts/assets/gen_mesh.py"
+"BufferGeometry" = "engine:app.mesh_pass MeshPassOf; register a mesh's vertices and indices"
+"BufferAttribute" = "engine:app.mesh_pass MeshPassOf"
+"Float32BufferAttribute" = "engine:app.mesh_pass MeshPassOf"
+"InstancedMesh" = "engine:app.mesh_pass MeshPassOf; one transform per instance"
+"InstancedBufferAttribute" = "engine:app.mesh_pass MeshPassOf"
+"Object3D" = "core:ecs.transform_systems propagate_dirty; parent/child world matrices"
+"Group" = "core:ecs.transform_systems propagate_dirty"
+"LOD" = "engine:app.mesh_lod LodChain,LodState"
+"Timer" = "engine:game.game_loop GameLoop; fixed ticks instead of a delta"
+"Clock" = "engine:game.game_loop GameLoop"
+"TextureLoader" = "engine:app.textures TextureArray,load_layer; .ltexture from convert_texture.py"
+"Texture" = "engine:app.textures TextureArray"
+"DataTexture" = "engine:app.textures TextureArray,load_layer"
+"CubeTextureLoader" = "engine:app.env_probe EnvProbe; captured, not loaded"
+"GLTFLoader" = "offline: scripts/assets/convert_glb.py at import; editor.importers GlbImporter"
+"DRACOLoader" = "ludens-engine#312 no Draco decode; convert_glb.py reads plain glTF"
+"KTX2Loader" = "ludens-engine#312 no KTX2 / Basis; textures are RGBA8 .ltexture"
+"HDRLoader" = "ludens-engine#313 no .hdr / .exr environment import; EnvProbe captures the scene"
+"RGBELoader" = "ludens-engine#313 same as HDRLoader"
+"EquirectangularReflectionMapping" = "ludens-engine#313 no equirect environment maps"
+"PMREMGenerator" = "engine:app.env_probe EnvProbe,cube_environment; irradiance from the captured cube"
+"RoomEnvironment" = "engine:app.env_probe EnvProbe"
+"CubeCamera" = "engine:app.env_probe EnvProbe"
+"WebGLCubeRenderTarget" = "engine:app.env_probe EnvProbe"
+"WebGLRenderTarget" = "engine:app.post Sized,SceneSize; offscreen targets of the post graph"
+"SRGBColorSpace" = "engine:app.post to_display,to_linear; rgba8unorm textures; conversion in WGSL"
+"LinearSRGBColorSpace" = "engine:app.post to_linear"
+"ACESFilmicToneMapping" = "engine:app.textures atmo_aces"
+"PCFShadowMap" = "engine:app.render_res RenderResources; the sun's shadow map"
+"PCFSoftShadowMap" = "engine:app.render_res RenderResources"
+"DoubleSide" = "n/a: a pipeline setting, not a game concept"
+"FrontSide" = "n/a: a three.js detail"
+"RepeatWrapping" = "engine:app.textures TextureArray; repeat sampler"
+"Raycaster" = "engine:game.camera_view ViewRay; then core collision.world_query ray_cast"
+"AnimationMixer" = "core:procedural.anim AnimPlayer,blend_poses"
+"AnimationClip" = "core:procedural.anim AnimClip"
+"LoadingManager" = "engine:game.streaming StreamSet"
+"Sprite" = "engine:game.sprites Sprite; 2D sprites; no 3D billboards"
+"Points" = "engine:app.particle_pass ParticlePass"
+"Line" = "ludens-engine#314 no line primitive in the 3D passes (trails exist: game.trails)"
+"LineBasicMaterial" = "ludens-engine#314 same as Line"
+"Line2" = "ludens-engine#314 same as Line"
+"LineMaterial" = "ludens-engine#314 same as Line"
+"CameraHelper" = "ludens-engine#314 no 3D debug draw in the renderer (core diag.debug_draw records, nothing draws it)"
+"PostProcessing" = "engine:app.post Stage,ThenPost"
+"EffectComposer" = "engine:app.post ThenPost,Stage"
+"RenderPass" = "engine:app.render_pass RenderPass"
+"UnrealBloomPass" = "engine:app.post_fx Bloom"
+"OrbitControls" = "core:gameplay.camera_rig SpringArm; yaw / pitch / length from input"
+"PositionalAudio" = "engine:app.mixer Mixer; 3D voices"
+"Fog" = "engine:app.textures atmo_fog"
+"FogExp2" = "engine:app.textures atmo_fog"
+
+[[source]]
+id = "minimax"
+repo = "MiniMax-AI/skills"
+sha = "02853d885acb1abc157477ce00c4d98a8ed14a71"
+license = "MIT"
+kind = "skills"
+
+[[source]]
+id = "omer"
+repo = "omer-metin/skills-for-antigravity"
+sha = "e8dcf4e8737921a10088bd5c9eb65e81f74c051f"
+license = "Apache-2.0"
+kind = "skills"
+
+[[source]]
+id = "pixelplugin"
+repo = "willibrandon/pixel-plugin"
+sha = "dee350645b705916655c013f208bf5580ecb9317"
+license = "MIT"
+kind = "skills"
 
 # ---- platformer ---------------------------------------------------------------------------------------------------
 
@@ -273,14 +400,541 @@ reviewed = "38c4a02"
 "variables outside the UI" = "core:gameplay.flow Flags"
 "line ids and string tables" = "engine:ui.loc StringTable"
 "validate dead ends before running" = "engine:game.dialogue_check check_dialogue"
+"validator accepts complementary conditions" = "engine:game.dialogue_check check_dialogue"
 "script as text with line keys" = "engine:game.dialogue_text parse,DialogueScript"
 
 [skill.game]
 "Ink or Yarn files" = "convert once with scripts/dialogue_import.py (Ink, Yarn, Twee to .ldlg; docs/dialogue-format.md)"
 
 [skill.gaps]
-"validator accepts complementary conditions" = "ludens-engine#304"
 "typewriter reveal and skip-read" = "ludens-engine#216"
+
+# ---- art and shaders ----------------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/create-game-assets"
+source = "gamedev"
+path = "skills/disciplines/create-game-assets/SKILL.md"
+sha256 = "64149a73a3fc1fad29d41b986b24a10943ac96f78b39aa7818faa7a526511606"
+when = ["art", "art style", "art direction", "style guide", "sprites", "sprite sheet", "pixel art", "tileset", "icons", "textures", "game art", "美術", "美术", "畫風", "画风", "像素風", "像素风", "像素美術", "素材", "貼圖", "贴图", "圖示"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"sprite sheet packed onto one page with pivots" = "engine:game.sprite_atlas SpriteAtlas,AtlasFrame,parse_latlas"
+"atlas edges extruded against bleeding" = "engine:game.sprite_atlas SpriteAtlas"
+"nearest filtering and integer scale for pixel art" = "engine:game.sprites PixelGrid,snap"
+"pixel art drawn without filtering" = "engine:app.sprite_pass SpritePass,add_atlas"
+"tileset tested as a repeat" = "engine:game.tilemap TileMap,TileSet,autotile"
+"animation strip frames and timing" = "engine:game.flipbook Flipbook"
+"UI art: images and nine-slice panels" = "engine:ui.image ImageAtlas,nine_slice_quads"
+"text stays code-native" = "engine:ui.sdf_font SdfFont"
+"parallax background layers" = "engine:game.sprites DrawLayers,set_parallax"
+
+[skill.game]
+"style guide, palette roles, hero asset" = "art direction is the game's; write it beside the asset manifest"
+"asset manifest with source, licence and changes" = "the game's assets/manifest.toml (ludens-playground: scripts/fetch_assets.py, CREDITS.md); shipped list: scripts/third_party.py"
+"pack frames into an atlas" = "python3 scripts/assets/pack_atlas.py (a TOML list of [[image]] with pivot and duration_ms; it prints the extrude check)"
+"size and power-of-two rules" = "python3 scripts/assets/validate.py check (docs/asset-rules.md)"
+"contact sheet and in-game check at native resolution" = "a headless frame of the game (scripts/game_run.mjs, ludens-check-game)"
+"3D models and LODs" = "scripts/assets/convert_glb.py and validate.py mesh rules"
+
+[skill.gaps]
+"fake transparency (opaque RGBA), colour count, block-size multiples" = "ludens-engine#310"
+"record which shipped assets are AI-generated (Steam survey)" = "ludens-engine#310"
+"normal maps for sprites" = "ludens-engine#218"
+
+[[skill]]
+id = "gamedev/shader-programming"
+source = "gamedev"
+path = "skills/disciplines/shader-programming/SKILL.md"
+sha256 = "6030cc5f4abbded4c45b5004509228ec7d16dba1dc8e949c8d8680e0d14962ff"
+when = ["shader", "shaders", "glsl", "hlsl", "wgsl", "dissolve", "fresnel", "rim light", "vignette", "color grading", "colour grading", "post effect", "post-processing", "toon shading", "著色器", "着色器", "溶解", "描邊", "描边", "邊緣光", "边缘光", "後處理", "后处理", "暈影", "調色"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"surface effect as a fragment function (3D)" = "engine:app.material Material,Materials,Surface"
+"fresnel rim from the surface normal" = "engine:app.material Surface"
+"full-screen effect in its own stage" = "engine:app.post Style,Stage,ThenPost"
+"vignette" = "engine:app.post vignette"
+"noise for dissolve and procedural looks" = "engine:app.post fbm,vnoise,hash21"
+"edge detection outline (screen space)" = "engine:app.post sobel,edge"
+"colour grading with a LUT" = "engine:app.post_fx LutStyle,neutral_lut,graded_lut"
+"bloom" = "engine:app.post_fx Bloom"
+"cel shading and thick outlines (3D)" = "engine:app.styles_material MatCel,MatHullThick"
+"sprite tint and additive glow" = "engine:game.sprites Sprite"
+
+[skill.game]
+"GLSL and HLSL snippets" = "Ludens shaders are WGSL: mix, step, smoothstep, clamp, fract and discard keep their names; texture(t, uv) is textureSample(t, s, uv); vec4 is vec4<f32>"
+"compile check" = "wgpu validates WGSL when the pipeline is made: run the game's native test (lavapipe in CI) and the web build"
+"endpoint checks (dissolve 0 shows no edge, vignette 0 leaves the image)" = "a native test that renders a frame and compares pixels, like app/post_fx_pixels.mojo"
+
+[skill.gaps]
+"per-sprite dissolve, outline, hit flash, scrolling UVs" = "ludens-engine#309"
+
+# ---- physics and camera feel --------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/physics-tuning"
+source = "gamedev"
+path = "skills/disciplines/physics-tuning/SKILL.md"
+sha256 = "0a1731f5752670547e10e0fa894cf6d383a07c2a691d4ee62e7155092b35ab27"
+when = ["physics", "rigid body", "rigidbody", "jitter", "tunneling", "tunnelling", "ccd", "damping", "restitution", "bounce", "friction", "collision layers", "floaty", "fixed timestep", "物理", "剛體", "刚体", "抖動", "抖动", "穿牆", "穿墙", "穿模", "阻尼", "彈跳", "摩擦", "碰撞層", "碰撞层"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"fixed step with a cap on steps per frame" = "core:scheduler.gameloop FixedLoop"
+"the game's fixed tick and interpolation fraction" = "engine:game.game_loop GameLoop,alpha"
+"interpolate rendering between ticks (3D)" = "core:gameplay.interpolation PoseHistory,LerpNlerp"
+"interpolate rendering between ticks (2D)" = "engine:game.game_loop History2D"
+"teleport without smearing" = "core:gameplay.interpolation PoseHistory,mark_teleport"
+"CCD against tunnelling" = "core:physics.ccd6 ccd_advance"
+"time of impact for fast boxes" = "core:collision.toi swept_box_toi"
+"ray and shape casts for bullets" = "core:collision.world_query ray_cast,shape_cast,sphere_cast"
+"projectiles with a cast per tick" = "core:gameplay.projectile ProjectileSet"
+"bounce and friction combine" = "core:physics.material combine"
+"solver iterations, sleep and restitution thresholds" = "core:physics.solver_config SolverConfig"
+"sleeping and waking islands" = "core:physics.islands update_sleep,wake_island"
+"collision layer and mask" = "core:collision.collider_set ColliderSet,set_filter"
+"queries that skip layers" = "core:collision.world_query QueryFilter"
+
+[skill.game]
+"tunnel test with the fastest body and thinnest wall" = "a native test that steps the game's world and checks the far side (tests/*_native.mojo in ludens-playground)"
+"frame-rate probe at 30 and 144 FPS" = "advance GameLoop with 1/30 and 1/144 s frames for 2 s of game time and compare the state hash; the ticks must be equal"
+"layer table with names" = "constants in the game, passed to set_filter"
+"gravity scale, mass and damping per body" = "game data in a game.table, tuned with game.tuning"
+
+[skill.gaps]
+"2D bodies and 2D queries (the solver is 3D)" = "ludens-core#173"
+
+[[skill]]
+id = "gamedev/camera-systems"
+source = "gamedev"
+path = "skills/disciplines/camera-systems/SKILL.md"
+sha256 = "21c572deed67fcffd6aadd32a9caf00725b2b6890f9b014b6bbcc4686d4820b7"
+when = ["camera", "follow camera", "dead zone", "look-ahead", "look ahead", "orbit camera", "third-person", "third person", "first-person", "first person", "split-screen", "split screen", "spring arm", "鏡頭", "镜头", "攝影機", "摄影机", "相機", "相机", "第三人稱", "第三人称", "第一人稱", "第一人称", "分割畫面", "分屏"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"2D follow with dead zone and look-ahead" = "engine:game.camera2d Camera2D,set_dead_zone,set_lead"
+"frame-rate independent smoothing" = "engine:game.camera2d Camera2D,set_smoothing,exp_neg"
+"clamp the view, not the centre, to the level" = "engine:game.camera2d Camera2D,set_room"
+"reset smoothing after a teleport" = "engine:game.camera2d Camera2D,reset"
+"third-person boom that pulls in at walls" = "core:gameplay.camera_rig SpringArm"
+"blend between cameras" = "core:gameplay.camera_rig CameraBrain"
+"shake added after the follow" = "engine:game.camera_shake CameraShake"
+"split screen" = "engine:app.viewports SplitScreen,split_rects"
+"screen to world for aiming" = "engine:game.camera2d Camera2D,screen_to_world"
+
+[skill.game]
+"what the camera serves (lead the jump, centre the top-down view)" = "the game's Camera2D settings"
+"first-person look with pitch clamp" = "yaw and pitch in the game, clamped, sent as the view each frame"
+"framing several targets" = "the game feeds Camera2D.step their midpoint and sets half_height from their spread"
+"lag check at dt 1/30 and 1/144" = "a native test like app/camera2d_parity.mojo"
+
+[skill.gaps]
+
+# ---- audio ---------------------------------------------------------------------------------------------------------
+
+[[skill]]
+id = "gamedev/audio-design"
+source = "gamedev"
+path = "skills/disciplines/audio-design/SKILL.md"
+sha256 = "91d838af21f090f5ce505edb8fc8b838372835bf921bfaeb596c525e52a5c356"
+when = ["audio", "sound", "sound effects", "sfx", "music", "mixing", "mix", "volume slider", "ducking", "loudness", "lufs", "adaptive music", "footsteps", "音效", "音樂", "音乐", "混音", "音量", "配樂", "配乐", "背景音樂", "聲音", "声音", "聽覺"]
+reviewed = "38c4a02"
+
+[skill.maps]
+"buses with volume in dB and mute" = "engine:app.mixer Mixer,set_bus_db,set_bus_mute"
+"player volume sliders" = "engine:app.mixer Mixer,set_user_volume"
+"slider to gain" = "engine:app.audio_math db_to_gain"
+"duck music under voice (sidechain)" = "engine:app.mixer Mixer,set_ducking"
+"integrated loudness in LUFS" = "engine:app.loudness LoudnessMeter,integrated"
+"SFX variation: random take, pitch and volume" = "engine:app.audio_event AudioEvent,parse_events"
+"vertical layers and bar-quantized switches" = "engine:app.music Music,request_layer,request_track"
+"long music streamed from MP3 / FLAC" = "engine:app.audio_stream AudioStream"
+"a sound from a place in the world" = "engine:game.cue SoundCue"
+"occlusion and reverb zones" = "engine:app.audio_space Occlusion,ReverbZone"
+
+[skill.game]
+"Godot, Unity and FMOD calls" = "n/a: a Ludens game hands GameMode.sounds / cues to the mixer (docs/audio.md)"
+"meter a 2-5 minute session" = "feed the mixer's output of a scripted native run to LoudnessMeter and compare with -24 / -18 LUFS"
+"event table (clips, pitch, volume, bus)" = "an audio events file read by app.audio_event.parse_events (docs/audio.md)"
+
+[skill.gaps]
+"beat-synced gameplay from the audio clock" = "ludens-engine#217"
+
+[skill.files]
+"references/adaptive-music.md" = "009352dde03611e1b633558b5b5268d3785ca1416211376b7fda3717c137a27d"
+
+# ---- visual effects --------------------------------------------------------------------------------------------------
+
+[[skill]]
+id = "omer/vfx-realtime"
+source = "omer"
+path = "skills/vfx-realtime/SKILL.md"
+sha256 = "3c258c8f88affd4815ce721da2a1b59ba76bf5e028aed2a4266395688b0f68a9"
+when = ["vfx", "visual effects", "particles", "particle", "particle system", "explosion", "sparks", "trails", "muzzle flash", "magic effect", "hit effect", "overdraw", "特效", "粒子", "爆炸", "火花", "拖尾", "技能特效", "視覺效果", "视觉效果"]
+reviewed = "e8dcf4e"
+
+[skill.maps]
+"particle emitters, bursts and curves" = "engine:game.particles ParticleSystem,Emitter,burst,curve_at"
+"particles drawn as camera-facing quads" = "engine:app.particle_pass ParticlePass"
+"effect budget and LOD" = "engine:game.particles ParticleSystem,lod_scale,dropped_budget"
+"ribbons and trails" = "engine:game.trails TrailSystem,TrailStyle"
+"decals" = "engine:game.decals DecalSet"
+"flipbook frames" = "engine:game.flipbook Flipbook"
+"additive or alpha blending (2D)" = "engine:game.sprites Sprite"
+"glow" = "engine:app.post_fx Bloom"
+"effects follow hitstop and slow motion" = "engine:game.feel TimeControl,hitstop,slow_motion"
+"screen shake with the hit" = "engine:game.camera_shake CameraShake"
+
+[skill.game]
+"Niagara, VFX Graph and Godot particle settings" = "n/a: describe the effect as game.particles Emitter values"
+"shape, timing, colour of an effect" = "design; check a recorded frame sequence in a native test"
+
+[skill.gaps]
+"per-sprite dissolve and distortion" = "ludens-engine#309"
+
+[skill.files]
+"references/patterns.md" = "530ce65d887e1eb6ad6417ed7f4cb90f6b07044163b8175cc84e87e8433502e1"
+"references/sharp_edges.md" = "0d0d5e39dbb4b5372471b0c5d2164da596725c11e374618fbed2e3ba3591acd8"
+"references/validations.md" = "cfd070aebb293a364fadc2958ba7bdde3c03cfae99d5eded822af476c0906a59"
+
+[[skill]]
+id = "minimax/shader-dev"
+source = "minimax"
+path = "skills/shader-dev/SKILL.md"
+sha256 = "7d3cc9d69da2b598e423da5ec927ff61371edab669e2b9a2f4bcf3ec0f29db4d"
+when = ["shadertoy", "ray marching", "raymarching", "signed distance", "procedural texture", "fractal", "voronoi", "fbm", "volumetric", "clouds", "ocean", "god rays", "chromatic aberration", "glitch", "film grain", "kaleidoscope", "光線步進", "体积云", "體積雲", "程序紋理", "程序纹理", "碎形", "分形"]
+reviewed = "02853d8"
+
+[skill.maps]
+"full-screen effect from uv and pixel" = "engine:app.post Style,Stage"
+"noise and fbm" = "engine:app.post fbm,vnoise,hash21,hash22"
+"colour spaces and palettes" = "engine:app.post rgb2hsv,hsv2rgb,to_linear,to_display"
+"tone mapping" = "engine:app.post tone_aces"
+"ping-pong state from the previous frame" = "engine:app.post History,prev_at"
+"bloom" = "engine:app.post_fx Bloom"
+"depth of field and motion blur" = "engine:app.lens DepthOfField,MotionBlur"
+"volumetric fog" = "engine:app.volumetric VolumetricFog"
+"ocean waves on the CPU" = "core:physics.water GerstnerWater,FftOcean"
+"ambient occlusion" = "engine:app.ssao Ssao"
+
+[skill.game]
+"ShaderToy GLSL (mainImage, iTime, iResolution)" = "port to a Style's WGSL: style(uv, px); time is frame.t.x, the size scene_size(); vec3 is vec3<f32>"
+"WebGL2 page setup" = "n/a: the shader runs inside the Ludens post graph"
+"procedural audio in GLSL" = "n/a: audio is the mixer's (app.mixer)"
+
+[skill.gaps]
+"per-sprite shaders" = "ludens-engine#309"
+
+[skill.files]
+"reference/ambient-occlusion.md" = "026d1a8cf85799e525964101b523378f3d10dfeaa78c4554c0bcf39f80346d2e"
+"reference/analytic-ray-tracing.md" = "7b5be6a7949055cbe8a627b246d26176fa0645db2e732b31740489936c4e6fd3"
+"reference/anti-aliasing.md" = "7ae0fd4969f036bc52f713ee23af325f9a1f6eaa4ebc1ffc1b301ce528748876"
+"reference/atmospheric-scattering.md" = "699c461a18c3426aeb4137a408378257b3429a49143dabcc4351e6859102d212"
+"reference/camera-effects.md" = "b9a066ce73f8f08e29f39c6863d22eff75644fd44db1db979b094ec26d32d659"
+"reference/cellular-automata.md" = "a5741e109dd489af193bfb44560eb1973270495a09ba2e927127766c4a037de9"
+"reference/color-palette.md" = "19529d6b10f1ad09e29f5453e69377da1f5152e5bd31f1f02f2c55c5c7b570c7"
+"reference/csg-boolean-operations.md" = "5465eb980c80d8f4869e883cdb7b75f603c44cbd578f926a105eb77e83194ca4"
+"reference/domain-repetition.md" = "5ca346f470492a1168d0128f1b9f966eee5177218eaba9cfe8136cefacc8acda"
+"reference/domain-warping.md" = "2cb44b9d46883f2fa26928f878be19fb7fa31cf345212e621454ec462f287dc1"
+"reference/fluid-simulation.md" = "601da19ad79b438ed09e510cd906b770b1564571482872b4f9eabac4be913048"
+"reference/fractal-rendering.md" = "381b0379f018ab428a9ed5a7330511da91bf9091b257d6c1c5d6c10b3b2173bd"
+"reference/lighting-model.md" = "071e8f42c4b79f468b17685c536f72a892f25867492368e37365c4b84eb9c8b1"
+"reference/matrix-transform.md" = "d69d0ac03abfc2f94cd467d78ffef57f072ee7bf571106ad3745b77409bdc824"
+"reference/multipass-buffer.md" = "4ec6f91059e6289aa68e1c8bbebd7f323a9ef4d6423e10609922a8b0ed2cca8c"
+"reference/normal-estimation.md" = "c3ff7482db60f67cf31faa260848722ea44752d07919826b8c8a0e28b0c40aa2"
+"reference/particle-system.md" = "fc10bbe781ccfcf6df8dffa5e87955b6d10afc7735d86d9c1b0a8269132a7c2b"
+"reference/path-tracing-gi.md" = "639e9da7586b2c374fcbb5db8aaa6e561feb6ee50db70b8fc733ba36fed2f8d6"
+"reference/polar-uv-manipulation.md" = "f88ed9571429ecad18e611a5ae891a59301f07e5a03603ae1827833667788a04"
+"reference/post-processing.md" = "c91a3c254aaf4a2c6b9a4eeace8f7ce7736d63f47ebbaad973056f235abe59ec"
+"reference/procedural-2d-pattern.md" = "c3b59cc31d98251ae2154e3ef3bfc8f6f9661576f46d4fd8bf63910873016287"
+"reference/procedural-noise.md" = "b3c1a23cf0c68d7c9341958a87a0fc24ed6886ec7ca54283ea67547ac7cf8523"
+"reference/ray-marching.md" = "d904a84f3c4acdcc6a9674fe77dc9db0f5139176bb500ac9b0a88a4cb695279e"
+"reference/sdf-2d.md" = "6609e4b6a58ac085ce316336feb462510a04ae97cc3485fa3264e6edfb04ab06"
+"reference/sdf-3d.md" = "76fe2536f068b10aa911f5b8f36da53978622595ffdd6077770cb6ae33d4c7c8"
+"reference/sdf-tricks.md" = "d318fe207f076a70bc3fc6dfef752139ae75e6140dcca74fdc063b1ae500103f"
+"reference/shadow-techniques.md" = "0a11fa7a1716044b7fb9d450001b6c67299aa1d56b4e9b2ffdf8838621cdfde1"
+"reference/simulation-physics.md" = "05bd388f759a90d28467c5db6bf298a4ccef208d11fdecedace874dcb1e5ba6e"
+"reference/sound-synthesis.md" = "994245b4232568b0567cac03fc0154a8a62abf545fee7ea3246e8edfb2957a44"
+"reference/terrain-rendering.md" = "7a017d1fd230c23682840ec41cd5fb44aeecca905840c06afd76fc75e7b22c43"
+"reference/texture-mapping-advanced.md" = "6e95500d391ac4df2e55c1dc9792e0ff4857730800b1d72835eace5f1f851050"
+"reference/texture-sampling.md" = "13eae848d63271419b738611bb0fc63f1f8c4d09153e6bbc16109584c4fb4783"
+"reference/volumetric-rendering.md" = "b34181665c3e356aac2168eea0a096bc4d6b93341f95eb7ac7edb3cf7cb48243"
+"reference/voronoi-cellular-noise.md" = "e0ff61e059d56b9d0219ca001ff02e560f34533df3749f0ebc9cba8aea549b7c"
+"reference/voxel-rendering.md" = "41137bb01b5fa8635dd64b910680f0f818a198a2fff567e0b01854211e2e1c55"
+"reference/water-ocean.md" = "11a43fa7b9d81dbd1242a9c684dbacfd8c45fd2077e2e13a65b44f881781aaff"
+"reference/webgl-pitfalls.md" = "a5be3d362ec43d63cc1db2dfc4858b963e2ba2d4d0f118f90b94fb06de6e3184"
+"techniques/ambient-occlusion.md" = "ece48ac8bf9d3705ec75b221f6137e383194c6dee542d1ca5391bbb918406f1d"
+"techniques/analytic-ray-tracing.md" = "d8abf6653cdd0a49dc7d3fbaf4c4c0c1fa098d060bdd452c3a4a0f9ebc773b46"
+"techniques/anti-aliasing.md" = "a86b6645cae7d0e41d6d13d4332cfbb0d0bf198cae37bd1831dce58469c285e7"
+"techniques/atmospheric-scattering.md" = "535dcecb25de1ef3bd3087588b82cba09edf20346f6806b812b56abc4df534a8"
+"techniques/camera-effects.md" = "9c9c2aeee72e11ce8df0bd5bd7940277051d2d58527ad4ae04741b2d604131d6"
+"techniques/cellular-automata.md" = "7ac24ef6da0e1801ef70dc9400602e3019937ea8942329b2e0c7544c7b23f886"
+"techniques/color-palette.md" = "96b0b417da68ca96f1aa8a84cb5c2af850c48d0870bf652d6a5cfde40c1f14b4"
+"techniques/csg-boolean-operations.md" = "2fc7f36823ff5fa75bd60e72a33962b91639416479e4f82a84c11211a42cc549"
+"techniques/domain-repetition.md" = "8f40caa37e71b6bcd75603cb54fe4883f8d8551d47a39e255008ffffcd82b676"
+"techniques/domain-warping.md" = "cd0838d6fc8d770f087ae33e56588db0e8ece205a16ee0f6170498ca0666ab17"
+"techniques/fluid-simulation.md" = "85c6314b4b71ce13d01a713de6f2ff5c8a3870f9eacc4c45b7465a82424426b1"
+"techniques/fractal-rendering.md" = "694a3e87cd47670e21ef1af294fb18cdf23b9b76a4e6946ff011bfe75428e694"
+"techniques/lighting-model.md" = "1c85240cf8650d320bbc8996e36333623e4d916b05f4baa2a54a06b1c22f1bcd"
+"techniques/matrix-transform.md" = "46b5ef46f93c143537627e1d29799657e32bc9f8ca973dc6501b75431d2fc9d3"
+"techniques/multipass-buffer.md" = "50d54c06a55ae5b75b36eedcd074ad40c6c2b233b675da6cba7738d5f9f50147"
+"techniques/normal-estimation.md" = "1f07cadacc05ed9cd9acc150796549519efd1419df714714314e40222f5a0891"
+"techniques/particle-system.md" = "a5d49ac5d828d37fcc8e053e63f00c93c87ca43ff01707af83c140016dcc6b92"
+"techniques/path-tracing-gi.md" = "8dc0d709e1b6c51aaab79c08d034881764a54873c2a19bc5f4c1ebc2cacaf03f"
+"techniques/polar-uv-manipulation.md" = "a2f3e7838271d021f7072353f2542c9e41c6b4779823ff03bd9efa3393c6252f"
+"techniques/post-processing.md" = "617e8608e76af3491d2e79fd7a9f56b9bccc821608d3c61ef1bc05c62e2cbf99"
+"techniques/procedural-2d-pattern.md" = "3ad1d15fed160066d9b78f46a284a4e444a9965fbf2e7ec8fa4d8d7dbbbeb8e2"
+"techniques/procedural-noise.md" = "3f3ace3f7f346fb4eb6a7d77e7cb8d8339c3db089f1eeacfaf9a101ff6b3dc25"
+"techniques/ray-marching.md" = "bc9519c1f8d36d611f48d80decb0155da5d2aa6de25eac2d22713510f05e7819"
+"techniques/sdf-2d.md" = "e65e1fc945d16531a7f505b68db920cfab9d518226fb0a327b267475743ffd43"
+"techniques/sdf-3d.md" = "61255ef5f36afec009ee041eab88904730fb57b9d13db0d5435795a7f6fc34e5"
+"techniques/sdf-tricks.md" = "d6b40ee14035b0da219c68a563da85114a4243b2d32ed8a7dfe2bae8f4247af9"
+"techniques/shadow-techniques.md" = "d9aa1eb66df922760380fc22079f6b373be854f699702862f7abf079242f4c3f"
+"techniques/simulation-physics.md" = "29fa7d8535ec39684d30d29b8f7bc561119aec8a576bc75a51acbbc1aea1eab7"
+"techniques/sound-synthesis.md" = "098b075a08cb816885ddab78da6a39b5dd5ce3839c2ab49edac9204d30c897ed"
+"techniques/terrain-rendering.md" = "d7525e73245c5f3ed8e0326bcd4024b510fd3197578898a34159041467cd6c78"
+"techniques/texture-mapping-advanced.md" = "d54da86c06a4fba5843bc100d61e464d0ce5d4e7b42babe4783a349ee9794e0a"
+"techniques/texture-sampling.md" = "17f890578f622f3417e3a9d3060a6ae28a1147181a8f72bdc48be662a7b165ef"
+"techniques/volumetric-rendering.md" = "5b35c76ed78930227c38017d34e6af03a91994be125b3fb0b300c3813b711567"
+"techniques/voronoi-cellular-noise.md" = "3751fe0cd87ad7dc049fe59a247971bed73861eb951acae71a24c89195871a14"
+"techniques/voxel-rendering.md" = "4ebebd4380c4243c4e704349d5696ea42a17e69ffb98b2a29bb77a7d02313350"
+"techniques/water-ocean.md" = "52d0a5638561e4a935dbce6d8ac5612aef07ba7e03602f7080a1e39c9c08eda8"
+"techniques/webgl-pitfalls.md" = "a4639b1286662ee0be49e1acd324591d8a65da97c26f11160ed53744e3da76d7"
+
+[[skill]]
+id = "pixelplugin/pixel-art-professional"
+source = "pixelplugin"
+path = "skills/pixel-art-professional/SKILL.md"
+sha256 = "92d99a1328d543cea0b6c9cf8fbb0d42b93b09b05d64ab962152d265e8879e9b"
+when = ["dithering", "dither", "palette", "color reduction", "colour reduction", "pixel shading", "limited palette", "抖色", "調色盤", "调色板", "減色", "限色"]
+reviewed = "dee3506"
+
+[skill.maps]
+"crisp pixels at an integer scale" = "engine:game.sprites PixelGrid,snap"
+"nearest sampling for pixel art" = "engine:app.sprite_pass SpritePass,add_atlas"
+"ordered dithering as a picture effect" = "engine:app.post bayer4,bayer8"
+"palette of a sprite sheet" = "engine:game.sprite_atlas SpriteAtlas"
+
+[skill.game]
+"Aseprite MCP steps (mcp__aseprite__*)" = "n/a: Ludens installs no Aseprite MCP; apply the dithering and palette rules in the art tool or a Pillow script, then pack with scripts/assets/pack_atlas.py"
+"Aseprite files" = "scripts/assets/ imports Aseprite JSON sheets (#219)"
+
+[skill.gaps]
+"check a sheet's colour count" = "ludens-engine#310"
+
+[skill.files]
+"dithering-patterns.md" = "9bd09acffe213a19a677d1d27cdef940844c5657131ea6b773eccd23df373a55"
+"examples.md" = "e266d870799d897512d269a1f881531d34b525747909b9a7ff081f2e93a02d90"
+"reference.md" = "91887f4ebc70843d6f689fe93c09416fbe45b0ad2e60ca29d0ef11ae09c0a43f"
+
+# ---- three.js (cloudai): concepts carry over, the JavaScript does not; see [source.api] ------------------------------
+
+[[skill]]
+id = "cloudai/threejs-fundamentals"
+source = "cloudai"
+path = "skills/threejs-fundamentals/SKILL.md"
+sha256 = "cb6a0db8f05bb7d8196cad0ca6ae245e2baec53da4675e1b94be4fa735ed8a09"
+when = ["three.js", "threejs", "webgl", "3d scene", "scene graph", "perspective camera", "orthographic camera", "3D 場景", "3D 场景"]
+reviewed = "0e18186"
+
+[skill.maps]
+"renderer and frame" = "engine:app.render3d SceneRendererOf"
+"scene as draw items" = "engine:game.draw_item DrawItem"
+"camera projection" = "engine:game.camera_view View,Clip,orthographic"
+"parent / child transforms" = "core:ecs.transform_systems propagate_dirty"
+"vector, quaternion and matrix math" = "core:geometry.quat Quat,compose_trs4,slerp"
+"fixed tick instead of a frame delta" = "engine:game.game_loop GameLoop"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+
+[[skill]]
+id = "cloudai/threejs-geometry"
+source = "cloudai"
+path = "skills/threejs-geometry/SKILL.md"
+sha256 = "c29c1568cb56e902999b6a50316cd5079c53ee620138148897d269e9716e8da7"
+when = ["geometry", "mesh", "instancing", "instanced mesh", "vertex buffer", "morph target", "幾何", "网格", "網格"]
+reviewed = "0e18186"
+
+[skill.maps]
+"box and sphere" = "engine:app.mesh_pass add_unit_cube,add_unit_sphere"
+"custom vertices and indices" = "engine:app.mesh_pass MeshPassOf"
+"instances with their own transform" = "engine:app.mesh_pass MeshPassOf"
+"morph targets" = "core:geometry.morph"
+"points" = "engine:app.particle_pass ParticlePass"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+"lines and wireframes" = "ludens-engine#314"
+
+[[skill]]
+id = "cloudai/threejs-materials"
+source = "cloudai"
+path = "skills/threejs-materials/SKILL.md"
+sha256 = "7d17cefac80196f3dd5068e2042e66244073925d24a55b7ca77534d594c5bc81"
+when = ["material", "materials", "pbr", "metalness", "roughness", "toon material", "材質", "材质"]
+reviewed = "0e18186"
+
+[skill.maps]
+"PBR material" = "engine:app.material MatPbr"
+"unlit colour" = "engine:app.material MatColor"
+"toon" = "engine:app.styles_material MatCel"
+"custom shader body" = "engine:app.material Material,Surface"
+"environment reflections" = "engine:app.env_probe EnvProbe"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+"line materials" = "ludens-engine#314"
+
+[[skill]]
+id = "cloudai/threejs-lighting"
+source = "cloudai"
+path = "skills/threejs-lighting/SKILL.md"
+sha256 = "f12faf79625a7f42952124a5456d338e8399a65e16326c1a6a3239aa8e5ce489"
+when = ["lighting", "lights", "shadow map", "shadows", "light probe", "ibl", "hdri", "燈光", "灯光", "光照", "陰影", "阴影"]
+reviewed = "0e18186"
+
+[skill.maps]
+"directional, point, spot and area lights" = "engine:app.lights DirLight,PointLight,SpotLight,AreaLight"
+"ambient and hemisphere" = "engine:app.lights Environment"
+"contact shadows" = "engine:app.contact_shadows ContactShadows"
+"light probes" = "engine:app.irradiance ProbeGrid,bake_probes"
+"light units" = "engine:app.photometry Exposure,kelvin_rgb"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+"HDR environment maps" = "ludens-engine#313"
+"light helpers" = "ludens-engine#314"
+
+[[skill]]
+id = "cloudai/threejs-textures"
+source = "cloudai"
+path = "skills/threejs-textures/SKILL.md"
+sha256 = "43b4fde95cf9fe42b05f38fe6a6c6d5f36eb062cb15b3fd21a0eed376a5d1d9b"
+when = ["texture", "texture atlas", "mipmap", "anisotropic", "color space", "srgb", "ktx2", "紋理", "纹理"]
+reviewed = "0e18186"
+
+[skill.maps]
+"texture layers and mips" = "engine:app.textures TextureArray,load_layer"
+"sRGB and linear" = "engine:app.post to_linear,to_display"
+"texture atlas (2D)" = "engine:game.sprite_atlas SpriteAtlas"
+"render targets" = "engine:app.post Sized,SceneSize"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+"KTX2 / Basis textures" = "ludens-engine#312"
+"HDR environment maps" = "ludens-engine#313"
+
+[[skill]]
+id = "cloudai/threejs-shaders"
+source = "cloudai"
+path = "skills/threejs-shaders/SKILL.md"
+sha256 = "8dc55ed6cc348abaad60851ae9f3f5ebcc6e3027dd7f7a55acc1832c73f11bca"
+when = ["shadermaterial", "vertex shader", "fragment shader", "uniforms", "vertex displacement"]
+reviewed = "0e18186"
+
+[skill.maps]
+"fragment function per material" = "engine:app.material Material,Materials,Surface"
+"full-screen shader" = "engine:app.post Style,Stage"
+"fresnel from the surface" = "engine:app.material Surface"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+
+[[skill]]
+id = "cloudai/threejs-postprocessing"
+source = "cloudai"
+path = "skills/threejs-postprocessing/SKILL.md"
+sha256 = "0063f5f544215748ed666d878f1d69112094e662792228445a3ab9a56d209fb1"
+when = ["postprocessing", "effectcomposer", "bloom", "depth of field", "ssao", "ambient occlusion", "outline pass", "泛光", "景深"]
+reviewed = "0e18186"
+
+[skill.maps]
+"pass chain" = "engine:app.post ThenPost,Stage,Join"
+"bloom" = "engine:app.post_fx Bloom"
+"anti-aliasing" = "engine:app.post_fx FxaaStyle"
+"depth of field" = "engine:app.lens DepthOfField"
+"ambient occlusion" = "engine:app.ssao Ssao"
+"outline from edges" = "engine:app.post sobel,edge"
+"colour grading" = "engine:app.post_fx LutStyle"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+
+[[skill]]
+id = "cloudai/threejs-animation"
+source = "cloudai"
+path = "skills/threejs-animation/SKILL.md"
+sha256 = "0ab1b79cb977a1b5b03b247f9ef677acc76c3ee80d42904afb1b66838a19c481"
+when = ["skeletal animation", "animation mixer", "crossfade", "morph targets", "blend clips", "gltf animation", "骨骼動畫", "骨骼动画", "動畫混合"]
+reviewed = "0e18186"
+
+[skill.maps]
+"clips and blending" = "core:procedural.anim AnimClip,AnimPlayer,blend_poses"
+"skinned characters" = "engine:app.assets parse_character,pose_palette"
+"retargeting clips" = "engine:game.retarget retarget,auto_map"
+"tweened properties" = "core:procedural.tween"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+
+[[skill]]
+id = "cloudai/threejs-interaction"
+source = "cloudai"
+path = "skills/threejs-interaction/SKILL.md"
+sha256 = "46f60f3235aa11f2b89320cc2fb5b0adc167f3e8f0c717ba60ad1b006b41621f"
+when = ["raycasting", "raycaster", "picking", "orbitcontrols", "pointer lock", "drag objects", "點選物件"]
+reviewed = "0e18186"
+
+[skill.maps]
+"ray from the mouse" = "engine:game.camera_view ViewRay,unproject"
+"ray against colliders" = "core:collision.world_query ray_cast"
+"orbit camera" = "core:gameplay.camera_rig SpringArm"
+"pointer lock for mouse look" = "engine:platform.pointer_lock"
+"actions instead of raw events" = "engine:game.action_map ActionMap"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
+
+[[skill]]
+id = "cloudai/threejs-performance"
+source = "cloudai"
+path = "skills/threejs-performance/SKILL.md"
+sha256 = "dacbf6a43ed280bdfcda2ce9fcf7a3f0ae54c25ed264e62f6e9a0117d6534285"
+when = ["draw calls", "fps drop", "gpu memory", "fill rate", "frame time", "效能", "掉幀", "掉帧"]
+reviewed = "0e18186"
+
+[skill.maps]
+"frame timings" = "engine:app.frame_stats FrameStats"
+"GPU time" = "engine:app.gpu_timer"
+"levels of detail" = "engine:app.mesh_lod LodChain,LodState"
+"budgets per frame" = "engine:app.frame_stats FrameStats,counter_summary"
+
+[skill.game]
+"three.js JavaScript" = "n/a: read for the technique; the api rows say what Ludens uses for each three.js name"
+
+[skill.gaps]
 
 # ---- route cases --------------------------------------------------------------------------------------------------
 # [[case]] brief -> the skills `route` must pick (as a set; max 3). `when` entries with non-ASCII characters match as
@@ -304,8 +958,12 @@ brief = "a branching visual novel with dialogue choices, affection flags, and a 
 expect = ["gamedev/visual-novel", "gamedev/dialogue-systems", "gamedev/save-systems"]
 
 [[case]]
-brief = "a racing game with drift physics and a garage"
+brief = "a racing game with a garage and a career mode"
 expect = []
+
+[[case]]
+brief = "a racing game with drift physics, a follow camera and a garage"
+expect = ["gamedev/physics-tuning", "gamedev/camera-systems"]
 
 # The same games asked in Chinese, as a user types them (the hook routes the raw prompt; it does not translate).
 
@@ -328,3 +986,47 @@ expect = ["gamedev/visual-novel", "gamedev/dialogue-systems", "gamedev/save-syst
 [[case]]
 brief = "幫我把 CI 的快取設定改好"
 expect = []
+
+# Art for any of these games: the two skills the user added on 2026-12-09.
+
+[[case]]
+brief = "a pixel art art style for the roguelike: a style guide, sprites and a tileset from licensed packs, and a dissolve shader when an enemy dies"
+expect = ["gamedev/create-game-assets", "gamedev/shader-programming", "gamedev/roguelike"]
+
+[[case]]
+brief = "幫這幾款遊戲做統一的像素美術風格和素材，角色消失時用溶解著色器，畫面加暈影後處理"
+expect = ["gamedev/create-game-assets", "gamedev/shader-programming"]
+
+[[case]]
+brief = "物理手感太飄，高速子彈會穿牆，鏡頭跟隨角色時一直抖動"
+expect = ["gamedev/physics-tuning", "gamedev/camera-systems", "gamedev/game-feel"]
+
+# Audio, visual effects and three.js (added 2026-12-09 after the evaluation of other public skills).
+
+[[case]]
+brief = "加上音效和背景音樂，角色對話時音樂要自動壓低"
+expect = ["gamedev/audio-design", "gamedev/dialogue-systems"]
+
+[[case]]
+brief = "explosion particles with sparks and a smoke trail when the rocket lands"
+expect = ["omer/vfx-realtime"]
+
+[[case]]
+brief = "a raymarching shadertoy-style cloud background"
+expect = ["minimax/shader-dev"]
+
+[[case]]
+brief = "limit the sprites to a 16 colour palette with dithering"
+expect = ["pixelplugin/pixel-art-professional", "gamedev/create-game-assets"]
+
+[[case]]
+brief = "port my three.js scene: PBR materials and shadow maps"
+expect = ["cloudai/threejs-materials", "cloudai/threejs-lighting", "cloudai/threejs-fundamentals"]
+
+[[case]]
+brief = "three.js bloom and depth of field like EffectComposer"
+expect = ["cloudai/threejs-postprocessing", "cloudai/threejs-fundamentals"]
+
+[[case]]
+brief = "幫 three.js 場景加燈光和陰影"
+expect = ["cloudai/threejs-lighting", "cloudai/threejs-fundamentals"]
