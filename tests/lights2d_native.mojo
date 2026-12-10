@@ -4,6 +4,9 @@
 #   - lights on: every 15th pixel of a full-screen white sprite against the CPU reference light_at (game/lights2d.mojo)
 #     at the pixel centre's world point, within 2 of 255
 #   - an unlit layer over it does not change; an additive lit sprite is lit too
+#   - a mesh part on the lit layer (two triangles over the frame) against light_at, like the sprite
+#   - a normal-mapped atlas (.latlas v2 page): the same frame against light_at with the texel's normal, also turned
+#     90 degrees and mirrored on x with the sprite; and the packer's v2 file read back with parse_latlas
 #   - the cost of 10 000 lit sprites under 64 lights (printed; lavapipe is a CPU rasteriser)
 from std.time import perf_counter_ns
 from harness.runner import Suite
@@ -13,9 +16,10 @@ from wgpu.capture import FrameCapture, padded_row_pitch
 from wgpu.texture import Texture
 from wgpu.device import Device
 from game.camera_view import View
-from game.lights2d import Light2D, light_at
+from game.lights2d import Light2D, Lights2D, light_at
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
-from game.sprites import BLEND_ADD, DrawLayers, Sprite
+from game.sprite_atlas import parse_latlas
+from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteMeshes
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose
 from geometry.quat import Quat
@@ -48,6 +52,42 @@ def atlas() -> SpriteAtlas:
             a.pixels[o + 2] = v
             a.pixels[o + 3] = 255
     return a^
+
+
+def normal_atlas() -> SpriteAtlas:
+    """atlas() with a normal map page: every texel's normal (0.6, 0, 0.8), stored as (204, 128, 230)."""
+    var a = atlas()
+    a.normals = List[UInt8](length=len(a.pixels), fill=0)
+    for i in range(len(a.pixels) // 4):
+        a.normals[4 * i] = 204
+        a.normals[4 * i + 1] = 128
+        a.normals[4 * i + 2] = 230
+        a.normals[4 * i + 3] = 255
+    return a^
+
+
+def decoded() -> Tuple[Float32, Float32, Float32]:
+    """The normal the shader gets from (204, 128, 230): byte / 255 * 2 - 1, normalised."""
+    var x = Float32(204) / Float32(255) * 2.0 - 1.0
+    var y = Float32(128) / Float32(255) * 2.0 - 1.0
+    var z = Float32(230) / Float32(255) * 2.0 - 1.0
+    var l = (x * x + y * y + z * z) ** 0.5
+    return (x / l, y / l, z / l)
+
+
+def worst_against(px_bytes: List[UInt8], lights: Lights2D, half_w: Float64, half_h: Float64, normals: Bool, nx: Float32, ny: Float32, nz: Float32) -> Int:
+    """Worst channel difference, every 15th pixel, between the frame and light_at at the pixel centre."""
+    var worst = 0
+    for py in range(7, Int(H), 15):
+        for px in range(7, Int(W), 15):
+            var wx = ((Float64(px) + 0.5) / Float64(W) * 2.0 - 1.0) * half_w
+            var wy = (1.0 - (Float64(py) + 0.5) / Float64(H) * 2.0) * half_h
+            var c = light_at(lights, wx, wy, nx, ny, nz) if normals else light_at(lights, wx, wy)
+            var o = (py * Int(W) + px) * 4
+            worst = max(worst, abs(Int(px_bytes[o]) - expect(c[0])))
+            worst = max(worst, abs(Int(px_bytes[o + 1]) - expect(c[1])))
+            worst = max(worst, abs(Int(px_bytes[o + 2]) - expect(c[2])))
+    return worst
 
 
 def read_back(device: Device, mut cap: FrameCapture, target: Texture) raises -> List[UInt8]:
@@ -161,6 +201,66 @@ def main() raises:
     var c = light_at(rig.passes.lights, 3.0 + 0.5 / PPU, 2.0 - 0.5 / PPU)
     print("additive lit sprite at the light: ", Int(fa[go]), "expected at least", expect(c[0]))
     s.check(Int(fa[go]) >= Int(on[go]) and Int(fa[go]) == 255, "an additive lit sprite adds on top (saturates to 255 at the light)")
+
+    # a mesh part on the lit layer: two triangles over the whole frame with the white frame's texels
+    var mesh_sp = Sprite(4, 0.0, 0.0, world, a0, 0)
+    mesh_sp.mesh = 0
+    rig.passes.meshes = SpriteMeshes()
+    _ = rig.passes.meshes.begin()
+    for k in [0, 1, 2, 2, 1, 3]:
+        var mx = half_w if k & 1 else -half_w
+        var my = half_h if k & 2 else -half_h
+        rig.passes.meshes.add(mx, my, Float32(0.375) if k & 1 else Float32(0.125), Float32(0.25) if k & 2 else Float32(0.75))
+    var only_mesh = List[Sprite]()
+    only_mesh.append(mesh_sp)
+    var fm = frame(device, cap, target, hud, rig, only_mesh, lit_layers)
+    var wm = worst_against(fm, rig.passes.lights, half_w, half_h, False, 0.0, 0.0, 1.0)
+    print("lit mesh against light_at: worst channel difference", wm, "of 255")
+    s.check(wm <= 2, "a mesh part on the lit layer is lit like a sprite (" + String(wm) + " / 255)")
+    var fmu = frame(device, cap, target, hud, rig, only_mesh, layers)
+    s.check(Int(fmu[centre]) == 255, "the same mesh on an unlit layer keeps its white texels")
+
+    # a normal-mapped atlas (normal (0.6, 0, 0.8) everywhere)
+    var a1 = rig.passes.add_atlas(device, normal_atlas())
+    var nf = List[Sprite]()
+    var nbg = Sprite(5, 0.0, 0.0, world, a1, 0)
+    nbg.scale_x = Float64(W) / 8.0
+    nbg.scale_y = Float64(H) / 8.0
+    nf.append(nbg)
+    var nn = decoded()
+    var fnm = frame(device, cap, target, hud, rig, nf, lit_layers)
+    var wn = worst_against(fnm, rig.passes.lights, half_w, half_h, True, nn[0], nn[1], nn[2])
+    print("normal-mapped sprite against light_at with its normal: worst", wn, "of 255")
+    s.check(wn <= 2, "normal map: the frame matches light_at with the texel's normal (" + String(wn) + " / 255)")
+    var wflat = worst_against(fnm, rig.passes.lights, half_w, half_h, False, 0.0, 0.0, 1.0)
+    s.check(wflat > 10, "normal map: the frame differs from the same lights without it (" + String(wflat) + " / 255)")
+    var rf = List[Sprite]()
+    var rbg = Sprite(6, 0.0, 0.0, world, a1, 0)
+    rbg.scale_x = Float64(H) / 8.0 + 1.0
+    rbg.scale_y = Float64(W) / 8.0 + 1.0
+    rbg.angle = 1.5707963267948966
+    rf.append(rbg)
+    var fr = frame(device, cap, target, hud, rig, rf, lit_layers)
+    var wr = worst_against(fr, rig.passes.lights, half_w, half_h, True, -nn[1], nn[0], nn[2])
+    s.check(wr <= 2, "normal map on a sprite turned 90 degrees: the normal turns with it (" + String(wr) + " / 255)")
+    var xf = List[Sprite]()
+    var xbg = nbg
+    xbg.flip_x = True
+    xf.append(xbg)
+    var fx = frame(device, cap, target, hud, rig, xf, lit_layers)
+    var wxf = worst_against(fx, rig.passes.lights, half_w, half_h, True, -nn[0], nn[1], nn[2])
+    s.check(wxf <= 2, "normal map on a sprite mirrored on x: the normal mirrors (" + String(wxf) + " / 255)")
+    var nmesh = mesh_sp
+    nmesh.atlas = a1
+    var nm_list = List[Sprite]()
+    nm_list.append(nmesh)
+    var fnmesh = frame(device, cap, target, hud, rig, nm_list, lit_layers)
+    var wnm = worst_against(fnmesh, rig.passes.lights, half_w, half_h, True, nn[0], nn[1], nn[2])
+    s.check(wnm <= 2, "normal map on a mesh part: shaded with the normal as drawn (" + String(wnm) + " / 255)")
+    with open("build/sprites_selftest_normals.latlas", "r") as f:
+        var packed = parse_latlas(f.read_bytes())
+        s.check(packed.has_normals() and len(packed.normals) == packed.width * packed.height * 4, "pack_atlas's v2 file: parse_latlas reads the normal page")
+    rig.passes.meshes = SpriteMeshes()
 
     # cost: 10 000 small lit sprites, 64 lights
     for i in range(62):

@@ -19,8 +19,8 @@ Pixel-perfect: `PixelGrid` gives the integer scale and letterbox of a virtual re
 
 Meshes (#218): a sprite with `mesh >= 0` draws triangles from a `SpriteMeshes` list instead of its frame's quad (a
 skinned part of a 2D skeleton). It keeps its place in the draw order; consecutive mesh sprites of the same atlas and
-blend mode are one draw of `MESH_FLOATS`-float vertices in `SpriteBatch.mesh_verts`, and a mesh between two quads
-splits their run. Mesh draws are not lit.
+blend mode and lighting are one draw of `MESH_FLOATS`-float vertices in `SpriteBatch.mesh_verts`, and a mesh between
+two quads splits their run. A mesh on a lit layer is lit like a sprite.
 
 Record layout, 4 x vec4<f32> per sprite:
 
@@ -403,7 +403,7 @@ struct SpriteBatch(Movable):
             px = snap(px, ppu)
             py = snap(py, ppu)
         if s.mesh >= 0:
-            self.push_mesh(s, meshes, px - s.x, py - s.y)
+            self.push_mesh(s, meshes, px - s.x, py - s.y, layers.lit[s.layer])
             return
         var inv = 1.0 / ppu
         var sx = s.scale_x * inv
@@ -430,7 +430,7 @@ struct SpriteBatch(Movable):
             px, py, hw, hh, u0, v0, u1, v1, s.r, s.g, s.b, s.a, ox, oy, s.angle, s.atlas, s.blend, s.id, layers.lit[s.layer],
         )
 
-    def push_mesh(mut self, s: Sprite, meshes: SpriteMeshes, dx: Float64, dy: Float64) raises:
+    def push_mesh(mut self, s: Sprite, meshes: SpriteMeshes, dx: Float64, dy: Float64, lit: Bool = False) raises:
         """The sprite's mesh, moved by (dx, dy) (parallax and snapping of its pivot) and tinted, as one mesh draw or an
         extension of the last one."""
         if s.mesh >= len(meshes):
@@ -450,10 +450,10 @@ struct SpriteBatch(Movable):
             self.mesh_verts.append(s.a)
         self.ids.append(s.id)
         var md = len(self.draws)
-        if md > 0 and self.draws[md - 1].mesh and self.draws[md - 1].atlas == s.atlas and self.draws[md - 1].blend == s.blend:
+        if md > 0 and self.draws[md - 1].mesh and self.draws[md - 1].atlas == s.atlas and self.draws[md - 1].blend == s.blend and self.draws[md - 1].lit == lit:
             self.draws[md - 1].count += mc
         else:
-            self.draws.append(SpriteDraw(s.atlas, s.blend, v0, mc, False, True))
+            self.draws.append(SpriteDraw(s.atlas, s.blend, v0, mc, lit, True))
 
     def build(
         mut self,
