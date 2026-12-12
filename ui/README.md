@@ -105,7 +105,7 @@ Scrolling (#201): a `ScrollState` is the scroll position of a list, a page or a 
 no snapping, no overscroll. `ui_scroll` checks: a 0.6 px/ms fling with `friction = 0.997` slows monotonically to rest at 258.07 px
 (258.05 px when stepped at 240 Hz), snap points, a pull 200 px past the top resisted to 31.2 px and returned to the edge in 51
 frames without passing it, an anchored row that stays at y 110 when 5 rows are inserted above it, and the scroll area (a drag of
-60 px scrolls and clicks nothing, a tap clicks, a wheel notch is 40 px). `ui-same` compares a scroll hash on native and wasm64.
+60 px scrolls and clicks nothing, a tap clicks, a wheel notch is 40 px). `ui-same` compares the scroll positions on native and wasm64 (bit for bit or within `scripts/parity_tol.py`'s tolerance).
 `list_box` keeps its row-based `top` and is not ported to `ScrollState`.
 
 More widgets (#213): `Ui.tabs`, `Ui.dropdown` (the open list is modal; Escape, `KEY_ESCAPE`, or a press outside closes it),

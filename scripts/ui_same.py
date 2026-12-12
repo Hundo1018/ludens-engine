@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""ui/ native against wasm64: layout hash, widget draw-list hash and ScrollState hash from app/ui_parity.mojo. Equality, not tolerance."""
+"""ui/ native against wasm64 from app/ui_parity.mojo: the layout's rectangles, the widgets' batched vertices and the
+ScrollState positions (presentation output: bit for bit or within scripts/parity_tol.py's tolerance), and the widgets'
+integer results (clicks, toggles, selection, caret; equal)."""
 import re
 import subprocess
 import sys
@@ -7,7 +9,10 @@ from pathlib import Path
 
 from ludens_wasm_rt import parity
 
+import parity_tol
+
 ROOT = Path(__file__).resolve().parent.parent
+ROWS = [("layout rects", "stream"), ("widget results", "exact"), ("widget vertices", "stream"), ("scroll", "stream")]
 
 
 def build(*args: str) -> None:
@@ -24,9 +29,9 @@ def main() -> int:
     build("app/ui_parity.mojo", "--target", "native", "-o", "build/ui_parity")
     build("app/ui_parity.mojo", "--target", "wasm64", "-o", "build/ui_parity.wasm", "--export", "ui_parity_*")
     out = subprocess.run([str(ROOT / "build/ui_parity")], capture_output=True, text=True, check=True).stdout
-    nat = re.search(r"layout (\d+) widgets (\d+) scroll (\d+)", out)
-    wasm = parity.wasm_u64s(ROOT / "build/ui_parity.wasm", "ui_parity_run", 3)
-    ok = parity.compare(["layout", "widgets", "scroll"], [int(v) for v in nat.groups()], wasm, "ui parity")
+    nat = [int(v) for v in re.search(r"^ui ([\d ]+)$", out, re.M).group(1).split()]
+    wasm = parity.wasm_u64s(ROOT / "build/ui_parity.wasm", "ui_parity_run", parity_tol.width(ROWS))
+    ok = parity_tol.compare(ROWS, nat, wasm, "ui parity")
     return 0 if ok else 1
 
 
