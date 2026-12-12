@@ -75,7 +75,7 @@ export function createSession({ game, setPaused, isPaused, step }) {
   };
 }
 
-// The socket half: connect to `url` (ws://host:port), answer each message, reconnect every `retryMs` while closed so a relay
+// The socket half: connect to `url` (the relay WebSocket URL), answer each message, reconnect every `retryMs` while closed so a relay
 // started after the page still finds it. Returns { close() , stats }: stats.lines answered, stats.connected.
 export function attach(url, session, { retryMs = 1000, log = () => {} } = {}) {
   const stats = { lines: 0, connected: false, closed: false };

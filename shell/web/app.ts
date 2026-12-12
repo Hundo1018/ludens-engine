@@ -192,7 +192,7 @@ async function boot(canvas: HTMLCanvasElement) {
   const game = createGameHook({ rt, app, keyCode });
   if (gameMode && (params.has("seed") || params.has("scene"))) game.configure(params.get("seed") ?? "0", params.get("scene") ?? "");
   (window as any).game = game;
-  // ?attach=ws://host:port (#13): answer session lines from `ludens relay` (scripts/attach_relay.py, docs/debug-tools.md). A peer
+  // ?attach=URL, the relay WebSocket URL (#13): answer session lines from `ludens relay` (scripts/attach_relay.py, docs/debug-tools.md). A peer
   // that steps the game itself sends `pause` first; the animation loop then leaves the game alone until `resume` or `quit`.
   const attachUrl = params.get("attach");
   if (attachUrl) {
