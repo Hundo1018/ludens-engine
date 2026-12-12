@@ -29,6 +29,12 @@ its notices grew from 25 234 to 30 106 bytes. `python3 scripts/third_party.py --
 unlisted file, and expects a problem every time. A game passes its own list: `third_party.py web build/page --deps
 build/deps --assets assets/shipped.toml`, then `--built build/page --assets assets/shipped.toml`.
 
+An entry may also say how the asset was made (#310): `generated = "none"` (no generative AI), `"pre"` (made with
+generative AI before release and shipped) or `"live"` (generated while the game runs), the two kinds Steam's content
+survey asks about. `python3 scripts/third_party.py --ai-disclosure [--assets FILE]` prints the answer and exits 1 when
+an entry lacks the field; `release.py check` prints it too and fails on a missing field when the project has a
+`[steam]` table. Every entry of this repository's list is `"none"`.
+
 ## What is in a build and what each license asks
 
 | Component | License | In | What the license asks of a build |

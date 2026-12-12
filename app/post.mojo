@@ -73,7 +73,7 @@ struct Frame {
   pfwd : vec4<f32>,
   fx : vec4<f32>,     // the picture effects of app/post_fx.mojo: bloom threshold, bloom intensity, LUT amount, FXAA strength
   vol : vec4<f32>,    // app/volumetric.mojo: extinction per metre at the base height, anisotropy g, height falloff per metre, base height (m)
-  vol2 : vec4<f32>,   // app/volumetric.mojo: albedo (scattered share of the extinction), far end of the volume (m), ambient, unused
+  vol2 : vec4<f32>,   // app/volumetric.mojo: albedo (scattered share of the extinction), far end of the volume (m), ambient, sun in-scatter scale (#323)
   tone : vec4<f32>,   // the passes' tone mapping (app/textures.mojo atmo_out): 1 when the linear workflow is on, exposure, unused, unused
   ao : vec4<f32>,     // app/ssao.mojo: radius (m), intensity (0 off), temporal blend (0 .. 0.95), unused
   ssr : vec4<f32>,    // app/ssr.mojo: intensity (0 off), longest ray (m), thickness (m), roughest surface traced

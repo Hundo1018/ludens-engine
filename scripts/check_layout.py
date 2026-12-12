@@ -29,6 +29,12 @@ Rules (README "Rules"):
       of what a game's wasm module may import (#23, scripts/play_policy.py, which reads the list for both): a host
       cannot grow the module's reach without the list saying why. The list's own rules (a reason per entry, no `os_*`
       name that runs, loads or installs) are checked too.
+  R10 the built-in importers (editor/importers.mojo, editor/importer_*.mojo) are written only against the #18
+      registration point (#12): from editor/ they import only `editor.ext` (the `Importer` trait and `ImporterRegistry`)
+      and `editor.json_lite`; every `struct <Name>Importer` conforms to `Importer` and is listed in the
+      `BuiltinImporters` registry; and no module outside them calls a concrete importer (`GlbImporter().import_file(`):
+      a file is imported through the registry (`BuiltinImporters.import_file`, `AssetDb.build[...]`), and a type list
+      of importers anywhere in editor/ (`db.build[GlbImporter, ...]`) names exactly the registry's importers.
 """
 import argparse
 import fnmatch
@@ -46,6 +52,11 @@ HOST_IMPORT = re.compile(r"\bw2c_env_([A-Za-z0-9_]+)\s*\(")
 UI_ALLOWED_IMPORTS = {"std", "wgpu", "ui"}
 PLATFORM_ALLOWED_IMPORTS = {"std", "platform"}  # R8
 BUILTIN_EDITOR_ALLOWED = {"editor.ext", "editor.state"}  # R4, see issue #18
+IMPORTER_EDITOR_ALLOWED = {"editor.ext", "editor.json_lite"}  # R10, see issue #12
+IMPORTER_STRUCT = re.compile(r"^struct\s+(\w+Importer)\b(?:\[[^\]]*\])?\s*(?:\(([^)]*)\))?\s*:", re.MULTILINE)
+BUILTIN_REGISTRY = re.compile(r"^comptime\s+BuiltinImporters\s*=\s*ImporterRegistry\[([^\]]*)\]", re.MULTILINE)
+IMPORTER_LIST = re.compile(r"\[(\s*\w+Importer\s*(?:,\s*\w+Importer\s*)*)\]")
+DIRECT_IMPORTER_CALL = re.compile(r"\b(\w+Importer)\s*\(\s*\)\s*\.\s*import_file\s*\(")
 SHELL_SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".mjs", ".html", ".css", ".py"}
 MOJO_ONLY_ALLOWED_SUFFIXES = {".mojo", ".md"}
 RENDER_MODULES = {"render3d", "render_pass", "render_res", "primitive_pass", "mesh_pass", "mesh_data", "skin_draw",
@@ -127,6 +138,49 @@ def check(root: Path) -> list[str]:
             if mod.split(".")[0] == "editor" and mod not in BUILTIN_EDITOR_ALLOWED:
                 line = text.count("\n", 0, m.start()) + 1
                 problems.append(f"R4 {p.relative_to(root)}:{line}: built-in imports `{mod}` (allowed from editor/: {', '.join(sorted(BUILTIN_EDITOR_ALLOWED))})")
+
+    # R10: the built-in importers use the registration point only, and nothing calls one around the registry.
+    importer_files = [p for p in files(root, "editor", {".mojo"}) if p.name == "importers.mojo" or p.name.startswith("importer_")]
+    listed: set[str] = set()
+    declared: list[tuple[Path, int, str]] = []
+    for p in importer_files:
+        text = p.read_text(encoding="utf-8")
+        rel = p.relative_to(root)
+        for m in IMPORT.finditer(text):
+            mod = m.group(1) or m.group(2)
+            if mod.split(".")[0] == "editor" and mod not in IMPORTER_EDITOR_ALLOWED:
+                line = text.count("\n", 0, m.start()) + 1
+                problems.append(f"R10 {rel}:{line}: a built-in importer imports `{mod}` (allowed from editor/: {', '.join(sorted(IMPORTER_EDITOR_ALLOWED))})")
+        for m in IMPORTER_STRUCT.finditer(text):
+            line = text.count("\n", 0, m.start()) + 1
+            traits = [t.strip() for t in (m.group(2) or "").split(",")]
+            if "Importer" not in traits:
+                problems.append(f"R10 {rel}:{line}: `{m.group(1)}` does not conform to the `Importer` trait (editor/ext.mojo)")
+            declared.append((rel, line, m.group(1)))
+        for m in BUILTIN_REGISTRY.finditer(text):
+            listed |= {t.strip() for t in m.group(1).split(",") if t.strip()}
+    for rel, line, name in declared:
+        if name not in listed:
+            problems.append(f"R10 {rel}:{line}: `{name}` is not in the `BuiltinImporters` registry")
+    importer_set = set(importer_files)
+    if listed:
+        for p in files(root, "editor", {".mojo"}):
+            if p in importer_set:
+                continue
+            text = p.read_text(encoding="utf-8")
+            for m in IMPORTER_LIST.finditer(text):
+                names = {t.strip() for t in m.group(1).split(",")}
+                if names != listed:
+                    line = text.count("\n", 0, m.start()) + 1
+                    problems.append(f"R10 {p.relative_to(root)}:{line}: an importer list that is not `BuiltinImporters` (missing: {', '.join(sorted(listed - names)) or '-'}; extra: {', '.join(sorted(names - listed)) or '-'})")
+    for sub in ("app", "editor", "game", "ui", "platform"):
+        for p in files(root, sub, {".mojo"}):
+            if p in importer_set:
+                continue
+            text = p.read_text(encoding="utf-8")
+            for m in DIRECT_IMPORTER_CALL.finditer(text):
+                line = text.count("\n", 0, m.start()) + 1
+                problems.append(f"R10 {p.relative_to(root)}:{line}: calls `{m.group(1)}` directly; import through the registry (`BuiltinImporters.import_file`)")
 
     # R5: the renderer imports no game beyond what a game hands it.
     for p in files(root, "app", {".mojo"}):
@@ -231,6 +285,20 @@ def selftest() -> int:
     expect("a host import outside the list", {**clean, "shell/imports.allow": allow, "shell/native/h.c": "u32 w2c_env_os_spawn(struct w2c_env* e) {}\n"}, ["R9"])
     expect("a list entry with no reason", {**clean, "shell/imports.allow": allow + "env.os_file_write\n"}, ["R9"])
     expect("a forbidden ability in the list", {**clean, "shell/imports.allow": allow + "env.os_exec  # no\n"}, ["R9"])
+    imp = ("from editor.ext import Importer, ImporterRegistry\nfrom editor.json_lite import json_parse\nfrom geometry.vec import Real\n\n"
+           "struct GlbImporter(Importer):\n    pass\n\n\nstruct WavImporter(Importer):\n    pass\n\n\n"
+           "comptime BuiltinImporters = ImporterRegistry[GlbImporter, WavImporter]\n")
+    expect("importers on the registration point", {**clean, "editor/importers.mojo": imp, "editor/core_main.mojo": "var b = BuiltinImporters.import_file(p, d)\n"}, [])
+    expect("an importer reaches into the CLI core", {**clean, "editor/importers.mojo": imp + "from editor.core_main import run\n"}, ["R10"])
+    expect("an importer imports the scene text", {**clean, "editor/importer_sim.mojo": "import editor.scene_text\n"}, ["R10"])
+    expect("an importer without the trait", {**clean, "editor/importers.mojo": imp + "\nstruct ObjImporter(Movable):\n    pass\n"}, ["R10", "R10"])
+    expect("an importer left out of the registry", {**clean, "editor/importers.mojo": imp + "\nstruct ObjImporter(Importer):\n    pass\n"}, ["R10"])
+    expect("a generic importer struct", {**clean, "editor/importers.mojo": imp.replace("struct WavImporter(Importer)", "struct WavImporter[N: Int](Importer)")}, [])
+    expect("an importer called around the registry", {**clean, "editor/importers.mojo": imp, "editor/core_main.mojo": "var b = GlbImporter().import_file(d, s)\n"}, ["R10"])
+    expect("a direct call from app/, spaced out", {**clean, "editor/importers.mojo": imp, "app/x.mojo": "var b = WavImporter( ) . import_file(d, s)\n"}, ["R10"])
+    expect("a build list equal to the registry", {**clean, "editor/importers.mojo": imp, "editor/core_main.mojo": "var log = db.build[WavImporter, GlbImporter](s^)\n"}, [])
+    expect("a build list that misses an importer", {**clean, "editor/importers.mojo": imp, "editor/core_main.mojo": "var log = db.build[GlbImporter](s^)\n" + "var x = db.build[GlbImporter, WavImporter, ObjImporter](s^)\n"}, ["R10", "R10"])
+    expect("the importer module may call its own", {**clean, "editor/importers.mojo": imp + "\ndef f():\n    _ = GlbImporter().import_file(d, s)\n"}, [])
     expect("markdown and a dotfile are fine", {**clean, "editor/NOTES.md": "# n\n", "ui/.gitkeep": "", "platform/NOTES.md": "# n\n"}, [])
     print(f"layout selftest: {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1

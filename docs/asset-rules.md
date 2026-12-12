@@ -16,6 +16,9 @@ max_materials = 4       # distinct materials per mesh; default 8
 [texture]
 max_size = 2048         # larger side in pixels, for images inside a .glb and .png / .jpg files; default 4096
 power_of_two = true     # default true
+multiple_of = 4         # both sides multiples of 4 (BC / ETC2 blocks); default 0 = off (#310)
+require_alpha = true    # an alpha channel with at least one pixel below 255; default false (#310)
+max_colors = 32         # distinct RGBA colours, for pixel art; default 0 = off (#310)
 
 [name]
 pattern = "[a-z0-9_]+(\\.[a-z0-9]+)*"   # whole-match regex for file, mesh, node and material names; default [A-Za-z0-9_.\-]+
@@ -41,6 +44,21 @@ big rock.glb: image `img0` is 300 x 200, rule texture.power_of_two = true
 ```
 
 (Output of the self-test's broken file with `max_triangles = 1000`.)
+
+The three pixel rules (#310) come from 2D art made by tools, generated art in particular: a "transparent" sprite that has
+a painted checkerboard or a flat backdrop is opaque everywhere (`require_alpha`), pixel art drifts into hundreds of
+near-duplicate colours (`max_colors`), and block-compressed formats pad or refuse sizes that are not multiples of 4
+(`multiple_of`). They are off unless a rules file sets them, so a project can turn them on for its sprite folder only
+(`--rules sprites/asset_rules.toml`). From the self-test:
+
+```
+backdrop.png is opaque in every pixel, rule texture.require_alpha = true
+flat.png has no alpha channel (RGB), rule texture.require_alpha = true
+over.png has 17 colours, rule texture.max_colors = 16
+odd.png is 30 x 32, rule texture.multiple_of = 4
+```
+
+Counting colours stops at the limit, so a 256 x 256 image with 65 536 colours is refused in about 14 ms.
 
 ## Variants
 

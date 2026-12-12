@@ -142,7 +142,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (136 modules)
+### app (137 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -170,6 +170,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/debug_view.mojo` | Visual-test modes for SceneRenderer (ludens-engine#80): a capture can count what the renderer knows and a picture cannot tell apart. | debug_recolor |  | tests/debug_view.mojo |
 | `app/decal_pass.mojo` | Projected decals (#140) as a RenderPass: the clipped triangles of `game/decals.mojo`, alpha-blended over what the earlier passes drew, depth-tested against it and not written. | DOut, DecalPass, fs_main, vs_main | README.md, docs/rendering-tier2.md |  |
 | `app/device_probe.mojo` | A module that drives the web device backends (app/os_device.mojo) from JS, so tests/test_device.mjs can run the same script as tests/platform_device.mojo against the real os_dev_* imports. | Seams, p_cam_avail, p_cam_close, p_cam_frame, p_cam_open, p_cam_poll (+34) | docs/platform.md |  |
+| `app/editor_parity.mojo` | Native / wasm64 parity probe for the editor command layer (ludens-engine #11): the GUI / CLI test of tests/editor_command.mojo, and the float <-> text round trip the command arguments go through, with the values where... | editor_parity_run, main, run |  |  |
 | `app/env_probe.mojo` | An environment captured from the scene: a cube map for MatPbr's reflections and its irradiance for the ambient. | EnvProbe, cube_environment, face_axes, fs_main, vs_main | docs/LIGHTS_CAMERA.md | tests/env_probe_native.mojo |
 | `app/font_parity.mojo` | Native / wasm64 parity probe for the SDF font (ludens-engine #116): the glyph table hash, the rasterised text at three sizes and the glyph quads as `ParityStream`s, and the missing-glyph count, all from `ui.testing.fo... | font_parity_run, main |  |  |
 | `app/frame_budget.mojo` | Native frame breakdown for `scripts/frame_budget.py` and `scripts/perf_gate.py` (issue #123): the demo game's frame, segment by segment, on native wgpu (lavapipe on a machine with no GPU). | main, make_device, run | README.md, docs/frame-budgets.md |  |
@@ -299,8 +300,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `editor/entry.mojo` | The two ways into the command layer (ludens-engine #6): a GUI action and the CLI. | cli_run, cli_run_in, gui_move_body, gui_move_body_in |  | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
 | `editor/ext.mojo` | Extension API: commands, panels, type drawers, asset importers and graph types (ludens-engine #18, E13). | Command, CommandSet, DrawerRegistry, GraphKind, GraphTypeRegistry, GraphTypeSet (+6) | README.md | tests/editor_assets.mojo, tests/editor_command.mojo, tests/editor_ext.mojo |
 | `editor/graph.mojo` | Node graphs: one data model for every graph type (ludens-engine #20, data layer). | Edge, Graph, GraphHistory, GraphType, KindDef, Node (+4) |  | tests/editor_graph.mojo, tests/editor_graph_cmd.mojo, tests/editor_scene_rows.mojo |
-| `editor/importers.mojo` | The built-in asset importers (ludens-engine #12): glTF meshes and WAV sounds, registered through `editor.ext.Importer`. | AudioInfo, FlacImporter, GlbImporter, GltfImporter, LMesh, MeshData (+16) | README.md |  |
-| `editor/json_lite.mojo` | A small JSON reader for importers (ludens-engine #12): enough for a glTF document, nothing more. | JsonDoc, JsonNode, json_parse |  |  |
+| `editor/importers.mojo` | The built-in asset importers (ludens-engine #12): glTF meshes and WAV sounds, registered through `editor.ext.Importer`. | AudioInfo, CaptureImporter, CaptureInfo, FlacImporter, GlbImporter, GltfImporter (+19) | README.md |  |
+| `editor/json_lite.mojo` | A small JSON reader for importers (ludens-engine #12): enough for a glTF document, nothing more. | JsonDoc, JsonNode, json_parse | README.md |  |
 | `editor/reload.mojo` | Hot reload of a scene (ludens-engine #14): replace the world with a changed scene file without restarting. | reload_scene, world_from_text | docs/scene-format.md | tests/editor_reload.mojo |
 | `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines, scene_asset_rows (+7) | README.md, docs/scene-format.md | tests/editor_reload.mojo, tests/editor_scene_rows.mojo |
 | `editor/state.mojo` | The editor's state: the world being edited and its undo history (ludens-engine #6, #10). | Editor | README.md | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_ext.mojo |
