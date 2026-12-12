@@ -6,6 +6,7 @@ import { Runtime } from "./webgpu_runtime.mjs";
 import * as miniaudio from "./miniaudio_host.mjs";
 import * as net from "./net_host.mjs";
 import { createGameHook } from "./game_hook.mjs";
+import { attach, createSession } from "./attach.mjs";
 import { browserTextInput, createOsImports, opfsStorage } from "./os_host.mjs";
 import { createFakeServices, domAdOverlay } from "./services_fake.mjs";
 import { withViewRefs } from "./view_refs.mjs";
@@ -191,6 +192,16 @@ async function boot(canvas: HTMLCanvasElement) {
   const game = createGameHook({ rt, app, keyCode });
   if (gameMode && (params.has("seed") || params.has("scene"))) game.configure(params.get("seed") ?? "0", params.get("scene") ?? "");
   (window as any).game = game;
+  // ?attach=URL, the relay WebSocket URL (#13): answer session lines from `ludens relay` (scripts/attach_relay.py, docs/debug-tools.md). A peer
+  // that steps the game itself sends `pause` first; the animation loop then leaves the game alone until `resume` or `quit`.
+  const attachUrl = params.get("attach");
+  if (attachUrl) {
+    const session = createSession({
+      game, isPaused: () => attachPaused, setPaused: (p: boolean) => { attachPaused = p; },
+      step: (n: number) => { if (n > 0) { game.step(n - 1, false); game.step(1, true); } }, // the last stepped frame is drawn
+    });
+    Object.defineProperty(stats, "attach", { value: attach(attachUrl, session, { log: (m: string) => console.log(m) }).stats, enumerable: false });
+  }
   if (location.search.includes("offscreen") && !location.search.includes("selftest")) x.app_offscreen(app, 1); // headless Chrome: never draw to the canvas
   // Non-enumerable: bigint is not JSON-serialisable and the automated checks stringify window.shell.
   // Read one frame back through wgpu's FrameCapture (rendered into an app-owned target; see app/main.mojo).
@@ -215,6 +226,7 @@ async function boot(canvas: HTMLCanvasElement) {
 }
 
 const MANUAL = params.has("manual");
+let attachPaused = false; // set by an attached session's `pause` (shell/web/attach.mjs): the loop below then steps nothing
 
 // The demo game's touch controls, as data for the virtual pad kit (vpad.ts): a move stick under the left thumb, Jump under the
 // right, Pause and Restart out of the way at the top. A drag anywhere else on the canvas turns the camera. What each control
@@ -498,6 +510,7 @@ async function main() {
       // the display's refresh interval, smoothed, for the fps cap's slack; a refresh the cap skips runs nothing
       if (prevRaf > 0) { const d = now - prevRaf; if (d > 0 && d < 100) refreshMs = refreshMs > 0 ? refreshMs * 0.9 + d * 0.1 : d; }
       prevRaf = now;
+      if (attachPaused) { last = now; requestAnimationFrame(frame); return; } // an attached peer steps the game (#13)
       if (!x.app_frame_due(app, now, refreshMs)) { requestAnimationFrame(frame); return; }
       const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1); last = now;
       calls.imports = 0; calls.webgpu = 0; calls.names = {};

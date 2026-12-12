@@ -6,7 +6,7 @@ a given scene with a given seed, compare two runs tick by tick, and run many gam
 | part | where | runs on |
 |---|---|---|
 | `window.game` | `shell/web/game_hook.mjs`, wired in `shell/web/app.ts` | the page, and node with no WebGPU (`scripts/game_run.mjs`) |
-| URL parameters `?seed=` `?scene=` `?manual` | `shell/web/app.ts` | the page |
+| URL parameters `?seed=` `?scene=` `?manual` `?attach=` | `shell/web/app.ts` | the page |
 | divergence trace | `scripts/divergence.py` | node, wasm64 |
 | batch runner `ludens sim` | `scripts/sim_batch.py`, `game/batch.mojo`, `app/sim_main.mojo` | native, no GPU |
 
@@ -52,7 +52,8 @@ game tick for the demo game (`state().tick` equals the frames stepped; checked f
 
 URL parameters: `?seed=N` (decimal), `?scene=NAME`, `?manual` (no animation loop: frames come only from `step`; no audio is
 rendered). `?offscreen` still applies for headless Chrome. `?demo` and `?selftest` load the physics demo, which has no game:
-`window.game` exists there but `state()` throws.
+`window.game` exists there but `state()` throws. `?attach=ws://127.0.0.1:PORT` answers session lines from `ludens relay` through this
+hook (docs/debug-tools.md "Attach to a game in a browser").
 
 ```js
 // index.html?manual&seed=3&scene=arena

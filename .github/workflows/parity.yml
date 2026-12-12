@@ -190,6 +190,10 @@ jobs:
         if: matrix.group == 'b'
         run: pixi run -e wasm hook-web
 
+      - name: Remote attach to the page in headless Chrome (?attach=, ludens relay), hash equal to node (#13)
+        if: matrix.group == 'b'
+        run: pixi run -e wasm attach-web
+
       - name: Device seams in headless Chrome (synthetic camera and microphone, sensor overrides, user activation), camera copy time (#135)
         if: matrix.group == 'b'
         run: |
