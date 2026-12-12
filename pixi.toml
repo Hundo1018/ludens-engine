@@ -83,6 +83,7 @@ build-editor-wasm = { cmd = "bash scripts/build_wasm.sh build/editor.wasm", env 
 build-editor-web = { cmd = "python3 scripts/build_web.py --editor", depends-on = ["build-editor-wasm"] }
 serve-editor = { cmd = "python3 shell/web/serve.py 8000 build/editor-web", depends-on = ["build-editor-web"] }
 editor-web-check = "python3 scripts/editor_web_check.py"
+panel-spike = "python3 scripts/panel_spike.py"  # #7: ui/ in the module against page elements, Chrome and Firefox (docs/panel-spike.md)
 # #11 (E6): the native editor core, the `ludens` command line, and its test.
 build-core = "python3 scripts/build_core.py"
 # #17 (E12): the ui/ toolkit tests, built with the standard library only.

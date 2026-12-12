@@ -274,6 +274,9 @@ session is a script. Measured: `tests/editor_gui.mojo` (21 checks; the journal t
 hash), and `editor-web-check` in Chrome with real pointer events (select, drag a field, Undo, Redo, Play, 120 frames,
 Stop): the page's hash `c6b0d693eb195fef` (wasm64) equals the hash `ludens-core script` gives on the journal (native).
 
+Why the panels are drawn in the module with `ui/` and not as page elements (#7): [docs/panel-spike.md](docs/panel-spike.md)
+(a 200-field inspector and a game HUD built both ways, measured in Chrome and Firefox; `pixi run -e wasm panel-spike`).
+
 Not done yet (#10): move / rotate / scale handles in the viewport, deleting bodies with joints, saving and opening a
 scene from the GUI, the timeline, typed values in fields (a field is dragged).
 
