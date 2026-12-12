@@ -5,7 +5,8 @@
 
 Builds build/editor.wasm (the shell around the editor GUI, `LUDENS_SHELL_GAME=editor/shell`) and build/editor-web,
 serves it, and drives it in headless Chrome with real pointer events (scripts/editor_web_check.mjs: select in the scene
-tree, drag a position field, Undo, Redo, Play, Pause, a timeline drag, Resume, Stop, a typed field, Box, Save). Then it replays the GUI's journal, the command lines the
+tree, drag a position field, Undo, Redo, Play, Pause, a timeline drag, Resume, Stop, a typed field, a material, the tile
+painter, Box, Save). Then it replays the GUI's journal, the command lines the
 panels ran, with `ludens-core script` on the same scene natively, and compares the world hash: the GUI (wasm64, in the
 page) and the CLI (native) must end on the same world. The scene text Save wrote, loaded natively, must too. Frames go
 to build/shots/editor_*.png."""
@@ -31,8 +32,8 @@ def build() -> None:
 
 
 def material_rows(text: str) -> list[str]:
-    """The `material.` rows of a scene's text (#16, editor/materials.mojo)."""
-    return [line for line in text.splitlines() if line.startswith("material.")]
+    """The `material.` rows (#16, editor/materials.mojo) and `tiles.` rows (#150, editor/tiles.mojo) of a scene's text."""
+    return [line for line in text.splitlines() if line.startswith(("material.", "tiles."))]
 
 
 def replay_hash(journal: Path, scene_file: Path | None = None, rows: list | None = None) -> str:
@@ -88,8 +89,9 @@ def main(argv: list[str]) -> int:
     loaded = replay_hash(empty, Path(f"{prefix}_saved.scene"), rows=loaded_rows)
     print(f"editor_web_check: the saved scene loaded by ludens-core (native) hash {loaded}: {'same' if loaded == gui else 'DIFFERENT'}")
     page_rows = material_rows(Path(f"{prefix}_saved.scene").read_text())
-    mats = bool(page_rows) and page_rows == cli_rows == loaded_rows
-    print(f"editor_web_check: {len(page_rows)} material rows saved by the page; the native replay's and the reloaded "
+    tiles = sum(1 for line in page_rows if line.startswith("tiles."))
+    mats = bool(page_rows) and tiles > 0 and page_rows == cli_rows == loaded_rows
+    print(f"editor_web_check: {len(page_rows) - tiles} material and {tiles} tile rows saved by the page; the native replay's and the reloaded "
           f"scene's: {'same' if mats else 'DIFFERENT'}")
     for line in page_rows:
         print("  " + line)

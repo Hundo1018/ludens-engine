@@ -102,6 +102,7 @@ or commit them.
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
 | Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |
 | Editor GUI: panels (toolbar, scene tree, inspector, log, timeline), picking, move, rotate and scale handles, add, delete, save, typed fields, play in editor and seeking, a plugin's own panel | `README.md` "Editor GUI" | `editor/gui.mojo`, `editor/builtin_panels.mojo`, `editor/gui_mode.mojo`, `editor/scene_file.mojo`, `editor.ext.Panel` |
+| Painting 2D tile maps in the editor: palette, brush, fill, terrain autotiling, collision shapes, export to `.ltilemap` | `docs/tile-painter.md` | `editor/tiles.mojo`, `editor/builtin_tiles.mojo`, `editor/builtin_tile_panels.mojo`; `game/tilemap.mojo` (`ltilemap_bytes`) |
 | Materials as scene data: named materials (shading model, colour, roughness, metallic, texture layer), which body uses which, edited in the inspector | `docs/materials.md` | `editor/materials.mojo`, `editor/builtin_material.mojo`; drawn through `DrawItem.material` (`app/material.mojo`) |
 
 Save games have two layers. ludens-core's `gameplay/save.mojo` turns game state into bytes (`SaveWriter` sections

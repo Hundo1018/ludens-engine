@@ -42,6 +42,7 @@ from game.action_map import parse_source, slot_of
 from game.controls import Controls
 from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
+from ui_images import image_atlas_of
 from platform.transport import NET_DROPPED, NET_NONE
 from os_router import OsRouter
 from game_services import GameServiceHost
@@ -817,6 +818,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.hud.value().set_font(self.boot.device(), self.font_data.copy())
+            var images = m.hud_images()  # GameMode.hud_images: once per HUD
+            if len(images.frames) > 0:
+                self.hud.value().set_images(self.boot.device(), image_atlas_of(images), images.pixels)
         if self.font_dirty and self.font_metrics:
             m.set_font_metrics(self.font_metrics.value())
             self.font_dirty = False

@@ -243,7 +243,8 @@ def main() -> int:
         names = r.stdout.split()
         want = ["move_body", "play", "tick", "stop", "seek", "select", "deselect", "rotate_body", "add_box", "add_sphere", "delete_body", "resize_body", "curve_add", "curve_move", "curve_delete",
                 "graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove", "graph_type",
-                "material_new", "material_set", "material_delete", "body_material"]
+                "material_new", "material_set", "material_delete", "body_material",
+                "tiles_new", "tile_paint", "tile_erase", "tile_fill", "terrain_paint", "tile_shape"]
         check(r.returncode == 0 and names == want, f"commands: the {len(want)} built-ins, in registry order ({names})")
         want_names = want
         pl = root / "play.scene"
@@ -252,6 +253,26 @@ def main() -> int:
         play.write_text("select " + handle + "\nplay\ntick 30\nstop\n")
         r = core_run("script", str(pl), str(play))
         check(r.returncode == 0 and world_hash(r) == h0, f"script: select, play, tick 30, stop run and leave the world as it was (hash {world_hash(r)})")
+
+        # ---- the tile map in the scene (#150): painted through `ludens cmd`, saved as rows, written as a .ltilemap
+        tm = root / "tiles.scene"
+        tm.write_bytes(original)
+        core_run("cmd", str(tm), "--", "tiles_new", "4", "3")
+        core_run("cmd", str(tm), "--", "tile_paint", "brick", "0", "2", "1", "2", "2", "2")
+        r = core_run("cmd", str(tm), "--", "terrain_paint", "water", "3", "0", "3", "1")
+        trows = [l for l in tm.read_text().splitlines() if l.startswith("tiles.")]
+        check(r.returncode == 0 and "tiles.row.2 = 1 1 1 -1" in trows and "tiles.row.0 = -1 -1 -1 27" in trows and "tiles.row.1 = -1 -1 -1 23" in trows,
+              f"tiles: paint 3 bricks and 2 water cells on the right edge (water/7 above water/3: the map's edge continues a terrain) through ludens cmd -> {trows[:4]}")
+        out = root / "tiles.ltilemap"
+        r = core_run("tilemap", str(tm), str(out))
+        data = out.read_bytes() if out.exists() else b""
+        check(r.returncode == 0 and data[:4] == b"LTMP" and struct.unpack("<5I", data[4:24]) == (1, 36, 1, 16, 16) and f"{len(data)} bytes" in r.stdout,
+              f"tilemap: a .ltilemap v1 with 36 tiles, 1 layer, 16 px tiles ({len(data)} bytes)")
+        if data:
+            cells = struct.unpack("<12I", data[-48:])
+            check(cells == (0, 0, 0, 28, 0, 0, 0, 24, 2, 2, 2, 0), f"tilemap: the cells are tile + 1, 0 = empty ({cells})")
+        r = core_run("tilemap", str(root / "copy.scene"), str(root / "none.ltilemap"))
+        check(r.returncode == 1 and "no map" in r.stderr and not (root / "none.ltilemap").exists(), "tilemap: a scene with no map is an error and writes nothing")
 
         # ---- the curve in the scene (#19): edited through `ludens cmd`, saved as rows, read back exactly
         cv = root / "curve.scene"
@@ -331,7 +352,7 @@ def main() -> int:
         check(r.returncode == 0, f"plugins.toml lists exactly what ludens-core registers, in order ({r.stdout.strip()} {r.stderr.strip()})")
         r = ludens("cmd", "--list", cwd=proj)
         lines = r.stdout.splitlines()
-        check(r.returncode == 0 and len(lines) == len(want_names) + 1 + 6 and lines[0].split()[:3] == ["command", "move_body", "editor.builtin"] and lines[len(want_names)].split() == ["graph_type", "animation", "editor.builtin_anim_graph"] and lines[-1].split() == ["panel", "viewport", "editor.builtin_panels"], f"cmd --list: {len(lines)} registrations with their packages (commands, the graph type, six panels)")
+        check(r.returncode == 0 and len(lines) == len(want_names) + 1 + 8 and lines[0].split()[:3] == ["command", "move_body", "editor.builtin"] and lines[len(want_names)].split() == ["graph_type", "animation", "editor.builtin_anim_graph"] and lines[-1].split() == ["panel", "tile_tools", "editor.builtin_tile_panels"], f"cmd --list: {len(lines)} registrations with their packages (commands, the graph type, eight panels)")
         (proj / "pl").mkdir()
         (proj / "pl/plugin.toml").write_text('[[plugin]]\npackage = "my.plugin"\ncommands = ["jump_all", "curve_add"]\n')
         cfg = (proj / "ludens.toml").read_text()

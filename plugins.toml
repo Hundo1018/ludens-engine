@@ -20,9 +20,17 @@ package = "editor.builtin_material"
 commands = ["material_new", "material_set", "material_delete", "body_material"]
 
 [[plugin]]
+package = "editor.builtin_tiles"
+commands = ["tiles_new", "tile_paint", "tile_erase", "tile_fill", "terrain_paint", "tile_shape"]
+
+[[plugin]]
 package = "editor.builtin_anim_graph"
 graph_types = ["animation"]
 
 [[plugin]]
 package = "editor.builtin_panels"
 panels = ["toolbar", "scene_tree", "inspector", "log", "timeline", "viewport"]
+
+[[plugin]]
+package = "editor.builtin_tile_panels"
+panels = ["tile_canvas", "tile_tools"]

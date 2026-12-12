@@ -21,7 +21,8 @@ returns the layer's solid area in world units: runs of full tiles merged into as
 column merge finds, other rectangles one per tile. `add_to_world` adds them to a ludens-core `EmbedWorld` as static
 boxes `depth` deep along z, with a collision category and mask (`EmbedWorld.set_layer`).
 
-Binary file: `.ltilemap` v1, written by `scripts/assets/convert_tilemap.py` from a Tiled map (`.tmj`):
+Binary file: `.ltilemap` v1, written by `scripts/assets/convert_tilemap.py` from a Tiled map (`.tmj`) and by
+`ltilemap_bytes` (the editor's tile painter, #150):
 
     magic b"LTMP", u32 version = 1, u32 tile count, u32 layer count, u32 tile width px, u32 tile height px
     each tile:  u32 name length, name (the atlas frame), u32 terrain (0 = none), u32 rule kind, u32 mask,
@@ -397,6 +398,69 @@ def parse_ltilemap(b: List[UInt8], layers: DrawLayers, ppu: Float64) raises -> T
         raise Error("ltilemap: " + String(len(b) - pos) + " bytes after the last layer")
     return map^
 
+
+def _put_u32(mut b: List[UInt8], v: Int):
+    var u = UInt32(v & 0xFFFFFFFF)
+    for k in range(4):
+        b.append(UInt8((u >> UInt32(8 * k)) & 255))
+
+
+def _put_name(mut b: List[UInt8], name: String):
+    _put_u32(b, name.byte_length())
+    for c in name.as_bytes():
+        b.append(c)
+
+
+def _px(v: Float64) -> Int:
+    """A world or tile-pixel coordinate as the file's whole tile pixels (nearest)."""
+    return Int(floor(v + 0.5))
+
+
+def ltilemap_bytes(map: TileMap, layers: DrawLayers, ppu: Float64) raises -> List[UInt8]:
+    """The map as a `.ltilemap` v1 file, the format `parse_ltilemap` reads and `scripts/assets/convert_tilemap.py` writes
+    (the editor's tile painter, #150, saves through it). Each layer's sort layer is written by its name in `layers`;
+    origins are converted from world units to tile pixels with `ppu`. Collision rectangles are written in whole tile
+    pixels, as the format holds them."""
+    var b = List[UInt8]()
+    for c in "LTMP".as_bytes():
+        b.append(c)
+    _put_u32(b, LTILEMAP_VERSION)
+    _put_u32(b, len(map.tileset.tiles))
+    _put_u32(b, len(map.layers))
+    _put_u32(b, map.tileset.tile_w)
+    _put_u32(b, map.tileset.tile_h)
+    for t in map.tileset.tiles:
+        _put_name(b, t.name)
+        _put_u32(b, t.terrain)
+        _put_u32(b, t.rule)
+        _put_u32(b, t.mask)
+        _put_u32(b, len(t.rects))
+        for q in t.rects:
+            _put_u32(b, _px(q.x0))
+            _put_u32(b, _px(q.y0))
+            _put_u32(b, _px(q.x1 - q.x0))
+            _put_u32(b, _px(q.y1 - q.y0))
+    for l in map.layers:
+        if l.layer < 0 or l.layer >= layers.count():
+            raise Error("ltilemap: layer '" + l.name + "' has sort layer " + String(l.layer) + " of " + String(layers.count()))
+        _put_name(b, l.name)
+        _put_name(b, layers.names[l.layer])
+        _put_u32(b, l.order)
+        _put_u32(b, _px(l.origin_x * ppu))
+        _put_u32(b, _px(l.origin_y * ppu))
+        _put_u32(b, l.cols)
+        _put_u32(b, l.rows)
+        for cell in l.cells:
+            if cell == EMPTY:
+                _put_u32(b, 0)
+                continue
+            var v = UInt32((cell & TILE_MASK) + 1)
+            if (cell & FLIP_X) != 0:
+                v |= 0x80000000
+            if (cell & FLIP_Y) != 0:
+                v |= 0x40000000
+            _put_u32(b, Int(v))
+    return b^
 
 # ------------------------------------------------------------------ drawing
 

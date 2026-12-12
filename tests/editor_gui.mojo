@@ -116,7 +116,7 @@ def replay(script: List[String]) raises -> Editor:
 def main() raises:
     var c = Check()
     StandardPanels.check()
-    c.ok(len(StandardPanels.names()) == 6, "six built-in panels, no name twice")
+    c.ok(len(StandardPanels.names()) == 8, "eight built-in panels, no name twice")
 
     var ed = demo()
     var gui = EditorGui()

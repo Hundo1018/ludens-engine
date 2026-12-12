@@ -308,6 +308,12 @@ commands and the measured `wgpu*` calls per frame with 0 / 1 / 10 / 100 material
 wgpu-native on lavapipe) and in Firefox is the same byte for byte; Chrome differs in 0.38 % of pixels, all checker texels
 (`material-pixels`, `pixel_tolerance.json` "materials").
 
+Tile painter (#150): the toolbar's Tiles button swaps the viewport for a map canvas and the inspector for the tile
+tools (Paint, Erase, Fill, Terrain with autotiling, the palette of 36 built-in tiles, collision shapes). A stroke is one
+undo step and one journal line; the map is saved as `tiles.` rows and written as a `.ltilemap` by
+`ludens-core tilemap <scene> <out>`. `?scene=tiles` opens it on an empty 20 x 12 map:
+[docs/tile-painter.md](docs/tile-painter.md).
+
 Not done yet (#10): opening a scene from the GUI (it needs the open dialog of #334 handed to a `GameMode`), resizing
 a body a joint holds.
 

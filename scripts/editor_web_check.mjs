@@ -2,7 +2,7 @@
 // usage: node scripts/editor_web_check.mjs <chrome> <url> <out-prefix> [timeout_s]
 // The page runs with ?manual: a frame happens only on window.game.step, so each pointer event lands in a known frame.
 // Steps: click scene-tree row 2 (select), drag the inspector's x field 50 canvas px right (move), Undo, Redo, Play,
-// 120 frames, Stop. Writes <prefix>_start.png, _moved.png, _playing.png, <prefix>_state.json (the final
+// 120 frames, Stop, a typed field, a material, the tile painter, Box, Save. Writes <prefix>_start.png, _moved.png, _playing.png, <prefix>_state.json (the final
 // window.game.state(): hash, selection, journal) and <prefix>_journal.txt (the journal as a `ludens script` file).
 // Exits non-zero when a step does not do what it should, the frames are blank, or the page logs an error.
 // scripts/editor_web_check.py runs it and replays the journal with `ludens-core script`.
@@ -175,6 +175,35 @@ const matLines = (await state()).journal.slice(nBefore);
 const wantMat = ['material_new mat1 pbr', `body_material ${s0.bodies[2]} mat1`, 'material_set mat1 kind color', 'material_set mat1 color 0.6 0.8 0.8'];
 if (JSON.stringify(matLines) !== JSON.stringify(wantMat)) problems.push(`materials: journal ${JSON.stringify(matLines)}, want ${JSON.stringify(wantMat)}`);
 await shot('material');
+// the tile painter (#150): Tiles, New 20 x 12, brick from the palette, a stroke over cells (0, 0) .. (4, 0), Grass, a
+// stroke over (2, 5) .. (6, 5), back to 3D. editor_web_check.py compares the saved `tiles.` rows with the native replay's.
+const TILES_X = 8 + 7 * 70 + 32, MID_W = W - LEFT - RIGHT, MID_H = H - TOP - 96 - 36;
+const cell = Math.max(6, Math.min(48, Math.floor(Math.min((MID_W - 16) / 20, (MID_H - 16) / 12))));
+const ox = Math.floor(LEFT + (MID_W - cell * 20) / 2), oy = Math.floor(TOP + (MID_H - cell * 12) / 2);
+const cellAt = (c, r) => ({ x: ox + cell * c + cell / 2, y: oy + cell * r + cell / 2 });
+const tileStroke = async (c0, r0, c1, r1, frames) => {
+  const a = cellAt(c0, r0), b = cellAt(c1, r1);
+  await hover(a.x, a.y);
+  await mouse('mousePressed', a.x, a.y); await step();
+  for (let i = 1; i <= frames; i++) {
+    const p = css(a.x + ((b.x - a.x) * i) / frames, a.y + ((b.y - a.y) * i) / frames);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
+    await step();
+  }
+  await mouse('mouseReleased', b.x, b.y); await step();
+};
+const nTiles = (await state()).journal.length;
+await click(TILES_X, BAR_Y);
+await click(LEFT + 8 + 80, TOP + 36 + 14);
+await click(W - RIGHT + 8 + 44 + 20, TOP + 4 + 28 + 34 + 20);
+await tileStroke(0, 0, 4, 0, 8);
+await click(W - RIGHT + 8 + 70, TOP + 4 + 28 + 34 + 6 * 44 + 4 + 13);
+await tileStroke(2, 5, 6, 5, 8);
+await shot('tiles');
+await click(TILES_X, BAR_Y);
+const tileLines = (await state()).journal.slice(nTiles);
+const wantTiles = ['tiles_new 20 12', 'tile_paint 1 0 0 1 0 2 0 3 0 4 0', 'terrain_paint grass 2 5 3 5 4 5 5 5 6 5'];
+if (JSON.stringify(tileLines) !== JSON.stringify(wantTiles)) problems.push(`tiles: journal ${JSON.stringify(tileLines)}, want ${JSON.stringify(wantTiles)}`);
 await click(BOX_X, BAR_Y);
 const sBox = await state();
 if (sBox.bodies.length !== sEnd.bodies.length + 1) problems.push(`Box: ${sBox.bodies.length} bodies, want ${sEnd.bodies.length + 1}`);

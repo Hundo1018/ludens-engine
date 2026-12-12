@@ -22,6 +22,7 @@ sources in a build.
 Materials (#16) are rows `material.<name>.<field>` (editor/materials.mojo, `materials_from_text`)."""
 from geometry.vec import Real, Vec3
 from editor.materials import MATERIAL_PREFIX
+from editor.tiles import TILES_PREFIX
 from embed.scene_io import SceneField
 
 comptime SCENE_HEADER = "# ludens scene: one `path = value` row per line\n"
@@ -32,7 +33,7 @@ comptime ASSET_PREFIX = "asset."
 
 
 def _editor_row(key: String) -> Bool:
-    return key.startswith(SHEET_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX) or key.startswith(MATERIAL_PREFIX)
+    return key.startswith(SHEET_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX) or key.startswith(MATERIAL_PREFIX) or key.startswith(TILES_PREFIX)
 
 
 def scene_rows_to_text(rows: List[SceneField]) -> String:

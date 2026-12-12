@@ -12,9 +12,13 @@ comptime STEP_WORLD = 0  # an undo transaction on the world (UndoLog)
 comptime STEP_CURVE = 1  # a curve edit (CurveStep)
 comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
 comptime STEP_MATERIAL = 3  # a material table snapshot (#16)
+comptime STEP_TILES = 4  # a tile map snapshot (#150)
 comptime SNAP_EVERY = 30  # play frames between the timeline's snapshots: a seek runs at most this many frames
 from editor.graph import Graph, GraphHistory
 from editor.materials import MaterialDef, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
+from editor.tiles import (  # re-exported for the built-ins (R4)
+    PLAIN_TILES, TERRAIN_GRASS, TERRAIN_WATER, TILE_PX, TileDoc, default_rects, rects_from_words, rects_text,
+)
 from embed.undo import UndoLog
 from embed.world import EmbedWorld
 from geometry.trig import cos, sin
@@ -82,6 +86,10 @@ struct Editor(Movable):
     var mat_past: List[MaterialTable]  # the table before each material step, oldest first
     var mat_future: List[MaterialTable]
     var mat_keys: List[Int]  # the drag key of each step in mat_past (0 = none): a drag is one step
+    var tiles: TileDoc  # the scene's tile map (#150)
+    var tile_past: List[TileDoc]  # the map before each tile step, oldest first
+    var tile_future: List[TileDoc]
+    var tile_keys: List[Int]  # the drag key of each step in tile_past: a painted stroke is one step
 
     def __init__(out self, var world: EmbedWorld):
         self.world = world^
@@ -111,6 +119,10 @@ struct Editor(Movable):
         self.mat_past = List[MaterialTable]()
         self.mat_future = List[MaterialTable]()
         self.mat_keys = List[Int]()
+        self.tiles = TileDoc()
+        self.tile_past = List[TileDoc]()
+        self.tile_future = List[TileDoc]()
+        self.tile_keys = List[Int]()
 
     def __init__(out self, *, deinit move: Self):
         self.world = move.world^
@@ -140,6 +152,10 @@ struct Editor(Movable):
         self.mat_past = move.mat_past^
         self.mat_future = move.mat_future^
         self.mat_keys = move.mat_keys^
+        self.tiles = move.tiles^
+        self.tile_past = move.tile_past^
+        self.tile_future = move.tile_future^
+        self.tile_keys = move.tile_keys^
 
     # ---- play in editor: run the world, then put it back exactly as it was
 
@@ -281,6 +297,7 @@ struct Editor(Movable):
         self.redo_order = List[Int]()
         self.curve_future = List[CurveStep]()
         self.mat_future = List[MaterialTable]()
+        self.tile_future = List[TileDoc]()
         if kind != STEP_GRAPH:
             self.graph_hist.future = List[String]()
             self.graph_hist.last_key = String()  # a drag does not merge across an unrelated step
@@ -294,6 +311,9 @@ struct Editor(Movable):
         self.mat_past = List[MaterialTable]()
         self.mat_future = List[MaterialTable]()
         self.mat_keys = List[Int]()
+        self.tile_past = List[TileDoc]()
+        self.tile_future = List[TileDoc]()
+        self.tile_keys = List[Int]()
         self.order = List[Int]()
         self.redo_order = List[Int]()
 
@@ -348,6 +368,7 @@ struct Editor(Movable):
             self.redo_order = List[Int]()
             self.curve_future = List[CurveStep]()
             self.mat_future = List[MaterialTable]()
+            self.tile_future = List[TileDoc]()
 
     # ---- materials (#16): snapshot steps in the same history; a command edits a copy and hands it here
 
@@ -376,6 +397,32 @@ struct Editor(Movable):
         self.materials = edited^
         self._new_step(STEP_MATERIAL)
 
+    # ---- tiles (#150): snapshot steps like the materials'; a stroke of the brush (one merge key) is one step
+
+    def tiles_commit(mut self, var edited: TileDoc) raises:
+        """Make `edited` the tile map, as one undo step; inside a drag the drag's steps merge into one."""
+        if self.playing:
+            raise Error("edit refused while playing; stop first")
+        if edited == self.tiles:
+            return
+        var n = len(self.tile_past)
+        var merge = (
+            self.merge_key != 0 and len(self.order) > 0 and self.order[len(self.order) - 1] == STEP_TILES and n > 0
+            and self.tile_keys[n - 1] == self.merge_key and len(self.redo_order) == 0
+        )
+        if merge:
+            if self.tile_past[n - 1] == edited:
+                self.tiles = self.tile_past.pop()
+                _ = self.tile_keys.pop()
+                _ = self.order.pop()
+                return
+            self.tiles = edited^
+            return
+        self.tile_past.append(self.tiles.copy())
+        self.tile_keys.append(self.merge_key)
+        self.tiles = edited^
+        self._new_step(STEP_TILES)
+
     def _curve_apply(mut self, st: CurveStep, forward: Bool) raises:
         if st.op == CURVE_MOVE:
             self.curve[st.idx] = st.after if forward else st.before
@@ -399,6 +446,10 @@ struct Editor(Movable):
             self.mat_future.append(self.materials.copy())
             self.materials = self.mat_past.pop()
             _ = self.mat_keys.pop()
+        elif kind == STEP_TILES:
+            self.tile_future.append(self.tiles.copy())
+            self.tiles = self.tile_past.pop()
+            _ = self.tile_keys.pop()
         else:
             var st = self.curve_past.pop()
             self._curve_apply(st, False)
@@ -421,6 +472,10 @@ struct Editor(Movable):
             self.mat_past.append(self.materials.copy())
             self.mat_keys.append(0)
             self.materials = self.mat_future.pop()
+        elif kind == STEP_TILES:
+            self.tile_past.append(self.tiles.copy())
+            self.tile_keys.append(0)
+            self.tiles = self.tile_future.pop()
         else:
             var st = self.curve_future.pop()
             self._curve_apply(st, True)
@@ -443,4 +498,6 @@ struct Editor(Movable):
             return self.log.undo_name()
         if k == STEP_MATERIAL:
             return String("material")
+        if k == STEP_TILES:
+            return String("tiles")
         return String("graph") if k == 2 else String("curve")

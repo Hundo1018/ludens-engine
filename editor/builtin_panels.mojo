@@ -209,6 +209,10 @@ struct Toolbar(Panel):
         x += BTN_STEP
         if ui.button(Rect(x, y, BTN_W, h), "Save", editing):
             ed.request("save")
+        x += BTN_STEP
+        var tiles = ed.gui.flag("tiles")
+        if ui.button(Rect(x, y, BTN_W, h), "3D" if tiles else "Tiles"):  # the tile painter (#150) in place of the viewport
+            ed.gui.set_flag("tiles", not tiles)
         x += BTN_STEP + 8
         var info = "hash " + hex16(ed.world.hash()) + "   bodies " + String(len(ed.world.bodies())) + "   tick " + String(ed.world.tick)
         if ed.playing:
@@ -272,6 +276,8 @@ struct Inspector(Panel):
         return DOCK_RIGHT
 
     def draw(self, mut ui: Ui, area: Rect, mut ed: Editor) raises:
+        if ed.gui.flag("tiles"):  # the tile tools have the right dock
+            return
         ui.list.fill(area, PANEL_BG)
         ui.list.text(Rect(area.x + PAD, area.y + 4, area.w - 2 * PAD, 22), "Inspector", TEXT, 15)
         var x = area.x + PAD
@@ -496,7 +502,7 @@ struct Viewport(Panel):
         return DOCK_CENTER
 
     def draw(self, mut ui: Ui, area: Rect, mut ed: Editor) raises:
-        if ed.playing:
+        if ed.playing or ed.gui.flag("tiles"):  # the tile canvas has the centre
             ed.gui.set("giz.axis", 0.0)
             return
         var w = ed.gui.get("canvas.w", 1280.0)

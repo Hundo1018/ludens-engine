@@ -13,7 +13,9 @@ the browser check replays that journal with `ludens script` and compares the has
 from editor.command import Standard, StandardPanels
 from editor.demo_scene import demo, material_grid
 from editor.gui import EditorGui
-from editor.state import Editor
+from editor.state import Editor, TileDoc
+from editor.tiles import builtin_atlas
+from game.sprite_atlas import SpriteAtlas
 from embed.scene_io import BODY_SPHERE, body_record
 from game.draw_item import DrawItem
 from game.game_input import GameInput
@@ -95,14 +97,19 @@ struct EditorMode(GameMode):
         return Self(demo())
 
     def reset(mut self, seed: UInt64, scene: String) raises -> Bool:
-        """`?scene=`: "" the demo scene, `materials-<n>` (1..100) `n` boxes with a material each (#16). (Not `demo`: the
+        """`?scene=`: "" the demo scene, `materials-<n>` (1..100) `n` boxes with a material each (#16), `tiles` the demo with an empty 20 x 12 tile map and
+        the tile painter open (#150). (Not `demo`: the
         web shell reads a `demo` anywhere in the URL as its own demo mode.)"""
         if scene.byte_length() == 0:
             self.ed = demo()
         elif scene.startswith("materials-"):
             self.ed = material_grid(Int(String(scene[byte=10:])))
+        elif scene == "tiles":
+            self.ed = demo()
+            self.ed.tiles = TileDoc.blank(20, 12)
+            self.ed.gui.set_flag("tiles", True)
         else:
-            raise Error("editor: no scene `" + scene + "` (\"\" or materials-<n>)")
+            raise Error("editor: no scene `" + scene + "` (\"\", materials-<n> or tiles)")
         self.gui = EditorGui()
         return True
 
@@ -186,6 +193,10 @@ struct EditorMode(GameMode):
 
     def sounds(self, rate: Int) -> List[List[Float32]]:
         return List[List[Float32]]()
+
+    def hud_images(self) raises -> SpriteAtlas:
+        """The tile painter's tiles (#150): image id i is built-in tile i."""
+        return builtin_atlas()
 
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
         var out = DrawList()

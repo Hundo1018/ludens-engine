@@ -15,6 +15,7 @@
     ludens-core import <out-dir> <root> <file> [...]   import asset files (paths relative to root) into out-dir (#12)
     ludens-core importers                 (the file extensions `import` accepts, one per line)
     ludens-core assets <scene>            (the scene's `asset.<name> = <path>` rows as `<name> <path>`)
+    ludens-core tilemap <scene> <out.ltilemap>   the scene's tile map (#150) as a `.ltilemap` v1 file
     ludens-core session <scene> <file>    run a file of session lines (below) in one process; an error names its line
     ludens-core serve  <scene> [<port>]   hold the scene and answer session lines from a TCP peer (127.0.0.1; port 0 or
                                           none: the OS picks one, printed as `listening <port>`)
@@ -58,6 +59,7 @@ from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
 from editor.importers import BuiltinImporters, GlbImporter, GltfImporter, WavImporter, artifact_kind
 from editor.cvar import CVarSet
 from editor.materials import materials_from_text
+from editor.tiles import tiles_from_text
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
 from platform.transport_tcp import TcpListener, TcpTransport
@@ -109,6 +111,7 @@ def load(path: String) raises -> Editor:
         ed.sheet_text = scene_sheet_from_text(text)
         ed.asset_text = scene_asset_text(text)
         ed.materials = materials_from_text(text, ed.world.bodies())
+        ed.tiles = tiles_from_text(text)
         ed.curve = curve_from_text(text)
         var graph_rows = numbered_rows(text, GRAPH_PREFIX)
         if len(graph_rows) > 0:
@@ -378,6 +381,7 @@ struct Session(Movable):
             var text = read_file(w[1])
             reload_scene(self.ed, text)
             self.ed.materials = materials_from_text(text, self.ed.world.bodies())
+            self.ed.tiles = tiles_from_text(text)
             self.ed.sheet_text = scene_sheet_from_text(text)
             self.ed.asset_text = scene_asset_text(text)
             self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()
@@ -460,6 +464,13 @@ def run_command(args: List[String]) raises:
             if len(problems) > 0:
                 raise Error(String(len(problems)) + " problem(s) in the scene's graph")
         report(ed)
+    elif sub == "tilemap":
+        if len(args) != 3:
+            raise Error("usage: tilemap <scene> <out.ltilemap>")
+        var ed = load(args[1])
+        var b = ed.tiles.ltilemap()
+        write_bytes(args[2], b)
+        print("tilemap", ed.tiles.cols(), ed.tiles.rows(), len(b), "bytes")
     elif sub == "list":
         if len(args) != 2:
             raise Error("usage: list <scene>")
@@ -687,7 +698,7 @@ def run_command(args: List[String]) raises:
         report(ed)
         save(ed, out_path(args, len(args), args[1]))
     else:
-        raise Error("unknown subcommand `" + sub + "` (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, commands, registry, cmd, script, session, serve, gui-move, import, importers, assets)")
+        raise Error("unknown subcommand `" + sub + "` (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, commands, registry, cmd, script, session, serve, gui-move, import, importers, assets, tilemap)")
 
 
 def main():
@@ -696,7 +707,7 @@ def main():
     for i in range(1, len(a)):
         args.append(String(a[i]))
     if len(args) == 0:
-        print("ludens-core: expected a subcommand (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, commands, registry, cmd, script, session, serve, gui-move, import, importers, assets)")
+        print("ludens-core: expected a subcommand (demo, hash, list, check, run, trace, overlay, sheet, tables, tune, capture, replay, commands, registry, cmd, script, session, serve, gui-move, import, importers, assets, tilemap)")
         exit(1)
     try:
         run_command(args)
