@@ -55,15 +55,16 @@ struct JsonDoc(Movable):
         return len(self.nodes[n].kids)
 
     def int_of(self, n: Int, key: String, default: Int) raises -> Int:
-        """Member `key` of object `n` as a whole number >= 0; `default` when it is absent."""
+        """Member `key` of object `n` as a whole number 0 .. 2^53; `default` when it is absent."""
         var c = self.get(n, key)
         if c < 0:
             return default
         if self.nodes[c].kind != J_NUM:
             raise Error("`" + key + "` must be a number")
         var v = self.nodes[c].num
-        if v < 0 or v != Float64(Int(v)):
-            raise Error("`" + key + "` must be a whole number >= 0, got " + String(v))
+        # 2^53: past it a JSON number no longer holds every whole number, and Int(v) of 2^63 or more is undefined
+        if v < 0 or v > 9007199254740992.0 or v != Float64(Int(v)):
+            raise Error("`" + key + "` must be a whole number 0 .. 2^53, got " + String(v))
         return Int(v)
 
     def str_of(self, n: Int, key: String) -> String:

@@ -102,6 +102,9 @@ jobs:
       - name: ludens new / cmd / script / run across processes
         if: matrix.group == '1'
         run: pixi run -e wasm test-cli
+      - name: Every ludens subcommand answers --help and -h (#11)
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-cli-help
       - name: Sessions - remote attach, cvar and reload at a tick boundary, watch (#13, #14)
         if: matrix.group == '1'
         run: pixi run -e wasm test-session
@@ -119,6 +122,9 @@ jobs:
       - name: Event sheet, native == wasm64
         if: matrix.group == '1'
         run: pixi run -e wasm sheet-same
+      - name: Editor commands (#11), GUI / CLI hash and float text round trip, native == wasm64
+        if: matrix.group == '1'
+        run: pixi run -e wasm editor-same
       - name: ui/ layout and widgets, native == wasm64
         if: matrix.group == '1'
         run: pixi run -e wasm ui-same

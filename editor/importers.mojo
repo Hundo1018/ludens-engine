@@ -41,6 +41,7 @@ from std.math import floor, sqrt
 from std.math import pi
 from editor.ext import Importer, ImporterRegistry
 from editor.json_lite import J_ARR, J_NUM, J_OBJ, J_STR, JsonDoc, json_parse
+from physics.capture import CaptureReader
 from geometry.mesh_bake import bake_collision_mesh
 from geometry.vec import Real
 
@@ -177,11 +178,20 @@ def _accessor_span(doc: JsonDoc, buffers: List[List[UInt8]], acc_i: Int) raises 
     var stride = doc.int_of(view, "byteStride", 0)
     if stride == 0:
         stride = elem
+    if stride < elem or stride > 252:
+        raise Error("bufferView " + String(view_i) + ": byteStride " + String(stride) + " is outside " + String(elem) + " .. 252")
     var count = doc.int_of(acc, "count", 0)
-    var start = doc.int_of(view, "byteOffset", 0) + doc.int_of(acc, "byteOffset", 0)
-    var view_end = doc.int_of(view, "byteOffset", 0) + doc.int_of(view, "byteLength", 0)
-    if count > 0 and (start + (count - 1) * stride + elem > view_end or view_end > len(buffers[buf])):
+    # Every bound is checked by subtraction, never by multiplying a count from the file: a count of 2^61 times a stride
+    # of 12 wraps past 2^63 and would pass a check written as `start + (count - 1) * stride + elem <= end` (#12).
+    var blen = len(buffers[buf])
+    var view_off = doc.int_of(view, "byteOffset", 0)
+    var view_len = doc.int_of(view, "byteLength", 0)
+    if view_off > blen or view_len > blen - view_off:
+        raise Error("bufferView " + String(view_i) + " runs past the end of buffer " + String(buf) + " (" + String(blen) + " bytes)")
+    var acc_off = doc.int_of(acc, "byteOffset", 0)
+    if count > 0 and (acc_off > view_len or view_len - acc_off < elem or count - 1 > (view_len - acc_off - elem) // stride):
         raise Error("accessor " + String(acc_i) + " runs past the end of its buffer")
+    var start = view_off + acc_off
     return (buf, start, stride, count, ct, nc)
 
 
@@ -404,7 +414,7 @@ def lmesh_from(md: MeshData, settings: MeshSettings = MeshSettings()) raises -> 
         for k in range(3):
             var v = Float64(md.pos[3 * i + k])
             if v != v or v > 1e30 or v < -1e30:
-                raise Error("vertex " + String(i) + " is not a finite position")
+                raise Error("vertex " + String(i) + " is not a finite position within 1e30 (" + String(v) + ")")
             verts.append(Real(v))
             lo[k] = min(lo[k], v)
             hi[k] = max(hi[k], v)
@@ -797,7 +807,81 @@ struct FlacImporter(Importer):
         return data.copy()
 
 
-comptime BuiltinImporters = ImporterRegistry[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter]
+# ------------------------------------------------------------------ simulation caches (physics captures)
+
+comptime _CAP_HEADER = 32  # magic, version, key_every, frame count: 8 bytes each (ludens-core physics/capture.mojo)
+
+
+def _u64_at(b: List[UInt8], off: Int) raises -> Int:
+    """8 bytes little endian as an Int; a value of 2^63 or more comes out negative, which every caller refuses."""
+    if off < 0 or off > len(b) - 8:
+        raise Error("read past the end (offset " + String(off) + ", " + String(len(b)) + " bytes)")
+    var u = UInt64(0)
+    for k in range(8):
+        u |= UInt64(b[off + k]) << UInt64(8 * k)
+    return Int(u)
+
+
+@fieldwise_init
+struct CaptureInfo(Copyable, Movable):
+    var frames: Int
+    var keyframes: Int
+    var key_every: Int
+
+
+def check_capture(b: List[UInt8]) raises -> CaptureInfo:
+    """Walk a physics capture's layout (`ludens capture`, ludens-core `physics.capture`) before anything is decoded:
+    every count and length is checked against the bytes that are left, by subtraction, so a count of 2^62 is an error
+    here and not an allocation of 2^62 frames in `CaptureReader`. The frames themselves are not decoded: ludens-core's
+    `CaptureReader.frame` trusts the body slot and contact counts inside a delta (a damaged slot of 2^40 grows a list to
+    2^40 entries), so decoding a damaged file here would crash the import; that check belongs in ludens-core."""
+    if len(b) < _CAP_HEADER + 8:
+        raise Error("capture: " + String(len(b)) + " bytes, shorter than its header")
+    var nf = _u64_at(b, 24)
+    if nf <= 0 or nf > (len(b) - _CAP_HEADER - 8) // 8:
+        raise Error("capture: frame count " + String(nf) + " does not fit in " + String(len(b)) + " bytes")
+    var at = _CAP_HEADER
+    for k in range(nf):
+        var ln = _u64_at(b, at)
+        if ln < 0 or ln > len(b) - at - 8:
+            raise Error("capture: frame " + String(k) + " (" + String(ln) + " bytes at byte " + String(at) + ") runs past the end")
+        at += 8 + ln
+    var nk = _u64_at(b, at)
+    at += 8
+    if nk < 0 or nk > (len(b) - at) // 16:
+        raise Error("capture: keyframe count " + String(nk) + " does not fit in the bytes left")
+    for k in range(nk):
+        var fi = _u64_at(b, at)
+        var ln = _u64_at(b, at + 8)
+        if fi < 0 or fi >= nf:
+            raise Error("capture: keyframe " + String(k) + " names frame " + String(fi) + " of " + String(nf))
+        if ln < 0 or ln > len(b) - at - 16:
+            raise Error("capture: keyframe " + String(k) + " runs past the end")
+        at += 16 + ln
+    if at != len(b):
+        raise Error("capture: " + String(len(b) - at) + " bytes after the last keyframe")
+    var rd = CaptureReader(b.copy())  # magic and version
+    return CaptureInfo(nf, nk, rd.key_every)
+
+
+struct CaptureImporter(Importer):
+    """A physics capture (`.cap`, `ludens capture`) as a simulation cache (#12): its layout checked (`check_capture`),
+    kept byte for byte (a replay reads it as written)."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "cap"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a capture")
+        _ = check_capture(data)
+        return data.copy()
+
+
+comptime BuiltinImporters = ImporterRegistry[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter]
 """The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
 
 
@@ -812,4 +896,6 @@ def artifact_kind(path: String) -> String:
         return "mp3"
     if p.endswith(".flac"):
         return "flac"
+    if p.endswith(".cap"):
+        return "cap"
     return "bin"

@@ -10,7 +10,11 @@ collision mesh, bad and empty sources fail with their name while the good ones i
 assets the scene names, the asset rows survive an editor command, and `check` names a missing or stale asset.
 Then import settings and `ludens bake` (`<asset>.import`: a collision triangle budget simplifies only that mesh, only
 it is imported again, a bad key or value fails naming its line) and the MP3 / FLAC importers on the streamed-audio
-fixtures (kept byte for byte; truncated or foreign files fail)."""
+fixtures (kept byte for byte; truncated or foreign files fail). Then 30 meshes past every limit (NaN and infinite
+positions, counts and offsets up to 2^63, negative and fractional counts, 4 GB headers, JSON nested 200000 deep, an
+8 MB string, coordinates of 3e38 and 1e-45, every vertex at one point): each ends in an error naming the file or in an
+artifact, never a crash. A physics capture (`ludens capture`) imports as a simulation cache, byte for byte; 13 chosen
+and 187 random damaged copies of it each end in an error or an artifact, never a crash."""
 import json
 import math
 import os
@@ -75,13 +79,86 @@ def manifest(project: Path) -> dict:
 
 
 def artifact(project: Path, src: str) -> bytes:
-    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac")) else "lsound"
+    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap")) else "lsound"
     return (project / ".ludens/import" / f"{manifest(project)[src][1]}.{kind}").read_bytes()
 
 
 def add_rows(project: Path, rows: str) -> None:
     scene = project / "world.scene"
     scene.write_text(scene.read_text(encoding="utf-8") + rows, encoding="utf-8")
+
+
+def glb(doc: dict, blob: bytes, length: int | None = None, json_len: int | None = None) -> bytes:
+    js = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    js += b" " * (-len(js) % 4)
+    blob += b"\0" * (-len(blob) % 4)
+    total = 12 + 8 + len(js) + 8 + len(blob)
+    return (struct.pack("<III", 0x46546C67, 2, total if length is None else length) + struct.pack("<II", len(js) if json_len is None else json_len, 0x4E4F534A)
+            + js + struct.pack("<II", len(blob), 0x004E4942) + blob)
+
+
+def extreme_meshes() -> list[tuple[str, bytes, str | None]]:
+    """Meshes past every limit (#12: \"bad file, empty file, oversized mesh: an error, not a crash\"): (file name, bytes,
+    the error it must name, or None when importing it may also succeed). Counts and offsets run up to 2^63, beyond what
+    the buffer holds, so a size computed from them overflows if it is not checked first."""
+    pos, nrm, idx = gen_mesh.grid(50)
+
+    def doc(mut=None, positions=None, indices=None):
+        d, blob = gen_mesh.gltf_doc(positions if positions is not None else pos, nrm, indices if indices is not None else idx, False, None)
+        if positions is not None:  # min / max would carry NaN or Infinity into the JSON, which is then not JSON
+            d["accessors"][0].pop("min")
+            d["accessors"][0].pop("max")
+        if mut:
+            mut(d)
+        return d, blob
+
+    out: list[tuple[str, bytes, str | None]] = []
+    nan = list(pos)
+    nan[4] = float("nan")
+    out.append(("nan.glb", glb(*doc(positions=nan)), "is not a finite position"))
+    inf = list(pos)
+    inf[0] = float("inf")
+    out.append(("inf.glb", glb(*doc(positions=inf)), "is not a finite position"))
+    out.append(("ninf.glb", glb(*doc(positions=[-math.inf if i == 7 else v for i, v in enumerate(pos)])), "is not a finite position"))
+
+    def acc(i, **kw):
+        def f(d):
+            d["accessors"][i].update(kw)
+        return f
+
+    def view(i, **kw):
+        def f(d):
+            d["bufferViews"][i].update(kw)
+        return f
+    out.append(("no_tris.glb", glb(*doc(acc(1, count=0))), None))
+    out.append(("pos_2e53.glb", glb(*doc(acc(0, count=2**53))), "runs past the end"))  # the largest count a JSON number holds exactly
+    out.append(("pos_2e61.glb", glb(*doc(acc(0, count=2**61))), "whole number 0 .. 2^53"))  # 2^61 * 12 would wrap past 2^63
+    out.append(("pos_wrap.glb", glb(*doc(acc(0, count=(2**64 + 2 * 12) // 12))), None))  # (count - 1) * 12 wraps to just past 0
+    out.append(("pos_2e63.glb", glb(*doc(acc(0, count=2**63 - 1))), None))
+    out.append(("idx_2e62.glb", glb(*doc(acc(1, count=3 * 2**61))), None))
+    out.append(("neg_count.glb", glb(*doc(acc(0, count=-1))), None))
+    out.append(("off_2e63.glb", glb(*doc(acc(0, byteOffset=2**63 - 16))), None))
+    out.append(("neg_off.glb", glb(*doc(acc(0, byteOffset=-12))), None))
+    out.append(("view_2e64.glb", glb(*doc(view(0, byteLength=2**64))), None))
+    out.append(("view_neg.glb", glb(*doc(view(1, byteOffset=-4, byteLength=8))), None))
+    out.append(("stride_huge.glb", glb(*doc(view(0, byteStride=2**62))), "byteStride"))
+    out.append(("stride_small.glb", glb(*doc(view(0, byteStride=4))), "byteStride"))
+    out.append(("bad_view_index.glb", glb(*doc(acc(0, bufferView=2**40))), None))
+    out.append(("bad_buffer_index.glb", glb(*doc(view(0, buffer=-1))), None))
+    out.append(("float_count.glb", glb(*doc(acc(0, count=1.5))), None))
+    out.append(("string_count.glb", glb(*doc(acc(0, count="1000"))), None))
+    out.append(("idx_eq_nverts.glb", glb(*doc(indices=[*idx[:-1], len(pos) // 3])), "vertex count"))
+    out.append(("len_4g.glb", glb(*doc(), length=0xFFFFFFFF), "header length"))
+    out.append(("json_4g.glb", glb(*doc(), json_len=0xFFFFFFF0), None))
+    out.append(("deep.gltf", (b"[" * 200_000), None))
+    out.append(("deep_obj.gltf", b'{"a":' * 100_000, None))
+    out.append(("long_string.gltf", b'{"asset":{"version":"2.0","generator":"' + b"x" * 8_000_000 + b'"}}', None))
+    # finite but extreme coordinates, and every triangle collapsed to one point: import may succeed, it must not crash
+    out.append(("huge_coords.glb", glb(*doc(positions=[3.0e38 if i % 3 == 0 else -3.0e38 for i in range(len(pos))])), "within 1e30"))
+    out.append(("edge_coords.glb", glb(*doc(positions=[1e30 * (1 - 2 * (i % 2)) * 0.999 for i in range(len(pos))])), None))
+    out.append(("tiny_coords.glb", glb(*doc(positions=[1e-45 * (i % 5) for i in range(len(pos))])), None))
+    out.append(("one_point.glb", glb(*doc(positions=[1.0] * len(pos))), None))
+    return out
 
 
 def main() -> int:
@@ -199,7 +276,7 @@ def main() -> int:
                        ("short.flac", "too short for a STREAMINFO block"), ("empty.mp3", "source is empty")):
             check(f"assets/{n}:" in r.stderr and why in r.stderr, f"{n} fails naming the file: {why}")
 
-        # bad sources fail with their name; the good ones still import
+        # bad sources fail with their name; the good ones still import (each extreme mesh below runs in this project too)
         bad = tmp / "bad"
         subprocess.run([*LUDENS, "new", str(bad)], capture_output=True, check=False)
         (tmp / "empty.glb").write_bytes(b"")
@@ -224,6 +301,83 @@ def main() -> int:
         for n, why in (("empty.glb", "source is empty"), ("junk.glb", "no `glTF` magic"), ("ext.gltf", "external file `ext.bin`"),
                        ("broken.gltf", "json:"), ("noise.wav", "not a RIFF WAVE"), ("trunc.glb", "runs past the end")):
             check(f"assets/{n}:" in err and why in err, f"{n} fails naming the file: {why}")
+        # past every limit: each extreme mesh is imported alone, so a crash shows up as that file's exit code
+        crashed, outcomes = [], {}
+        for n, data, why in extreme_meshes():
+            (tmp / n).write_bytes(data)
+            shutil.rmtree(bad / "assets", ignore_errors=True)  # `import` takes every file in assets/: keep each case alone
+            (bad / "assets").mkdir()
+            t0 = time.perf_counter()
+            r = ludens(bad, "import", str(tmp / n))
+            ms = (time.perf_counter() - t0) * 1000
+            ok = 0 <= r.returncode < 128 and "Segmentation" not in r.stderr and "Traceback" not in r.stderr
+            if not ok:
+                crashed.append(f"{n} (exit {r.returncode}: {r.stderr.strip()[-200:]})")
+            outcomes[n] = ("imported" if r.returncode == 0 else "error", ms)
+            if why is not None:
+                check(r.returncode != 0 and f"assets/{n}:" in r.stderr and why in r.stderr, f"{n} fails naming the file: {why}")
+            elif r.returncode != 0:
+                said = next((ln for ln in r.stderr.splitlines() if f"assets/{n}:" in ln), "")
+                check(bool(said), f"{n} fails naming the file ({said.split(': ', 1)[-1][:110] if said else 'no message: ' + r.stderr[-200:]})")
+        check(not crashed, f"{len(outcomes)} extreme meshes: no crash, every one ends with an error or an artifact" + (": " + "; ".join(crashed) if crashed else ""))
+        slow = max(outcomes.items(), key=lambda kv: kv[1][1])
+        check(slow[1][1] < 30_000, f"the slowest extreme mesh takes {slow[1][1]:.0f} ms ({slow[0]})")
+        print("  extreme meshes:", ", ".join(f"{n} {o} {ms:.0f} ms" for n, (o, ms) in outcomes.items()))
+        # simulation caches: a physics capture (`ludens capture`) imports as itself; 300 damaged copies never crash
+        cap = tmp / "fall.cap"
+        r = ludens(p, "capture", "120", "-o", str(cap))
+        check(r.returncode == 0 and cap.is_file(), "ludens capture 120 frames" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        cap_bytes = cap.read_bytes() if cap.is_file() else b""
+        shutil.rmtree(bad / "assets", ignore_errors=True)
+        (bad / "assets").mkdir()
+        r = ludens(bad, "import", str(cap))
+        check(r.returncode == 0 and artifact(bad, "assets/fall.cap") == cap_bytes, f"a capture imports byte for byte ({len(cap_bytes)} bytes)" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        crashed, kinds, rng = [], {"imported": 0, "error": 0}, __import__("random").Random(12)
+        n_frames = struct.unpack_from("<q", cap_bytes, 24)[0] if len(cap_bytes) >= 32 else 0
+        damaged: list[tuple[str, bytes]] = [
+            ("empty", b""), ("header only", cap_bytes[:32]), ("one byte short", cap_bytes[:-1]), ("one byte more", cap_bytes + b"\0"),
+            ("frames 0", cap_bytes[:24] + struct.pack("<q", 0) + cap_bytes[32:]),
+            ("frames -1", cap_bytes[:24] + struct.pack("<q", -1) + cap_bytes[32:]),
+            ("frames 2^62", cap_bytes[:24] + struct.pack("<q", 2**62) + cap_bytes[32:]),
+            ("frames 2^63-1", cap_bytes[:24] + struct.pack("<q", 2**63 - 1) + cap_bytes[32:]),
+            ("frames + 1", cap_bytes[:24] + struct.pack("<q", n_frames + 1) + cap_bytes[32:]),
+            ("first frame 2^62 bytes", cap_bytes[:32] + struct.pack("<q", 2**62) + cap_bytes[40:]),
+            ("first frame -8 bytes", cap_bytes[:32] + struct.pack("<q", -8) + cap_bytes[40:]),
+            ("version 99", cap_bytes[:8] + struct.pack("<q", 99) + cap_bytes[16:]),
+            ("bad magic", b"\xff" * 8 + cap_bytes[8:]),
+        ]
+        for i in range(187):
+            b = bytearray(cap_bytes)
+            if i % 3 == 0:  # cut at a random byte
+                b = b[:rng.randrange(len(b))]
+            else:  # 1 to 8 random bytes changed
+                for _ in range(rng.randint(1, 8)):
+                    b[rng.randrange(len(b))] = rng.randrange(256)
+            damaged.append((f"fuzz {i}", bytes(b)))
+        t0 = time.perf_counter()
+        for label, data in damaged:
+            shutil.rmtree(bad / "assets", ignore_errors=True)
+            (bad / "assets").mkdir()
+            f = tmp / "dmg.cap"
+            f.write_bytes(data)
+            r = ludens(bad, "import", str(f))
+            if not (0 <= r.returncode < 128) or "Traceback" in r.stderr or (r.returncode and "assets/dmg.cap:" not in r.stderr):
+                crashed.append(f"{label} (exit {r.returncode}: {r.stderr.strip()[-160:]!r})")
+            kinds["imported" if r.returncode == 0 else "error"] += 1
+        took = time.perf_counter() - t0
+        named = [d for d in damaged[:13] if d[0] != "one byte more"]
+        check(not crashed, f"{len(damaged)} damaged captures (13 chosen, 187 random): no crash, each an error naming the file or an artifact"
+              f" ({kinds['error']} errors, {kinds['imported']} imported, {took:.1f} s)" + (": " + "; ".join(crashed[:5]) if crashed else ""))
+        check(len(named) == 12, "the 12 chosen damaged headers and lengths are among them")
+        shutil.rmtree(bad / "assets", ignore_errors=True)
+        (bad / "assets").mkdir()
+        for label, data in damaged[:13]:
+            f = tmp / "dmg.cap"
+            f.write_bytes(data)
+            r = ludens(bad, "import", str(f))
+            shutil.rmtree(bad / "assets", ignore_errors=True)
+            (bad / "assets").mkdir()
+            check(r.returncode != 0, f"damaged capture `{label}` is refused: {next((ln.split(': ', 1)[-1] for ln in r.stderr.splitlines() if 'assets/dmg.cap:' in ln), r.stderr[-120:])[:120]}")
         r = ludens(bad, "import", str(ROOT / "README.md"))
         check(r.returncode != 0 and "no importer for README.md" in r.stderr, "a file no importer takes is refused before anything is copied")
 

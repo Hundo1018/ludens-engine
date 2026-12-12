@@ -162,12 +162,17 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 2. **Commands.** Every editing operation is a command in `editor/`: a name, text arguments and an inverse. The GUI and
    the CLI (#11) call the same commands, so what the GUI does can be scripted and replayed in CI. The test
    `pixi run -e wasm test-editor` moves a body once through the GUI entry and once through the CLI entry and compares
-   `EmbedWorld.hash()`.
+   `EmbedWorld.hash()`; `pixi run -e wasm editor-same` runs the same test and the float-to-text round trip of the
+   command arguments (26 extreme values, 28 texts to refuse or saturate) natively and as wasm64 under node and compares
+   all 11 numbers.
 3. **Scene format.** Defined by this repo (#9). The engine provides schema read/write, diffs and parity with the
    deterministic snapshot (ludens-core #82). The design of the next version (entities and components with rendering,
    prefabs, asset references, merging) is `docs/scene-format.md`; it is not implemented.
 4. **Built-ins use the extension API** (#18, R4). `editor/builtin*.mojo` import from `editor/` only `editor.ext` (the
    registration traits, with the graph types they build on) and `editor.state` (the `Editor` a command is handed).
+   The built-in importers (`editor/importers.mojo`, `editor/importer_*.mojo`, #12, R10) import from `editor/` only
+   `editor.ext` and `editor.json_lite`; every `<Name>Importer` conforms to `Importer` and is in `BuiltinImporters`, and
+   no other module calls one directly (`GlbImporter().import_file(...)`): files go through the registry.
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
    `game/` only `game.draw_item` (the draw items and material IDs), `game.camera_view`, and `game.scene2d` /
    `game.sprite_atlas` (the 2D scene and atlases a game hands the sprite pass, #191) (R5).
@@ -206,7 +211,8 @@ pixi run -e wasm ludens hotswap watch    # run the wasm64 module; rebuild and sw
 pixi run -e wasm test-cli                # this section, end to end
 pixi run -e wasm test-session            # sessions: remote == local, cvar and reload at a tick boundary, watch
 pixi run -e wasm test-hotswap            # code hot swap: swap at tick 60 == switch at tick 60; failures keep the old module
-pixi run -e wasm test-import             # import, settings, bake, pack and check on assets, end to end
+pixi run -e wasm test-import             # import, settings, bake, pack and check on assets, end to end; 30 meshes past every limit, 200 damaged captures
+pixi run -e wasm test-cli-help           # every subcommand answers --help and -h
 pixi run -e wasm test-build-native       # ludens build --target native: packed, 300 frames with node's hashes
 ```
 
@@ -220,7 +226,9 @@ import runs in `ludens-core` through the importer registration point (`editor.ex
 `editor/importers.mojo`): `.glb` and `.gltf` (embedded base64 buffers) become `.lmesh` (the triangles as read plus a
 collision mesh welded and repaired by ludens-core's 17.45 bake), `.wav` becomes `.lsound` (the samples of
 `scripts/assets/convert_wav.py`), `.mp3` and `.flac` are checked (every MP3 frame header; FLAC's marker, STREAMINFO,
-metadata chain and first frame sync) and kept compressed for `app/audio_stream.mojo`. An unchanged source is not imported again; a source that fails is reported by name
+metadata chain and first frame sync) and kept compressed for `app/audio_stream.mojo`, and `.cap` physics captures
+(`ludens capture`, a simulation cache) are kept byte for byte after every frame length, keyframe and count in them is
+checked against the file's size (a damaged count of 2^62 is an error, not an allocation). An unchanged source is not imported again; a source that fails is reported by name
 and the others still import. A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
 reports a named asset that is missing, not imported or changed since, and `ludens pack` (and `ludens build` inside a
 project) copies exactly those artifacts, by hash, with `assets/index.txt` (`<name> <file> <bytes>`). Import time and

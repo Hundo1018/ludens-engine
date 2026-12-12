@@ -8,7 +8,7 @@
 A project keeps its source assets in `assets/` (`assets = "..."` in ludens.toml) and the imported artifacts in
 `.ludens/import/`: `assets.manifest` (one `path key artifact` line per asset, written by the editor core's asset
 database, `editor/assets.mojo`) and one `<artifact sha256>.<kind>` file per artifact (`.lmesh` for glTF, `.lsound` for
-WAV, `.mp3` / `.flac` kept compressed; the importers are `editor/importers.mojo`). The import runs in the editor core,
+WAV, `.mp3` / `.flac` kept compressed, `.cap` physics captures checked and kept; the importers are `editor/importers.mojo`). The import runs in the editor core,
 through the importer registration point of #18, so the CLI and a future asset browser panel import the same way. An
 asset whose source and settings are unchanged is not imported again.
 
@@ -64,6 +64,8 @@ def kind_of(path: str) -> str:
         return "mp3"
     if p.endswith(".flac"):
         return "flac"
+    if p.endswith(".cap"):
+        return "cap"
     return "bin"
 
 

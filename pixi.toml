@@ -138,6 +138,10 @@ ui-same = "python3 scripts/ui_same.py"
 font-same = "python3 scripts/font_same.py"
 xfer-same = "python3 scripts/xfer_same.py"
 sheet-same = "python3 scripts/sheet_same.py"
+# #11: the GUI / CLI command test and the float <-> text round trip, native == wasm64 under node (app/editor_parity.mojo)
+editor-same = "python3 scripts/editor_same.py"
+# #11: every `ludens` subcommand answers --help and -h
+test-cli-help = "python3 tests/test_cli_help.py"
 game-same = "python3 scripts/game_same.py"
 # #121: particle simulation, packing, budgets, LOD and the `particles` component (CPU only); the emitter table's accessors are current
 test-particles = "python3 scripts/gen_table.py game/data/particles.schema --table game/data/particles.table -o game/particles_table.mojo --check && python3 scripts/test_native.py particles"
