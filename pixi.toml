@@ -199,6 +199,10 @@ plugins = "python3 scripts/plugins.py"
 test-cli = "python3 tests/test_cli.py"
 # editor-core sessions: remote attach over TCP == local, cvar and reload at a tick boundary, ludens watch (#13, #14)
 test-session = "python3 tests/test_session.py"
+# remote attach to a running game (#13): `ludens relay` between session lines over TCP and the game over WebSocket; node host here,
+# the built page in headless Chrome (?attach=) in attach-web
+test-attach = { cmd = "python3 tests/test_attach.py", depends-on = ["build-wasm"] }
+attach-web = { cmd = "python3 tests/test_attach.py --browser", depends-on = ["build-wasm"] }
 # code hot swap (#14): swap at tick 60 == switch at tick 60; build, instantiate and load failures keep the old module
 test-hotswap = "python3 scripts/hotswap.py test"
 hotswap-timing = "python3 scripts/hotswap.py timing"

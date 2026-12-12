@@ -175,6 +175,9 @@ jobs:
       - name: "In-game console (#146): wasm64 under node, replay, photo pause, release module"
         if: matrix.group == '2'
         run: pixi run -e wasm test-console-web
+      - name: "Remote attach to a running game (#13): session lines through ludens relay over WebSocket == the local run"
+        if: matrix.group == '2'
+        run: pixi run -e wasm test-attach
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
         if: matrix.group == '3'
         run: pixi run -e wasm test-tables

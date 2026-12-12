@@ -25,6 +25,7 @@
     ludens serve [--port P]             hold the scene in a running core and answer session lines over TCP
     ludens attach --port P [LINE ...]   send session lines to a running core (stdin when none are given)
     ludens watch [--ticks-per-poll K]   serve the scene and reload it at a tick boundary whenever the file changes
+    ludens relay [--port P] [--ws-port W]   let `ludens attach --port P` drive a game in a browser opened with ?attach=ws://127.0.0.1:W
     ludens hotswap watch|test|timing    code hot swap of a wasm64 module: rebuild, hand the world over, keep the old one on failure
 
 Everything runs in `ludens-core`, the native build of the editor's Mojo command layer, so what the GUI does is what
@@ -323,6 +324,13 @@ def cmd_attach(a) -> int:
     return 1 if bad else 0
 
 
+def cmd_relay(a) -> int:
+    """Relay between a game in a browser (`?attach=ws://127.0.0.1:<ws port>`) and `ludens attach --port <port>`
+    (scripts/attach_relay.py): the same session lines, answered by the game (shell/web/attach.mjs)."""
+    import attach_relay
+    return attach_relay.main(["--port", str(a.port), "--ws-port", str(a.ws_port), "--wait", str(a.wait)])
+
+
 def cmd_watch(a) -> int:
     """Serve the project's scene and send `reload` whenever the scene file changes (polled mtime). A file that does
     not load is reported and the old world keeps running. Prints the port, so `ludens attach` can drive it too."""
@@ -424,6 +432,11 @@ def main() -> int:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("lines", nargs="*", metavar="LINE", help="one session line (words); none: read lines from stdin")
     p.set_defaults(f=cmd_attach)
+    p = sp.add_parser("relay", help="relay session lines from `ludens attach` to a game in a browser (WebSocket, ?attach=)")
+    p.add_argument("--port", type=int, default=0, help="TCP port for `ludens attach` (0: any; printed as `listening <port> ws <ws port>`)")
+    p.add_argument("--ws-port", type=int, default=0, help="WebSocket port the page opens with ?attach=ws://127.0.0.1:<ws port>")
+    p.add_argument("--wait", type=float, default=30.0, help="seconds a line waits for a page to connect")
+    p.set_defaults(f=cmd_relay)
     p = sp.add_parser("watch", help="serve the scene and reload it at a tick boundary whenever the file changes")
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--interval", type=float, default=0.25, help="seconds between polls")
