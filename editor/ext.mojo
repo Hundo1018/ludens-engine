@@ -94,6 +94,7 @@ comptime DOCK_RIGHT = 1
 comptime DOCK_BOTTOM = 2
 comptime DOCK_CENTER = 3
 comptime DOCK_TOP = 4  # a strip across the top (the toolbar)
+comptime DOCK_STRIP = 5  # a strip between the centre and the bottom dock (the timeline)
 
 
 trait Panel(Defaultable, Deinitable):

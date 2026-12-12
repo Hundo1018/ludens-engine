@@ -11,6 +11,7 @@ from editor.curve import CurveStep, CURVE_INSERT, CURVE_MOVE, CURVE_REMOVE  # th
 comptime STEP_WORLD = 0  # an undo transaction on the world (UndoLog)
 comptime STEP_CURVE = 1  # a curve edit (CurveStep)
 comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
+comptime SNAP_EVERY = 30  # play frames between the timeline's snapshots: a seek runs at most this many frames
 from editor.graph import Graph, GraphHistory
 from embed.undo import UndoLog
 from embed.world import EmbedWorld
@@ -24,9 +25,18 @@ struct GuiStore(Copyable, Movable):
     """What the GUI keeps between frames for the panels (#10): a panel is stateless (`editor.ext.Panel.draw` takes
     `self` read-only), so its scroll position, the field being dragged and the orbit camera live here, by name."""
     var reals: Dict[String, Float64]
+    var texts: Dict[String, String]  # text being typed into a field, by the field's key
 
     def __init__(out self):
         self.reals = Dict[String, Float64]()
+        self.texts = Dict[String, String]()
+
+    def text(self, key: String) -> String:
+        var v = self.texts.get(key)
+        return v.value() if v else String()
+
+    def set_text(mut self, key: String, value: String):
+        self.texts[key] = value
 
     def get(self, key: String, default: Float64 = 0.0) -> Float64:
         var v = self.reals.get(key)
@@ -47,6 +57,9 @@ struct Editor(Movable):
     var log: UndoLog
     var playing: Bool
     var play_blob: List[UInt8]  # the world as it was when play started
+    var play_frame: Int  # play frames (`tick` units) since play started: where the timeline is
+    var play_len: Int  # the furthest play frame reached: the timeline's length
+    var play_snaps: List[List[UInt8]]  # the world at play frames 0, SNAP_EVERY, 2 SNAP_EVERY, ... (taken as they pass)
     var selection: List[Int64]  # selected body handles, in selection order
     var messages: List[String]  # errors and notices for the log panel, oldest first
     var curve: List[Vec3]  # the curve being edited (#19)
@@ -69,6 +82,9 @@ struct Editor(Movable):
         self.log = UndoLog()
         self.playing = False
         self.play_blob = List[UInt8]()
+        self.play_frame = 0
+        self.play_len = 0
+        self.play_snaps = List[List[UInt8]]()
         self.selection = List[Int64]()
         self.messages = List[String]()
         self.curve = List[Vec3]()
@@ -91,6 +107,9 @@ struct Editor(Movable):
         self.log = move.log^
         self.playing = move.playing
         self.play_blob = move.play_blob^
+        self.play_frame = move.play_frame
+        self.play_len = move.play_len
+        self.play_snaps = move.play_snaps^
         self.selection = move.selection^
         self.messages = move.messages^
         self.curve = move.curve^
@@ -118,13 +137,42 @@ struct Editor(Movable):
             raise Error("play: a transaction is open")
         self.play_blob = self.world.save()
         self.playing = True
+        self.play_frame = 0
+        self.play_len = 0
+        self.play_snaps = List[List[UInt8]]()
+
+    def _play_frame(mut self) raises:
+        """One play frame (one `tick`): a frame of 1/60 s through the world's fixed-step accumulator. The timeline keeps
+        the world at every SNAP_EVERY-th frame, taken before the frame runs, so a seek starts from the same bytes."""
+        if self.play_frame % SNAP_EVERY == 0 and len(self.play_snaps) == self.play_frame // SNAP_EVERY:
+            self.play_snaps.append(self.world.save())
+        for _ in range(self.world.ticks_due(1.0 / 60.0)):
+            self.world.physics_tick()
+        self.play_frame += 1
+        if self.play_frame > self.play_len:
+            self.play_len = self.play_frame
 
     def play_ticks(mut self, n: Int) raises:
         if not self.playing:
             raise Error("play: not playing")
         for _ in range(n):
-            for _ in range(self.world.ticks_due(1.0 / 60.0)):
-                self.world.physics_tick()
+            self._play_frame()
+
+    def play_seek(mut self, frame: Int) raises:
+        """Put the world at play frame `frame` (0 .. play_len, ludens-core 17.39 `seek`): load the nearest snapshot at or
+        before it and run the frames after it, the same frames that ran to get there, so the world is bit for bit the
+        one play passed through. Nothing is edited while playing, so every frame up to play_len is reachable again."""
+        if not self.playing:
+            raise Error("seek: not playing")
+        if frame < 0 or frame > self.play_len:
+            raise Error("seek: frame " + String(frame) + " is outside 0.." + String(self.play_len))
+        var k = min(frame // SNAP_EVERY, len(self.play_snaps) - 1)
+        if k < 0:
+            return  # nothing has run since play started: the world is at frame 0
+        self.world.load(self.play_snaps[k])
+        self.play_frame = k * SNAP_EVERY
+        while self.play_frame < frame:
+            self._play_frame()
 
     def play_stop(mut self) raises:
         """Restore the snapshot taken by `play_begin`; the world hash is the one it had before play."""
@@ -133,6 +181,9 @@ struct Editor(Movable):
         self.world.load(self.play_blob)
         self.play_blob = List[UInt8]()
         self.playing = False
+        self.play_frame = 0
+        self.play_len = 0
+        self.play_snaps = List[List[UInt8]]()
 
     # ---- the GUI (#10): panels ask for commands, they do not run them
 

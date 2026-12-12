@@ -5,7 +5,7 @@
 
 Builds build/editor.wasm (the shell around the editor GUI, `LUDENS_SHELL_GAME=editor/shell`) and build/editor-web,
 serves it, and drives it in headless Chrome with real pointer events (scripts/editor_web_check.mjs: select in the scene
-tree, drag a position field, Undo, Redo, Play, Stop, Box, Save). Then it replays the GUI's journal, the command lines the
+tree, drag a position field, Undo, Redo, Play, Pause, a timeline drag, Resume, Stop, a typed field, Box, Save). Then it replays the GUI's journal, the command lines the
 panels ran, with `ludens-core script` on the same scene natively, and compares the world hash: the GUI (wasm64, in the
 page) and the CLI (native) must end on the same world. The scene text Save wrote, loaded natively, must too. Frames go
 to build/shots/editor_*.png."""

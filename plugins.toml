@@ -5,7 +5,7 @@
 
 [[plugin]]
 package = "editor.builtin"
-commands = ["move_body", "play", "tick", "stop", "select", "deselect", "rotate_body", "add_box", "add_sphere", "delete_body"]
+commands = ["move_body", "play", "tick", "stop", "seek", "select", "deselect", "rotate_body", "add_box", "add_sphere", "delete_body"]
 
 [[plugin]]
 package = "editor.builtin_curve"
@@ -21,4 +21,4 @@ graph_types = ["animation"]
 
 [[plugin]]
 package = "editor.builtin_panels"
-panels = ["toolbar", "scene_tree", "inspector", "log", "viewport"]
+panels = ["toolbar", "scene_tree", "inspector", "log", "timeline", "viewport"]

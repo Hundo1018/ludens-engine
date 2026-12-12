@@ -4,7 +4,8 @@ renderer, fed by the same input, in any shell that runs the game.
 
 The world is drawn as the game draws its own (`scene`: one box or sphere per body, the selection in orange) from the
 orbit camera (`Editor.orbit_camera`); the panels are the HUD (editor/gui.mojo, editor/builtin_panels.mojo). The right
-mouse button orbits, E / Q zoom in and out; Z undoes, Y redoes, P plays and stops, X deletes the selection.
+mouse button orbits, E / Q zoom in and out; Z undoes, Y redoes, P plays and stops, Space pauses and resumes, X deletes
+the selection. A clicked inspector field takes digits, `-`, `.`, Backspace, Enter and Escape; the other keys wait.
 
 `state()` (`window.game.state()` in the page) carries the world hash and the GUI's journal, the command lines it ran:
 the browser check replays that journal with `ludens script` and compares the hash (scripts/editor_web_check.mjs)."""
@@ -19,7 +20,7 @@ from game.mode import GameMode
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose
 from ui.draw import DrawList
-from ui.immediate import KEY_NONE
+from ui.immediate import KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE, KEY_NONE
 from ui.sdf_font import FontMetrics
 
 comptime EDITOR_ACTIONS = """ludens-actions 1
@@ -38,7 +39,27 @@ bind play key:KeyP
 bind delete key:KeyX
 bind zoom_in key:KeyE
 bind zoom_out key:KeyQ
+action pause button
+bind pause key:Space
+action type_minus button
+action type_dot button
+action type_back button
+action type_enter button
+action type_esc button
+bind type_minus key:Minus
+bind type_dot key:Period
+bind type_back key:Backspace
+bind type_enter key:Enter
+bind type_esc key:Escape
 """
+
+
+def _digit_actions() -> String:
+    """The actions type_0 .. type_9 on Digit0 .. Digit9: what a clicked inspector field takes as typed text."""
+    var out = String()
+    for d in range(10):
+        out += "action type_" + String(d) + " button\nbind type_" + String(d) + " key:Digit" + String(d) + "\n"
+    return out^
 
 comptime STATIC_COLOR = Vec3(0.42, 0.44, 0.48, 0.0)
 comptime BODY_COLOR = Vec3(0.30, 0.55, 0.85, 0.0)
@@ -73,7 +94,7 @@ struct EditorMode(GameMode):
         return Self(demo())
 
     def actions_text(self) -> String:
-        return String(EDITOR_ACTIONS)
+        return String(EDITOR_ACTIONS) + _digit_actions()
 
     def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         var g = self.ed.gui.copy()
@@ -86,6 +107,31 @@ struct EditorMode(GameMode):
         if input.pressed("zoom_out"):
             g.set("cam.dist", min(200.0, g.get("cam.dist", 22.0) / 0.85))
         self.ed.gui = g^
+        # a field being typed into takes the digit keys and the edit keys; the shortcuts wait until it is done
+        var typed = List[Int]()
+        var key = KEY_NONE
+        var typing = self.ed.gui.text("edit").byte_length() > 0
+        for d in range(10):
+            if input.pressed("type_" + String(d)):
+                typed.append(48 + d)
+        if input.pressed("type_minus"):
+            typed.append(45)
+        if input.pressed("type_dot"):
+            typed.append(46)
+        if input.pressed("type_back"):
+            key = KEY_BACKSPACE
+        elif input.pressed("type_enter"):
+            key = KEY_ENTER
+        elif input.pressed("type_esc"):
+            key = KEY_ESCAPE
+        var p = input.pointer
+        var w = Float32(p.width) if p.width > 0 else Float32(1280)
+        var h = Float32(p.height) if p.height > 0 else Float32(720)
+        if typing:
+            self.panels = self.gui.frame[Standard, StandardPanels](self.ed, Float32(p.x), Float32(p.y), p.down, key, w, h, typed)
+            return
+        if input.pressed("pause") and self.ed.playing:
+            self.ed.gui.set_flag("paused", not self.ed.gui.flag("paused"))
         if input.pressed("undo") and not self.ed.playing:
             self.ed.request("undo")
         if input.pressed("redo") and not self.ed.playing:
@@ -95,10 +141,7 @@ struct EditorMode(GameMode):
                 self.ed.request("delete_body " + String(s))
         if input.pressed("play"):
             self.ed.request("stop" if self.ed.playing else "play")
-        var p = input.pointer
-        var w = Float32(p.width) if p.width > 0 else Float32(1280)
-        var h = Float32(p.height) if p.height > 0 else Float32(720)
-        self.panels = self.gui.frame[Standard, StandardPanels](self.ed, Float32(p.x), Float32(p.y), p.down, KEY_NONE, w, h)
+        self.panels = self.gui.frame[Standard, StandardPanels](self.ed, Float32(p.x), Float32(p.y), p.down, key, w, h, typed)
 
     def scene(mut self) raises -> List[DrawItem]:
         var out = List[DrawItem]()
@@ -157,5 +200,7 @@ struct EditorMode(GameMode):
         out += String('],"messages":[')
         for i in range(len(self.ed.messages)):
             out += ("," if i > 0 else "") + _json(self.ed.messages[i])
-        out += String('],"refused":') + String(self.gui.refused) + String("}")
+        out += String('],"refused":') + String(self.gui.refused)
+        out += String(',"play_frame":') + String(self.ed.play_frame) + String(',"play_len":') + String(self.ed.play_len)
+        out += String(',"paused":') + ("true" if self.ed.gui.flag("paused") else "false") + String("}")
         return out^

@@ -122,6 +122,10 @@ def key_code(name: String) -> Int:
     """The GLFW code of a DOM `KeyboardEvent.code` name, or -1. Same table as shell/web/keys.ts."""
     if name == "Space":
         return 32
+    if name == "Minus":
+        return 45
+    if name == "Period":
+        return 46
     if name == "Escape":
         return 256
     if name == "Enter":
@@ -158,6 +162,10 @@ def key_name(code: Int) -> String:
     """The inverse of `key_code`; "" for a code with no name."""
     if code == 32:
         return "Space"
+    if code == 45:
+        return "Minus"
+    if code == 46:
+        return "Period"
     if code == 256:
         return "Escape"
     if code == 257:

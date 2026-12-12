@@ -16,7 +16,9 @@ from geometry.vec import Vec3
 from game.camera_view import View
 from geometry.vec import Real
 from ui.draw import CMD_TEXT
-from ui.immediate import KEY_NONE
+from ui.immediate import KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE, KEY_NONE
+from editor.gui_mode import EditorMode
+from game.game_input import GameInput
 from std.math import acos
 
 comptime W: Float32 = 1280
@@ -33,6 +35,10 @@ comptime TREE_X: Float32 = 100
 comptime TREE_Y0: Float32 = 87  # the centre of row 0 (74 + 13)
 comptime FIELD_X: Float32 = 1142
 comptime FIELD_Y: Float32 = 197  # the x field; y is 30 below, z 60
+comptime STRIP_Y: Float32 = 606  # the timeline strip's centre (H - 96 - 36 + 18)
+comptime PAUSE_X: Float32 = 288
+comptime TRACK_X: Float32 = 336  # the timeline track: 240 + 8 + 80 + 8
+comptime TRACK_W: Float32 = 516  # 740 - 104 - 120
 
 
 struct Check:
@@ -95,7 +101,7 @@ def replay(script: List[String]) raises -> Editor:
 def main() raises:
     var c = Check()
     StandardPanels.check()
-    c.ok(len(StandardPanels.names()) == 5, "five built-in panels, no name twice")
+    c.ok(len(StandardPanels.names()) == 6, "six built-in panels, no name twice")
 
     var ed = demo()
     var gui = EditorGui()
@@ -177,6 +183,8 @@ def main() raises:
 
     handles(c)
     joints_and_save(c)
+    timeline(c)
+    typing(c)
     print("editor_gui:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_gui failed")
@@ -263,3 +271,116 @@ def joints_and_save(mut c: Check) raises:
     var back = EmbedWorld(doc.dt, doc.gravity)
     import_scene(back, doc)
     c.ok(len(back.bodies()) == len(ed.world.bodies()), "the saved text loads back with the same " + String(len(back.bodies())) + " bodies")
+
+
+def frame_keys(mut gui: EditorGui, mut ed: Editor, x: Float32, y: Float32, down: Bool, key: Int, typed: List[Int]) raises:
+    _ = gui.frame[Standard, StandardPanels](ed, x, y, down, key, W, H, typed)
+
+
+def track_x(k: Int, n: Int) -> Float32:
+    return TRACK_X + TRACK_W * Float32(k) / Float32(n)
+
+
+def timeline(mut c: Check) raises:
+    """Play 100 frames keeping each frame's hash; Pause; a drag along the timeline and `seek` lines put the world at
+    frame k bit for bit (17.39); Resume runs on from there; the journal replays; Stop restores the world."""
+    var ed = demo()
+    var gui = EditorGui()
+    var h_before = ed.world.hash()
+    var seen = List[UInt64]()
+    for _ in range(201):
+        seen.append(0)
+    seen[0] = h_before
+    ed.request("play")
+    while ed.play_frame < 100:
+        _ = frame(gui, ed, 600, 300, False)
+        seen[ed.play_frame] = ed.world.hash()
+    c.ok(ed.play_len == 100 and seen[100] != h_before, "100 play frames, each hash kept")
+    # the Pause button takes effect on its release, so the frames of the click run on: the track holds n >= 100
+    click(gui, ed, PAUSE_X, STRIP_Y)
+    var at = ed.play_frame
+    for _ in range(5):
+        _ = frame(gui, ed, 600, 300, False)
+    c.ok(ed.gui.flag("paused") and ed.play_frame == at, "Pause stops the frames (" + String(at) + ")")
+    # drag the track from frame 80 to frame 37: one seek line, the world as play left it at frame 37
+    var n = ed.play_len
+    var lines = len(gui.journal)
+    drag(gui, ed, track_x(80, n), STRIP_Y, track_x(37, n) - track_x(80, n), 6)
+    c.ok(ed.play_frame == 37 and ed.world.hash() == seen[37], "a timeline drag to frame 37: hash equals frame 37 of the run (" + String(ed.play_frame) + ")")
+    c.ok(len(gui.journal) == lines + 1 and gui.journal[len(gui.journal) - 1] == "seek 37", "the drag is one journal line: " + gui.journal[len(gui.journal) - 1])
+    var exact = True
+    var ks: List[Int] = [0, 1, 29, 30, 31, 59, 60, 61, 99, 100, 3]
+    for k in ks:
+        ed.request("seek " + String(k))
+        _ = frame(gui, ed, 600, 300, False)
+        if ed.world.hash() != seen[k] or ed.play_frame != k:
+            exact = False
+            print("    seek", k, "hash", ed.world.hash(), "want", seen[k])
+    c.ok(exact, "seek to 0, 1, 29, 30, 31, 59, 60, 61, 99, 100 and back to 3: each hash equals that frame of the run")
+    var refused = gui.refused
+    ed.request("seek " + String(n + 1))
+    _ = frame(gui, ed, 600, 300, False)
+    c.ok(gui.refused == refused + 1 and ed.play_frame == 3, "seek past the furthest frame is refused")
+    click(gui, ed, PAUSE_X, STRIP_Y)
+    while ed.play_frame < 13:
+        _ = frame(gui, ed, 600, 300, False)
+    c.ok(not ed.gui.flag("paused") and ed.world.hash() == seen[13], "Resume from frame 3: frame 13 equals frame 13 of the first run")
+    var cli = replay(gui.journal)
+    c.ok(cli.world.hash() == ed.world.hash(), "the timeline session through the CLI entry: same hash (" + String(len(gui.journal)) + " lines)")
+    click(gui, ed, PLAY_X, BAR_Y)
+    c.ok(not ed.playing and ed.world.hash() == h_before, "Stop after seeking: the world as before Play")
+
+
+def typing(mut c: Check) raises:
+    """A clicked inspector field takes a typed number: Enter commits one move_body (one undo step), Escape cancels,
+    Backspace removes; through EditorMode the digit keys of its action map are the typed text."""
+    var ed = demo()
+    var gui = EditorGui()
+    var hs = ed.world.bodies()
+    click(gui, ed, TREE_X, TREE_Y0 + 26 * 2)
+    var p0 = ed.world.state(hs[2]).pos
+    var lines0 = len(gui.journal)
+    click(gui, ed, FIELD_X, FIELD_Y)
+    c.ok(ed.gui.text("edit") == "insp.x", "a click on the x field starts typing into it")
+    c.ok(len(gui.journal) == lines0 and ed.world.state(hs[2]).pos[0] == p0[0], "the click itself moves nothing (no journal line)")
+    var none = List[Int]()
+    var t25: List[Int] = [50, 46, 53]  # "2.5"
+    frame_keys(gui, ed, FIELD_X, FIELD_Y, False, KEY_NONE, t25)
+    var steps = len(ed.order)
+    frame_keys(gui, ed, FIELD_X, FIELD_Y, False, KEY_ENTER, none)
+    var p1 = ed.world.state(hs[2]).pos
+    c.ok(Float64(p1[0]) == 2.5 and p1[1] == p0[1] and p1[2] == p0[2], "typing 2.5 and Enter puts x at 2.5 (" + String(Float64(p1[0])) + ")")
+    c.ok(len(ed.order) == steps + 1 and gui.journal[len(gui.journal) - 1].startswith("move_body "), "one undo step, one move_body line")
+    c.ok(ed.gui.text("edit") == "", "Enter ends the typing")
+    click(gui, ed, FIELD_X, FIELD_Y + 30)
+    var t9: List[Int] = [57]
+    frame_keys(gui, ed, FIELD_X, FIELD_Y, False, KEY_NONE, t9)
+    frame_keys(gui, ed, FIELD_X, FIELD_Y, False, KEY_ESCAPE, none)
+    c.ok(ed.world.state(hs[2]).pos[1] == p0[1] and ed.gui.text("edit") == "", "Escape cancels a typed y")
+    click(gui, ed, FIELD_X, FIELD_Y + 60)
+    var t12: List[Int] = [49, 50]
+    frame_keys(gui, ed, FIELD_X, FIELD_Y, False, KEY_NONE, t12)
+    frame_keys(gui, ed, FIELD_X, FIELD_Y, False, KEY_BACKSPACE, none)
+    # a press elsewhere (the empty log area) commits what was typed: "1"
+    click(gui, ed, 600, 680)
+    c.ok(Float64(ed.world.state(hs[2]).pos[2]) == 1.0, "Backspace removes the 2 of 12; a press elsewhere commits z = 1 (" + String(Float64(ed.world.state(hs[2]).pos[2])) + ")")
+    var cli = replay(gui.journal)
+    c.ok(cli.world.hash() == ed.world.hash(), "the typed session through the CLI entry: same hash")
+    # the same through EditorMode: Digit keys are actions of its map, and while a field is typed into Z does not undo
+    var m = EditorMode(demo())
+    var steps_m = len(m.ed.order)
+    var seq: List[String] = ["", "", "", "type_minus", "type_4", "undo", "type_enter", ""]
+    var downs: List[Bool] = [False, True, False, False, False, False, False, False]
+    m.ed.request("select " + String(hs[2]))
+    for i in range(len(seq)):
+        var g = GameInput()
+        g.pointer.x = Float64(FIELD_X)
+        g.pointer.y = Float64(FIELD_Y)
+        g.pointer.width = Float64(W)
+        g.pointer.height = Float64(H)
+        g.pointer.down = downs[i]
+        if seq[i] != "":
+            g.set_button(seq[i], True, True)
+        m.step_input(g, 1.0 / 60.0)
+    c.ok(Float64(m.ed.world.state(hs[2]).pos[0]) == -4.0 and len(m.ed.order) == steps_m + 1,
+         "EditorMode: Minus, Digit4, Enter put x at -4; the Z pressed while typing did not undo (" + String(Float64(m.ed.world.state(hs[2]).pos[0])) + ")")

@@ -95,6 +95,8 @@ const click = async (x, y) => { await hover(x, y); await mouse('mousePressed', x
 // The layout of editor/gui.mojo (dock_rect) and editor/builtin_panels.mojo, in canvas pixels.
 const W = canvas.w, H = canvas.h, LEFT = 240, RIGHT = 300, TOP = 44;
 const BAR_Y = 22, PLAY_X = 40, UNDO_X = 110, REDO_X = 180, BOX_X = 250, SAVE_X = 460;
+// the timeline strip (editor/gui.mojo DOCK_STRIP, editor/builtin_panels.mojo Timeline): above the 96 px log
+const STRIP_Y = H - 96 - 36 + 18, PAUSE_X = LEFT + 8 + 40, TRACK_X = LEFT + 8 + 80 + 8, TRACK_W = (W - LEFT - RIGHT) - 104 - 120;
 const treeRow = (i) => TOP + 30 + 13 + 26 * i;
 const field = { x: W - RIGHT + 8 + 24 + (RIGHT - 16 - 24) / 2, y: TOP + 34 + 24 + 24 + 32 + 26 + 13 };
 
@@ -126,9 +128,34 @@ if (!(await state()).playing) problems.push('Play: not playing');
 await step(120);
 await shot('playing');
 if ((await state()).hash === sMoved.hash) problems.push('playing: the world did not move');
+// Pause, then drag the timeline back to frame 40: the world must be the one play passed at frame 40
+await click(PAUSE_X, STRIP_Y);
+const sPaused = await state();
+const n = sPaused.play_len;
+await step(10);
+if (!sPaused.paused || (await state()).play_frame !== sPaused.play_frame) problems.push(`Pause: paused ${sPaused.paused}, frames went on`);
+const tx = (k) => TRACK_X + (TRACK_W * k) / n;
+await hover(tx(n - 5), STRIP_Y);
+await mouse('mousePressed', tx(n - 5), STRIP_Y); await step();
+for (let i = 1; i <= 6; i++) { const p = css(tx(n - 5) + ((tx(40) - tx(n - 5)) * i) / 6, STRIP_Y); await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 }); await step(); }
+await mouse('mouseReleased', tx(40), STRIP_Y); await step();
+const sSeek = await state();
+if (sSeek.play_frame !== 40) problems.push(`timeline drag: frame ${sSeek.play_frame}, want 40`);
+await shot('seek');
+// Resume: frames run on from frame 40
+await click(PAUSE_X, STRIP_Y);
+if ((await state()).paused) problems.push('Resume: still paused');
 await click(PLAY_X, BAR_Y);
 const sEnd = await state();
 if (sEnd.playing || sEnd.hash !== sMoved.hash) problems.push(`Stop: playing ${sEnd.playing}, hash ${sEnd.hash}, want ${sMoved.hash}`);
+// type a number into the inspector: click the x field (no drag), the keys 3 . 2 5, Enter
+await click(LEFT / 2, treeRow(2));
+await click(field.x, field.y);
+const key = async (code, key, vk) => { await send('Input.dispatchKeyEvent', { type: 'keyDown', code, key, windowsVirtualKeyCode: vk }); await step(); await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk }); await step(); };
+await key('Digit3', '3', 51); await key('Period', '.', 190); await key('Digit2', '2', 50); await key('Digit5', '5', 53); await key('Enter', 'Enter', 13);
+const sTyped = await state();
+const typedLine = sTyped.journal[sTyped.journal.length - 1] || '';
+if (!typedLine.startsWith(`move_body ${s0.bodies[2]} 3.25 `) || sTyped.journal.length !== sEnd.journal.length + 1) problems.push(`typing 3.25 + Enter: last journal line ${JSON.stringify(typedLine)}, ${sTyped.journal.length - sEnd.journal.length} new lines (want 1)`);
 await click(BOX_X, BAR_Y);
 const sBox = await state();
 if (sBox.bodies.length !== sEnd.bodies.length + 1) problems.push(`Box: ${sBox.bodies.length} bodies, want ${sEnd.bodies.length + 1}`);

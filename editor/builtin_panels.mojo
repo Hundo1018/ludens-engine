@@ -1,4 +1,5 @@
-"""The editor GUI's built-in panels (#10): toolbar, scene tree, inspector, log and the viewport's picking.
+"""The editor GUI's built-in panels (#10): toolbar, scene tree, inspector, log, timeline and the viewport's picking and
+handles.
 
 They are registered like any plugin's panels (`editor.ext.Panel`, layout rule R4): they read the `Editor` they are
 handed and change nothing themselves. An edit is a command line queued with `ed.request` (`select 3`,
@@ -6,7 +7,7 @@ handed and change nothing themselves. An edit is a command line queued with `ed.
 has drawn, so what a person does in the GUI is a script `ludens script` replays to the same world hash.
 
 What a panel keeps between frames (the scroll position, the field being dragged, the orbit camera) is in `ed.gui`."""
-from editor.ext import DOCK_BOTTOM, DOCK_CENTER, DOCK_LEFT, DOCK_RIGHT, DOCK_TOP, Panel
+from editor.ext import DOCK_BOTTOM, DOCK_CENTER, DOCK_LEFT, DOCK_RIGHT, DOCK_STRIP, DOCK_TOP, Panel
 from editor.state import Editor
 from embed.scene_io import BODY_BOX, BODY_SPHERE, body_record
 from game.camera_view import View, ViewRay
@@ -15,7 +16,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from ui.draw import Color
 from ui.geom import Rect
-from ui.immediate import Ui
+from ui.immediate import KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE, Ui
 
 comptime PAD: Float32 = 8.0
 comptime ROW_H: Float32 = 26.0
@@ -89,27 +90,77 @@ def round3(v: Float64) -> Float64:
     return r / 1000.0
 
 
-def drag_field(mut ui: Ui, mut ed: Editor, key: String, r: Rect, label: String, value: Float64, enabled: Bool) -> Float64:
-    """A number dragged sideways with the pointer: returns the value to show (the dragged one while the drag goes on).
-    `ed.gui[key]` is 1 while this field is the one being dragged; `drag.start` is its value when the press began."""
+def typed_number(text: String) -> Tuple[Float64, Bool]:
+    """The number a field's typed text reads as; False when it is not one (empty, `-`, `1.2.3`)."""
+    if text.byte_length() == 0 or text == "-" or text == "." or text == "-.":
+        return (0.0, False)
+    try:
+        var v = Float64(text)
+        return (v, v == v and v - v == 0.0)  # finite
+    except:
+        return (0.0, False)
+
+
+def drag_field(
+    mut ui: Ui, mut ed: Editor, key: String, r: Rect, label: String, value: Float64, enabled: Bool
+) -> Tuple[Float64, Bool]:
+    """A number dragged sideways with the pointer, or clicked and typed: returns the value to show (the dragged one while
+    the drag goes on) and True in the frame a typed value is committed (Enter, or a press elsewhere). `ed.gui[key]` is
+    1 while this field is the one being dragged; `drag.start` is its value when the press began. A press released
+    within CLICK_SLOP pixels is a click: the field then takes digits, `-` and `.` (the first one replaces the shown
+    value), Backspace, Enter and Escape (cancels); `ed.gui` text "edit" names the field being typed into."""
     ui.list.text(Rect(r.x, r.y, 22, r.h), label, DIM, 14)
     var box = Rect(r.x + 24, r.y + 2, r.w - 24, r.h - 4)
+    var editing = enabled and ed.gui.text("edit") == key
+    var commit = False
+    var shown = value
+    if editing:
+        var text = ed.gui.text("edit.text")
+        var fresh = ed.gui.flag("edit.fresh")
+        for cp in ui.typed:
+            if (cp >= 48 and cp <= 57) or cp == 45 or cp == 46:
+                if fresh:
+                    text = String()
+                    fresh = False
+                text += chr(cp)
+        if ui.key == KEY_BACKSPACE:
+            text = String() if fresh or text.byte_length() == 0 else String(text[byte = 0 : text.byte_length() - 1])
+            fresh = False
+        var done = ui.key == KEY_ENTER or (ui.down and not ui.was_down and not box.contains(ui.press_x, ui.press_y))
+        if done:
+            var v = typed_number(text)
+            if v[1]:
+                shown = round3(v[0])
+                commit = shown != value
+            ed.gui.set_text("edit", String())
+        elif ui.key == KEY_ESCAPE or not enabled:
+            ed.gui.set_text("edit", String())
+        else:
+            ed.gui.set_text("edit.text", text)
+            ed.gui.set_flag("edit.fresh", fresh)
+            ui.list.fill(box, FIELD_ACTIVE)
+            ui.list.text(Rect(box.x + 6, box.y, box.w - 6, box.h), text + "|", TEXT, 14)
+            return (value, False)
     var active = ed.gui.flag(key)
     if enabled and ui.down and not ui.was_down and box.contains(ui.press_x, ui.press_y):
         ed.gui.set_flag(key, True)
         ed.gui.set("drag.start", value)
         ed.gui.set("drag.key", ed.gui.get("drag.key") + 1.0)
         active = True
-    var shown = value
     if active:
         if ui.down:
-            shown = round3(ed.gui.get("drag.start") + Float64(ui.mx - ui.press_x) * DRAG_STEP)
+            if abs(ui.mx - ui.press_x) >= CLICK_SLOP:  # within the slop it is still a click: no change
+                shown = round3(ed.gui.get("drag.start") + Float64(ui.mx - ui.press_x) * DRAG_STEP)
         else:
             ed.gui.set_flag(key, False)
             active = False
+            if abs(ui.mx - ui.press_x) < CLICK_SLOP and abs(ui.my - ui.press_y) < CLICK_SLOP:
+                ed.gui.set_text("edit", key)
+                ed.gui.set_text("edit.text", String(round3(value)))
+                ed.gui.set_flag("edit.fresh", True)
     ui.list.fill(box, FIELD_ACTIVE if active else FIELD_BG)
     ui.list.text(Rect(box.x + 6, box.y, box.w - 6, box.h), String(round3(shown)), TEXT if enabled else DIM, 14)
-    return shown
+    return (shown, commit)
 
 
 struct Toolbar(Panel):
@@ -244,14 +295,18 @@ struct Inspector(Panel):
         ui.list.text(Rect(x, y, w, 22), "Position", TEXT, 14)
         y += 26
         var editable = not ed.playing
-        var px = drag_field(ui, ed, "insp.x", Rect(x, y, w, ROW_H), "x", Float64(rec.pos[0]), editable)
-        var py = drag_field(ui, ed, "insp.y", Rect(x, y + ROW_H + 4, w, ROW_H), "y", Float64(rec.pos[1]), editable)
-        var pz = drag_field(ui, ed, "insp.z", Rect(x, y + 2 * (ROW_H + 4), w, ROW_H), "z", Float64(rec.pos[2]), editable)
+        var fx = drag_field(ui, ed, "insp.x", Rect(x, y, w, ROW_H), "x", Float64(rec.pos[0]), editable)
+        var fy = drag_field(ui, ed, "insp.y", Rect(x, y + ROW_H + 4, w, ROW_H), "y", Float64(rec.pos[1]), editable)
+        var fz = drag_field(ui, ed, "insp.z", Rect(x, y + 2 * (ROW_H + 4), w, ROW_H), "z", Float64(rec.pos[2]), editable)
+        var px = fx[0]
+        var py = fy[0]
+        var pz = fz[0]
         var dragging = ed.gui.flag("insp.x") or ed.gui.flag("insp.y") or ed.gui.flag("insp.z")
+        var typed = fx[1] or fy[1] or fz[1]
         var moved = px != Float64(rec.pos[0]) or py != Float64(rec.pos[1]) or pz != Float64(rec.pos[2])
-        if dragging and moved:
+        if (dragging or typed) and moved:
             var line = "move_body " + String(h) + " " + String(px) + " " + String(py) + " " + String(pz)
-            ed.request(line, Int(ed.gui.get("drag.key")))
+            ed.request(line, Int(ed.gui.get("drag.key")) if dragging else 0)
         y += 3 * (ROW_H + 4) + 8
         ui.list.text(Rect(x, y, w, 22), "Velocity", TEXT, 14)
         y += 24
@@ -288,6 +343,59 @@ struct LogPanel(Panel):
         for i in range(first, len(ed.messages)):
             ui.list.text(Rect(area.x + PAD, y, area.w - 2 * PAD, 20), ed.messages[i], TEXT, 13)
             y += 20
+
+
+struct Timeline(Panel):
+    """While playing: Pause / Resume, and the frames played so far as a track; dragging along it seeks (`seek <frame>`,
+    one journal line a drag) and pauses, so the world shows the frame under the pointer."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "timeline"
+
+    @staticmethod
+    def source() -> String:
+        return SOURCE
+
+    @staticmethod
+    def dock() -> Int:
+        return DOCK_STRIP
+
+    def draw(self, mut ui: Ui, area: Rect, mut ed: Editor) raises:
+        ui.list.fill(area, PANEL_BG)
+        var paused = ed.gui.flag("paused")
+        var x = area.x + PAD
+        var y = area.y + 5
+        var h = area.h - 10
+        if ui.button(Rect(x, y, BTN_W + 16, h), "Resume" if paused else "Pause", ed.playing):
+            ed.gui.set_flag("paused", not paused)
+        var track = Rect(x + BTN_W + 16 + PAD, y + 4, area.w - (BTN_W + 16 + 3 * PAD) - 120, h - 8)
+        var label = Rect(track.right() + PAD, y, 120, h)
+        ui.list.fill(track, FIELD_BG)
+        if not ed.playing:
+            ui.list.text(label, "not playing", DIM, 13)
+            return
+        var n = ed.play_len
+        if ed.gui.flag("timeline.drag"):
+            if ui.down:
+                var t = (ui.mx - track.x) / track.w if track.w > 0 else Float32(0)
+                t = Float32(0) if t < 0 else (Float32(1) if t > 1 else t)
+                var k = Int(t * Float32(n) + 0.5)
+                if k != ed.play_frame:
+                    ed.request("seek " + String(k), Int(ed.gui.get("drag.key")))
+            else:
+                ed.gui.set_flag("timeline.drag", False)
+        elif ui.down and not ui.was_down and track.contains(ui.press_x, ui.press_y) and n > 0:
+            ed.gui.set_flag("timeline.drag", True)
+            ed.gui.set_flag("paused", True)
+            ed.gui.set("drag.key", ed.gui.get("drag.key") + 1.0)
+        var f = Float32(ed.play_frame) / Float32(n) if n > 0 else Float32(0)
+        ui.list.fill(Rect(track.x, track.y, track.w * f, track.h), FIELD_ACTIVE)
+        ui.list.fill(Rect(track.x + track.w * f - 2, track.y - 3, 4, track.h + 6), TEXT)
+        ui.list.text(label, "frame " + String(ed.play_frame) + " / " + String(n), TEXT, 13)
 
 
 struct Viewport(Panel):

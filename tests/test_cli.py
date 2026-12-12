@@ -241,7 +241,7 @@ def main() -> int:
         # ---- every built-in command is reachable from the CLI (editor/command.mojo Standard)
         r = core_run("commands")
         names = r.stdout.split()
-        want = ["move_body", "play", "tick", "stop", "select", "deselect", "rotate_body", "add_box", "add_sphere", "delete_body", "curve_add", "curve_move", "curve_delete",
+        want = ["move_body", "play", "tick", "stop", "seek", "select", "deselect", "rotate_body", "add_box", "add_sphere", "delete_body", "curve_add", "curve_move", "curve_delete",
                 "graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove", "graph_type"]
         check(r.returncode == 0 and names == want, f"commands: the {len(want)} built-ins, in registry order ({names})")
         want_names = want
@@ -330,7 +330,7 @@ def main() -> int:
         check(r.returncode == 0, f"plugins.toml lists exactly what ludens-core registers, in order ({r.stdout.strip()} {r.stderr.strip()})")
         r = ludens("cmd", "--list", cwd=proj)
         lines = r.stdout.splitlines()
-        check(r.returncode == 0 and len(lines) == len(want_names) + 1 + 5 and lines[0].split()[:3] == ["command", "move_body", "editor.builtin"] and lines[len(want_names)].split() == ["graph_type", "animation", "editor.builtin_anim_graph"] and lines[-1].split() == ["panel", "viewport", "editor.builtin_panels"], f"cmd --list: {len(lines)} registrations with their packages (commands, the graph type, five panels)")
+        check(r.returncode == 0 and len(lines) == len(want_names) + 1 + 6 and lines[0].split()[:3] == ["command", "move_body", "editor.builtin"] and lines[len(want_names)].split() == ["graph_type", "animation", "editor.builtin_anim_graph"] and lines[-1].split() == ["panel", "viewport", "editor.builtin_panels"], f"cmd --list: {len(lines)} registrations with their packages (commands, the graph type, six panels)")
         (proj / "pl").mkdir()
         (proj / "pl/plugin.toml").write_text('[[plugin]]\npackage = "my.plugin"\ncommands = ["jump_all", "curve_add"]\n')
         cfg = (proj / "ludens.toml").read_text()

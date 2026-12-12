@@ -258,7 +258,7 @@ The editor GUI (#10) is a module of its own, `build/editor.wasm`: `app/main.mojo
 (`app/shell_demo/shell_game.mojo` names the demo game; `editor/shell/shell_game.mojo` the editor, `LUDENS_SHELL_GAME` in
 `scripts/build_wasm.sh`), so the shell, the renderer and the input are the game's, and the shell still knows no
 application (rule 1). `editor/gui_mode.mojo` is the `GameMode`: the world drawn as boxes and spheres from an orbit camera
-(right drag orbits, E / Q zoom), the panels as its HUD.
+(right drag orbits, E / Q zoom), the panels as its HUD (toolbar, scene tree, inspector, log, timeline).
 
 ```
 pixi run -e wasm build-editor-web    # build/editor.wasm and build/editor-web/
@@ -279,15 +279,24 @@ changes nothing). The viewport draws a handle on the selected body: three axis a
 that axis only, to the point of the axis line nearest the pointer's ray) and a ring (drag it sideways and the body turns
 about the world Y axis, 0.01 rad per pixel, `rotate_body`). X deletes the selection.
 
-Measured: `tests/editor_gui.mojo` (37 checks: an arrow drag to the screen point of 2 L along X moves the body L on X
+While playing, the timeline strip above the log shows the frames played so far: Pause / Resume (or Space) stops the
+GUI's one tick a frame, and dragging along the track pauses and seeks (`seek <frame>`, one journal line a drag). A seek
+loads the nearest of the snapshots `Editor` keeps every 30 play frames and runs the frames after it, the same frames
+play ran (ludens-core 17.39 `seek`), so frame k after a seek is bit for bit frame k of the run. A click on a position
+field (a press that moves less than 4 px) types into it: digits, `-` and `.`, Backspace, Enter or a press elsewhere
+commits one `move_body`, Escape cancels; the other shortcuts wait while a field is typed into.
+
+Measured: `tests/editor_gui.mojo` (55 checks: an arrow drag to the screen point of 2 L along X moves the body L on X
 only, a 40 px ring drag turns it 0.4 rad, each is one undo step; Delete on a hinged body removes the joint and Undo
 restores the hash; the journal through the CLI entry gives the same hash; the saved text loads back with the same
-bodies), and `editor-web-check` in Chrome with real pointer events (select, drag a field, Undo, Redo, Play, 120 frames,
-Stop, Box, Save): the page's hash `68c9384689c41ff1` (wasm64) equals the hash `ludens-core script` gives on the
-8-line journal (native), and the hash of the 362-line scene file Save wrote, loaded by `ludens-core` (native).
+bodies; seeks to frames 0, 1, 29, 30, 31, 59, 60, 61, 99, 100 and 3 each give that frame's hash of a 100-frame run,
+and Resume from 3 gives frame 13's; typed 2.5 + Enter is one undo step, Escape and Backspace work, and through
+`EditorMode` the Digit keys type while Z does not undo), and `editor-web-check` in Chrome with real pointer and key
+events (select, drag a field, Undo, Redo, Play, 120 frames, Pause, a timeline drag to frame 40, Resume, Stop, a typed
+3.25, Box, Save): the page's hash `5b72524267a762bd` (wasm64) equals the hash `ludens-core script` gives on the 11-line
+journal (native), and the hash of the scene file Save wrote, loaded by `ludens-core` (native).
 
-Not done yet (#10): scale handles, opening a scene from the GUI, the timeline, typed values in fields (a field is
-dragged).
+Not done yet (#10): scale handles, opening a scene from the GUI.
 
 ## Build and run
 

@@ -93,6 +93,26 @@ struct Stop(Command):
         ed.play_stop()
 
 
+struct Seek(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "seek"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """seek <frame>: while playing, put the world at that play frame (0 .. the furthest one reached), as it was when
+        play passed it; ticks then go on from there."""
+        if len(args) != 1:
+            raise Error("seek: expected <frame>")
+        ed.play_seek(Int(args[0]))
+
+
 struct Select(Command):
     def __init__(out self):
         pass

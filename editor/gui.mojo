@@ -11,7 +11,7 @@ summed. `save` is the GUI's own line: it puts the scene's text (editor/scene_fil
 to the shell as a file, and is not journaled (it changes nothing). So the journal is a script: replayed by `ludens script` on the scene the GUI opened, it gives the same world
 hash, which is how the tests compare the GUI with the CLI. A refused line changes nothing and is reported in
 `ed.messages` (the log panel)."""
-from editor.ext import CommandSet, DOCK_BOTTOM, DOCK_CENTER, DOCK_LEFT, DOCK_RIGHT, DOCK_TOP, PanelSet
+from editor.ext import CommandSet, DOCK_BOTTOM, DOCK_CENTER, DOCK_LEFT, DOCK_RIGHT, DOCK_STRIP, DOCK_TOP, PanelSet
 from editor.scene_file import scene_text_of
 from editor.state import Editor
 from ui.draw import DrawList
@@ -22,13 +22,15 @@ comptime TOOLBAR_H: Float32 = 44.0
 comptime LEFT_W: Float32 = 240.0
 comptime RIGHT_W: Float32 = 300.0
 comptime BOTTOM_H: Float32 = 96.0
+comptime STRIP_H: Float32 = 36.0
 comptime MAX_MESSAGES = 64
 
 
 def dock_rect(dock: Int, w: Float32, h: Float32) -> Rect:
     """Where a panel docked at `dock` goes on a `w` x `h` canvas: the toolbar across the top, the tree on the left, the
-    inspector on the right, the log along the bottom between them, the viewport in the middle."""
-    var mid_h = h - TOOLBAR_H - BOTTOM_H
+    inspector on the right, the log along the bottom between them, the timeline above the log, the viewport in the
+    middle."""
+    var mid_h = h - TOOLBAR_H - BOTTOM_H - STRIP_H
     if dock == DOCK_TOP:
         return Rect(0, 0, w, TOOLBAR_H)
     if dock == DOCK_LEFT:
@@ -37,6 +39,8 @@ def dock_rect(dock: Int, w: Float32, h: Float32) -> Rect:
         return Rect(w - RIGHT_W, TOOLBAR_H, RIGHT_W, h - TOOLBAR_H)
     if dock == DOCK_BOTTOM:
         return Rect(LEFT_W, h - BOTTOM_H, w - LEFT_W - RIGHT_W, BOTTOM_H)
+    if dock == DOCK_STRIP:
+        return Rect(LEFT_W, h - BOTTOM_H - STRIP_H, w - LEFT_W - RIGHT_W, STRIP_H)
     return Rect(LEFT_W, TOOLBAR_H, w - LEFT_W - RIGHT_W, mid_h)
 
 
@@ -63,13 +67,17 @@ struct EditorGui(Movable):
         self.export = String()
 
     def frame[R: CommandSet, Ps: PanelSet](
-        mut self, mut ed: Editor, mx: Float32, my: Float32, down: Bool, key: Int, width: Float32, height: Float32
+        mut self, mut ed: Editor, mx: Float32, my: Float32, down: Bool, key: Int, width: Float32, height: Float32,
+        typed: List[Int] = List[Int](),
     ) raises -> DrawList:
-        """Draw every panel of `Ps` for this frame's pointer, run what they asked for through `R`, and, while playing,
+        """Draw every panel of `Ps` for this frame's pointer, keys (`key`: a `ui.immediate` KEY_*) and typed code points,
+        run what they asked for through `R`, and, while playing and not paused (`ed.gui` "paused", the timeline's),
         one tick. Returns the frame's draw list (panels over the viewport), in canvas pixels."""
         ed.gui.set("canvas.w", Float64(width))
         ed.gui.set("canvas.h", Float64(height))
-        self.ui.begin_frame(mx, my, down, key)
+        if not ed.playing:
+            ed.gui.set_flag("paused", False)
+        self.ui.begin_frame_typed(mx, my, down, key, typed)
         var docks = Ps.docks()
         var areas = List[Rect]()
         for d in docks:
@@ -77,7 +85,7 @@ struct EditorGui(Movable):
         Ps.draw_all(self.ui, areas, ed)
         self.ui.end_frame()
         self.run_requests[R](ed)
-        if ed.playing:
+        if ed.playing and not ed.gui.flag("paused"):
             _ = self.run_line[R](ed, "tick 1")
         var out = DrawList()
         out.extend(self.ui.list)
