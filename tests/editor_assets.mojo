@@ -13,7 +13,7 @@ struct Upper(Importer):
     def extension() -> String:
         return "txt"
 
-    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
         var out = List[UInt8]()
         for b in data:
             out.append(b - 32 if b >= 97 and b <= 122 else b)
@@ -29,7 +29,7 @@ struct Strict(Importer):
     def extension() -> String:
         return "chk"
 
-    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
         for b in data:
             if b == 33:
                 raise Error("strict: found a `!`")

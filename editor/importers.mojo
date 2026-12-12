@@ -7,8 +7,18 @@ through `editor.assets.AssetDb`, so a third-party importer is one more type in t
 error that names it) read every triangle primitive of every mesh, in mesh and primitive order, in the mesh's own
 coordinates (node transforms are not applied). The artifact is an `.lmesh`: the draw mesh as read, plus a collision
 mesh baked by ludens-core's `geometry.mesh_bake.bake_collision_mesh` (17.45: weld at 1e-5 of the bounding box
-diagonal, repair, active edges; no simplification), so a level mesh is welded and repaired once at import and not at
-every load.
+diagonal, repair, active edges; no simplification by default), so a level mesh is welded and repaired once at import and
+not at every load.
+
+Import settings (`MeshSettings`, from the asset's `<source>.import` sidecar; `ludens bake` re-imports what they change):
+
+    weld_tol = 0.001            # absolute weld distance; default 1e-5 of the bounding-box diagonal
+    simplify_tris = 5000        # collision triangle target (quadric edge collapse, 17.45; boundary vertices are
+                                # pinned, so an open mesh can stop above it); default: no simplification
+    simplify_error = 0.05       # largest collapse error in length units while simplifying; default: no limit
+    active_angle_deg = 5        # crease angle above which an edge is active
+
+The settings change the collision mesh only; the draw mesh is the file's.
 
 `.lmesh`, little-endian: `LMSH`, u32 version = 1, u32 draw vertex count, u32 draw triangle count, u32 has-normals (0 or
 1), u32 collision vertex count, u32 collision triangle count, u32[6] bake report (welded, degenerate removed, duplicate
@@ -19,8 +29,16 @@ collision triangle, bit k = edge k). `read_lmesh` reads it back.
 `WavImporter` (`.wav`): integer PCM, 8 / 16 / 24 / 32 bit, any channel count, to the engine's `.lsound` (48 kHz mono
 int16, the format of `scripts/assets/convert_wav.py`, read by `app/audio_assets.mojo` and `shell/web/assets.mjs`). The
 samples are computed the same way as that script (channels averaged, linear resampling, round half to even), so the
-PCM is identical to the script's; the header's `name` is empty, since an artifact is named by its hash."""
+PCM is identical to the script's; the header's `name` is empty, since an artifact is named by its hash.
+
+`Mp3Importer` (`.mp3`) and `FlacImporter` (`.flac`) keep the file compressed: the artifact is the source bytes, after
+the container is checked (MP3: every frame header from the first to the end of the file, after an ID3v2 tag; FLAC: the
+`fLaC` marker, a STREAMINFO block, the metadata chain and the first frame's sync code), so a broken file fails at import
+and not when the game plays it. The game streams them through `app/audio_stream.mojo` (miniaudio's decoders); keeping
+them compressed is the trade-off docs/audio-streaming.md measures (a 4 s FLAC 12.4x and an MP3 23.6x smaller than the
+f32 clip, decoded per render block at 7 to 76 us). WAV, MP3 and FLAC take no settings."""
 from std.math import floor, sqrt
+from std.math import pi
 from editor.ext import Importer, ImporterRegistry
 from editor.json_lite import J_ARR, J_NUM, J_OBJ, J_STR, JsonDoc, json_parse
 from geometry.mesh_bake import bake_collision_mesh
@@ -292,8 +310,92 @@ def parse_gltf(data: List[UInt8]) raises -> MeshData:
     return gltf_meshes(doc, buffers)
 
 
-def lmesh_from(md: MeshData) raises -> List[UInt8]:
-    """Bake the collision mesh and write the `.lmesh` bytes."""
+
+# --------------------------------------------------------------- settings
+
+
+@fieldwise_init
+struct Setting(Copyable, Movable):
+    var key: String
+    var value: String
+    var line: Int
+
+
+def parse_settings(text: String) raises -> List[Setting]:
+    """`key = value` lines; `#` starts a comment, blank lines are ignored, a key appears once. An error names its line."""
+    var out = List[Setting]()
+    var lines = text.split("\n")
+    for i in range(len(lines)):
+        var raw = String(lines[i])
+        var hash = raw.find("#")
+        var cut = String(raw[byte=:hash]) if hash >= 0 else raw
+        var line = String(cut.strip())
+        if line.byte_length() == 0:
+            continue
+        var eq = line.find("=")
+        if eq < 0:
+            raise Error("settings line " + String(i + 1) + ": expected `key = value`, got `" + line + "`")
+        var key = String(line[byte=:eq].strip())
+        var value = String(line[byte = eq + 1 :].strip())
+        for k in range(len(out)):
+            if out[k].key == key:
+                raise Error("settings line " + String(i + 1) + ": `" + key + "` again (first on line " + String(out[k].line) + ")")
+        out.append(Setting(key, value, i + 1))
+    return out^
+
+
+def _setting_number(st: Setting, lo: Float64, hi: Float64) raises -> Float64:
+    var v: Float64
+    try:
+        v = Float64(st.value)
+    except:
+        raise Error("settings line " + String(st.line) + ": `" + st.key + "` must be a number, got `" + st.value + "`")
+    if not (v >= lo and v <= hi):
+        raise Error("settings line " + String(st.line) + ": `" + st.key + "` = " + st.value + " is outside " + String(lo) + " .. " + String(hi))
+    return v
+
+
+struct MeshSettings(Copyable, Movable):
+    var weld_tol: Float64  # < 0: 1e-5 of the bounding-box diagonal
+    var simplify_tris: Int  # < 0: no simplification
+    var simplify_error: Float64
+    var active_angle_deg: Float64
+
+    def __init__(out self):
+        self.weld_tol = -1.0
+        self.simplify_tris = -1
+        self.simplify_error = 1e30
+        self.active_angle_deg = 5.0
+
+    @staticmethod
+    def parse(text: String) raises -> MeshSettings:
+        var m = MeshSettings()
+        for st in parse_settings(text):
+            if st.key == "weld_tol":
+                m.weld_tol = _setting_number(st, 0.0, 1e6)
+            elif st.key == "simplify_tris":
+                var v = _setting_number(st, 1.0, Float64(MAX_TRIANGLES))
+                if v != floor(v):
+                    raise Error("settings line " + String(st.line) + ": `simplify_tris` must be a whole number, got `" + st.value + "`")
+                m.simplify_tris = Int(v)
+            elif st.key == "simplify_error":
+                m.simplify_error = _setting_number(st, 0.0, 1e30)
+            elif st.key == "active_angle_deg":
+                m.active_angle_deg = _setting_number(st, 0.0, 180.0)
+            else:
+                raise Error("settings line " + String(st.line) + ": unknown key `" + st.key + "` (mesh settings: weld_tol, simplify_tris, simplify_error, active_angle_deg)")
+        return m^
+
+
+def no_settings(text: String, kind: String) raises:
+    """Importers that take no settings: any key is an error that names its line."""
+    var sts = parse_settings(text)
+    if len(sts) > 0:
+        raise Error("settings line " + String(sts[0].line) + ": " + kind + " takes no import settings (got `" + sts[0].key + "`)")
+
+
+def lmesh_from(md: MeshData, settings: MeshSettings = MeshSettings()) raises -> List[UInt8]:
+    """Bake the collision mesh with `settings` and write the `.lmesh` bytes."""
     var nv = len(md.pos) // 3
     var verts = List[Real](capacity=len(md.pos))
     var lo = SIMD[DType.float64, 4](1e300)
@@ -309,7 +411,10 @@ def lmesh_from(md: MeshData) raises -> List[UInt8]:
     var d = hi - lo
     var diag = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
     var tol = Real(diag * 1e-5) if diag > 0 else Real(1e-6)
-    var baked = bake_collision_mesh(verts, md.idx, tol)
+    if settings.weld_tol >= 0:
+        tol = Real(settings.weld_tol)
+    var angle = Real(settings.active_angle_deg * pi / 180.0)
+    var baked = bake_collision_mesh(verts, md.idx, tol, settings.simplify_tris, Real(settings.simplify_error), angle)
     var out = List[UInt8]()
     for c in "LMSH".as_bytes():
         out.append(c)
@@ -407,8 +512,8 @@ struct GlbImporter(Importer):
     def extension() -> String:
         return "glb"
 
-    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
-        return lmesh_from(parse_glb(data))
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        return lmesh_from(parse_glb(data), MeshSettings.parse(settings))
 
 
 struct GltfImporter(Importer):
@@ -419,8 +524,8 @@ struct GltfImporter(Importer):
     def extension() -> String:
         return "gltf"
 
-    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
-        return lmesh_from(parse_gltf(data))
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        return lmesh_from(parse_gltf(data), MeshSettings.parse(settings))
 
 
 # -------------------------------------------------------------------- WAV
@@ -551,11 +656,148 @@ struct WavImporter(Importer):
     def extension() -> String:
         return "wav"
 
-    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a WAV")
         return wav_to_lsound(data)
 
 
-comptime BuiltinImporters = ImporterRegistry[GlbImporter, GltfImporter, WavImporter]
+# -------------------------------------------------------------- MP3, FLAC
+
+comptime _MP3_KBPS_V1_L3 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+comptime _MP3_KBPS_V2_L3 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0)
+
+
+@fieldwise_init
+struct AudioInfo(Copyable, Movable):
+    var rate: Int
+    var channels: Int
+    var frames: Int  # PCM frames (per channel); FLAC: 0 when STREAMINFO says unknown
+    var blocks: Int  # MP3 frames, FLAC metadata blocks
+
+
+def _mp3_frame(b: List[UInt8], o: Int) -> Tuple[Int, Int, Int, Int]:
+    """(frame bytes, sample rate, channels, samples per frame) of the MPEG audio layer III header at `o`; bytes 0
+    when it is not one."""
+    if o + 4 > len(b) or b[o] != 0xFF or (b[o + 1] & 0xE0) != 0xE0:
+        return (0, 0, 0, 0)
+    var ver = Int((b[o + 1] >> 3) & 3)  # 0: MPEG 2.5, 2: MPEG 2, 3: MPEG 1
+    var layer = Int((b[o + 1] >> 1) & 3)  # 1: layer III
+    var bri = Int(b[o + 2] >> 4)
+    var sri = Int((b[o + 2] >> 2) & 3)
+    var pad = Int((b[o + 2] >> 1) & 1)
+    if ver == 1 or layer != 1 or bri == 0 or bri == 15 or sri == 3:
+        return (0, 0, 0, 0)
+    var base = 44100 if sri == 0 else (48000 if sri == 1 else 32000)
+    var rate = base if ver == 3 else (base // 2 if ver == 2 else base // 4)
+    var kbps: Int
+    var spf: Int
+    if ver == 3:
+        comptime t = _MP3_KBPS_V1_L3
+        kbps = 0
+        comptime for k in range(16):
+            if k == bri:
+                kbps = t[k]
+        spf = 1152
+    else:
+        comptime t2 = _MP3_KBPS_V2_L3
+        kbps = 0
+        comptime for k in range(16):
+            if k == bri:
+                kbps = t2[k]
+        spf = 576
+    var size = (spf // 8) * kbps * 1000 // rate + pad
+    var ch = 1 if (b[o + 3] >> 6) == 3 else 2
+    return (size, rate, ch, spf)
+
+
+def check_mp3(b: List[UInt8]) raises -> AudioInfo:
+    """Walk every frame header from the first to the end of the file (after an ID3v2 tag; an ID3v1 tag may end it)."""
+    var o = 0
+    if len(b) >= 10 and b[0] == 73 and b[1] == 68 and b[2] == 51:  # "ID3"
+        var sz = (Int(b[6] & 0x7F) << 21) | (Int(b[7] & 0x7F) << 14) | (Int(b[8] & 0x7F) << 7) | Int(b[9] & 0x7F)
+        o = 10 + sz + (10 if (b[5] & 0x10) != 0 else 0)
+    var first = _mp3_frame(b, o)
+    if first[0] == 0:
+        raise Error("not an MP3: no MPEG layer III frame header at byte " + String(o))
+    var n = 0
+    var frames = 0
+    while o < len(b):
+        if len(b) - o == 128 and b[o] == 84 and b[o + 1] == 65 and b[o + 2] == 71:  # "TAG": ID3v1
+            break
+        var f = _mp3_frame(b, o)
+        if f[0] == 0:
+            raise Error("MP3 frame " + String(n) + " at byte " + String(o) + ": no frame header")
+        if f[1] != first[1] or f[2] != first[2]:
+            raise Error("MP3 frame " + String(n) + " at byte " + String(o) + ": the rate or channels change")
+        if o + f[0] > len(b):
+            raise Error("MP3 frame " + String(n) + " at byte " + String(o) + ": truncated (" + String(len(b) - o) + " of " + String(f[0]) + " bytes)")
+        o += f[0]
+        n += 1
+        frames += f[3]
+    return AudioInfo(first[1], first[2], frames, n)
+
+
+def check_flac(b: List[UInt8]) raises -> AudioInfo:
+    """The `fLaC` marker, STREAMINFO first, every metadata block inside the file, then a frame sync code."""
+    if len(b) < 4 or b[0] != 102 or b[1] != 76 or b[2] != 97 or b[3] != 67:
+        raise Error("not a FLAC: no fLaC marker")
+    if len(b) < 42:
+        raise Error("FLAC: " + String(len(b)) + " bytes is too short for a STREAMINFO block")
+    if (b[4] & 0x7F) != 0 or Int(b[5]) << 16 | Int(b[6]) << 8 | Int(b[7]) != 34:
+        raise Error("FLAC: the first metadata block is not a 34-byte STREAMINFO")
+    var si = 8
+    var rate = (Int(b[si + 10]) << 12) | (Int(b[si + 11]) << 4) | Int(b[si + 12] >> 4)
+    var ch = Int((b[si + 12] >> 1) & 7) + 1
+    var total = (Int(b[si + 13] & 0x0F) << 32) | (Int(b[si + 14]) << 24) | (Int(b[si + 15]) << 16) | (Int(b[si + 16]) << 8) | Int(b[si + 17])
+    if rate == 0 or rate > 655350:
+        raise Error("FLAC: STREAMINFO sample rate " + String(rate))
+    var o = 4
+    var blocks = 0
+    while True:
+        if o + 4 > len(b):
+            raise Error("FLAC: metadata block " + String(blocks) + " runs past the end of the file")
+        var last = (b[o] & 0x80) != 0
+        var size = Int(b[o + 1]) << 16 | Int(b[o + 2]) << 8 | Int(b[o + 3])
+        o += 4 + size
+        blocks += 1
+        if o > len(b):
+            raise Error("FLAC: metadata block " + String(blocks - 1) + " runs past the end of the file")
+        if last:
+            break
+    if o + 2 > len(b) or b[o] != 0xFF or (b[o + 1] & 0xFE) != 0xF8:
+        raise Error("FLAC: no frame sync code after the metadata (byte " + String(o) + ")")
+    return AudioInfo(rate, ch, total, blocks)
+
+
+struct Mp3Importer(Importer):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "mp3"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "an MP3")
+        _ = check_mp3(data)
+        return data.copy()
+
+
+struct FlacImporter(Importer):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "flac"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a FLAC")
+        _ = check_flac(data)
+        return data.copy()
+
+
+comptime BuiltinImporters = ImporterRegistry[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter]
 """The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
 
 
@@ -566,4 +808,8 @@ def artifact_kind(path: String) -> String:
         return "lmesh"
     if p.endswith(".wav"):
         return "lsound"
+    if p.endswith(".mp3"):
+        return "mp3"
+    if p.endswith(".flac"):
+        return "flac"
     return "bin"

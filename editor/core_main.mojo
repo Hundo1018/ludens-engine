@@ -53,7 +53,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.capture import CaptureReader, verify
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
-from editor.importers import BuiltinImporters, GlbImporter, GltfImporter, WavImporter, artifact_kind
+from editor.importers import BuiltinImporters, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, WavImporter, artifact_kind
 from editor.cvar import CVarSet
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
@@ -278,8 +278,13 @@ def import_assets(args: List[String]) raises:
             data = read_bytes(root + "/" + args[i])
         except e:
             raise Error("cannot read `" + root + "/" + args[i] + "`: " + String(e))
-        sources.append(SourceFile(args[i], data^, String(), List[String]()))
-    var log = db.build[GlbImporter, GltfImporter, WavImporter](sources^)
+        var settings = String()  # `<source>.import` beside the source: its import settings (editor.importers)
+        try:
+            settings = read_file(root + "/" + args[i] + ".import")
+        except:
+            pass
+        sources.append(SourceFile(args[i], data^, settings^, List[String]()))
+    var log = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter](sources^)
     var failed = 0
     for path in log:
         var k = db.find(path)
