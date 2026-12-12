@@ -5,6 +5,7 @@ contiguous f32 staging array that goes to wgpuQueueWriteBuffer by pointer (12 fl
 from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
 from scheduler.build_opts import SERIAL_ONLY
+from std.math import sqrt
 from std.time import perf_counter_ns
 
 
@@ -64,6 +65,43 @@ def run(n: Int, frames: Int) raises -> Tuple[UInt64, UInt64, UInt64]:
     return (_median(physics), _median(gather), h)
 
 
+def stack(boxes: Int, ticks: Int) raises -> Tuple[UInt64, UInt64]:
+    """The correctness scene of ludens-engine #25 (docs/bench-mobile.md): `boxes` unit cubes (half 0.5, mass 1) stacked
+    in one column with a 0.01 gap, run `ticks` fixed ticks of 1/60 s. Returns (the largest horizontal distance any box
+    ever moved from its start, in micrometres; fnv1a of the final positions)."""
+    var w = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    _ = w.add_box(Vec3(0.0, -1.0, 0.0, 0.0), Vec3(400.0, 1.0, 400.0, 0.0), 0.0, True)
+    var hs = List[Int64]()
+    for k in range(boxes):
+        hs.append(w.add_box(Vec3(0.0, 0.5 + Real(k) * 1.01, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False))
+    var worst = 0.0
+    for _ in range(ticks):
+        w.physics_tick()
+        for h in hs:
+            var p = w.state(h).pos
+            var d = sqrt(Float64(p[0]) * Float64(p[0]) + Float64(p[2]) * Float64(p[2]))
+            worst = max(worst, d)
+    var hash = UInt64(0xCBF29CE484222325)
+    for h in hs:
+        var p = w.state(h).pos
+        for k in range(3):
+            hash = (hash ^ UInt64(Float32(p[k]).to_bits())) * UInt64(0x100000001B3)
+    return (UInt64(Int(worst * 1e6 + 0.5)), hash)
+
+
+@export
+def bench_stack(boxes: Int32, ticks: Int32, out_ptr: UInt64) abi("C") -> Int32:
+    """Writes [largest horizontal drift in micrometres, position hash] to out_ptr (2 x u64). 0 = ok."""
+    try:
+        var r = stack(Int(boxes), Int(ticks))
+        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[0] = r[0]; out[1] = r[1]
+        return 0
+    except e:
+        print("bench_stack:", e)
+        return -1
+
+
 @export
 def bench_run(n: Int32, frames: Int32, out_ptr: UInt64) abi("C") -> Int32:
     """Writes [median physics ns, median gather ns, pose hash] to out_ptr (3 x u64). 0 = ok."""
@@ -84,3 +122,5 @@ def main() raises:
         var r = run(n, frames)
         print("n", n, "frames", frames, "physics_ms", Float64(r[0]) / 1e6,
               "gather_ms", Float64(r[1]) / 1e6, "hash", r[2])
+    var st = stack(10, 600)
+    print("stack 10 ticks 600 drift_um", st[0], "hash", st[1])
