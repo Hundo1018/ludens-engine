@@ -9,8 +9,10 @@ What a panel keeps between frames (the scroll position, the field being dragged,
 from editor.ext import DOCK_BOTTOM, DOCK_CENTER, DOCK_LEFT, DOCK_RIGHT, DOCK_TOP, Panel
 from editor.state import Editor
 from embed.scene_io import BODY_BOX, BODY_SPHERE, body_record
-from game.camera_view import View
-from geometry.vec import Real
+from game.camera_view import View, ViewRay
+from std.math import cos, sin
+from geometry.quat import Quat
+from geometry.vec import Real, Vec3
 from ui.draw import Color
 from ui.geom import Rect
 from ui.immediate import Ui
@@ -26,6 +28,17 @@ comptime FIELD_ACTIVE = Color.rgb(0.14, 0.45, 0.80)
 comptime TEXT = Color.rgb(0.92, 0.93, 0.95)
 comptime DIM = Color.rgb(0.60, 0.62, 0.66)
 comptime SOURCE = "editor.builtin_panels"
+comptime BTN_W: Float32 = 64.0
+comptime BTN_STEP: Float32 = 70.0
+comptime HANDLE: Float32 = 12.0  # the side of a handle's square, pixels
+comptime HANDLE_REACH: Float32 = 9.0  # a press this close to a handle's centre takes it
+comptime GIZMO_FRAC = 0.15  # an axis handle is this fraction of the camera distance long
+comptime RING_R: Float32 = 46.0  # the rotate handle's ring, pixels
+comptime ROT_STEP = 0.01  # radians per pixel of a rotate drag
+comptime AXIS_X = Color.rgb(0.90, 0.25, 0.25)
+comptime AXIS_Y = Color.rgb(0.30, 0.80, 0.30)
+comptime AXIS_Z = Color.rgb(0.30, 0.50, 0.95)
+comptime RING = Color.rgb(0.95, 0.80, 0.20)
 
 
 def hex16(v: UInt64) -> String:
@@ -47,6 +60,26 @@ def body_label(ed: Editor, i: Int, h: Int64) -> String:
     except:
         pass
     return "#" + String(i) + " " + kind + (" (static)" if fixed else "")
+
+
+def dot_line(mut ui: Ui, x0: Float32, y0: Float32, x1: Float32, y1: Float32, c: Color):
+    """A line of 3 px squares every 3 px (the draw list has rectangles only)."""
+    var n = Int(max(abs(x1 - x0), abs(y1 - y0)) / 3) + 1
+    for i in range(n + 1):
+        var t = Float32(i) / Float32(n)
+        ui.list.fill(Rect(x0 + (x1 - x0) * t - 1.5, y0 + (y1 - y0) * t - 1.5, 3, 3), c)
+
+
+def axis_param(ray: ViewRay, p0: Vec3, e: Vec3) -> Tuple[Real, Bool]:
+    """The t of the point p0 + t e (|e| = 1) nearest the ray; False when the ray runs along the axis."""
+    var w0 = p0 - ray.origin
+    var b = e[0] * ray.dir[0] + e[1] * ray.dir[1] + e[2] * ray.dir[2]
+    var d = e[0] * w0[0] + e[1] * w0[1] + e[2] * w0[2]
+    var f = ray.dir[0] * w0[0] + ray.dir[1] * w0[1] + ray.dir[2] * w0[2]
+    var den = 1.0 - b * b
+    if den < 1e-6:
+        return (Real(0), False)
+    return ((b * f - d) / den, True)
 
 
 def round3(v: Float64) -> Float64:
@@ -102,15 +135,29 @@ struct Toolbar(Panel):
         var x = area.x + PAD
         var y = area.y + 6
         var h = area.h - 12
-        if ui.button(Rect(x, y, 72, h), "Stop" if ed.playing else "Play"):
+        var editing = not ed.playing
+        if ui.button(Rect(x, y, BTN_W, h), "Stop" if ed.playing else "Play"):
             ed.request("stop" if ed.playing else "play")
-        x += 80
-        if ui.button(Rect(x, y, 72, h), "Undo", ed.can_undo() and not ed.playing):
+        x += BTN_STEP
+        if ui.button(Rect(x, y, BTN_W, h), "Undo", ed.can_undo() and editing):
             ed.request("undo")
-        x += 80
-        if ui.button(Rect(x, y, 72, h), "Redo", ed.can_redo() and not ed.playing):
+        x += BTN_STEP
+        if ui.button(Rect(x, y, BTN_W, h), "Redo", ed.can_redo() and editing):
             ed.request("redo")
-        x += 88
+        x += BTN_STEP
+        if ui.button(Rect(x, y, BTN_W, h), "Box", editing):
+            ed.request("add_box 0 4 0 0.5 0.5 0.5 1")
+        x += BTN_STEP
+        if ui.button(Rect(x, y, BTN_W, h), "Sphere", editing):
+            ed.request("add_sphere 0 4 0 0.4 1")
+        x += BTN_STEP
+        if ui.button(Rect(x, y, BTN_W, h), "Delete", editing and len(ed.selection) > 0):
+            for s in ed.selection:
+                ed.request("delete_body " + String(s))
+        x += BTN_STEP
+        if ui.button(Rect(x, y, BTN_W, h), "Save", editing):
+            ed.request("save")
+        x += BTN_STEP + 8
         var info = "hash " + hex16(ed.world.hash()) + "   bodies " + String(len(ed.world.bodies())) + "   tick " + String(ed.world.tick)
         if ed.playing:
             info += "   playing"
@@ -262,15 +309,20 @@ struct Viewport(Panel):
         return DOCK_CENTER
 
     def draw(self, mut ui: Ui, area: Rect, mut ed: Editor) raises:
-        if ed.playing or not (ui.was_down and not ui.down):
+        if ed.playing:
+            ed.gui.set("giz.axis", 0.0)
+            return
+        var w = ed.gui.get("canvas.w", 1280.0)
+        var h = ed.gui.get("canvas.h", 720.0)
+        var view = View(ed.orbit_camera(Real(w / h)), Real(w / h))
+        if self.gizmo(ui, area, ed, view, w, h):
+            return
+        if not (ui.was_down and not ui.down):
             return
         if not area.contains(ui.press_x, ui.press_y) or not area.contains(ui.mx, ui.my):
             return
         if abs(ui.mx - ui.press_x) > CLICK_SLOP or abs(ui.my - ui.press_y) > CLICK_SLOP:
             return
-        var w = ed.gui.get("canvas.w", 1280.0)
-        var h = ed.gui.get("canvas.h", 720.0)
-        var view = View(ed.orbit_camera(Real(w / h)), Real(w / h))
         var ray = view.unproject(Real(ui.mx), Real(ui.my), Real(w), Real(h))
         var hit = ed.world.raycast(ray.origin, ray.dir, 1000.0)
         if hit.body >= 0:
@@ -278,3 +330,79 @@ struct Viewport(Panel):
                 ed.request("select " + String(hit.body))
         elif len(ed.selection) > 0:
             ed.request("deselect")
+
+    def gizmo(self, mut ui: Ui, area: Rect, mut ed: Editor, view: View, w: Float64, h: Float64) raises -> Bool:
+        """The selected body's handles: an arrow per axis (drag along it to move) and a ring (drag sideways to turn about
+        the vertical). Returns True while a handle has the pointer (the press, the drag and its release), so the click
+        that ends a drag does not also pick. One drag is one undo step and one journal line (`ed.request(..., drag)`)."""
+        var axis = Int(ed.gui.get("giz.axis"))
+        if len(ed.selection) != 1 or not ed.world.is_alive(ed.selection[0]):
+            ed.gui.set("giz.axis", 0.0)
+            return False
+        var body = ed.selection[0]
+        var st = ed.world.state(body)
+        var c = view.screen(st.pos, Real(w), Real(h))
+        if not c[2]:
+            return axis != 0
+        var cx = Float32(c[0])
+        var cy = Float32(c[1])
+        var length = Real(ed.gui.get("cam.dist", 22.0) * GIZMO_FRAC)
+        var tips = List[Tuple[Float32, Float32]]()
+        var colors = List[Color]()
+        colors.append(AXIS_X)
+        colors.append(AXIS_Y)
+        colors.append(AXIS_Z)
+        for k in range(3):
+            var e = Vec3(Real(1.0) if k == 0 else 0.0, Real(1.0) if k == 1 else 0.0, Real(1.0) if k == 2 else 0.0, 0.0)
+            var t = view.screen(st.pos + e * length, Real(w), Real(h))
+            tips.append((Float32(t[0]), Float32(t[1])))
+            dot_line(ui, cx, cy, Float32(t[0]), Float32(t[1]), colors[k])
+            ui.list.fill(Rect(Float32(t[0]) - HANDLE / 2, Float32(t[1]) - HANDLE / 2, HANDLE, HANDLE), colors[k])
+        for i in range(32):
+            var a = Float64(i) * 6.283185307179586 / 32.0
+            ui.list.fill(Rect(cx + RING_R * Float32(cos(a)) - 1, cy + RING_R * Float32(sin(a)) - 1, 2, 2), RING)
+        tips.append((cx + RING_R, cy))
+        ui.list.fill(Rect(cx + RING_R - HANDLE / 2, cy - HANDLE / 2, HANDLE, HANDLE), RING)
+        if ui.down and not ui.was_down and area.contains(ui.press_x, ui.press_y):
+            for k in range(4):
+                if abs(ui.press_x - tips[k][0]) <= HANDLE_REACH and abs(ui.press_y - tips[k][1]) <= HANDLE_REACH:
+                    axis = k + 1
+                    ed.gui.set("giz.axis", Float64(axis))
+                    ed.gui.set("giz.px", Float64(st.pos[0]))
+                    ed.gui.set("giz.py", Float64(st.pos[1]))
+                    ed.gui.set("giz.pz", Float64(st.pos[2]))
+                    ed.gui.set("giz.qx", Float64(st.rot.x))
+                    ed.gui.set("giz.qy", Float64(st.rot.y))
+                    ed.gui.set("giz.qz", Float64(st.rot.z))
+                    ed.gui.set("giz.qw", Float64(st.rot.w))
+                    ed.gui.set("drag.key", ed.gui.get("drag.key") + 1.0)
+                    break
+        if axis == 0:
+            return False
+        if not ui.down:
+            ed.gui.set("giz.axis", 0.0)
+            return True
+        var key = Int(ed.gui.get("drag.key"))
+        var dx = ui.mx - ui.press_x
+        if axis == 4:
+            var q0 = Quat(Real(ed.gui.get("giz.qx")), Real(ed.gui.get("giz.qy")), Real(ed.gui.get("giz.qz")), Real(ed.gui.get("giz.qw")))
+            var q = Quat.from_axis_angle(Vec3(0.0, 1.0, 0.0, 0.0), Real(Float64(dx) * ROT_STEP)) * q0
+            if dx != 0:
+                ed.request("rotate_body " + String(body) + " " + String(q.x) + " " + String(q.y) + " " + String(q.z) + " " + String(q.w), key)
+            return True
+        # where the pointer's ray passes closest to the axis line, now and at the press: the difference is the move
+        var e = Vec3(Real(1.0) if axis == 1 else 0.0, Real(1.0) if axis == 2 else 0.0, Real(1.0) if axis == 3 else 0.0, 0.0)
+        var start = Vec3(Real(ed.gui.get("giz.px")), Real(ed.gui.get("giz.py")), Real(ed.gui.get("giz.pz")), 0.0)
+        var t_press = axis_param(view.unproject(Real(ui.press_x), Real(ui.press_y), Real(w), Real(h)), start, e)
+        var t_now = axis_param(view.unproject(Real(ui.mx), Real(ui.my), Real(w), Real(h)), start, e)
+        if not t_press[1] or not t_now[1]:
+            return True
+        var t = Float64(t_now[0] - t_press[0])
+        var p = List[Float64]()
+        p.append(ed.gui.get("giz.px"))
+        p.append(ed.gui.get("giz.py"))
+        p.append(ed.gui.get("giz.pz"))
+        p[axis - 1] = round3(p[axis - 1] + t)
+        if p[axis - 1] != Float64(st.pos[axis - 1]):
+            ed.request("move_body " + String(body) + " " + String(p[0]) + " " + String(p[1]) + " " + String(p[2]), key)
+        return True

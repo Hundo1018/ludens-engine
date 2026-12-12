@@ -282,6 +282,7 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     if (isTouch(e)) return;
     send(EV.MOUSE_BUTTON, BUTTONS[e.button] ?? 0, ACTION.CANCEL, mods(e), cx(e), cy(e), inputMs(e.timeStamp));
   });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault()); // the right button is input (a drag), not the browser's menu
   canvas.addEventListener("wheel", (e) => send(EV.SCROLL, 0, 0, mods(e), 0, -e.deltaY / 100, inputMs(e.timeStamp)), { passive: true });
 
   // Focus lost: releases happen in another window and never arrive, so let go of everything, here and in the app.

@@ -94,7 +94,7 @@ const hover = async (x, y) => { const p = css(x, y); await send('Input.dispatchM
 const click = async (x, y) => { await hover(x, y); await mouse('mousePressed', x, y); await step(); await mouse('mouseReleased', x, y); await step(); };
 // The layout of editor/gui.mojo (dock_rect) and editor/builtin_panels.mojo, in canvas pixels.
 const W = canvas.w, H = canvas.h, LEFT = 240, RIGHT = 300, TOP = 44;
-const BAR_Y = 22, PLAY_X = 44, UNDO_X = 124, REDO_X = 204;
+const BAR_Y = 22, PLAY_X = 40, UNDO_X = 110, REDO_X = 180, BOX_X = 250, SAVE_X = 460;
 const treeRow = (i) => TOP + 30 + 13 + 26 * i;
 const field = { x: W - RIGHT + 8 + 24 + (RIGHT - 16 - 24) / 2, y: TOP + 34 + 24 + 24 + 32 + 26 + 13 };
 
@@ -129,16 +129,24 @@ if ((await state()).hash === sMoved.hash) problems.push('playing: the world did 
 await click(PLAY_X, BAR_Y);
 const sEnd = await state();
 if (sEnd.playing || sEnd.hash !== sMoved.hash) problems.push(`Stop: playing ${sEnd.playing}, hash ${sEnd.hash}, want ${sMoved.hash}`);
+await click(BOX_X, BAR_Y);
+const sBox = await state();
+if (sBox.bodies.length !== sEnd.bodies.length + 1) problems.push(`Box: ${sBox.bodies.length} bodies, want ${sEnd.bodies.length + 1}`);
+// Save hands the scene text to the shell (app_take_export); with ?manual no animation frame takes it, so take it here.
+await click(SAVE_X, BAR_Y);
+const saved = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.rt.alloc(cap); const n = s.x.app_take_export(s.app, buf, BigInt(cap)); return n > 0 ? new TextDecoder().decode(s.rt.bytes(buf, n).slice()) : String(n); })()`);
+if (!saved.startsWith('world.scene\n')) problems.push(`Save: export is ${JSON.stringify(saved.slice(0, 40))}, want world.scene and its text`);
+else { writeFileSync(`${prefix}_saved.scene`, saved.slice(saved.indexOf('\n') + 1)); console.log(`saved: ${saved.split('\n').length - 1} lines`); }
 const differ = (a, b) => { let n = 0; for (let q = 0; q < a.length; q += 4) if (Math.abs(a[q] - b[q]) + Math.abs(a[q + 1] - b[q + 1]) + Math.abs(a[q + 2] - b[q + 2]) > 30) n++; return n; };
 if (shots.start && shots.moved) {
   const n = differ(shots.start.rgba, shots.moved.rgba);
   console.log(`start vs moved: ${n} pixels differ`);
   if (n < 200) problems.push(`selecting and moving a body changed only ${n} pixels`);
 }
-console.log('journal:', JSON.stringify(sEnd.journal));
-console.log('refused:', sEnd.refused, JSON.stringify(sEnd.messages));
-writeFileSync(`${prefix}_state.json`, JSON.stringify(sEnd, null, 1));
-writeFileSync(`${prefix}_journal.txt`, sEnd.journal.join('\n') + '\n');
+console.log('journal:', JSON.stringify(sBox.journal));
+console.log('refused:', sBox.refused, JSON.stringify(sBox.messages));
+writeFileSync(`${prefix}_state.json`, JSON.stringify(sBox, null, 1));
+writeFileSync(`${prefix}_journal.txt`, sBox.journal.join('\n') + '\n');
 for (const p of problems) console.log('PROBLEM:', p);
 console.log(problems.length ? `editor_web_check: FAIL (${problems.length})` : 'editor_web_check: PASS');
 done(problems.length ? 1 : 0);

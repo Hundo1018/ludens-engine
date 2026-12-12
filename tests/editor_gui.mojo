@@ -8,17 +8,26 @@ from editor.demo_scene import demo
 from editor.entry import cli_run_in
 from editor.gui import EditorGui, words
 from editor.state import Editor
+from editor.scene_text import scene_rows_from_text
+from embed.scene_io import import_scene, scene_from_fields
+from embed.world import EmbedWorld
+from physics.joints6 import JOINT_BROKEN
+from geometry.vec import Vec3
 from game.camera_view import View
 from geometry.vec import Real
 from ui.draw import CMD_TEXT
 from ui.immediate import KEY_NONE
+from std.math import acos
 
 comptime W: Float32 = 1280
 comptime H: Float32 = 720
 # where the widgets are on a 1280 x 720 canvas (editor/gui.mojo dock_rect, editor/builtin_panels.mojo)
-comptime PLAY_X: Float32 = 44
-comptime UNDO_X: Float32 = 124
-comptime REDO_X: Float32 = 204
+comptime PLAY_X: Float32 = 40
+comptime UNDO_X: Float32 = 110
+comptime REDO_X: Float32 = 180
+comptime BOX_X: Float32 = 250
+comptime DELETE_X: Float32 = 390
+comptime SAVE_X: Float32 = 460
 comptime BAR_Y: Float32 = 22
 comptime TREE_X: Float32 = 100
 comptime TREE_Y0: Float32 = 87  # the centre of row 0 (74 + 13)
@@ -55,12 +64,18 @@ def click(mut gui: EditorGui, mut ed: Editor, x: Float32, y: Float32) raises:
     _ = frame(gui, ed, x, y, False)
 
 
-def drag(mut gui: EditorGui, mut ed: Editor, x0: Float32, y0: Float32, dx: Float32, steps: Int) raises:
+def drag(mut gui: EditorGui, mut ed: Editor, x0: Float32, y0: Float32, dx: Float32, steps: Int, dy: Float32 = 0) raises:
     _ = frame(gui, ed, x0, y0, False)
     _ = frame(gui, ed, x0, y0, True)
     for i in range(1, steps + 1):
-        _ = frame(gui, ed, x0 + dx * Float32(i) / Float32(steps), y0, True)
-    _ = frame(gui, ed, x0 + dx, y0, False)
+        _ = frame(gui, ed, x0 + dx * Float32(i) / Float32(steps), y0 + dy * Float32(i) / Float32(steps), True)
+    _ = frame(gui, ed, x0 + dx, y0 + dy, False)
+
+
+def screen_of(ed: Editor, p: Vec3) -> Tuple[Float32, Float32]:
+    var view = View(ed.orbit_camera(Real(W / H)), Real(W / H))
+    var s = view.screen(p, Real(W), Real(H))
+    return (Float32(s[0]), Float32(s[1]))
 
 
 def replay(script: List[String]) raises -> Editor:
@@ -160,6 +175,91 @@ def main() raises:
     # the GUI keeps the world a drag left, the CLI too: the move survives the play/stop round trip
     c.ok(abs(Float64(cli.world.state(hs[2]).pos[0]) - x1) < 1e-9, "the replayed body is where the drag left it")
 
+    handles(c)
+    joints_and_save(c)
     print("editor_gui:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_gui failed")
+
+
+def handles(mut c: Check) raises:
+    """The viewport's handles: drag the x arrow, then the ring; one undo step each; the journal replays to the same hash."""
+    var ed = demo()
+    var gui = EditorGui()
+    var hs = ed.world.bodies()
+    var body = hs[1]
+    click(gui, ed, TREE_X, TREE_Y0 + 26 * 1)
+    var p0 = ed.world.state(body).pos
+    var length = Real(22.0 * 0.15)
+    var tip = screen_of(ed, p0 + Vec3(length, 0.0, 0.0, 0.0))
+    var far = screen_of(ed, p0 + Vec3(length * 2, 0.0, 0.0, 0.0))
+    var steps_before = len(ed.order)
+    # drag the x arrow's tip to where the point one more arrow length along x shows: +length metres in x
+    drag(gui, ed, tip[0], tip[1], far[0] - tip[0], 8, far[1] - tip[1])
+    var p1 = ed.world.state(body).pos
+    c.ok(abs(Float64(p1[0] - p0[0]) - Float64(length)) < 0.01 and abs(Float64(p1[1] - p0[1])) < 1e-6 and abs(Float64(p1[2] - p0[2])) < 1e-6,
+         "dragging the x arrow along itself moves the body " + String(Float64(p1[0] - p0[0])) + " m in x only (want " + String(Float64(length)) + ")")
+    c.ok(len(ed.order) == steps_before + 1, "the arrow drag is one undo step")
+    c.ok(len(ed.selection) == 1 and ed.selection[0] == body, "the release that ends a handle drag does not pick")
+    # the ring: 40 px right turns the body 0.4 rad about y
+    var q0 = ed.world.state(body).rot
+    var cs1 = screen_of(ed, p1)
+    drag(gui, ed, cs1[0] + 46, cs1[1], 40, 8)
+    var q1 = ed.world.state(body).rot
+    var dot = Float64(q0.x * q1.x + q0.y * q1.y + q0.z * q1.z + q0.w * q1.w)
+    var turned = 2.0 * acos(min(1.0, abs(dot)))
+    c.ok(abs(turned - 0.4) < 1e-3, "a 40 px ring drag turns the body 0.4 rad (" + String(turned) + ")")
+    c.ok(len(ed.order) == steps_before + 2, "the ring drag is one more undo step")
+    c.ok(len(gui.journal) == 3 and gui.journal[2].startswith("rotate_body "), "select, move, rotate: three journal lines")
+    var cli = replay(gui.journal)
+    c.ok(cli.world.hash() == ed.world.hash(), "the handle session replayed through the CLI entry: same hash")
+    click(gui, ed, UNDO_X, BAR_Y)
+    click(gui, ed, UNDO_X, BAR_Y)
+    c.ok(ed.world.hash() == demo().world.hash(), "two Undo clicks: back to the scene as it opened")
+
+
+def joints_and_save(mut c: Check) raises:
+    """Delete a body held by a hinge: the joint goes with it, one Undo brings both back; Box adds and selects; Save."""
+    var w = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    _ = w.add_box(Vec3(0.0, -1.0, 0.0, 0.0), Vec3(20.0, 1.0, 20.0, 0.0), 0.0, True)
+    var a = w.add_box(Vec3(0.0, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 0.0, True)
+    var b = w.add_box(Vec3(1.5, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
+    _ = w.add_hinge_joint(a, b, Vec3(0.75, 0.0, 0.0, 0.0), Vec3(-0.75, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 1.0, 0.0))
+    var ed = Editor(w^)
+    var gui = EditorGui()
+    var h0 = ed.world.hash()
+    click(gui, ed, TREE_X, TREE_Y0 + 26 * 2)
+    click(gui, ed, DELETE_X, BAR_Y)
+    c.ok(not ed.world.is_alive(b) and len(ed.selection) == 0, "Delete removes the selected body and clears the selection")
+    var j = ed.world.joint_record(0)
+    c.ok(j.kind == JOINT_BROKEN, "the hinge that held it is gone too (kind " + String(j.kind) + ")")
+    click(gui, ed, UNDO_X, BAR_Y)
+    c.ok(ed.world.is_alive(b) and ed.world.hash() == h0, "one Undo: the body (same handle) and its hinge are back, hash as before")
+    click(gui, ed, REDO_X, BAR_Y)
+    c.ok(not ed.world.is_alive(b), "Redo deletes it again")
+    var n = len(ed.world.bodies())
+    click(gui, ed, BOX_X, BAR_Y)
+    c.ok(len(ed.world.bodies()) == n + 1 and len(ed.selection) == 1 and ed.world.is_alive(ed.selection[0]), "Box adds a box and selects it")
+    var w2 = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    _ = w2.add_box(Vec3(0.0, -1.0, 0.0, 0.0), Vec3(20.0, 1.0, 20.0, 0.0), 0.0, True)
+    var a2 = w2.add_box(Vec3(0.0, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 0.0, True)
+    var b2 = w2.add_box(Vec3(1.5, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
+    _ = w2.add_hinge_joint(a2, b2, Vec3(0.75, 0.0, 0.0, 0.0), Vec3(-0.75, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 1.0, 0.0))
+    var cli = Editor(w2^)
+    for line in gui.journal:
+        var wd = words(line)
+        if wd[0] == "undo":
+            _ = cli.undo()
+        elif wd[0] == "redo":
+            _ = cli.redo()
+        else:
+            cli_run_in[Standard](cli, wd)
+    c.ok(cli.world.hash() == ed.world.hash(), "delete, undo, redo, add through the CLI entry: same hash (" + String(len(gui.journal)) + " lines)")
+    # Save: the scene text, which loads back to the same bodies
+    click(gui, ed, SAVE_X, BAR_Y)
+    var text = gui.export
+    c.ok(text.byte_length() > 100 and len(gui.journal) == 5, "Save makes the scene text (" + String(text.byte_length()) + " bytes) and adds no journal line")
+    var doc = scene_from_fields(scene_rows_from_text(text))
+    var back = EmbedWorld(doc.dt, doc.gravity)
+    import_scene(back, doc)
+    c.ok(len(back.bodies()) == len(ed.world.bodies()), "the saved text loads back with the same " + String(len(back.bodies())) + " bodies")

@@ -5,9 +5,10 @@
 
 Builds build/editor.wasm (the shell around the editor GUI, `LUDENS_SHELL_GAME=editor/shell`) and build/editor-web,
 serves it, and drives it in headless Chrome with real pointer events (scripts/editor_web_check.mjs: select in the scene
-tree, drag a position field, Undo, Redo, Play, Stop). Then it replays the GUI's journal, the command lines the panels
-ran, with `ludens-core script` on the same scene natively, and compares the world hash: the GUI (wasm64, in the page)
-and the CLI (native) must end on the same world. Frames go to build/shots/editor_*.png."""
+tree, drag a position field, Undo, Redo, Play, Stop, Box, Save). Then it replays the GUI's journal, the command lines the
+panels ran, with `ludens-core script` on the same scene natively, and compares the world hash: the GUI (wasm64, in the
+page) and the CLI (native) must end on the same world. The scene text Save wrote, loaded natively, must too. Frames go
+to build/shots/editor_*.png."""
 import json
 import shutil
 import subprocess
@@ -29,12 +30,15 @@ def build() -> None:
     subprocess.run([sys.executable, "scripts/build_web.py", "--editor"], cwd=ROOT, check=True, stderr=subprocess.DEVNULL)
 
 
-def replay_hash(journal: Path) -> str:
-    """The world hash (16 hex digits) after `ludens-core script` runs the journal on the demo scene."""
+def replay_hash(journal: Path, scene_file: Path | None = None) -> str:
+    """The world hash (16 hex digits) after `ludens-core script` runs the journal on the demo scene, or on `scene_file`."""
     core = build_core.core()
     with tempfile.TemporaryDirectory() as d:
         scene = Path(d) / "world.scene"
-        subprocess.run([str(core), "demo", str(scene)], check=True, capture_output=True, text=True)
+        if scene_file is None:
+            subprocess.run([str(core), "demo", str(scene)], check=True, capture_output=True, text=True)
+        else:
+            shutil.copyfile(scene_file, scene)
         r = subprocess.run([str(core), "script", str(scene), str(journal), "-o", str(Path(d) / "out.scene")],
                            capture_output=True, text=True, check=False)
         if r.returncode:
@@ -68,7 +72,12 @@ def main(argv: list[str]) -> int:
     same = gui == cli
     print(f"editor_web_check: GUI in the page (wasm64) hash {gui}, its journal through ludens-core script (native) {cli}: "
           f"{'same' if same else 'DIFFERENT'} ({len(state['journal'])} journal lines)")
-    return 0 if same else 1
+    # The file the Save button wrote, loaded natively with no commands, is the same world.
+    empty = out / "editor_empty.txt"
+    empty.write_text("")
+    loaded = replay_hash(empty, Path(f"{prefix}_saved.scene"))
+    print(f"editor_web_check: the saved scene loaded by ludens-core (native) hash {loaded}: {'same' if loaded == gui else 'DIFFERENT'}")
+    return 0 if same and loaded == gui else 1
 
 
 if __name__ == "__main__":

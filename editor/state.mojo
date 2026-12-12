@@ -194,6 +194,10 @@ struct Editor(Movable):
         """Call before changing body `h` inside a transaction."""
         self.log.touch(self.world, h)
 
+    def touch_joint(mut self, slot: Int) raises:
+        """Call before changing or removing joint `slot` inside a transaction."""
+        self.log.touch_joint(self.world, slot)
+
     def created(mut self, h: Int64) raises:
         """Call right after adding body `h` inside a transaction."""
         self.log.created(self.world, h)

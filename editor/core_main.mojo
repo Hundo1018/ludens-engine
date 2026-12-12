@@ -43,6 +43,7 @@ from game.table import Table, check_refs, schema_from_text, table_from_text, tab
 from game.tuning import Tuner
 from editor.state import Editor
 from editor.demo_scene import demo
+from editor.scene_file import scene_text_of
 from editor.entry import cli_run_in, gui_move_body_in
 from editor.scene_text import (
     GRAPH_PREFIX, curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines,
@@ -183,19 +184,10 @@ def run_scene(mut ed: Editor, path: String, n: Int) raises -> String:
 
 
 def save(ed: Editor, path: String) raises:
-    var rows = scene_to_fields(export_scene(ed.world))
-    for r in sheet_to_rows(ed.sheet_text):  # the scene's event sheet goes back out as authored
-        rows.append(r.copy())
-    for r in scene_asset_rows(ed.asset_text):  # and the assets it names
-        rows.append(r.copy())
-    for r in curve_to_rows(ed.curve):
-        rows.append(r.copy())
     if len(ed.graph.nodes) > 0 or ed.graph.type_name.byte_length() > 0:
-        for r in lines_to_rows(graph_to_text(ed.graph), GRAPH_PREFIX):
-            rows.append(r.copy())
         for msg in StandardGraphs.problems(ed.graph):
             print("warning: graph:", msg, file=stderr)
-    write_file(path, scene_rows_to_text(rows))
+    write_file(path, scene_text_of(ed))
 
 
 def run_ticks(mut ed: Editor, n: Int) raises:

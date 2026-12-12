@@ -7,10 +7,12 @@ Panels never edit the world themselves (editor/builtin_panels.mojo): each change
 `ed.request`, run here through the command registry `R` after every panel has drawn, the same way `ludens script` runs
 a file. `undo` and `redo` are the two lines that are not commands, as in a script. Every line that ran is appended to
 `journal`; a drag (a run of requests with one merge key) keeps only its last line, and consecutive `tick` lines are
-summed. So the journal is a script: replayed by `ludens script` on the scene the GUI opened, it gives the same world
+summed. `save` is the GUI's own line: it puts the scene's text (editor/scene_file.mojo) in `export` for the host to hand
+to the shell as a file, and is not journaled (it changes nothing). So the journal is a script: replayed by `ludens script` on the scene the GUI opened, it gives the same world
 hash, which is how the tests compare the GUI with the CLI. A refused line changes nothing and is reported in
 `ed.messages` (the log panel)."""
 from editor.ext import CommandSet, DOCK_BOTTOM, DOCK_CENTER, DOCK_LEFT, DOCK_RIGHT, DOCK_TOP, PanelSet
+from editor.scene_file import scene_text_of
 from editor.state import Editor
 from ui.draw import DrawList
 from ui.geom import Rect
@@ -51,12 +53,14 @@ struct EditorGui(Movable):
     var journal: List[String]  # the command lines that ran, a script for `ludens script`
     var journal_keys: List[Int]  # the drag each line belongs to (0 = none), parallel to `journal`
     var refused: Int  # lines refused so far
+    var export: String  # the scene text the last `save` made, until the host takes it
 
     def __init__(out self):
         self.ui = Ui(Theme.dark())
         self.journal = List[String]()
         self.journal_keys = List[Int]()
         self.refused = 0
+        self.export = String()
 
     def frame[R: CommandSet, Ps: PanelSet](
         mut self, mut ed: Editor, mx: Float32, my: Float32, down: Bool, key: Int, width: Float32, height: Float32
@@ -93,6 +97,15 @@ struct EditorGui(Movable):
         var w = words(line)
         if len(w) == 0:
             return False
+        if w[0] == "save":
+            try:
+                self.export = scene_text_of(ed)
+                ed.messages.append("saved the scene (" + String(self.export.byte_length()) + " bytes)")
+                return True
+            except e:
+                self.refused += 1
+                ed.messages.append("save: " + String(e))
+                return False
         ed.merge_key = drag
         try:
             if w[0] == "undo":

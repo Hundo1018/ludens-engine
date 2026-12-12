@@ -4,7 +4,7 @@ renderer, fed by the same input, in any shell that runs the game.
 
 The world is drawn as the game draws its own (`scene`: one box or sphere per body, the selection in orange) from the
 orbit camera (`Editor.orbit_camera`); the panels are the HUD (editor/gui.mojo, editor/builtin_panels.mojo). The right
-mouse button orbits, E / Q zoom in and out; Z undoes, Y redoes, P plays and stops.
+mouse button orbits, E / Q zoom in and out; Z undoes, Y redoes, P plays and stops, X deletes the selection.
 
 `state()` (`window.game.state()` in the page) carries the world hash and the GUI's journal, the command lines it ran:
 the browser check replays that journal with `ludens script` and compares the hash (scripts/editor_web_check.mjs)."""
@@ -28,12 +28,14 @@ action orbit look
 action undo button
 action redo button
 action play button
+action delete button
 action zoom_in button
 action zoom_out button
-bind orbit mouse:drag2
+bind orbit mouse:drag1
 bind undo key:KeyZ
 bind redo key:KeyY
 bind play key:KeyP
+bind delete key:KeyX
 bind zoom_in key:KeyE
 bind zoom_out key:KeyQ
 """
@@ -88,6 +90,9 @@ struct EditorMode(GameMode):
             self.ed.request("undo")
         if input.pressed("redo") and not self.ed.playing:
             self.ed.request("redo")
+        if input.pressed("delete") and not self.ed.playing:
+            for s in self.ed.selection:
+                self.ed.request("delete_body " + String(s))
         if input.pressed("play"):
             self.ed.request("stop" if self.ed.playing else "play")
         var p = input.pointer
@@ -118,6 +123,14 @@ struct EditorMode(GameMode):
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
         var out = DrawList()
         out.extend(self.panels)
+        return out^
+
+    def take_export(mut self) -> String:
+        """The scene Save made, as `world.scene` (the shell offers it as a download)."""
+        if self.gui.export.byte_length() == 0:
+            return String()
+        var out = String("world.scene\n") + self.gui.export
+        self.gui.export = String()
         return out^
 
     def set_font_metrics(mut self, metrics: FontMetrics):

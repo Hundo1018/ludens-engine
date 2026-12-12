@@ -2,7 +2,10 @@
 reaches them (ludens-engine #18)."""
 from editor.ext import Command
 from editor.state import Editor
+from embed.world import unpack_body
+from geometry.quat import Quat
 from geometry.vec import Real, Vec3
+from physics.joints6 import JOINT_BROKEN
 
 
 struct MoveBody(Command):
@@ -126,3 +129,127 @@ struct Deselect(Command):
         if len(args) != 0:
             raise Error("deselect: takes no arguments")
         ed.clear_selection()
+
+
+def _real(text: String, what: String) raises -> Real:
+    try:
+        return Real(Float64(text))
+    except:
+        raise Error(what + ": `" + text + "` is not a number")
+
+
+struct RotateBody(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "rotate_body"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """rotate_body <handle> <qx> <qy> <qz> <qw>: set a body's rotation (normalized), keeping its position."""
+        if len(args) != 5:
+            raise Error("rotate_body: expected <handle> <qx> <qy> <qz> <qw>, got " + String(len(args)) + " arguments")
+        var handle = Int64(Int(args[0]))
+        var q = Quat(_real(args[1], "rotate_body"), _real(args[2], "rotate_body"), _real(args[3], "rotate_body"), _real(args[4], "rotate_body"))
+        var n = q.norm()
+        if not (n > 1e-6):
+            raise Error("rotate_body: the quaternion has no length")
+        var pos = ed.world.state(handle).pos
+        ed.begin("rotate_body")
+        ed.touch(handle)
+        ed.world.teleport(handle, pos, q.normalized())
+        ed.commit()
+
+
+struct AddBox(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "add_box"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """add_box <x> <y> <z> <hx> <hy> <hz> <mass>: a box (mass 0 = static) at a position, selected."""
+        if len(args) != 7:
+            raise Error("add_box: expected <x> <y> <z> <hx> <hy> <hz> <mass>")
+        var v = List[Real]()
+        for a in args:
+            v.append(_real(a, "add_box"))
+        if not (v[3] > 0 and v[4] > 0 and v[5] > 0) or not (v[6] >= 0):
+            raise Error("add_box: half extents must be > 0 and mass >= 0")
+        ed.begin("add_box")
+        var h = ed.world.add_box(Vec3(v[0], v[1], v[2], 0.0), Vec3(v[3], v[4], v[5], 0.0), v[6], v[6] == 0)
+        ed.created(h)
+        ed.commit()
+        ed.select(h)
+
+
+struct AddSphere(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "add_sphere"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """add_sphere <x> <y> <z> <radius> <mass>: a sphere (mass 0 = static) at a position, selected."""
+        if len(args) != 5:
+            raise Error("add_sphere: expected <x> <y> <z> <radius> <mass>")
+        var v = List[Real]()
+        for a in args:
+            v.append(_real(a, "add_sphere"))
+        if not (v[3] > 0) or not (v[4] >= 0):
+            raise Error("add_sphere: radius must be > 0 and mass >= 0")
+        ed.begin("add_sphere")
+        var h = ed.world.add_sphere(Vec3(v[0], v[1], v[2], 0.0), v[3], v[4], v[4] == 0)
+        ed.created(h)
+        ed.commit()
+        ed.select(h)
+
+
+struct DeleteBody(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "delete_body"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """delete_body <handle>: remove a body and every joint that holds it, as one undo step (undo puts back the body
+        with the same handle and its joints)."""
+        if len(args) != 1:
+            raise Error("delete_body: expected <handle>")
+        var handle = Int64(Int(args[0]))
+        if not ed.world.is_alive(handle):
+            raise Error("delete_body: the handle is not a live body")
+        var slot = unpack_body(handle).index()
+        ed.begin("delete_body")
+        for j in range(ed.world.joint_count()):
+            var rec = ed.world.joint_record(j)
+            if rec.kind != JOINT_BROKEN and (rec.a == slot or rec.b == slot):
+                ed.touch_joint(j)
+                ed.world.remove_joint(j)
+        ed.touch(handle)
+        ed.world.remove(handle)
+        ed.commit()
+        ed.prune_selection()

@@ -132,7 +132,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `ui/` | Shared UI toolkit (#17). Depends on the standard library and wgpu-mojo only. Text, font, layout, focus, gesture, immediate-mode widgets, batching; tests are `tests/ui_*.mojo` (`pixi run -e wasm test-ui`). |
 | `platform/` | Host-side seams (`docs/platform.md`). Standard library only. The Transport trait and its backends (WebSocket on the web, UDP and TCP natively through libc, an in-memory pipe), and the Identity, Achievements, CloudSave and Lobby traits with local implementations; the device seams (haptics, motion, screen, pointer lock, camera, microphone; in memory, and on the web through `app/os_device.mojo` and `shell/web/device_host.mjs`, #135); test `pixi run -e wasm test-transport`, `test-device`, `device-web`. |
 | `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`), undo, play in editor; the GUI (#10, "Editor GUI" below). Mojo only. |
-| `editor/gui.mojo`, `editor/builtin_panels.mojo`, `editor/gui_mode.mojo` | The editor GUI: the panels' frame, the built-in panels, the GUI as a `GameMode`. Tests: `tests/editor_gui.mojo` in `test-editor`, `editor-web-check`. |
+| `editor/gui.mojo`, `editor/builtin_panels.mojo`, `editor/gui_mode.mojo`, `editor/scene_file.mojo` | The editor GUI: the panels' frame, the built-in panels, the GUI as a `GameMode`, the scene text it saves. Tests: `tests/editor_gui.mojo` in `test-editor`, `editor-web-check`. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
 | `editor/scene_text.mojo`, `editor/core_main.mojo` | The flat text form of a scene (`path = value` rows) and `ludens-core`, the native process the command line drives. |
 | `game/action_map.mojo`, `game/controls.mojo`, `game/data/demo.actions`, `game/input_strings.mojo`, `app/profile.mojo` | Input actions by intent, analog sticks, rebinding with conflicts, the saved profile, the input buffer, prompts: `docs/input.md` (#117). Test: `pixi run -e wasm test-game`, `test-input`. |
@@ -270,12 +270,24 @@ The panels (`editor/builtin_panels.mojo`: toolbar, scene tree, inspector, log, v
 `editor.ext.Panel` like a plugin's (rule 4) and edit nothing themselves: each change is a command line queued with
 `Editor.request` and run by `editor/gui.mojo` through the command registry, as `ludens script` runs a file. Every line
 that ran goes into the GUI's journal (a drag keeps only its last line and is one undo step; ticks are summed), so a GUI
-session is a script. Measured: `tests/editor_gui.mojo` (21 checks; the journal through the CLI entry gives the same
-hash), and `editor-web-check` in Chrome with real pointer events (select, drag a field, Undo, Redo, Play, 120 frames,
-Stop): the page's hash `c6b0d693eb195fef` (wasm64) equals the hash `ludens-core script` gives on the journal (native).
+session is a script.
 
-Not done yet (#10): move / rotate / scale handles in the viewport, deleting bodies with joints, saving and opening a
-scene from the GUI, the timeline, typed values in fields (a field is dragged).
+The toolbar has Play / Stop, Undo, Redo, Box, Sphere (`add_box`, `add_sphere`), Delete (`delete_body`, which also
+removes the body's joints, so Undo brings both back) and Save (`save`: the scene text of `editor/scene_file.mojo`, the
+same rows `ludens save` writes, handed to the page as a download through `take_export`; it is not journaled because it
+changes nothing). The viewport draws a handle on the selected body: three axis arrows (drag one and the body moves on
+that axis only, to the point of the axis line nearest the pointer's ray) and a ring (drag it sideways and the body turns
+about the world Y axis, 0.01 rad per pixel, `rotate_body`). X deletes the selection.
+
+Measured: `tests/editor_gui.mojo` (37 checks: an arrow drag to the screen point of 2 L along X moves the body L on X
+only, a 40 px ring drag turns it 0.4 rad, each is one undo step; Delete on a hinged body removes the joint and Undo
+restores the hash; the journal through the CLI entry gives the same hash; the saved text loads back with the same
+bodies), and `editor-web-check` in Chrome with real pointer events (select, drag a field, Undo, Redo, Play, 120 frames,
+Stop, Box, Save): the page's hash `68c9384689c41ff1` (wasm64) equals the hash `ludens-core script` gives on the
+8-line journal (native), and the hash of the 362-line scene file Save wrote, loaded by `ludens-core` (native).
+
+Not done yet (#10): scale handles, opening a scene from the GUI, the timeline, typed values in fields (a field is
+dragged).
 
 ## Build and run
 
