@@ -200,8 +200,10 @@ pixi run -e wasm ludens check            # the scene, its node graph against the
 pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
 pixi run -e wasm ludens attach --port P tick 60      # drive it: tick, hash, cmd, undo, cvar, reload, save, log
 pixi run -e wasm ludens watch --ticks-per-poll 10    # reload the scene at a tick boundary whenever the file changes
+pixi run -e wasm ludens hotswap watch    # run the wasm64 module; rebuild and swap it, world and all, when its Mojo changes
 pixi run -e wasm test-cli                # this section, end to end
 pixi run -e wasm test-session            # sessions: remote == local, cvar and reload at a tick boundary, watch
+pixi run -e wasm test-hotswap            # code hot swap: swap at tick 60 == switch at tick 60; failures keep the old module
 pixi run -e wasm test-import             # import, pack and check on assets, end to end
 ```
 

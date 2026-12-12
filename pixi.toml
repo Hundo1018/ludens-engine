@@ -197,6 +197,9 @@ plugins = "python3 scripts/plugins.py"
 test-cli = "python3 tests/test_cli.py"
 # editor-core sessions: remote attach over TCP == local, cvar and reload at a tick boundary, ludens watch (#13, #14)
 test-session = "python3 tests/test_session.py"
+# code hot swap (#14): swap at tick 60 == switch at tick 60; build, instantiate and load failures keep the old module
+test-hotswap = "python3 scripts/hotswap.py test"
+hotswap-timing = "python3 scripts/hotswap.py timing"
 # per-tick cost of the trace and overlay builds against the plain core, 1000 boxes (#13)
 debug-cost = "python3 scripts/debug_cost.py"
 test-os = "python3 scripts/test_os.py"
