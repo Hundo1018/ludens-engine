@@ -49,16 +49,18 @@ const stats: Window["shell"] = (window.shell = {
 // ?selftest only: count what crosses the JS boundary. `imports` are wasm -> JS calls (wgpu* entries into the
 // translator), `webgpu` are the browser WebGPU API calls the translator makes in turn.
 const SELFTEST = location.search.includes("selftest");
+// ?countcalls: the same counts in a game page (window.shell.boundary after every drawn frame; scripts/panel_spike.py, #7)
+const COUNT_CALLS = SELFTEST || location.search.includes("countcalls");
 const calls = { imports: 0, webgpu: 0, names: {} as Record<string, number> };
 function countImports(env: Record<string, (...a: unknown[]) => unknown>) {
-  if (!SELFTEST) return env;
+  if (!COUNT_CALLS) return env;
   for (const [k, fn] of Object.entries(env)) {
     env[k] = (...a: unknown[]) => { calls.imports++; calls.names[k] = (calls.names[k] ?? 0) + 1; return fn(...a); };
   }
   return env;
 }
 function countWebGPU() {
-  if (!SELFTEST) return;
+  if (!COUNT_CALLS) return;
   for (const name of ["GPU", "GPUAdapter", "GPUDevice", "GPUQueue", "GPUCommandEncoder", "GPURenderPassEncoder", "GPUComputePassEncoder", "GPUCanvasContext", "GPUTexture", "GPUBuffer"]) {
     const proto = (globalThis as any)[name]?.prototype;
     if (!proto) continue;
@@ -504,7 +506,7 @@ async function main() {
       if (r === 1) {
         if (stats.frames === 0) document.getElementById("splash")?.classList.add("gone"); // #215: the first drawn frame ends the splash
         stats.frames++;
-        if (SELFTEST) stats.boundary = { exports: 1, imports: calls.imports, webgpu: calls.webgpu, names: { ...calls.names } };
+        if (COUNT_CALLS) stats.boundary = { exports: 1, imports: calls.imports, webgpu: calls.webgpu, names: { ...calls.names } };
       }
       if (SELFTEST) { stats.contacts = x.app_contacts(app); stats.bodies = x.app_body_count(app); }
       fillAudio?.();

@@ -302,6 +302,9 @@ journal (native), and the hash of the scene file Save wrote, loaded by `ludens-c
 Not done yet (#10): opening a scene from the GUI (it needs the open dialog of #334 handed to a `GameMode`), resizing
 a body a joint holds.
 
+Why the panels are drawn in the module with `ui/` and not as page elements (#7): [docs/panel-spike.md](docs/panel-spike.md)
+(a 200-field inspector and a game HUD built both ways, measured in Chrome and Firefox; `pixi run -e wasm panel-spike`).
+
 ## Build and run
 
 ```

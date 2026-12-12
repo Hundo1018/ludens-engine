@@ -3,7 +3,9 @@
 
     build_web.py [--offline]    --offline adds the service worker that caches the build (scripts/offline_sw.py, #204)
     build_web.py --editor       build/editor-web: the same shell around build/editor.wasm, the editor GUI (#10), with no
-                                music (`pixi run -e wasm build-editor-web`)"""
+                                music (`pixi run -e wasm build-editor-web`)
+    build_web.py --spike        build/panel-spike-web: the shell around build/panel-spike.wasm, the #7 panel measurement
+                                (scripts/panel_spike.py), with no music"""
 import shutil
 import subprocess
 import sys
@@ -14,6 +16,7 @@ import ludens_wasm_rt
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build/web"
 EDITOR_OUT = ROOT / "build/editor-web"
+SPIKE_OUT = ROOT / "build/panel-spike-web"
 WGPU = ROOT / "build/deps/wgpu-mojo"
 MA = ROOT / "build/deps/miniaudio-mojo"
 STRIP = "import {stripTypeScriptTypes as s} from 'node:module';import fs from 'node:fs';" \
@@ -23,9 +26,11 @@ STRIP = "import {stripTypeScriptTypes as s} from 'node:module';import fs from 'n
 def main() -> None:
     offline = "--offline" in sys.argv[1:]
     editor = "--editor" in sys.argv[1:]
-    out = EDITOR_OUT if editor else OUT
+    spike = "--spike" in sys.argv[1:]
+    out = SPIKE_OUT if spike else (EDITOR_OUT if editor else OUT)
+    module = "build/panel-spike.wasm" if spike else ("build/editor.wasm" if editor else "build/app.wasm")
     subprocess.run([sys.executable, str(ROOT / "scripts/gen_exports.py"), "--check"], check=True)
-    build(out, ROOT / ("build/editor.wasm" if editor else "build/app.wasm"), music=not editor, offline=offline)
+    build(out, ROOT / module, music=not (editor or spike), offline=offline)
 
 
 def build(OUT: Path, module: Path, *, music: bool, offline: bool) -> None:  # noqa: N803 (the name the steps below use)
