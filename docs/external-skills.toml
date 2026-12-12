@@ -214,6 +214,7 @@ reviewed = "38c4a02"
 [skill.maps]
 "screen shake from decaying trauma" = "engine:game.camera_shake CameraShake"
 "hit-stop" = "core:gameplay.combat HitStop"
+"hit-stop and slow motion on one game clock" = "engine:game.feel TimeControl,hitstop,slow_motion"
 "easing and overshoot" = "core:procedural.tween Tween,ease"
 "particles per event" = "engine:game.particles"
 "sound per event" = "engine:app.audio_event"
