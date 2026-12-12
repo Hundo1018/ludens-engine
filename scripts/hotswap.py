@@ -31,15 +31,18 @@ ENTRY = "hotswap_mod.mojo"
 SOURCES = ("hotswap_mod.mojo", "hotswap.mojo", "xfer.mojo")  # the module's own files, under app/
 
 
-def build(out: Path, defines: dict[str, str], src_dir: Path = ROOT / "app") -> tuple[bool, float, str]:
-    """Build the module from `src_dir` with `-D` defines. Returns (ok, seconds, compiler output on failure)."""
+def build(out: Path, defines: dict[str, str], src_dir: Path = ROOT / "app", exports: tuple[str, ...] = ("hs_*",)) -> tuple[bool, float, str]:
+    """Build the module from `src_dir` with `-D` defines, exporting `exports` (patterns). Returns (ok, seconds, compiler
+    output on failure)."""
     out.parent.mkdir(parents=True, exist_ok=True)
     lib = out.parent / (out.stem + "-defines")
     lib.mkdir(exist_ok=True)
     items = ", ".join(f'"{k}={v}"' if v != "" else f'"{k}"' for k, v in defines.items())
     (lib / "wasm.toml").write_text(f'[lib]\nname = "hotswap-defines"\nmojo_defines = [{items}]\n', encoding="utf-8")
     cmd = [sys.executable, "-m", "ludens_wasm_rt.build_wasm", "--lib", str(CORE), "--lib", str(lib),
-           "-I", str(CORE), "-I", str(src_dir), str(src_dir / ENTRY), "--target", "wasm64", "-o", str(out), "--export", "hs_*"]
+           "-I", str(CORE), "-I", str(src_dir), str(src_dir / ENTRY), "--target", "wasm64", "-o", str(out)]
+    for e in exports:
+        cmd += ["--export", e]
     t0 = time.perf_counter()
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     return proc.returncode == 0, time.perf_counter() - t0, (proc.stdout + proc.stderr)[-2000:]
@@ -150,6 +153,66 @@ def cmd_test(_a) -> int:
         where = next((x.strip() for x in log.splitlines() if "hotswap.mojo:" in x and "error" in x), "")
         check(not ok and bool(where), f"a build that fails names the file and line; nothing is swapped ({where[-60:]})")
         check(after["hash"] == plain and after["version"] == 1, "  ... and the old module runs on")
+    # ---- edges: files that are not a module of this program, swaps at tick 0 and onto itself, and 24 swaps in a row
+    ok, _, log = build(OUT / "hs_no_ticks.wasm", builds["b"], exports=("hs_new", "hs_empty", "hs_tick", "hs_tick_with", "hs_hash", "hs_save", "hs_load", "hs_version"))
+    if not ok:
+        print(log)
+        return 1
+    half = OUT / "hs_half.wasm"
+    half.write_bytes(b.read_bytes()[: len(b.read_bytes()) // 2])
+    empty = OUT / "hs_empty.wasm"
+    empty.write_bytes(b"")
+    wasm32 = OUT / "hs_wasm32.wasm"  # a valid module with a 32-bit memory and no exports
+    wasm32.write_bytes(bytes([0, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 5, 3, 1, 0, 1]))
+    cases = [("a file that does not exist", OUT / "no-such.wasm"), ("an empty file", empty), ("half of module B", half),
+             ("a wasm32 module with no exports", wasm32), ("module B without hs_ticks", OUT / "hs_no_ticks.wasm"), ("a directory", OUT)]
+    for label, path in cases:
+        s = Session(a)
+        s.tick(T)
+        r = s.swap(path)
+        after = s.tick(N)
+        again = s.send("hash")
+        s.close()
+        check(not r["ok"] and r.get("version") == 1 and after["hash"] == plain and again["ok"],
+              f"swap to {label}: refused at `{r.get('stage', '?')}`, old module runs on ({str(r.get('error', ''))[:70]})")
+    s = Session(a)  # at tick 0, before any tick
+    r = s.swap(b)
+    zero = s.tick(T + N)["hash"]
+    s.close()
+    s = Session(a)
+    zref = s.tick_with(T + N, KICK)["hash"]
+    s.close()
+    check(r["ok"] and zero == zref, f"swap at tick 0 == module A with B's rule from the start ({zero})")
+    s = Session(a)  # onto the same build: a swap that changes no code changes nothing
+    s.tick(T)
+    r = s.swap(a)
+    same = s.tick(N)["hash"]
+    s.close()
+    check(r["ok"] and same == plain, f"swap onto the same build at tick {T}: same hash as no swap ({same})")
+    # 24 swaps between A (kick 0) and B (kick 5 m/s) after 0 .. 37 ticks each, against one module told the kick per span
+    import random
+    rng = random.Random(14)
+    spans = [rng.randint(0, 37) for _ in range(24)]
+    s = Session(a)
+    t0 = time.perf_counter()
+    worst = 0.0
+    for i, n in enumerate(spans):
+        s.tick(n)
+        r = s.swap(b if i % 2 == 0 else a)
+        worst = max(worst, sum(r.get("ms", {}).values()))
+        if not r["ok"]:
+            break
+    end = s.tick(N)
+    s.close()
+    s = Session(a)
+    s.tick(spans[0])
+    for i, n in enumerate(spans[1:], 1):
+        s.tick_with(n, KICK if i % 2 == 1 else 0)
+    ref24 = s.tick_with(N, 0)["hash"]
+    s.close()
+    check(end["hash"] == ref24 and end["version"] == 1,
+          f"24 swaps A <-> B after {sum(spans)} ticks in spans of 0 .. 37: same hash as one module switching its rule ({end['hash']}; "
+          f"slowest swap {worst:.1f} ms, {time.perf_counter() - t0:.1f} s in all)")
     print(f"hotswap: {fails} failed" if fails else "hotswap: all checks passed")
     return 1 if fails else 0
 

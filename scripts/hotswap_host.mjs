@@ -21,7 +21,8 @@ const now = () => Number(process.hrtime.bigint()) / 1e6;
 
 async function open(path) {
   const rt = await instantiate(readFileSync(path));
-  for (const name of ['hs_new', 'hs_empty', 'hs_tick', 'hs_hash', 'hs_save', 'hs_load', 'hs_version']) {
+  // every export the host calls after a swap: a module without `hs_ticks` was taken and then broke every later reply
+  for (const name of ['hs_new', 'hs_empty', 'hs_tick', 'hs_tick_with', 'hs_hash', 'hs_ticks', 'hs_save', 'hs_load', 'hs_version']) {
     if (typeof rt.exports[name] !== 'function') throw new Error(`${path}: no export ${name}`);
   }
   return rt;

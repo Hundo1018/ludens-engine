@@ -94,11 +94,19 @@ pixi run -e wasm test-hotswap               # the checks below
 pixi run -e wasm hotswap-timing             # edit one line, rebuild, swap: the time of each part
 ```
 
-`test-hotswap` (10 checks): module A (kick 0) runs to tick 60, is swapped for module B (kick 5 m/s), runs 60 more
+`test-hotswap` (19 checks): module A (kick 0) runs to tick 60, is swapped for module B (kick 5 m/s), runs 60 more
 ticks; the hash equals module A switching the rule at tick 60 inside one module (13116726425833770344; without the
 swap 9325901733632264466). A build that registers one more system refuses A's world (`transfer_load(-6): registered
 names differ`), a file that is not wasm does not instantiate, a source with a type error does not build: in all three
 the old module runs on and its hash after 60 more ticks equals the run without any swap.
+
+Edge cases (#14): a missing file, an empty file, half of module B, a wasm32 module with no exports, module B built
+without `hs_ticks`, and a directory are each refused at instantiate, and the old module runs on with the hash of the
+run without a swap. A swap at tick 0 equals the new rule from the start (4010805202139106641); a swap onto the same
+build equals no swap (9325901733632264466); 24 swaps between A and B at random ticks (seed 14, 0 to 37 ticks apart,
+457 ticks) equal one module switching its rule at the same ticks (8952863874191663194), slowest swap 30.2 ms. The host
+requires `hs_tick_with` and `hs_ticks` among the exports: before, a module without `hs_ticks` was taken and every
+later reply broke.
 
 `hotswap-timing`, one line changed (the kick period), 4-core container shared with other builds, 3 runs:
 
