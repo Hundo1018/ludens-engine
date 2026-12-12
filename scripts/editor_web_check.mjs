@@ -1,0 +1,144 @@
+// Drive the editor GUI (#10, build/editor-web) in headless Chrome with real pointer events, then save its frames and journal.
+// usage: node scripts/editor_web_check.mjs <chrome> <url> <out-prefix> [timeout_s]
+// The page runs with ?manual: a frame happens only on window.game.step, so each pointer event lands in a known frame.
+// Steps: click scene-tree row 2 (select), drag the inspector's x field 50 canvas px right (move), Undo, Redo, Play,
+// 120 frames, Stop. Writes <prefix>_start.png, _moved.png, _playing.png, <prefix>_state.json (the final
+// window.game.state(): hash, selection, journal) and <prefix>_journal.txt (the journal as a `ludens script` file).
+// Exits non-zero when a step does not do what it should, the frames are blank, or the page logs an error.
+// scripts/editor_web_check.py runs it and replays the journal with `ludens-core script`.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
+
+const [chrome, url, prefix, timeoutS = '180'] = process.argv.slice(2);
+const profile = mkdtempSync(join(tmpdir(), 'editor-web-'));
+const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-sandbox', `--user-data-dir=${profile}`,
+  '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader',
+  '--window-size=1280,800', '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const done = (c) => { proc.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} process.exit(c); };
+setTimeout(() => { console.log('editor_web_check: timed out'); done(1); }, Number(timeoutS) * 1000);
+const port = await new Promise((res) => { let b = ''; proc.stderr.on('data', (d) => { b += d; const m = b.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//); if (m) res(m[1]); }); });
+const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${url}`, { method: 'PUT' })).json();
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r));
+let id = 0; const pending = new Map();
+const problems = [];
+ws.addEventListener('message', (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); }
+  if (m.method === 'Runtime.consoleAPICalled') {
+    const text = m.params.args.map((a) => a.value ?? a.description).join(' ');
+    console.log('console:', text);
+    if (/wgpu uncaptured error|app_frame:|app_step:/.test(text)) problems.push('browser console: ' + text.split('\n')[0]);
+  }
+  if (m.method === 'Runtime.exceptionThrown') { console.log('exception:', m.params.exceptionDetails.exception?.description); problems.push('page exception'); }
+});
+const send = (method, params = {}) => new Promise((r) => { pending.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+const js = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value;
+await send('Runtime.enable');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function png(w, h, rgba) {
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(t, 4); d.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + d.length)), 8 + d.length); return b; };
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; Buffer.from(rgba.buffer, rgba.byteOffset + y * w * 4, w * 4).copy(raw, y * (w * 4 + 1) + 1); }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+// One frame drawn and read back through the shell's frame capture (window.shell.capturePixels' path, kept as bytes).
+const GRAB = `(async () => {
+  const s = window.shell, x = s.x, app = s.app, c = document.querySelector('canvas');
+  x.app_request_capture(app);
+  for (let i = 0; i < 400 && x.app_capture_ptr(app) === 0n; i++) { window.game.step(1); await new Promise((r) => setTimeout(r, 30)); }
+  const p = x.app_capture_ptr(app); if (p === 0n) return null;
+  const pitch = x.app_capture_pitch(app), w = c.width, h = c.height;
+  const d = s.rt.bytes(p, pitch * h).slice(); x.app_capture_release(app);
+  let bin = ''; for (let i = 0; i < d.length; i += 8192) bin += String.fromCharCode(...d.subarray(i, i + 8192));
+  return { w, h, pitch, format: Number(x.app_format(app)), b64: btoa(bin) };
+})()`;
+const shots = {};
+async function shot(name) {
+  const r = await js(GRAB);
+  if (!r) { problems.push(`${name}: capture never completed`); return; }
+  const bytes = Buffer.from(r.b64, 'base64'); const rgba = new Uint8Array(r.w * r.h * 4);
+  const bgr = !url.includes('offscreen') && (r.format === 27 || r.format === 28);
+  for (let y = 0; y < r.h; y++) for (let xx = 0; xx < r.w; xx++) {
+    const o = y * r.pitch + xx * 4, q = (y * r.w + xx) * 4;
+    rgba[q] = bytes[o + (bgr ? 2 : 0)]; rgba[q + 1] = bytes[o + 1]; rgba[q + 2] = bytes[o + (bgr ? 0 : 2)]; rgba[q + 3] = 255;
+  }
+  writeFileSync(`${prefix}_${name}.png`, png(r.w, r.h, rgba));
+  const colours = new Set();
+  for (let q = 0; q < rgba.length; q += 4) colours.add((rgba[q] >> 3) << 10 | (rgba[q + 1] >> 3) << 5 | rgba[q + 2] >> 3);
+  shots[name] = { rgba, w: r.w, h: r.h };
+  if (colours.size < 30) problems.push(`${name}: only ${colours.size} colours, not a scene with panels`);
+  console.log(`${name}: ${r.w}x${r.h}, ${colours.size} colours`);
+}
+
+for (let i = 0; i < 200; i++) { if (await js('!!(window.game && window.shell && window.shell.app)')) break; await sleep(250); }
+const state = async () => JSON.parse(await js('JSON.stringify(window.game.state())'));
+const step = (n = 1) => js(`window.game.step(${n})`);
+// The first frames only set the GPU up (app_frame returns 0) and drop their input: a captured frame means it is drawing.
+await shot('start');
+// With ?manual the page's animation loop never runs, so nothing takes the start screen (#215) away; it would take the pointer.
+await js(`document.getElementById('splash')?.classList.add('gone')`);
+const canvas = await js(`(() => { const c = document.querySelector('canvas'), r = c.getBoundingClientRect(); return { w: c.width, h: c.height, left: r.left, top: r.top, cw: r.width, ch: r.height }; })()`);
+console.log('canvas', JSON.stringify(canvas));
+// canvas pixels -> page CSS pixels (the shell maps them back with offsetX * width / clientWidth)
+const css = (x, y) => ({ x: canvas.left + (x * canvas.cw) / canvas.w, y: canvas.top + (y * canvas.ch) / canvas.h });
+const mouse = async (type, x, y) => { const p = css(x, y); await send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }); };
+const hover = async (x, y) => { const p = css(x, y); await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'none', buttons: 0 }); await step(); };
+const click = async (x, y) => { await hover(x, y); await mouse('mousePressed', x, y); await step(); await mouse('mouseReleased', x, y); await step(); };
+// The layout of editor/gui.mojo (dock_rect) and editor/builtin_panels.mojo, in canvas pixels.
+const W = canvas.w, H = canvas.h, LEFT = 240, RIGHT = 300, TOP = 44;
+const BAR_Y = 22, PLAY_X = 44, UNDO_X = 124, REDO_X = 204;
+const treeRow = (i) => TOP + 30 + 13 + 26 * i;
+const field = { x: W - RIGHT + 8 + 24 + (RIGHT - 16 - 24) / 2, y: TOP + 34 + 24 + 24 + 32 + 26 + 13 };
+
+const s0 = await state();
+console.log('bodies', JSON.stringify(s0.bodies), 'hash', s0.hash);
+await click(LEFT / 2, treeRow(2));
+let s = await state();
+if (!(s.selection.length === 1 && s.selection[0] === s0.bodies[2])) problems.push(`tree click: selection ${JSON.stringify(s.selection)}, want [${s0.bodies[2]}]`);
+// drag the x field 50 px right over 5 frames: +1.0 m, one undo step
+await hover(field.x, field.y);
+await mouse('mousePressed', field.x, field.y); await step();
+for (let i = 1; i <= 5; i++) {
+  const p = css(field.x + 10 * i, field.y);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
+  await step();
+}
+await mouse('mouseReleased', field.x + 50, field.y); await step();
+const sMoved = await state();
+const moveLines = sMoved.journal.filter((l) => l.startsWith('move_body '));
+if (moveLines.length !== 1) problems.push(`drag: ${moveLines.length} move_body lines in the journal, want 1 (${JSON.stringify(sMoved.journal)})`);
+if (sMoved.hash === s0.hash) problems.push('drag: the world hash did not change');
+await shot('moved');
+await click(UNDO_X, BAR_Y);
+if ((await state()).hash !== s0.hash) problems.push('Undo: the hash is not the one before the drag');
+await click(REDO_X, BAR_Y);
+if ((await state()).hash !== sMoved.hash) problems.push('Redo: the hash is not the one after the drag');
+await click(PLAY_X, BAR_Y);
+if (!(await state()).playing) problems.push('Play: not playing');
+await step(120);
+await shot('playing');
+if ((await state()).hash === sMoved.hash) problems.push('playing: the world did not move');
+await click(PLAY_X, BAR_Y);
+const sEnd = await state();
+if (sEnd.playing || sEnd.hash !== sMoved.hash) problems.push(`Stop: playing ${sEnd.playing}, hash ${sEnd.hash}, want ${sMoved.hash}`);
+const differ = (a, b) => { let n = 0; for (let q = 0; q < a.length; q += 4) if (Math.abs(a[q] - b[q]) + Math.abs(a[q + 1] - b[q + 1]) + Math.abs(a[q + 2] - b[q + 2]) > 30) n++; return n; };
+if (shots.start && shots.moved) {
+  const n = differ(shots.start.rgba, shots.moved.rgba);
+  console.log(`start vs moved: ${n} pixels differ`);
+  if (n < 200) problems.push(`selecting and moving a body changed only ${n} pixels`);
+}
+console.log('journal:', JSON.stringify(sEnd.journal));
+console.log('refused:', sEnd.refused, JSON.stringify(sEnd.messages));
+writeFileSync(`${prefix}_state.json`, JSON.stringify(sEnd, null, 1));
+writeFileSync(`${prefix}_journal.txt`, sEnd.journal.join('\n') + '\n');
+for (const p of problems) console.log('PROBLEM:', p);
+console.log(problems.length ? `editor_web_check: FAIL (${problems.length})` : 'editor_web_check: PASS');
+done(problems.length ? 1 : 0);

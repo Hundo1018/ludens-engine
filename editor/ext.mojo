@@ -93,11 +93,21 @@ comptime DOCK_LEFT = 0
 comptime DOCK_RIGHT = 1
 comptime DOCK_BOTTOM = 2
 comptime DOCK_CENTER = 3
+comptime DOCK_TOP = 4  # a strip across the top (the toolbar)
 
 
 trait Panel(Defaultable, Deinitable):
+    """A panel of the editor GUI (#10). Stateless: what it keeps between frames goes in `ed.gui` (editor.state.GuiStore),
+    and what it changes it asks for with `ed.request(line)`, a command line the GUI runs through the command registry
+    after every panel has drawn (so a GUI session is a list of command lines `ludens script` can replay)."""
+
     @staticmethod
     def name() -> String: ...
+
+    @staticmethod
+    def source() -> String:
+        """The package that registers it; named by `ludens cmd --list`."""
+        return String()
 
     @staticmethod
     def dock() -> Int:
@@ -109,7 +119,30 @@ trait Panel(Defaultable, Deinitable):
         ...
 
 
-struct PanelRegistry[*Ps: Panel]:
+trait PanelSet:
+    """A set of panels the GUI lays out and draws (`PanelRegistry[...]`)."""
+
+    @staticmethod
+    def names() -> List[String]:
+        ...
+
+    @staticmethod
+    def docks() -> List[Int]:
+        ...
+
+    @staticmethod
+    def draw_all(mut ui: Ui, areas: List[Rect], mut ed: Editor) raises:
+        ...
+
+
+struct PanelRegistry[*Ps: Panel](PanelSet):
+    @staticmethod
+    def sources() -> List[String]:
+        var out = List[String]()
+        comptime for i in range(len(Self.Ps)):
+            out.append(Self.Ps[i].source())
+        return out^
+
     @staticmethod
     def names() -> List[String]:
         var out = List[String]()

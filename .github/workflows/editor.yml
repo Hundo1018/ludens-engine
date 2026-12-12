@@ -169,6 +169,17 @@ jobs:
       - name: "In-game console (#146): wasm64 under node, replay, photo pause, release module"
         if: matrix.group == '2'
         run: pixi run -e wasm test-console-web
+      - name: "Editor GUI (#10) in headless Chrome: panels driven by the pointer, the journal replayed by ludens-core script to the same hash"
+        if: matrix.group == '2'
+        timeout-minutes: 20
+        run: pixi run -e wasm editor-web-check
+      - name: Editor GUI frames
+        if: matrix.group == '2' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-gui-frames
+          path: build/shots/editor_*
+          if-no-files-found: ignore
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
         if: matrix.group == '3'
         run: pixi run -e wasm test-tables

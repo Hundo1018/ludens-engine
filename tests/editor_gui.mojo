@@ -1,0 +1,165 @@
+"""The editor GUI (ludens-engine #10): panels driven by a scripted pointer, natively, with no GPU.
+
+A click in the scene tree selects, a drag of a position field moves a body as one undo step, the toolbar undoes, redoes,
+plays and stops, a click in the viewport picks the body under the pointer. The GUI's journal (the command lines it ran)
+replayed through the CLI entry on the same scene gives the same world hash. `pixi run -e wasm test-editor`."""
+from editor.command import Standard, StandardPanels
+from editor.demo_scene import demo
+from editor.entry import cli_run_in
+from editor.gui import EditorGui, words
+from editor.state import Editor
+from game.camera_view import View
+from geometry.vec import Real
+from ui.draw import CMD_TEXT
+from ui.immediate import KEY_NONE
+
+comptime W: Float32 = 1280
+comptime H: Float32 = 720
+# where the widgets are on a 1280 x 720 canvas (editor/gui.mojo dock_rect, editor/builtin_panels.mojo)
+comptime PLAY_X: Float32 = 44
+comptime UNDO_X: Float32 = 124
+comptime REDO_X: Float32 = 204
+comptime BAR_Y: Float32 = 22
+comptime TREE_X: Float32 = 100
+comptime TREE_Y0: Float32 = 87  # the centre of row 0 (74 + 13)
+comptime FIELD_X: Float32 = 1142
+comptime FIELD_Y: Float32 = 197  # the x field; y is 30 below, z 60
+
+
+struct Check:
+    var passed: Int
+    var failed: Int
+
+    def __init__(out self):
+        self.passed = 0
+        self.failed = 0
+
+    def ok(mut self, cond: Bool, label: String):
+        if cond:
+            self.passed += 1
+            print("  [PASS]", label)
+        else:
+            self.failed += 1
+            print("  [FAIL]", label)
+
+
+def frame(mut gui: EditorGui, mut ed: Editor, x: Float32, y: Float32, down: Bool) raises -> Int:
+    """One GUI frame; returns how many draw commands it made."""
+    var dl = gui.frame[Standard, StandardPanels](ed, x, y, down, KEY_NONE, W, H)
+    return dl.count()
+
+
+def click(mut gui: EditorGui, mut ed: Editor, x: Float32, y: Float32) raises:
+    _ = frame(gui, ed, x, y, False)
+    _ = frame(gui, ed, x, y, True)
+    _ = frame(gui, ed, x, y, False)
+
+
+def drag(mut gui: EditorGui, mut ed: Editor, x0: Float32, y0: Float32, dx: Float32, steps: Int) raises:
+    _ = frame(gui, ed, x0, y0, False)
+    _ = frame(gui, ed, x0, y0, True)
+    for i in range(1, steps + 1):
+        _ = frame(gui, ed, x0 + dx * Float32(i) / Float32(steps), y0, True)
+    _ = frame(gui, ed, x0 + dx, y0, False)
+
+
+def replay(script: List[String]) raises -> Editor:
+    """The journal through the CLI entry on a fresh copy of the scene, as `ludens script` runs it."""
+    var ed = demo()
+    for line in script:
+        var w = words(line)
+        if w[0] == "undo":
+            _ = ed.undo()
+        elif w[0] == "redo":
+            _ = ed.redo()
+        else:
+            cli_run_in[Standard](ed, w)
+    return ed^
+
+
+def main() raises:
+    var c = Check()
+    StandardPanels.check()
+    c.ok(len(StandardPanels.names()) == 5, "five built-in panels, no name twice")
+
+    var ed = demo()
+    var gui = EditorGui()
+    var hs = ed.world.bodies()
+    var h0 = ed.world.hash()
+    var n = frame(gui, ed, 600, 300, False)
+    c.ok(n > 20, "a frame draws the panels (" + String(n) + " draw commands)")
+    var texts = 0
+    for cmd in gui.ui.list.cmds:
+        if cmd.kind == CMD_TEXT and cmd.text == "Inspector":
+            texts += 1
+    c.ok(texts == 1, "the inspector's title is drawn")
+
+    # ---- scene tree: a click on row 2 selects the body with handle hs[2]
+    click(gui, ed, TREE_X, TREE_Y0 + 26 * 2)
+    c.ok(len(ed.selection) == 1 and ed.selection[0] == hs[2], "a click on tree row 2 selects body #2")
+    c.ok(len(gui.journal) == 1 and gui.journal[0] == "select " + String(hs[2]), "the journal has the select line: " + (gui.journal[0] if len(gui.journal) > 0 else String("none")))
+
+    # ---- inspector: drag the x field 50 px right = +1.0 m, one undo step
+    var x0 = Float64(ed.world.state(hs[2]).pos[0])
+    var steps_before = len(ed.order)
+    drag(gui, ed, FIELD_X, FIELD_Y, 50, 10)
+    var x1 = Float64(ed.world.state(hs[2]).pos[0])
+    c.ok(abs(x1 - (x0 + 1.0)) < 2e-3, "a 50 px drag moves the body by 1.0 m in x (" + String(x0) + " -> " + String(x1) + ")")
+    c.ok(len(ed.order) == steps_before + 1, "the ten frames of the drag are one undo step (" + String(len(ed.order) - steps_before) + ")")
+    c.ok(len(gui.journal) == 2 and gui.journal[1].startswith("move_body " + String(hs[2]) + " "), "the drag leaves one move_body line: " + gui.journal[len(gui.journal) - 1])
+    var h_moved = ed.world.hash()
+    c.ok(h_moved != h0, "the move changed the world hash")
+
+    # ---- toolbar: undo, redo
+    click(gui, ed, UNDO_X, BAR_Y)
+    c.ok(ed.world.hash() == h0, "Undo puts the world hash back to before the drag")
+    click(gui, ed, REDO_X, BAR_Y)
+    c.ok(ed.world.hash() == h_moved, "Redo gives the hash after the drag again")
+
+    # ---- viewport: a click on the higher sphere picks it
+    var target = hs[len(hs) - 1]
+    var view = View(ed.orbit_camera(Real(W / H)), Real(W / H))
+    var sp = view.screen(ed.world.state(target).pos, Real(W), Real(H))
+    click(gui, ed, Float32(sp[0]), Float32(sp[1]))
+    c.ok(len(ed.selection) == 1 and ed.selection[0] == target, "a click on the sphere in the viewport selects it (pixel " + String(Int(sp[0])) + ", " + String(Int(sp[1])) + ")")
+    # a click where the ray meets nothing clears the selection
+    var empty_x = Float32(-1)
+    var empty_y = Float32(-1)
+    for yy in range(60, 200, 10):
+        for xx in range(260, 960, 40):
+            var ray = view.unproject(Real(xx), Real(yy), Real(W), Real(H))
+            if empty_x < 0 and ed.world.raycast(ray.origin, ray.dir, 1000.0).body < 0:
+                empty_x = Float32(xx)
+                empty_y = Float32(yy)
+    c.ok(empty_x >= 0, "the viewport has a pixel over empty space")
+    click(gui, ed, empty_x, empty_y)
+    c.ok(len(ed.selection) == 0, "a click on empty space clears the selection")
+
+    # ---- play in editor: Play, 300 frames, Stop: the world is exactly as before
+    var h_before_play = ed.world.hash()
+    click(gui, ed, PLAY_X, BAR_Y)
+    c.ok(ed.playing, "Play starts the world")
+    for _ in range(300):
+        _ = frame(gui, ed, 600, 300, False)
+    c.ok(ed.world.hash() != h_before_play, "the world moved while playing")
+    ed.request("move_body " + String(hs[2]) + " 0 5 0")
+    var refused = gui.refused
+    _ = frame(gui, ed, 600, 300, False)
+    c.ok(gui.refused == refused + 1 and len(ed.messages) > 0 and ed.messages[len(ed.messages) - 1].find("stop first") >= 0, "an edit while playing is refused and logged")
+    click(gui, ed, PLAY_X, BAR_Y)
+    c.ok(not ed.playing and ed.world.hash() == h_before_play, "Stop: the world hash is the one before Play")
+
+    # ---- the journal is a script: the CLI entry replays it to the same world
+    var script = String()
+    for l in gui.journal:
+        script += l + " | "
+    print("  journal:", script)
+    c.ok(len(gui.journal) == 9, "nine journal lines (select, move, undo, redo, select, deselect, play, tick, stop; none for the refused edit): " + String(len(gui.journal)))
+    var cli = replay(gui.journal)
+    c.ok(cli.world.hash() == ed.world.hash(), "GUI session == the same lines through the CLI entry (hash " + String(ed.world.hash()) + ")")
+    # the GUI keeps the world a drag left, the CLI too: the move survives the play/stop round trip
+    c.ok(abs(Float64(cli.world.state(hs[2]).pos[0]) - x1) < 1e-9, "the replayed body is where the drag left it")
+
+    print("editor_gui:", c.passed, "passed,", c.failed, "failed")
+    if c.failed > 0:
+        raise Error("editor_gui failed")

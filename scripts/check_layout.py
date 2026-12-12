@@ -53,7 +53,7 @@ RENDER_MODULES = {"render3d", "render_pass", "render_res", "primitive_pass", "me
 # what a game hands the renderer: draw items, the camera view, and its 2D scene and atlases (#191, game/scene2d.mojo)
 RENDER_GAME_ALLOWED = {"game.draw_item", "game.camera_view", "game.scene2d", "game.sprite_atlas"}
 CONCRETE_GAME = re.compile(r"^game\.\w+_mode$")  # R7: game.demo_mode; game.mode is the seam, not a game
-CONCRETE_GAME_IMPORTERS = {"app/main.mojo", "app/game_parity.mojo", "app/frame_budget.mojo", "app/sim_main.mojo", "app/frame_pacing_demo.mojo"}  # the shell and the four scripted runners
+CONCRETE_GAME_IMPORTERS = {"app/main.mojo", "app/shell_demo/shell_game.mojo", "app/game_parity.mojo", "app/frame_budget.mojo", "app/sim_main.mojo", "app/frame_pacing_demo.mojo"}  # the shell, the default build's game selector and the four scripted runners
 
 PRIVATE_WGPU = re.compile(r"^\s*(?:from|import)\s+(wgpu\._[\w.]*)", re.MULTILINE)
 EDITOR_SYMBOL = re.compile(r"\b(?:editor|ed|ui)_[A-Za-z0-9_]*")

@@ -14,7 +14,32 @@ comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
 from editor.graph import Graph, GraphHistory
 from embed.undo import UndoLog
 from embed.world import EmbedWorld
-from geometry.vec import Vec3
+from geometry.trig import cos, sin
+from geometry.vec import Real, Vec3
+from procedural.camera_math import CameraPose, look_rotation
+from std.collections import Dict
+
+
+struct GuiStore(Copyable, Movable):
+    """What the GUI keeps between frames for the panels (#10): a panel is stateless (`editor.ext.Panel.draw` takes
+    `self` read-only), so its scroll position, the field being dragged and the orbit camera live here, by name."""
+    var reals: Dict[String, Float64]
+
+    def __init__(out self):
+        self.reals = Dict[String, Float64]()
+
+    def get(self, key: String, default: Float64 = 0.0) -> Float64:
+        var v = self.reals.get(key)
+        return v.value() if v else default
+
+    def set(mut self, key: String, value: Float64):
+        self.reals[key] = value
+
+    def flag(self, key: String) -> Bool:
+        return self.get(key) != 0.0
+
+    def set_flag(mut self, key: String, on: Bool):
+        self.set(key, 1.0 if on else 0.0)
 
 
 struct Editor(Movable):
@@ -34,6 +59,10 @@ struct Editor(Movable):
     var steps_at_begin: Int
     var sheet_text: String  # the scene's event sheet as authored (bodies as `@<i>`); empty = none
     var asset_text: String  # the scene's `asset.<name> = <path>` rows as authored (editor.scene_text); empty = none
+    var gui: GuiStore  # panel state between frames (#10)
+    var requests: List[String]  # command lines a panel asked for this frame; the GUI runs them through the registry
+    var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
+    var merge_key: Int  # != 0 while a drag is going on: `begin` merges the drag's transactions into one undo step
 
     def __init__(out self, var world: EmbedWorld):
         self.world = world^
@@ -52,6 +81,10 @@ struct Editor(Movable):
         self.steps_at_begin = 0
         self.sheet_text = String()
         self.asset_text = String()
+        self.gui = GuiStore()
+        self.requests = List[String]()
+        self.request_keys = List[Int]()
+        self.merge_key = 0
 
     def __init__(out self, *, deinit move: Self):
         self.world = move.world^
@@ -70,6 +103,10 @@ struct Editor(Movable):
         self.steps_at_begin = move.steps_at_begin
         self.sheet_text = move.sheet_text^
         self.asset_text = move.asset_text^
+        self.gui = move.gui^
+        self.requests = move.requests^
+        self.request_keys = move.request_keys^
+        self.merge_key = move.merge_key
 
     # ---- play in editor: run the world, then put it back exactly as it was
 
@@ -96,6 +133,25 @@ struct Editor(Movable):
         self.world.load(self.play_blob)
         self.play_blob = List[UInt8]()
         self.playing = False
+
+    # ---- the GUI (#10): panels ask for commands, they do not run them
+
+    def request(mut self, line: String, drag: Int = 0):
+        """Queue a command line (`move_body 3 0 1 0`, `select 2`, `undo`); the GUI runs it through the registry after the
+        panels have drawn, exactly as `ludens script` would run the same line. `drag` != 0 names a continuous drag: its
+        edits merge into one undo step and the GUI keeps only its last line in the journal."""
+        self.requests.append(line)
+        self.request_keys.append(drag)
+
+    def orbit_camera(self, aspect: Real) -> CameraPose:
+        """The viewport's camera: it orbits (`cam.tx`, `cam.ty`, `cam.tz`) at `cam.dist` metres, `cam.yaw` and `cam.pitch` radians."""
+        var yaw = Real(self.gui.get("cam.yaw", 0.6))
+        var pitch = Real(self.gui.get("cam.pitch", 0.35))
+        var dist = Real(self.gui.get("cam.dist", 22.0))
+        var target = Vec3(Real(self.gui.get("cam.tx", 0.0)), Real(self.gui.get("cam.ty", 3.0)), Real(self.gui.get("cam.tz", 0.0)), 0.0)
+        var back = Vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch), 0.0)
+        var eye = target + back * dist
+        return CameraPose(eye, look_rotation(target - eye, Vec3(0.0, 1.0, 0.0, 0.0)), 0.9, aspect, 0.1, 400.0)
 
     # ---- selection
 
@@ -132,7 +188,7 @@ struct Editor(Movable):
             raise Error("edit refused while playing; stop first")
         if self.log.depth == 0:
             self.steps_at_begin = self.log.steps()
-        self.log.begin(name, merge_key)
+        self.log.begin(name, merge_key if merge_key != 0 else self.merge_key)
 
     def touch(mut self, h: Int64) raises:
         """Call before changing body `h` inside a transaction."""

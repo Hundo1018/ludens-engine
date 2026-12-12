@@ -5,7 +5,7 @@
 
 [[plugin]]
 package = "editor.builtin"
-commands = ["move_body", "play", "tick", "stop", "select"]
+commands = ["move_body", "play", "tick", "stop", "select", "deselect"]
 
 [[plugin]]
 package = "editor.builtin_curve"
@@ -18,3 +18,7 @@ commands = ["graph_add", "graph_set", "graph_connect", "graph_disconnect", "grap
 [[plugin]]
 package = "editor.builtin_anim_graph"
 graph_types = ["animation"]
+
+[[plugin]]
+package = "editor.builtin_panels"
+panels = ["toolbar", "scene_tree", "inspector", "log", "viewport"]

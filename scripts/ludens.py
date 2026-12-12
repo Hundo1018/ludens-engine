@@ -5,7 +5,7 @@
     ludens hash | list | check          the world hash, the bodies (index, handle, position), validate the scene
     ludens run <ticks> [-o OUT]         step the scene and print the world hash
     ludens cmd [-o OUT] <name> <args>   run one editor command on the scene, in place
-    ludens cmd --list                   every registered command and graph type, with its package (plugins.toml and the
+    ludens cmd --list                   every registered command, graph type and panel, with its package (plugins.toml and the
                                         project's `plugins = [...]` manifests; a name registered twice fails naming both)
     ludens script <file> [-o OUT]       run a file of commands (one per line, `#` comments, `undo`, `redo`)
     ludens import [FILE ...]            copy FILEs into the project's assets/, import every asset there (glTF, WAV)
@@ -354,7 +354,7 @@ def main() -> int:
     p.set_defaults(f=cmd_sim)
     p = sp.add_parser("cmd", help="run one editor command (in place)")
     p.add_argument("-o", "--output")
-    p.add_argument("--list", action="store_true", help="list every registered command and graph type with its package")
+    p.add_argument("--list", action="store_true", help="list every registered command, graph type and panel with its package")
     p.add_argument("rest", nargs=argparse.REMAINDER, metavar="name args")
     p.set_defaults(f=cmd_cmd)
     p = sp.add_parser("script", help="run a file of commands")

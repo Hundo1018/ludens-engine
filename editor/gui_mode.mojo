@@ -1,0 +1,148 @@
+"""The editor GUI as a `GameMode` (#10), so the engine's own shell runs it: `build/editor.wasm` is `AppOf[EditorMode, ...]`
+(app/main.mojo with `-I editor/shell`, scripts/build_wasm.sh `LUDENS_SHELL_GAME=editor/shell`), drawn by the same
+renderer, fed by the same input, in any shell that runs the game.
+
+The world is drawn as the game draws its own (`scene`: one box or sphere per body, the selection in orange) from the
+orbit camera (`Editor.orbit_camera`); the panels are the HUD (editor/gui.mojo, editor/builtin_panels.mojo). The right
+mouse button orbits, E / Q zoom in and out; Z undoes, Y redoes, P plays and stops.
+
+`state()` (`window.game.state()` in the page) carries the world hash and the GUI's journal, the command lines it ran:
+the browser check replays that journal with `ludens script` and compares the hash (scripts/editor_web_check.mjs)."""
+from editor.command import Standard, StandardPanels
+from editor.demo_scene import demo
+from editor.gui import EditorGui
+from editor.state import Editor
+from embed.scene_io import BODY_SPHERE, body_record
+from game.draw_item import DrawItem
+from game.game_input import GameInput
+from game.mode import GameMode
+from geometry.vec import Real, Vec3
+from procedural.camera_math import CameraPose
+from ui.draw import DrawList
+from ui.immediate import KEY_NONE
+from ui.sdf_font import FontMetrics
+
+comptime EDITOR_ACTIONS = """ludens-actions 1
+# The editor GUI's keys and its orbit drag (docs/input.md). The panels read the pointer itself.
+action orbit look
+action undo button
+action redo button
+action play button
+action zoom_in button
+action zoom_out button
+bind orbit mouse:drag2
+bind undo key:KeyZ
+bind redo key:KeyY
+bind play key:KeyP
+bind zoom_in key:KeyE
+bind zoom_out key:KeyQ
+"""
+
+comptime STATIC_COLOR = Vec3(0.42, 0.44, 0.48, 0.0)
+comptime BODY_COLOR = Vec3(0.30, 0.55, 0.85, 0.0)
+comptime SELECTED_COLOR = Vec3(1.0, 0.58, 0.12, 0.0)
+
+
+def _json(s: String) -> String:
+    var out = String('"')
+    for i in range(s.byte_length()):
+        var c = String(s[byte=i])
+        if c == '"' or c == "\\":
+            out += "\\" + c
+        elif c == "\n":
+            out += "\\n"
+        else:
+            out += c
+    return out + '"'
+
+
+struct EditorMode(GameMode):
+    var ed: Editor
+    var gui: EditorGui
+    var panels: DrawList  # the last frame's panels, handed to the host as the HUD
+
+    def __init__(out self, var ed: Editor):
+        self.ed = ed^
+        self.gui = EditorGui()
+        self.panels = DrawList()
+
+    @staticmethod
+    def create() raises -> Self:
+        return Self(demo())
+
+    def actions_text(self) -> String:
+        return String(EDITOR_ACTIONS)
+
+    def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
+        var g = self.ed.gui.copy()
+        if input.down("orbit"):
+            var pitch = g.get("cam.pitch", 0.35) + input.y("orbit") * 0.005
+            g.set("cam.yaw", g.get("cam.yaw", 0.6) - input.x("orbit") * 0.005)
+            g.set("cam.pitch", 1.45 if pitch > 1.45 else (-0.2 if pitch < -0.2 else pitch))
+        if input.pressed("zoom_in"):
+            g.set("cam.dist", max(2.0, g.get("cam.dist", 22.0) * 0.85))
+        if input.pressed("zoom_out"):
+            g.set("cam.dist", min(200.0, g.get("cam.dist", 22.0) / 0.85))
+        self.ed.gui = g^
+        if input.pressed("undo") and not self.ed.playing:
+            self.ed.request("undo")
+        if input.pressed("redo") and not self.ed.playing:
+            self.ed.request("redo")
+        if input.pressed("play"):
+            self.ed.request("stop" if self.ed.playing else "play")
+        var p = input.pointer
+        var w = Float32(p.width) if p.width > 0 else Float32(1280)
+        var h = Float32(p.height) if p.height > 0 else Float32(720)
+        self.panels = self.gui.frame[Standard, StandardPanels](self.ed, Float32(p.x), Float32(p.y), p.down, KEY_NONE, w, h)
+
+    def scene(mut self) raises -> List[DrawItem]:
+        var out = List[DrawItem]()
+        for hb in self.ed.world.bodies():
+            var rec = body_record(self.ed.world, hb)
+            var color = SELECTED_COLOR if self.ed.is_selected(hb) else (STATIC_COLOR if rec.is_static else BODY_COLOR)
+            var kind = 1 if rec.kind == BODY_SPHERE else 0
+            out.append(DrawItem(kind, rec.pos, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w), rec.size, color))
+        return out^
+
+    def camera(self) -> CameraPose:
+        var w = self.ed.gui.get("canvas.w", 1280.0)
+        var h = self.ed.gui.get("canvas.h", 720.0)
+        return self.ed.orbit_camera(Real(w / h))
+
+    def cues(mut self) -> List[Int]:
+        return List[Int]()
+
+    def sounds(self, rate: Int) -> List[List[Float32]]:
+        return List[List[Float32]]()
+
+    def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
+        var out = DrawList()
+        out.extend(self.panels)
+        return out^
+
+    def set_font_metrics(mut self, metrics: FontMetrics):
+        self.gui.ui.set_metrics(metrics)
+
+    def hash(self) -> UInt64:
+        return self.ed.world.hash()
+
+    def state(self) -> String:
+        """JSON: the world hash (decimal), its body handles, the selection, play and undo state, the journal and the log."""
+        var out = String('{"hash":"') + String(self.ed.world.hash()) + String('","tick":') + String(self.ed.world.tick)
+        out += String(',"playing":') + ("true" if self.ed.playing else "false")
+        out += String(',"can_undo":') + ("true" if self.ed.can_undo() else "false")
+        out += String(',"bodies":[')
+        var hs = self.ed.world.bodies()
+        for i in range(len(hs)):
+            out += ("," if i > 0 else "") + String(hs[i])
+        out += String('],"selection":[')
+        for i in range(len(self.ed.selection)):
+            out += ("," if i > 0 else "") + String(self.ed.selection[i])
+        out += String('],"journal":[')
+        for i in range(len(self.gui.journal)):
+            out += ("," if i > 0 else "") + _json(self.gui.journal[i])
+        out += String('],"messages":[')
+        for i in range(len(self.ed.messages)):
+            out += ("," if i > 0 else "") + _json(self.ed.messages[i])
+        out += String('],"refused":') + String(self.gui.refused) + String("}")
+        return out^

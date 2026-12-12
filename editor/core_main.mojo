@@ -9,7 +9,7 @@
     ludens-core script <scene> <file> [-o <out>]
     ludens-core gui-move <scene> <handle> <x> <y> <z> [-o <out>]
     ludens-core commands                  (the command names `cmd` and `script` accept, one per line)
-    ludens-core registry                  (`<point> <name> <package>` for every registered command and graph type)
+    ludens-core registry                  (`<point> <name> <package>` for every registered command, graph type and panel)
     ludens-core tables <schema> <table> [<schema> <table> ...]     validate data tables (#119); every error on stderr
     ludens-core tune   <schema> <table> <entry>.<field> <value> [...]   edit rows of a table in place, checked by the schema
     ludens-core import <out-dir> <root> <file> [...]   import asset files (paths relative to root) into out-dir (#12)
@@ -36,12 +36,13 @@ layer and `cmd` through the CLI entry, so a test can compare the two across proc
 
 Exit code: 0 ok, 1 error (message on stderr)."""
 from std.sys import argv, exit, stderr
-from editor.command import Standard, StandardGraphs
+from editor.command import Standard, StandardGraphs, StandardPanels
 from editor.graph import graph_from_text, graph_to_text
 from game.eventsheet import Sheet
 from game.table import Table, check_refs, schema_from_text, table_from_text, table_load
 from game.tuning import Tuner
 from editor.state import Editor
+from editor.demo_scene import demo
 from editor.entry import cli_run_in, gui_move_body_in
 from editor.scene_text import (
     GRAPH_PREFIX, curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines,
@@ -60,7 +61,6 @@ from platform.transport import NET_CLOSED, poll_bytes, send_bytes
 from platform.transport_tcp import TcpListener, TcpTransport
 from std.ffi import external_call
 
-comptime DEMO_DT = 1.0 / 60.0
 
 
 def hex16(v: UInt64) -> String:
@@ -196,18 +196,6 @@ def save(ed: Editor, path: String) raises:
         for msg in StandardGraphs.problems(ed.graph):
             print("warning: graph:", msg, file=stderr)
     write_file(path, scene_rows_to_text(rows))
-
-
-def demo() raises -> Editor:
-    """A floor and a stack of boxes and spheres over it: enough to run, edit and compare."""
-    var w = EmbedWorld(DEMO_DT, Vec3(0.0, -9.81, 0.0, 0.0))
-    w.set_solver(8, 4)
-    _ = w.add_box(Vec3(0.0, -1.0, 0.0, 0.0), Vec3(20.0, 1.0, 20.0, 0.0), 0.0, True)
-    for i in range(4):
-        _ = w.add_box(Vec3(Real(i % 2) * 1.2 - 0.6, 0.5 + Real(i) * 1.1, Real(i // 2) * 1.2 - 0.6, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
-    _ = w.add_sphere(Vec3(0.1, 6.0, 0.0, 0.0), 0.4, 2.0, False)
-    _ = w.add_sphere(Vec3(-0.4, 8.0, 0.2, 0.0), 0.3, 1.0, False)
-    return Editor(w^)
 
 
 def run_ticks(mut ed: Editor, n: Int) raises:
@@ -629,6 +617,11 @@ def run_command(args: List[String]) raises:
         var gsources = StandardGraphs.sources()
         for i in range(len(gnames)):
             print("graph_type", gnames[i], gsources[i])
+        StandardPanels.check()
+        var pnames = StandardPanels.names()
+        var psources = StandardPanels.sources()
+        for i in range(len(pnames)):
+            print("panel", pnames[i], psources[i])
     elif sub == "cmd":
         var dash = -1
         for i in range(len(args)):

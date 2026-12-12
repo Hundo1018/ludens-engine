@@ -107,3 +107,22 @@ struct Select(Command):
         if len(args) < 1 or len(args) > 2 or (len(args) == 2 and args[1] != "add"):
             raise Error("select: expected <handle> [add]")
         ed.select(Int64(Int(args[0])), len(args) == 2)
+
+
+struct Deselect(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "deselect"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """deselect: clear the selection (a click on empty space in the viewport)."""
+        if len(args) != 0:
+            raise Error("deselect: takes no arguments")
+        ed.clear_selection()

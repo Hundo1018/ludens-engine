@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 POINTS = ("commands", "panels", "drawers", "importers", "graph_types")
-CORE_POINT = {"command": "commands", "graph_type": "graph_types"}  # `ludens-core registry` names -> manifest keys
+CORE_POINT = {"command": "commands", "graph_type": "graph_types", "panel": "panels"}  # `ludens-core registry` names -> manifest keys
 
 
 def load(path: Path) -> list[tuple[str, str, str, str]]:

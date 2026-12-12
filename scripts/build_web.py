@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Assemble build/web: the wasm module, the shell's JS (TS stripped with node), and the shared host files.
 
-    build_web.py [--offline]    --offline adds the service worker that caches the build (scripts/offline_sw.py, #204)"""
+    build_web.py [--offline]    --offline adds the service worker that caches the build (scripts/offline_sw.py, #204)
+    build_web.py --editor       build/editor-web: the same shell around build/editor.wasm, the editor GUI (#10), with no
+                                music (`pixi run -e wasm build-editor-web`)"""
 import shutil
 import subprocess
 import sys
@@ -11,6 +13,7 @@ import ludens_wasm_rt
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build/web"
+EDITOR_OUT = ROOT / "build/editor-web"
 WGPU = ROOT / "build/deps/wgpu-mojo"
 MA = ROOT / "build/deps/miniaudio-mojo"
 STRIP = "import {stripTypeScriptTypes as s} from 'node:module';import fs from 'node:fs';" \
@@ -19,10 +22,16 @@ STRIP = "import {stripTypeScriptTypes as s} from 'node:module';import fs from 'n
 
 def main() -> None:
     offline = "--offline" in sys.argv[1:]
+    editor = "--editor" in sys.argv[1:]
+    out = EDITOR_OUT if editor else OUT
     subprocess.run([sys.executable, str(ROOT / "scripts/gen_exports.py"), "--check"], check=True)
+    build(out, ROOT / ("build/editor.wasm" if editor else "build/app.wasm"), music=not editor, offline=offline)
+
+
+def build(OUT: Path, module: Path, *, music: bool, offline: bool) -> None:  # noqa: N803 (the name the steps below use)
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
-    shutil.copy(ROOT / "build/app.wasm", OUT / "app.wasm")
+    shutil.copy(module, OUT / "app.wasm")  # the shell loads ./app.wasm whatever game the module holds
     for f in ("index.html", "worklet.js", "net_host.mjs", "os_host.mjs", "device_host.mjs", "crash_host.mjs", "game_hook.mjs", "view_refs.mjs",
               "services_fake.mjs", "web_services.mjs"):
         shutil.copy(ROOT / "shell/web" / f, OUT / f)
@@ -48,7 +57,8 @@ def main() -> None:
     import check_font_asset
     check_font_asset.write_built_license(OUT)  # the OFL requires the license and copyright with every copy
     import check_audio_asset
-    check_audio_asset.copy_to_build(OUT)  # the music (#120) and audio-LICENSE.txt
+    if music:
+        check_audio_asset.copy_to_build(OUT)  # the music (#120) and audio-LICENSE.txt
     shutil.copy(WGPU / "scripts/webgpu_enum_strings.json", OUT / "webgpu_enum_strings.json")
     shutil.copy(MA / "web/miniaudio_host.mjs", OUT / "miniaudio_host.mjs")
     for ts, js in (("app.ts", "app.js"), ("keys.ts", "keys.js"), ("record.ts", "record.js"), ("pad.ts", "pad.js"),
@@ -56,7 +66,7 @@ def main() -> None:
         subprocess.run(["node", "--input-type=module", "-e", STRIP, str(ROOT / "shell/web" / ts), str(OUT / js)], check=True)
     import third_party
     third_party.write("web", OUT)  # licenses of everything compiled or copied into the site (docs/third-party.md)
-    problems = check_font_asset.check_built(OUT) + check_audio_asset.check_built(OUT) + third_party.check_built(OUT) + third_party.check_assets(OUT)
+    problems = check_font_asset.check_built(OUT) + (check_audio_asset.check_built(OUT) if music else []) + third_party.check_built(OUT) + third_party.check_assets(OUT)
     if problems:
         sys.exit("build_web: " + "; ".join(problems))
     if offline:  # last, so the worker's file list and version cover every other file

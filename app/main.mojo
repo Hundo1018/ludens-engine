@@ -1,6 +1,6 @@
 """Shell entry: one Mojo program, the C-ABI below is only the JS face.
 
-`App` is `AppOf[DemoMode, DefaultPasses]`: the shell around one game (a `GameMode`, game/mode.mojo) drawn through one
+`App` is `AppOf[ShellGame, DefaultPasses]` (`ShellGame` is the demo game, or the editor GUI in build/editor.wasm): the shell around one game (a `GameMode`, game/mode.mojo) drawn through one
 render pipeline: a pass list (app/render_pass.mojo), a graph of post stages (app/post.mojo) and an aux pass list.
 Another game reuses this shell by naming its own types, e.g.
 `AppOf[MyMode, Then[ShadowPass, DefaultPasses], History[Stage[MyStyle]], Aux[NormalPasses]]` (docs/PIPELINES.md);
@@ -20,7 +20,7 @@ from frame_stats import (
     CTR_DRAWS, CTR_TRIANGLES, CTR_TEXTURE_BYTES, CTR_PARTICLES, CTR_BODIES, CTR_AI_AGENTS,
 )
 from perf_overlay import perf_overlay
-from game.demo_mode import DemoMode
+from shell_game import ShellGame  # the demo game (app/shell_demo), or the editor GUI (editor/shell): scripts/build_wasm.sh
 from game.mode import GameMode
 from game.transition import for_access
 from game.display import DisplaySettings, FrameCap
@@ -998,8 +998,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         return 1
 
 
-comptime App = AppOf[DemoMode, DefaultPasses]
-"""The shell the C-ABI exports: the demo game, the default passes."""
+comptime App = AppOf[ShellGame, DefaultPasses]
+"""The shell the C-ABI exports: the build's game (`ShellGame`: the demo game, or the editor GUI in `build/editor.wasm`), the
+default passes."""
 
 
 def _app(handle: UInt64) -> Pointer[App, MutUntrackedOrigin]:
