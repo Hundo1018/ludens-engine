@@ -8,7 +8,7 @@ has drawn, so what a person does in the GUI is a script `ludens script` replays 
 
 What a panel keeps between frames (the scroll position, the field being dragged, the orbit camera) is in `ed.gui`."""
 from editor.ext import DOCK_BOTTOM, DOCK_CENTER, DOCK_LEFT, DOCK_RIGHT, DOCK_STRIP, DOCK_TOP, Panel
-from editor.state import Editor
+from editor.state import Editor, kind_name, next_kind
 from embed.scene_io import BODY_BOX, BODY_SPHERE, body_record
 from game.camera_view import View, ViewRay
 from std.math import cos, sin
@@ -253,7 +253,8 @@ struct SceneTree(Panel):
 
 
 struct Inspector(Panel):
-    """The selected body: its shape and mass, and its position as three fields dragged sideways (one undo step a drag)."""
+    """The selected body: its shape and mass, its position as three fields dragged sideways (one undo step a drag), and
+    its material (`material_section`)."""
 
     def __init__(out self):
         pass
@@ -312,6 +313,83 @@ struct Inspector(Panel):
         ui.list.text(Rect(x, y, w, 22), "Velocity", TEXT, 14)
         y += 24
         ui.list.text(Rect(x, y, w, 22), String(round3(Float64(rec.vel[0]))) + "  " + String(round3(Float64(rec.vel[1]))) + "  " + String(round3(Float64(rec.vel[2]))), DIM, 14)
+        y += 32
+        material_section(ui, ed, h, x, y, w, editable)
+
+
+def free_material_name(ed: Editor) -> String:
+    """`mat1`, `mat2`, ...: the first one no material has."""
+    var i = 1
+    while ed.materials.find("mat" + String(i)) >= 0:
+        i += 1
+    return "mat" + String(i)
+
+
+def unit_field(mut ui: Ui, mut ed: Editor, key: String, bx: Float32, y: Float32, bw: Float32, value: Float64,
+               enabled: Bool) -> Tuple[Float64, Bool]:
+    """A drag_field whose box is `bx`, `bw` wide (its label drawn by the caller), its value kept in 0..1; True when
+    this frame's value is to be sent."""
+    var f = drag_field(ui, ed, key, Rect(bx - 24, y, bw + 24, ROW_H), "", value, enabled)
+    var v = min(1.0, max(0.0, f[0]))
+    return (v, (ed.gui.flag(key) or f[1]) and v != value)
+
+
+def material_section(mut ui: Ui, mut ed: Editor, h: Int64, x: Float32, y0: Float32, w: Float32, editable: Bool) raises:
+    """The selected body's material (#16): `<` / `>` step through none and every material, New makes one for this
+    body; the material's kind (a button that steps color, uv, triplanar, pbr), colour, roughness, metallic and texture
+    layer. Every change is a `material_set` / `body_material` line; a drag is one undo step."""
+    var y = y0
+    ui.list.text(Rect(x, y, w, 22), "Material", TEXT, 14)
+    y += 26
+    var names = List[String]()
+    names.append("none")
+    for d in ed.materials.defs:
+        names.append(d.name)
+    var cur = ed.materials.of_body(h)
+    var n = len(names)
+    if ui.button(Rect(x, y, 28, ROW_H), "<", editable and n > 1):
+        ed.request("body_material " + String(h) + " " + names[(cur + n) % n])
+    ui.list.text(Rect(x + 36, y, w - 36 - 100, ROW_H), names[cur + 1], TEXT, 14)
+    if ui.button(Rect(x + w - 96, y, 28, ROW_H), ">", editable and n > 1):
+        ed.request("body_material " + String(h) + " " + names[(cur + 2) % n])
+    if ui.button(Rect(x + w - 60, y, 60, ROW_H), "New", editable):
+        var name = free_material_name(ed)
+        ed.request("material_new " + name + " pbr")
+        ed.request("body_material " + String(h) + " " + name)
+    y += ROW_H + 6
+    if cur < 0:
+        return
+    var d = ed.materials.defs[cur].copy()
+    var set = "material_set " + d.name + " "
+    if ui.button(Rect(x, y, w, ROW_H), "kind: " + kind_name(d.kind), editable):
+        ed.request(set + "kind " + kind_name(next_kind(d.kind)))
+    y += ROW_H + 4
+    var drag = Int(ed.gui.get("drag.key"))
+    var lw: Float32 = 46  # the labels' column
+    var fw = (w - lw - 8) / 3
+    ui.list.text(Rect(x, y, lw, ROW_H), "color", DIM, 14)
+    var fr = unit_field(ui, ed, "mat.r", x + lw, y, fw, d.r, editable)
+    var fg = unit_field(ui, ed, "mat.g", x + lw + fw + 4, y, fw, d.g, editable)
+    var fb = unit_field(ui, ed, "mat.b", x + lw + 2 * (fw + 4), y, fw, d.b, editable)
+    if fr[1] or fg[1] or fb[1]:
+        var dragging = ed.gui.flag("mat.r") or ed.gui.flag("mat.g") or ed.gui.flag("mat.b")
+        ed.request(set + "color " + String(fr[0]) + " " + String(fg[0]) + " " + String(fb[0]), drag if dragging else 0)
+    y += ROW_H + 4
+    var hw = (w - 2 * lw - 8) / 2
+    ui.list.text(Rect(x, y, lw, ROW_H), "rough", DIM, 14)
+    var fro = unit_field(ui, ed, "mat.rough", x + lw, y, hw, d.roughness, editable)
+    if fro[1]:
+        ed.request(set + "roughness " + String(fro[0]), drag if ed.gui.flag("mat.rough") else 0)
+    ui.list.text(Rect(x + lw + hw + 8, y, lw, ROW_H), "metal", DIM, 14)
+    var fme = unit_field(ui, ed, "mat.metal", x + 2 * lw + hw + 8, y, hw, d.metallic, editable)
+    if fme[1]:
+        ed.request(set + "metallic " + String(fme[0]), drag if ed.gui.flag("mat.metal") else 0)
+    y += ROW_H + 4
+    ui.list.text(Rect(x, y, lw, ROW_H), "layer", DIM, 14)
+    var fl = drag_field(ui, ed, "mat.layer", Rect(x + lw - 24, y, w - lw + 24, ROW_H), "", Float64(d.layer), editable)
+    var layer = min(255, max(0, Int(fl[0] + 0.5)))
+    if (ed.gui.flag("mat.layer") or fl[1]) and layer != d.layer:
+        ed.request(set + "layer " + String(layer), drag if ed.gui.flag("mat.layer") else 0)
 
 
 struct LogPanel(Panel):

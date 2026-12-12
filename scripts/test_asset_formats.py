@@ -220,6 +220,14 @@ def main() -> int:
     check(t[:4] == b"LTEX" and struct.unpack_from("<IIII", t, 4) == (1, 8, 8, 4), "LTEX v1, 8 x 8, 4 levels (8, 4, 2, 1)")
     check(run(ASSETS / "convert_texture.py", "--selftest", OUT / "tiny_base.png", "--size", 8).returncode == 0,
           "--selftest passes")
+    # #16: the same input gives the same bytes, PNG and JPEG, run twice each (two processes)
+    from PIL import Image
+    Image.open(OUT / "tiny_base.png").convert("RGB").save(OUT / "tiny_base.jpg", quality=90)
+    for src in ("tiny_base.png", "tiny_base.jpg"):
+        a_out, b_out = OUT / (src + ".a.ltexture"), OUT / (src + ".b.ltexture")
+        ok = all(run(ASSETS / "convert_texture.py", OUT / src, o, "--size", 64).returncode == 0 for o in (a_out, b_out))
+        check(ok and a_out.read_bytes() == b_out.read_bytes(),
+              f"{src} converted twice at 64 x 64: the same {a_out.stat().st_size if ok else 0} bytes")
 
     print("convert_wav")
     wav = OUT / "tiny.wav"

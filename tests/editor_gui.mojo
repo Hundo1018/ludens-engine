@@ -9,6 +9,10 @@ from editor.entry import cli_run_in
 from editor.gui import EditorGui, words
 from editor.state import Editor
 from editor.scene_text import scene_rows_from_text
+from editor.scene_file import scene_text_of
+from editor.materials import materials_from_text
+from editor.reload import world_from_text
+from game.draw_item import MAT_COLOR, MAT_PBR, MAT_TRIPLANAR
 from embed.scene_io import body_record, import_scene, scene_from_fields
 from embed.world import EmbedWorld
 from physics.joints6 import JOINT_BROKEN
@@ -39,6 +43,17 @@ comptime STRIP_Y: Float32 = 606  # the timeline strip's centre (H - 96 - 36 + 18
 comptime PAUSE_X: Float32 = 288
 comptime TRACK_X: Float32 = 336  # the timeline track: 240 + 8 + 80 + 8
 comptime TRACK_W: Float32 = 516  # 740 - 104 - 120
+# the inspector's material section (#16) under a selected body
+comptime MAT_ROW_Y: Float32 = 377  # `<` name `>` New
+comptime MAT_PREV_X: Float32 = 1002
+comptime MAT_NEXT_X: Float32 = 1190
+comptime MAT_NEW_X: Float32 = 1242
+comptime MAT_KIND_Y: Float32 = 409
+comptime MAT_FIELD_X: Float32 = 1150  # the kind button
+comptime MAT_RED_X: Float32 = 1072  # colour: red, green, blue side by side on one row
+comptime MAT_RED_Y: Float32 = 439
+comptime MAT_ROUGH_X: Float32 = 1080  # roughness and metallic on the next row, the layer on the one after
+comptime MAT_ROUGH_Y: Float32 = 469
 
 
 struct Check:
@@ -186,6 +201,7 @@ def main() raises:
     timeline(c)
     typing(c)
     scaling(c)
+    materials(c)
     print("editor_gui:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_gui failed")
@@ -438,3 +454,100 @@ def scaling(mut c: Check) raises:
     _ = frame(gj, ej, 600, 300, False)
     c.ok(gj.refused == 1 and ej.world.hash() == hj and ej.messages[len(ej.messages) - 1].find("joint") >= 0,
          "resize_body on a hinged body is refused: " + ej.messages[len(ej.messages) - 1])
+
+
+def materials(mut c: Check) raises:
+    """Materials (#16): New in the inspector makes a pbr material for the selected body, the kind button steps it, a drag
+    of the red field is one undo step, `<` / `>` step through the materials; the bodies are drawn with them; the journal
+    through the CLI entry gives the same material rows; the rows survive a save and a load; bad lines are refused and
+    change nothing."""
+    var ed = demo()
+    var gui = EditorGui()
+    var hs = ed.world.bodies()
+    var body = hs[2]
+    click(gui, ed, TREE_X, TREE_Y0 + 26 * 2)
+    click(gui, ed, MAT_NEW_X, MAT_ROW_Y)
+    c.ok(len(ed.materials.defs) == 1 and ed.materials.defs[0].name == "mat1" and ed.materials.of_body(body) == 0
+         and ed.materials.defs[0].kind == MAT_PBR, "New: material mat1 (pbr), and the selected body uses it")
+    c.ok(gui.journal[len(gui.journal) - 2] == "material_new mat1 pbr" and gui.journal[len(gui.journal) - 1] == "body_material " + String(body) + " mat1",
+         "New leaves two lines: " + gui.journal[len(gui.journal) - 2] + " | " + gui.journal[len(gui.journal) - 1])
+    var mode = EditorMode(demo())
+    mode.ed = replay(gui.journal)
+    var items = mode.scene()
+    var drawn = 0
+    for it in items:
+        if it.material == MAT_PBR and abs(it.roughness - 0.5) < 1e-6:
+            drawn += 1
+    c.ok(drawn == 1, "the body is drawn with the pbr material (" + String(drawn) + " item)")
+    click(gui, ed, MAT_FIELD_X, MAT_KIND_Y)
+    c.ok(ed.materials.defs[0].kind == MAT_COLOR, "the kind button steps pbr -> color")
+    click(gui, ed, MAT_FIELD_X, MAT_KIND_Y)
+    click(gui, ed, MAT_FIELD_X, MAT_KIND_Y)
+    c.ok(ed.materials.defs[0].kind == MAT_TRIPLANAR, "two more clicks: color -> uv -> triplanar")
+    var steps = len(ed.order)
+    drag(gui, ed, MAT_RED_X, MAT_RED_Y, -10, 5)  # 10 px left = -0.2
+    var r = ed.materials.defs[0].r
+    c.ok(abs(r - 0.6) < 1e-9, "a 10 px drag left takes red from 0.8 to 0.6 (" + String(r) + ")")
+    c.ok(len(ed.order) == steps + 1, "the drag is one undo step (" + String(len(ed.order) - steps) + ")")
+    drag(gui, ed, MAT_ROUGH_X, MAT_ROUGH_Y, 100, 5)  # roughness: +2.0, kept at 1
+    c.ok(ed.materials.defs[0].roughness == 1.0, "a roughness drag past 1 stops at 1 (" + String(ed.materials.defs[0].roughness) + ")")
+    click(gui, ed, UNDO_X, BAR_Y)
+    c.ok(ed.materials.defs[0].roughness == 0.5 and abs(ed.materials.defs[0].r - 0.6) < 1e-9, "Undo takes the roughness drag back, not the red one")
+    click(gui, ed, REDO_X, BAR_Y)
+    c.ok(ed.materials.defs[0].roughness == 1.0, "Redo puts it back")
+    click(gui, ed, MAT_PREV_X, MAT_ROW_Y)
+    c.ok(ed.materials.of_body(body) < 0, "`<` from mat1 is none")
+    click(gui, ed, MAT_NEXT_X, MAT_ROW_Y)
+    c.ok(ed.materials.of_body(body) == 0, "`>` from none is mat1")
+    var cli = replay(gui.journal)
+    var mine = ed.materials.text(ed.world.bodies())
+    c.ok(cli.materials.text(cli.world.bodies()) == mine and mine.byte_length() > 0, "the journal through the CLI entry gives the same material rows:\n" + mine)
+
+    # save and load: the material rows and which body uses them come back
+    var text = scene_text_of(ed)
+    var w = world_from_text(text)
+    var loaded = materials_from_text(text, w.bodies())
+    c.ok(loaded.text(w.bodies()) == mine, "the saved scene loads with the same material rows")
+    c.ok(loaded.of_body(w.bodies()[2]) == 0, "body #2 of the loaded scene uses mat1")
+
+    # refused lines change nothing
+    var before = ed.materials.copy()
+    var n_order = len(ed.order)
+    var bad = List[String]()
+    bad.append("material_new mat1")
+    bad.append("material_new a.b")
+    bad.append("material_new m2 shiny")
+    bad.append("material_set mat1 color 1 0 2")
+    bad.append("material_set mat1 roughness x")
+    bad.append("material_set mat1 layer 300")
+    bad.append("material_set mat1 gloss 1")
+    bad.append("material_set nope roughness 1")
+    bad.append("body_material " + String(body) + " nope")
+    bad.append("body_material 999999 mat1")
+    var refused = gui.refused
+    for l in bad:
+        ed.request(l)
+    _ = frame(gui, ed, 600, 300, False)
+    c.ok(gui.refused == refused + len(bad) and ed.materials == before and len(ed.order) == n_order,
+         String(len(bad)) + " bad material lines refused, nothing changed: " + ed.messages[len(ed.messages) - 1])
+    # delete: the body goes back to no material, and Undo brings both back
+    ed.request("material_delete mat1")
+    _ = frame(gui, ed, 600, 300, False)
+    c.ok(len(ed.materials.defs) == 0 and ed.materials.of_body(body) < 0, "material_delete removes it and its use")
+    click(gui, ed, UNDO_X, BAR_Y)
+    c.ok(ed.materials == before, "Undo brings the material and its body back")
+    # ?scene=materials-100: 100 boxes, a material each, drawn with it; an unknown scene is refused
+    var grid = EditorMode(demo())
+    _ = grid.reset(0, "materials-100")
+    var gi = grid.scene()
+    var kinds = List[Int](length=5, fill=0)
+    for it in gi:
+        kinds[it.material] += 1
+    c.ok(len(grid.ed.materials.defs) == 100 and len(gi) == 101 and kinds[0] == 26 and kinds[1] == 25 and kinds[2] == 25 and kinds[4] == 25,
+         "materials-100: 100 materials, 101 items (floor + 100), 25 each of color, uv, triplanar, pbr (" + String(kinds[0] - 1) + " " + String(kinds[1]) + " " + String(kinds[2]) + " " + String(kinds[4]) + ")")
+    var refused_scene = False
+    try:
+        _ = grid.reset(0, "materials-101")
+    except:
+        refused_scene = True
+    c.ok(refused_scene, "materials-101 is refused (1..100)")

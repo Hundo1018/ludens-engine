@@ -17,8 +17,11 @@ All three kinds are this format's rows: `scene_rows_from_text` leaves out every 
 
 A scene names the assets it uses (#12, #15) as rows `asset.<name> = <source path>`, the path relative to the project
 and imported by `ludens import`. `scene_asset_rows` returns them, and `ludens pack` puts exactly the artifacts of these
-sources in a build."""
+sources in a build.
+
+Materials (#16) are rows `material.<name>.<field>` (editor/materials.mojo, `materials_from_text`)."""
 from geometry.vec import Real, Vec3
+from editor.materials import MATERIAL_PREFIX
 from embed.scene_io import SceneField
 
 comptime SCENE_HEADER = "# ludens scene: one `path = value` row per line\n"
@@ -29,7 +32,7 @@ comptime ASSET_PREFIX = "asset."
 
 
 def _editor_row(key: String) -> Bool:
-    return key.startswith(SHEET_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX)
+    return key.startswith(SHEET_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX) or key.startswith(MATERIAL_PREFIX)
 
 
 def scene_rows_to_text(rows: List[SceneField]) -> String:

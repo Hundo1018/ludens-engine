@@ -288,16 +288,23 @@ play ran (ludens-core 17.39 `seek`), so frame k after a seek is bit for bit fram
 field (a press that moves less than 4 px) types into it: digits, `-` and `.`, Backspace, Enter or a press elsewhere
 commits one `move_body`, Escape cancels; the other shortcuts wait while a field is typed into.
 
-Measured: `tests/editor_gui.mojo` (62 checks: an arrow drag to the screen point of 2 L along X moves the body L on X
+Measured: `tests/editor_gui.mojo` (82 checks: an arrow drag to the screen point of 2 L along X moves the body L on X
 only, a 40 px ring drag turns it 0.4 rad, each is one undo step; Delete on a hinged body removes the joint and Undo
 restores the hash; the journal through the CLI entry gives the same hash; the saved text loads back with the same
 bodies; seeks to frames 0, 1, 29, 30, 31, 59, 60, 61, 99, 100 and 3 each give that frame's hash of a 100-frame run,
 and Resume from 3 gives frame 13's; a box's x square dragged to twice its distance doubles half x in one undo step,
 a sphere's dragged halfway in halves the radius; typed 2.5 + Enter is one undo step, Escape and Backspace work, and through
-`EditorMode` the Digit keys type while Z does not undo), and `editor-web-check` in Chrome with real pointer and key
+`EditorMode` the Digit keys type while Z does not undo; the material section below), and `editor-web-check` in Chrome with real pointer and key
 events (select, drag a field, Undo, Redo, Play, 120 frames, Pause, a timeline drag to frame 40, Resume, Stop, a typed
-3.25, Box, Save): the page's hash `5b72524267a762bd` (wasm64) equals the hash `ludens-core script` gives on the 11-line
-journal (native), and the hash of the scene file Save wrote, loaded by `ludens-core` (native).
+3.25, New material, its kind, a colour drag, Box, Save): the page's hash `5b72524267a762bd` (wasm64) equals the hash
+`ludens-core script` gives on the 15-line journal (native), and the hash of the scene file Save wrote, loaded by
+`ludens-core` (native); the file's material rows equal the native replay's.
+
+Materials (#16): the inspector's Material section names the selected body's material and edits it (kind, colour,
+roughness, metallic, texture layer) through `material_new`, `material_set`, `material_delete` and `body_material`; a
+scene keeps them as `material.<name>.<field>` rows. `?scene=materials-<n>` opens n boxes with a material each. Rows,
+commands and the measured `wgpu*` calls per frame with 0 / 1 / 10 / 100 materials (25, 25, 34, 34):
+[docs/materials.md](docs/materials.md), `pixi run -e wasm material-calls`.
 
 Not done yet (#10): opening a scene from the GUI (it needs the open dialog of #334 handed to a `GameMode`), resizing
 a body a joint holds.

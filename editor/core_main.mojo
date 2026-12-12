@@ -57,6 +57,7 @@ from physics.capture import CaptureReader, verify
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
 from editor.importers import BuiltinImporters, GlbImporter, GltfImporter, WavImporter, artifact_kind
 from editor.cvar import CVarSet
+from editor.materials import materials_from_text
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
 from platform.transport_tcp import TcpListener, TcpTransport
@@ -107,6 +108,7 @@ def load(path: String) raises -> Editor:
         var ed = Editor(w^)
         ed.sheet_text = scene_sheet_from_text(text)
         ed.asset_text = scene_asset_text(text)
+        ed.materials = materials_from_text(text, ed.world.bodies())
         ed.curve = curve_from_text(text)
         var graph_rows = numbered_rows(text, GRAPH_PREFIX)
         if len(graph_rows) > 0:
@@ -375,6 +377,7 @@ struct Session(Movable):
                 raise Error("usage: reload <scene file>")
             var text = read_file(w[1])
             reload_scene(self.ed, text)
+            self.ed.materials = materials_from_text(text, self.ed.world.bodies())
             self.ed.sheet_text = scene_sheet_from_text(text)
             self.ed.asset_text = scene_asset_text(text)
             self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()

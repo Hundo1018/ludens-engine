@@ -16,6 +16,10 @@ package = "editor.builtin_graph"
 commands = ["graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove", "graph_type"]
 
 [[plugin]]
+package = "editor.builtin_material"
+commands = ["material_new", "material_set", "material_delete", "body_material"]
+
+[[plugin]]
 package = "editor.builtin_anim_graph"
 graph_types = ["animation"]
 

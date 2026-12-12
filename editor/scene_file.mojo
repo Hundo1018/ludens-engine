@@ -1,5 +1,5 @@
 """A scene as the text `ludens` reads and writes: the world's rows (`embed.scene_io`), then the editor's own rows (event
-sheet, assets, curve, node graph; editor/scene_text.mojo). `ludens-core` writes it to a file (editor/core_main.mojo
+sheet, assets, materials, curve, node graph; editor/scene_text.mojo). `ludens-core` writes it to a file (editor/core_main.mojo
 `save`); the editor GUI hands it to the shell as a download (Save in the toolbar, #10)."""
 from editor.graph import graph_to_text
 from editor.scene_text import GRAPH_PREFIX, curve_to_rows, lines_to_rows, scene_asset_rows, scene_rows_to_text, sheet_to_rows
@@ -12,6 +12,8 @@ def scene_text_of(ed: Editor) raises -> String:
     for r in sheet_to_rows(ed.sheet_text):  # the scene's event sheet goes back out as authored
         rows.append(r.copy())
     for r in scene_asset_rows(ed.asset_text):  # and the assets it names
+        rows.append(r.copy())
+    for r in ed.materials.rows(ed.world.bodies()):
         rows.append(r.copy())
     for r in curve_to_rows(ed.curve):
         rows.append(r.copy())

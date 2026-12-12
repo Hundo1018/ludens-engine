@@ -2,7 +2,8 @@
 (app/main.mojo with `-I editor/shell`, scripts/build_wasm.sh `LUDENS_SHELL_GAME=editor/shell`), drawn by the same
 renderer, fed by the same input, in any shell that runs the game.
 
-The world is drawn as the game draws its own (`scene`: one box or sphere per body, the selection in orange) from the
+The world is drawn as the game draws its own (`scene`: one box or sphere per body, the selection in orange; a body with a material (#16,
+editor/materials.mojo) is drawn with its shading model, colour, roughness, metallic and texture layer, the selection tinted) from the
 orbit camera (`Editor.orbit_camera`); the panels are the HUD (editor/gui.mojo, editor/builtin_panels.mojo). The right
 mouse button orbits, E / Q zoom in and out; Z undoes, Y redoes, P plays and stops, Space pauses and resumes, X deletes
 the selection. A clicked inspector field takes digits, `-`, `.`, Backspace, Enter and Escape; the other keys wait.
@@ -10,7 +11,7 @@ the selection. A clicked inspector field takes digits, `-`, `.`, Backspace, Ente
 `state()` (`window.game.state()` in the page) carries the world hash and the GUI's journal, the command lines it ran:
 the browser check replays that journal with `ludens script` and compares the hash (scripts/editor_web_check.mjs)."""
 from editor.command import Standard, StandardPanels
-from editor.demo_scene import demo
+from editor.demo_scene import demo, material_grid
 from editor.gui import EditorGui
 from editor.state import Editor
 from embed.scene_io import BODY_SPHERE, body_record
@@ -93,6 +94,18 @@ struct EditorMode(GameMode):
     def create() raises -> Self:
         return Self(demo())
 
+    def reset(mut self, seed: UInt64, scene: String) raises -> Bool:
+        """`?scene=`: "" the demo scene, `materials-<n>` (1..100) `n` boxes with a material each (#16). (Not `demo`: the
+        web shell reads a `demo` anywhere in the URL as its own demo mode.)"""
+        if scene.byte_length() == 0:
+            self.ed = demo()
+        elif scene.startswith("materials-"):
+            self.ed = material_grid(Int(String(scene[byte=10:])))
+        else:
+            raise Error("editor: no scene `" + scene + "` (\"\" or materials-<n>)")
+        self.gui = EditorGui()
+        return True
+
     def actions_text(self) -> String:
         return String(EDITOR_ACTIONS) + _digit_actions()
 
@@ -147,9 +160,20 @@ struct EditorMode(GameMode):
         var out = List[DrawItem]()
         for hb in self.ed.world.bodies():
             var rec = body_record(self.ed.world, hb)
-            var color = SELECTED_COLOR if self.ed.is_selected(hb) else (STATIC_COLOR if rec.is_static else BODY_COLOR)
             var kind = 1 if rec.kind == BODY_SPHERE else 0
-            out.append(DrawItem(kind, rec.pos, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w), rec.size, color))
+            var m = self.ed.materials.of_body(hb)
+            if m < 0:
+                var color = SELECTED_COLOR if self.ed.is_selected(hb) else (STATIC_COLOR if rec.is_static else BODY_COLOR)
+                out.append(DrawItem(kind, rec.pos, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w), rec.size, color))
+                continue
+            ref d = self.ed.materials.defs[m]
+            var color = Vec3(Real(d.r), Real(d.g), Real(d.b), 0.0)
+            if self.ed.is_selected(hb):  # the selection keeps its material, tinted toward the selection colour
+                color = color * 0.5 + SELECTED_COLOR * 0.5
+            out.append(DrawItem(
+                kind, rec.pos, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w), rec.size, color,
+                material=d.kind, layer=d.layer, roughness=Float32(d.roughness), metallic=Float32(d.metallic),
+            ))
         return out^
 
     def camera(self) -> CameraPose:

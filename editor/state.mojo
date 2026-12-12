@@ -11,8 +11,10 @@ from editor.curve import CurveStep, CURVE_INSERT, CURVE_MOVE, CURVE_REMOVE  # th
 comptime STEP_WORLD = 0  # an undo transaction on the world (UndoLog)
 comptime STEP_CURVE = 1  # a curve edit (CurveStep)
 comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
+comptime STEP_MATERIAL = 3  # a material table snapshot (#16)
 comptime SNAP_EVERY = 30  # play frames between the timeline's snapshots: a seek runs at most this many frames
 from editor.graph import Graph, GraphHistory
+from editor.materials import MaterialDef, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
 from embed.undo import UndoLog
 from embed.world import EmbedWorld
 from geometry.trig import cos, sin
@@ -76,6 +78,10 @@ struct Editor(Movable):
     var requests: List[String]  # command lines a panel asked for this frame; the GUI runs them through the registry
     var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
     var merge_key: Int  # != 0 while a drag is going on: `begin` merges the drag's transactions into one undo step
+    var materials: MaterialTable  # the scene's materials and which body uses which (#16)
+    var mat_past: List[MaterialTable]  # the table before each material step, oldest first
+    var mat_future: List[MaterialTable]
+    var mat_keys: List[Int]  # the drag key of each step in mat_past (0 = none): a drag is one step
 
     def __init__(out self, var world: EmbedWorld):
         self.world = world^
@@ -101,6 +107,10 @@ struct Editor(Movable):
         self.requests = List[String]()
         self.request_keys = List[Int]()
         self.merge_key = 0
+        self.materials = MaterialTable()
+        self.mat_past = List[MaterialTable]()
+        self.mat_future = List[MaterialTable]()
+        self.mat_keys = List[Int]()
 
     def __init__(out self, *, deinit move: Self):
         self.world = move.world^
@@ -126,6 +136,10 @@ struct Editor(Movable):
         self.requests = move.requests^
         self.request_keys = move.request_keys^
         self.merge_key = move.merge_key
+        self.materials = move.materials^
+        self.mat_past = move.mat_past^
+        self.mat_future = move.mat_future^
+        self.mat_keys = move.mat_keys^
 
     # ---- play in editor: run the world, then put it back exactly as it was
 
@@ -266,6 +280,7 @@ struct Editor(Movable):
         self.order.append(kind)
         self.redo_order = List[Int]()
         self.curve_future = List[CurveStep]()
+        self.mat_future = List[MaterialTable]()
         if kind != STEP_GRAPH:
             self.graph_hist.future = List[String]()
             self.graph_hist.last_key = String()  # a drag does not merge across an unrelated step
@@ -276,6 +291,9 @@ struct Editor(Movable):
         self.curve_past = List[CurveStep]()
         self.curve_future = List[CurveStep]()
         self.graph_hist = GraphHistory()
+        self.mat_past = List[MaterialTable]()
+        self.mat_future = List[MaterialTable]()
+        self.mat_keys = List[Int]()
         self.order = List[Int]()
         self.redo_order = List[Int]()
 
@@ -329,6 +347,34 @@ struct Editor(Movable):
             self.order.append(STEP_GRAPH)
             self.redo_order = List[Int]()
             self.curve_future = List[CurveStep]()
+            self.mat_future = List[MaterialTable]()
+
+    # ---- materials (#16): snapshot steps in the same history; a command edits a copy and hands it here
+
+    def material_commit(mut self, var edited: MaterialTable) raises:
+        """Make `edited` the material table, as one undo step. Inside a drag (`merge_key` != 0) the steps of that drag
+        merge into one; a drag back to where it started leaves no step. An unchanged table adds no step."""
+        if self.playing:
+            raise Error("edit refused while playing; stop first")
+        if edited == self.materials:
+            return
+        var n = len(self.mat_past)
+        var merge = (
+            self.merge_key != 0 and len(self.order) > 0 and self.order[len(self.order) - 1] == STEP_MATERIAL and n > 0
+            and self.mat_keys[n - 1] == self.merge_key and len(self.redo_order) == 0
+        )
+        if merge:
+            if self.mat_past[n - 1] == edited:  # dragged back to where it started
+                self.materials = self.mat_past.pop()
+                _ = self.mat_keys.pop()
+                _ = self.order.pop()
+                return
+            self.materials = edited^
+            return
+        self.mat_past.append(self.materials.copy())
+        self.mat_keys.append(self.merge_key)
+        self.materials = edited^
+        self._new_step(STEP_MATERIAL)
 
     def _curve_apply(mut self, st: CurveStep, forward: Bool) raises:
         if st.op == CURVE_MOVE:
@@ -349,6 +395,10 @@ struct Editor(Movable):
         elif kind == STEP_GRAPH:
             if not self.graph_hist.undo(self.graph):
                 return False
+        elif kind == STEP_MATERIAL:
+            self.mat_future.append(self.materials.copy())
+            self.materials = self.mat_past.pop()
+            _ = self.mat_keys.pop()
         else:
             var st = self.curve_past.pop()
             self._curve_apply(st, False)
@@ -367,6 +417,10 @@ struct Editor(Movable):
         elif kind == STEP_GRAPH:
             if not self.graph_hist.redo(self.graph):
                 return False
+        elif kind == STEP_MATERIAL:
+            self.mat_past.append(self.materials.copy())
+            self.mat_keys.append(0)
+            self.materials = self.mat_future.pop()
         else:
             var st = self.curve_future.pop()
             self._curve_apply(st, True)
@@ -387,4 +441,6 @@ struct Editor(Movable):
         var k = self.order[len(self.order) - 1]
         if k == 0:
             return self.log.undo_name()
+        if k == STEP_MATERIAL:
+            return String("material")
         return String("graph") if k == 2 else String("curve")

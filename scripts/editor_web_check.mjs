@@ -156,6 +156,25 @@ await key('Digit3', '3', 51); await key('Period', '.', 190); await key('Digit2',
 const sTyped = await state();
 const typedLine = sTyped.journal[sTyped.journal.length - 1] || '';
 if (!typedLine.startsWith(`move_body ${s0.bodies[2]} 3.25 `) || sTyped.journal.length !== sEnd.journal.length + 1) problems.push(`typing 3.25 + Enter: last journal line ${JSON.stringify(typedLine)}, ${sTyped.journal.length - sEnd.journal.length} new lines (want 1)`);
+// materials (#16): New in the inspector (a pbr material for body 2), the kind button once (pbr -> color), the red field
+// dragged 10 px left (0.8 -> 0.6, one line). editor_web_check.py compares the saved material rows with the native replay's.
+const insp = { x: W - RIGHT + 8, w: RIGHT - 16 }, MAT_ROW_Y = TOP + 333, MAT_KIND_Y = MAT_ROW_Y + 32, MAT_RED_Y = MAT_KIND_Y + 30;
+const nBefore = (await state()).journal.length;
+await click(insp.x + insp.w - 30, MAT_ROW_Y);
+await click(insp.x + insp.w / 2, MAT_KIND_Y);
+const red = { x: insp.x + 46 + (insp.w - 46 - 8) / 6, y: MAT_RED_Y };  // red, green, blue share one row
+await hover(red.x, red.y);
+await mouse('mousePressed', red.x, red.y); await step();
+for (let i = 1; i <= 5; i++) {
+  const p = css(red.x - 2 * i, red.y);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
+  await step();
+}
+await mouse('mouseReleased', red.x - 10, red.y); await step();
+const matLines = (await state()).journal.slice(nBefore);
+const wantMat = ['material_new mat1 pbr', `body_material ${s0.bodies[2]} mat1`, 'material_set mat1 kind color', 'material_set mat1 color 0.6 0.8 0.8'];
+if (JSON.stringify(matLines) !== JSON.stringify(wantMat)) problems.push(`materials: journal ${JSON.stringify(matLines)}, want ${JSON.stringify(wantMat)}`);
+await shot('material');
 await click(BOX_X, BAR_Y);
 const sBox = await state();
 if (sBox.bodies.length !== sEnd.bodies.length + 1) problems.push(`Box: ${sBox.bodies.length} bodies, want ${sEnd.bodies.length + 1}`);

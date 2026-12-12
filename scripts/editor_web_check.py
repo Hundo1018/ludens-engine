@@ -30,8 +30,14 @@ def build() -> None:
     subprocess.run([sys.executable, "scripts/build_web.py", "--editor"], cwd=ROOT, check=True, stderr=subprocess.DEVNULL)
 
 
-def replay_hash(journal: Path, scene_file: Path | None = None) -> str:
-    """The world hash (16 hex digits) after `ludens-core script` runs the journal on the demo scene, or on `scene_file`."""
+def material_rows(text: str) -> list[str]:
+    """The `material.` rows of a scene's text (#16, editor/materials.mojo)."""
+    return [line for line in text.splitlines() if line.startswith("material.")]
+
+
+def replay_hash(journal: Path, scene_file: Path | None = None, rows: list | None = None) -> str:
+    """The world hash (16 hex digits) after `ludens-core script` runs the journal on the demo scene, or on `scene_file`.
+    `rows`, when given, gets the material rows of the scene the script saved."""
     core = build_core.core()
     with tempfile.TemporaryDirectory() as d:
         scene = Path(d) / "world.scene"
@@ -43,6 +49,8 @@ def replay_hash(journal: Path, scene_file: Path | None = None) -> str:
                            capture_output=True, text=True, check=False)
         if r.returncode:
             sys.exit(f"editor_web_check: ludens-core script failed: {r.stderr.strip()}")
+        if rows is not None:
+            rows.extend(material_rows((Path(d) / "out.scene").read_text()))
         words = r.stdout.split()
         return words[words.index("hash") + 1]
 
@@ -68,16 +76,24 @@ def main(argv: list[str]) -> int:
         return r.returncode
     state = json.loads(Path(f"{prefix}_state.json").read_text())
     gui = f"{int(state['hash']):016x}"
-    cli = replay_hash(Path(f"{prefix}_journal.txt"))
+    cli_rows: list[str] = []
+    cli = replay_hash(Path(f"{prefix}_journal.txt"), rows=cli_rows)
     same = gui == cli
     print(f"editor_web_check: GUI in the page (wasm64) hash {gui}, its journal through ludens-core script (native) {cli}: "
           f"{'same' if same else 'DIFFERENT'} ({len(state['journal'])} journal lines)")
     # The file the Save button wrote, loaded natively with no commands, is the same world.
     empty = out / "editor_empty.txt"
     empty.write_text("")
-    loaded = replay_hash(empty, Path(f"{prefix}_saved.scene"))
+    loaded_rows: list[str] = []
+    loaded = replay_hash(empty, Path(f"{prefix}_saved.scene"), rows=loaded_rows)
     print(f"editor_web_check: the saved scene loaded by ludens-core (native) hash {loaded}: {'same' if loaded == gui else 'DIFFERENT'}")
-    return 0 if same and loaded == gui else 1
+    page_rows = material_rows(Path(f"{prefix}_saved.scene").read_text())
+    mats = bool(page_rows) and page_rows == cli_rows == loaded_rows
+    print(f"editor_web_check: {len(page_rows)} material rows saved by the page; the native replay's and the reloaded "
+          f"scene's: {'same' if mats else 'DIFFERENT'}")
+    for line in page_rows:
+        print("  " + line)
+    return 0 if same and loaded == gui and mats else 1
 
 
 if __name__ == "__main__":
