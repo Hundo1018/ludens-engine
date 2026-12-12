@@ -74,8 +74,6 @@ def main() -> int:
 
         r = ludens(p, "build", "--target", "native", "--offline")
         check(r.returncode != 0 and "--offline is for --target web" in r.stderr, "--offline is refused for the native target")
-        r = ludens(p, "build", "--target", "android")
-        check(r.returncode != 0 and "not implemented" in r.stderr, "--target android exits non-zero and says it is not implemented")
 
         t0 = time.perf_counter()
         r = ludens(p, "build", "--target", "native")

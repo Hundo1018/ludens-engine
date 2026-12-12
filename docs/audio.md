@@ -46,13 +46,6 @@ above a threshold, the Music bus is pulled down by 12 dB, with a 10 ms attack an
 (`Mixer.set_ducking`). The level detector and the gain follower are per-sample one-pole filters, so the result does not
 depend on how the output is cut into blocks (`tests/audio_mixer.mojo` renders 128, 37 and 40000-frame blocks and compares bytes).
 
-After the master gain a peak limiter (#324, on by default) keeps every sample at or below a ceiling, 0 dBFS unless the
-game sets one (`Mixer.set_limiter(on, ceiling_db, release_ms)`; -1 dBFS leaves room for lossy encoding and inter-sample
-peaks). Instant attack, no look-ahead, a 100 ms one-pole release; one gain for both channels. While nothing goes over the
-ceiling the gain is exactly 1, so a mix that never clipped gives the same bytes as before. `limiter_gain()`,
-`limiter_min_gain()`, `limiter_reduction_db()` and `limiter_max_reduction_db()` read the reduction (an explosion of 24 sine voices of 0.3 peaks at 2.64
-without it, 1.0 with it, 8.4 dB of reduction at the worst sample).
-
 ## 3D (phase 1 of `docs/spatial-audio.md`)
 
 - **Listener.** `_step_mode` in `app/main.mojo` sets it from `GameMode.camera()` every frame: the camera's position, its
@@ -113,7 +106,7 @@ channel count; also a member of a zip) into a `.lsound` clip (48 kHz mono int16;
 | Command | What |
 |---|---|
 | `pixi run -e wasm test-audio` | `tests/audio_mixer.mojo`: each behavior against a worked value. |
-| `pixi run -e wasm audio-same` | Native and wasm64 give the same hash for every output sample of the scripted renders (events, 3D, ducking, music, occlusion and reverb, the limiter driven 18 dB over). |
+| `pixi run -e wasm audio-same` | Native and wasm64 give the same output samples of five scripted renders (the last drives the limiter 18 dB over), bit for bit or within `scripts/parity_tol.py`'s tolerance (presentation output), and the same voice and drop counts. |
 | `pixi run -e wasm test-audio-assets` | The committed files equal a fresh synthesis; the license is in them and in a built site. |
 | `pixi run -e wasm test-audio-app` | The shipped files through `app_load_audio` in the real app, under node. |
 | `pixi run -e wasm audio-bench` | Mixing cost per 128-frame block for N voices, native and wasm64 (a report, not a gate: CI timing is noisy). |

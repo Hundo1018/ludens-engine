@@ -1,12 +1,15 @@
 """Native / wasm64 parity probe for the CPU side of rendering tier 2 (#140): the stitched vertices of every terrain chunk
 at levels picked by distance and at forced mixed levels, the clipped triangles of decals on that terrain and on a few
-loose triangles, and the trail records packed from a fixed run, as three hashes (FNV-1a over the bit patterns). The
+loose triangles, and the trail records packed from a fixed run: the vertices' integer grid coordinates as an exact hash,
+the float parts as three `ParityStream`s (presentation output: bit for bit or within scripts/parity_tol.py's tolerance). The
 heights are a polynomial of the corner indices, so only this repository's code is compared. `main` prints for native,
 `tier2_parity_run` is exported for wasm64 (scripts/tier2_same.py)."""
 from game.terrain import TerrainField
 from game.decals import Decal, DecalMesh
 from game.trails import TrailSystem, TrailStyle, TRAIL_BLEND_ALPHA, TRAIL_BLEND_ADD
-from game.particles import float_hash
+from ui.testing import STREAM_VALUES, ParityStream
+
+comptime TIER2_VALUES = 1 + 3 * STREAM_VALUES
 
 
 def _fnv(h: UInt64, bits: UInt64) -> UInt64:
@@ -24,9 +27,11 @@ def field() raises -> TerrainField:
     return TerrainField(h^, n, n, 0.5, -10.0, 4.0, 16, 6.0)
 
 
-def run() raises -> Tuple[UInt64, UInt64, UInt64]:
+def run() raises -> List[UInt64]:
+    """[terrain grid hash, terrain height stream (6), decal stream (6), trail stream (6)]."""
     var f = field()
     var h = UInt64(0xCBF29CE484222325)
+    var heights = ParityStream()
     var by_distance = f.levels(-2.0, 9.0, 12.0)
     var mixed = List[Int]()
     for i in range(f.ccx * f.ccz):
@@ -39,7 +44,7 @@ def run() raises -> Tuple[UInt64, UInt64, UInt64]:
                     var v = f.chunk_vertex(r, vi)
                     h = _fnv(h, UInt64(v[0]))
                     h = _fnv(h, UInt64(v[1]))
-                    h = _fnv(h, UInt64(v[2].to_bits()))
+                    heights.add(v[2])
     var dv = List[Float32]()
     for k in range(6):
         var d = DecalMesh(Decal(
@@ -64,18 +69,26 @@ def run() raises -> Tuple[UInt64, UInt64, UInt64]:
         ts.expire(t)
         if i % 30 == 29:
             _ = ts.pack(t, 0.5 * t, 3.0, 8.0 - t, 0.0, -0.3, -0.95, rec, 100000)
-    return (h, float_hash(dv), float_hash(rec))
+    var decals = ParityStream()
+    decals.add_all(dv)
+    var trails = ParityStream()
+    trails.add_all(rec)
+    var out = List[UInt64]()
+    out.append(h)
+    heights.emit(out)
+    decals.emit(out)
+    trails.emit(out)
+    return out^
 
 
 @export
 def tier2_parity_run(out_ptr: UInt64) abi("C") -> Int32:
-    """Writes [terrain vertex hash, decal hash, trail hash] to out_ptr (3 x u64). 0 = ok."""
+    """Writes TIER2_VALUES u64 (see `run`) to out_ptr. 0 = ok."""
     try:
         var r = run()
         var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[0] = r[0]
-        out[1] = r[1]
-        out[2] = r[2]
+        for i in range(TIER2_VALUES):
+            out[i] = r[i]
         return 0
     except e:
         print("tier2_parity_run:", e)
@@ -84,4 +97,7 @@ def tier2_parity_run(out_ptr: UInt64) abi("C") -> Int32:
 
 def main() raises:
     var r = run()
-    print("terrain", r[0], "decals", r[1], "trails", r[2])
+    var line = String("tier2")
+    for i in range(len(r)):
+        line += " " + String(r[i])
+    print(line)

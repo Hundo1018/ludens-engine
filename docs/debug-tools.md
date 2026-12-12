@@ -72,6 +72,57 @@ The overlay figure includes the CLI formatting every frame's arrows as JSON text
 At 100 boxes and 60 ticks: plain 1.49, trace 1.57 (1.05x), overlay 2.19 ms (1.47x). The three hashes agree in both, so
 neither tool changes the simulation.
 
+## Attach to a game in a browser
+
+A game running in the web shell answers the same session lines over WebSocket. `ludens relay` (scripts/attach_relay.py,
+Python standard library only) listens on two ports: the page connects to the WebSocket one, `ludens attach`,
+`session_client.Client` or the editor to the TCP one with the TcpTransport framing. Each framed line goes to the page as
+one WebSocket message and its one reply comes back framed, so a peer drives a game in a browser the way it drives
+`ludens serve`.
+
+```
+ludens relay --port 7000 --ws-port 7001        # prints `listening 7000 ws 7001`
+# open the game with ?attach=ws://127.0.0.1:7001 (the page retries every second until the relay is up)
+ludens attach --port 7000 pause
+ludens attach --port 7000 "cmd teleport 0 3 -4"
+```
+
+The game side is `shell/web/attach.mjs`: `createSession({game, isPaused, setPaused, step})` answers a line through the
+`window.game` hook (docs/automation.md), so it knows no game; `attach(url, session)` is the socket. `scripts/attach_node.mjs`
+runs the same session over the wasm module under node, for CI and for headless runs. The lines a game answers:
+
+```
+pause | resume           the page stops / restarts stepping the game from its animation loop
+tick <n>                 n steps of 1/60 s; refused unless paused, so a peer's hashes can be compared with a local run
+hash                     hash <16 hex> tick <t>   (GameMode.hash and the tick of GameMode.state)
+reset <seed> [scene]     start the game over (window.game.configure)
+cmd <console line>       one console line (docs/console.md), run before the next step: cmd teleport 0 3 -4
+cvar <name> <value>      a console cvar, checked now (type and bounds), applied before the next step;  cvars  the console's help
+press | hold | release <key>    input: a DOM KeyboardEvent.code or one letter or digit
+state                    GameMode.state() as JSON;  log  the console log (`frame line` per line)
+quit                     detach: the page runs its own frames again; answers `bye`
+```
+
+`undo`, `redo`, `reload` and `save` are editor-core lines and are refused with the list above. The console is left out of
+release builds (`-D LUDENS_RELEASE`), so there `cmd` and `cvar` answer `ok` and do nothing.
+
+`pixi run -e wasm test-attach` (node, 13 checks) and `pixi run -e wasm attach-web` (the built page in headless Chrome,
+`?offscreen&attach=`, 15 checks): `pause`, `reset 0`, `hold KeyD`, `tick 60`, `cmd teleport 0 3 -4`, `tick 120` give
+`hash 36fdd3ed86ad457e tick 60` and `hash 6ca146fd9cdf2f9e tick 180`, the hashes of the same run made locally under
+node (scripts/game_run.mjs, the console line before step 60); without the teleport the run ends at 291027246b7f00de. The
+page also shows its animation loop stepping the game before `pause` (tick 4 to 36 in 0.5 s) and not after. A cvar out of
+bounds, `tick 2.5`, `undo`, an unknown command and `tick` after `resume` are refused.
+
+Round trip of one `hash` line, TCP peer to relay to game and back, 200 lines, 4-core container:
+
+| game | median ms | p95 ms | max ms |
+|---|---:|---:|---:|
+| node (attach_node.mjs) | 0.134 | 1.271 | 7.255 |
+| headless Chrome, page loop paused | 0.309 | 0.720 | 6.671 |
+
+`createSession` is what the editor (#10) would use when it hosts the game in its own page: it answers the same lines
+without a socket.
+
 ## Code hot swap (#14)
 
 `ludens hotswap` (scripts/hotswap.py, host scripts/hotswap_host.mjs) runs a wasm64 module under node, rebuilds it when
@@ -115,9 +166,8 @@ version, ms}`, and `tick` / `hash` drive the running module.
 
 ## Not done yet
 
-- **Attach to the game in a browser.** `serve` is the native editor core. The web build's `net_*` imports
-  (`WebSocketTransport`) are the other end: the game would answer the same lines from its `Transport` between ticks,
-  with a WebSocket-to-TCP relay on the host. That needs a `GameMode` hook for the lines it accepts.
+- **Attach to a native or Android build.** The web page and node answer through `window.game`; the wasm2c host
+  (shell/native) and the Android shell have no session agent yet. The relay would stay the same.
 - **Asset reload.** `watch` reloads the scene file. Reimporting a changed asset needs `ludens import` (#12).
 - **Code hot swap of the game in a browser, and of a native build.** `ludens hotswap` (below) swaps a wasm64 module
   under node. The web shell would do the same between frames with the app's own world (the `app_*` exports need a

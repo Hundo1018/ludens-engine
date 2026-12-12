@@ -197,6 +197,7 @@ pixi run -e wasm ludens import ~/rock.glb ~/hit.wav   # copy into assets/, impor
 pixi run -e wasm ludens bake             # import again what assets/<file>.import settings changed; per-mesh bake report
 pixi run -e wasm ludens pack             # build/pack/assets: the artifacts of the assets the scene names
 pixi run -e wasm ludens build --target native  # build/native: a Linux x86-64 executable (wasm2c) + the packed assets
+pixi run -e wasm ludens build --target android # build/android/game: the signed bundle (.aab) with the packed assets
 pixi run -e wasm ludens cmd --list       # every registered command and graph type, with its package (plugins.toml)
 pixi run -e wasm ludens check            # the scene, its node graph against the graph's type, the data tables
 pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
@@ -208,6 +209,7 @@ pixi run -e wasm test-session            # sessions: remote == local, cvar and r
 pixi run -e wasm test-hotswap            # code hot swap: swap at tick 60 == switch at tick 60; failures keep the old module
 pixi run -e wasm test-import             # import, settings, bake, pack and check on assets, end to end
 pixi run -e wasm test-build-native       # ludens build --target native: packed, 300 frames with node's hashes
+pixi run -e wasm target-parity           # web (Chrome, Firefox), native and node: the same hashes and asset bytes
 ```
 
 A scene file is `path = value` rows (`embed.scene_io` in ludens-core); it holds the authored state, not the
@@ -249,7 +251,9 @@ collision bake) imports again only the assets whose bytes or settings changed. A
 `ludens build --target native` compiles the same `build/app.wasm` through wasm2c and clang (`scripts/w2c_host.py`,
 [docs/native-shell.md](docs/native-shell.md)) into `build/native/app_native`, with the scene's packed assets and
 `MANIFEST.sha256`. It is headless (no window, no GPU, no sound device yet) and the module does not read the packed
-assets yet, on the web either: `assets/index.txt` is where a loader will start.
+assets yet, on the web either: `assets/index.txt` is where a loader will start. `ludens build --target android` builds the player app and
+its signed bundle with the same packed assets as `assets/pack/`; `target-parity` checks that the packed game gives the
+same world hash after 240 and 300 frames in Chrome, Firefox, native and node, and CI adds the Android emulator.
 
 Sessions, remote attach, live settings (`cvar`), scene reload and what the trace and overlay builds cost:
 [docs/debug-tools.md](docs/debug-tools.md).

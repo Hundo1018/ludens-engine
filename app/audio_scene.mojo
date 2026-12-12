@@ -1,17 +1,18 @@
 """A fixed audio scene for the native / wasm64 byte comparison and the mixing-cost benchmark (ludens-engine #120).
 
 Clips are made from integer arithmetic and an integer `Rng`, no sin / cos, so the input is the same on every platform.
-`parity_hashes` runs three scripted renders and hashes every output sample's bit pattern; `bench_blocks` renders blocks
+`parity_values` runs five scripted renders and folds every output sample into a `ParityStream`; `bench_blocks` renders blocks
 with `voices` voices playing, the number the cost report varies."""
 from audio_event import AudioEvent, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_UI, BUS_VOICE
 from audio_math import Rng
 from audio_space import ReverbZone, occlusion_amount
 from mixer import Mixer
 from music import MusicTrack
+from ui.testing import STREAM_VALUES, ParityStream
 
 comptime SCENE_RATE = 48000
 comptime SCENE_BLOCK = 128
-comptime PARITY_VALUES = 9
+comptime PARITY_VALUES = 7 * STREAM_VALUES + 2
 
 
 def _saw(frames: Int, period: Int, amp: Float32) -> List[Float32]:
@@ -82,20 +83,16 @@ def build_mixer(seed: UInt64) raises -> Mixer:
     return m^
 
 
-def _hash_into(h: UInt64, pcm: List[Float32]) -> UInt64:
-    var x = h
-    for s in pcm:
-        x = (x ^ UInt64(s.to_bits())) * UInt64(0x100000001B3)
-    return x
-
-
-def parity_hashes() raises -> List[UInt64]:
-    """[all, 3D only, music + ducking only, voices at the end, plays dropped, momentary LUFS x 100 + 100000, occlusion and reverb zones, limiter output, limiter lowest gain bits]."""
+def parity_values() raises -> List[UInt64]:
+    """[all (stream), 3D only (stream), music + ducking only (stream), voices at the end, plays dropped, momentary LUFS
+    (stream of one value), occlusion and reverb zones (stream), master limiter output (stream), limiter lowest gain (stream
+    of one value)]: PARITY_VALUES u64. The samples are presentation output
+    (`ParityStream`: bit for bit or within scripts/parity_tol.py's tolerance); the voice and drop counts are exact."""
     var out = List[UInt64]()
     # 1. everything: events, positioned voices that move, the sidechain, a bar-quantized track change, a layer change
     var m = build_mixer(11)
     m.music.start(0)
-    var h = UInt64(0xCBF29CE484222325)
+    var h = ParityStream()
     var pos = Rng(3)
     var buf = List[Float32]()
     var hit = m.event_id("hit")
@@ -118,8 +115,8 @@ def parity_hashes() raises -> List[UInt64]:
         if block == 700:
             m.music.request_layer(1, False)
         m.render(buf, SCENE_BLOCK)
-        h = _hash_into(h, buf)
-    out.append(h)
+        h.add_all(buf)
+    h.emit(out)
     var voices_end = m.active_voices()
     var dropped = m.dropped
     var lufs = m.meter.momentary()
@@ -128,33 +125,35 @@ def parity_hashes() raises -> List[UInt64]:
     s.set_listener(0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0)
     for i in range(6):
         _ = s.play_event(hit, Float32(i) * 7.0 - 15.0, 0.0, Float32(i % 3) * 6.0 - 6.0)
-    var h3 = UInt64(0xCBF29CE484222325)
+    var h3 = ParityStream()
     for _ in range(40):
         s.render(buf, SCENE_BLOCK)
-        h3 = _hash_into(h3, buf)
-    out.append(h3)
+        h3.add_all(buf)
+    h3.emit(out)
     # 3. music with a track change and the sidechain, no events but one line, blocks of 100 frames (boundary inside a block)
     var d = build_mixer(13)
     d.music.start(0)
-    var hd = UInt64(0xCBF29CE484222325)
+    var hd = ParityStream()
     var nblocks = 2200
     for block in range(nblocks):
         if block == 10:
             _ = d.play_event(line)
             d.music.request_track(1)
         d.render(buf, 100)
-        hd = _hash_into(hd, buf)
-    out.append(hd)
+        hd.add_all(buf)
+    hd.emit(out)
     out.append(UInt64(voices_end))
     out.append(UInt64(dropped))
-    out.append(UInt64(Int(lufs * 100.0 + 100000.0)))
+    var loud = ParityStream()
+    loud.add64(Float64(lufs))
+    loud.emit(out)
     # 7. occlusion and reverb zones (#137): the listener walks through a hall zone; a voice goes behind walls and out
     var o = build_mixer(14)
     var zones = List[ReverbZone]()
     zones.append(ReverbZone(-5.0, -2.0, -5.0, 5.0, 6.0, 5.0, 2.0, 0.85, 0.3, 0.5))
     zones.append(ReverbZone(3.0, -2.0, -5.0, 15.0, 6.0, 5.0, 1.0, 0.3, 0.7, 0.2))
     o.set_reverb_zones(zones^)
-    var ho = UInt64(0xCBF29CE484222325)
+    var ho = ParityStream()
     var held = -1
     for block in range(900):
         var t = Float32(block) / 900.0
@@ -164,20 +163,23 @@ def parity_hashes() raises -> List[UInt64]:
         if held > 0:
             o.set_occlusion(held, occlusion_amount((block // 150) % 3))
         o.render(buf, SCENE_BLOCK)
-        ho = _hash_into(ho, buf)
-    out.append(ho)
+        ho.add_all(buf)
+    ho.emit(out)
     # 8. the master limiter (#324): master at +18 dB so the mix goes far over 0 dBFS, hits every 7 blocks
     var lm = build_mixer(21)
     lm.set_bus_db(BUS_MASTER, 18.0)
     lm.set_limiter(True, -1.0, 50.0)
-    var hl = UInt64(0xCBF29CE484222325)
+    var hl = ParityStream()
     for block in range(600):
         if block % 7 == 0:
             _ = lm.play_event(hit, 1.0, 0.0, -2.0)
         lm.render(buf, SCENE_BLOCK)
-        hl = _hash_into(hl, buf)
-    out.append(hl)
-    out.append(UInt64(lm.limiter_min_gain().to_bits()))
+        hl.add_all(buf)
+    hl.emit(out)
+    # 9. the limiter's lowest gain (stream of one value)
+    var lg = ParityStream()
+    lg.add(lm.limiter_min_gain())
+    lg.emit(out)
     return out^
 
 

@@ -160,6 +160,10 @@ jobs:
       - name: "ludens build --target native: packed assets, 300 frames with node's hashes (#15)"
         if: matrix.group == '2'
         run: pixi run -e wasm test-build-native
+      - name: "One game, every target (#15): the packed game in headless Chrome and Firefox, native and node, the same hash after 240 and 300 ticks and the same asset bytes"
+        if: matrix.group == '2'
+        timeout-minutes: 25
+        run: pixi run -e wasm target-parity -- --require-firefox
       - name: "ludens build --target web twice, byte-identical manifests; new -> import -> build -> run with packed assets, debug and release sizes"
         if: matrix.group == '1'
         run: pixi run -e wasm test-build
@@ -175,6 +179,9 @@ jobs:
       - name: "In-game console (#146): wasm64 under node, replay, photo pause, release module"
         if: matrix.group == '2'
         run: pixi run -e wasm test-console-web
+      - name: "Remote attach to a running game (#13): session lines through ludens relay over WebSocket == the local run"
+        if: matrix.group == '2'
+        run: pixi run -e wasm test-attach
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
         if: matrix.group == '3'
         run: pixi run -e wasm test-tables
@@ -200,7 +207,7 @@ jobs:
         if: matrix.group == '3'
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-input
-      - name: "Suspend and resume (#199): autosave on suspend, load in a second instance, system preferences, node"
+      - name: "Suspend and resume (#199, #126): autosave on suspend, load in a second instance, system preferences, the loop stops while hidden, node"
         if: matrix.group == '3'
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-suspend
