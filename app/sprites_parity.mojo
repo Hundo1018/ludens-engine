@@ -1,15 +1,16 @@
 """Native / wasm64 parity probe for 2D sprites (#191): 10 000 sprites on four layers (one y-sorted, one with parallax),
 two atlases, flipbook frames, flips, rotation and pixel snapping, plus a 128 x 64 autotiled tile layer and a parallax
-tile layer culled to the view, ordered and batched over 120 fixed ticks while the camera scrolls. Returns the hash of the final draw order's ids, the hash of every tick's records, the draw count and
-the sprite count. Same functions as game/sprites.mojo; `main` prints for native (and the CPU time of one build),
+tile layer culled to the view, ordered and batched over 120 fixed ticks while the camera scrolls. Returns the hash of the final draw order's ids, a `ParityStream` of every
+tick's records (presentation output: bit for bit or within scripts/parity_tol.py's tolerance), the draw count and the
+sprite count. Same functions as game/sprites.mojo; `main` prints for native (and the CPU time of one build),
 `sprites_parity_run` is exported for wasm64."""
 from std.time import perf_counter_ns
 
 from game.flipbook import Flipbook
-from game.particles import float_hash
 from game.sprite_atlas import ANIM_LOOP, ANIM_PING_PONG, AtlasAnim, AtlasFrame, SpriteAtlas
 from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteBatch, ids_hash
 from game.tilemap import AUTOTILE_4, Tile, TileLayer, TileMap, TileSet, autotile, build_scene
+from ui.testing import STREAM_VALUES, ParityStream
 
 comptime N = 10000
 
@@ -68,7 +69,11 @@ def tiles(a: SpriteAtlas, layers: DrawLayers) raises -> TileMap:
     return map^
 
 
-def run(mut build_ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
+comptime SPRITES_VALUES = 1 + STREAM_VALUES + 2
+
+
+def run(mut build_ns: Int) raises -> List[UInt64]:
+    """[final draw order hash, every tick's records stream (6), draws, sprites]."""
     var layers = DrawLayers.standard()
     layers.set_parallax(0, 0.25, 0.5)
     var atlases = List[SpriteAtlas]()
@@ -82,7 +87,7 @@ def run(mut build_ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
     var maps = List[TileMap]()
     maps.append(tiles(atlases[0], layers))
     var batch = SpriteBatch()
-    var h = UInt64(0xCBF29CE484222325)
+    var records = ParityStream()
     build_ns = 0
     for t in range(120):
         for b in range(len(books)):
@@ -92,21 +97,24 @@ def run(mut build_ns: Int) raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
         var t0 = perf_counter_ns()
         build_scene(batch, sp, maps, layers, atlases, Float64(t) * 0.37, Float64(t) * -0.11, 16.0, True, 30.0, 16.875)
         build_ns += Int(perf_counter_ns() - t0)
-        h = (h ^ float_hash(batch.records)) * UInt64(0x100000001B3)
-    return (ids_hash(batch.ids), h, UInt64(len(batch.draws)), UInt64(batch.sprite_count()))
+        records.add_all(batch.records)
+    var out = List[UInt64]()
+    out.append(ids_hash(batch.ids))
+    records.emit(out)
+    out.append(UInt64(len(batch.draws)))
+    out.append(UInt64(batch.sprite_count()))
+    return out^
 
 
 @export
 def sprites_parity_run(out_ptr: UInt64) abi("C") -> Int32:
-    """Writes [order hash, record hash, draws, sprites] to out_ptr (4 x u64). 0 = ok."""
+    """Writes SPRITES_VALUES u64 (see `run`) to out_ptr. 0 = ok."""
     try:
         var ns = 0
         var r = run(ns)
         var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[0] = r[0]
-        out[1] = r[1]
-        out[2] = r[2]
-        out[3] = r[3]
+        for i in range(SPRITES_VALUES):
+            out[i] = r[i]
         return 0
     except e:
         print("sprites_parity_run:", e)
@@ -116,5 +124,8 @@ def sprites_parity_run(out_ptr: UInt64) abi("C") -> Int32:
 def main() raises:
     var ns = 0
     var r = run(ns)
-    print("order", r[0], "records", r[1], "draws", r[2], "sprites", r[3])
+    var line = String("sprites")
+    for i in range(len(r)):
+        line += " " + String(r[i])
+    print(line)
     print("build_us_per_frame", ns // 120 // 1000)

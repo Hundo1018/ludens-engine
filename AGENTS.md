@@ -101,6 +101,7 @@ or commit them.
 | Bug reports that replay, playtest heatmaps, feedback prompts | `docs/playtest.md` | `game/bug_report.mojo`, `game/feedback.mojo`, `scripts/heatmap.py` |
 | Store and privacy compliance: checklists per target, privacy inventory | `docs/compliance.md` | `compliance/*.toml`, `scripts/compliance.py` |
 | Releases: versions, player changelog, checks, upload to Steam, itch.io, Google Play | `docs/release.md` | `scripts/release.py` |
+| Debug tools: trace, physics overlay, capture and replay, sessions, attach to a game running in a browser, code hot swap | `docs/debug-tools.md` | `scripts/ludens.py` (`trace`, `overlay`, `serve`, `attach`, `relay`, `hotswap`), `shell/web/attach.mjs`, `scripts/attach_relay.py` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
 | Streaming assets at run time: priorities, byte budgets, placeholders, memory cap | `docs/streaming.md` | `game/streaming.mojo` (`StreamSet`), `shell/web/stream_host.mjs` |
 | Display settings: window mode, render scale, vsync, fps cap | `docs/display.md` | `game/display.mojo` (`DisplaySettings`, `FrameCap`), `app_display_set` |
@@ -126,7 +127,7 @@ change that adds the feature.
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
 | The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
-| Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless; `ludens build --target native` packs it with the scene's assets) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, file pickers, text input and IME, WebSocket, share, local notifications, location, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
+| Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless; `ludens build --target native` packs it with the scene's assets) and an Android APK and bundle (`ludens build --target android` packs it with the scene's assets; `shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, file pickers, text input and IME, WebSocket, share, local notifications, location, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
 | Editor panels, gizmos, play-in-editor | issue #10; the command layer and the `ludens` command line exist |
 | Extension API for built-ins | issue #18 |
 | Video playback, voice chat | issue #142 (its MP3 / FLAC streaming is done: `docs/audio-streaming.md`) |
@@ -135,6 +136,13 @@ change that adds the feature.
 ## Working in this repo
 
 - Environment: `pixi run -e wasm <task>`; tasks are in `pixi.toml`, build and tests in `README.md`.
+- Native against wasm64 (decided 2026-12-12, ludens-core 17.105): simulation state (physics, game logic, the game loop,
+  event sheets, saves, replays, netcode, the world hash) stays bit for bit (`game-same`, `loop-same`, `sheet-same`,
+  `xfer-same`, `parity`, the world hash of `scripts/parity_hashes.py`). Presentation output (audio samples, font rasters,
+  UI layout and scrolling, particles, sprite and skeleton records, the 2D camera view, terrain / decal / trail vertices,
+  the PCM) is a `ui.testing.ParityStream` compared bit for bit or within `scripts/parity_tol.py`'s tolerance (rel 1e-5;
+  measured worst 6.1e-8 with the native side built with FMA). Counts, ids and draw order stay exact. A new presentation
+  check uses `ParityStream`; a new simulation check compares hashes.
 - Many PRs in one evening: merge them as one train with one CI run (`docs/merging.md`, `scripts/merge_train.py`);
   label the lower PRs of a stack `stacked` so only the top runs every job. Land with `--watch-main` and report what
   stays red on main (`scripts/main_ci.py`; `main-watch.yml` opens an issue labelled `main-red`).

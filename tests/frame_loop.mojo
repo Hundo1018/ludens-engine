@@ -9,11 +9,15 @@ only: `pixi run -e wasm test-game`.
 3. Pausing the loop for N frames and resuming gives the same hash as not pausing; `step_once` runs one tick.
 4. Interpolation: a body at constant speed, 60 Hz step, drawn at 60 / 120 / 144 / 165 / 240 Hz: no frame without
    motion and a worst step error below 1 %; a snap is drawn where it lands.
-5. max_steps caps a long frame and counts the dropped time."""
+5. max_steps caps a long frame and counts the dropped time.
+6. In the background (a hidden tab, #126): no tick and no step whatever the frame time (0, 1 h, NaN); the first frame
+   back runs at most one tick even after 1 h away; a menu pause pushed before or during the background is still there
+   after it; pausing or resuming twice is harmless; a hidden spell between frames leaves the hash as if it never
+   happened; a game without ticks gets at most 1/60 s on its first step back."""
 from game.demo_mode import DemoMode
 from game.draw_item import DrawItem
 from game.intent import Intent
-from game.game_loop import IntentLatch, PAUSE_MENU
+from game.game_loop import IntentLatch, PAUSE_DIALOG, PAUSE_MENU
 from game.loop import FrameLoop
 from game.mode import GameMode
 from geometry.quat import Quat
@@ -103,6 +107,134 @@ struct Mover(GameMode):
 
     def hash(self) -> UInt64:
         return UInt64(self.ticks)
+
+
+struct Stepper(GameMode):
+    """A game without ticks (`tick_dt` 0): `step` gets the frame time; records how many steps ran and the largest dt."""
+    var steps: Int
+    var max_dt: Float64
+    var last_dt: Float64
+
+    def __init__(out self):
+        self.steps = 0
+        self.max_dt = 0.0
+        self.last_dt = 0.0
+
+    @staticmethod
+    def create() raises -> Self:
+        return Self()
+
+    def step(mut self, intent: Intent, frame_dt: Float64) raises:
+        self.steps += 1
+        self.last_dt = frame_dt
+        self.max_dt = max(self.max_dt, frame_dt)
+
+    def tick_dt(self) -> Float64:
+        return 0.0
+
+    def scene(mut self) raises -> List[DrawItem]:
+        return List[DrawItem]()
+
+    def camera(self) -> CameraPose:
+        return CameraPose(Vec3(0, 2, 5, 0), Quat(0.0, 0.0, 0.0, 1.0), 1.0, 1.78, 0.1, 100.0)
+
+    def cues(mut self) -> List[Int]:
+        return List[Int]()
+
+    def sounds(self, rate: Int) -> List[List[Float32]]:
+        return List[List[Float32]]()
+
+    def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
+        return DrawList()
+
+    def hash(self) -> UInt64:
+        return UInt64(self.steps)
+
+
+def background(mut c: Check) raises:
+    # hidden: frames of 0, 1/144, 1 h and NaN seconds run nothing and raise nothing; jump presses are not kept for later
+    var m = Mover()
+    var lp = FrameLoop()
+    for _ in range(30):
+        _ = lp.advance(m, Intent.idle(), 1.0 / 144.0)
+    var t0 = m.ticks
+    lp.background_pause()
+    var ran = 0
+    var frames = [0.0, 1.0 / 144.0, 3600.0, Float64.MAX, Float64(0.0) / Float64(0.0), -1.0]
+    for i in range(1000):
+        ran += lp.advance(m, Intent(0, 0, 0, 0, True, False, False), frames[i % len(frames)])
+    c.ok(ran == 0 and m.ticks == t0 and m.jumps_seen == 0, "background: 1000 frames (0 s .. 1 h, NaN, -1 s): no tick, no raise, no jump kept")
+    c.ok(lp.background_resume(), "background_resume reports it was in the background")
+    var dropped = lp.debt_dropped()
+    var first = lp.advance(m, Intent.idle(), 3600.0)  # a stale clock: the whole hour as one frame
+    c.ok(first <= 1 and lp.debt_dropped() == dropped, "first frame back after 1 h: " + String(first) + " tick (<= 1), no debt dropped")
+    var next = lp.advance(m, Intent.idle(), 1.0)  # later frames are not cut: a 1 s hitch still runs max_steps
+    c.ok(next == 8, "the cut is one frame only: the next 1 s frame runs 8 ticks (" + String(next) + ")")
+    c.ok(not lp.background_resume(), "a second resume does nothing")
+    var fresh = FrameLoop()
+    c.ok(not fresh.background_resume(), "resume without a pause does nothing")
+    fresh.background_pause()
+    fresh.background_pause()
+    c.ok(fresh.background_resume() and not fresh.background, "paused twice, one resume runs again (a flag, not a stack)")
+
+    # a menu pause pushed before, and one pushed while hidden, are both still there after the background
+    var g = Mover()
+    var lg = FrameLoop()
+    lg.pause(PAUSE_MENU)
+    lg.background_pause()
+    lg.pause(PAUSE_DIALOG)
+    _ = lg.background_resume()
+    var held = 0
+    for _ in range(10):
+        held += lg.advance(g, Intent.idle(), 1.0 / 60.0)
+    c.ok(held == 0 and lg.paused(), "menu and dialog pauses kept across the background: no ticks")
+    _ = lg.resume()
+    _ = lg.resume()
+    c.ok(lg.advance(g, Intent.idle(), 1.0 / 60.0) == 1, "after popping both, ticks run")
+    lg.background_pause()
+    lg.step_once()
+    c.ok(lg.advance(g, Intent.idle(), 1.0 / 60.0) == 0, "step_once does not run in the background")
+
+    # a hidden spell between two frames leaves the hash as if it never happened (demo, own clock, 144 Hz frames)
+    var a = DemoMode()
+    var la = FrameLoop()
+    for f in range(300):
+        _ = la.advance(a, Intent(1, 0.5, 0, 0, f == 30 or f == 200, False, False), 1.0 / 144.0)
+    var b = DemoMode()
+    var lb = FrameLoop()
+    for f in range(150):
+        _ = lb.advance(b, Intent(1, 0.5, 0, 0, f == 30, False, False), 1.0 / 144.0)
+    lb.background_pause()
+    for _ in range(500):
+        _ = lb.advance(b, Intent(-1, -1, 9, 9, True, True, True), 0.25)
+    _ = lb.background_resume()
+    for f in range(150, 300):
+        _ = lb.advance(b, Intent(1, 0.5, 0, 0, f == 200, False, False), 1.0 / 144.0)
+    c.ok(a.hash() == b.hash(), "500 hidden frames of 0.25 s between frames 150 and 151: same demo hash as none")
+    var d = DemoMode()
+    var ld = FrameLoop()
+    for _ in range(30):
+        _ = ld.advance(d, Intent.idle(), 1.0 / 144.0)
+    ld.background_pause()
+    _ = ld.advance(d, Intent.idle(), 10.0)
+    var dt0 = d.tick
+    _ = ld.background_resume()
+    _ = ld.advance(d, Intent.idle(), 600.0)
+    c.ok(d.tick - dt0 <= 1, "demo (own clock) first frame back after 600 s: " + String(d.tick - dt0) + " tick (<= 1)")
+
+    # a game without ticks: no step while hidden, at most 1/60 s on the first step back, the frame time after that
+    var st = Stepper()
+    var ls = FrameLoop()
+    _ = ls.advance(st, Intent.idle(), 0.05)
+    ls.background_pause()
+    for _ in range(100):
+        _ = ls.advance(st, Intent.idle(), 0.1)
+    c.ok(st.steps == 1, "game without ticks: no step in the background (" + String(st.steps) + " step)")
+    _ = ls.background_resume()
+    _ = ls.advance(st, Intent.idle(), 0.1)
+    c.ok(st.steps == 2 and st.last_dt <= 1.0 / 60.0 + 1e-12, "its first step back gets " + String(st.last_dt) + " s (<= 1/60)")
+    _ = ls.advance(st, Intent.idle(), 0.1)
+    c.ok(st.last_dt == 0.1, "and the step after gets the frame time again")
 
 
 def demo_intent(f: Int) -> Intent:
@@ -256,6 +388,9 @@ def main() raises:
     var ls = FrameLoop(max_steps=8)
     var n = ls.advance(s, Intent.idle(), 1.0)
     c.ok(n == 8 and ls.debt_dropped() == 1 and ls.alpha == 0.0, "1 s frame: 8 ticks, debt counted once, alpha 0")
+
+    # 6. background (#126)
+    background(c)
 
     print("frame_loop:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed:

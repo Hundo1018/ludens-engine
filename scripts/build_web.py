@@ -23,7 +23,7 @@ def main() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     shutil.copy(ROOT / "build/app.wasm", OUT / "app.wasm")
-    for f in ("index.html", "worklet.js", "net_host.mjs", "os_host.mjs", "device_host.mjs", "crash_host.mjs", "game_hook.mjs", "view_refs.mjs",
+    for f in ("index.html", "worklet.js", "net_host.mjs", "os_host.mjs", "device_host.mjs", "crash_host.mjs", "game_hook.mjs", "attach.mjs", "view_refs.mjs",
               "services_fake.mjs", "web_services.mjs"):
         shutil.copy(ROOT / "shell/web" / f, OUT / f)
     shutil.copy(ludens_wasm_rt.HOST_MJS, OUT / "host.mjs")
