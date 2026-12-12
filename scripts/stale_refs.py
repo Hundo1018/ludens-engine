@@ -38,7 +38,7 @@ DOC_SKIP = {"docs/scene-format.md", "docs/FEATURES.md"}
 GENERATED = {"docs/features.json", "docs/FEATURES.md", "llms.txt",  # scripts/features.py copies docstrings: not code, not prose to check
              "docs/external-skills.toml"}  # names other repos' modules; checked by scripts/external_skills.py instead
 SKIP_DIRS = {".git", ".pixi", "build", "build64", "node_modules", "__pycache__"}
-CODE_EXT = (".mojo", ".py", ".sh", ".toml", ".ts", ".mjs", ".js", ".yml", ".html", ".json", ".java")
+CODE_EXT = (".mojo", ".py", ".sh", ".c", ".toml", ".ts", ".mjs", ".js", ".yml", ".html", ".json", ".java")
 JS_EXT = (".ts", ".mjs", ".js")
 FILE_EXT = {"ts", "mjs", "js", "py", "md", "toml", "mojo", "wasm", "json", "html", "css", "sh", "txt"}
 

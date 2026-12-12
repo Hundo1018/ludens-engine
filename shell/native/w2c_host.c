@@ -13,6 +13,7 @@
  * Imports defined here: host_* (clock, write), os_* files (in-memory storage, results delivered between frames like
  * the web host's Promise callbacks), net_* (no socket: send -1, poll 0, like net_host.mjs without ?ws).
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -315,6 +316,263 @@ u64 w2c_env_os_poll(struct w2c_env* env, u64 buf, u64 cap) {
   memcpy(at(buf), p.bytes, p.len);
   free(p.bytes);
   return p.len;
+}
+
+/* ---- os_dir_list_request, the open / save dialogs and text input (ludens-engine #8; os_host.mjs has the web side) ----
+ *
+ *   os_dir_list_request(id, path_ptr, path_len)   -> 0 queued, -1 invalid path ("" is the storage's root). KIND_DIR:
+ *       status 0 with the names joined by "\n" in byte order, a directory with a trailing "/"; 1 not found; 2 error.
+ *       On disk a `<name>.tmp` left by an interrupted write is not listed.
+ *   os_file_open_dialog(id, accept_ptr, accept_len) -> 0 queued, -1 no dialog here or a bad accept list. KIND_OPEN:
+ *       status 0 with [name length u16 LE][name][bytes]; 3 cancelled; 2 error or larger than MAX_FILE_BYTES.
+ *   os_file_save_dialog(id, name_ptr, name_len, data_ptr, data_len) -> 0 queued, -1 no dialog here, a bad name (one
+ *       file name) or too large. KIND_SAVE_AS: status 0 with the name saved as; 3 cancelled; 2 error.
+ *   os_text_input_start / _rect (x, y, w, h: the caret in canvas pixels) / os_text_input_end -> 0, -1 no text input.
+ *       KIND_TEXT (id 0): status 0 commit (UTF-8), 1 composition ([cursor u32 LE in code points][UTF-8]), 2 cancelled.
+ *
+ * The dialogs and the text input are a shell's own (g_dialogs, g_text_input; NULL: the calls return -1). A shell hands
+ * the results back with os_host_open_result / os_host_save_result / os_host_text_event on the game thread, or, from
+ * another thread, as whole packets through its own locked queue (Android: MainActivity.nativeSvc). A game never gets a
+ * path from a dialog: only the bytes of the file the user picked, or the name it saved under. */
+
+enum { KIND_DIR = 3, KIND_OPEN = 4, KIND_SAVE_AS = 5, KIND_TEXT = 6, STATUS_CANCELLED = 3 };
+enum { TEXT_COMMIT = 0, TEXT_COMPOSE = 1, TEXT_CANCEL = 2 };
+
+typedef struct {
+  /* Start a picker; 0 when started, the answer comes later through os_host_open_result / os_host_save_result. */
+  int (*open)(u32 id, const char* accept);
+  int (*save)(u32 id, const char* name, const u8* data, u64 n);
+} OsDialogs;
+
+typedef struct {
+  void (*start)(float x, float y, float w, float h);
+  void (*rect)(float x, float y, float w, float h);
+  void (*end)(void);
+} OsTextInput;
+
+static const OsDialogs* g_dialogs;
+static const OsTextInput* g_text_input;
+static int dir_lists, dialogs_opened, text_events, text_active;
+
+/* One file name: a path without '/'. */
+static int valid_name(const char* p, u64 n) { return valid_path(p, n) && memchr(p, '/', n) == NULL; }
+
+/* "" or ".ext[,.ext...]", each extension 1..16 letters or digits, at most 128 bytes (os_host.mjs validAccept). */
+static int valid_accept(const char* a, u64 n) {
+  if (n > 128) return 0;
+  u64 i = 0;
+  while (i < n) {
+    if (a[i++] != '.') return 0;
+    u64 s = i;
+    while (i < n && ((a[i] >= 'a' && a[i] <= 'z') || (a[i] >= 'A' && a[i] <= 'Z') || (a[i] >= '0' && a[i] <= '9'))) i++;
+    if (i == s || i - s > 16) return 0;
+    if (i < n && a[i++] != ',') return 0;
+    if (i == n && a[n - 1] == ',') return 0;
+  }
+  return 1;
+}
+
+static int cmp_names(const void* a, const void* b) { return strcmp(*(char* const*)a, *(char* const*)b); }
+
+/* names (malloc'd, unique, sorted) joined by "\n" into one packet. */
+static void queue_names(u32 id, char** names, int n) {
+  qsort(names, (size_t)n, sizeof *names, cmp_names);
+  u64 total = 0;
+  for (int i = 0; i < n; i++) total += strlen(names[i]) + 1;
+  u8* out = malloc(total + 1);
+  u64 at_ = 0;
+  for (int i = 0; i < n; i++) {
+    if (i) out[at_++] = '\n';
+    size_t l = strlen(names[i]);
+    memcpy(out + at_, names[i], l);
+    at_ += l;
+    free(names[i]);
+  }
+  queue(KIND_DIR, id, 0, out, at_);
+  free(out);
+}
+
+static int has_name(char** names, int n, const char* s) {
+  for (int i = 0; i < n; i++)
+    if (strcmp(names[i], s) == 0) return 1;
+  return 0;
+}
+
+/* The in-memory storage: the next segment of every file under `dir` ("" the root). -1 when nothing is under it. */
+static int memory_list(const char* dir, char** names, int cap) {
+  size_t dl = strlen(dir);
+  int n = 0, found = dl == 0;
+  for (int i = 0; i < nfiles && n < cap; i++) {
+    const char* p = files[i].path;
+    if (dl && (strncmp(p, dir, dl) != 0 || p[dl] != '/')) continue;
+    found = 1;
+    const char* rest = p + (dl ? dl + 1 : 0);
+    const char* slash = strchr(rest, '/');
+    size_t l = slash ? (size_t)(slash - rest) : strlen(rest);
+    char* s = malloc(l + 2);
+    memcpy(s, rest, l);
+    if (slash) s[l++] = '/';
+    s[l] = 0;
+    if (has_name(names, n, s))
+      free(s);
+    else
+      names[n++] = s;
+  }
+  return found ? n : -1;
+}
+
+/* On disk under g_files_root: -1 not found, -2 error. */
+static int disk_list(const char* dir, char** names, int cap) {
+  char full[1024];
+  if (snprintf(full, sizeof full, "%s%s%s", g_files_root, *dir ? "/" : "", dir) >= (int)sizeof full) return -2;
+  DIR* d = opendir(full);
+  if (!d) return errno == ENOENT || errno == ENOTDIR ? -1 : -2;
+  int n = 0;
+  struct dirent* e;
+  while ((e = readdir(d)) && n < cap) {
+    const char* nm = e->d_name;
+    size_t l = strlen(nm);
+    if (!strcmp(nm, ".") || !strcmp(nm, "..") || (l > 4 && !strcmp(nm + l - 4, ".tmp"))) continue;
+    char child[1300];
+    snprintf(child, sizeof child, "%s/%s", full, nm);
+    struct stat st;
+    if (stat(child, &st) != 0) continue;
+    char* s = malloc(l + 2);
+    memcpy(s, nm, l);
+    if (S_ISDIR(st.st_mode)) s[l++] = '/';
+    s[l] = 0;
+    names[n++] = s;
+  }
+  closedir(d);
+  return n;
+}
+
+u32 w2c_env_os_dir_list_request(struct w2c_env* env, u32 id, u64 pp, u64 pl) {
+  (void)env;
+  if (!in_bounds(pp, pl) || (pl && !valid_path((const char*)at(pp), pl))) {
+    refused++;
+    return (u32)-1;
+  }
+  char dir[257];
+  memcpy(dir, at(pp), pl);
+  dir[pl] = 0;
+  dir_lists++;
+  enum { CAP = 4096 };
+  char** names = malloc(CAP * sizeof *names);
+  int n = g_files_root ? disk_list(dir, names, CAP) : memory_list(dir, names, CAP);
+  if (n < 0) {
+    queue(KIND_DIR, id, n == -1 ? 1 : 2, NULL, 0);
+    if (n == -2) file_errors++;
+  } else {
+    queue_names(id, names, n);
+  }
+  free(names);
+  return 0;
+}
+
+u32 w2c_env_os_file_open_dialog(struct w2c_env* env, u32 id, u64 ap, u64 al) {
+  (void)env;
+  if (!g_dialogs || !in_bounds(ap, al) || !valid_accept((const char*)at(ap), al)) {
+    refused++;
+    return (u32)-1;
+  }
+  char accept[129];
+  memcpy(accept, at(ap), al);
+  accept[al] = 0;
+  if (g_dialogs->open(id, accept) != 0) {
+    refused++;
+    return (u32)-1;
+  }
+  dialogs_opened++;
+  return 0;
+}
+
+u32 w2c_env_os_file_save_dialog(struct w2c_env* env, u32 id, u64 np, u64 nl, u64 dp, u64 dl) {
+  (void)env;
+  if (!g_dialogs || !in_bounds(np, nl) || !in_bounds(dp, dl) || dl > MAX_FILE_BYTES || !valid_name((const char*)at(np), nl)) {
+    refused++;
+    return (u32)-1;
+  }
+  char name[257];
+  memcpy(name, at(np), nl);
+  name[nl] = 0;
+  if (g_dialogs->save(id, name, at(dp), dl) != 0) {
+    refused++;
+    return (u32)-1;
+  }
+  dialogs_opened++;
+  return 0;
+}
+
+/* The answer to an open dialog: status 0 with the picked file's name and bytes, STATUS_CANCELLED, or 2. A file over
+ * MAX_FILE_BYTES is answered with 2, as on the web. */
+static Packet os_open_packet(u32 id, int status, const char* name, const u8* data, u64 n) {
+  size_t nl = name ? strlen(name) : 0;
+  if (status == 0 && (n > MAX_FILE_BYTES || nl > 0xFFFF)) status = 2;
+  u64 pl = status == 0 ? 2 + nl + n : 0;
+  u8* b = malloc(6 + pl + 1);
+  b[0] = KIND_OPEN;
+  memcpy(b + 1, &id, 4);
+  b[5] = (u8)status;
+  if (pl) {
+    b[6] = (u8)(nl & 255), b[7] = (u8)(nl >> 8);
+    memcpy(b + 8, name, nl);
+    if (n) memcpy(b + 8 + nl, data, n);
+  }
+  return (Packet){b, 6 + pl};
+}
+
+static void os_host_open_result(u32 id, int status, const char* name, const u8* data, u64 n) {
+  queue_packet(os_open_packet(id, status, name, data, n));
+}
+
+static void os_host_save_result(u32 id, int status, const char* saved_as) {
+  queue(KIND_SAVE_AS, id, (u8)status, (const u8*)saved_as, status == 0 && saved_as ? strlen(saved_as) : 0);
+}
+
+/* A text input event packet: TEXT_COMMIT with the text, TEXT_COMPOSE with the cursor (code points) and the text,
+ * TEXT_CANCEL. */
+static Packet os_text_packet(int type, u32 cursor, const char* text, u64 n) {
+  u64 pl = type == TEXT_COMMIT ? n : type == TEXT_COMPOSE ? 4 + n : 0;
+  u8* b = malloc(6 + pl + 1);
+  u32 zero = 0;
+  b[0] = KIND_TEXT;
+  memcpy(b + 1, &zero, 4);
+  b[5] = (u8)type;
+  if (type == TEXT_COMMIT && n) memcpy(b + 6, text, n);
+  if (type == TEXT_COMPOSE) {
+    memcpy(b + 6, &cursor, 4);
+    if (n) memcpy(b + 10, text, n);
+  }
+  return (Packet){b, 6 + pl};
+}
+
+static void os_host_text_event(int type, u32 cursor, const char* text, u64 n) {
+  text_events++;
+  queue_packet(os_text_packet(type, cursor, text, n));
+}
+
+u32 w2c_env_os_text_input_start(struct w2c_env* env, f32 x, f32 y, f32 w, f32 h) {
+  (void)env;
+  if (!g_text_input) return (u32)-1;
+  text_active = 1;
+  g_text_input->start(x, y, w, h);
+  return 0;
+}
+
+u32 w2c_env_os_text_input_rect(struct w2c_env* env, f32 x, f32 y, f32 w, f32 h) {
+  (void)env;
+  if (!g_text_input) return (u32)-1;
+  g_text_input->rect(x, y, w, h);
+  return 0;
+}
+
+u32 w2c_env_os_text_input_end(struct w2c_env* env) {
+  (void)env;
+  if (!g_text_input) return (u32)-1;
+  text_active = 0;
+  g_text_input->end();
+  return 0;
 }
 
 /* ---- os_clipboard_*: no clipboard, both calls refused as in os_host.mjs without one (the Android shell defines

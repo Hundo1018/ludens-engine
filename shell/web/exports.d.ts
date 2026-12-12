@@ -36,6 +36,7 @@ export interface AppExports {
   app_probe_cube(app: bigint, mode: number): void;
   app_skin_start(app: bigint): void;
   app_skin_result(app: bigint): number;
+  app_ui_stress(app: bigint, n: number): void;
   app_offscreen(app: bigint, on: number): void;
   app_net_send(app: bigint, ptr: bigint, length: bigint): number;
   app_net_packets(app: bigint): number;
@@ -46,6 +47,7 @@ export interface AppExports {
   app_game_hash(app: bigint): bigint;
   app_load_font(app: bigint, ptr: bigint, length: bigint): number;
   app_set_ui(app: bigint, text_scale: number, left: number, top: number, right: number, bottom: number, locale: number, pseudo: number): void;
+  app_set_keyboard(app: bigint, height: number): void;
   app_suspend(app: bigint, reason: number): number;
   app_wall_clock(app: bigint, unix_ms: number): void;
   app_thumbnail_every(app: bigint, frames: number): void;

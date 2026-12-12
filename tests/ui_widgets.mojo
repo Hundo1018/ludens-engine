@@ -354,6 +354,53 @@ def main() raises:
     _ = away.button(Rect(0, 0, 60, 60), "x")
     c.ok(not away.wants_text(), "no text field focused: the host closes text input")
 
+    # 10b. The on-screen keyboard (#17): a 600 px tall window, a field at y 500 (24 tall), a 300 px keyboard.
+    var kb = Ui(Theme.dark())
+    var ktext = String("ab")
+
+    def kb_frame(mut ui: Ui, mut text: String, x: Float32, y: Float32, down: Bool):
+        ui.begin_frame(x, y, down, KEY_NONE)
+        _ = ui.button(Rect(0, 0, 100, 30), "top")
+        text = ui.text_field(Rect(0, 500, 200, 24), text)
+
+    kb.set_keyboard(600, 300)
+    kb_frame(kb, ktext, 10, 510, False)
+    c.near(kb.keyboard_shift(), 0, "no field focused: nothing moves, even with the keyboard up")
+    kb_frame(kb, ktext, 10, 510, True)
+    kb_frame(kb, ktext, 10, 510, False)
+    c.ok(kb.wants_text(), "a click focuses the field")
+    kb_frame(kb, ktext, 10, 290, False)
+    c.near(kb.keyboard_shift(), 232, "the frame moves up 500 + 24 + 8 - (600 - 300) = 232 px")
+    var field_y = Float32(-1)
+    var button_y = Float32(-1)
+    for i in range(kb.list.count()):
+        if kb.list.cmds[i].kind == CMD_FILL and kb.list.cmds[i].rect.w == 200:
+            field_y = kb.list.cmds[i].rect.y
+        if kb.list.cmds[i].kind == CMD_FILL and kb.list.cmds[i].rect.w == 100:
+            button_y = kb.list.cmds[i].rect.y
+    c.near(field_y, 268, "the field is drawn at 500 - 232 = 268: its bottom 292 is 8 px above the keyboard's top 300")
+    c.near(button_y, -232, "the rest of the frame moves with it")
+    c.near(kb.text_input_rect().y, 268, "the caret reported to the IME is where the field is on the screen")
+    kb_frame(kb, ktext, 10, 280, True)  # a press on the field where it is drawn now
+    kb_frame(kb, ktext, 10, 280, False)
+    c.ok(kb.wants_text() and kb.focus == 1, "the pointer is moved with the frame: a press at y 280 lands on the field")
+    c.near(kb.keyboard_shift(), 232, "a steady field keeps the same shift (no oscillation)")
+    kb.set_keyboard(600, 60)
+    kb_frame(kb, ktext, 10, 280, False)
+    c.near(kb.keyboard_shift(), 0, "a 60 px keyboard leaves the field (bottom 524 + 8) visible: no shift")
+    kb.set_keyboard(600, 590)
+    kb_frame(kb, ktext, 10, 280, False)
+    c.near(kb.keyboard_shift(), 500, "a keyboard taller than the room above: the field's top stops at the window's top")
+    kb.set_keyboard(600, 300)
+    kb.focus = -1  # the game drops focus (a screen does on a press outside, app/os_input_probe.mojo)
+    kb_frame(kb, ktext, 400, 590, False)
+    kb_frame(kb, ktext, 400, 590, False)
+    c.ok(not kb.wants_text(), "focus leaves the field")
+    c.near(kb.keyboard_shift(), 0, "...and the frame moves back down")
+    var dl = DrawList()
+    dl.fill(Rect(0, -0.0, 1, 1), Color(1, 1, 1, 1))
+    c.ok(dl.cmds[0].rect.y.to_bits() == Float32(-0.0).to_bits(), "a list without a shift keeps its rectangles bit for bit")
+
     # 11. Theme file: read, written back, swapped at the next frame; a bad file names its line and changes nothing.
     var light = Theme.from_text("# a light theme\nfill = #f0f0f0\ntext = #101010\naccent = #3070ffcc\nfont_size = 18\n", Theme.dark())
     c.near(light.fill.r, Float32(0xF0) / 255, "fill read from #f0f0f0")
