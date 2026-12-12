@@ -70,6 +70,7 @@ r.vol_falloff = 0.1        # per metre above vol_base
 r.vol_albedo = 0.9
 r.vol_far = 64.0           # metres: the far end of the grid
 r.vol_ambient = 0.3
+r.vol_sun_scale = 1.0   # the sun's in-scatter only; raise it for shafts in thin fog seen from far away (#323)
 ```
 
 1. **inject** (compute): at each froxel's centre, the extinction and the light scattered toward the eye. The sun is

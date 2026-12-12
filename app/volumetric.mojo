@@ -8,6 +8,7 @@ shadow cutting it into shafts.
     r.vol_albedo = 0.9         # the scattered share of the extinction
     r.vol_far = 64.0           # the grid's far end along the view, metres
     r.vol_ambient = 0.3        # the share of the environment's light the fog scatters evenly
+    r.vol_sun_scale = 1.0      # the sun's in-scatter times this (extinction unchanged): shafts in thin fog (#323)
     comptime Look = ThenPost[VolumetricFog, Bloom]   # a stage like any other
 
 Three steps per frame, all on the GPU:
@@ -18,7 +19,7 @@ Three steps per frame, all on the GPU:
    phase function and the sun's shadow map at that point (the renderer's `Shadow.vp`; a cell outside the map is lit),
    each point, spot, directional and area light (colour times intensity, the passes' range falloff and cone, the phase
    function at the light's direction, and its shadow from the atlas where it has tiles; an area light is its nine taps
-   with one lookup in its view), and `vol_ambient` times the environment's mean radiance (the spherical harmonics' constant term, or 0.4 grey before an environment is set).
+   with one lookup in its view; the sun's term times `vol_sun_scale`), and `vol_ambient` times the environment's mean radiance (the spherical harmonics' constant term, or 0.4 grey before an environment is set).
    Stored as (scattered light per metre, extinction) in an RGBA16Float 3D texture.
 2. integrate (compute, one invocation per column): front to back, each cell's light added with the energy-conserving
    form of Hillaire (Physically Based and Unified Volumetric Rendering in Frostbite, SIGGRAPH 2015):
@@ -124,7 +125,7 @@ fn inject(@builtin(global_invocation_id) id : vec3<u32>) {
   let sigma = density(w);
   let view_dir = normalize(w - frame.eye.xyz);  // from the eye
   let g = clamp(frame.vol.y, -0.95, 0.95);
-  var l = lights.sun_color.rgb * hg(dot(view_dir, sun_dir()), g) * sun_visible(w, z);
+  var l = lights.sun_color.rgb * hg(dot(view_dir, sun_dir()), g) * sun_visible(w, z) * max(frame.vol2.w, 0.0);
   // the local lights: each one's colour times intensity, its range falloff (and cone), the phase function and, where it
   // has a tile in the atlas, its shadow at this point (the lookup is moved toward the light, which keeps a point in the
   // air from shadowing itself)

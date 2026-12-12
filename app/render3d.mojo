@@ -129,6 +129,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var vol_albedo: Float32  # the scattered share of the extinction, 0 .. 1
     var vol_far: Float32  # metres along the view: the far end of the froxel grid
     var vol_ambient: Float32  # the share of the environment's light scattered evenly by the fog
+    var vol_sun_scale: Float32  # multiplies the sun's in-scatter only (not the extinction): > 1 for visible shafts in thin fog (#323)
     # the bokeh's shape (app/lens.mojo DepthOfField reads these through Frame.bokeh and Frame.bokeh2)
     var bokeh_blades: Int  # aperture blades: 0 a round aperture, 3 .. 16 a polygon
     var bokeh_rotation: Float32  # radians: the turn of the polygon
@@ -258,6 +259,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.vol_albedo = 0.9
         self.vol_far = 64.0
         self.vol_ambient = 0.3
+        self.vol_sun_scale = 1.0
         self.bokeh_blades = 0
         self.bokeh_rotation = 0.0
         self.bokeh_roundness = 0.0
@@ -362,6 +364,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.vol_albedo = move.vol_albedo
         self.vol_far = move.vol_far
         self.vol_ambient = move.vol_ambient
+        self.vol_sun_scale = move.vol_sun_scale
         self.bokeh_blades = move.bokeh_blades
         self.bokeh_rotation = move.bokeh_rotation
         self.bokeh_roundness = move.bokeh_roundness
@@ -691,7 +694,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         f.append(self.lut_amount)
         f.append(self.fxaa_strength)
         for x in [self.vol_density, self.vol_anisotropy, self.vol_falloff, self.vol_base,
-                  self.vol_albedo, self.vol_far, self.vol_ambient, Float32(0.0)]:
+                  self.vol_albedo, self.vol_far, self.vol_ambient, self.vol_sun_scale]:
             f.append(x)
         for x in [Float32(1.0) if self.res.atmo_linear else Float32(0.0), self.res.atmo_exposure, Float32(0.0), Float32(0.0),
                   self.ao_radius, self.ao_intensity, min(max(self.ao_temporal, Float32(0.0)), Float32(0.95)), Float32(0.0),
