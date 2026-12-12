@@ -12,7 +12,7 @@ from ludens_wasm_rt import parity
 
 ROOT = Path(__file__).resolve().parent.parent
 D = ROOT / "build/deps"
-NAMES = ["all (events, 3D, ducking, music)", "3D voices at rest", "music + ducking, 100-frame blocks", "voices at end", "plays dropped", "momentary LUFS x 100", "occlusion and reverb zones"]
+NAMES = ["all (events, 3D, ducking, music)", "3D voices at rest", "music + ducking, 100-frame blocks", "voices at end", "plays dropped", "momentary LUFS x 100", "occlusion and reverb zones", "master limiter output", "limiter lowest gain bits"]
 
 
 def build(*args: str) -> None:

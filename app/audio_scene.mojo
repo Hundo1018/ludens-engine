@@ -3,7 +3,7 @@
 Clips are made from integer arithmetic and an integer `Rng`, no sin / cos, so the input is the same on every platform.
 `parity_hashes` runs three scripted renders and hashes every output sample's bit pattern; `bench_blocks` renders blocks
 with `voices` voices playing, the number the cost report varies."""
-from audio_event import AudioEvent, BUS_MUSIC, BUS_SFX, BUS_UI, BUS_VOICE
+from audio_event import AudioEvent, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_UI, BUS_VOICE
 from audio_math import Rng
 from audio_space import ReverbZone, occlusion_amount
 from mixer import Mixer
@@ -11,7 +11,7 @@ from music import MusicTrack
 
 comptime SCENE_RATE = 48000
 comptime SCENE_BLOCK = 128
-comptime PARITY_VALUES = 7
+comptime PARITY_VALUES = 9
 
 
 def _saw(frames: Int, period: Int, amp: Float32) -> List[Float32]:
@@ -90,7 +90,7 @@ def _hash_into(h: UInt64, pcm: List[Float32]) -> UInt64:
 
 
 def parity_hashes() raises -> List[UInt64]:
-    """[all, 3D only, music + ducking only, voices at the end, plays dropped, momentary LUFS x 100 + 100000, occlusion and reverb zones]."""
+    """[all, 3D only, music + ducking only, voices at the end, plays dropped, momentary LUFS x 100 + 100000, occlusion and reverb zones, limiter output, limiter lowest gain bits]."""
     var out = List[UInt64]()
     # 1. everything: events, positioned voices that move, the sidechain, a bar-quantized track change, a layer change
     var m = build_mixer(11)
@@ -166,6 +166,18 @@ def parity_hashes() raises -> List[UInt64]:
         o.render(buf, SCENE_BLOCK)
         ho = _hash_into(ho, buf)
     out.append(ho)
+    # 8. the master limiter (#324): master at +18 dB so the mix goes far over 0 dBFS, hits every 7 blocks
+    var lm = build_mixer(21)
+    lm.set_bus_db(BUS_MASTER, 18.0)
+    lm.set_limiter(True, -1.0, 50.0)
+    var hl = UInt64(0xCBF29CE484222325)
+    for block in range(600):
+        if block % 7 == 0:
+            _ = lm.play_event(hit, 1.0, 0.0, -2.0)
+        lm.render(buf, SCENE_BLOCK)
+        hl = _hash_into(hl, buf)
+    out.append(hl)
+    out.append(UInt64(lm.limiter_min_gain().to_bits()))
     return out^
 
 
