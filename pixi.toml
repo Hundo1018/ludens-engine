@@ -37,6 +37,8 @@ bench-pool = "python3 scripts/bench_pool.py"
 w2c-host = "python3 scripts/w2c_host.py"
 # Android APK of the wasm2c host (GameActivity, wgpu-native on Vulkan); --run installs it and compares hashes (scripts/android_apk.py)
 android-apk = "python3 scripts/android_apk.py"
+# #21 / #22 / #25: routes A and B and Godot 4 on real phones over adb; `prepare` here first (docs/bench-mobile.md)
+phone-check = "python3 scripts/phone_check.py"
 # E31 (#126): step pattern at 60-240 Hz displays and physics cost against a 144 Hz frame (scripts/frame_pacing.py)
 frame-pacing = "python3 scripts/frame_pacing.py"
 test-loop = "python3 scripts/test_native.py game_loop"
@@ -197,6 +199,9 @@ plugins = "python3 scripts/plugins.py"
 test-cli = "python3 tests/test_cli.py"
 # editor-core sessions: remote attach over TCP == local, cvar and reload at a tick boundary, ludens watch (#13, #14)
 test-session = "python3 tests/test_session.py"
+# code hot swap (#14): swap at tick 60 == switch at tick 60; build, instantiate and load failures keep the old module
+test-hotswap = "python3 scripts/hotswap.py test"
+hotswap-timing = "python3 scripts/hotswap.py timing"
 # per-tick cost of the trace and overlay builds against the plain core, 1000 boxes (#13)
 debug-cost = "python3 scripts/debug_cost.py"
 test-os = "python3 scripts/test_os.py"
@@ -230,6 +235,7 @@ test-net = "node tests/test_net.mjs"
 # and TCP on loopback; then the local identity, achievements, cloud save and lobby implementations.
 test-transport = "python3 scripts/test_native.py platform_transport platform_services platform_save platform_save_meta platform_save_sync platform_device platform_store"
 test-build = "python3 tests/test_build.py"
+test-build-native = "python3 tests/test_build_native.py"
 test-import = "python3 tests/test_import.py"
 import-bench = "python3 scripts/import_bench.py"
 # #115 (E21): window.game under node, divergence trace, `ludens sim` batch runner (docs/automation.md); builds build/app.wasm first.

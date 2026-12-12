@@ -327,14 +327,14 @@ router, and requires the covering test to fail. It is not in CI (it builds a tes
 The `os_*` imports of `app/os.mojo`, implemented for the web in `shell/web/os_host.mjs`. Results come back through `os_poll`
 and `OsRouter` (`app/os_router.mojo`) like every other seam; JS never calls into wasm from a promise.
 
-| Import | Result packet | Web backend |
-|---|---|---|
-| `os_clipboard_write`, `os_clipboard_read_request` | kind 1 | `navigator.clipboard` |
-| `os_file_write`, `os_file_read_request` | kind 2 | origin-private file system (`opfsStorage`) |
-| `os_dir_list_request(id, path)` | kind 3: names joined by `\n`, a directory ends in `/`; status 1 not found | the same storage; `""` is its root |
-| `os_file_open_dialog(id, accept)` | kind 4: `[name length u16][name][bytes]`; status 3 cancelled | `showOpenFilePicker`, else `<input type=file>` (`browserDialogs`) |
-| `os_file_save_dialog(id, name, bytes)` | kind 5: the name it was saved as; status 3 cancelled | `showSaveFilePicker`, else a download |
-| `os_text_input_start / _rect / _end(x, y, w, h)` | kind 6: status 0 commit, 1 composition (`[cursor u32][text]`), 2 cancel | a hidden `<textarea>` at the caret (`browserTextInput`), composition events |
+| Import | Result packet | Web backend | Native (`w2c_host.c`) and Android |
+|---|---|---|---|
+| `os_clipboard_write`, `os_clipboard_read_request` | kind 1 | `navigator.clipboard` | Linux: refused (-1); Android: `ClipboardManager` |
+| `os_file_write`, `os_file_read_request` | kind 2 | origin-private file system (`opfsStorage`) | in memory, or files under `g_files_root` (Android: the app's private directory) |
+| `os_dir_list_request(id, path)` | kind 3: names joined by `\n`, a directory ends in `/`; status 1 not found | the same storage; `""` is its root | the same storage; a left-over `<name>.tmp` is not listed |
+| `os_file_open_dialog(id, accept)` | kind 4: `[name length u16][name][bytes]`; status 3 cancelled | `showOpenFilePicker`, else `<input type=file>` (`browserDialogs`) | the shell's `OsDialogs` (`g_dialogs`; none: -1). Android: `ACTION_OPEN_DOCUMENT` (`Pickers.java`) |
+| `os_file_save_dialog(id, name, bytes)` | kind 5: the name it was saved as; status 3 cancelled | `showSaveFilePicker`, else a download | Android: `ACTION_CREATE_DOCUMENT`, one picker at a time (a second request: -1) |
+| `os_text_input_start / _rect / _end(x, y, w, h)` | kind 6: status 0 commit, 1 composition (`[cursor u32][text]`), 2 cancel | a hidden `<textarea>` at the caret (`browserTextInput`), composition events | the shell's `OsTextInput` (`g_text_input`; none: -1). Android: `TextInputView.java`, an `InputConnection` whose composing and commit calls become the packets; the caret goes to the IME as `CursorAnchorInfo` |
 
 Limits (Play policy, #23): a path names only the app's own storage (relative, no `.` / `..` / empty segment); a dialog gives
 the game the bytes of the one file the user picked, never a path; a save dialog's suggested name is one file name. A browser
@@ -345,6 +345,12 @@ the IME's candidate window opens next to it.
 Checks: `pixi run -e wasm test-os` (node, injected backends: directory list, both dialogs with cancel and failure, refused paths,
 zhuyin and pinyin compositions through a text field) and `pixi run -e wasm os-web` (Chrome: clipboard with the permission granted,
 a 1000-byte OPFS round trip and directory lists, the download and `<input type=file>` paths, and IME composition sent over
-DevTools `Input.imeSetComposition` / `Input.insertText`). Not done: the native and Android shells (`shell/native/`,
-`shell/android/`) do not implement the directory, dialog and text input imports yet (`app/os_input_probe.mojo` is kept out of
-`app/os_probe.mojo` for that reason), and `app/main.mojo` does not open text input for a game.
+DevTools `Input.imeSetComposition` / `Input.insertText`). `pixi run -e wasm w2c-host -- --os-input` runs the same
+checks against `shell/native/w2c_host.c` on Linux (38 checks: the directory list both in memory and on disk, scripted dialogs, a
+recording text input). The Android side (`Pickers.java`, `TextInputView.java`) is built by the android workflow but not driven
+on the emulator yet. Not done: `app/main.mojo` does not open text input for a game.
+
+The on-screen keyboard (#17): the web shell reports the canvas pixels below `visualViewport`, the Android shell the IME's
+window inset, both through `app_set_keyboard`; a game gets it as `UiEnv.keyboard` and passes it to its `Ui` with
+`set_keyboard(height, keyboard)`, which draws the frame higher while a focused text field would be under the keyboard
+(ui/README.md).

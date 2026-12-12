@@ -304,7 +304,7 @@ struct AssetDb(Movable):
             entry.error = "source is empty"
         else:
             try:
-                var art = ImporterRegistry[*Is].import_file(src.path, src.data)
+                var art = ImporterRegistry[*Is].import_file(src.path, src.data, src.settings)
                 entry.artifact_hash = sha256(art)
                 entry.artifact = art^
                 entry.status = STATUS_OK

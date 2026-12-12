@@ -42,8 +42,33 @@ Text input: the text field takes committed text as typed code points and an IME 
 `wants_text` and `text_input_rect` tell the host when to open text input and where the caret is. `app/os_text.mojo` does that
 over the `os_text_input_*` imports (docs/platform.md, "Files, dialogs and text input").
 
-Still to come with #17: a 200-field property panel (#10), keeping the layout clear of the on-screen keyboard, and the
-per-frame `wgpu*` import count at 10 / 100 / 1000 widgets.
+The on-screen keyboard: `Ui.set_keyboard(view_h, keyboard_h)` takes the window's height and the pixels the keyboard covers at
+its bottom (`UiEnv.keyboard`: the web shell's `visualViewport`, Android's IME inset, through `app_set_keyboard`). While a text
+field has focus and its bottom would be within `keyboard_margin` (8 px) of the keyboard, the next frame is drawn
+`keyboard_shift()` pixels higher: far enough that the field clears the keyboard, never so far that its top leaves the window.
+The game keeps calling the widgets with its own layout's rectangles; `Ui` moves the pointer down and the draw list (`DrawList.dy`)
+up by the same amount, and `text_input_rect` reports the caret where it is drawn. The shift is computed from the field's
+rectangle in layout coordinates, so it does not change from frame to frame while the field stays focused.
+`tests/ui_widgets.mojo` (10b): a field at y 500 in a 600 px window with a 300 px keyboard is drawn at 268, a press at its drawn
+position lands on it, a 60 px keyboard moves nothing, a 590 px one stops at the window's top.
+
+Per-frame `wgpu*` imports with N labelled buttons drawn over the demo game's HUD every frame (`app_ui_stress`; the HUD is
+rebuilt and uploaded each frame, the worst case), headless Chrome with SwiftShader WebGPU, the page's `?selftest` counter
+(`python3 scripts/widget_wgpu_count.py` after `build-web`):
+
+| Widgets | `wgpu*` imports / frame | browser WebGPU calls / frame |
+|---:|---:|---:|
+| 0 | 23 | 19 |
+| 10 | 25 | 21 |
+| 100 | 25 | 21 |
+| 1000 | 25 | 21 |
+
+The 2 more from 10 widgets on are 2 `wgpuQueueWriteBuffer` (the shape and glyph vertices, rewritten because the overlay changes
+the HUD every frame); the draws stay at 3 (scene, HUD shapes, HUD text) because the whole HUD is one batch per pipeline. What
+grows with the widgets is the bytes written: 1000 buttons are 3000 draw commands, 30,000 shape vertices and 3,890 glyphs, under
+the HUD buffers' 65,536 and 8,192 (`app/hud.mojo` `MAX_VERTS`, `MAX_GLYPH_VERTS`); about 2,180 such buttons fill the shape buffer.
+
+Still to come with #17: a 200-field property panel (#10).
 
 Pointer and touch (#203): `Ui.hit_pad` makes a widget's pointer area larger than what it draws; `Ui.cancel_pointer()` lets go of a
 pressed widget with no click when the platform cancels the press (the web shell sends `pointercancel` as its own action, `ACTION.CANCEL`,

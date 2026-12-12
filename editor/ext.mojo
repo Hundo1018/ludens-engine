@@ -185,8 +185,10 @@ trait Importer(Defaultable, Deinitable):
         """File extension without the dot, lower case."""
         ...
 
-    def import_file(self, data: List[UInt8]) raises -> List[UInt8]:
-        """Turn source bytes into the bytes stored in the asset library (#12)."""
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        """Turn source bytes into the bytes stored in the asset library (#12). `settings` is the asset's import
+        settings text (`key = value` lines, `#` comments; empty when the asset has none): an importer reads the keys it
+        knows and raises on any other, naming the line, so a typo is not silently ignored."""
         ...
 
 
@@ -207,14 +209,14 @@ struct ImporterRegistry[*Is: Importer]:
                     raise Error("duplicate importer for ." + e[i])
 
     @staticmethod
-    def import_file(path: String, data: List[UInt8]) raises -> List[UInt8]:
+    def import_file(path: String, data: List[UInt8], settings: String = "") raises -> List[UInt8]:
         var ext = String()
         var parts = path.split(".")
         if len(parts) > 1:
             ext = String(parts[len(parts) - 1]).lower()
         comptime for i in range(len(Self.Is)):
             if Self.Is[i].extension() == ext:
-                return Self.Is[i]().import_file(data)
+                return Self.Is[i]().import_file(data, settings)
         raise Error("no importer for ." + ext)
 
 

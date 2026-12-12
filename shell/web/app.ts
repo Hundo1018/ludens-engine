@@ -99,8 +99,9 @@ async function boot(canvas: HTMLCanvasElement) {
   const app = x.app_init(sel, len, canvas.width, canvas.height);
   if (app === 0n) throw new Error("app_init failed");
   // #116: the HUD's SDF font (assets/fonts, copied to ./font.lfont by build_web.py), loaded only for the game: ?selftest and
-  // ?demo pages draw no text and do not fetch it. A failed load is logged and the game runs without text.
-  if (!location.search.includes("selftest") && !location.search.includes("demo")) {
+  // ?demo pages draw no text and do not fetch it (except ?selftest=uicount-N, which counts the text pass too). A failed load is
+  // logged and the game runs without text.
+  if ((!location.search.includes("selftest") && !location.search.includes("demo")) || location.search.includes("selftest=uicount-")) {
     try {
       const res = await fetch("./font.lfont");
       if (!res.ok) throw new Error("font.lfont: HTTP " + res.status);
@@ -165,12 +166,26 @@ async function boot(canvas: HTMLCanvasElement) {
   };
   applyUi();
   addEventListener("resize", applyUi);
+  // The on-screen keyboard (#17): the part of the canvas below the visual viewport, in canvas px. A game's Ui moves its
+  // focused text field above it (Ui.set_keyboard); 0 when the keyboard is closed or the browser has no visualViewport.
+  const applyKeyboard = () => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const k = canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1;
+    const covered = Math.max(0, canvas.getBoundingClientRect().bottom - (vv.offsetTop + vv.height));
+    x.app_set_keyboard(app, covered * k);
+  };
+  window.visualViewport?.addEventListener("resize", applyKeyboard);
+  window.visualViewport?.addEventListener("scroll", applyKeyboard);
   Object.defineProperty(stats, "setUi", {
     value: (o: Partial<typeof ui>) => { Object.assign(ui, o); applyUi(); }, enumerable: false, configurable: true,
   });
   // The demo game is the app; ?selftest keeps the physics demo that the parity gates and selftests measure.
-  const gameMode = !location.search.includes("selftest") && !location.search.includes("demo");
+  // ?selftest=uicount-N runs the game too: N ui/ buttons over its HUD every frame, and the wgpu* imports a frame are counted (#17)
+  const uiCount = (params.get("selftest") ?? "").startsWith("uicount-");
+  const gameMode = uiCount || (!location.search.includes("selftest") && !location.search.includes("demo"));
   if (gameMode) x.app_set_mode(app, 1);
+  if (uiCount) x.app_ui_stress(app, Number(params.get("selftest")!.slice(8)));
   // window.game (docs/automation.md): read the state, press keys, step with or without drawing. ?seed=N and ?scene=NAME start
   // the game over with that seed and scene; ?manual stops the animation loop, so frames come only from window.game.step.
   const game = createGameHook({ rt, app, keyCode });
@@ -695,6 +710,7 @@ function selftest(x: AppExports, rt: any, app: bigint) {
   const mode = new URLSearchParams(location.search).get("selftest") ?? "";
   if (mode.startsWith("net")) return selftestNet(x, rt, app);
   if (mode.startsWith("record")) return selftestRecord(x, rt, app);
+  if (mode.startsWith("uicount-")) return selftestUiCount(Number(mode.slice(8)));
   if (mode === "parity-offscreen") x.app_offscreen(app, 1); // Chrome: never draw to the canvas
   const log: string[] = [];
   const fail = (m: string) => { log.push("FAIL: " + m); finish(false); };
@@ -780,6 +796,18 @@ function selftestNet(x: AppExports, rt: any, app: bigint) {
 }
 
 // ?selftest=record: 5 s of canvas + audio into a WebM, uploaded to the dev server (PUT /upload/recorded.webm) for ffmpeg.
+// ?selftest=uicount-N: after 60 drawn frames, the last frame's boundary counts as one JSON line (scripts/widget_wgpu_count.py).
+function selftestUiCount(n: number) {
+  const timer = setInterval(() => {
+    const report = (ok: boolean, text: string) => { document.getElementById("log")!.textContent = text; document.title = ok ? "PASS" : "FAIL"; };
+    if (stats.error) { clearInterval(timer); return report(false, "FAIL: " + stats.error); }
+    if (stats.frames < 60 || !stats.boundary) return;
+    clearInterval(timer);
+    const b = stats.boundary;
+    report(true, JSON.stringify({ widgets: n, frames: stats.frames, exports: b.exports, imports: b.imports, webgpu: b.webgpu, names: b.names }));
+  }, 250);
+}
+
 function selftestRecord(x: AppExports, rt: any, app: bigint) {
   const report = (ok: boolean, text: string) => { document.getElementById("log")!.textContent = text; document.title = ok ? "PASS" : "FAIL"; };
   const timer = setInterval(async () => {

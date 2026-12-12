@@ -66,19 +66,24 @@ struct UiEnv(Copyable, ImplicitlyCopyable, Movable):
     """What the host tells a game about the screen and the player's settings (`GameMode.set_ui_env`): the safe-area
     insets in window pixels, the text scale, the index of the locale the player picked in the game's own table list,
     pseudo-localization, and whether the system asks for more contrast (`prefers-contrast: more`; read only, the game
-    decides what to do with it)."""
+    decides what to do with it), and the height of the on-screen keyboard (`keyboard`; not in `key`: `Ui.set_keyboard` moves
+    the focused text field above it without a new layout)."""
     var text_scale: Float32
     var insets: Insets
     var locale: Int
     var pseudo: Bool
     var high_contrast: Bool
+    var keyboard: Float32  # window pixels the on-screen keyboard covers from the bottom, 0 = none (`Ui.set_keyboard`)
 
-    def __init__(out self, text_scale: Float32, insets: Insets, locale: Int, pseudo: Bool, high_contrast: Bool = False):
+    def __init__(
+        out self, text_scale: Float32, insets: Insets, locale: Int, pseudo: Bool, high_contrast: Bool = False, keyboard: Float32 = 0
+    ):
         self.text_scale = text_scale
         self.insets = insets
         self.locale = locale
         self.pseudo = pseudo
         self.high_contrast = high_contrast
+        self.keyboard = keyboard
 
     @staticmethod
     def default() -> Self:

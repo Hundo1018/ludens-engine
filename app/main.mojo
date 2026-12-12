@@ -36,6 +36,7 @@ from photo import PhotoCapture, PhotoPost, apply_photo
 from platform.achievements import CheatGuard, LocalAchievements
 from ui.draw import Color, DrawList
 from ui.geom import Rect
+from ui.immediate import KEY_NONE, Theme, Ui
 from geometry.vec import Real
 from game.camera_view import View
 from game.action_map import parse_source, slot_of
@@ -173,6 +174,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var font_dirty: Bool  # the game has not been given font_metrics yet
     var ui_env: UiEnv  # safe-area insets, text scale and locale from the page (app_set_ui)
     var game_format: UInt32
+    var ui_stress: Int  # > 0: that many ui/ buttons drawn over the HUD every frame (`app_ui_stress`, ?selftest=uicount)
     var perf_shown: Bool  # F3: the frame-time overlay (app/perf_overlay.mojo) is drawn over the HUD
     var perf_key_was: Bool
     var overlay_key_was: Bool  # the overlay key (F2) was down at the last draw: `toggle` is its rising edge as drawn
@@ -280,6 +282,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.export_file = String()
         self.overlay_key_was = False
         self.perf_shown = False
+        self.ui_stress = 0
         self.perf_key_was = False
         self.console = Console()
         self.console_ready = False
@@ -381,6 +384,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.export_file = move.export_file^
         self.overlay_key_was = move.overlay_key_was
         self.perf_shown = move.perf_shown
+        self.ui_stress = move.ui_stress
         self.perf_key_was = move.perf_key_was
         self.console = move.console^
         self.console_ready = move.console_ready
@@ -859,6 +863,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var con = self._console_list(Float32(self.width))
         for i in range(con.count()):
             over.cmds.append(con.cmds[i].copy())
+        if self.ui_stress > 0:
+            var sl = ui_stress_list(self.ui_stress, Float32(self.width))
+            for i in range(sl.count()):
+                over.cmds.append(sl.cmds[i].copy())
         if over.count() > 0 or self.perf_shown:  # a panel, a caption or the frame-time overlay is up: the HUD and they are rebuilt every frame
             var list = m.hud(Float32(self.width), Float32(self.height), self.frame_ms)
             for i in range(over.count()):
@@ -1316,6 +1324,26 @@ def app_skin_result(app: UInt64) abi("C") -> Float64:
     return a[].skin_max
 
 
+def ui_stress_list(n: Int, width: Float32) -> DrawList:
+    """`n` labelled ui/ buttons, 56 x 20 px in rows across the window, from one `Ui` frame: the widget load of the per-frame
+    `wgpu*` import count in ui/README.md (#17)."""
+    var ui = Ui(Theme.dark())
+    ui.begin_frame(-1, -1, False, KEY_NONE)
+    var per_row = max(Int(width / 60), 1)
+    for i in range(n):
+        _ = ui.button(Rect(Float32(i % per_row) * 60, Float32(i // per_row) * 22, 56, 20), "W" + String(i))
+    ui.end_frame()
+    var out = DrawList()
+    out.extend(ui.list)
+    return out^
+
+
+@export
+def app_ui_stress(app: UInt64, n: Int32) abi("C"):
+    """Draw `n` ui/ buttons over the HUD every frame (0: none), for measuring what a widget costs per frame (`?selftest=uicount`)."""
+    _app(app)[].ui_stress = max(Int(n), 0)
+
+
 @export
 def app_offscreen(app: UInt64, on: Int32) abi("C"):
     """On: frames only render the reference, nothing is drawn to the canvas."""
@@ -1404,7 +1432,16 @@ def app_set_ui(
 ) abi("C"):
     """The player's UI settings and the window's safe area (`UiEnv`): text scale (clamped by the game to 0.5 .. 2), insets in
     window pixels, the locale index in the game's own list and the pseudo-localization flag. Applied from the next frame."""
-    _app(app)[].ui_env = UiEnv(text_scale, Insets(left, top, right, bottom), Int(locale), pseudo != 0)
+    var a = _app(app)
+    a[].ui_env = UiEnv(text_scale, Insets(left, top, right, bottom), Int(locale), pseudo != 0, keyboard=a[].ui_env.keyboard)
+
+
+@export
+def app_set_keyboard(app: UInt64, height: Float32) abi("C"):
+    """The on-screen keyboard covers `height` window pixels at the bottom (0: closed). The web shell reports it from
+    `visualViewport`, the Android shell from the IME's window inset. The game gets it as `UiEnv.keyboard` and hands it to
+    its `Ui` with `set_keyboard`, which moves the focused text field above it (ludens-engine #17)."""
+    _app(app)[].ui_env.keyboard = max(height, Float32(0))
 
 
 @export

@@ -194,15 +194,20 @@ pixi run -e wasm ludens cmd move_body 2 0.7 3.0 -0.3     # edit the scene in pla
 pixi run -e wasm ludens run 120          # step 120 ticks, print the world hash
 pixi run -e wasm ludens script edits.txt # a file of commands, one per line (`undo` allowed)
 pixi run -e wasm ludens import ~/rock.glb ~/hit.wav   # copy into assets/, import every asset there
+pixi run -e wasm ludens bake             # import again what assets/<file>.import settings changed; per-mesh bake report
 pixi run -e wasm ludens pack             # build/pack/assets: the artifacts of the assets the scene names
+pixi run -e wasm ludens build --target native  # build/native: a Linux x86-64 executable (wasm2c) + the packed assets
 pixi run -e wasm ludens cmd --list       # every registered command and graph type, with its package (plugins.toml)
 pixi run -e wasm ludens check            # the scene, its node graph against the graph's type, the data tables
 pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
 pixi run -e wasm ludens attach --port P tick 60      # drive it: tick, hash, cmd, undo, cvar, reload, save, log
 pixi run -e wasm ludens watch --ticks-per-poll 10    # reload the scene at a tick boundary whenever the file changes
+pixi run -e wasm ludens hotswap watch    # run the wasm64 module; rebuild and swap it, world and all, when its Mojo changes
 pixi run -e wasm test-cli                # this section, end to end
 pixi run -e wasm test-session            # sessions: remote == local, cvar and reload at a tick boundary, watch
-pixi run -e wasm test-import             # import, pack and check on assets, end to end
+pixi run -e wasm test-hotswap            # code hot swap: swap at tick 60 == switch at tick 60; failures keep the old module
+pixi run -e wasm test-import             # import, settings, bake, pack and check on assets, end to end
+pixi run -e wasm test-build-native       # ludens build --target native: packed, 300 frames with node's hashes
 ```
 
 A scene file is `path = value` rows (`embed.scene_io` in ludens-core); it holds the authored state, not the
@@ -214,7 +219,8 @@ artifact in `.ludens/import/`, named by its SHA-256, with `assets.manifest` list
 import runs in `ludens-core` through the importer registration point (`editor.ext.Importer`, #18;
 `editor/importers.mojo`): `.glb` and `.gltf` (embedded base64 buffers) become `.lmesh` (the triangles as read plus a
 collision mesh welded and repaired by ludens-core's 17.45 bake), `.wav` becomes `.lsound` (the samples of
-`scripts/assets/convert_wav.py`). An unchanged source is not imported again; a source that fails is reported by name
+`scripts/assets/convert_wav.py`), `.mp3` and `.flac` are checked (every MP3 frame header; FLAC's marker, STREAMINFO,
+metadata chain and first frame sync) and kept compressed for `app/audio_stream.mojo`. An unchanged source is not imported again; a source that fails is reported by name
 and the others still import. A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
 reports a named asset that is missing, not imported or changed since, and `ludens pack` (and `ludens build` inside a
 project) copies exactly those artifacts, by hash, with `assets/index.txt` (`<name> <file> <bytes>`). Import time and
@@ -226,8 +232,24 @@ size by triangle count (`pixi run -e wasm import-bench`, best of 3, 1 run for 1e
 | 100,000 | 3,600,540 | 5,505,464 | 260 |
 | 1,000,000 | 36,000,548 | 55,017,164 | 4,626 |
 
-There is no `ludens bake` yet: the bake runs inside the mesh import with fixed settings, because `Importer.import_file`
-takes only the source bytes; per-asset settings (simplify budget, weld tolerance) need the seam to pass them.
+Import settings are a `<file>.import` beside the source (`assets/level.glb.import`), `key = value` lines passed to the
+importer (`Importer.import_file(data, settings)`, #18). Meshes take `weld_tol`, `simplify_tris` (a collision triangle
+target: quadric edge collapse, boundary vertices pinned), `simplify_error` and `active_angle_deg`
+(`editor/importers.mojo`); the other importers take none, and an unknown key or a bad value fails naming the asset and
+the line. The settings are part of the asset's key, so `ludens bake` (an import, then one line per mesh with its
+collision bake) imports again only the assets whose bytes or settings changed. A 100,000-triangle grid (the whole
+`ludens bake` process, best of 3, 4 shared cores):
+
+| settings | collision triangles | seconds |
+|---|---:|---:|
+| none | 100,000 | 0.36 |
+| `simplify_tris = 5000` | 5,000 | 0.76 |
+| `simplify_tris = 5000`, `simplify_error = 0.01` | 85,728 | 0.58 |
+
+`ludens build --target native` compiles the same `build/app.wasm` through wasm2c and clang (`scripts/w2c_host.py`,
+[docs/native-shell.md](docs/native-shell.md)) into `build/native/app_native`, with the scene's packed assets and
+`MANIFEST.sha256`. It is headless (no window, no GPU, no sound device yet) and the module does not read the packed
+assets yet, on the web either: `assets/index.txt` is where a loader will start.
 
 Sessions, remote attach, live settings (`cvar`), scene reload and what the trace and overlay builds cost:
 [docs/debug-tools.md](docs/debug-tools.md).
@@ -316,6 +338,10 @@ not GPU time. The hash column compares the final pose array bit for bit.
 
 Pins when measured: ludens-core `61a7bfd86f93`, wgpu-mojo `57d28106cd15`, miniaudio-mojo `fc84c21d045d`,
 ludens-wasm-rt `b23d53d`.
+
+The same scenes on phones, against Godot 4 (GodotPhysics and Jolt), and the checks of the browser and native routes
+there (#21, #22, #25): [docs/bench-mobile.md](docs/bench-mobile.md), `scripts/phone_check.py` (`pixi run -e wasm
+phone-check -- <step>`).
 
 ## 144 Hz frame budget
 

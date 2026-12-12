@@ -2,14 +2,19 @@
 """Asset import and packing for the `ludens` command line (ludens-engine #11, #12, #15).
 
     ludens import [FILE ...]     copy FILEs into the project's asset directory, then import every asset there
+    ludens bake                  import again what the `.import` settings changed; one line per mesh: its collision bake
     ludens pack [-o DIR]         put the artifacts of the assets the scene names into DIR/assets (default build/pack)
 
 A project keeps its source assets in `assets/` (`assets = "..."` in ludens.toml) and the imported artifacts in
 `.ludens/import/`: `assets.manifest` (one `path key artifact` line per asset, written by the editor core's asset
 database, `editor/assets.mojo`) and one `<artifact sha256>.<kind>` file per artifact (`.lmesh` for glTF, `.lsound` for
-WAV; the importers are `editor/importers.mojo`). The import runs in the editor core, through the importer registration
-point of #18, so the CLI and a future asset browser panel import the same way. An asset whose source and settings are
-unchanged is not imported again.
+WAV, `.mp3` / `.flac` kept compressed; the importers are `editor/importers.mojo`). The import runs in the editor core,
+through the importer registration point of #18, so the CLI and a future asset browser panel import the same way. An
+asset whose source and settings are unchanged is not imported again.
+
+An asset's import settings are the text of `<source>.import` beside it (`assets/level.glb.import`: `key = value` lines,
+the keys in the `editor/importers.mojo` docstring). They are part of the asset's key, so changing them imports that asset
+again and nothing else; `ludens bake` is that import followed by a report of each mesh's collision bake.
 
 A scene names the assets it uses with rows `asset.<name> = <path under the project>`. `pack` copies exactly those
 artifacts, named by their hash, and writes `assets/index.txt` (`<name> <file> <bytes>` per line, in scene order); an
@@ -17,6 +22,7 @@ asset the scene does not name is not packed. `ludens build --target web` packs i
 project."""
 import hashlib
 import shutil
+import struct
 import subprocess
 import sys
 import tomllib
@@ -54,7 +60,22 @@ def kind_of(path: str) -> str:
         return "lmesh"
     if p.endswith(".wav"):
         return "lsound"
+    if p.endswith(".mp3"):
+        return "mp3"
+    if p.endswith(".flac"):
+        return "flac"
     return "bin"
+
+
+def settings_of(src: Path) -> bytes:
+    """The bytes of the asset's `<source>.import` sidecar, or none."""
+    side = src.with_name(src.name + ".import")
+    return side.read_bytes() if side.is_file() else b""
+
+
+def asset_key(src: Path) -> str:
+    """editor/assets.mojo's key: sha256(source bytes, \\0, settings)."""
+    return hashlib.sha256(src.read_bytes() + b"\0" + settings_of(src)).hexdigest()
 
 
 def do_import(core: Path, project: Path, files: list[str]) -> int:
@@ -75,6 +96,10 @@ def do_import(core: Path, project: Path, files: list[str]) -> int:
         if p.resolve() != dst.resolve():
             shutil.copyfile(p, dst)
             print(f"copied {p} -> {dst.relative_to(project)}")
+            side = p.with_name(p.name + ".import")
+            if side.is_file():  # the settings travel with the source
+                shutil.copyfile(side, dst.with_name(dst.name + ".import"))
+                print(f"copied {side} -> {dst.relative_to(project)}.import")
     rel = sorted(q.relative_to(project).as_posix() for q in src_dir.rglob("*") if q.is_file() and q.suffix.lower().lstrip(".") in exts)
     out = project / IMPORT_DIR
     out.mkdir(parents=True, exist_ok=True)
@@ -88,6 +113,38 @@ def do_import(core: Path, project: Path, files: list[str]) -> int:
     for f in out.iterdir():
         if f.name != MANIFEST and f.name not in keep:
             f.unlink()
+    return rc
+
+
+LMESH_HEADER = struct.Struct("<4s12I")  # editor/importers.mojo: LMSH, version, counts, bake report
+
+
+def lmesh_header(data: bytes) -> dict:
+    if len(data) < LMESH_HEADER.size or data[:4] != b"LMSH":
+        raise ValueError("not an .lmesh")
+    v = LMESH_HEADER.unpack_from(data)
+    names = ("version", "verts", "tris", "normals", "col_verts", "col_tris", "welded", "degenerate", "duplicate", "flipped", "open_edges", "nonmanifold")
+    return dict(zip(names, v[1:], strict=True))
+
+
+def bake(core: Path, project: Path) -> int:
+    """`ludens bake`: the incremental import (only assets whose bytes or `.import` settings changed are imported again),
+    then one line per mesh asset with its collision bake, read from the `.lmesh` header."""
+    rc = do_import(core, project, [])
+    man = read_manifest(project)
+    meshes = sorted(p for p in man if kind_of(p) == "lmesh")
+    print(f"bake: {len(meshes)} mesh(es)")
+    for path in meshes:
+        key, h = man[path]
+        side = settings_of(project / path).decode("utf-8", "replace")
+        shown = "; ".join(line.split("#", 1)[0].strip() for line in side.splitlines() if line.split("#", 1)[0].strip()) or "defaults"
+        if h == "FAILED":
+            print(f"  {path}: FAILED ({shown})")
+            continue
+        m = lmesh_header((project / IMPORT_DIR / f"{h}.lmesh").read_bytes())
+        print(f"  {path}: draw {m['tris']} tris / {m['verts']} verts -> collision {m['col_tris']} tris / {m['col_verts']} verts;"
+              f" welded {m['welded']}, degenerate {m['degenerate']}, duplicate {m['duplicate']}, open edges {m['open_edges']},"
+              f" non-manifold {m['nonmanifold']} ({shown})")
     return rc
 
 
@@ -114,9 +171,8 @@ def check_assets(core: Path, project: Path, scene: str) -> list[str]:
         elif not (project / IMPORT_DIR / f"{man[path][1]}.{kind_of(path)}").is_file():
             errors.append(f"asset.{name}: the artifact of {path} is missing (ludens import)")
         else:
-            key = hashlib.sha256(src.read_bytes() + b"\0").hexdigest()  # editor/assets.mojo: sha256(bytes, \0, settings)
-            if key != man[path][0]:
-                errors.append(f"asset.{name}: {path} changed since it was imported (ludens import)")
+            if asset_key(src) != man[path][0]:
+                errors.append(f"asset.{name}: {path} changed since it was imported (its bytes or its .import settings; ludens import)")
     return errors
 
 
