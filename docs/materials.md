@@ -105,14 +105,31 @@ Other checks:
   21,876 bytes each (`scripts/test_asset_formats.py`). The output is only stable for the Pillow version pinned in
   `pixi.toml`.
 
+### Native against the browser, pixel by pixel
+
+`pixi run -e wasm material-pixels` (`scripts/material_pixels.py`) draws the `materials-100` scene at 960×540 three
+times:
+
+- **Native.** The same `build/editor.wasm` through wasm2c and wgpu-native, on lavapipe (Mesa 25.2.8). This is
+  `scripts/w2c_host.py`'s GPU build. `shell/native/w2c_host.c` takes the scene and canvas size from `W2C_SCENE`,
+  `W2C_WIDTH` and `W2C_HEIGHT`.
+- **Chrome 158** (SwiftShader) and **Firefox 162** (lavapipe), each with `?offscreen` in a real window under Xvfb.
+
+Every frame is the shell's own RGBA8 texture read back through its capture, with the HUD font loaded. Each browser
+frame is compared with the native one:
+
+| browser | largest channel difference | pixels over 8 | pixels over 32 | limit in `pixel_tolerance.json` "materials" |
+|---|---:|---:|---:|---|
+| Firefox | 0 | 0 | 0 | 2 / 0 / 0 |
+| Chrome | 168 | 1,955 (0.38 %) | 233 (0.045 %) | 192 / 0.005 / 0.001 |
+
+- The numbers were the same in three runs.
+- Firefox draws on the same lavapipe as the native build, and its frame is the same byte for byte.
+- Every Chrome difference is in the checker texels of the textured boxes. SwiftShader filters the texture differently
+  from lavapipe. The panels and the untextured boxes have no difference over 8.
+
 ## Not done yet
 
-- **Pixel parity for this scene.** This is native against the browser, with a tolerance row in
-  `shell/web/pixel_tolerance.json`. The plan:
-  - The same `build/editor.wasm` with `?scene=materials-100`, through the wasm2c host (`docs/native-shell.md`,
-    `w2c-host --gpu`, lavapipe) on one side.
-  - Chrome (SwiftShader) and Firefox (lavapipe) on the other.
-  - The rows of `pixel_tolerance.json` come from those runs.
 - **KTX2 and compressed textures.** Textures are RGBA8 with mips. A compressed format would need, per platform:
   - BC7 on desktop, ETC2 or ASTC on Android.
   - WebGPU's `texture-compression-bc` / `-etc2` / `-astc` features, asked for at device creation.

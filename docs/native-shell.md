@@ -20,7 +20,7 @@ that renders on the CPU) when it is installed.
 | File | What it does |
 |---|---|
 | `scripts/w2c_host.py` | wasm2c `--enable-memory64 --enable-tail-call`, fixes the split local declarations WABT 1.0.41 writes, removes the memory64 range checks (trusted module, as in 17.104), clang `-O3 -march=x86-64 -ffp-contract=off`, runs the binary and `scripts/game_node.mjs`, compares, writes `build/w2c/report.json` |
-| `shell/native/w2c_host.c` | `main` and the `host_*`, `os_*` (in-memory files, results delivered between frames like the web host's Promise callbacks) and `net_*` (no socket) imports. Runs the `game_node.mjs` script and prints the same JSON |
+| `shell/native/w2c_host.c` | `main` and the `host_*`, `os_*` (in-memory files, results delivered between frames like the web host's Promise callbacks) and `net_*` (no socket) imports. Runs the `game_node.mjs` script and prints the same JSON. `W2C_SCENE`, `W2C_WIDTH`, `W2C_HEIGHT` pick the scene (`app_configure`) and canvas: `scripts/material_pixels.py` draws the editor's `materials-100` with them (#16, `docs/materials.md`) |
 | `shell/native/w2c_wgpu.c` | the 16 wgpu imports that cannot be generated: adapter and device requests, buffer mapping, mapped ranges, adapter info, the surface (headless: a texture stands in for the window) |
 | `scripts/w2c_wgpu_gen.py` | the other 53 wgpu imports from `wgpu-mojo/web/webgpu_layout.json` into `build/w2c/gpu/wgpu_imports.c` |
 | `shell/native/w2c_bench.c` | host for `build/bench.wasm` (B3) |

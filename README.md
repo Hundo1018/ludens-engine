@@ -304,7 +304,9 @@ Materials (#16): the inspector's Material section names the selected body's mate
 roughness, metallic, texture layer) through `material_new`, `material_set`, `material_delete` and `body_material`; a
 scene keeps them as `material.<name>.<field>` rows. `?scene=materials-<n>` opens n boxes with a material each. Rows,
 commands and the measured `wgpu*` calls per frame with 0 / 1 / 10 / 100 materials (25, 25, 34, 34):
-[docs/materials.md](docs/materials.md), `pixi run -e wasm material-calls`.
+[docs/materials.md](docs/materials.md), `pixi run -e wasm material-calls`. The same scene drawn natively (wasm2c +
+wgpu-native on lavapipe) and in Firefox is the same byte for byte; Chrome differs in 0.38 % of pixels, all checker texels
+(`material-pixels`, `pixel_tolerance.json` "materials").
 
 Not done yet (#10): opening a scene from the GUI (it needs the open dialog of #334 handed to a `GameMode`), resizing
 a body a joint holds.

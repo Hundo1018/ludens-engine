@@ -1,9 +1,11 @@
 // The #7 panel measurement in Firefox through geckodriver (W3C WebDriver over HTTP): load a page, wait, then count the
 // frames drawn in a window. Firefox has no DevTools Performance metrics over WebDriver, so it gives frames per second
 // with the frame rate limit off (`layout.frame_rate` 0: the next frame starts when the last is done).
-// usage: node scripts/panel_spike_firefox.mjs <geckodriver> <firefox> <url> <window_ms> [--counts] [--warm ms] [--headed]
+// usage: node scripts/panel_spike_firefox.mjs <geckodriver> <firefox> <url> <window_ms> [--counts] [--warm ms] [--headed] [--shot out.png]
 // Prints one JSON line like scripts/panel_spike.mjs: {"frames","fps"} (+ "boundary", "state" with --counts).
 import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { GRAB_BODY, png, rgbaOf } from './png_out.mjs';
 
 const args = process.argv.slice(2);
 const [gecko, firefox, url, windowS] = args;
@@ -47,6 +49,13 @@ const out = { browser: 'firefox ' + s.capabilities.browserVersion, frames: f1 - 
 if (counts) {
   out.boundary = await run('return window.shell ? window.shell.boundary ?? null : null');
   out.state = await run('return window.game ? window.game.state() : (window.spike ? window.spike.state() : null)');
+}
+const shotAt = args.indexOf('--shot');  // one frame through the shell's capture (use ?offscreen)
+if (shotAt >= 0) {
+  const r = await call('POST', `/session/${session}/execute/async`, { script: `const done = arguments[arguments.length - 1];
+    (async () => { ${GRAB_BODY} })().then(done, (e) => done({ error: String(e) }));`, args: [] });
+  if (r && r.b64) writeFileSync(args[shotAt + 1], png(r.w, r.h, rgbaOf(r)));
+  else console.error('panel_spike_firefox: the capture never completed', JSON.stringify(r).slice(0, 200));
 }
 const err = await run('return window.shell ? window.shell.error : ""');
 if (err) out.error = err;

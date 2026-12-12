@@ -3,6 +3,7 @@
  * with this file, wasm2c's runtime and the generated stubs (build/w2c/stubs.c, the imports this file does not define).
  *
  *     build/w2c/app_native [stats-frames [capture.ppm [font.lfont]]]   (capture: the -DW2C_GPU build only)
+ *     env W2C_WIDTH, W2C_HEIGHT (canvas, default 640 x 480), W2C_SCENE (app_configure after app_set_mode)
  *
  * runs the same script as scripts/game_node.mjs (D held, Space at frame 10, 240 frames, audio after the jump, then
  * stats-frames more) and prints the same JSON, so scripts/w2c_host.py can compare it with node field by field.
@@ -455,8 +456,11 @@ int main(int argc, char** argv) {
   wasm2c_app_instantiate(&g_app, &env);
   u64 t_inst = mono_ns() - t0;
 
+  /* W2C_WIDTH / W2C_HEIGHT: the canvas (default 640 x 480); W2C_SCENE: a scene for app_configure after app_set_mode
+   * (`?scene=` in the web shell), e.g. the editor's materials-100 for the #16 pixel comparison. */
+  u32 cw = getenv("W2C_WIDTH") ? (u32)atoi(getenv("W2C_WIDTH")) : 640, ch = getenv("W2C_HEIGHT") ? (u32)atoi(getenv("W2C_HEIGHT")) : 480;
   u64 canvas = str_in("#canvas");
-  u64 app = w2c_app_app_init(&g_app, canvas, 7, 640, 480);
+  u64 app = w2c_app_app_init(&g_app, canvas, 7, cw, ch);
   if (app == 0) {
     fprintf(stderr, "app_init returned 0\n");
     return 1;
@@ -468,6 +472,13 @@ int main(int argc, char** argv) {
   if (w2c_app_app_set_mode(&g_app, app, 1) != 0) {
     fprintf(stderr, "app_set_mode failed\n");
     return 1;
+  }
+  if (getenv("W2C_SCENE")) {
+    const char* scene = getenv("W2C_SCENE");
+    if (w2c_app_app_configure(&g_app, app, 0, str_in(scene), strlen(scene)) != 0) {
+      fprintf(stderr, "app_configure(0, %s) failed\n", scene);
+      return 1;
+    }
   }
   const u32 KEY = 1, DOWN = 1, UP = 0;
   w2c_app_app_input(&g_app, app, KEY, 68, DOWN, 0, 0, 0); /* D */
@@ -540,11 +551,11 @@ int main(int argc, char** argv) {
       u32 pitch = w2c_app_app_capture_pitch(&g_app, app), fmt = w2c_app_app_format(&g_app, app);
       int bgr = fmt == 27 || fmt == 28; /* BGRA8Unorm(Srgb) */
       FILE* o = fopen(argv[2], "wb");
-      fprintf(o, "P6\n640 480\n255\n");
+      fprintf(o, "P6\n%u %u\n255\n", cw, ch);
       u32 distinct = 0;
       static u8 seen[1 << 15];
-      for (int y = 0; y < 480; y++)
-        for (int x = 0; x < 640; x++) {
+      for (u32 y = 0; y < ch; y++)
+        for (u32 x = 0; x < cw; x++) {
           u8* px = at(cp + (u64)y * pitch + (u64)x * 4);
           u8 rgb[3] = {px[bgr ? 2 : 0], px[1], px[bgr ? 0 : 2]};
           fwrite(rgb, 1, 3, o);
