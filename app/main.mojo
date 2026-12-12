@@ -503,8 +503,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
 
     def suspend(mut self, reason: Int) -> Int32:
         """The page is going to the background: let go of input, tell the game, write its autosave if it asks. 1 = an autosave was
-        queued, 0 = none."""
+        queued, 0 = none. A hidden page (reason 1) also stops the loop until `app_resume` (FrameLoop.background_pause, #126); an
+        unloaded page (2) may come back from the back/forward cache without a resume, so it does not."""
         self.input.release_all()
+        if reason == 1:
+            self.loop.background_pause()
         if self.mode != MODE_GAME or not self.game:
             return 0
         var m = self.game.take()
@@ -561,7 +564,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.mode = MODE_GAME
 
     def _advance(mut self, dt: Float64) raises:
-        """The simulation half of a frame: the game (or the physics demo) takes its step."""
+        """The simulation half of a frame: the game (or the physics demo) takes its step. Nothing runs, and no play time
+        counts, while the page is hidden (`app_suspend` 1 until `app_resume`)."""
+        if self.loop.background:
+            return
         if self.mode == MODE_GAME:
             var m = self.game.take()
             # the mode goes back into its slot even when the call raises: the next frame takes it again
@@ -589,7 +595,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """Start the game over in `scene` with `seed` (`?seed=`, `?scene=`). 0 = ok, -1 = the game has no seeds or scenes."""
         self.start_game()
         self.game_frames = 0
+        var hidden = self.loop.background  # a restart while the page is hidden stays stopped until `app_resume`
         self.loop = FrameLoop()
+        self.loop.background = hidden
         self.event_log.clear()
         self.sim.mixer.rng = Rng(seed)  # the clip and pitch drawn for each play follow the seed, so a replay sounds the same
         return 0 if self.game.value().reset(seed, scene) else -1
@@ -1505,8 +1513,10 @@ def app_autosave_meta(app: UInt64) abi("C") -> Int32:
 
 @export
 def app_resume(app: UInt64, hidden_ms: Float64) abi("C"):
-    """Back in the foreground after `hidden_ms` (`GameMode.on_resume`)."""
+    """Back in the foreground after `hidden_ms` (`GameMode.on_resume`). The loop starts again; its first frame runs at most
+    one tick, so the time away is not caught up (FrameLoop.background_resume, #126)."""
     var a = _app(app)
+    _ = a[].loop.background_resume()
     if a[].mode == MODE_GAME and a[].game:
         a[].game.value().on_resume(hidden_ms)
 

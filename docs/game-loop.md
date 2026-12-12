@@ -67,6 +67,15 @@ below 1e-5 %.
 interpolated between the last two ticks. `FrameLoop` keeps a `GameLoop` (clock, pause stack, `step_once`, debt) and an
 `IntentLatch` (edges to the first tick); `pause(id)` / `resume()` / `step_once()` are `GameLoop`'s.
 
+In the background (#126): a hidden tab (`app_suspend` reason 1) calls `FrameLoop.background_pause()`, and nothing runs
+(no tick, no `step`, no play time) until `app_resume` calls `background_resume()`. This is kept apart from the pause
+stack, so a game's own menu or dialog pause is still there when the tab comes back. The first frame back runs at most one
+tick: its time is cut to one tick, and the web shell restarts its frame clock. Before this, the first frame back was
+clamped to 0.1 s and ran 6 ticks at once. A page that is unloaded (`pagehide`, reason 2) does not stop the loop, because
+the back/forward cache can show it again without a resume. The Android shell already sends no frames while in the
+background and restarts its clock (`shell/native/w2c_android.c` `pause_app` / `resume_app`). `pixi run -e wasm
+test-suspend` checks this under node; `test-hidden-web` checks it in headless Chrome with the tab really hidden.
+
 ### What a game implements
 
 A game opts in by returning its step from `GameMode.tick_dt` (seconds; 60 Hz is `1.0 / 60.0`). The default 0 keeps the
@@ -123,9 +132,8 @@ budget".
 
 ## Not done yet
 
-- ludens-playground's arena and Frontier still step themselves (`tick_dt` 0); moving them is a change in that repository,
-  with their hashes checked unchanged the same way. The playground hub's 144 Hz per-frame CPU row comes with that.
-- The web shell does not yet push a pause when the tab is hidden; it clamps the frame time to 0.1 s as before.
+- The Android shell does not call `app_suspend` / `app_resume`, so a game's `on_suspend` autosave and `on_resume` do not
+  run there yet (its loop does stop: no frames while in the background).
 - #209's game input edges get the same latch when that work reaches `app/main.mojo`.
 - ludens-core `gameplay/runtime.mojo` `Runtime` (ECS systems, timers, host inbox) is not wired in: the demo has no ECS
   world. A game built on `Runtime` calls `Runtime.advance` from its `fixed_tick`.

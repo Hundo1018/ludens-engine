@@ -280,6 +280,8 @@ mutation-access = "python3 scripts/mutation_access.py"
 divergence = "python3 scripts/divergence.py"
 # window.game in headless Chrome (?manual&seed=&scene=) against the same job under node.
 hook-web = { cmd = "python3 scripts/hook_web_check.py", depends-on = ["build-wasm"] }
+# a really hidden tab stops the loop; the first frame back runs at most one tick (#126); --no-build reuses build/web
+test-hidden-web = "python3 scripts/hidden_web_check.py"
 
 [environments]
 wasm = { features = ["wasm"] }

@@ -189,6 +189,9 @@ jobs:
       - name: window.game, ?seed / ?scene / ?manual in headless Chrome, hash equal to node (#115)
         if: matrix.group == 'b'
         run: pixi run -e wasm hook-web
+      - name: A really hidden tab stops the game loop, no catch-up burst when it comes back (#126), headless Chrome
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-hidden-web --no-build
 
       - name: Remote attach to the page in headless Chrome (?attach=, ludens relay), hash equal to node (#13)
         if: matrix.group == 'b'

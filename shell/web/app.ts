@@ -447,7 +447,8 @@ async function main() {
   let hiddenAt = -1;
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { hiddenAt = performance.now(); x.app_wall_clock(app, Date.now()); x.app_suspend(app, 1); }
-    else if (hiddenAt >= 0) { x.app_resume(app, performance.now() - hiddenAt); hiddenAt = -1; }
+    // #126: the module stops its loop while hidden; the frame clock restarts here so the first frame back is one frame long
+    else if (hiddenAt >= 0) { x.app_resume(app, performance.now() - hiddenAt); hiddenAt = -1; last = performance.now(); }
   });
   addEventListener("pagehide", () => { x.app_wall_clock(app, Date.now()); x.app_suspend(app, 2); });
   const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app));
