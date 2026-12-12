@@ -108,7 +108,7 @@ def main() -> int:
     check(r2.returncode == 0 and m1 == m2 and m1 != "", "a second build from scratch gives a byte-identical manifest (wasm module included)")
 
     before = (WEB / "MANIFEST.sha256").read_bytes()
-    for target in ("native", "android"):
+    for target in ("android",):  # native: tests/test_build_native.py
         r = subprocess.run([*LUDENS, "build", "--target", target], cwd=ROOT, capture_output=True, text=True, check=False)
         check(r.returncode != 0 and "not implemented" in r.stderr, f"--target {target} exits non-zero and says it is not implemented")
     check((WEB / "MANIFEST.sha256").read_bytes() == before, "...and leaves build/web as it was")

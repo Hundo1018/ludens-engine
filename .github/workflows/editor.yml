@@ -154,9 +154,12 @@ jobs:
       - name: net_poll drops an oversized packet and delivers the next, node
         if: matrix.group == '1'
         run: pixi run -e wasm test-net
-      - name: ludens import / pack / check on glTF and WAV assets (#12, #15)
+      - name: ludens import / bake / pack / check on glTF, WAV, MP3 and FLAC assets, import settings (#12, #15)
         if: matrix.group == '1'
         run: pixi run -e wasm test-import
+      - name: "ludens build --target native: packed assets, 300 frames with node's hashes (#15)"
+        if: matrix.group == '2'
+        run: pixi run -e wasm test-build-native
       - name: "ludens build --target web twice, byte-identical manifests; new -> import -> build -> run with packed assets, debug and release sizes"
         if: matrix.group == '1'
         run: pixi run -e wasm test-build

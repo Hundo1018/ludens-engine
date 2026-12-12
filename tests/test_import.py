@@ -7,7 +7,10 @@ new -> import (glTF binary, glTF with an embedded buffer, WAV) -> check -> pack 
 the artifacts are deterministic, a second import redoes nothing, a changed source is the only one redone, the WAV
 artifact's samples equal scripts/assets/convert_wav.py's, the mesh artifact holds the source triangles and a welded
 collision mesh, bad and empty sources fail with their name while the good ones import, `pack` puts in exactly the
-assets the scene names, the asset rows survive an editor command, and `check` names a missing or stale asset."""
+assets the scene names, the asset rows survive an editor command, and `check` names a missing or stale asset.
+Then import settings and `ludens bake` (`<asset>.import`: a collision triangle budget simplifies only that mesh, only
+it is imported again, a bad key or value fails naming its line) and the MP3 / FLAC importers on the streamed-audio
+fixtures (kept byte for byte; truncated or foreign files fail)."""
 import json
 import math
 import os
@@ -16,6 +19,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -71,7 +75,7 @@ def manifest(project: Path) -> dict:
 
 
 def artifact(project: Path, src: str) -> bytes:
-    kind = "lmesh" if src.endswith((".glb", ".gltf")) else "lsound"
+    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac")) else "lsound"
     return (project / ".ludens/import" / f"{manifest(project)[src][1]}.{kind}").read_bytes()
 
 
@@ -133,6 +137,67 @@ def main() -> int:
         r = ludens(p, "import")
         check(r.returncode == 0 and "1 imported, 2 unchanged" in r.stdout and "assets/rock.glb" in r.stdout, "after changing rock.glb only it is imported again")
         check(not (p / f".ludens/import/{old}.lmesh").exists(), "the stale artifact of rock.glb is removed")
+
+        # import settings: `<source>.import` beside the source; `ludens bake` imports again only what they change
+        gen_mesh.write(p / "assets/rock.glb", 1000, False)  # back to the 25 x 20 grid: 546 vertices, 90 on the boundary
+        r = ludens(p, "bake")
+        before = lmesh(artifact(p, "assets/rock.glb"))
+        check(r.returncode == 0 and "1 imported, 2 unchanged" in r.stdout and before["ct"] == 1000, "bake with no settings: rock.glb (changed) imported, 1000 collision triangles")
+        (p / "assets/rock.glb.import").write_text("# collision budget for the rock\nsimplify_tris = 200\n", encoding="utf-8")
+        t0 = time.perf_counter()
+        r = ludens(p, "bake")
+        bake_s = time.perf_counter() - t0
+        after = lmesh(artifact(p, "assets/rock.glb"))
+        check(r.returncode == 0 and "1 imported, 2 unchanged" in r.stdout, "bake after adding rock.glb.import: only rock.glb is imported again" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        # the boundary vertices are pinned (core 17.45), so this open grid stops above the budget of 200
+        check(0 < after["ct"] < before["ct"] // 2 and after["nt"] == before["nt"] and after["idx"] == before["idx"],
+              f"simplify_tris = 200: collision {before['ct']} -> {after['ct']} triangles, the draw mesh unchanged ({after['nt']}) [{bake_s:.2f} s]")
+        line = next((ln for ln in r.stdout.splitlines() if ln.strip().startswith("assets/rock.glb:")), "")
+        check(f"collision {after['ct']} tris" in line and "simplify_tris = 200" in line, f"bake prints the mesh's bake and its settings: {line.strip()}")
+        r = ludens(p, "bake")
+        check(r.returncode == 0 and "0 imported, 3 unchanged" in r.stdout, "a second bake imports nothing")
+        (p / "assets/rock.glb.import").write_text("simplify_tris = 200\nsimplify_error = 0.01\n", encoding="utf-8")
+        r = ludens(p, "bake")
+        capped = lmesh(artifact(p, "assets/rock.glb"))
+        check(r.returncode == 0 and "1 imported, 2 unchanged" in r.stdout and after["ct"] < capped["ct"] < before["ct"],
+              f"adding simplify_error = 0.01 imports rock.glb again and stops the collapses earlier ({capped['ct']} triangles)")
+        for text, why in (("simplify_tris = lots\n", "settings line 1: `simplify_tris` must be a number, got `lots`"),
+                          ("simplify_tris = 10.5\n", "`simplify_tris` must be a whole number"),
+                          ("# ok\nactive_angle_deg = 200\n", "settings line 2: `active_angle_deg` = 200 is outside"),
+                          ("weld = 1\n", "unknown key `weld` (mesh settings: weld_tol, simplify_tris, simplify_error, active_angle_deg)"),
+                          ("simplify_tris = 5\nsimplify_tris = 6\n", "settings line 2: `simplify_tris` again (first on line 1)"),
+                          ("simplify_tris\n", "settings line 1: expected `key = value`")):
+            (p / "assets/rock.glb.import").write_text(text, encoding="utf-8")
+            r = ludens(p, "bake")
+            check(r.returncode != 0 and "assets/rock.glb:" in r.stderr and why in r.stderr, f"bad settings fail naming the asset and line: {why}")
+        (p / "assets/beep.wav.import").write_text("gain = 2\n", encoding="utf-8")
+        r = ludens(p, "import")
+        check(r.returncode != 0 and "assets/beep.wav:" in r.stderr and "WAV takes no import settings (got `gain`)" in r.stderr, "a WAV with settings fails: WAV takes none")
+        (p / "assets/beep.wav.import").unlink()
+        (p / "assets/rock.glb.import").write_text("simplify_tris = 200\n", encoding="utf-8")
+        r = ludens(p, "bake")
+        check(r.returncode == 0 and lmesh(artifact(p, "assets/rock.glb")) == after, "the same settings again give the same artifact as the first bake")
+
+        # MP3 and FLAC: checked and kept compressed (the game streams them, docs/audio-streaming.md)
+        stream = ROOT / "tests/data/stream"
+        r = ludens(p, "import", str(stream / "calm.mp3"), str(stream / "calm.flac"))
+        check(r.returncode == 0 and "2 imported" in r.stdout, "import calm.mp3 and calm.flac" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        check(artifact(p, "assets/calm.mp3") == (stream / "calm.mp3").read_bytes() and artifact(p, "assets/calm.flac") == (stream / "calm.flac").read_bytes(),
+              f"the MP3 ({(stream / 'calm.mp3').stat().st_size} B) and FLAC ({(stream / 'calm.flac').stat().st_size} B) artifacts are the source bytes")
+        mp3 = (stream / "calm.mp3").read_bytes()
+        flac = (stream / "calm.flac").read_bytes()
+        abad = tmp / "abad"
+        subprocess.run([*LUDENS, "new", str(abad)], capture_output=True, check=False)
+        (tmp / "cut.mp3").write_bytes(mp3[:len(mp3) - 100])
+        (tmp / "text.mp3").write_bytes(b"ID3" + b"\0" * 7 + b"hello, not audio" * 8)
+        (tmp / "wav.flac").write_bytes(b"RIFF" + flac[4:])
+        (tmp / "short.flac").write_bytes(flac[:30])
+        (tmp / "empty.mp3").write_bytes(b"")
+        r = ludens(abad, "import", *[str(tmp / n) for n in ("cut.mp3", "text.mp3", "wav.flac", "short.flac", "empty.mp3")])
+        check(r.returncode != 0 and "5 failed" in r.stdout, "five broken MP3 / FLAC files fail")
+        for n, why in (("cut.mp3", "truncated"), ("text.mp3", "no MPEG layer III frame header"), ("wav.flac", "fLaC"),
+                       ("short.flac", "too short for a STREAMINFO block"), ("empty.mp3", "source is empty")):
+            check(f"assets/{n}:" in r.stderr and why in r.stderr, f"{n} fails naming the file: {why}")
 
         # bad sources fail with their name; the good ones still import
         bad = tmp / "bad"

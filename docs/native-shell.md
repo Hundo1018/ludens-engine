@@ -205,6 +205,25 @@ none. `app.wasm` imports 81 names, all listed. The check of a 28.8 MB bundle tak
 Not covered: code loaded by reflection (a class name in a string) is not seen by the call walk; the Play Console's own
 pre-launch report is the check for that.
 
+## `ludens build --target native` (#15, 2026-12-12)
+
+`scripts/ludens.py build --target native` runs `scripts/build_wasm.sh`, then `w2c_host.build` (the steps above, range
+checks off) into `build/w2c/native/`, and writes `build/native/`: `app_native`, the assets the project's scene names
+(`assets/`, by hash, with `index.txt`) and `MANIFEST.sha256`. `pixi run -e wasm test-build-native` builds it in a
+temporary project and runs it against node on the same module. Measured (4 shared cores, clang 18.1.3, release config):
+
+| | |
+|---|---:|
+| wasm2c / clang on the module | 1.2 s / 88 s |
+| build/app.wasm / app_native | 4,718,305 / 8,206,504 bytes |
+| imports stubbed (wgpu, headless) | 73 of 81 |
+| 300 frames, whole process: app_native / node | 0.02 s / 0.46 s |
+| meshHash, hash and rmsAfterJump after 240 frames, `hashAfterStats` after 300 | equal to node |
+
+`hashAfterStats` is the world hash after the stats frames, printed by both `w2c_host.c` and `scripts/game_node.mjs`.
+Not done: a window and GPU (`--gpu` above is the probe, not part of the build), the module reading `assets/` (the web
+build does not either), other targets than Linux x86-64.
+
 ## Not done
 
 - A window: the surface is a texture. A desktop shell needs SDL3 (or GLFW) for the window, input and audio device.
