@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/play_policy.py", "shell/imports.allow", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "deps.lock", "app/**", "game/**"]
   pull_request:
-    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/play_policy.py", "shell/imports.allow", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml"]
+    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/target_parity.py", "scripts/ludens.py", "scripts/asset_pack.py", "scripts/play_policy.py", "shell/imports.allow", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 # The native shell probe (docs/native-shell.md) on the targets of the Android shell: the same app.wasm, wasm2c, then
@@ -113,11 +113,13 @@ jobs:
           path: ~/.gradle/caches/modules-2
           key: gradle-${{ runner.os }}-${{ hashFiles('shell/android/**/*.gradle.kts', 'shell/android/gradle.properties', 'scripts/android_apk.py') }}
           restore-keys: gradle-${{ runner.os }}-
-      - name: Build the APK and the release bundle (SDK, Gradle and wgpu-native fetched and hash-checked by the script; a throwaway upload key)
+      - name: "ludens build --target android in a project (#15): the APK and the signed bundle with the scene's assets byte for byte as the web build's; node's hashes after 240 and 300 frames (SDK, Gradle and wgpu-native fetched and hash-checked; a throwaway upload key)"
+        env:
+          # A made-up Play Games project id: Play Games starts and every request is answered (with errors, no account)
+          LUDENS_ANDROID_ARGS: --games-app-id 123456789012 --permissions location_precise,notifications
         run: |
           bash scripts/deps.sh
-          # A made-up Play Games project id: Play Games starts and every request is answered (with errors, no account)
-          pixi run -e wasm android-apk -- --aab --games-app-id 123456789012 --permissions location_precise,notifications
+          pixi run -e wasm target-parity -- --targets web,android
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -130,7 +132,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
-          script: pixi run -e wasm android-apk -- --no-build --run --aab --permissions location_precise,notifications --expect build/w2c/report.json
+          script: pixi run -e wasm android-apk -- --no-build --run --aab --permissions location_precise,notifications --expect build/w2c/report.json --expect-300 build/node300.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

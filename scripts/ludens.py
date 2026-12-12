@@ -15,6 +15,9 @@
     ludens build --target web --offline the same with a service worker that caches it (#204)
     ludens build --target native        build/native: the same module compiled by wasm2c + clang into a Linux x86-64
                                         executable (headless: docs/native-shell.md), the scene's assets, MANIFEST.sha256
+    ludens build --target android       build/android/game: the player app (shell/android/, the same module through
+                                        wasm2c) with the scene's assets as assets/pack/; release: the signed bundle
+                                        (.aab, scripts/android_apk.py --aab, Play's checks), debug: the debug APK
     ludens capture <ticks> -o OUT.cap   record every tick;  ludens replay <file.cap>  verify it, naming the first bad frame
     ludens trace <ticks> -o OUT.json    step the scene with profiling spans on and write a Chrome trace (Perfetto) file
     ludens sheet <file>                 validate an event sheet (errors name the line and the event)
@@ -173,13 +176,70 @@ def build_native_exe(out: Path) -> bool:
     return True
 
 
+def zip_members(path: Path, prefix: str) -> dict[str, str]:
+    """name under prefix -> sha256 of the member, for the files of a zip (an APK or an app bundle) under prefix."""
+    import hashlib
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        return {n[len(prefix):]: hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if n.startswith(prefix) and not n.endswith("/")}
+
+
+def build_android(a) -> int:
+    """`ludens build --target android`: the scene's assets packed into build/android/game/assets (as for web and native),
+    then scripts/android_apk.py builds the player app with them as assets/pack/: release, the signed bundle (--aab: R8, the
+    upload key or a throwaway test key, bundletool validate, Play's policy checks); debug, the debug APK. The packed files
+    in the app are checked byte for byte against the pack, so the three targets ship the same asset bytes. LUDENS_ANDROID_ARGS
+    adds options of android_apk.py (Play Games project id, run-time permissions, version code and name)."""
+    import hashlib
+    import shutil
+    out = ROOT / "build/android/game"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    project = soft_project(a.project)
+    pack_dir = None
+    if project is not None:
+        import asset_pack
+        rc, index = asset_pack.pack(core_path(), project, scene_of(project), out)
+        if rc:
+            return rc
+        pack_dir = out / "assets"
+        print(f"build: packed {len(index)} asset(s) of {project}")
+        # A store build ships the licenses of the game's own assets too (assets/shipped.toml of the project)
+        problems, text = asset_pack.pack_licenses(core_path(), project, scene_of(project))
+        if problems:
+            for e in problems:
+                print(f"ludens: build: {e}", file=sys.stderr)
+            return 1
+        notices = ROOT / "build/android/pack_notices.txt"
+        notices.write_text(text, encoding="utf-8")
+    cmd = [sys.executable, str(ROOT / "scripts/android_apk.py")] + (["--pack", str(pack_dir), "--pack-notices", str(notices)] if pack_dir else []) + (["--aab"] if a.config == "release" else [])
+    import shlex
+    cmd += shlex.split(os.environ.get("LUDENS_ANDROID_ARGS", ""))  # e.g. --games-app-id N --permissions location_precise
+    rc = subprocess.run(cmd, cwd=ROOT, check=False).returncode
+    if rc:
+        return rc
+    app, prefix = (ROOT / "build/android/ludens-release.aab", "base/assets/pack/") if a.config == "release" else (ROOT / "build/android/ludens-debug.apk", "assets/pack/")
+    shutil.copy(app, out / app.name)
+    if pack_dir is not None:
+        want = {f.relative_to(pack_dir).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in pack_dir.rglob("*") if f.is_file()}
+        got = zip_members(out / app.name, prefix)
+        if got != want:
+            print(f"ludens: build: {app.name} {prefix} differs from the pack: missing {sorted(set(want) - set(got))}, "
+                  f"extra {sorted(set(got) - set(want))}, changed {sorted(k for k in want if k in got and got[k] != want[k])}", file=sys.stderr)
+            return 1
+        print(f"build: {app.name} {prefix} holds the {len(want)} packed file(s), byte for byte")
+    lines, total = write_manifest(out)
+    print(f"build: {len(lines)} files, {total} bytes in {out} (target android, config {a.config}); manifest {out / 'MANIFEST.sha256'}")
+    for l in lines:
+        h, n, name = l.split("  ")
+        print(f"  {int(n):>10}  {name}")
+    return 0
+
+
 def cmd_build(a) -> int:
     """`ludens build --target web`: the wasm64 module and the shell's JS assembled in build/web, with MANIFEST.sha256
     (one `sha256  size  path` line per file, sorted) so two builds of the same commit can be compared."""
-    if a.target not in ("web", "native"):
-        print(f"ludens: build --target {a.target} is not implemented yet (web, native); Android is scripts/android_apk.py (docs/native-shell.md)", file=sys.stderr)
-        return 2
-    if a.target == "native" and a.offline:
+    if a.target != "web" and a.offline:
         print("ludens: build: --offline is for --target web", file=sys.stderr)
         return 2
     # --config release (the default) leaves the in-game console out (-D LUDENS_RELEASE, docs/console.md); debug keeps it
@@ -187,6 +247,8 @@ def cmd_build(a) -> int:
     rc = subprocess.run(["bash", str(ROOT / "scripts/build_wasm.sh")], cwd=ROOT, check=False, env=env).returncode
     if rc:
         return rc
+    if a.target == "android":
+        return build_android(a)
     if a.target == "native":
         out = ROOT / "build/native"
         if not build_native_exe(out):
@@ -382,7 +444,7 @@ def main() -> int:
     p = sp.add_parser("pack", help="put the artifacts of the assets the scene names into DIR/assets (default build/pack), named by hash")
     p.add_argument("-o", "--output")
     p.set_defaults(f=cmd_pack)
-    p = sp.add_parser("build", help="build the game: --target web writes build/web (module, JS, the project's assets, manifest); --target native writes build/native (a Linux executable through wasm2c, the assets, manifest)")
+    p = sp.add_parser("build", help="build the game: --target web writes build/web (module, JS, the project's assets, manifest); --target native writes build/native (a Linux executable through wasm2c, the assets, manifest); --target android writes build/android/game (the signed bundle or debug APK with the assets as assets/pack/, the assets, manifest)")
     p.add_argument("--target", choices=["web", "native", "android"], default="web")
     p.add_argument("--config", choices=["debug", "release"], default="release")
     p.add_argument("--offline", action="store_true", help="add a service worker that caches the site, so it reloads offline (#204)")

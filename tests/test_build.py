@@ -4,8 +4,8 @@
     pixi run -e wasm test-build
 
 Builds the web target twice from a clean build/web and compares the two MANIFEST.sha256 files byte for byte, then checks
-the files a browser needs are there, that the manifest matches the files on disk, and that the unsupported targets
-exit non-zero without touching build/web. Then new -> import -> build -> run in a temporary project (#11, #15): a debug
+the files a browser needs are there, that the manifest matches the files on disk, and that a refused option (--target android --offline)
+exits non-zero without touching build/web. Then new -> import -> build -> run in a temporary project (#11, #15): a debug
 build inside the project packs exactly the assets its scene names, by hash, the manifest lists them, and the scene
 runs to a fixed hash; last, a table of the output sizes, release against debug. Builds the wasm64 module three times,
 so it takes a few minutes."""
@@ -108,9 +108,9 @@ def main() -> int:
     check(r2.returncode == 0 and m1 == m2 and m1 != "", "a second build from scratch gives a byte-identical manifest (wasm module included)")
 
     before = (WEB / "MANIFEST.sha256").read_bytes()
-    for target in ("android",):  # native: tests/test_build_native.py
-        r = subprocess.run([*LUDENS, "build", "--target", target], cwd=ROOT, capture_output=True, text=True, check=False)
-        check(r.returncode != 0 and "not implemented" in r.stderr, f"--target {target} exits non-zero and says it is not implemented")
+    # native: tests/test_build_native.py; android: scripts/target_parity.py --android (CI android workflow)
+    r = subprocess.run([*LUDENS, "build", "--target", "android", "--offline"], cwd=ROOT, capture_output=True, text=True, check=False)
+    check(r.returncode != 0 and "--offline is for --target web" in r.stderr, "--target android --offline exits non-zero (a service worker is web only)")
     check((WEB / "MANIFEST.sha256").read_bytes() == before, "...and leaves build/web as it was")
 
     release = manifest_sizes(m1)

@@ -160,6 +160,10 @@ jobs:
       - name: "ludens build --target native: packed assets, 300 frames with node's hashes (#15)"
         if: matrix.group == '2'
         run: pixi run -e wasm test-build-native
+      - name: "One game, every target (#15): the packed game in headless Chrome and Firefox, native and node, the same hash after 240 and 300 ticks and the same asset bytes"
+        if: matrix.group == '2'
+        timeout-minutes: 25
+        run: pixi run -e wasm target-parity -- --require-firefox
       - name: "ludens build --target web twice, byte-identical manifests; new -> import -> build -> run with packed assets, debug and release sizes"
         if: matrix.group == '1'
         run: pixi run -e wasm test-build

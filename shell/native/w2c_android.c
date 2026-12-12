@@ -6,9 +6,11 @@
  * through AAudio, keyboard, gamepad, on-screen pad, mouse and back button as app_input events, the safe area, text
  * size and language through app_set_ui, and the app paused while it is in the background.
  *
- * Launched with the extra ludens_script (MainActivity), the first 240 frames replay the script of
- * scripts/game_node.mjs (D held, Space at frame 10) with a fixed 1/60 s step and no assets, then logcat gets one line
- * `LUDENS_RESULT {"meshHash":...,"hash":...}` that CI compares with node. Then the assets load and the game goes on
+ * Launched with the extra ludens_script (MainActivity), the first 300 frames replay the script of
+ * scripts/game_node.mjs (D held, Space at frame 10, 240 frames, then 60 more with D still held) with a fixed 1/60 s
+ * step and no assets, then logcat gets one line `LUDENS_RESULT {"meshHash":...,"hash":...,"hash300":...}` (the game
+ * hash after 240 and after 300 frames) that CI compares with node (scripts/target_parity.py, #15). Then the assets
+ * load and the game goes on
  * as in a normal launch. Every 300 frames logcat gets `LUDENS_STATS {...}`: input, sound, vibration and frame counts.
  *
  * The haptics imports (os_dev_state / caps / permission_request / vibrate / vibrate_wave / rumble) call Haptics.java
@@ -45,11 +47,12 @@ void w2c_wgpu_window_new(u32 width, u32 height);
 
 /* app_input kinds (shell/web/keys.ts EV) and MainActivity's own two: a camera turn by (x, y) dp, and its end */
 enum { EV_KEY = 1, EV_MOUSE_BUTTON = 2, EV_CURSOR_POS = 3, EV_SCROLL = 4, EV_AXIS = 5, EV_LOOK = 100, EV_LOOK_END = 101 };
-enum { UP = 0, DOWN = 1, SCRIPT_FRAMES = 240, STATS_EVERY = 300 };
+enum { UP = 0, DOWN = 1, SCRIPT_FRAMES = 240, SCRIPT_END = 300, STATS_EVERY = 300 };
 
 static struct w2c_env g_env;
 static u64 g_id;      /* the app, 0 until the first window exists */
 static int g_frames;  /* frames run so far */
+static u64 g_hash240; /* the game hash after the script's 240 frames, logged with the one after 300 */
 static u64 g_last_ns; /* clock at the previous frame, for dt */
 static u64 g_start_ns; /* clock when the app started */
 static f64 g_last_dt;  /* the last frame's step, s */
@@ -595,7 +598,7 @@ static void start(struct android_app* a) {
 }
 
 /* Into the background: let go of every held input (its release would never arrive), stop the sound. */
-static int in_script(void) { return g_script && g_frames < SCRIPT_FRAMES; }
+static int in_script(void) { return g_script && g_frames < SCRIPT_END; }
 
 static void pause_app(void) {
   if (g_paused || !g_id) return;
@@ -690,7 +693,7 @@ static void stats(void) {
 static void step(struct android_app* a) {
   f64 dt = 1.0 / 60;
   u64 now = mono_ns();
-  int scripted = g_script && g_frames < SCRIPT_FRAMES;
+  int scripted = g_script && g_frames < SCRIPT_END;
   if (scripted) {
     if (g_frames == 10) send(EV_KEY, 32, DOWN, 0, 0, 0); /* Space */
     read_input(a); /* emptied, not used: the script's input only */
@@ -726,14 +729,15 @@ static void step(struct android_app* a) {
     w2c_app_app_audio_render(&g_app, g_id, buf, 4800);
   }
   ++g_frames;
-  if (g_script && g_frames == SCRIPT_FRAMES) {
-    LOG("LUDENS_RESULT {\"meshHash\":\"%llu\",\"hash\":\"%llu\",\"frames\":%d}",
-        (unsigned long long)w2c_app_app_mesh_hash(&g_app), (unsigned long long)w2c_app_app_game_hash(&g_app, g_id),
-        g_frames);
+  if (g_script && g_frames == SCRIPT_FRAMES) g_hash240 = w2c_app_app_game_hash(&g_app, g_id);
+  if (g_script && g_frames == SCRIPT_END) {
+    LOG("LUDENS_RESULT {\"meshHash\":\"%llu\",\"hash\":\"%llu\",\"hash300\":\"%llu\",\"frames\":%d}",
+        (unsigned long long)w2c_app_app_mesh_hash(&g_app), (unsigned long long)g_hash240,
+        (unsigned long long)w2c_app_app_game_hash(&g_app, g_id), g_frames);
     send(EV_KEY, 68, UP, 0, 0, 0);
     load_assets(a);
   }
-  if (g_script && g_frames > SCRIPT_FRAMES) net_test_step();
+  if (g_script && g_frames > SCRIPT_END) net_test_step();
   audio_fill();
   if (g_frames % STATS_EVERY == 0) stats();
 }
