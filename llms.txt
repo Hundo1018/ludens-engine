@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENTS.md](AGENTS.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (268 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (270 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -22,6 +22,7 @@ Read first:
 - [docs/audio.md](docs/audio.md): Audio mixer (issue #120, E26)
 - [docs/audit-2026-11-response.md](docs/audit-2026-11-response.md): Response to the November 2026 ecosystem audit
 - [docs/automation.md](docs/automation.md): Automation contract (#115)
+- [docs/bench-mobile.md](docs/bench-mobile.md): Phone measurements: route A and B, Godot on the same phones (#21, #22, #25)
 - [docs/capability-gaps.md](docs/capability-gaps.md): Capability gaps against game production (2026-11-22)
 - [docs/compliance.md](docs/compliance.md): Compliance checklists
 - [docs/console.md](docs/console.md): In-game console, cheats and photo mode (#146)
