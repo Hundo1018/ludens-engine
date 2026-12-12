@@ -189,6 +189,9 @@ jobs:
       - name: window.game, ?seed / ?scene / ?manual in headless Chrome, hash equal to node (#115)
         if: matrix.group == 'b'
         run: pixi run -e wasm hook-web
+      - name: A really hidden tab stops the game loop, no catch-up burst when it comes back (#126), headless Chrome
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-hidden-web --no-build
 
       - name: Device seams in headless Chrome (synthetic camera and microphone, sensor overrides, user activation), camera copy time (#135)
         if: matrix.group == 'b'

@@ -200,7 +200,7 @@ jobs:
         if: matrix.group == '3'
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-input
-      - name: "Suspend and resume (#199): autosave on suspend, load in a second instance, system preferences, node"
+      - name: "Suspend and resume (#199, #126): autosave on suspend, load in a second instance, system preferences, the loop stops while hidden, node"
         if: matrix.group == '3'
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-suspend

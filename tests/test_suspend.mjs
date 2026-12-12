@@ -12,10 +12,13 @@ let passed = 0, failed = 0;
 const check = (cond, label) => { cond ? passed++ : failed++; console.log(`  [${cond ? "PASS" : "FAIL"}] ${label}`); };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+let lastRt = null, lastApp = 0n; // the newest instance, for the #126 checks that call app_step with their own frame times
 async function boot(storage, prefs) {
   const { rt } = await bootApp({ wasm, hostMjs, wgpuDir, maDir, storage });
+  lastRt = rt;
   const [ptr, len] = rt.str_in("#canvas");
   const app = rt.call("app_init", ptr, len, 640, 480);
+  lastApp = app;
   const game = createGameHook({ rt, app, keyCode });
   if (prefs) game.systemPrefs(...prefs);
   if (rt.call("app_set_mode", app, 1) !== 0) throw new Error("app_set_mode failed");
@@ -75,6 +78,48 @@ check(later.accessText() === "access shake 30\n", `with a profile the system's p
 const none = await boot(memoryStorage(), [false, 100, false]);
 await run(none, 5);
 check(none.accessText() === "", "no preferences: the defaults");
+
+// ---- #126: a hidden tab stops the shell's loop (FrameLoop.background_pause), whatever the frames that still come
+{
+  const g = await boot(memoryStorage());
+  const rt = lastRt, app = lastApp;
+  const stepDt = (dt) => { const rc = rt.call("app_step", app, dt); if (rc < 0) throw new Error(`app_step(${dt}) = ${rc}`); };
+  await run(g, 30);
+  const play0 = g.playMs(), st0 = g.state();
+  check(g.suspend(1) === 1, "hidden: the suspend is taken");
+  g.hold("KeyD"); g.press("Escape"); g.press("Space");
+  for (const dt of [0, 1 / 60, 0.1, 5, 3600, 1e9, Number.MAX_VALUE]) for (let i = 0; i < 20; i++) stepDt(dt);
+  g.release("KeyD");
+  check(g.playMs() === play0, `hidden: 140 frames of 0 s .. 1e308 s add no play time (${play0} ms before and after)`);
+  const sim = ({ paused, hash, ...rest }) => JSON.stringify(rest); // the demo's own pause flag (and the hash over it) is its on_suspend's
+  check(sim(g.state()) === sim(st0) && g.state().tick === st0.tick, `hidden: keys and frames change nothing in the simulation (tick ${g.state().tick})`);
+  // two suspends then one resume; the demo pauses itself on suspend (game/demo_mode.mojo on_suspend), so P unpauses it
+  g.suspend(1);
+  g.resume(3_600_000);
+  const t0 = g.state().tick;
+  g.press("KeyP");
+  stepDt(0.1); // the old clamp: 0.1 s = 6 ticks at once
+  const first = g.state().tick - t0;
+  check(first <= 1, `first frame back after 1 h hidden, 0.1 s long: ${first} tick (<= 1, not 6)`);
+  for (let i = 0; i < 60; i++) stepDt(1 / 60);
+  const later = g.state().tick - t0 - first;
+  check(later === 60 && g.state().paused === false, `then 60 frames of 1/60 s run 60 ticks (${later})`);
+  // pagehide (reason 2) does not stop the loop: the back/forward cache can show the page again without a resume
+  const t1 = g.state().tick;
+  g.suspend(2);
+  g.press("KeyP"); // the demo paused itself again; the loop itself must still be running
+  for (let i = 0; i < 10; i++) stepDt(1 / 60);
+  check(g.state().tick - t1 === 10, `after pagehide the loop still runs: ${g.state().tick - t1} ticks in 10 frames`);
+  // a restart while hidden stays stopped until the resume
+  g.suspend(1);
+  g.configure(3, "arena");
+  const t2 = g.state().tick;
+  for (let i = 0; i < 10; i++) stepDt(1 / 60);
+  check(g.state().tick === t2, "a restart while hidden stays stopped");
+  g.resume(10);
+  for (let i = 0; i < 10; i++) stepDt(1 / 60);
+  check(g.state().tick - t2 === 10, `and runs after the resume (${g.state().tick - t2} ticks in 10 frames)`);
+}
 
 console.log(`test_suspend: ${passed} / ${passed + failed} checks`);
 process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)
