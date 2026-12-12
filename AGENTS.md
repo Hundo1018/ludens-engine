@@ -4,6 +4,14 @@ Instructions for an agent (or a person) that makes a game on ludens-engine or ch
 imports this file. Repo skills are in `.claude/skills/` (`ludens-find-feature`, `ludens-new-game`, `ludens-check-game`,
 `ludens-skill-router`).
 
+## Project goal: one program over a dimension parameter
+
+2D and 3D are not two code paths: they are one program over a dimension parameter. Every entity has its own dimension
+and can be lowered by one dimension at run time (its shadow projected onto a plane, not a cross-section) or raised
+back. Rules and order of work: ludens-core `docs/design/17.107-dimension-param.md` (core issue #194), this repo's
+issue #343. Do not add a feature that exists only for 2D or only for 3D as a new parallel path; the sprite, tilemap,
+2D light, 2D skeleton and `SpritePass` path that exists today is to be folded into one path, not extended sideways.
+
 ## Finding a feature
 
 1. Search `docs/FEATURES.md` for the feature word: one row per module of this repo and of the pinned ludens-core,
@@ -114,6 +122,7 @@ change that adds the feature.
 
 | Missing | State |
 |---|---|
+| One scene, camera and draw path for entities of dimension 2 and 3; changing an entity's dimension at run time | issue #343; today `GameMode.scene2d` and `SpritePass` are a separate 2D path; core side is ludens-core #194 |
 | 2D physics, or a constraint that keeps bodies in a plane | none in ludens-core; the character controller is a 3D capsule |
 | The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
