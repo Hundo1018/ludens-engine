@@ -4,7 +4,7 @@ wgpu-native drawing to the activity's window through Vulkan.
 
     pixi run -e wasm android-apk                 # build/android/ludens-debug.apk (arm64-v8a, x86_64)
     pixi run -e wasm android-apk -- --run --expect build/w2c/report.json
-                                                 # install on the device adb sees, wait for the scripted 240 frames,
+                                                 # install on the device adb sees, wait for the scripted 300 frames,
                                                  # compare meshHash and game hash with node, then screenshot the HUD
                                                  # and pad, send touches and keys, go to the background and back,
                                                  # and read the input and sound counts from logcat
@@ -12,6 +12,10 @@ wgpu-native drawing to the activity's window through Vulkan.
                                                  # (LUDENS_UPLOAD_KEYSTORE, or a throwaway test key), bundletool
                                                  # validate, download size per ABI, target SDK, 16 KB alignment;
                                                  # with --run its APKs are installed and run through the script too
+    ... --pack DIR                               # a game's packed assets (`ludens pack`: <hash>.<kind> + index.txt) into
+                                                 # the APK and the bundle as assets/pack/ (`ludens build --target android`)
+    ... --run --expect-300 FILE                  # also compare the game hash after 300 scripted frames with FILE's
+                                                 # hashAfterStats (`target_parity.py node`: node with 60 frames after the 240)
 
 Everything it needs is fetched into build/ and checked against a pinned hash: the Android SDK command-line tools
 (then platform 36, build-tools 36.0.0, platform-tools, NDK r30 through sdkmanager), Gradle, and wgpu-native's Android
@@ -65,6 +69,19 @@ def build_probe(out: Path) -> None:
         str(ROOT / "build/device_probe.wasm"), "-o", str(out / "probe.c")])
     w2c_host.fix_w2c_decls(out / "probe.c")
 ACTIVITY = f"{APP_ID}/.MainActivity"
+PACK: list[Path | None] = [None]  # --pack: the game's packed assets, copied to the APK's assets/pack/
+PACK_NOTICES: list[Path | None] = [None]  # --pack-notices: their part of THIRD_PARTY_NOTICES.txt
+EXPECT_300: list[Path | None] = [None]  # --expect-300: node's hash after 300 scripted frames (scripts/target_parity.py node)
+
+
+def check_300(r: dict) -> bool:
+    """The game hash after 300 scripted frames (LUDENS_RESULT hash300) against node's, when --expect-300 names it."""
+    if EXPECT_300[0] is None:
+        return True
+    want = json.loads(EXPECT_300[0].read_text())["hashAfterStats"]
+    same = str(r.get("hash300")) == str(want)
+    print(f"| hash300 | {want} | {r.get('hash300')} | {'yes' if same else 'NO'} |")
+    return same
 
 
 def stage_assets() -> Path:
@@ -81,6 +98,11 @@ def stage_assets() -> Path:
     if MAVEN_DEPS.is_file():
         third_party.write("android", out, MAVEN_DEPS)
         problems += third_party.check_built(out, android=True) + third_party.check_assets(out)
+    if PACK[0] is not None:  # the game's own assets, byte for byte as `ludens pack` named them (content hash), with
+        shutil.copytree(PACK[0], out / "pack")  # their licenses from the project's list (asset_pack.pack_licenses)
+        if PACK_NOTICES[0] is not None and (out / third_party.NAME).is_file():
+            with (out / third_party.NAME).open("a", encoding="utf-8") as f:
+                f.write("\n" + PACK_NOTICES[0].read_text(encoding="utf-8"))
     if problems:
         sys.exit("; ".join(problems))
     return out
@@ -302,7 +324,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
         sys.exit(f"no LUDENS_RESULT in logcat within {timeout_s} s (build/android/logcat.txt)")
     r = json.loads(m.group(1))
     r["seconds_to_result"] = time.time() - t0
-    r["equal"] = w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True
+    r["equal"] = (w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True) and check_300(r)
     # After the script, one packet through the game's Transport to the echo server and back (w2c_android_os.c).
     m = wait_for(r"LUDENS_NET (\{.*\})", 0, 60)
     r["net"] = json.loads(m.group(1)) if m else None
@@ -582,7 +604,7 @@ def run_aab(timeout_s: int, expect: Path | None) -> dict:
         print("FAIL:", err)
         return {"equal": False, "crashed": crashed, "error": err}
     r = json.loads(m.group(1))
-    r["equal"] = w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True
+    r["equal"] = (w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True) and check_300(r)
     r["crashed"] = "FATAL EXCEPTION" in log or "Fatal signal" in log
     r["equal"] = r["equal"] and not r["crashed"]
     print("release build from the bundle:", r)
@@ -760,7 +782,13 @@ def main() -> int:
                     "location_precise, notifications (share needs none)")
     ap.add_argument("--version-code", type=int, default=1)
     ap.add_argument("--version-name", default="0.1")
+    ap.add_argument("--pack", type=Path, help="a game's packed assets (`ludens pack`), shipped as assets/pack/")
+    ap.add_argument("--pack-notices", type=Path, help="with --pack: the licenses of those assets, appended to the notices")
+    ap.add_argument("--expect-300", type=Path, help="with --run: node's hash after 300 scripted frames (target_parity.py node)")
     a = ap.parse_args()
+    PACK[0] = a.pack
+    PACK_NOTICES[0] = a.pack_notices
+    EXPECT_300[0] = a.expect_300
     GAMES_APP_ID[0] = a.games_app_id
     PERMISSIONS[0] = a.permissions
     BUILD.mkdir(parents=True, exist_ok=True)

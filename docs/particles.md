@@ -46,8 +46,8 @@ function takes the component's rows as text; the loader will call it once per en
 The step uses `+ - * /` and `sqrt` on `Float64`, which are exactly rounded, and one splitmix64 stream per emitter. It
 has no `sin`, `cos`, `exp` or `pow`; the cone's cosine is a Taylor sum. The random draws of a spawn are made even when
 the spawn is dropped, so a drop does not shift later particles. The same seed, rows and `step` calls give the same bytes
-on native and on wasm64: `pixi run -e wasm particles-same` compares the hash of every particle's state and the hash of
-the records the pass uploads.
+on native and on wasm64: `pixi run -e wasm particles-same` compares every particle's state and the records the pass
+uploads, bit for bit or within `scripts/parity_tol.py`'s tolerance (presentation output, AGENTS.md), and the live and drop counts exactly.
 
 Step order: LOD scale, emission, then every particle ages and moves (velocity += gravity * dt; velocity /= 1 + drag *
 dt; position += velocity * dt). A particle spawned in a step moves in that step. A dead particle is replaced by the last

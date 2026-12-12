@@ -72,6 +72,8 @@ struct FrameLoop(Movable):
     var prev_cam: CameraPose  # the camera before and after the latest tick
     var cur_cam: CameraPose
     var has_prev: Bool  # prev / prev_cam hold the tick before the current state, and nothing snapped since
+    var background: Bool  # the page or app is in the background: no ticks, no steps (`background_pause`)
+    var resume_clamp: Bool  # the first frame after `background_resume` runs at most one tick of time
 
     def __init__(out self, max_steps: Int = 8) raises:
         self.clock = GameLoop(60, max_steps)
@@ -85,6 +87,29 @@ struct FrameLoop(Movable):
         self.prev_cam = c
         self.cur_cam = c
         self.has_prev = False
+        self.background = False
+        self.resume_clamp = False
+
+    def background_pause(mut self):
+        """The shell went to the background (a hidden tab, ludens-engine #126): `advance` runs nothing, whatever the pause
+        stack holds, until `background_resume`. Separate from the pause stack, so a game's own pause states are kept."""
+        self.background = True
+
+    def background_resume(mut self) -> Bool:
+        """Back in the foreground. The next frame's time is cut to one tick, so the time spent away (or a stale frame clock)
+        is not caught up as a burst of ticks. False when the loop was not in the background."""
+        if not self.background:
+            return False
+        self.background = False
+        self.resume_clamp = True
+        return True
+
+    def _frame_time(mut self, frame_dt: Float64, tick_dt: Float64) -> Float64:
+        """`frame_dt`, cut to one tick (1/60 s for a game without ticks) on the first frame after `background_resume`."""
+        if not self.resume_clamp:
+            return frame_dt
+        self.resume_clamp = False
+        return min(frame_dt, tick_dt if tick_dt > 0 else 1.0 / 60.0)
 
     def pause(mut self, id: Int):
         """Push a pause state (game/game_loop.mojo PAUSE_MENU, PAUSE_DIALOG, PAUSE_PHOTO or a game's own id)."""
@@ -110,8 +135,11 @@ struct FrameLoop(Movable):
         """What the shell calls: `advance` with the frame's `GameInput` (game/game_input.mojo, #209). A game whose `tick_dt`
         is 0 gets the whole `GameInput` through `step_input` once a frame, as before the loop existed; a game on the
         loop's ticks reads `input.intent` through the latch (named-action edges are not latched per tick yet)."""
+        if self.background:
+            self.ticks = 0
+            return 0
         if m.tick_dt() <= 0:
-            m.step_input(input, frame_dt)
+            m.step_input(input, self._frame_time(frame_dt, 0.0))
             self.ticks = 0
             self.alpha = 1.0
             self.has_prev = False
@@ -120,31 +148,35 @@ struct FrameLoop(Movable):
 
     def advance[M: GameMode](mut self, mut m: M, intent: Intent, frame_dt: Float64) raises -> Int:
         """One display frame of `m`; returns the ticks it ran (0 while paused). A game whose `tick_dt` is 0 is stepped
-        with `step` once and drawn as it is."""
+        with `step` once and drawn as it is. In the background (`background_pause`) nothing runs."""
+        if self.background:
+            self.ticks = 0
+            return 0
         var dt = m.tick_dt()
         if dt <= 0:
-            m.step(intent, frame_dt)
+            m.step(intent, self._frame_time(frame_dt, 0.0))
             self.ticks = 0
             self.alpha = 1.0
             self.has_prev = False
             return 0
         self.ticks = 0
+        var fdt = self._frame_time(frame_dt, dt)  # one tick at most right after a background resume
         var stepping = not self.clock.running()  # paused; only a step_once request gets past here
         if stepping and self.clock.single_steps == 0:
             self.latch = IntentLatch()
             return 0
         self.latch.frame(intent)
-        if not m.begin_frame(intent, frame_dt):
+        if not m.begin_frame(intent, fdt):
             self.latch = IntentLatch()
             if m.snapped():
                 self.has_prev = False
             return 0
         # paused with a step_once: a game clock is asked with 0 s (it must not move) and the one tick is run anyway
-        var n = m.ticks_due(0.0 if stepping else frame_dt)
+        var n = m.ticks_due(0.0 if stepping else fdt)
         var own = n < 0
         if own:
             self.clock.tick_hz = Int(1.0 / dt + 0.5)
-            n = self.clock.advance(frame_dt)
+            n = self.clock.advance(fdt)
         elif stepping:
             self.clock.single_steps -= 1
             n = 1
@@ -153,7 +185,7 @@ struct FrameLoop(Movable):
                 self.prev = m.scene()
                 self.prev_cam = m.camera()
             m.fixed_tick(self.latch.tick())
-        m.end_frame(frame_dt)
+        m.end_frame(fdt)
         if n > 0:
             self.cur_cam = m.camera()
             self.has_prev = self.interpolate

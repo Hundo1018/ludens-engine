@@ -1,9 +1,9 @@
-"""Native / wasm64 parity probe for the SDF font (ludens-engine #116): glyph table hash, rasterised text hashes at three
-sizes, glyph quad hash and the missing-glyph count, all from `ui.testing.font_parity_hashes`.
+"""Native / wasm64 parity probe for the SDF font (ludens-engine #116): the glyph table hash, the rasterised text at three
+sizes and the glyph quads as `ParityStream`s, and the missing-glyph count, all from `ui.testing.font_parity_values`.
 
 `main <file.lfont>` prints the values natively; `font_parity_run` is exported for wasm64 and takes the file's bytes, which
 the page (scripts/font_same.py) copies into wasm memory."""
-from ui.testing import FONT_PARITY_VALUES, font_parity_hashes
+from ui.testing import FONT_PARITY_VALUES, font_parity_values
 from std.sys import argv
 
 
@@ -15,7 +15,7 @@ def font_parity_run(file_ptr: UInt64, file_len: UInt64, out_ptr: UInt64) abi("C"
         var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(file_ptr))
         for i in range(Int(file_len)):
             bytes[i] = src[i]
-        var vals = font_parity_hashes(bytes^)
+        var vals = font_parity_values(bytes^)
         var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(FONT_PARITY_VALUES):
             out[i] = vals[i]
@@ -31,7 +31,7 @@ def main() raises:
     var bytes: List[UInt8]
     with open(path, "r") as f:
         bytes = f.read_bytes()
-    var v = font_parity_hashes(bytes^)
+    var v = font_parity_values(bytes^)
     var line = String("font")
     for i in range(len(v)):
         line += " " + String(v[i])

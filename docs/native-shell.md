@@ -98,9 +98,11 @@ installs platform 36, build-tools 36.0.0 and NDK r30 with sdkmanager. compileSdk
 First build in this container: 378 s of Gradle, APK 28,692,437 bytes for two ABIs. Per ABI: `libludens.so` 5.1 MB,
 `libwgpu_native.so` 7.2 MB (arm64-v8a) / 8.0 MB (x86_64).
 
-Launched with the extra `ludens_script` (as `--run` does), the first 240 frames replay `game_node.mjs`'s script on a
-fixed 1/60 s step and write `LUDENS_RESULT {"meshHash":...,"hash":...}` to logcat; `--run --expect
-build/w2c/report.json` installs the APK, waits for that line and compares it with node. CI does this on the API 35
+Launched with the extra `ludens_script` (as `--run` does), the first 300 frames replay `game_node.mjs`'s script on a
+fixed 1/60 s step (240 frames, then 60 more with D still held) and write `LUDENS_RESULT {"meshHash":...,"hash":...,
+"hash300":...}` to logcat (`hash` after 240 frames, `hash300` after 300); `--run --expect build/w2c/report.json`
+installs the APK, waits for that line and compares it with node, and `--expect-300 build/node300.json` compares
+`hash300` with node's hash after 300 frames (written by `target-parity`, below). CI does this on the API 35
 x86_64 emulator (`apk` job), then plays: screenshot, a tap on Jump, a drag of the move stick, a drag on the open
 screen, a key, Home and back to the game, a second screenshot, and the counts of `LUDENS_STATS` lines in logcat.
 
@@ -223,6 +225,54 @@ temporary project and runs it against node on the same module. Measured (4 share
 `hashAfterStats` is the world hash after the stats frames, printed by both `w2c_host.c` and `scripts/game_node.mjs`.
 Not done: a window and GPU (`--gpu` above is the probe, not part of the build), the module reading `assets/` (the web
 build does not either), other targets than Linux x86-64.
+
+## `ludens build --target android` (#15)
+
+`scripts/ludens.py build --target android` runs `scripts/build_wasm.sh`, packs the scene's assets into
+`build/android/game/assets/` (the same `ludens pack` as the other targets), then `scripts/android_apk.py --pack` puts
+them into the app as `assets/pack/`. `--config release` (the default) builds the signed bundle with `--aab` (R8, the
+upload key from `LUDENS_UPLOAD_KEYSTORE` or a throwaway test key, bundletool validate, `play_policy.py`, 16 KB
+alignment, target SDK) and copies `ludens-release.aab` into `build/android/game/`; `--config debug` copies the debug APK.
+The packed files inside the app (`base/assets/pack/` of the bundle) are compared byte for byte with the pack, and the
+build fails if one differs. A store build ships the license of every asset in `THIRD_PARTY_NOTICES.txt`
+(`docs/third-party.md`): the project lists its own in `assets/shipped.toml` (the engine's format, `built` naming the
+source path such as `assets/rock.glb` or `assets/*.glb`, `license_file` a path in the project), and the build stops
+naming each packed asset that has no entry. `LUDENS_ANDROID_ARGS` passes more options to `android_apk.py` (`--games-app-id`,
+`--permissions`, `--version-code`). The module does not read `assets/pack/` yet, as on the other targets.
+
+Measured in this container (first build, SDK, NDK and Gradle fetched; 4 shared cores), the temporary project of
+`target-parity` (a 1,000-triangle mesh and a FLAC packed):
+
+| | |
+|---|---:|
+| Gradle: debug APK / release bundle | 538 s / 580 s |
+| ludens-debug.apk / ludens-release.aab | 40,320,181 / 30,486,779 bytes |
+| download size from the bundle (bundletool, max): x86_64 / arm64-v8a | 10,888,472 / 10,769,999 bytes |
+| play policy | 4 native libraries as listed, 4 code loader calls (4 allowed), target SDK 36 |
+| `base/assets/pack/` | the 3 packed files, the same SHA-256 as `build/web/assets` and `build/native/assets` |
+
+## One game, every target (#15)
+
+`pixi run -e wasm target-parity` (`scripts/target_parity.py`) builds a temporary project (a glTF mesh, a WAV and a
+FLAC imported, two named by the scene) for native and web, runs the script of `game_node.mjs` for 300 frames on each and
+compares the world hash after 240 and after 300 frames with node's run of the same module. The browsers open the built
+site with `?manual&offscreen` and step through `window.game` (`scripts/hook_web.mjs` for Chrome,
+`scripts/hook_firefox.mjs` for Firefox over geckodriver), without drawing, so a browser with no WebGPU adapter runs it
+too. Measured in this container (4 shared cores; Chrome 158, Firefox 162 headless):
+
+| target | hash after 240 | after 300 | equal to node |
+|---|---:|---:|:---:|
+| node (`game_node.mjs`) | 16719938116476347502 | 4543629714762782122 | reference |
+| native (`build/native/app_native`) | 16719938116476347502 | 4543629714762782122 | yes |
+| Chrome (`build/web`) | 16719938116476347502 | 4543629714762782122 | yes |
+| Firefox (`build/web`) | 16719938116476347502 | 4543629714762782122 | yes |
+| Android x86_64 emulator (CI `apk` job, `--expect-300`) | | | CI |
+
+The packed assets are the same three files (two artifacts by content hash and `index.txt`) with the same SHA-256 in
+`build/web/assets`, `build/native/assets` and, with `--targets web,android`, the bundle's `base/assets/pack/`. CI runs
+the web and native comparison in the editor workflow (`--require-firefox`) and the Android one in the android
+workflow, whose `apk` job builds the APK and bundle through `ludens build --target android` and then runs them on the
+emulator with `--expect-300`.
 
 ## Not done
 

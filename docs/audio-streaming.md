@@ -44,7 +44,8 @@ from the committed music loops (calm_pad on the left, calm_perc on the right): 1
 - **MP3 length.** dr_mp3 reads the LAME header's encoder delay and padding. calm.mp3 decodes to exactly 192000 frames,
   with the first non-zero frame at 1, so it loops without a gap.
 
-`pixi run -e wasm audio-stream-same` builds `app/audio_stream_parity.mojo` native and wasm64 and compares seven hashes.
+`pixi run -e wasm audio-stream-same` builds `app/audio_stream_parity.mojo` native and wasm64 and compares six sample
+streams, bit for bit or within `scripts/parity_tol.py`'s tolerance (presentation output, AGENTS.md), and the loop count.
 The wasm module gets the two files from node. The hashes cover each file decoded whole and in 441-frame blocks, a FLAC
 loop from frame 96000, and the mixer playing both looping streams, plus the loop counts. All seven are equal:
 

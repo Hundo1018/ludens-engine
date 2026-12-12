@@ -6,7 +6,7 @@ from ui.geom import Insets, Rect
 from ui.draw import Color, TextStyle
 from ui.immediate import Ui
 from ui.layout import COLUMN, ROW, Node, Tree
-from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont, append_text, hash_bytes, render_text
+from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont, append_text, render_text
 
 
 def box(direction: Int = ROW, width: Float32 = -1, height: Float32 = -1, grow: Float32 = 0) -> Node:
@@ -20,6 +20,70 @@ def box(direction: Int = ROW, width: Float32 = -1, height: Float32 = -1, grow: F
 
 def fnv(h: UInt64, v: Float32) -> UInt64:
     return (h ^ UInt64(v.to_bits())) * UInt64(0x100000001B3)
+
+
+comptime STREAM_VALUES = 6
+"""Values `ParityStream.emit` appends: the hash of the bits, the count, then the sum, the sum of absolute values, the
+minimum and the maximum as Float64 bit patterns."""
+
+
+struct ParityStream(Copyable, Movable):
+    """A stream of presentation values (samples, vertices, pixels) for a native / wasm64 parity probe: the FNV-1a hash of
+    their bits and their count, sum, sum of absolute values, minimum and maximum. The probe's script passes the stream
+    when the hashes are equal (bit for bit) or when the statistics agree within its tolerance (`scripts/parity_tol.py`):
+    presentation output may differ in the last bits between builds; simulation state is compared by hash only."""
+
+    var hash: UInt64
+    var count: Int
+    var sum: Float64
+    var sum_abs: Float64
+    var lo: Float64
+    var hi: Float64
+
+    def __init__(out self):
+        self.hash = UInt64(0xCBF29CE484222325)
+        self.count = 0
+        self.sum = 0.0
+        self.sum_abs = 0.0
+        self.lo = 0.0
+        self.hi = 0.0
+
+    def _stat(mut self, v: Float64):
+        if self.count == 0:
+            self.lo = v
+            self.hi = v
+        else:
+            self.lo = min(self.lo, v)
+            self.hi = max(self.hi, v)
+        self.count += 1
+        self.sum += v
+        self.sum_abs += abs(v)
+
+    def add(mut self, v: Float32):
+        self.hash = (self.hash ^ UInt64(v.to_bits())) * UInt64(0x100000001B3)
+        self._stat(Float64(v))
+
+    def add64(mut self, v: Float64):
+        self.hash = (self.hash ^ UInt64(v.to_bits())) * UInt64(0x100000001B3)
+        self._stat(v)
+
+    def add_all(mut self, v: List[Float32]):
+        for i in range(len(v)):
+            self.add(v[i])
+
+    def add_bytes(mut self, v: List[UInt8]):
+        for i in range(len(v)):
+            self.hash = (self.hash ^ UInt64(v[i])) * UInt64(0x100000001B3)
+            self._stat(Float64(v[i]))
+
+    def emit(self, mut out: List[UInt64]):
+        """Appends STREAM_VALUES values: hash, count, then sum, sum_abs, lo, hi as Float64 bits."""
+        out.append(self.hash)
+        out.append(UInt64(self.count))
+        out.append(UInt64(self.sum.to_bits()))
+        out.append(UInt64(self.sum_abs.to_bits()))
+        out.append(UInt64(self.lo.to_bits()))
+        out.append(UInt64(self.hi.to_bits()))
 
 
 def hash_tree(t: Tree) -> UInt64:
@@ -67,25 +131,30 @@ def random_tree(mut rng: Lcg, mut t: Tree, parent: Int, depth: Int) raises:
             random_tree(rng, t, id, depth - 1)
 
 
-def layout_parity_hash(seed: UInt64, trees: Int) raises -> UInt64:
-    """Lay out `trees` generated trees in a 500 x 400 area and fold the hash of every tree's rectangles."""
+def layout_parity_values(seed: UInt64, trees: Int) raises -> List[UInt64]:
+    """Lay out `trees` generated trees in a 500 x 400 area: a `ParityStream` of every tree's rectangles (STREAM_VALUES)."""
     var rng = Lcg(seed)
-    var all_hash = UInt64(0xCBF29CE484222325)
+    var rects = ParityStream()
     for _ in range(trees):
         var t = Tree()
         var rt = t.add(box(ROW, -1, -1))
         random_tree(rng, t, rt, 2)
         t.layout(rt, Rect(0, 0, 500, 400))
-        all_hash = (all_hash ^ hash_tree(t)) * UInt64(0x100000001B3)
-    return all_hash
+        for i in range(len(t.nodes)):
+            var r = t.nodes[i].rect
+            for v in [r.x, r.y, r.w, r.h]:
+                rects.add(v)
+    var out = List[UInt64]()
+    rects.emit(out)
+    return out^
 
 
-def scroll_parity_hash() -> UInt64:
+def scroll_parity_values() -> List[UInt64]:
     """ScrollState (#201) through a fling with friction and snap points, a pull past the top with overscroll, and a 2D pan,
-    stepped at 60 frames a second; the hash of every frame's position and velocity (native == wasm64: `ui-same`)."""
+    stepped at 60 frames a second: a `ParityStream` of every frame's position and velocity (STREAM_VALUES; `ui-same`)."""
     from ui.scroll import ScrollState, ScrollState2
 
-    var acc = UInt64(0xCBF29CE484222325)
+    var acc = ParityStream()
     var dt = Float32(1000.0 / 60.0)
     var a = ScrollState()
     a.set_extent(5000, 300)
@@ -99,7 +168,8 @@ def scroll_parity_hash() -> UInt64:
     a.release(t)
     for _ in range(240):
         a.step(dt)
-        acc = fnv(fnv(acc, a.pos), a.vel)
+        acc.add(a.pos)
+        acc.add(a.vel)
     var o = ScrollState()
     o.set_extent(800, 300)
     o.overscroll = 70
@@ -109,7 +179,7 @@ def scroll_parity_hash() -> UInt64:
     o.release(t)
     for _ in range(120):
         o.step(dt)
-        acc = fnv(acc, o.pos)
+        acc.add(o.pos)
     var m = ScrollState2()
     m.set_extent(4000, 3000, 800, 600)
     m.x.friction = 0.996
@@ -120,19 +190,25 @@ def scroll_parity_hash() -> UInt64:
     m.release(t)
     for _ in range(200):
         m.step(dt)
-        acc = fnv(fnv(acc, m.x.pos), m.y.pos)
-    return acc
+        acc.add(m.x.pos)
+        acc.add(m.y.pos)
+    var out = List[UInt64]()
+    acc.emit(out)
+    return out^
 
 
-def widget_parity_hash() raises -> UInt64:
-    """Run a scripted pointer / key sequence through a small screen (buttons, checkbox, slider) and fold the draw
-    list's hash of every frame plus the widget values."""
+def widget_parity_values() raises -> List[UInt64]:
+    """Run a scripted pointer / key sequence through a small screen (buttons, checkbox, slider, text field, list box) and
+    touch gestures: [the hash of the integer results (clicks, toggles, selection, caret, text length, segment counts,
+    gesture kinds), then a `ParityStream` (STREAM_VALUES) of the floats: every frame's batched vertices, the slider
+    value and the gestures' positions and scales]."""
     from ui.immediate import Theme, Ui
 
     var ui = Ui(Theme.dark())
     var music = False
     var volume = Float32(0.5)
     var acc = UInt64(0xCBF29CE484222325)
+    var floats = ParityStream()
     # x, y, pointer down, key (3 = left, 4 = right)
     var pts = [(10, 10, 0, 0), (10, 10, 1, 0), (10, 10, 0, 0), (10, 60, 0, 0), (10, 60, 1, 0), (10, 60, 0, 0),
                (50, 95, 0, 0), (50, 95, 1, 0), (150, 95, 1, 0), (500, 95, 1, 0), (100, 95, 0, 0),
@@ -149,8 +225,10 @@ def widget_parity_hash() raises -> UInt64:
             clicked |= 4
         music = ui.checkbox(Rect(0, 50, 160, 24), "Music", music)
         volume = ui.slider(Rect(0, 90, 200, 20), volume, 0, 1)
-        acc = (acc ^ ui.list.hash()) * UInt64(0x100000001B3)
-        acc = fnv(acc, volume)
+        var frame = build_batch(ui.list)
+        floats.add_all(frame.verts)
+        acc = (acc ^ UInt64(len(frame.segments))) * UInt64(0x100000001B3)
+        floats.add(volume)
         acc = (acc ^ UInt64(clicked) ^ (UInt64(1) if music else UInt64(0))) * UInt64(0x100000001B3)
     # text field and list box: typed text (ASCII and CJK), edit keys, selection and a scrolling view
     var tf = Ui(Theme.dark())
@@ -171,11 +249,9 @@ def widget_parity_hash() raises -> UInt64:
         tf.begin_frame_typed(Float32(st[0]), Float32(st[1]), st[2] == 1, st[3], typed)
         text = tf.text_field(Rect(0, 0, 200, 24), text)
         sel = tf.list_box(Rect(0, 40, 100, 72), items, sel, top)
-        acc = (acc ^ tf.list.hash()) * UInt64(0x100000001B3)
         var batch = build_batch(tf.list)
-        for v in batch.verts:
-            acc = fnv(acc, v)
-        acc = fnv(acc, Float32(len(batch.segments)))
+        floats.add_all(batch.verts)
+        acc = (acc ^ UInt64(len(batch.segments))) * UInt64(0x100000001B3)
         acc = (acc ^ UInt64(sel + 1) ^ UInt64(top << 8) ^ UInt64(text.byte_length() << 16) ^ UInt64(tf.caret << 24)) * UInt64(0x100000001B3)
     # touch gestures: a tap, a drag and a pinch from scripted fingers
     from ui.gesture import GestureRecognizer, Touch
@@ -193,24 +269,26 @@ def widget_parity_hash() raises -> UInt64:
             touches.append(Touch(Float32(f[3]), Float32(f[4])))
         t += 16 if k < 12 else 700
         for e in gr.feed(touches, t):
-            acc = fnv(acc, Float32(e.kind))
-            acc = fnv(acc, e.x)
-            acc = fnv(acc, e.y)
-            acc = fnv(acc, e.dx)
-            acc = fnv(acc, e.dy)
-            acc = fnv(acc, e.scale)
-    return acc
+            acc = (acc ^ UInt64(e.kind)) * UInt64(0x100000001B3)
+            for v in [e.x, e.y, e.dx, e.dy, e.scale]:
+                floats.add(v)
+    var out = List[UInt64]()
+    out.append(acc)
+    floats.emit(out)
+    return out^
 
 
 comptime FONT_PARITY_TEXT = "臺灣繁體中文 Taiwan 永遠，「你好」😀 ÅÉÎÕÜ 0123"
-comptime FONT_PARITY_VALUES = 7
+comptime FONT_PARITY_VALUES = 2 + 5 * STREAM_VALUES
 
 
-def font_parity_hashes(var file: List[UInt8]) raises -> List[UInt64]:
-    """Seven values from an `.lfont` file's bytes, for the native / wasm64 comparison (`app/font_parity.mojo`): a hash of the
-    glyph table, the hash of the rasterised sample text at 16, 24 and 48 px, a hash of the glyph quads of the sample wrapped
-    to 200 px at 20 px, the number of missing glyphs that wrapped layout counted, and (#198) the sample with kerning, tabular
-digits, a 1.5 px outline and a shadow rasterised at 24 px."""
+def font_parity_values(var file: List[UInt8]) raises -> List[UInt64]:
+    """FONT_PARITY_VALUES values from an `.lfont` file's bytes, for the native / wasm64 comparison (`app/font_parity.mojo`):
+    the hash of the glyph table (read from the file, exact), `ParityStream`s of the rasterised sample text at 16, 24 and
+    48 px and of the glyph quads of the sample wrapped to 200 px at 20 px, the number of missing glyphs that wrapped layout
+    counted, and (#198) a `ParityStream` of the sample with kerning, tabular digits, a 1.5 px outline and a shadow
+    rasterised at 24 px. Rasters and quads are presentation output (bit for bit or within scripts/parity_tol.py's
+    tolerance)."""
     var font = SdfFont(file^)
     var out = List[UInt64]()
     var h = UInt64(0xCBF29CE484222325)
@@ -223,14 +301,15 @@ digits, a 1.5 px outline and a shadow rasterised at 24 px."""
     var sizes = [16, 24, 48]
     for k in range(3):
         var size = Float32(sizes[k])
-        out.append(hash_bytes(render_text(font, FONT_PARITY_TEXT, size, 600, 640, Int(size * 1.6))))
+        var raster = ParityStream()
+        raster.add_bytes(render_text(font, FONT_PARITY_TEXT, size, 600, 640, Int(size * 1.6)))
+        raster.emit(out)
     var verts = List[Float32]()
     font.reset_missing()
     append_text(verts, font, Rect(10, 10, 200, 0), FONT_PARITY_TEXT, Color.rgb(1, 1, 1), 20, Rect(0, 0, 0, 0), False)
-    var vh = UInt64(0xCBF29CE484222325)
-    for i in range(len(verts)):
-        vh = fnv(vh, verts[i])
-    out.append(vh)
+    var quads = ParityStream()
+    quads.add_all(verts)
+    quads.emit(out)
     out.append(UInt64(font.missing))
     var st = TextStyle()  # #198: every option at once
     st.kerning = True
@@ -238,7 +317,9 @@ digits, a 1.5 px outline and a shadow rasterised at 24 px."""
     st.outline_px = 1.5
     st.shadow_dx = 2
     st.shadow_dy = 2
-    out.append(hash_bytes(render_text(font, FONT_PARITY_TEXT + " AVATAR To 1188", 24, 600, 640, 80, st)))
+    var styled = ParityStream()
+    styled.add_bytes(render_text(font, FONT_PARITY_TEXT + " AVATAR To 1188", 24, 600, 640, 80, st))
+    styled.emit(out)
     return out^
 
 
