@@ -387,6 +387,39 @@ def os_probe() -> dict:
     return res
 
 
+def os_input() -> dict:
+    """shell/native/w2c_os_input_main.c: tests/test_os_input.mjs's checks (directory list in memory and on disk, open
+    and save dialogs, text input and IME through a ui/ text field) against w2c_host.c's imports with scripted dialogs
+    and a recording text input. app/os_input_probe.mojo through wasm2c as "oip"; links the app objects like --os-probe."""
+    import test_os
+    out = OUT / "os_input"
+    out.mkdir(parents=True, exist_ok=True)
+    test_os.build("app/os_input_probe.mojo", "build/os_input_probe.wasm")
+    wabt = wabt_prefix()
+    sh([str(wabt / "bin/wasm2c"), "--enable-memory64", "--enable-tail-call", "-n", "oip",
+        str(ROOT / "build/os_input_probe.wasm"), "-o", str(out / "oip.c")])
+    fix_w2c_decls(out / "oip.c")
+    rt = wabt / "share/wabt/wasm2c"
+    clang = shutil.which("clang", path=str(Path(sys.executable).parent)) or "clang"
+    cc = [clang, *CFLAGS, f"-I{OUT}", f"-I{out}", f"-I{wabt / 'include'}", f"-I{rt}", f"-I{ROOT / 'shell/native'}"]
+    need = [OUT / n for n in ("app.o", "stubs.o", "wasm-rt-impl.o", "wasm-rt-mem-impl.o")]
+    if not all(p.is_file() for p in need):
+        sys.exit("--os-input links build/w2c/app.o: run `pixi run -e wasm w2c-host` first")
+    sh([*cc, "-c", str(out / "oip.c"), "-o", str(out / "oip.o")])
+    sh([*cc, "-c", str(ROOT / "shell/native/w2c_os_input_main.c"), "-o", str(out / "main.o")])
+    exe = out / "os_input"
+    sh([*cc, str(out / "oip.o"), str(out / "main.o"), *map(str, need), "-lm", "-o", str(exe)])
+    files = out / "files"
+    shutil.rmtree(files, ignore_errors=True)
+    files.mkdir()
+    p = subprocess.run([str(exe), str(files)], capture_output=True, text=True, check=False)
+    print(p.stdout + p.stderr)
+    line = next((ln for ln in p.stdout.splitlines() if ln.startswith("LUDENS_OS_INPUT ")), None)
+    res = json.loads(line[16:]) if line else {}
+    res["problems"] = [] if p.returncode == 0 and line else [f"os_input failed (exit {p.returncode})"]
+    return res
+
+
 SEG = {"step": 1, "physics": 2, "frame": 8}  # app/frame_stats.mojo SEG_*; fields avg, p50, p95, p99, max, frames
 
 
@@ -405,11 +438,17 @@ def main() -> int:
     ap.add_argument("--expect", type=Path, help="no node: compare with the node results in this report.json")
     ap.add_argument("--os-probe", action="store_true", help="only the file, clipboard and crash imports (app/os_probe.mojo, "
                     "two processes over one files directory); links the app objects of an earlier run")
+    ap.add_argument("--os-input", action="store_true", help="only the directory list, dialog and text input imports "
+                    "(app/os_input_probe.mojo, tests/test_os_input.mjs's checks); links the app objects of an earlier run")
     ap.add_argument("--adb", choices=sorted(ANDROID_ABIS), help="with --expect: run that ABI's executable through adb")
     a = ap.parse_args()
     if a.os_probe:
         r = os_probe()
         (OUT / "os_probe" / "report.json").write_text(json.dumps(r, indent=1))
+        return 1 if r["problems"] else 0
+    if a.os_input:
+        r = os_input()
+        (OUT / "os_input" / "report.json").write_text(json.dumps(r, indent=1))
         return 1 if r["problems"] else 0
     if a.adb:
         if not a.expect:

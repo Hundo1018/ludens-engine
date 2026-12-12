@@ -16,8 +16,6 @@ SaveWriter  # ludens-core gameplay/save.mojo
 save_bodies  # ludens-core gameplay/save.mojo
 load_bodies  # ludens-core gameplay/save.mojo
 HitStop  # ludens-core gameplay/combat.mojo, the per-owner freeze next to game/feel.mojo
-g_files_root  # shell/native/w2c_host.c (C is not indexed)
-g_wasm_rt_jmp_buf  # wasm2c's runtime (wasm-rt-impl.h)
 return_call  # a WebAssembly instruction
 app.c  # wasm2c's output file, build/w2c/app.c
 docs/live-ops.md:SnapshotServer  # ludens-core gameplay/netcode.mojo

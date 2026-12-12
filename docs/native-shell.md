@@ -128,6 +128,8 @@ either way round, `appCategory="game"`, touch screen and gamepad not required.
 | `os_file_*` over OPFS (`os_host.mjs`) | real files under the app's private directory, `files/ludens/<path>` (`w2c_host.c` with `g_files_root` set): written to `<path>.tmp`, `fsync`, renamed over the old file, so a kill during a write leaves the previous version. Same path rules and 64 MiB limit; a read answers 0 / 1 not found / 2 error |
 | `crash.capture(error)` after a trap (`crash_host.mjs`) | `frame()` runs `app_frame` under wasm2c's trap handler (`setjmp` on `g_wasm_rt_jmp_buf`). On a trap it copies the context the game armed with `os_crash_arm` and writes the report (same format, reason `wasm trap: <name>`, no frames: wasm2c has no wasm stack) to `saves/crash/pending`, logs `LUDENS_CRASH`, and closes the activity; `CrashUpload` sends it on the next launch |
 | `navigator.clipboard` | `ClipboardManager` on the UI thread; the read answers with a `KIND_CLIPBOARD` packet at a later `os_poll` (status 2 when empty or not readable: Android 10+ lets only the focused app read it) |
+| `showOpenFilePicker` / `showSaveFilePicker` (`os_host.mjs` `browserDialogs`) | the Storage Access Framework (`Pickers.java`): `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`, read and written on a background thread; the game gets the display name and bytes, never a URI. One picker at a time; no storage permission |
+| a hidden `<textarea>` and composition events (`browserTextInput`) | `TextInputView.java`: a 1 x 1 view takes the focus and opens the soft keyboard; its `InputConnection` turns `setComposingText` / `commitText` / `finishComposingText` into the kind 6 packets, edit keys into key events, and reports the caret as `CursorAnchorInfo`. The IME's window inset goes to `app_set_keyboard` (#17) |
 | WebSocket from `?ws=<url>` (`net_host.mjs`) | `WebSocket.java` (RFC 6455, ws:// and wss:// with the platform's TLS and host name check) opened from the launch extra `ludens_ws`; packets sent before it opens are queued, as in the browser. `INTERNET` permission |
 
 Checked in CI (`scripts/android_apk.py --run`): the script launch gets `ludens_ws=ws://127.0.0.1:8765` (`adb reverse`
@@ -138,6 +140,16 @@ file, reads a missing one, has a path out of the storage refused, round-trips th
 context and traps; phase 2 reads the file and the crash report back. The pulled report is checked byte by byte
 (`w2c_host.check_crash_report`). The same probe runs on Linux: `pixi run -e wasm w2c-host -- --os-probe` (no clipboard
 there, so both clipboard calls are refused, as on a web page without one).
+
+The directory list, the open / save dialogs and text input (#8) are in `w2c_host.c` too. `os_dir_list_request` lists
+the in-memory storage, or the directory on disk under `g_files_root` (a left-over `<name>.tmp` is not listed). The
+dialogs and the text input are a shell's own: `g_dialogs` (`OsDialogs`: `open`, `save`) and `g_text_input`
+(`OsTextInput`: `start`, `rect`, `end`); left NULL, the calls return -1, as on a web page without them. The shell
+answers with `os_host_open_result`, `os_host_save_result` and `os_host_text_event`, or with whole packets through its
+own locked queue from another thread. `pixi run -e wasm w2c-host -- --os-input` runs tests/test_os_input.mjs's checks
+on Linux through the same module (`app/os_input_probe.mojo` as the wasm2c module "oip",
+`shell/native/w2c_os_input_main.c`) with scripted dialogs and a recording text input: 38 checks, the directory list
+both in memory and on disk.
 
 wasm2c bug found on the way (WABT 1.0.41, `--enable-tail-call`): a plain function that ends in `return_call` runs the
 callee through a trampoline whose `instance_ptr_storage` is never set, so the callee reads its instance from the stack

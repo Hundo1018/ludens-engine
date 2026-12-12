@@ -36,6 +36,8 @@ jobs:
         run: pixi run -e wasm w2c-host -- --frames 600 --reps 1 --android
       - name: Files on disk and the crash report, two processes (app/os_probe.mojo)
         run: pixi run -e wasm w2c-host -- --os-probe
+      - name: Directory list, open / save dialogs, text input and IME (app/os_input_probe.mojo, #8)
+        run: pixi run -e wasm w2c-host -- --os-input
       - uses: actions/upload-artifact@v4
         with:
           name: w2c
