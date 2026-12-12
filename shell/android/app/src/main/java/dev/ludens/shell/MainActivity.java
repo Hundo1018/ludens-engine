@@ -2,6 +2,7 @@ package dev.ludens.shell;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.Log;
@@ -53,6 +54,7 @@ public class MainActivity extends GameActivity {
     static native void nativeNet(int kind, byte[] data);
     static native void nativeNetConnecting();
     static native void nativeSvc(int kind, int id, int status, byte[] text);
+    static native void nativeKeyboard(float height);
 
     private PadView padView;
     private Haptics haptics;
@@ -60,6 +62,8 @@ public class MainActivity extends GameActivity {
     private Insets cutout = Insets.NONE;
     private WebSocket socket;
     private Services services;
+    private Pickers pickers;
+    private TextInputView textInput;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -80,9 +84,12 @@ public class MainActivity extends GameActivity {
             });
         }
         services = new Services(this, MainActivity::nativeSvc);
+        pickers = new Pickers(this, MainActivity::nativeSvc);
         super.onCreate(state);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // the IME's inset is reported (nativeKeyboard) and the game moves its text field; the window itself stays put
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         hideBars();
 
         // shell/web/app.ts DEFAULT_PAD: a move stick, Jump, pause and restart; a drag on no control turns the camera.
@@ -114,9 +121,13 @@ public class MainActivity extends GameActivity {
             @Override public void scroll(float dy) { }
         }));
         addContentView(padView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        textInput = new TextInputView(this, MainActivity::nativeSvc, (key, down) -> nativeInput(EV_KEY, key, down ? DOWN : UP, 0, 0));
+        addContentView(textInput, new ViewGroup.LayoutParams(1, 1));
         ViewCompat.setOnApplyWindowInsetsListener(padView, (v, insets) -> {
             cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
             sendUi();
+            // the on-screen keyboard (#17): window px it covers at the bottom, 0 when closed
+            nativeKeyboard(insets.isVisible(WindowInsetsCompat.Type.ime()) ? insets.getInsets(WindowInsetsCompat.Type.ime()).bottom : 0);
             return insets;
         });
 
@@ -234,6 +245,25 @@ public class MainActivity extends GameActivity {
     /** os_svc_request: 0 queued (the result comes back through nativeSvc), -5 no such service. */
     public int svcRequest(int svc, int op, int id, byte[] text) {
         return services.request(svc, op, id, text);
+    }
+
+    // ---- file pickers and text input, called from the game thread (w2c_android_os.c; #8) ----
+
+    /** os_file_open_dialog: 0 when the picker opens (the result comes back through nativeSvc), -1 when one is open. */
+    public int openDocument(int id, String accept) { return pickers.open(id, accept); }
+
+    /** os_file_save_dialog: same, for a new document holding {@code data}. */
+    public int createDocument(int id, String name, byte[] data) { return pickers.save(id, name, data); }
+
+    /** os_text_input_start / _rect / _end: the soft keyboard and the IME's caret rectangle, in window px. */
+    public void textInputStart(float x, float y, float w, float h) { runOnUiThread(() -> textInput.start(x, y, w, h)); }
+    public void textInputRect(float x, float y, float w, float h) { runOnUiThread(() -> textInput.rect(x, y, w, h)); }
+    public void textInputEnd() { runOnUiThread(() -> textInput.end()); }
+
+    @Override
+    @SuppressWarnings("deprecation") // the pickers' startActivityForResult answers here
+    protected void onActivityResult(int req, int code, Intent data) {
+        if (pickers == null || !pickers.result(req, code, data)) super.onActivityResult(req, code, data);
     }
 
     @Override

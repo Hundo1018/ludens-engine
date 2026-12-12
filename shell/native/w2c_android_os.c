@@ -9,6 +9,9 @@
  *   os_svc_available(svc)          -> AVAIL_* of the store (1, Play Billing), ads (2, AdMob), Play Games (3) or review (4)
  *                                     service (Services.java)
  *   os_svc_request(svc, op, id, ptr, len) -> 0; the result comes back as a packet of the service's kinds
+ *   os_file_open_dialog / os_file_save_dialog -> 0, or -1 while another picker is open: the Storage Access
+ *                                     Framework's pickers (Pickers.java); KIND_OPEN / KIND_SAVE_AS packets
+ *   os_text_input_start / _rect / _end -> 0: the soft keyboard and the IME (TextInputView.java); KIND_TEXT packets
  *
  * The socket is WebSocket.java, opened by MainActivity when launched with the string extra ludens_ws (the web shell's
  * ?ws=). Java calls nativeClip and nativeNet from its own threads; they only queue, and the game thread takes the
@@ -17,6 +20,9 @@
 enum { MAX_CLIPBOARD_BYTES = 1 << 20, NET_INBOX = 1024 };
 
 static jmethodID m_clip_write, m_clip_read, m_net_send, m_svc_avail, m_svc_request;
+static jmethodID m_open_doc, m_create_doc, m_ti_start, m_ti_rect, m_ti_end;
+static const OsDialogs ANDROID_DIALOGS;
+static const OsTextInput ANDROID_TEXT_INPUT;
 enum { SVC_QUEUE = 256 };
 static Packet svc_q[SVC_QUEUE];
 static int svc_n;
@@ -36,6 +42,13 @@ static void os_jni_init(jclass c) {
   m_net_send = (*jenv)->GetMethodID(jenv, c, "netSend", "([B)I");
   m_svc_avail = (*jenv)->GetMethodID(jenv, c, "svcAvailable", "(I)I");
   m_svc_request = (*jenv)->GetMethodID(jenv, c, "svcRequest", "(III[B)I");
+  m_open_doc = (*jenv)->GetMethodID(jenv, c, "openDocument", "(ILjava/lang/String;)I");
+  m_create_doc = (*jenv)->GetMethodID(jenv, c, "createDocument", "(ILjava/lang/String;[B)I");
+  m_ti_start = (*jenv)->GetMethodID(jenv, c, "textInputStart", "(FFFF)V");
+  m_ti_rect = (*jenv)->GetMethodID(jenv, c, "textInputRect", "(FFFF)V");
+  m_ti_end = (*jenv)->GetMethodID(jenv, c, "textInputEnd", "()V");
+  if (m_open_doc && m_create_doc) g_dialogs = &ANDROID_DIALOGS;
+  if (m_ti_start && m_ti_rect && m_ti_end) g_text_input = &ANDROID_TEXT_INPUT;
 }
 
 static jbyteArray jbytes(const u8* p, u64 n) {
@@ -236,3 +249,39 @@ static void net_test_step(void) {
     net_test_done = 1;
   }
 }
+
+/* ---- the pickers and text input (#8): the game thread calls MainActivity, which answers through nativeSvc ---- */
+
+static int android_open(u32 id, const char* accept) {
+  jstring a = (*jenv)->NewStringUTF(jenv, accept);
+  jint r = (*jenv)->CallIntMethod(jenv, jactivity, m_open_doc, (jint)id, a);
+  (*jenv)->DeleteLocalRef(jenv, a);
+  return jexception() ? -1 : (int)r;
+}
+
+static int android_save(u32 id, const char* name, const u8* data, u64 n) {
+  jstring s = (*jenv)->NewStringUTF(jenv, name);
+  jbyteArray b = jbytes(data, n);
+  jint r = (*jenv)->CallIntMethod(jenv, jactivity, m_create_doc, (jint)id, s, b);
+  (*jenv)->DeleteLocalRef(jenv, s);
+  (*jenv)->DeleteLocalRef(jenv, b);
+  return jexception() ? -1 : (int)r;
+}
+
+static void android_ti_start(float x, float y, float w, float h) {
+  (*jenv)->CallVoidMethod(jenv, jactivity, m_ti_start, x, y, w, h);
+  jexception();
+}
+
+static void android_ti_rect(float x, float y, float w, float h) {
+  (*jenv)->CallVoidMethod(jenv, jactivity, m_ti_rect, x, y, w, h);
+  jexception();
+}
+
+static void android_ti_end(void) {
+  (*jenv)->CallVoidMethod(jenv, jactivity, m_ti_end);
+  jexception();
+}
+
+static const OsDialogs ANDROID_DIALOGS = {android_open, android_save};
+static const OsTextInput ANDROID_TEXT_INPUT = {android_ti_start, android_ti_rect, android_ti_end};

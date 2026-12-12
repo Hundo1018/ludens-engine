@@ -75,6 +75,15 @@ static u64 q_dropped;
 static pthread_mutex_t q_lock = PTHREAD_MUTEX_INITIALIZER;
 static float ui_scale = 1, ui_l, ui_t, ui_r, ui_b;
 static int ui_zh, ui_dirty;
+static float kb_h; /* window px the on-screen keyboard covers (MainActivity.nativeKeyboard, #17) */
+static int kb_dirty;
+
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeKeyboard(JNIEnv* env, jclass c, jfloat height) {
+  (void)env, (void)c;
+  pthread_mutex_lock(&q_lock);
+  kb_h = height, kb_dirty = 1;
+  pthread_mutex_unlock(&q_lock);
+}
 
 JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeConfig(JNIEnv* env, jclass c, jboolean script,
                                                                        jboolean probe) {
@@ -137,8 +146,12 @@ static void drain_java(void) {
   float s = ui_scale, l = ui_l, t = ui_t, r = ui_r, b = ui_b;
   int zh = ui_zh;
   ui_dirty = 0;
+  int kdirty = kb_dirty;
+  float kh = kb_h;
+  kb_dirty = 0;
   pthread_mutex_unlock(&q_lock);
   if (dirty) w2c_app_app_set_ui(&g_app, g_id, s, l, t, r, b, (u32)zh, 0);
+  if (kdirty) w2c_app_app_set_keyboard(&g_app, g_id, kh);
   for (int i = 0; i < n; i++) {
     Ev e = local[i];
     if (e.kind == EV_LOOK)
