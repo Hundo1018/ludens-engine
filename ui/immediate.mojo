@@ -275,6 +275,10 @@ struct Ui(Movable):
     var pending_theme: Optional[Theme]  # swapped in at the next begin_frame (`set_theme`)
     var text_rect: Rect  # the caret rectangle of the focused text field this frame
     var text_focus: Bool  # a text field has focus this frame
+    var keyboard_h: Float32  # window pixels the on-screen keyboard covers from the bottom (`set_keyboard`), 0 = none
+    var view_h: Float32  # the window's height in the same pixels
+    var keyboard_margin: Float32  # pixels kept between the focused text field and the keyboard
+    var kb_shift: Float32  # how far up this frame is drawn so the focused text field stays above the keyboard
     var hit_pad: Float32  # pixels the pointer area of the next widgets reaches past their drawn rectangle on every side
     var cancelled: Bool  # this frame's release is a cancel: no click (`cancel_pointer`)
     var dt_ms: Float64  # the frame's length, for `hover_ms` and `pointer_speed` (1000 / 60 unless the caller sets it)
@@ -340,6 +344,10 @@ struct Ui(Movable):
         self.pending_theme = None
         self.text_rect = Rect(0, 0, 0, 0)
         self.text_focus = False
+        self.keyboard_h = 0
+        self.view_h = 0
+        self.keyboard_margin = 8
+        self.kb_shift = 0
         self.hit_pad = 0
         self.cancelled = False
         self.dt_ms = 1000.0 / 60.0
@@ -394,8 +402,31 @@ struct Ui(Movable):
         return self.text_focus
 
     def text_input_rect(self) -> Rect:
-        """The caret of the focused text field in the last frame (where the IME's candidate window goes)."""
-        return self.text_rect
+        """The caret of the focused text field in the last frame (where the IME's candidate window goes), where it is on
+        the screen: moved up by `keyboard_shift`."""
+        return Rect(self.text_rect.x, self.text_rect.y - self.kb_shift, self.text_rect.w, self.text_rect.h)
+
+    def set_keyboard(mut self, view_h: Float32, keyboard_h: Float32):
+        """The on-screen keyboard covers `keyboard_h` pixels at the bottom of a `view_h` tall window (the web shell's
+        `visualViewport`, Android's IME inset; `UiEnv.keyboard`). From the next `begin_frame` on, while a text field has
+        focus and would be under the keyboard, the whole frame is drawn higher (`keyboard_shift`) so the field's bottom is
+        `keyboard_margin` above the keyboard, and the pointer is moved by the same amount, so widgets are called with the
+        rectangles of the unshifted layout."""
+        self.view_h = view_h
+        self.keyboard_h = max(keyboard_h, Float32(0))
+
+    def keyboard_shift(self) -> Float32:
+        """Pixels this frame is drawn higher than its layout to keep the focused text field above the keyboard."""
+        return self.kb_shift
+
+    def _keyboard_shift(self) -> Float32:
+        """From the last frame's focused text field (layout coordinates): how far up to draw so its bottom clears the
+        keyboard, but never so far that its top leaves the window."""
+        if not self.text_focus or self.keyboard_h <= 0 or self.view_h <= 0:
+            return 0
+        var r = self.text_rect
+        var over = r.y + r.h + self.keyboard_margin - (self.view_h - self.keyboard_h)
+        return max(Float32(0), min(over, r.y))
 
     def text_width(self, text: String) -> Float32:
         """The width of `text` at the theme's font size: the metrics' advances, or 0.6 em per character."""
@@ -424,9 +455,11 @@ struct Ui(Movable):
         self.typed = typed.copy()
         self.wheel = 0
 
-    def begin_frame(mut self, mx: Float32, my: Float32, down: Bool, key: Int):
+    def begin_frame(mut self, mx: Float32, screen_y: Float32, down: Bool, key: Int):
         if self.pending_theme:
             self.theme = self.pending_theme.take()
+        self.kb_shift = self._keyboard_shift()
+        var my = screen_y + self.kb_shift  # the pointer in layout coordinates
         self.text_focus = False
         self.typed = List[Int]()
         self.cancelled = False
@@ -442,6 +475,7 @@ struct Ui(Movable):
         self.time_ms += Float32(self.dt_ms)
         self.clips = List[Rect]()
         self.popup = DrawList()
+        self.popup.dy = -self.kb_shift
         self.tooltip_rect = Rect(0, 0, 0, 0)
         if self.focus >= 0 and self.focus == self.focus_seen:
             self.focus_for += self.dt_ms
@@ -463,6 +497,7 @@ struct Ui(Movable):
         self.hot = -1
         self.counter = 0
         self.list = DrawList()
+        self.list.dy = -self.kb_shift
         self.prev_rects = self.rects^
         self.prev_ids = self.ids^
         self.prev_sliders = self.sliders^

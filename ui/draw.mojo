@@ -102,34 +102,41 @@ def _mix(h: UInt64, v: UInt64) -> UInt64:
 
 struct DrawList(Movable):
     var cmds: List[DrawCmd]
+    var dy: Float32  # added to the y of every rectangle appended from now on (`Ui`'s keyboard shift); 0 by default
 
     def __init__(out self):
         self.cmds = List[DrawCmd]()
+        self.dy = 0
+
+    def _at(self, r: Rect) -> Rect:
+        if self.dy == 0:  # unchanged, also -0.0: a list without a shift hashes as before
+            return r
+        return Rect(r.x, r.y + self.dy, r.w, r.h)
 
     def fill(mut self, r: Rect, c: Color):
-        self.cmds.append(DrawCmd(CMD_FILL, r, c, 0, String()))
+        self.cmds.append(DrawCmd(CMD_FILL, self._at(r), c, 0, String()))
 
     def stroke(mut self, r: Rect, c: Color, width: Float32):
-        self.cmds.append(DrawCmd(CMD_STROKE, r, c, width, String()))
+        self.cmds.append(DrawCmd(CMD_STROKE, self._at(r), c, width, String()))
 
     def text(mut self, r: Rect, s: String, c: Color, size: Float32):
-        self.cmds.append(DrawCmd(CMD_TEXT, r, c, size, s))
+        self.cmds.append(DrawCmd(CMD_TEXT, self._at(r), c, size, s))
 
     def text_styled(mut self, r: Rect, s: String, c: Color, size: Float32, style: TextStyle):
         """`text` with kerning, same-width digits, an outline or a shadow (`TextStyle`)."""
-        self.cmds.append(DrawCmd(CMD_TEXT, r, c, size, s, style=style))
+        self.cmds.append(DrawCmd(CMD_TEXT, self._at(r), c, size, s, style=style))
 
     def image(mut self, r: Rect, image_id: Int, tint: Color = Color(1, 1, 1, 1), src: Rect = Rect(0, 0, 1, 1)):
         """Image `image_id` of the host's ImageAtlas stretched over `r`; `src` picks a part of it (fractions)."""
-        self.cmds.append(DrawCmd(CMD_IMAGE, r, tint, 0, String(), image_id, src))
+        self.cmds.append(DrawCmd(CMD_IMAGE, self._at(r), tint, 0, String(), image_id, src))
 
     def nine_slice(mut self, r: Rect, image_id: Int, insets: Insets, tint: Color = Color(1, 1, 1, 1), mode: Int = 0):
         """A panel from image `image_id`: corners of `insets` source pixels kept at their size, edges and centre
         stretched (mode 0) or repeated (mode 1, NINE_TILE)."""
-        self.cmds.append(DrawCmd(CMD_NINE, r, tint, 0, String(), image_id, Rect(0, 0, 1, 1), insets, mode))
+        self.cmds.append(DrawCmd(CMD_NINE, self._at(r), tint, 0, String(), image_id, Rect(0, 0, 1, 1), insets, mode))
 
     def push_clip(mut self, r: Rect):
-        self.cmds.append(DrawCmd(CMD_CLIP_PUSH, r, Color(0, 0, 0, 0), 0, String()))
+        self.cmds.append(DrawCmd(CMD_CLIP_PUSH, self._at(r), Color(0, 0, 0, 0), 0, String()))
 
     def pop_clip(mut self):
         self.cmds.append(DrawCmd(CMD_CLIP_POP, Rect(0, 0, 0, 0), Color(0, 0, 0, 0), 0, String()))
