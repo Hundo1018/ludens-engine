@@ -756,7 +756,7 @@ int main(int argc, char** argv) {
     u64 t_stats = mono_ns() - t2;
     /* The world hash after the stats frames too: scripts/game_node.mjs prints the same `hashAfterStats`. */
     printf(",\"hashAfterStats\":\"%llu\"", (unsigned long long)w2c_app_app_game_hash(&g_app, app));
-    enum { SEGMENTS = 15, FIELDS = 6, COUNTERS = 6, CTR = 3 };
+    enum { SEGMENTS = 16, FIELDS = 6, COUNTERS = 7, CTR = 3 }; /* app/frame_stats.mojo SEGMENTS, STAT_FIELDS, COUNTERS, CTR_FIELDS */
     u64 p = w2c_app_mw_alloc(&g_app, (SEGMENTS * FIELDS + COUNTERS * CTR) * 8, 16);
     u32 n = w2c_app_app_frame_stats(&g_app, app, p);
     printf(",\"statsFrames\":%u,\"stats\":[", n);

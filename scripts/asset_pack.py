@@ -19,7 +19,12 @@ again and nothing else; `ludens bake` is that import followed by a report of eac
 A scene names the assets it uses with rows `asset.<name> = <path under the project>`. `pack` copies exactly those
 artifacts, named by their hash, and writes `assets/index.txt` (`<name> <file> <bytes>` per line, in scene order); an
 asset the scene does not name is not packed. `ludens build --target web` packs into build/web when it is run inside a
-project."""
+project.
+
+A store build (`ludens build --target android`) also needs the license of every asset it ships: the project lists them
+in `assets/shipped.toml`, in the format of the engine's own list (scripts/third_party.py, #219) with `built` naming the
+source path in the project (`assets/rock.glb`, or a glob `assets/*.glb`) and `license_file` a path in the project.
+`pack_licenses` checks that each packed asset has an entry and writes the "Game assets" part of the notices."""
 import hashlib
 import shutil
 import struct
@@ -174,6 +179,33 @@ def check_assets(core: Path, project: Path, scene: str) -> list[str]:
             if asset_key(src) != man[path][0]:
                 errors.append(f"asset.{name}: {path} changed since it was imported (its bytes or its .import settings; ludens import)")
     return errors
+
+
+LICENSES = "assets/shipped.toml"  # under the project: the licenses of its assets, for a store build's notices
+
+
+def pack_licenses(core: Path, project: Path, scene: str) -> tuple[list[str], str]:
+    """(problems, notices text) for the assets the scene names: each needs an entry of the project's assets/shipped.toml
+    whose `built` matches its source path. The text lists each as `pack/<file> (<source>)`, then each license once."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import third_party
+    manifest = project / LICENSES
+    entries, problems = third_party.load_assets(manifest)
+    man = read_manifest(project)
+    rows, used = [], []
+    for _name, path in scene_assets(core, scene):
+        fname = f"{man[path][1]}.{kind_of(path)}" if path in man else path
+        e = third_party._match(entries, path)
+        if e is None:
+            problems.append(f"{path} (packed as pack/{fname}) has no license entry in {LICENSES}")
+            continue
+        rows.append(f"pack/{fname} ({path})\n  {e['what']}\n  License: {e['license']}\n  {e['copyright']}\n  Source: {e['source']}")
+        if e["license_file"] not in used:
+            used.append(e["license_file"])
+    parts = [third_party.section("Game assets of this project", "\n\n".join(rows))] if rows else []
+    for rel in used:
+        parts.append(third_party.section(f"License text: {rel}", (project / rel).read_text(encoding="utf-8")))
+    return problems, "\n".join(parts)
 
 
 def pack(core: Path, project: Path, scene: str, out: Path) -> tuple[int, list[str]]:
