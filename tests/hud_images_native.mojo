@@ -5,6 +5,8 @@
 #   - an image at 1:1 with nearest sampling shows the atlas's texels exactly
 #   - a nine-slice panel at three sizes: its four 8 x 8 corners are the same pixels each time
 #   - painter order: a fill after an image covers it; text-free image button and progress bar draw where expected
+#   - translucent fills are blended in draw order (#320): alpha 0.4 black darkens by 40 %, alpha 0 leaves the frame as
+#     it was, alpha 1 is solid, and a translucent fill over the 3D scene keeps the scene visible under it
 from harness.runner import Suite
 from wgpu import Instance
 from wgpu import WGPUTextureFormat, WGPUTextureUsage
@@ -117,6 +119,46 @@ def main() raises:
     var f_img = frame(device, cap, target, with_images, old)
     s.check(equal(f_plain, f_img), "a HUD without image commands: the same bytes with and without an image atlas")
     s.eqi(with_images.draws(), 1, "and one draw call")
+
+    # #320: rectangles blend by their alpha.
+    var base = DrawList()
+    base.fill(Rect(0, 0, Float32(W), Float32(H)), Color.rgb(0.8, 0.4, 0.2))
+    var f_base = frame(device, cap, target, plain, base)
+    var dim = DrawList()
+    dim.fill(Rect(0, 0, Float32(W), Float32(H)), Color.rgb(0.8, 0.4, 0.2))
+    dim.fill(Rect(0, 0, Float32(W), Float32(H)), Color(0, 0, 0, 0.4))
+    var f_dim = frame(device, cap, target, plain, dim)
+    var o = (120 * Int(W) + 160) * 4
+    print("hud blend: base", Int(f_base[o]), Int(f_base[o + 1]), Int(f_base[o + 2]), "dimmed", Int(f_dim[o]), Int(f_dim[o + 1]), Int(f_dim[o + 2]))
+    s.check(Int(f_base[o]) == 204 and Int(f_base[o + 1]) == 102 and Int(f_base[o + 2]) == 51, "an opaque fill writes its colour (204, 102, 51)")
+    var near = True
+    var want = [122, 61, 31]
+    for c in range(3):
+        if abs(Int(f_dim[o + c]) - want[c]) > 1:
+            near = False
+    s.check(near, "alpha 0.4 black over it: 60 % of each channel, (122, 61, 31) within 1")
+    var clear = DrawList()
+    clear.fill(Rect(0, 0, Float32(W), Float32(H)), Color.rgb(0.8, 0.4, 0.2))
+    clear.fill(Rect(0, 0, Float32(W), Float32(H)), Color(1, 1, 1, 0))
+    s.check(equal(frame(device, cap, target, plain, clear), f_base), "alpha 0 changes no byte")
+    var solid = DrawList()
+    solid.fill(Rect(0, 0, Float32(W), Float32(H)), Color.rgb(0.8, 0.4, 0.2))
+    solid.fill(Rect(0, 0, Float32(W), Float32(H)), Color(0.8, 0.4, 0.2, 0.4))
+    s.check(equal(frame(device, cap, target, plain, solid), f_base), "a translucent fill of the same colour changes no byte")
+    var empty = DrawList()
+    var f_scene = frame(device, cap, target, plain, empty)
+    var veil = DrawList()
+    veil.fill(Rect(0, 0, Float32(W), Float32(H)), Color(0, 0, 0, 0.4))
+    var f_veil = frame(device, cap, target, plain, veil)
+    var darker = 0
+    var black = 0
+    for i in range(0, len(f_scene), 4):
+        if Int(f_veil[i]) + Int(f_veil[i + 1]) + Int(f_veil[i + 2]) < Int(f_scene[i]) + Int(f_scene[i + 1]) + Int(f_scene[i + 2]):
+            darker += 1
+        if Int(f_veil[i]) + Int(f_veil[i + 1]) + Int(f_veil[i + 2]) == 0 and Int(f_scene[i]) + Int(f_scene[i + 1]) + Int(f_scene[i + 2]) > 0:
+            black += 1
+    print("hud blend: veil over the scene, darker pixels", darker, "of", Int(W * H), "turned black", black)
+    s.check(darker > Int(W * H) // 2 and black == 0, "a 0.4 black veil over the 3D scene darkens it and turns no lit pixel black")
 
     var one = DrawList()
     one.image(Rect(100, 100, 24, 24), panel)
