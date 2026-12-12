@@ -17,6 +17,9 @@ runs. A broken rule names the file, the rule and the value:
 | `mesh.max_materials` | each glTF mesh | distinct material indices over its primitives |
 | `texture.max_size` | each image (embedded in a .glb, or a .png / .jpg file) | the larger side, pixels |
 | `texture.power_of_two` | each image | both sides powers of two |
+| `texture.multiple_of` | each image | both sides multiples of N (4 for BC / ETC2 blocks); 0 or 1 is off |
+| `texture.require_alpha` | each image | the image has an alpha channel and at least one pixel below 255 (generated "transparent" art often carries a painted checkerboard or a flat backdrop); off by default |
+| `texture.max_colors` | each image | distinct RGBA colours at most N (pixel art drifting into near-duplicates); 0 is off |
 | `name.pattern` | the file name and each mesh, node and material name | a regular expression that must match whole |
 
 `[variant.<target>]` tables say how a target's copy differs: `texture_scale` (0.5 halves each side, never below
@@ -36,7 +39,7 @@ from pathlib import Path
 
 DEFAULTS = {
     "mesh": {"max_triangles": 100000, "max_bones": 128, "max_materials": 8},
-    "texture": {"max_size": 4096, "power_of_two": True},
+    "texture": {"max_size": 4096, "power_of_two": True, "multiple_of": 0, "require_alpha": False, "max_colors": 0},
     "name": {"pattern": r"[A-Za-z0-9_.\-]+"},
     "variant": {"mobile": {"texture_scale": 0.5, "texture_min": 64, "max_lods": 2}},
 }
@@ -75,6 +78,30 @@ def _image_size(data: bytes) -> tuple[int, int]:
         return im.size
 
 
+def check_pixels(label: str, data: bytes, rules: dict) -> list[str]:
+    """The rules that read pixels (#310): require_alpha and max_colors. Opens the image only when one of them is on."""
+    t = rules["texture"]
+    need_alpha, max_colors = bool(t.get("require_alpha")), int(t.get("max_colors") or 0)
+    if not need_alpha and max_colors <= 0:
+        return []
+    from PIL import Image
+    out = []
+    with Image.open(BytesIO(data)) as im:
+        has_alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
+        rgba = im.convert("RGBA")
+        if need_alpha:
+            if not has_alpha:
+                out.append(f"{label} has no alpha channel ({im.mode}), rule texture.require_alpha = true")
+            elif rgba.getchannel("A").getextrema()[0] == 255:
+                out.append(f"{label} is opaque in every pixel, rule texture.require_alpha = true")
+        if max_colors > 0:
+            colors = rgba.getcolors(maxcolors=max_colors)
+            if colors is None:
+                n = len(rgba.getcolors(maxcolors=rgba.width * rgba.height) or [])
+                out.append(f"{label} has {n} colours, rule texture.max_colors = {max_colors}")
+    return out
+
+
 def _pow2(n: int) -> bool:
     return n > 0 and n & (n - 1) == 0
 
@@ -86,6 +113,9 @@ def check_image(label: str, w: int, h: int, rules: dict) -> list[str]:
         out.append(f"{label} is {w} x {h}, rule texture.max_size = {t['max_size']}")
     if t.get("power_of_two") and not (_pow2(w) and _pow2(h)):
         out.append(f"{label} is {w} x {h}, rule texture.power_of_two = true")
+    n = int(t.get("multiple_of") or 0)
+    if n > 1 and (w % n or h % n):
+        out.append(f"{label} is {w} x {h}, rule texture.multiple_of = {n}")
     return out
 
 
@@ -126,6 +156,7 @@ def check_glb(path: Path, rules: dict) -> list[str]:
             data = binchunk[v.get("byteOffset", 0): v.get("byteOffset", 0) + v["byteLength"]]
             w, h = _image_size(data)
             out += check_image(f"{path.name}: image `{img.get('name', i)}`", w, h, rules)
+            out += check_pixels(f"{path.name}: image `{img.get('name', i)}`", data, rules)
     return out
 
 
@@ -135,8 +166,10 @@ def check_file(path: Path, rules: dict) -> list[str]:
     if suffix == ".glb":
         out += check_glb(path, rules)
     elif suffix in (".png", ".jpg", ".jpeg"):
-        w, h = _image_size(path.read_bytes())
+        data = path.read_bytes()
+        w, h = _image_size(data)
         out += check_image(path.name, w, h, rules)
+        out += check_pixels(path.name, data, rules)
     return out
 
 
@@ -198,10 +231,16 @@ def _glb(meshes: list, skins: list, images: list[bytes]) -> bytes:
     return struct.pack("<III", GLTF_MAGIC, 2, 12 + len(body)) + body
 
 
-def _png(w: int, h: int) -> bytes:
+def _png(w: int, h: int, mode: str = "RGBA", fill: tuple = (200, 100, 50, 255), colors: int = 1, hole: bool = False) -> bytes:
+    """A test image: one colour, or `colors` distinct ones along the first rows; `hole` makes pixel (0, 0) transparent."""
     from PIL import Image
+    im = Image.new("RGBA", (w, h), fill)
+    for k in range(1, colors):
+        im.putpixel((k % w, k // w), (k % 256, (k // 256) % 256, 7, 255))
+    if hole:
+        im.putpixel((0, 0), (0, 0, 0, 0))
     b = BytesIO()
-    Image.new("RGBA", (w, h), (200, 100, 50, 255)).save(b, "PNG")
+    im.convert(mode).save(b, "PNG")
     return b.getvalue()
 
 
@@ -223,6 +262,39 @@ def selftest() -> int:
         for w in want:
             if not any(w in e for e in errs):
                 fails.append(f"a broken file names `{w}`: {errs}")
+        # #310: the pixel rules, off by default (the files above pass with them unset), then each one on
+        art = load_rules(None)
+        art["texture"].update({"require_alpha": True, "max_colors": 16, "multiple_of": 4, "power_of_two": False})
+        cases = [
+            ("sprite.png", _png(32, 32, hole=True, colors=15), []),  # 15 + the hole = 16 colours: at the limit passes
+            ("backdrop.png", _png(32, 32), ["opaque in every pixel"]),
+            ("flat.png", _png(32, 32, mode="RGB"), ["no alpha channel (RGB)"]),
+            ("over.png", _png(32, 32, hole=True, colors=16), ["has 17 colours, rule texture.max_colors = 16"]),
+            ("drift.png", _png(32, 32, hole=True, colors=300), ["has 301 colours, rule texture.max_colors = 16"]),
+            ("odd.png", _png(30, 32, hole=True), ["30 x 32, rule texture.multiple_of = 4"]),
+            ("one.png", _png(1, 1, hole=True), ["1 x 1, rule texture.multiple_of = 4"]),
+        ]
+        for name, data, want_errs in cases:
+            f = r / name
+            f.write_bytes(data)
+            errs = check_file(f, art)
+            if len(errs) != len(want_errs) or any(w not in e for w, e in zip(want_errs, errs, strict=False)):
+                fails.append(f"{name}: want {want_errs}, got {errs}")
+            if check_pixels(name, data, load_rules(None)):
+                fails.append(f"{name}: the pixel rules are off by default")
+        # 256 x 256 with every pixel a different colour: the count stops at the limit instead of listing them all
+        import time
+        big = _png(256, 256, hole=True, colors=65536)
+        t0 = time.perf_counter()
+        errs = check_pixels("big.png", big, art)
+        dt = time.perf_counter() - t0
+        if not errs or "colours" not in errs[0]:
+            fails.append(f"a 256 x 256 image of 65536 colours breaks max_colors 16: {errs}")
+        print(f"validate selftest: max_colors on 65536 colours took {dt * 1000:.1f} ms")
+        glb_art = r / "sheet.glb"
+        glb_art.write_bytes(_glb([("Sheet", 2, 1)], [], [_png(32, 32)]))
+        if not any("opaque in every pixel" in e for e in check_file(glb_art, art)):
+            fails.append(f"an opaque image inside a .glb breaks require_alpha: {check_file(glb_art, art)}")
         src = r / "src"
         (src / "tex").mkdir(parents=True)
         (src / "tex/wall.png").write_bytes(_png(512, 256))
