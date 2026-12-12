@@ -16,6 +16,7 @@ The project directory holds `release.toml`:
     version_file = "game/version.txt"             # the current version, one line, X.Y.Z
     save_version = "game/my_mode.mojo:SAVE_VERSION"   # file:comptime name, read at `cut`
     scene_version = "build/deps/ludens-core/embed/scene_io.mojo:SCENE_VERSION"   # optional
+    assets = "assets/shipped.toml"                 # optional: its `generated` fields answer Steam's AI question (#310)
     compliance = ["web", "android-play"]          # targets checked by `check` (scripts/compliance.py)
     [size]
     web = 33554432                                # bytes, the sum in build/web/MANIFEST.sha256
@@ -31,6 +32,7 @@ versions it migrates from in `save_migrates` (default: every earlier one), so a 
 Standard library only."""
 import argparse
 import hashlib
+import io
 import json
 import re
 import shlex
@@ -204,6 +206,17 @@ def cmd_check(p: Project, a) -> int:
         r = subprocess.run(cmd, capture_output=True, text=True, check=False)
         last = (r.stdout.strip().splitlines() or ["?"])[-1]
         (probs if r.returncode else notes).append(f"compliance: {last}")
+    shipped = p.path(p.game.get("assets", "assets/shipped.toml"))
+    if shipped.exists():
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import third_party
+        lines, unknown = third_party.ai_disclosure(shipped)
+        notes += [f"AI content (Steam's disclosure): {ln}" for ln in lines if not ln.startswith("not recorded")]
+        if unknown:
+            (probs if "steam" in p.cfg else notes).append(f"AI content not recorded for: {', '.join(unknown)} "
+                                                          "(`generated` in the asset list; Steam asks)")
+    else:
+        notes.append(f"no asset list at {shipped.name}: the AI content question is not answered")
     for n in notes:
         print(f"  [ok]   {n}")
     for q in probs:
@@ -332,6 +345,17 @@ def selftest() -> int:
         expect(rec["save_version"] == 2 and rec["size"] == 900 and rec["build_id"] == "abc123", f"release record {rec}")
         expect(len(list((r / "changes/0.10.0").glob("*.toml"))) == 3, "entries moved under the version")
         expect(cmd_check(p, ns(manifest=None, no_strict=True)) == 0, "check passes: record, size 900 <= 1000")
+        # #310: the asset list's `generated` fields answer Steam's AI question; [steam] is set, so a missing one fails
+        (r / "assets").mkdir()
+        entry = '[[asset]]\nbuilt = "art/*.png"\nwhat = "w"\nsource = "s"\nlicense = "MIT"\ncopyright = "c"\nlicense_file = "LICENSE"\n'
+        (r / "assets/shipped.toml").write_text(entry)
+        expect(cmd_check(p, ns(manifest=None, no_strict=True)) == 1, "check fails when an asset entry does not say how it was made")
+        (r / "assets/shipped.toml").write_text(entry + 'generated = "pre"\n')
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cmd_check(p, ns(manifest=None, no_strict=True))
+        expect(rc == 0 and "pre-generated AI content: yes: art/*.png" in buf.getvalue(), f"check prints the answer: {buf.getvalue()!r}")
         (r / "build/web/MANIFEST.sha256").write_text("aa  900  app.wasm\nbb  300  index.html\n")
         expect(cmd_check(p, ns(manifest=None, no_strict=True)) == 1, "check fails over the size budget")
         m2 = r / "m2"
