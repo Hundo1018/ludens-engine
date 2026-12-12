@@ -136,6 +136,13 @@ change that adds the feature.
 ## Working in this repo
 
 - Environment: `pixi run -e wasm <task>`; tasks are in `pixi.toml`, build and tests in `README.md`.
+- Native against wasm64 (decided 2026-12-12, ludens-core 17.105): simulation state (physics, game logic, the game loop,
+  event sheets, saves, replays, netcode, the world hash) stays bit for bit (`game-same`, `loop-same`, `sheet-same`,
+  `xfer-same`, `parity`, the world hash of `scripts/parity_hashes.py`). Presentation output (audio samples, font rasters,
+  UI layout and scrolling, particles, sprite and skeleton records, the 2D camera view, terrain / decal / trail vertices,
+  the PCM) is a `ui.testing.ParityStream` compared bit for bit or within `scripts/parity_tol.py`'s tolerance (rel 1e-5;
+  measured worst 6.1e-8 with the native side built with FMA). Counts, ids and draw order stay exact. A new presentation
+  check uses `ParityStream`; a new simulation check compares hashes.
 - Many PRs in one evening: merge them as one train with one CI run (`docs/merging.md`, `scripts/merge_train.py`);
   label the lower PRs of a stack `stacked` so only the top runs every job. Land with `--watch-main` and report what
   stays red on main (`scripts/main_ci.py`; `main-watch.yml` opens an issue labelled `main-red`).

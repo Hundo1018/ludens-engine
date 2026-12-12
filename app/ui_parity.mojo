@@ -1,18 +1,32 @@
-"""Native / wasm64 parity probe for ui/ (ludens-engine #17): layout hash, widget draw-list hash and the ScrollState hash (#201).
+"""Native / wasm64 parity probe for ui/ (ludens-engine #17): the layout's rectangles, the widgets' batched vertices and
+integer results, and the ScrollState (#201) positions, as `ParityStream`s and one exact hash (`ui.testing`).
 
-`main` prints the hashes for the native build; `ui_parity_run` is exported for wasm64. Both call the same
-functions in `ui/testing.mojo`."""
-from ui.testing import layout_parity_hash, scroll_parity_hash, widget_parity_hash
+`main` prints the values for the native build; `ui_parity_run` is exported for wasm64. Both call the same
+functions in `ui/testing.mojo`; scripts/ui_same.py compares them (floats bit for bit or within scripts/parity_tol.py's
+tolerance: presentation output)."""
+from ui.testing import STREAM_VALUES, layout_parity_values, scroll_parity_values, widget_parity_values
+
+comptime UI_VALUES = 1 + 3 * STREAM_VALUES
+
+
+def values() raises -> List[UInt64]:
+    """[layout stream (6), widget integer hash, widget float stream (6), scroll stream (6)]."""
+    var out = layout_parity_values(12345, 200)
+    for v in widget_parity_values():
+        out.append(v)
+    for v in scroll_parity_values():
+        out.append(v)
+    return out^
 
 
 @export
 def ui_parity_run(out_ptr: UInt64) abi("C") -> Int32:
-    """Writes [layout hash, widget hash, scroll hash] to out_ptr (3 x u64). 0 = ok."""
+    """Writes UI_VALUES u64 (see `values`) to out_ptr. 0 = ok."""
     try:
+        var v = values()
         var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[0] = layout_parity_hash(12345, 200)
-        out[1] = widget_parity_hash()
-        out[2] = scroll_parity_hash()
+        for i in range(UI_VALUES):
+            out[i] = v[i]
         return 0
     except e:
         print("ui_parity_run:", e)
@@ -20,4 +34,8 @@ def ui_parity_run(out_ptr: UInt64) abi("C") -> Int32:
 
 
 def main() raises:
-    print("layout", layout_parity_hash(12345, 200), "widgets", widget_parity_hash(), "scroll", scroll_parity_hash())
+    var v = values()
+    var line = String("ui")
+    for i in range(len(v)):
+        line += " " + String(v[i])
+    print(line)

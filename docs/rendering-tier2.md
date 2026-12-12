@@ -9,7 +9,7 @@ Tier 2 of `docs/capability-gaps.md` ("Rendering and audio beyond the top ten"). 
 | decals | `game/decals.mojo` | `app/decal_pass.mojo` | `test-tier2` (`tests/decals_trails.mojo`), `test-tier2-native` (`tests/tier2_native.mojo`) |
 | trails / ribbons | `game/trails.mojo` | `app/trail_pass.mojo` | same as decals |
 
-Native against wasm64 (CPU side, equal bytes): `pixi run -e wasm tier2-same`. Native against the browser (pixels):
+Native against wasm64 (CPU side; integer grid equal, floats bit for bit or within `scripts/parity_tol.py`'s tolerance (presentation output, AGENTS.md)): `pixi run -e wasm tier2-same`. Native against the browser (pixels):
 the tier 2 row of `?selftest=parity` (`app/tier2_frame.mojo`, below).
 
 ```mojo
@@ -126,8 +126,8 @@ CPU `curve_at` / `color3`. It is a pass of its own because a particle is one poi
 a point (previous to next) is shared by the two segments meeting there, so their edges join.
 
 Deterministic: `+ - * /` and `sqrt` on Float64 only. The same calls pack to the same bytes (`tests/decals_trails.mojo`),
-on native and on wasm64 (`tier2-same`: equal hashes of the packed records, together with the stitched terrain vertices
-and the decal triangles). On lavapipe two crossing alpha trails added in either order give the same frame byte for
+on native and on wasm64 (`tier2-same`: the packed records, the stitched terrain vertices and the decal triangles, bit
+for bit or within `scripts/parity_tol.py`'s tolerance). On lavapipe two crossing alpha trails added in either order give the same frame byte for
 byte, and the additive tyre mark raises the pixel under it from (103, 88, 68) to (123, 180, 239).
 
 ## Reference images: native and browser
