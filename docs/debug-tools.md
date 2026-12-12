@@ -72,15 +72,54 @@ The overlay figure includes the CLI formatting every frame's arrows as JSON text
 At 100 boxes and 60 ticks: plain 1.49, trace 1.57 (1.05x), overlay 2.19 ms (1.47x). The three hashes agree in both, so
 neither tool changes the simulation.
 
+## Code hot swap (#14)
+
+`ludens hotswap` (scripts/hotswap.py, host scripts/hotswap_host.mjs) runs a wasm64 module under node, rebuilds it when
+its Mojo changes and hands the world to the new build at a tick boundary:
+
+1. build the new module (`ludens_wasm_rt.build_wasm`, the running module keeps ticking meanwhile);
+2. instantiate it beside the old one;
+3. `hs_save` in the old module (`embed.transfer.transfer_save`, ludens-core 17.91), `hs_load` in the new one;
+4. drop the old module.
+
+If the build fails (the compiler's message names file and line), the file does not instantiate, or the new build
+refuses the world (`transfer_load` checks the format version, the scalar size and the names registered outside the
+snapshot), the old module keeps running and the reason is printed. The module is `app/hotswap_mod.mojo`, the program
+in `app/hotswap.mojo` (the world of `app/xfer.mojo` plus a game rule: every 20th tick kick the first box up by
+`-D HOTSWAP_KICK` tenths of a m/s), so two builds that differ in one define or one line are two versions of the code.
+
+```
+ludens hotswap watch [-D HOTSWAP_KICK=50]   # run; rebuild and swap whenever app/hotswap*.mojo or app/xfer.mojo changes
+pixi run -e wasm test-hotswap               # the checks below
+pixi run -e wasm hotswap-timing             # edit one line, rebuild, swap: the time of each part
+```
+
+`test-hotswap` (10 checks): module A (kick 0) runs to tick 60, is swapped for module B (kick 5 m/s), runs 60 more
+ticks; the hash equals module A switching the rule at tick 60 inside one module (13116726425833770344; without the
+swap 9325901733632264466). A build that registers one more system refuses A's world (`transfer_load(-6): registered
+names differ`), a file that is not wasm does not instantiate, a source with a type error does not build: in all three
+the old module runs on and its hash after 60 more ticks equals the run without any swap.
+
+`hotswap-timing`, one line changed (the kick period), 4-core container shared with other builds, 3 runs:
+
+| part | ms |
+|---|---:|
+| rebuild (Mojo -> LLVM -> wasm64, 1.11 MB module) | 30,503 to 32,254 |
+| instantiate the new module | 2.9 to 5.4 |
+| hand-over: save 14.7 to 15.1 KB, load | 12.3 to 13.0 |
+
+The rebuild is the whole cost; the swap itself takes under 20 ms, about one frame at 60 Hz.
+
+`Session` in scripts/hotswap.py is the interface an editor (#10) would use: `swap(path)` returns `{ok, stage, error,
+version, ms}`, and `tick` / `hash` drive the running module.
+
 ## Not done yet
 
 - **Attach to the game in a browser.** `serve` is the native editor core. The web build's `net_*` imports
   (`WebSocketTransport`) are the other end: the game would answer the same lines from its `Transport` between ticks,
   with a WebSocket-to-TCP relay on the host. That needs a `GameMode` hook for the lines it accepts.
 - **Asset reload.** `watch` reloads the scene file. Reimporting a changed asset needs `ludens import` (#12).
-- **Code hot swap** (#14): rebuild, start a new module, hand the world over with `transfer_save` / `transfer_load`
-  (`embed.transfer`, ludens-core 17.91; `pixi run -e wasm xfer-same` already shows the hand-over between two modules is
-  bit-identical), keep the old module when the build or the load fails, and test "swap at tick 60 == switch at tick 60".
-  The build is the long part. Measured once on the 4-core container: `bash scripts/build_wasm.sh` (wasm64, the whole
-  app) 70 s; a native editor-core rebuild after a one-line change 14.5 s.
+- **Code hot swap of the game in a browser, and of a native build.** `ludens hotswap` (below) swaps a wasm64 module
+  under node. The web shell would do the same between frames with the app's own world (the `app_*` exports need a
+  save / load pair over `embed.transfer`); a native build would reload a shared library the same way.
 - **CVar panel** (#10): it would send the same `cvar` lines.

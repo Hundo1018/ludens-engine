@@ -22,10 +22,11 @@
     ludens serve [--port P]             hold the scene in a running core and answer session lines over TCP
     ludens attach --port P [LINE ...]   send session lines to a running core (stdin when none are given)
     ludens watch [--ticks-per-poll K]   serve the scene and reload it at a tick boundary whenever the file changes
+    ludens hotswap watch|test|timing    code hot swap of a wasm64 module: rebuild, hand the world over, keep the old one on failure
 
 Everything runs in `ludens-core`, the native build of the editor's Mojo command layer, so what the GUI does is what
 these do. Nothing is written when a command fails. Assets: scripts/asset_pack.py (#12, #15); sessions, attach
-and watch are in docs/debug-tools.md.
+watch and hotswap are in docs/debug-tools.md.
 
 The project is the nearest directory upward with a ludens.toml (`scene = "world.scene"` names the scene file);
 `--project DIR` names it. `LUDENS_CORE` points at a core binary instead of building one."""
@@ -253,6 +254,12 @@ def cmd_sim(a) -> int:
     return sim_batch.main(a.rest)
 
 
+def cmd_hotswap(a) -> int:
+    """Code hot swap (ludens-engine #14); the options are scripts/hotswap.py's."""
+    import hotswap
+    return hotswap.main(a.rest)
+
+
 def cmd_session(a) -> int:
     """Session lines on one world, in this process (editor/core_main.mojo `Session`); an error names the line."""
     return run_core("session", scene_of(find_project(a.project)), a.file)
@@ -352,6 +359,9 @@ def main() -> int:
     p = sp.add_parser("sim", help="run a game headless over many seeds and print a table (ludens sim -h for the options)")
     p.add_argument("rest", nargs=argparse.REMAINDER, metavar="mode --seeds A..B --ticks N --report FIELDS")
     p.set_defaults(f=cmd_sim)
+    p = sp.add_parser("hotswap", help="code hot swap of a wasm64 module (ludens hotswap -h for the options)")
+    p.add_argument("rest", nargs=argparse.REMAINDER, metavar="watch|test|timing ...")
+    p.set_defaults(f=cmd_hotswap)
     p = sp.add_parser("cmd", help="run one editor command (in place)")
     p.add_argument("-o", "--output")
     p.add_argument("--list", action="store_true", help="list every registered command and graph type with its package")
