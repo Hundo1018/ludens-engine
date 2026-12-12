@@ -5,7 +5,7 @@
 
 [[plugin]]
 package = "editor.builtin"
-commands = ["move_body", "play", "tick", "stop", "seek", "select", "deselect", "rotate_body", "add_box", "add_sphere", "delete_body"]
+commands = ["move_body", "play", "tick", "stop", "seek", "select", "deselect", "rotate_body", "add_box", "add_sphere", "delete_body", "resize_body"]
 
 [[plugin]]
 package = "editor.builtin_curve"

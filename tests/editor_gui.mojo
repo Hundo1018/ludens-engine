@@ -9,7 +9,7 @@ from editor.entry import cli_run_in
 from editor.gui import EditorGui, words
 from editor.state import Editor
 from editor.scene_text import scene_rows_from_text
-from embed.scene_io import import_scene, scene_from_fields
+from embed.scene_io import body_record, import_scene, scene_from_fields
 from embed.world import EmbedWorld
 from physics.joints6 import JOINT_BROKEN
 from geometry.vec import Vec3
@@ -185,6 +185,7 @@ def main() raises:
     joints_and_save(c)
     timeline(c)
     typing(c)
+    scaling(c)
     print("editor_gui:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_gui failed")
@@ -384,3 +385,56 @@ def typing(mut c: Check) raises:
         m.step_input(g, 1.0 / 60.0)
     c.ok(Float64(m.ed.world.state(hs[2]).pos[0]) == -4.0 and len(m.ed.order) == steps_m + 1,
          "EditorMode: Minus, Digit4, Enter put x at -4; the Z pressed while typing did not undo (" + String(Float64(m.ed.world.state(hs[2]).pos[0])) + ")")
+
+
+def scaling(mut c: Check) raises:
+    """The scale handles: drag a box's x square out to twice its distance from the centre and its half extent x doubles,
+    one undo step; a sphere's square scales the radius; a body a joint holds is refused; the journal replays."""
+    var ed = demo()
+    var gui = EditorGui()
+    var hs = ed.world.bodies()
+    var box = hs[1]
+    click(gui, ed, TREE_X, TREE_Y0 + 26 * 1)
+    var st = ed.world.state(box)
+    var half0 = body_record(ed.world, box).size
+    var length = Real(22.0 * 0.15 * 0.6)
+    var e = st.rot.rotate(Vec3(1.0, 0.0, 0.0, 0.0))
+    var at = screen_of(ed, st.pos + e * length)
+    var to = screen_of(ed, st.pos + e * (length * 2))
+    var h0 = ed.world.hash()
+    var steps = len(ed.order)
+    drag(gui, ed, at[0], at[1], to[0] - at[0], 8, to[1] - at[1])
+    var half1 = body_record(ed.world, box).size
+    c.ok(abs(Float64(half1[0]) - 2.0 * Float64(half0[0])) < 0.01 and half1[1] == half0[1] and half1[2] == half0[2],
+         "dragging the x square to twice its distance doubles half x (" + String(Float64(half0[0])) + " -> " + String(Float64(half1[0])) + ")")
+    c.ok(len(ed.order) == steps + 1 and ed.world.is_alive(box) and len(ed.selection) == 1 and ed.selection[0] == box,
+         "one undo step; the same handle, still selected")
+    c.ok(gui.journal[len(gui.journal) - 1].startswith("resize_body " + String(box) + " "), "one resize_body line: " + gui.journal[len(gui.journal) - 1])
+    click(gui, ed, UNDO_X, BAR_Y)
+    c.ok(ed.world.hash() == h0, "Undo: the box's size and the hash as before")
+    click(gui, ed, REDO_X, BAR_Y)
+    var sphere = hs[len(hs) - 1]
+    ed.request("select " + String(sphere))
+    _ = frame(gui, ed, 600, 300, False)
+    var sst = ed.world.state(sphere)
+    var se = sst.rot.rotate(Vec3(1.0, 0.0, 0.0, 0.0))
+    var r0 = body_record(ed.world, sphere).size[0]
+    var sat = screen_of(ed, sst.pos + se * length)
+    var sto = screen_of(ed, sst.pos + se * (length * 0.5))
+    drag(gui, ed, sat[0], sat[1], sto[0] - sat[0], 8, sto[1] - sat[1])
+    var r1 = body_record(ed.world, sphere).size[0]
+    c.ok(abs(Float64(r1) - 0.5 * Float64(r0)) < 0.01, "the sphere's square dragged halfway in halves the radius (" + String(Float64(r0)) + " -> " + String(Float64(r1)) + ")")
+    var cli = replay(gui.journal)
+    c.ok(cli.world.hash() == ed.world.hash(), "the scaling session through the CLI entry: same hash")
+    # a hinged body cannot be resized: refused, logged, nothing changes
+    var w = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    var a = w.add_box(Vec3(0.0, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 0.0, True)
+    var b = w.add_box(Vec3(1.5, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
+    _ = w.add_hinge_joint(a, b, Vec3(0.75, 0.0, 0.0, 0.0), Vec3(-0.75, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 1.0, 0.0))
+    var ej = Editor(w^)
+    var gj = EditorGui()
+    var hj = ej.world.hash()
+    ej.request("resize_body " + String(b) + " 1 1 1")
+    _ = frame(gj, ej, 600, 300, False)
+    c.ok(gj.refused == 1 and ej.world.hash() == hj and ej.messages[len(ej.messages) - 1].find("joint") >= 0,
+         "resize_body on a hinged body is refused: " + ej.messages[len(ej.messages) - 1])

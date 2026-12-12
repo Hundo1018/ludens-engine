@@ -277,7 +277,9 @@ removes the body's joints, so Undo brings both back) and Save (`save`: the scene
 same rows `ludens save` writes, handed to the page as a download through `take_export`; it is not journaled because it
 changes nothing). The viewport draws a handle on the selected body: three axis arrows (drag one and the body moves on
 that axis only, to the point of the axis line nearest the pointer's ray) and a ring (drag it sideways and the body turns
-about the world Y axis, 0.01 rad per pixel, `rotate_body`). X deletes the selection.
+about the world Y axis, 0.01 rad per pixel, `rotate_body`) and a hollow square per axis of the body's own (three on a
+box, one on a sphere: drag it out or in and that half extent, or the radius, scales by the ratio of its distances from
+the centre, `resize_body`; a body a joint holds is refused). X deletes the selection.
 
 While playing, the timeline strip above the log shows the frames played so far: Pause / Resume (or Space) stops the
 GUI's one tick a frame, and dragging along the track pauses and seeks (`seek <frame>`, one journal line a drag). A seek
@@ -286,17 +288,19 @@ play ran (ludens-core 17.39 `seek`), so frame k after a seek is bit for bit fram
 field (a press that moves less than 4 px) types into it: digits, `-` and `.`, Backspace, Enter or a press elsewhere
 commits one `move_body`, Escape cancels; the other shortcuts wait while a field is typed into.
 
-Measured: `tests/editor_gui.mojo` (55 checks: an arrow drag to the screen point of 2 L along X moves the body L on X
+Measured: `tests/editor_gui.mojo` (62 checks: an arrow drag to the screen point of 2 L along X moves the body L on X
 only, a 40 px ring drag turns it 0.4 rad, each is one undo step; Delete on a hinged body removes the joint and Undo
 restores the hash; the journal through the CLI entry gives the same hash; the saved text loads back with the same
 bodies; seeks to frames 0, 1, 29, 30, 31, 59, 60, 61, 99, 100 and 3 each give that frame's hash of a 100-frame run,
-and Resume from 3 gives frame 13's; typed 2.5 + Enter is one undo step, Escape and Backspace work, and through
+and Resume from 3 gives frame 13's; a box's x square dragged to twice its distance doubles half x in one undo step,
+a sphere's dragged halfway in halves the radius; typed 2.5 + Enter is one undo step, Escape and Backspace work, and through
 `EditorMode` the Digit keys type while Z does not undo), and `editor-web-check` in Chrome with real pointer and key
 events (select, drag a field, Undo, Redo, Play, 120 frames, Pause, a timeline drag to frame 40, Resume, Stop, a typed
 3.25, Box, Save): the page's hash `5b72524267a762bd` (wasm64) equals the hash `ludens-core script` gives on the 11-line
 journal (native), and the hash of the scene file Save wrote, loaded by `ludens-core` (native).
 
-Not done yet (#10): scale handles, opening a scene from the GUI.
+Not done yet (#10): opening a scene from the GUI (it needs the open dialog of #334 handed to a `GameMode`), resizing
+a body a joint holds.
 
 ## Build and run
 

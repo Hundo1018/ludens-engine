@@ -101,7 +101,7 @@ or commit them.
 | Memory: wasm linear memory, peak, growth, bytes per asset kind; Aseprite import | `docs/memory.md` | `app/memory_report.mojo`, `app_memory_report`, `scripts/assets/convert_aseprite.py` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
 | Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |
-| Editor GUI: panels (toolbar, scene tree, inspector, log, timeline), picking, move and rotate handles, add, delete, save, typed fields, play in editor and seeking, a plugin's own panel | `README.md` "Editor GUI" | `editor/gui.mojo`, `editor/builtin_panels.mojo`, `editor/gui_mode.mojo`, `editor/scene_file.mojo`, `editor.ext.Panel` |
+| Editor GUI: panels (toolbar, scene tree, inspector, log, timeline), picking, move, rotate and scale handles, add, delete, save, typed fields, play in editor and seeking, a plugin's own panel | `README.md` "Editor GUI" | `editor/gui.mojo`, `editor/builtin_panels.mojo`, `editor/gui_mode.mojo`, `editor/scene_file.mojo`, `editor.ext.Panel` |
 
 Save games have two layers. ludens-core's `gameplay/save.mojo` turns game state into bytes (`SaveWriter` sections
 matched by field name, `save_bodies` / `load_bodies` for body poses). This repo's `platform/save_store.mojo` stores
@@ -119,7 +119,7 @@ change that adds the feature.
 | The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
 | Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless) and a debug Android APK (`shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, WebSocket, share, local notifications, location, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
-| Editor scale handles, opening a scene from the GUI | issue #10; the GUI module with toolbar, scene tree, inspector, picking, move and rotate handles, add / delete / save, typed fields, play in editor and a timeline that seeks exists (README "Editor GUI", `pixi run -e wasm serve-editor`) |
+| Opening a scene from the editor GUI | issue #10; the GUI module with toolbar, scene tree, inspector, picking, move, rotate and scale handles, add / delete / save, typed fields, play in editor and a timeline that seeks exists (README "Editor GUI", `pixi run -e wasm serve-editor`) |
 | Extension API for built-ins | issue #18 |
 | Video playback, voice chat | issue #142 (its MP3 / FLAC streaming is done: `docs/audio-streaming.md`) |
 | HRTF (sounds above, below, in front or behind) | issue #137; occlusion and reverb zones exist (`docs/spatial-audio.md`, `Mixer.set_occlusion`, `Mixer.set_reverb_zones`) |

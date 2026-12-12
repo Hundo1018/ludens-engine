@@ -2,6 +2,7 @@
 reaches them (ludens-engine #18)."""
 from editor.ext import Command
 from editor.state import Editor
+from embed.scene_io import BODY_BOX, BODY_SPHERE, body_record, restore_body
 from embed.world import unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
@@ -273,3 +274,49 @@ struct DeleteBody(Command):
         ed.world.remove(handle)
         ed.commit()
         ed.prune_selection()
+
+
+struct ResizeBody(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "resize_body"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """resize_body <handle> <hx> <hy> <hz> (a box's half extents) or <handle> <radius> (a sphere): the same body, same
+        handle, pose, velocity and mass, with the new size. A body a joint holds is refused (the engine cannot take a
+        body out from under a joint; delete the joint first)."""
+        if len(args) < 2:
+            raise Error("resize_body: expected <handle> <hx> <hy> <hz> or <handle> <radius>")
+        var handle = Int64(Int(args[0]))
+        if not ed.world.is_alive(handle):
+            raise Error("resize_body: the handle is not a live body")
+        var rec = body_record(ed.world, handle)
+        var want = 4 if rec.kind == BODY_BOX else (2 if rec.kind == BODY_SPHERE else 0)
+        if want == 0:
+            raise Error("resize_body: only boxes and spheres")
+        if len(args) != want:
+            raise Error("resize_body: a " + ("box takes <hx> <hy> <hz>" if want == 4 else "sphere takes <radius>"))
+        var v = List[Real]()
+        for i in range(1, len(args)):
+            var x = _real(args[i], "resize_body")
+            if not (x > 0):
+                raise Error("resize_body: sizes must be > 0")
+            v.append(x)
+        var slot = unpack_body(handle).index()
+        for j in range(ed.world.joint_count()):
+            var jr = ed.world.joint_record(j)
+            if jr.kind != JOINT_BROKEN and (jr.a == slot or jr.b == slot):
+                raise Error("resize_body: joint " + String(j) + " holds this body")
+        rec.size = Vec3(v[0], v[1], v[2], 0.0) if want == 4 else Vec3(v[0], rec.size[1], rec.size[2], 0.0)
+        ed.begin("resize_body")
+        ed.touch(handle)
+        ed.world.remove(handle)
+        restore_body(ed.world, handle, rec)
+        ed.commit()

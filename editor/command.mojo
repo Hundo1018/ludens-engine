@@ -8,7 +8,7 @@ A command that changes the world runs inside an undo transaction (engine 17.43),
 
 Commands are registered through `editor.ext`; `Standard` is the registry of this repository's built-ins. A build that
 links plugins declares its own `Registry[...]` listing them after the built-ins."""
-from editor.builtin import MoveBody, Play, Tick, Stop, Seek, Select, Deselect, RotateBody, AddBox, AddSphere, DeleteBody
+from editor.builtin import MoveBody, Play, Tick, Stop, Seek, Select, Deselect, RotateBody, AddBox, AddSphere, DeleteBody, ResizeBody
 from editor.builtin_curve import CurveAdd, CurveMove, CurveDelete
 from editor.builtin_anim_graph import AnimationGraph
 from editor.builtin_graph import GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd
@@ -17,7 +17,7 @@ from editor.ext import GraphTypeRegistry, PanelRegistry, Registry
 from editor.state import Editor
 
 comptime Standard = Registry[
-    MoveBody, Play, Tick, Stop, Seek, Select, Deselect, RotateBody, AddBox, AddSphere, DeleteBody,
+    MoveBody, Play, Tick, Stop, Seek, Select, Deselect, RotateBody, AddBox, AddSphere, DeleteBody, ResizeBody,
     CurveAdd, CurveMove, CurveDelete,
     GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd,
 ]

@@ -40,6 +40,7 @@ comptime AXIS_X = Color.rgb(0.90, 0.25, 0.25)
 comptime AXIS_Y = Color.rgb(0.30, 0.80, 0.30)
 comptime AXIS_Z = Color.rgb(0.30, 0.50, 0.95)
 comptime RING = Color.rgb(0.95, 0.80, 0.20)
+comptime SCALE_AT = 0.6  # a scale handle sits this fraction of an arrow's length out along the body's own axis
 
 
 def hex16(v: UInt64) -> String:
@@ -440,8 +441,9 @@ struct Viewport(Panel):
             ed.request("deselect")
 
     def gizmo(self, mut ui: Ui, area: Rect, mut ed: Editor, view: View, w: Float64, h: Float64) raises -> Bool:
-        """The selected body's handles: an arrow per axis (drag along it to move) and a ring (drag sideways to turn about
-        the vertical). Returns True while a handle has the pointer (the press, the drag and its release), so the click
+        """The selected body's handles: an arrow per world axis (drag along it to move), a ring (drag sideways to turn
+        about the vertical) and a hollow square per axis of the body's own (a box's three, a sphere's one: drag it out or
+        in to scale that half extent, or the radius, by the ratio of the distances from the centre). Returns True while a handle has the pointer (the press, the drag and its release), so the click
         that ends a drag does not also pick. One drag is one undo step and one journal line (`ed.request(..., drag)`)."""
         var axis = Int(ed.gui.get("giz.axis"))
         if len(ed.selection) != 1 or not ed.world.is_alive(ed.selection[0]):
@@ -471,8 +473,15 @@ struct Viewport(Panel):
             ui.list.fill(Rect(cx + RING_R * Float32(cos(a)) - 1, cy + RING_R * Float32(sin(a)) - 1, 2, 2), RING)
         tips.append((cx + RING_R, cy))
         ui.list.fill(Rect(cx + RING_R - HANDLE / 2, cy - HANDLE / 2, HANDLE, HANDLE), RING)
+        var rec = body_record(ed.world, body)
+        var n_scale = 3 if rec.kind == BODY_BOX else (1 if rec.kind == BODY_SPHERE else 0)
+        for k in range(n_scale):
+            var e = st.rot.rotate(Vec3(Real(1.0) if k == 0 else 0.0, Real(1.0) if k == 1 else 0.0, Real(1.0) if k == 2 else 0.0, 0.0))
+            var t = view.screen(st.pos + e * (length * SCALE_AT), Real(w), Real(h))
+            tips.append((Float32(t[0]), Float32(t[1])))
+            ui.list.stroke(Rect(Float32(t[0]) - HANDLE / 2, Float32(t[1]) - HANDLE / 2, HANDLE, HANDLE), colors[k], 2)
         if ui.down and not ui.was_down and area.contains(ui.press_x, ui.press_y):
-            for k in range(4):
+            for k in range(len(tips)):
                 if abs(ui.press_x - tips[k][0]) <= HANDLE_REACH and abs(ui.press_y - tips[k][1]) <= HANDLE_REACH:
                     axis = k + 1
                     ed.gui.set("giz.axis", Float64(axis))
@@ -483,6 +492,8 @@ struct Viewport(Panel):
                     ed.gui.set("giz.qy", Float64(st.rot.y))
                     ed.gui.set("giz.qz", Float64(st.rot.z))
                     ed.gui.set("giz.qw", Float64(st.rot.w))
+                    for i in range(3):
+                        ed.gui.set("giz.s" + String(i), Float64(rec.size[i]))
                     ed.gui.set("drag.key", ed.gui.get("drag.key") + 1.0)
                     break
         if axis == 0:
@@ -498,9 +509,32 @@ struct Viewport(Panel):
             if dx != 0:
                 ed.request("rotate_body " + String(body) + " " + String(q.x) + " " + String(q.y) + " " + String(q.z) + " " + String(q.w), key)
             return True
+        var start = Vec3(Real(ed.gui.get("giz.px")), Real(ed.gui.get("giz.py")), Real(ed.gui.get("giz.pz")), 0.0)
+        if axis >= 5:
+            # scale: the ratio of where the pointer's ray meets the body's axis now and at the press, from the centre
+            var q0 = Quat(Real(ed.gui.get("giz.qx")), Real(ed.gui.get("giz.qy")), Real(ed.gui.get("giz.qz")), Real(ed.gui.get("giz.qw")))
+            var k = axis - 5
+            var el = q0.rotate(Vec3(Real(1.0) if k == 0 else 0.0, Real(1.0) if k == 1 else 0.0, Real(1.0) if k == 2 else 0.0, 0.0))
+            var s_press = axis_param(view.unproject(Real(ui.press_x), Real(ui.press_y), Real(w), Real(h)), start, el)
+            var s_now = axis_param(view.unproject(Real(ui.mx), Real(ui.my), Real(w), Real(h)), start, el)
+            if not s_press[1] or not s_now[1] or abs(Float64(s_press[0])) < 1e-6 or (dx == 0 and ui.my == ui.press_y):
+                return True
+            var f = Float64(s_now[0]) / Float64(s_press[0])
+            f = 0.05 if f < 0.05 else (20.0 if f > 20.0 else f)
+            var vals = List[Float64]()
+            for i in range(3 if rec.kind == BODY_BOX else 1):
+                var v = ed.gui.get("giz.s" + String(i))
+                vals.append(max(0.01, round3(v * f)) if i == k else v)
+            var line = "resize_body " + String(body)
+            var same = True
+            for i in range(len(vals)):
+                line += " " + String(vals[i])
+                same = same and Float32(vals[i]) == Float32(rec.size[i])
+            if not same:
+                ed.request(line, key)
+            return True
         # where the pointer's ray passes closest to the axis line, now and at the press: the difference is the move
         var e = Vec3(Real(1.0) if axis == 1 else 0.0, Real(1.0) if axis == 2 else 0.0, Real(1.0) if axis == 3 else 0.0, 0.0)
-        var start = Vec3(Real(ed.gui.get("giz.px")), Real(ed.gui.get("giz.py")), Real(ed.gui.get("giz.pz")), 0.0)
         var t_press = axis_param(view.unproject(Real(ui.press_x), Real(ui.press_y), Real(w), Real(h)), start, e)
         var t_now = axis_param(view.unproject(Real(ui.mx), Real(ui.my), Real(w), Real(h)), start, e)
         if not t_press[1] or not t_now[1]:
