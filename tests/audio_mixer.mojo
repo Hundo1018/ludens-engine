@@ -695,6 +695,126 @@ def test_player_settings(mut c: Check) raises:
     c.near(Float64(out[101]), 0.1, 1e-7, "mono off again: right 0.2 x 0.5 = 0.1")
 
 
+def burst_clip(frames: Int, freq: Float64, amp: Float64, phase: Float64) -> List[Float32]:
+    var out = List[Float32](length=2 * frames, fill=0.0)
+    for i in range(frames):
+        var v = Float32(amp * sin(6.283185307179586 * freq * Float64(i) / Float64(RATE) + phase))
+        out[2 * i] = v
+        out[2 * i + 1] = v * 0.7
+    return out^
+
+
+def peak_of(pcm: List[Float32], start: Int, end: Int) -> Float32:
+    var p = Float32(0.0)
+    for i in range(start, end):
+        var v = pcm[i] if pcm[i] >= 0.0 else -pcm[i]
+        if v > p:
+            p = v
+    return p
+
+
+def test_limiter(mut c: Check) raises:
+    """#324: the master peak limiter. Reference behaviour: a brick-wall peak limiter with instant attack and a release
+    time constant (Godot's AudioEffectHardLimiter, Wwise Peak Limiter). Default ceiling 0 dBFS (only what would clip);
+    the explosion case also runs at -1 dBFS, EBU R 128's true-peak limit."""
+    var ceil = Float32(1.0)
+    # 1. quiet mix: bit-identical with the limiter on and off, gain stays exactly 1
+    var a = Mixer(RATE, 7)
+    var b = Mixer(RATE, 7)
+    b.set_limiter(False)
+    _ = a.add_clip("s", burst_clip(4800, 440.0, 0.5, 0.0))
+    _ = b.add_clip("s", burst_clip(4800, 440.0, 0.5, 0.0))
+    _ = a.play_event(a.add_event(event("s", "s")))
+    _ = b.play_event(b.add_event(event("s", "s")))
+    var qa = render_blocks(a, 4800, 256)
+    var qb = render_blocks(b, 4800, 256)
+    c.ok(hash_pcm(qa) == hash_pcm(qb), "a mix below the ceiling: the same bits with the limiter on and off")
+    c.ok(a.limiter_gain() == 1.0 and a.limiter_min_gain() == 1.0 and a.limiter_max_reduction_db() == 0.0, "and the gain stays exactly 1 (0 dB)")
+    # 2. explosion: 24 voices of debris in a few ticks, sines at different pitches and phases, amplitude 0.3 each
+    var m = Mixer(RATE, 7)
+    var off = Mixer(RATE, 7)
+    off.set_limiter(False)
+    for k in range(24):
+        var name = "d" + String(k)
+        var clip = burst_clip(9600, 110.0 + 37.0 * Float64(k), 0.3, 0.41 * Float64(k))
+        var clip2 = burst_clip(9600, 110.0 + 37.0 * Float64(k), 0.3, 0.41 * Float64(k))
+        _ = m.add_clip(name, clip^)
+        _ = off.add_clip(name, clip2^)
+        var e = event(name, name)
+        e.limit = 4
+        var e2 = event(name, name)
+        e2.limit = 4
+        _ = m.add_event(e^)
+        _ = off.add_event(e2^)
+    var lim = List[Float32]()
+    var raw = List[Float32]()
+    var buf = List[Float32]()
+    for tick in range(60):
+        if tick < 6:
+            for k in range(4):
+                _ = m.play_event(tick * 4 + k)
+                _ = off.play_event(tick * 4 + k)
+        m.render(buf, 800)
+        for v in buf:
+            lim.append(v)
+        off.render(buf, 800)
+        for v in buf:
+            raw.append(v)
+    var raw_peak = peak_of(raw, 0, len(raw))
+    var lim_peak = peak_of(lim, 0, len(lim))
+    print("limiter: 24 voices, peak without", raw_peak, "with", lim_peak, "ceiling", ceil, "max reduction", m.limiter_max_reduction_db(), "dB")
+    c.ok(raw_peak > 2.0, "without the limiter the debris mix peaks above 2 (it clips)")
+    c.ok(lim_peak <= ceil * Float32(1.000001), "with it no sample exceeds 0 dBFS")
+    c.ok(m.limiter_max_reduction_db() < -6.0, "and the reduction is readable: more than 6 dB at the worst sample")
+    # 3. stereo image kept: wherever limited, right / left is the clip's 0.7 ratio as without the limiter
+    var ratio_ok = True
+    for i in range(0, len(lim), 2):
+        if raw[i] > 0.05 or raw[i] < -0.05:
+            var want = raw[i + 1] / raw[i]
+            var got = lim[i + 1] / lim[i]
+            if abs(got - want) > 1e-4:
+                ratio_ok = False
+    c.ok(ratio_ok, "both channels share the gain: right / left is the same as without the limiter")
+    # 4. release: after the burst the gain comes back towards 1 with a 100 ms time constant
+    var after = Mixer(RATE, 7)
+    _ = after.add_clip("hit", constant_clip(480, 4.0))
+    _ = after.play_event(after.add_event(event("hit", "hit")))
+    after.render(buf, 480)
+    c.near(Float64(after.limiter_gain()), Float64(ceil / 4.0), 1e-6, "a constant 4.0 hit: gain ceiling / 4")
+    after.render(buf, 4800)  # 100 ms of silence: one time constant
+    var expect = 1.0 - (1.0 - Float64(ceil) / 4.0) * 0.36788
+    c.near(Float64(after.limiter_gain()), expect, 2e-3, "100 ms later: 1 - (1 - g0) / e")
+    after.reset_limiter_stats()
+    c.ok(after.limiter_min_gain() == after.limiter_gain(), "reset_limiter_stats starts the minimum from the current gain")
+    # 5. extremes: a one-sample spike of 100, ceiling 0 dB, release 0, ceiling above 0 clamped to 0
+    var spike = constant_clip(64, 0.0)
+    spike[20] = 100.0
+    spike[21] = -100.0
+    var x = Mixer(RATE, 7)
+    _ = x.add_clip("spike", spike^)
+    _ = x.play_event(x.add_event(event("spike", "spike")))
+    x.render(buf, 64)
+    c.ok(peak_of(buf, 0, len(buf)) <= ceil * Float32(1.000001), "a one-sample spike of 100: still at most 0 dBFS")
+    var w = Mixer(RATE, 7)
+    w.set_limiter(True, -1.0)
+    _ = w.add_clip("k", constant_clip(64, 0.95))
+    _ = w.play_event(w.add_event(event("k", "k")))
+    w.render(buf, 64)
+    c.near(Float64(peak_of(buf, 0, len(buf))), Float64(db_to_gain(-1.0)), 1e-6, "ceiling -1 dBFS: 0.95 is held at 0.891")
+    var y = Mixer(RATE, 7)
+    y.set_limiter(True, 3.0, 0.0)
+    _ = y.add_clip("k", constant_clip(64, 1.5))
+    _ = y.play_event(y.add_event(event("k", "k")))
+    y.render(buf, 64)
+    c.near(Float64(peak_of(buf, 0, len(buf))), 1.0, 1e-6, "ceiling +3 dB is clamped to 0 dBFS; release 0 is a per-sample scale to the ceiling")
+    var z = Mixer(RATE, 7)
+    z.set_limiter(False)
+    _ = z.add_clip("k", constant_clip(64, 1.5))
+    _ = z.play_event(z.add_event(event("k", "k")))
+    z.render(buf, 64)
+    c.near(Float64(buf[10]), 1.5, 1e-7, "limiter off: 1.5 passes through")
+
+
 def main() raises:
     var c = Check()
     test_math(c)
@@ -711,6 +831,7 @@ def main() raises:
     test_music(c)
     test_loudness(c)
     test_assets(c)
+    test_limiter(c)
     print("audio_mixer:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:
         raise Error("audio_mixer: failed checks")

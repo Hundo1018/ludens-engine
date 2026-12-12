@@ -1,9 +1,9 @@
 """A fixed audio scene for the native / wasm64 byte comparison and the mixing-cost benchmark (ludens-engine #120).
 
 Clips are made from integer arithmetic and an integer `Rng`, no sin / cos, so the input is the same on every platform.
-`parity_values` runs four scripted renders and folds every output sample into a `ParityStream`; `bench_blocks` renders blocks
+`parity_values` runs five scripted renders and folds every output sample into a `ParityStream`; `bench_blocks` renders blocks
 with `voices` voices playing, the number the cost report varies."""
-from audio_event import AudioEvent, BUS_MUSIC, BUS_SFX, BUS_UI, BUS_VOICE
+from audio_event import AudioEvent, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_UI, BUS_VOICE
 from audio_math import Rng
 from audio_space import ReverbZone, occlusion_amount
 from mixer import Mixer
@@ -12,7 +12,7 @@ from ui.testing import STREAM_VALUES, ParityStream
 
 comptime SCENE_RATE = 48000
 comptime SCENE_BLOCK = 128
-comptime PARITY_VALUES = 5 * STREAM_VALUES + 2
+comptime PARITY_VALUES = 7 * STREAM_VALUES + 2
 
 
 def _saw(frames: Int, period: Int, amp: Float32) -> List[Float32]:
@@ -85,7 +85,8 @@ def build_mixer(seed: UInt64) raises -> Mixer:
 
 def parity_values() raises -> List[UInt64]:
     """[all (stream), 3D only (stream), music + ducking only (stream), voices at the end, plays dropped, momentary LUFS
-    (stream of one value), occlusion and reverb zones (stream)]: PARITY_VALUES u64. The samples are presentation output
+    (stream of one value), occlusion and reverb zones (stream), master limiter output (stream), limiter lowest gain (stream
+    of one value)]: PARITY_VALUES u64. The samples are presentation output
     (`ParityStream`: bit for bit or within scripts/parity_tol.py's tolerance); the voice and drop counts are exact."""
     var out = List[UInt64]()
     # 1. everything: events, positioned voices that move, the sidechain, a bar-quantized track change, a layer change
@@ -164,6 +165,21 @@ def parity_values() raises -> List[UInt64]:
         o.render(buf, SCENE_BLOCK)
         ho.add_all(buf)
     ho.emit(out)
+    # 8. the master limiter (#324): master at +18 dB so the mix goes far over 0 dBFS, hits every 7 blocks
+    var lm = build_mixer(21)
+    lm.set_bus_db(BUS_MASTER, 18.0)
+    lm.set_limiter(True, -1.0, 50.0)
+    var hl = ParityStream()
+    for block in range(600):
+        if block % 7 == 0:
+            _ = lm.play_event(hit, 1.0, 0.0, -2.0)
+        lm.render(buf, SCENE_BLOCK)
+        hl.add_all(buf)
+    hl.emit(out)
+    # 9. the limiter's lowest gain (stream of one value)
+    var lg = ParityStream()
+    lg.add(lm.limiter_min_gain())
+    lg.emit(out)
     return out^
 
 
