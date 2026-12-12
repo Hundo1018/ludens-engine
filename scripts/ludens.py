@@ -8,10 +8,13 @@
     ludens cmd --list                   every registered command and graph type, with its package (plugins.toml and the
                                         project's `plugins = [...]` manifests; a name registered twice fails naming both)
     ludens script <file> [-o OUT]       run a file of commands (one per line, `#` comments, `undo`, `redo`)
-    ludens import [FILE ...]            copy FILEs into the project's assets/, import every asset there (glTF, WAV)
+    ludens import [FILE ...]            copy FILEs into the project's assets/, import every asset there (glTF, WAV, MP3, FLAC)
+    ludens bake                         import again what `<asset>.import` settings changed; report each mesh's collision bake
     ludens pack [-o DIR]                the artifacts of the assets the scene names, by content hash, in DIR/assets
     ludens build --target web           build build/web (wasm64 module + JS + the scene's assets) and MANIFEST.sha256
     ludens build --target web --offline the same with a service worker that caches it (#204)
+    ludens build --target native        build/native: the same module compiled by wasm2c + clang into a Linux x86-64
+                                        executable (headless: docs/native-shell.md), the scene's assets, MANIFEST.sha256
     ludens capture <ticks> -o OUT.cap   record every tick;  ludens replay <file.cap>  verify it, naming the first bad frame
     ludens trace <ticks> -o OUT.json    step the scene with profiling spans on and write a Chrome trace (Perfetto) file
     ludens sheet <file>                 validate an event sheet (errors name the line and the event)
@@ -121,6 +124,11 @@ def cmd_import(a) -> int:
     return asset_pack.do_import(core_path(), find_project(a.project), a.files)
 
 
+def cmd_bake(a) -> int:
+    import asset_pack
+    return asset_pack.bake(core_path(), find_project(a.project))
+
+
 def cmd_pack(a) -> int:
     import asset_pack
     project = find_project(a.project)
@@ -133,22 +141,59 @@ def cmd_pack(a) -> int:
     return rc
 
 
+def write_manifest(out: Path) -> tuple[list[str], int]:
+    """MANIFEST.sha256: one `sha256  size  path` line per file under out, sorted by path string (so audio-LICENSE.txt
+    sorts before audio/). Returns the lines and the total size."""
+    import hashlib
+    lines = []
+    total = 0
+    for f in sorted((p for p in out.rglob("*") if p.is_file() and p.name != "MANIFEST.sha256"), key=lambda p: p.relative_to(out).as_posix()):
+        data = f.read_bytes()
+        total += len(data)
+        lines.append(f"{hashlib.sha256(data).hexdigest()}  {len(data)}  {f.relative_to(out).as_posix()}")
+    (out / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return lines, total
+
+
+def build_native_exe(out: Path) -> bool:
+    """build/app.wasm through wasm2c and clang (scripts/w2c_host.py, the Linux probe of docs/native-shell.md) into
+    out/app_native; the C and objects stay in build/w2c/native. Headless: no window and no GPU yet, the wgpu imports are
+    stubs, as in node without navigator.gpu. `out/app_native [N]` runs the scripted 240 frames, then N more."""
+    import shutil
+    import w2c_host
+    work = ROOT / "build/w2c/native"
+    info = w2c_host.build(ROOT / "build/app.wasm", False, out=work)
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    shutil.copy2(work / "app_native", out / "app_native")
+    print(f"build: wasm2c {info['wasm2c_s']:.1f} s, clang {info['clang_module_s']:.1f} s, {info['wasm_bytes']} wasm bytes -> "
+          f"{info['exe_bytes']} executable bytes, {len(info['stubbed_imports'])} of {info['imports']} imports stubbed")
+    return True
+
+
 def cmd_build(a) -> int:
     """`ludens build --target web`: the wasm64 module and the shell's JS assembled in build/web, with MANIFEST.sha256
     (one `sha256  size  path` line per file, sorted) so two builds of the same commit can be compared."""
-    import hashlib
-    if a.target != "web":
-        print(f"ludens: build --target {a.target} is not implemented yet (web only); native needs the wgpu native libraries and an app entry (ludens-engine #15)", file=sys.stderr)
+    if a.target not in ("web", "native"):
+        print(f"ludens: build --target {a.target} is not implemented yet (web, native); Android is scripts/android_apk.py (docs/native-shell.md)", file=sys.stderr)
+        return 2
+    if a.target == "native" and a.offline:
+        print("ludens: build: --offline is for --target web", file=sys.stderr)
         return 2
     # --config release (the default) leaves the in-game console out (-D LUDENS_RELEASE, docs/console.md); debug keeps it
     env = {**os.environ, "LUDENS_CONFIG": a.config}
     rc = subprocess.run(["bash", str(ROOT / "scripts/build_wasm.sh")], cwd=ROOT, check=False, env=env).returncode
     if rc:
         return rc
-    rc = subprocess.run([sys.executable, str(ROOT / "scripts/build_web.py"), *(["--offline"] if a.offline else [])], cwd=ROOT, check=False).returncode
-    if rc:
-        return rc
-    out = ROOT / "build/web"
+    if a.target == "native":
+        out = ROOT / "build/native"
+        if not build_native_exe(out):
+            return 1
+    else:
+        rc = subprocess.run([sys.executable, str(ROOT / "scripts/build_web.py"), *(["--offline"] if a.offline else [])], cwd=ROOT, check=False).returncode
+        if rc:
+            return rc
+        out = ROOT / "build/web"
     project = soft_project(a.project)
     if project is not None:  # the project's scene names the assets that go in (scripts/asset_pack.py)
         import asset_pack
@@ -160,14 +205,8 @@ def cmd_build(a) -> int:
             sys.path.insert(0, str(ROOT / "scripts"))
             import offline_sw
             offline_sw.write(out)
-    lines = []
-    total = 0
-    for f in sorted((p for p in out.rglob("*") if p.is_file() and p.name != "MANIFEST.sha256"), key=lambda p: p.relative_to(out).as_posix()):  # by path string, so audio-LICENSE.txt sorts before audio/
-        data = f.read_bytes()
-        total += len(data)
-        lines.append(f"{hashlib.sha256(data).hexdigest()}  {len(data)}  {f.relative_to(out).as_posix()}")
-    (out / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"build: {len(lines)} files, {total} bytes in {out} (config {a.config}); manifest {out / 'MANIFEST.sha256'}")
+    lines, total = write_manifest(out)
+    print(f"build: {len(lines)} files, {total} bytes in {out} (target {a.target}, config {a.config}); manifest {out / 'MANIFEST.sha256'}")
     for l in lines:
         h, n, name = l.split("  ")
         print(f"  {int(n):>10}  {name}")
@@ -320,13 +359,15 @@ def main() -> int:
     p.add_argument("ticks", type=int)
     p.add_argument("-o", "--output")
     p.set_defaults(f=cmd_run)
-    p = sp.add_parser("import", help="copy files into the project's assets/ and import every asset there (glTF -> .lmesh, WAV -> .lsound)")
+    p = sp.add_parser("import", help="copy files into the project's assets/ and import every asset there (glTF -> .lmesh, WAV -> .lsound, MP3 / FLAC checked and kept)")
     p.add_argument("files", nargs="*")
     p.set_defaults(f=cmd_import)
+    p = sp.add_parser("bake", help="import again the assets whose bytes or `<asset>.import` settings changed; one line per mesh with its collision bake")
+    p.set_defaults(f=cmd_bake)
     p = sp.add_parser("pack", help="put the artifacts of the assets the scene names into DIR/assets (default build/pack), named by hash")
     p.add_argument("-o", "--output")
     p.set_defaults(f=cmd_pack)
-    p = sp.add_parser("build", help="build the game: --target web writes build/web (module, JS, the project's assets, manifest)")
+    p = sp.add_parser("build", help="build the game: --target web writes build/web (module, JS, the project's assets, manifest); --target native writes build/native (a Linux executable through wasm2c, the assets, manifest)")
     p.add_argument("--target", choices=["web", "native", "android"], default="web")
     p.add_argument("--config", choices=["debug", "release"], default="release")
     p.add_argument("--offline", action="store_true", help="add a service worker that caches the site, so it reloads offline (#204)")

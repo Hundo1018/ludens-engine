@@ -230,6 +230,7 @@ test-net = "node tests/test_net.mjs"
 # and TCP on loopback; then the local identity, achievements, cloud save and lobby implementations.
 test-transport = "python3 scripts/test_native.py platform_transport platform_services platform_save platform_save_meta platform_save_sync platform_device platform_store"
 test-build = "python3 tests/test_build.py"
+test-build-native = "python3 tests/test_build_native.py"
 test-import = "python3 tests/test_import.py"
 import-bench = "python3 scripts/import_bench.py"
 # #115 (E21): window.game under node, divergence trace, `ludens sim` batch runner (docs/automation.md); builds build/app.wasm first.
