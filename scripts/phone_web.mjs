@@ -30,7 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function open(url) {
   // Chrome (desktop and Android) opens a tab with PUT /json/new?<url>
-  // the URL goes after /json/new? as it is, so its own & would end it: written %26 (the way editor_web_check does)
+  // the URL goes after /json/new? as it is, so its own & would end it: written %26
   const t = await (await fetch(`http://127.0.0.1:${port}/json/new?${url.replaceAll('&', '%26')}`, { method: 'PUT' })).json();
   const ws = new WebSocket(t.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener('open', r));

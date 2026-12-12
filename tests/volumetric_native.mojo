@@ -281,6 +281,26 @@ def main() raises:
     s.check(abs(r_on - r_off) <= 1.0, "in the open the shadow changes the fog by at most 1 level")
     fog.set_shadow(device, sun_shadow_vp(to_sun, _v(0.0, 3.0, -20.0), 40.0, 60.0), False)
 
+    # ---- vol_sun_scale (#323): the sun's in-scatter alone, extinction unchanged
+    fog.vol_sun_scale = 0.0
+    var sun0 = rig.shoot(device, fog, SCENE_ROOF)
+    fog.vol_sun_scale = 2.0
+    var sun2 = rig.shoot(device, fog, SCENE_ROOF)
+    fog.vol_sun_scale = 1.0
+    var sun1 = rig.shoot(device, fog, SCENE_ROOF)
+    s.check(diff(sun1, no_shadow) == 0, "vol_sun_scale 1 (the default) gives the same bytes as leaving it unset")
+    var open0 = region(sun0, 250, 310, y0, y1)
+    var open1 = region(sun1, 250, 310, y0, y1)
+    var open2 = region(sun2, 250, 310, y0, y1)
+    var part1 = open1 - open0
+    var part2 = open2 - open0
+    print("vol_sun_scale: open-sky fog levels at scale 0", open0, "1", open1, "2", open2, "; the sun's part", part1, "->", part2)
+    s.check(part1 > 3.0, "the sun's in-scatter is a visible part of the fog's light in the open")
+    s.check(abs(part2 - 2.0 * part1) <= 0.1 * part1 + 0.5, "scale 2 doubles the sun's part (within 10 % + half a level of 8-bit rounding)")
+    fog.vol_sun_scale = -3.0
+    s.check(diff(rig.shoot(device, fog, SCENE_ROOF), sun0) == 0, "a negative scale is taken as 0")
+    fog.vol_sun_scale = 1.0
+
     # ---- a point light in the fog
     var pfog = SceneRendererOf[DefaultPasses, VolumetricFog](device, format, view_for(W, H))
     set_fog(pfog, 0.03, 0.0, 0.0)

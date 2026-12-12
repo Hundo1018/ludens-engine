@@ -53,7 +53,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.capture import CaptureReader, verify
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
-from editor.importers import BuiltinImporters, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, WavImporter, artifact_kind
+from editor.importers import BuiltinImporters, CaptureImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, WavImporter, artifact_kind
 from editor.cvar import CVarSet
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
@@ -284,7 +284,7 @@ def import_assets(args: List[String]) raises:
         except:
             pass
         sources.append(SourceFile(args[i], data^, settings^, List[String]()))
-    var log = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter](sources^)
+    var log = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter](sources^)
     var failed = 0
     for path in log:
         var k = db.find(path)
