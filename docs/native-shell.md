@@ -200,5 +200,7 @@ pre-launch report is the check for that.
   notifications and location reach a game through `GameMode.service_requests` (`docs/store-ads.md`, `docs/platform.md`);
   none has been run on a real phone, only the x86_64 emulator.
 - Play: the internal test track (#22) needs a Play developer account; the gate above runs on every bundle CI builds.
+- Real phones: `scripts/phone_check.py` runs routes A and B, the APK and Godot 4 on phones over adb; what it measures
+  and what still waits for phones is in `docs/bench-mobile.md` (#21, #22, #25).
 - Steamworks: host imports on top of this, not started.
 - Compile time: one 49.5 MB C file takes 82–94 s at -O3. wasm2c can split the output (`--num-outputs`); not tried.

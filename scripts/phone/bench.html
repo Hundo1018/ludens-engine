@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- The B3 and #25 scenes of app/bench.mojo (bench_run, bench_stack) in this browser's wasm64, for scripts/phone_web.mjs.
+     ?n=<bodies>:<frames>,... &stack=<boxes>:<ticks>  ->  window.result = {"<bodies>": [physics_ms, gather_ms, "hash"],
+     "stack": [drift_um, "hash"], "error": ""} (medians per frame, as app/bench.mojo measures them). -->
+<meta charset="utf-8"><title>ludens bench</title>
+<pre id="out">running</pre>
+<script type="module">
+import { instantiate } from './host.mjs';
+const q = new URLSearchParams(location.search);
+const result = { error: '' };
+try {
+  const rt = await instantiate(await (await fetch('./bench.wasm')).arrayBuffer());
+  const p = rt.alloc(24);
+  for (const item of (q.get('n') ?? '1000:30').split(',').filter(Boolean)) {
+    const [n, frames] = item.split(':').map(Number);
+    if (rt.call('bench_run', n, frames, p) !== 0) throw new Error(`bench_run ${n} ${frames} failed`);
+    const v = new BigUint64Array(rt.mem(), Number(p), 3);
+    result[n] = [Number(v[0]) / 1e6, Number(v[1]) / 1e6, v[2].toString()];
+  }
+  if (q.get('stack')) {
+    const [boxes, ticks] = q.get('stack').split(':').map(Number);
+    if (rt.call('bench_stack', boxes, ticks, p) !== 0) throw new Error('bench_stack failed');
+    const v = new BigUint64Array(rt.mem(), Number(p), 2);
+    result.stack = [Number(v[0]), v[1].toString()];
+  }
+} catch (e) { result.error = String(e); }
+document.getElementById('out').textContent = JSON.stringify(result, null, 1);
+window.result = result;
+</script>

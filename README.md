@@ -317,6 +317,10 @@ not GPU time. The hash column compares the final pose array bit for bit.
 Pins when measured: ludens-core `61a7bfd86f93`, wgpu-mojo `57d28106cd15`, miniaudio-mojo `fc84c21d045d`,
 ludens-wasm-rt `b23d53d`.
 
+The same scenes on phones, against Godot 4 (GodotPhysics and Jolt), and the checks of the browser and native routes
+there (#21, #22, #25): [docs/bench-mobile.md](docs/bench-mobile.md), `scripts/phone_check.py` (`pixi run -e wasm
+phone-check -- <step>`).
+
 ## 144 Hz frame budget
 
 The demo game on the engine's loop (`docs/game-loop.md`), 60 Hz step, interpolated: CPU per display frame for
