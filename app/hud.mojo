@@ -1,6 +1,6 @@
 """The heads-up display: a `ui.draw.DrawList` of filled rectangles (panels and `ui.font` text), drawn as 2D quads on top
-of the 3D scene in the same render pass. Positions are in pixels, origin top-left. Opaque: the pipeline helper has no
-blend state, so panels are solid.
+of the 3D scene in the same render pass. Positions are in pixels, origin top-left. Rectangles are alpha blended in draw
+order (#320): alpha 1 is solid, `Color(0, 0, 0, 0.4)` over the whole screen darkens the picture by 40 %.
 
 Buffer (f32): 4 header floats (width, height, 0, 0), then 6 per vertex: x y r g b a. Vertices come from `ui.batch.build_batch`.
 
@@ -170,9 +170,10 @@ struct Hud(Movable):
         var bgl = device.create_bind_group_layout(entries)
         var layout = device.create_pipeline_layout(bgl, "hud_layout")
         # Drawn in the scene pass, which has a depth attachment: same depth format, always passes, writes nothing.
-        self.pipeline = device.create_render_pipeline(
-            shader, "vs_main", "fs_main", color_format, layout,
-            depth_format=WGPUTextureFormat.Depth32Float, depth_write=False, depth_compare=UInt32(8),
+        # Alpha blended (#320): a fill with alpha 1 writes its colour unchanged, a translucent one dims what is behind it.
+        self.pipeline = pulled_pipeline(
+            device, shader, layout, color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BLEND_ALPHA,
+            depth_write=False, depth_compare=DEPTH_ALWAYS,
         )
         var bytes = UInt64((4 + MAX_VERTS * FLOATS_PER_VERTEX) * 4)
         self.buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud")
