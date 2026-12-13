@@ -1,0 +1,130 @@
+"""Command lines and the journal (ludens-engine #10): the one way an interface changes the scene.
+
+    var j = Journal()
+    ed.request("move_body 3 0 2 0")          # an interface asks; it never edits the world itself
+    j.run_requests[Standard](ed)            # the lines run through the registry, in order
+    write_file("edit.script", j.script())   # `ludens script edit.script` gives the same world hash
+
+`run_line` is the line `ludens script` runs (editor/core_main.mojo uses it too): a command name and its arguments split
+on spaces, or `undo` / `redo`. So a session of the editor module and a script of the same lines go through the same
+code, and the journal is that script. Lines that ran are journaled; a drag (a run of requests with one merge key) keeps
+only its last line and its edits merge into one undo step; consecutive `tick` lines are summed. A refused line changes
+nothing (the registry aborts its transaction) and is counted and reported in `ed.messages`, not journaled.
+
+`save` is the module's own line: it puts the scene's text (editor/scene_file.mojo) in `export` for the host to hand
+to the shell as a file, and is not journaled (it changes nothing)."""
+from editor.ext import CommandSet
+from editor.scene_file import scene_text_of
+from editor.state import Editor
+
+comptime MAX_MESSAGES = 64
+comptime MAX_LINE_BYTES = 4096  # a longer line is refused before it is split (a pasted or corrupted journal)
+
+
+def words(line: String) -> List[String]:
+    var out = List[String]()
+    var parts = line.split()
+    for i in range(len(parts)):
+        out.append(String(parts[i]))
+    return out^
+
+
+def run_line[R: CommandSet](mut ed: Editor, line: String) raises:
+    """Run one line: `undo`, `redo`, or a command of `R` with its arguments. Raises when the line is refused; the world
+    and the history are then as they were. A blank line or a `#` comment does nothing."""
+    if line.byte_length() > MAX_LINE_BYTES:
+        raise Error("line is " + String(line.byte_length()) + " bytes (at most " + String(MAX_LINE_BYTES) + ")")
+    var w = words(line)
+    if len(w) == 0 or w[0].startswith("#"):
+        return
+    if w[0] == "undo" or w[0] == "redo":
+        if len(w) != 1:
+            raise Error(w[0] + ": takes no arguments")
+        if ed.playing:
+            raise Error(w[0] + " refused while playing; stop first")
+        if not (ed.undo() if w[0] == "undo" else ed.redo()):
+            raise Error("nothing to " + w[0])
+        ed.prune_selection()
+        return
+    var args = List[String]()
+    for i in range(1, len(w)):
+        args.append(w[i])
+    R.run(ed, w[0], args)
+
+
+struct Journal(Movable):
+    var lines: List[String]  # the lines that ran, a script for `ludens script`
+    var keys: List[Int]  # the drag each line belongs to (0 = none), parallel to `lines`
+    var refused: Int  # lines refused so far
+    var export: String  # the scene text the last `save` made, until the host takes it
+
+    def __init__(out self):
+        self.lines = List[String]()
+        self.keys = List[Int]()
+        self.refused = 0
+        self.export = String()
+
+    def run_requests[R: CommandSet](mut self, mut ed: Editor) raises:
+        """Run the lines queued with `ed.request`, in order, and empty the queue."""
+        var lines = ed.requests^
+        var keys = ed.request_keys^
+        ed.requests = List[String]()
+        ed.request_keys = List[Int]()
+        for i in range(len(lines)):
+            _ = self.run[R](ed, lines[i], keys[i])
+
+    def run[R: CommandSet](mut self, mut ed: Editor, line: String, drag: Int = 0) raises -> Bool:
+        """Run one line and journal it. False when it was refused; the reason is in `ed.messages`."""
+        var w = words(line)
+        if len(w) == 0 or w[0].startswith("#"):
+            return False
+        if w[0] == "save":
+            try:
+                if len(w) != 1:
+                    raise Error("takes no arguments")
+                self.export = scene_text_of(ed)
+                self._message(ed, "saved the scene (" + String(self.export.byte_length()) + " bytes)")
+                return True
+            except e:
+                self.refused += 1
+                self._message(ed, "save: " + String(e))
+                return False
+        ed.merge_key = drag
+        try:
+            run_line[R](ed, line)
+        except e:
+            ed.merge_key = 0
+            self.refused += 1
+            self._message(ed, line + ": " + String(e))
+            return False
+        ed.merge_key = 0
+        self._journal(line, drag)
+        return True
+
+    def _message(mut self, mut ed: Editor, text: String):
+        ed.messages.append(text)
+        if len(ed.messages) > MAX_MESSAGES:
+            _ = ed.messages.pop(0)
+
+    def _journal(mut self, line: String, drag: Int):
+        var n = len(self.lines)
+        if n > 0 and drag != 0 and self.keys[n - 1] == drag:
+            self.lines[n - 1] = line  # a drag is one step: its last position is the line
+            return
+        if n > 0 and line.startswith("tick ") and self.lines[n - 1].startswith("tick ") and self.keys[n - 1] == 0:
+            try:
+                var a = Int(String(self.lines[n - 1][byte=5:]))
+                var b = Int(String(line[byte=5:]))
+                self.lines[n - 1] = "tick " + String(a + b)
+                return
+            except:
+                pass
+        self.lines.append(line)
+        self.keys.append(drag)
+
+    def script(self) -> String:
+        """The journal as a `ludens script` file."""
+        var out = String()
+        for l in self.lines:
+            out += l + "\n"
+        return out^

@@ -8,9 +8,10 @@ process that shares the same libraries and the same scene format (it is not comp
   [ludens-wasm-rt](https://github.com/Hundo1018/ludens-wasm-rt), `wgpu*` mirrors `webgpu.h`, `net_*` is the
   WebSocket pair, `os_*` is the platform services planned in #8). It knows no application.
 - **Shared UI** (`ui/`): text, layout, input and widgets for both the game and the editor. Mojo, drawn through wgpu.
-- **Applications**: the game (`app/`) is compiled into the wasm64 module. The editor (`editor/`) is Mojo too, but built
-  natively: its process is `ludens-core` (`editor/core_main.mojo`), driven by the `ludens` command line. No editor code is in
-  `build/app.wasm`.
+- **Applications**: the game (`app/`) is compiled into the wasm64 module. The editor (`editor/`) is Mojo too and has two
+  builds: `ludens-core` (`editor/core_main.mojo`), the native process the `ludens` command line drives, and the editor
+  module `build/editor.wasm` (#10): the same shell around `editor/editor_mode.mojo` instead of the demo game, so it runs
+  wherever a game runs. No editor code is in `build/app.wasm`.
 
 Making a game on the engine, or looking for a feature: start at [AGENTS.md](AGENTS.md) (where each feature is, what does
 not exist yet), then [docs/FEATURES.md](docs/FEATURES.md), every module of this repo and of the pinned ludens-core with one
@@ -130,7 +131,8 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/terrain_pass.mojo`, `app/decal_pass.mojo`, `app/trail_pass.mojo`, `game/terrain.mojo`, `game/decals.mojo`, `game/trails.mojo` | Terrain with chunked LOD and a splat map from the collider's heights, projected decals with a per-frame budget, trails and ribbons (#140): `docs/rendering-tier2.md`. Tests: `test-tier2`, `test-tier2-native`, `tier2-same`. |
 | `ui/` | Shared UI toolkit (#17). Depends on the standard library and wgpu-mojo only. Text, font, layout, focus, gesture, immediate-mode widgets, batching; tests are `tests/ui_*.mojo` (`pixi run -e wasm test-ui`). |
 | `platform/` | Host-side seams (`docs/platform.md`). Standard library only. The Transport trait and its backends (WebSocket on the web, UDP and TCP natively through libc, an in-memory pipe), and the Identity, Achievements, CloudSave and Lobby traits with local implementations; the device seams (haptics, motion, screen, pointer lock, camera, microphone; in memory, and on the web through `app/os_device.mojo` and `shell/web/device_host.mjs`, #135); test `pixi run -e wasm test-transport`, `test-device`, `device-web`. |
-| `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) now; panels, gizmos, undo and play-in-editor follow (#10). Mojo only. |
+| `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below); the A2 screens follow (#10). Mojo only. |
+| `tests/editor_journal.mojo` | Command lines and the journal: every new command, undo and redo to each step, a drag as one line, seeking, 1000 adds, 3000 corrupted lines, the module through its console. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
 | `editor/scene_text.mojo`, `editor/core_main.mojo` | The flat text form of a scene (`path = value` rows) and `ludens-core`, the native process the command line drives. |
 | `game/action_map.mojo`, `game/controls.mojo`, `game/data/demo.actions`, `game/input_strings.mojo`, `app/profile.mojo` | Input actions by intent, analog sticks, rebinding with conflicts, the saved profile, the input buffer, prompts: `docs/input.md` (#117). Test: `pixi run -e wasm test-game`, `test-input`. |
@@ -283,6 +285,50 @@ registration point). `scripts/plugins.py --check` fails when it differs from the
 or when a name is registered twice (naming both packages). A project adds its plugins' manifests in `ludens.toml`
 (`plugins = ["path/plugin.toml"]`); `ludens cmd --list` then lists them too and fails on a clash. Such a plugin is
 declared only: linking a project's plugin packages into the module is `ludens build`'s work (#15) and not done yet.
+
+## Editor module
+
+The editor module (#10) is `build/editor.wasm`: `app/main.mojo` runs whatever its `ShellGame` is
+(`app/shell_demo/shell_game.mojo` names the demo game, `editor/shell/shell_game.mojo` the editor; `LUDENS_SHELL_GAME` in
+`scripts/build_wasm.sh`), so the shell, the renderer and the input are the game's and the shell still knows no
+application (rule 1).
+
+```
+pixi run -e wasm build-editor-web    # build/editor.wasm and build/editor-web/
+pixi run -e wasm serve-editor        # http://127.0.0.1:8000
+pixi run -e wasm editor-web-check    # headless Chrome: command lines in, the journal replayed natively, same hash
+```
+
+Every change is a command line. An interface queues one with `Editor.request(line, drag)`; `editor/journal.mojo` runs
+it with `run_line`, the same function `ludens script` runs, and journals it: a drag (requests with one merge key) is
+one line and one undo step, consecutive `tick` lines are summed, a refused line changes nothing and is counted, `save`
+(the scene text of `editor/scene_file.mojo`, handed to the page as `world.scene` through `take_export`) is not
+journaled. So a session is a script. Until the A2 screens exist (the plan's steps 2–10) the module is driven through
+its console: every editor command and `undo`, `redo`, `save` is a console command (`window.game.console(line)`), and
+`window.game.state()` carries the world hash, the selection, play state and the journal.
+
+Commands added for the screens: `add_box`, `add_sphere`, `delete_body` (removes the body's joints too; one undo puts
+both back), `rotate_body`, `resize_body` (a body a joint holds is refused), `deselect`, `seek` (while playing: load the
+nearest of the snapshots kept every 30 play frames, at most 2048, and run on to the frame; the same frames play ran, so
+frame k after a seek is bit for bit frame k of the run). Numbers must be finite (`nan`, `inf` refused) and a line is at
+most 4096 bytes.
+
+Undo compares scenes, not world hashes: undoing an add frees the body's slot but keeps its generation (so the handle is
+not handed out again), which the world's saved bytes carry; `editor.scene_file.scene_hash` hashes the scene text, which
+is back as it was. Redo gives the world hash of the step again.
+
+`ludens-core` is built for `--target-cpu x86-64` (`scripts/build_core.py` `REFERENCE_CPU`), the target the wasm64 module
+is built like: built for the host CPU, `rotate_body`'s normalization contracted to FMA and the page and the command line
+parted after that line (page `07023df15ea587bf`, native `020df19fc79faa0f`). With it, `ludens run 300` on the demo
+scene gives `4c297ccdb55f7b6b` on any x86-64 machine (`tests/test_build.py`).
+
+Measured (2026-12-13): `tests/editor_journal.mojo` 38 checks (each of 7 steps undone and redone to its scene and world
+hash; 20 bad lines refused with nothing changed; a 20-line drag is one line and one undo step; seeks to frames 0, 1, 29,
+30, 31, 59, 60, 61, 99, 100 and 3 each give that frame's hash of a 100-frame run; 1000 adds undone and redone; 3000
+generated corrupted lines, 2905 refused, none leaving a change behind, the 58 that ran replayed to the same hash).
+`editor-web-check`: 18 journal lines in headless Chrome (select, move, add, rotate, resize, delete, undo and redo, a
+refused line, play, seek, stop); the page's hash `97b81d951dc7411c` (wasm64) equals the hash `ludens-core script` gives
+on the journal (native), and the 8135-byte scene `save` wrote equals the one `ludens-core` wrote, byte for byte.
 
 ## Build and run
 
