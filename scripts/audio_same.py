@@ -18,7 +18,8 @@ D = ROOT / "build/deps"
 # samples and loudness are presentation output (tolerance); the voice and drop counts are exact
 ROWS = [("all (events, 3D, ducking, music)", "stream"), ("3D voices at rest", "stream"),
         ("music + ducking, 100-frame blocks", "stream"), ("voices at end", "exact"), ("plays dropped", "exact"),
-        ("momentary LUFS", "stream"), ("occlusion and reverb zones", "stream")]
+        ("momentary LUFS", "stream"), ("occlusion and reverb zones", "stream"),
+        ("master limiter output", "stream"), ("limiter lowest gain", "stream")]
 
 
 def build(*args: str) -> None:

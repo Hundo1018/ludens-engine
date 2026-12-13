@@ -106,7 +106,7 @@ channel count; also a member of a zip) into a `.lsound` clip (48 kHz mono int16;
 | Command | What |
 |---|---|
 | `pixi run -e wasm test-audio` | `tests/audio_mixer.mojo`: each behavior against a worked value. |
-| `pixi run -e wasm audio-same` | Native and wasm64 give the same output samples of four scripted renders, bit for bit or within `scripts/parity_tol.py`'s tolerance (presentation output), and the same voice and drop counts. |
+| `pixi run -e wasm audio-same` | Native and wasm64 give the same output samples of five scripted renders (the last drives the limiter 18 dB over), bit for bit or within `scripts/parity_tol.py`'s tolerance (presentation output), and the same voice and drop counts. |
 | `pixi run -e wasm test-audio-assets` | The committed files equal a fresh synthesis; the license is in them and in a built site. |
 | `pixi run -e wasm test-audio-app` | The shipped files through `app_load_audio` in the real app, under node. |
 | `pixi run -e wasm audio-bench` | Mixing cost per 128-frame block for N voices, native and wasm64 (a report, not a gate: CI timing is noisy). |
