@@ -407,7 +407,10 @@ def run_touch(script: Path, expect: Path | None, timeout_s: int) -> dict:
     lines marked raw are left out here, so refusals may differ)."""
     import base64
     adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
-    sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
+    # A run before this one may have left the release build (run_aab), signed with another key: the debug APK would
+    # not install over it (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Not installed is fine.
+    subprocess.run([adb, "uninstall", APP_ID], capture_output=True, check=False)
+    sh([adb, "install", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
     sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
     b64 = base64.b64encode(script.read_bytes()).decode()
