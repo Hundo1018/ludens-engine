@@ -24,8 +24,17 @@ Occlusion and reverb zones (#137, app/audio_space.mojo): `set_occlusion(voice, a
 voice; `set_reverb_zones` gives the listener's position a reverb that the Sfx, Ambience and Voice buses feed. With no
 occlusion set and no zone around the listener, both are skipped and the output is the same as without them.
 
+Master limiter (#324): after the master gain, a peak limiter keeps every output sample at or below a ceiling
+(default 0 dBFS, so only samples that would clip are touched; on by default). A game that wants headroom for lossy
+encoders or inter-sample peaks sets a lower one (-1 dBFS is EBU R 128's true-peak limit). Instant attack, no look-ahead: when a sample's
+louder channel is above the ceiling the gain drops at once to ceiling / peak, then returns towards 1 with a one-pole
+release (default 100 ms, the same filter form as the ducking). Both channels share the gain, so the stereo image does
+not move. While nothing goes over the ceiling the gain is exactly 1 and the output is bit-identical to a mixer without
+it. `limiter_gain()` / `limiter_min_gain()` (and `limiter_reduction_db()` / `limiter_max_reduction_db()`) read the gain reduction; `set_limiter(False)` turns
+it off.
+
 Not here: HRTF (#137)."""
-from std.math import sqrt
+from std.math import log10, sqrt
 from std.memory import ArcPointer
 
 from audio_stream import AudioStream
@@ -121,6 +130,11 @@ struct Mixer(Movable):
     var reverb_send: List[Float32]  # per bus: how much of the bus feeds the reverb (Sfx, Ambience, Voice: 1)
     var send_buf: List[Float32]
     var reverb_out: List[Float32]
+    var limiter_on: Bool  # #324: peak limiter after the master gain
+    var limiter_ceiling: Float32  # linear
+    var limiter_release: Float32  # per-sample one-pole coefficient back towards gain 1
+    var limiter_now: Float32  # current gain, 1 = no reduction
+    var limiter_min: Float32  # lowest gain since `reset_limiter_stats`
 
     def __init__(out self, rate: Int, seed: UInt64) raises:
         self.lib = ArcPointer(MaLib.default())
@@ -177,7 +191,13 @@ struct Mixer(Movable):
         self.reverb_send[BUS_VOICE] = 1.0
         self.send_buf = List[Float32]()
         self.reverb_out = List[Float32]()
+        self.limiter_on = True
+        self.limiter_ceiling = 1.0
+        self.limiter_release = 0.0
+        self.limiter_now = 1.0
+        self.limiter_min = 1.0
         self.set_ducking(BUS_VOICE, BUS_MUSIC, -12.0, 0.01, 10.0, 250.0)
+        self.set_limiter(True)
 
     def __init__(out self, *, deinit move: Self):
         self.lib = move.lib^
@@ -220,6 +240,11 @@ struct Mixer(Movable):
         self.reverb_send = move.reverb_send^
         self.send_buf = move.send_buf^
         self.reverb_out = move.reverb_out^
+        self.limiter_on = move.limiter_on
+        self.limiter_ceiling = move.limiter_ceiling
+        self.limiter_release = move.limiter_release
+        self.limiter_now = move.limiter_now
+        self.limiter_min = move.limiter_min
 
     # ---- assets -------------------------------------------------------------------------------------------------
 
@@ -330,6 +355,36 @@ struct Mixer(Movable):
         self.duck_attack = Float32(1.0) / (Float32(1.0) + attack_ms * Float32(self.rate) / 1000.0)
         self.duck_release = Float32(1.0) / (Float32(1.0) + release_ms * Float32(self.rate) / 1000.0)
         self.duck_follow = Float32(1.0) / (Float32(1.0) + 5.0 * Float32(self.rate) / 1000.0)
+
+    def set_limiter(mut self, on: Bool, ceiling_db: Float32 = 0.0, release_ms: Float32 = 100.0):
+        """The master peak limiter (#324): `on`, its ceiling in dBFS (clamped to at most 0) and its release time
+        constant. Turning it off leaves the output exactly as the buses and the master gain make it, peaks above 1
+        included."""
+        self.limiter_on = on
+        self.limiter_ceiling = db_to_gain(ceiling_db if ceiling_db < 0.0 else Float32(0.0))
+        var ms = release_ms if release_ms > 0.0 else Float32(0.0)
+        self.limiter_release = Float32(1.0) / (Float32(1.0) + ms * Float32(self.rate) / 1000.0)
+        if not on:
+            self.limiter_now = 1.0
+
+    def limiter_gain(self) -> Float32:
+        """The limiter's gain after the last rendered sample: 1 = no reduction, 0.5 = -6 dB."""
+        return self.limiter_now
+
+    def limiter_min_gain(self) -> Float32:
+        """The lowest limiter gain since the mixer was made or `reset_limiter_stats` was called."""
+        return self.limiter_min
+
+    def limiter_reduction_db(self) -> Float32:
+        """`limiter_gain()` in dB (0 or negative)."""
+        return _gain_db(self.limiter_now)
+
+    def limiter_max_reduction_db(self) -> Float32:
+        """`limiter_min_gain()` in dB (0 or negative)."""
+        return _gain_db(self.limiter_min)
+
+    def reset_limiter_stats(mut self):
+        self.limiter_min = self.limiter_now
 
     # ---- listener -----------------------------------------------------------------------------------------------
 
@@ -577,6 +632,31 @@ struct Mixer(Movable):
                 var m = (l + r) * 0.5
                 l = m
                 r = m
-            out[2 * i] = l * master
-            out[2 * i + 1] = r * master
+            l = l * master
+            r = r * master
+            if self.limiter_on:
+                var pk = l if l >= 0.0 else -l
+                var pr2 = r if r >= 0.0 else -r
+                if pr2 > pk:
+                    pk = pr2
+                var g = self.limiter_now + (Float32(1.0) - self.limiter_now) * self.limiter_release
+                if pk > self.limiter_ceiling:
+                    var need = self.limiter_ceiling / pk
+                    if need < g:
+                        g = need
+                self.limiter_now = g
+                if g < self.limiter_min:
+                    self.limiter_min = g
+                l = l * g
+                r = r * g
+            out[2 * i] = l
+            out[2 * i + 1] = r
         self.meter.feed(out, frames)
+
+
+def _gain_db(g: Float32) -> Float32:
+    if g >= 1.0:
+        return 0.0
+    if g <= 0.0:
+        return -200.0
+    return Float32(20.0) * Float32(log10(Float64(g)))
