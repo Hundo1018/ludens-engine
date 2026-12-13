@@ -400,10 +400,24 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     return r
 
 
+def touch_report(log: str) -> str | None:
+    """The shell's touch report from logcat: one Android log entry holds about 1000 bytes, so w2c_android.c writes the
+    report as numbered parts (`LUDENS_TOUCH_PART <i> <text>|`) and then `LUDENS_TOUCH_END <count>`. None until the end
+    line is there; an error when a part is missing."""
+    end = re.search(r"LUDENS_TOUCH_END (\d+)", log)
+    if not end:
+        return None
+    parts = {int(i): s for i, s in re.findall(r"LUDENS_TOUCH_PART (\d+) (.*)\|\s*$", log, re.M)}
+    missing = [i for i in range(int(end.group(1))) if i not in parts]
+    if missing:
+        sys.exit(f"touch report parts {missing} missing from logcat")
+    return "".join(parts[i] for i in range(int(end.group(1))))
+
+
 def run_touch(script: Path, expect: Path | None, timeout_s: int) -> dict:
     """Step 2 of the A2 editor plan: the touch script as MotionEvents into the shell's view (MainActivity.touchFrame,
     TouchScript.java), one script frame per module frame; PadView sends each finger to app_touch. The module's touch
-    report (LUDENS_TOUCH) must have the gestures and camera of `expect` (another shell's report on the same script; the
+    report (LUDENS_TOUCH_PART lines) must have the gestures and camera of `expect` (another shell's report on the same script; the
     lines marked raw are left out here, so refusals may differ)."""
     import base64
     adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
@@ -415,16 +429,16 @@ def run_touch(script: Path, expect: Path | None, timeout_s: int) -> dict:
     sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
     b64 = base64.b64encode(script.read_bytes()).decode()
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "ludens_touch", b64])
-    t0, m = time.time(), None
-    while time.time() - t0 < timeout_s and not m:
-        m = re.search(r"LUDENS_TOUCH (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
-        if not m:
+    t0, text = time.time(), None
+    while time.time() - t0 < timeout_s and text is None:
+        text = touch_report(dump_logcat(adb, "-s", "ludens:*"))
+        if text is None:
             time.sleep(1)
     log = dump_logcat(adb)
     (BUILD / "logcat_touch.txt").write_text(log)
-    if not m:
-        sys.exit(f"no LUDENS_TOUCH in logcat within {timeout_s} s (build/android/logcat_touch.txt)")
-    r = json.loads(m.group(1))
+    if text is None:
+        sys.exit(f"no LUDENS_TOUCH_END in logcat within {timeout_s} s (build/android/logcat_touch.txt)")
+    r = json.loads(text)
     png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
     (BUILD / "touch.png").write_bytes(png)
     t = r["touch"]

@@ -764,8 +764,16 @@ static void step(struct android_app* a) {
     for (u32 i = 0; i + 8 < len && !t; i++)
       if (memcmp(st + i, "\"touch\":", 8) == 0) t = st + i + 8;
     int n = t ? (int)(len - (u32)(t - st)) - 1 : 0; /* without the state's closing brace */
-    LOG("LUDENS_TOUCH {\"frames\":%d,\"inputs\":%llu,\"touch\":%.*s}", g_frames, (unsigned long long)g_inputs, n > 0 ? n : 2,
-        n > 0 ? t : "{}");
+    /* One Android log entry holds about 1000 bytes (the 45-gesture report is longer), so the report goes out in parts
+       of 800 bytes, each ending with '|' so that no trailing space is lost; scripts/android_apk.py joins them. */
+    char head[96];
+    int hn = snprintf(head, sizeof head, "{\"frames\":%d,\"inputs\":%llu,\"touch\":", g_frames, (unsigned long long)g_inputs);
+    const char* body = n > 0 ? t : "{}";
+    int bn = n > 0 ? n : 2, part = 0;
+    LOG("LUDENS_TOUCH_PART %d %.*s|", part++, hn, head);
+    for (int i = 0; i < bn; i += 800) LOG("LUDENS_TOUCH_PART %d %.*s|", part++, bn - i < 800 ? bn - i : 800, body + i);
+    LOG("LUDENS_TOUCH_PART %d }|", part++);
+    LOG("LUDENS_TOUCH_END %d", part);
   }
   if (g_script && g_frames == SCRIPT_FRAMES) g_hash240 = w2c_app_app_game_hash(&g_app, g_id);
   if (g_script && g_frames == SCRIPT_END) {
