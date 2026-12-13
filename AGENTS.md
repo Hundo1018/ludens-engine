@@ -57,7 +57,7 @@ or commit them.
 
 | Need | Read | Code |
 |---|---|---|
-| Input: actions, rebinding, gamepad, touch, input buffer | `docs/input.md` | `game/action_map.mojo`, `game/controls.mojo`, `shell/web/vpad.ts` |
+| Input: actions, rebinding, gamepad, touch, input buffer; raw fingers and gestures for a game that wants them | `docs/input.md` | `game/action_map.mojo`, `game/controls.mojo`, `shell/web/vpad.ts`; `GameMode.touch_input`, `game/touch.mojo`, `ui/gesture.mojo` (`GestureRecognizer.touch`) |
 | Character movement: walk, jump, coyote time, double jump, swim, ladders | core `gameplay/movement.mojo` docstring | core `gameplay/movement.mojo` (`Mover`), `gameplay/character.mojo` (`CharacterController`) |
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md`, `docs/audio-streaming.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound`; MP3 / FLAC music: `Mixer.add_stream`, `app_stream` |
 | Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`) |
@@ -128,7 +128,7 @@ change that adds the feature.
 | The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
 | Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless; `ludens build --target native` packs it with the scene's assets) and an Android APK and bundle (`ludens build --target android` packs it with the scene's assets; `shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, file pickers, text input and IME, WebSocket, share, local notifications, location, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
-| Editor screens (the A2 layout: touch, panels, gizmos) | issue #10; the command layer, the `ludens` command line, the journal (`editor/journal.mojo`) and the editor module `build/editor.wasm` driven by command lines (`editor/editor_mode.mojo`, README "Editor module") exist |
+| Editor screens (the A2 layout: panels, gizmos, tap to select) | issue #10; the command layer, the `ludens` command line, the journal (`editor/journal.mojo`), the editor module `build/editor.wasm` driven by command lines and raw touches (orbit, pinch; `editor/editor_mode.mojo`, README "Editor module") exist |
 | Extension API for built-ins | issue #18 |
 | Video playback, voice chat | issue #142 (its MP3 / FLAC streaming is done: `docs/audio-streaming.md`) |
 | HRTF (sounds above, below, in front or behind) | issue #137; occlusion and reverb zones exist (`docs/spatial-audio.md`, `Mixer.set_occlusion`, `Mixer.set_reverb_zones`) |

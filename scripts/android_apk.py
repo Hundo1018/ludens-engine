@@ -400,6 +400,49 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     return r
 
 
+def run_touch(script: Path, expect: Path | None, timeout_s: int) -> dict:
+    """Step 2 of the A2 editor plan: the touch script as MotionEvents into the shell's view (MainActivity.touchFrame,
+    TouchScript.java), one script frame per module frame; PadView sends each finger to app_touch. The module's touch
+    report (LUDENS_TOUCH) must have the gestures and camera of `expect` (another shell's report on the same script; the
+    lines marked raw are left out here, so refusals may differ)."""
+    import base64
+    adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
+    sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
+    sh([adb, "logcat", "-c"])
+    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    b64 = base64.b64encode(script.read_bytes()).decode()
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "ludens_touch", b64])
+    t0, m = time.time(), None
+    while time.time() - t0 < timeout_s and not m:
+        m = re.search(r"LUDENS_TOUCH (\{.*\})", dump_logcat(adb, "-s", "ludens:*"))
+        if not m:
+            time.sleep(1)
+    log = dump_logcat(adb)
+    (BUILD / "logcat_touch.txt").write_text(log)
+    if not m:
+        sys.exit(f"no LUDENS_TOUCH in logcat within {timeout_s} s (build/android/logcat_touch.txt)")
+    r = json.loads(m.group(1))
+    png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
+    (BUILD / "touch.png").write_bytes(png)
+    t = r["touch"]
+    problems = []
+    if "raw touches" not in log:
+        problems.append("the shell did not switch PadView to raw touches")
+    if expect:
+        w = json.loads(expect.read_text())
+        w = w.get("node") or w.get("touch") or w  # scripts/w2c_host.py --touch's report, touch_node.mjs's, or the report
+        if t["gestures"] != w["gestures"]:
+            i = next((i for i, (x, y) in enumerate(zip(t["gestures"], w["gestures"], strict=False)) if x != y), min(len(t["gestures"]), len(w["gestures"])))
+            problems.append(f"gesture {i}: {t['gestures'][i:i + 1]}, the other shell {w['gestures'][i:i + 1]} "
+                            f"({len(t['gestures'])} against {len(w['gestures'])})")
+        if t["cam"] != w["cam"]:
+            problems.append(f"camera {t['cam']}, the other shell {w['cam']}")
+    print(f"touch on Android: {r['frames']} frames, {t['total']} gestures, camera {t['cam']}"
+          + (f"; problems: {problems}" if problems else (f"; the same as {expect}" if expect else "")))
+    (BUILD / "touch.json").write_text(json.dumps(r, indent=1))
+    return {**r, "problems": problems, "equal": not problems, "screenshot_bytes": len(png)}
+
+
 def png(width: int, height: int, rgb: bytes) -> bytes:
     """A PNG of 8-bit RGB rows, standard library only."""
     import struct
@@ -784,6 +827,9 @@ def main() -> int:
     ap.add_argument("--version-name", default="0.1")
     ap.add_argument("--pack", type=Path, help="a game's packed assets (`ludens pack`), shipped as assets/pack/")
     ap.add_argument("--pack-notices", type=Path, help="with --pack: the licenses of those assets, appended to the notices")
+    ap.add_argument("--touch", type=Path, help="with --run: only the touch script (tests/data/touch/*.txt) played as MotionEvents "
+                    "into the shell's view of an APK built from a module that wants raw touches (--wasm build/editor.wasm)")
+    ap.add_argument("--expect-touch", type=Path, help="with --touch: the touch report another shell made (scripts/touch_node.mjs)")
     ap.add_argument("--expect-300", type=Path, help="with --run: node's hash after 300 scripted frames (target_parity.py node)")
     a = ap.parse_args()
     PACK[0] = a.pack
@@ -801,6 +847,12 @@ def main() -> int:
     if a.aab and not a.no_build:
         rep["aab"] = build_aab(a.version_code, a.version_name)
         ok = not rep["aab"]["problems"]
+    if a.run and a.touch:
+        if a.no_build:
+            fetch_sdk()
+        rep["touch"] = run_touch(a.touch, a.expect_touch, a.timeout)
+        (BUILD / "report.json").write_text(json.dumps(rep, indent=1))
+        return 0 if rep["touch"]["equal"] else 1
     if a.run:
         if a.no_build:
             fetch_sdk()

@@ -18,8 +18,17 @@ The thresholds are a `GestureConfig`: `GestureConfig()` is 250 ms, 500 ms, 10 px
 `GestureConfig.from_dp(...)` takes the slop in density-independent pixels and multiplies it by the screen density
 (`UiEnv`'s scale).
 - pinch: a second finger cancels any one-finger gesture; `PINCH_START`, then `PINCH` with `scale` (distance now over
-  distance at the start) and the movement of the midpoint since the last frame, `PINCH_END` when either finger lifts.
+  distance at the start) and the movement of the midpoint since the last frame, only when the fingers moved, `PINCH_END`
+  when either finger lifts.
   The remaining finger does not start a drag until it is lifted and put down again.
+
+Per finger (`touch`, the shells' raw touches, step 2 of the A2 editor plan): a `TouchEvent` names its finger by `id` and
+says down, move, up or cancel, with its time. The recognizer keeps the fingers that are down in the order they went down
+(at most `MAX_FINGERS`) and runs `feed` on them after each event, so a finger that goes down and up inside one frame is
+still a tap, and the gestures do not depend on how a shell batched its events into frames. `tick(now_ms)` once a frame
+reports what only time decides (a long press, a pending single tap). An event that does not fit is refused and counted
+(`refused`): a down for an id that is down, an 11th finger, a move or up for an id that is not down. A cancel takes its
+finger away and ends the gesture like `cancel`; the fingers still down then start nothing until all are lifted.
 """
 
 from std.math import sqrt
@@ -33,6 +42,12 @@ comptime PINCH_START = 5
 comptime PINCH = 6
 comptime PINCH_END = 7
 comptime DOUBLE_TAP = 8
+
+comptime TOUCH_UP = 0  # TouchEvent.phase: the shells' ACTION codes (shell/web/keys.ts), with 2 a move
+comptime TOUCH_DOWN = 1
+comptime TOUCH_MOVE = 2
+comptime TOUCH_CANCEL = 3  # the platform took the finger away (pointercancel, ACTION_CANCEL): not a lift the player made
+comptime MAX_FINGERS = 10
 
 comptime TAP_MS = 250
 comptime LONG_MS = 500
@@ -72,6 +87,18 @@ struct Touch(Copyable, ImplicitlyCopyable, Movable):
 
 
 @fieldwise_init
+struct TouchEvent(Copyable, ImplicitlyCopyable, Movable):
+    """One finger's change: `id` as the platform numbers it (reused after the finger lifts), a TOUCH_* phase, the
+    position in canvas pixels and the time in ms."""
+
+    var id: Int
+    var phase: Int
+    var x: Float32
+    var y: Float32
+    var t_ms: Int
+
+
+@fieldwise_init
 struct GestureEvent(Copyable, ImplicitlyCopyable, Movable):
     var kind: Int
     var x: Float32  # position (the midpoint for a pinch)
@@ -93,12 +120,17 @@ struct GestureRecognizer(Movable):
     var start: Touch
     var last: Touch
     var d0: Float32
+    var d_last: Float32  # the pinch's distance at its last PINCH
     var mid: Touch
     var config: GestureConfig
     var pending: Bool  # a tap waiting to see whether a second one makes it a double tap
     var pending_at: Touch
     var pending_ms: Int  # when its finger lifted
     var second: Bool  # the finger now down is a candidate second tap
+    var ids: List[Int]  # `touch`: the fingers that are down, in the order they went down
+    var at: List[Touch]
+    var refused: Int  # `touch` events that did not fit (see the module docstring)
+    var cancelled: Bool  # a cancel ended the gesture: the fingers still down start nothing until all are up
 
     def __init__(out self):
         self = Self(GestureConfig())
@@ -109,12 +141,77 @@ struct GestureRecognizer(Movable):
         self.start = Touch(0, 0)
         self.last = Touch(0, 0)
         self.d0 = 1
+        self.d_last = 1
         self.mid = Touch(0, 0)
         self.config = config
         self.pending = False
         self.pending_at = Touch(0, 0)
         self.pending_ms = 0
         self.second = False
+        self.ids = List[Int]()
+        self.at = List[Touch]()
+        self.refused = 0
+        self.cancelled = False
+
+    def fingers(self) -> Int:
+        """How many fingers `touch` has down."""
+        return len(self.ids)
+
+    def _find(self, id: Int) -> Int:
+        for i in range(len(self.ids)):
+            if self.ids[i] == id:
+                return i
+        return -1
+
+    def _down(self) -> List[Touch]:
+        if self.cancelled:
+            return List[Touch]()
+        return self.at.copy()
+
+    def touch(mut self, e: TouchEvent) -> List[GestureEvent]:
+        """One finger's event, in the order the platform gave them; the gestures it completes."""
+        var i = self._find(e.id)
+        var p = Touch(e.x, e.y)
+        if e.phase == TOUCH_DOWN:
+            if i >= 0 or len(self.ids) >= MAX_FINGERS:
+                self.refused += 1
+                return List[GestureEvent]()
+            self.ids.append(e.id)
+            self.at.append(p)
+        elif e.phase == TOUCH_MOVE:
+            if i < 0:
+                self.refused += 1
+                return List[GestureEvent]()
+            if self.at[i].x == p.x and self.at[i].y == p.y:
+                return self.tick(e.t_ms)
+            self.at[i] = p
+        elif e.phase == TOUCH_UP or e.phase == TOUCH_CANCEL:
+            if i < 0:
+                self.refused += 1
+                return List[GestureEvent]()
+            var out = List[GestureEvent]()
+            if e.phase == TOUCH_UP and (self.at[i].x != p.x or self.at[i].y != p.y):
+                self.at[i] = p  # where it lifted is its last move: a drag reports it, a tap is placed there
+                out = self.feed(self._down(), e.t_ms)
+            _ = self.ids.pop(i)
+            _ = self.at.pop(i)
+            if e.phase == TOUCH_CANCEL:
+                out += self.cancel(e.t_ms)
+                self.cancelled = len(self.ids) > 0
+                return out^
+            if self.cancelled:
+                self.cancelled = len(self.ids) > 0
+                return out^
+            out += self.feed(self._down(), e.t_ms)
+            return out^
+        else:
+            self.refused += 1
+            return List[GestureEvent]()
+        return self.feed(self._down(), e.t_ms)
+
+    def tick(mut self, now_ms: Int) -> List[GestureEvent]:
+        """No new event: what time alone decides by `now_ms` (a long press, a single tap whose double-tap window passed)."""
+        return self.feed(self._down(), now_ms)
 
     def cancel(mut self, now_ms: Int) -> List[GestureEvent]:
         """The platform took the touches away: end a drag or pinch, make no tap, drop a pending tap."""
@@ -176,13 +273,16 @@ struct GestureRecognizer(Movable):
             var m = Touch((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
             if self.state == _PINCHING:
                 var d = _dist(a, b)
-                out.append(GestureEvent(PINCH, m.x, m.y, m.x - self.mid.x, m.y - self.mid.y, d / self.d0 if self.d0 > 0 else Float32(1)))
+                if d != self.d_last or m.x != self.mid.x or m.y != self.mid.y:  # the fingers stood still: nothing
+                    out.append(GestureEvent(PINCH, m.x, m.y, m.x - self.mid.x, m.y - self.mid.y, d / self.d0 if self.d0 > 0 else Float32(1)))
                 self.mid = m
+                self.d_last = d
             elif self.state != _WAIT_UP:
                 if self.state == _DRAGGING:
                     out.append(GestureEvent(DRAG_END, self.last.x, self.last.y, 0, 0, 1))
                 self.state = _PINCHING
                 self.d0 = _dist(a, b)
+                self.d_last = self.d0
                 self.mid = m
                 out.append(GestureEvent(PINCH_START, m.x, m.y, 0, 0, 1))
             return out^

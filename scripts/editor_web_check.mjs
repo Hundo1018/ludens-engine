@@ -9,13 +9,17 @@
 // <prefix>_state.json (the final window.game.state(): hash, selection, journal), <prefix>_journal.txt (the journal as
 // a `ludens script` file) and <prefix>_saved.scene. Exits non-zero when a step does not do what it should, the frames
 // are blank, or the page logs an error. scripts/editor_web_check.py runs it and replays the journal natively.
+// With a touch script (tests/data/touch/*.txt) and the report another shell made of it (scripts/touch_node.mjs), the
+// script's fingers then go in as real touches (CDP Input.dispatchTouchEvent, so through the shell's pointer events and
+// app_touch, step 2 of the A2 plan), one script frame per window.game.step, leaving out the events marked `raw`; the
+// page's gestures and camera (state().touch) must be the other shell's. Writes <prefix>_touch.json and _touched.png.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
-const [chrome, url, prefix, timeoutS = '180'] = process.argv.slice(2);
+const [chrome, url, prefix, timeoutS = '180', touchScript = '', touchExpect = ''] = process.argv.slice(2);
 const profile = mkdtempSync(join(tmpdir(), 'editor-web-'));
 const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-sandbox', `--user-data-dir=${profile}`,
   '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader',
@@ -41,6 +45,8 @@ ws.addEventListener('message', (e) => {
 const send = (method, params = {}) => new Promise((r) => { pending.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
 const js = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value;
 await send('Runtime.enable');
+// --window-size is the window: headless Chrome's page under it was 844 x 247 CSS px. The viewport is set to the phone.
+await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: false });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function png(w, h, rgba) {
@@ -93,6 +99,8 @@ const line = async (text) => {
   return err;
 };
 const want = async (text, label) => { const err = await line(text); if (err) problems.push(`${label}: \`${text}\` refused: ${err}`); return state(); };
+const vp = await js('[innerWidth, innerHeight]');
+if (!vp || vp[0] !== 844 || vp[1] !== 390) problems.push(`viewport ${JSON.stringify(vp)}, want 844 x 390`);
 await shot('start');
 await js(`document.getElementById('splash')?.classList.add('gone')`);
 
@@ -145,8 +153,55 @@ await want('save', 'save');
 const saved = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.rt.alloc(cap); const n = s.x.app_take_export(s.app, buf, BigInt(cap)); return n > 0 ? new TextDecoder().decode(s.rt.bytes(buf, n).slice()) : String(n); })()`);
 if (!saved.startsWith('world.scene\n')) problems.push(`save: export is ${JSON.stringify(saved.slice(0, 40))}, want world.scene and its text`);
 else { writeFileSync(`${prefix}_saved.scene`, saved.slice(saved.indexOf('\n') + 1)); console.log(`saved: ${saved.split('\n').length - 1} lines`); }
-const sEnd = await state();
 const differ = (a, b) => { let n = 0; for (let q = 0; q < a.length; q += 4) if (Math.abs(a[q] - b[q]) + Math.abs(a[q + 1] - b[q + 1]) + Math.abs(a[q + 2] - b[q + 2]) > 30) n++; return n; };
+if (touchScript) {
+  const { parseTouchScript } = await import(new URL('./touch_script.mjs', import.meta.url));
+  const fingers = parseTouchScript(readFileSync(touchScript, 'utf8'), { screen: true });
+  if (await js('window.shell.x.app_touch_input(window.shell.app)') !== 1) problems.push('touch: the module does not ask for raw touches');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
+  // the canvas at the page's top left at its backing size, so a script pixel is a CSS pixel is a canvas pixel
+  await js(`(() => { const c = document.querySelector('canvas'); Object.assign(c.style, { position: 'fixed', left: '0px', top: '0px', width: c.width + 'px', height: c.height + 'px', zIndex: '1000', aspectRatio: 'auto', maxWidth: 'none', maxHeight: 'none', margin: '0' }); return 1; })()`);
+  await shot('untouched');
+  if (process.env.TOUCH_DEBUG) await js(`(() => { const c = document.querySelector('canvas'); for (const t of ['pointerdown','pointermove','pointerup','pointercancel']) c.addEventListener(t, (e) => console.log('dbg', t, e.pointerType, e.pointerId, e.offsetX, e.offsetY)); return 1; })()`);
+  const active = new Map(); // script id -> [x, y]
+  const points = () => [...active].map(([id, [x, y]]) => ({ x, y, id, radiusX: 1, radiusY: 1, force: 1 }));
+  const touch = (type, pts) => send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  let k = 0, sent = 0;
+  const last = fingers.length ? fingers[fingers.length - 1].frame : 0;
+  for (let f = 0; f <= last + 30; f++) {
+    while (k < fingers.length && fingers[k].frame === f) {
+      const e = fingers[k++]; sent++;
+      if (e.phase === 1) { active.set(e.id, [e.x, e.y]); await touch('touchStart', points()); continue; }
+      if (!active.has(e.id)) continue;
+      const [ox, oy] = active.get(e.id);
+      if (e.phase === 2 || ox !== e.x || oy !== e.y) { active.set(e.id, [e.x, e.y]); await touch('touchMove', points()); }
+      if (e.phase === 2) continue;
+      if (e.phase === 3) { active.clear(); await touch('touchCancel', []); continue; }
+      active.delete(e.id);
+      await touch(active.size ? 'touchMove' : 'touchEnd', active.size ? points() : []); // a point left out of the list is lifted
+    }
+    await step();
+  }
+  const st = await state();
+  writeFileSync(`${prefix}_touch.json`, JSON.stringify(st.touch, null, 1));
+  console.log(`touch: ${sent} events sent, ${st.touch.total} gestures, camera ${JSON.stringify(st.touch.cam)}`);
+  if (st.touch.fingers !== 0) problems.push(`touch: ${st.touch.fingers} fingers still down at the end`);
+  if (touchExpect) {
+    const want = JSON.parse(readFileSync(touchExpect, 'utf8'));
+    const w = want.touch ?? want;
+    const n = Math.max(w.gestures.length, st.touch.gestures.length);
+    for (let i = 0; i < n; i++) if (w.gestures[i] !== st.touch.gestures[i]) { problems.push(`touch: gesture ${i} is ${JSON.stringify(st.touch.gestures[i])}, the other shell made ${JSON.stringify(w.gestures[i])}`); break; }
+    if (JSON.stringify(w.cam) !== JSON.stringify(st.touch.cam)) problems.push(`touch: camera ${JSON.stringify(st.touch.cam)}, the other shell ${JSON.stringify(w.cam)}`);
+    if (!problems.some((p) => p.startsWith('touch:'))) console.log(`touch: the same ${n} gestures and camera as ${touchExpect}`);
+  }
+  await shot('touched');
+  if (shots.untouched && shots.touched) {
+    const n = differ(shots.untouched.rgba, shots.touched.rgba);
+    console.log(`untouched vs touched: ${n} pixels differ`);
+    if (n < 200) problems.push(`touch: turning, zooming and panning the camera changed only ${n} pixels`);
+  }
+}
+const sEnd = await state();
 if (shots.start && shots.edited) {
   const n = differ(shots.start.rgba, shots.edited.rgba);
   console.log(`start vs edited: ${n} pixels differ`);

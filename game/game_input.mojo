@@ -14,6 +14,7 @@ compares it with its beat, an input buffer subtracts it from its window. Sources
 threshold, a gamepad polled once per frame without one) give 0 for a press the frame saw."""
 from game.rhythm import AudioClock
 from game.intent import Intent
+from ui.gesture import TouchEvent
 
 
 @fieldwise_init
@@ -71,6 +72,9 @@ struct GameInput(Copyable, Movable):
     var taken: List[String]  # actions whose buffered press the game took this frame; the host consumes them after the step
     var requests: List[String]  # context changes asked for this frame, in order: "push <name>" or "pop"; applied after the step
     var audio: AudioClock  # what the audio output has played (game/rhythm.mojo); `valid` is False without audio
+    var touches: List[TouchEvent]  # raw finger events of this frame, in order, on the game clock (game/touch.mojo); empty
+    # unless the game asked for raw touches (`GameMode.touch_input`)
+    var touch_ms: Int  # the game clock at the end of this frame, ms (for `GestureRecognizer.tick`)
 
     def __init__(out self):
         self.actions = List[ActionState]()
@@ -80,6 +84,8 @@ struct GameInput(Copyable, Movable):
         self.taken = List[String]()
         self.requests = List[String]()
         self.audio = AudioClock()
+        self.touches = List[TouchEvent]()
+        self.touch_ms = 0
 
     # ------------------------------------------------------------------ what the game asks back
     def take(mut self, name: String) -> Bool:

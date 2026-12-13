@@ -13,7 +13,11 @@ desktop keys) come in later steps and only call `ed.request(line)`:
 - While playing, every frame runs `tick 1` (journaled, summed).
 - `state()` (`window.game.state()`) carries the world hash, the selection, play and undo state and the journal; the
   journal replayed by `ludens script` on the same scene gives the same hash (scripts/editor_web_check.mjs).
-- `save` makes the scene text; `take_export` hands it to the shell as `world.scene`."""
+- `save` makes the scene text; `take_export` hands it to the shell as `world.scene`.
+- Touch (step 2): the module asks the shells for raw fingers (`touch_input`) and recognizes gestures itself
+  (ui/gesture.mojo): one finger dragged turns the orbit camera, two fingers pinch to zoom and move together to pan.
+  Taps and long presses are only logged until the A2 screens give them a meaning (step 3). The last `GESTURE_LOG`
+  gestures are in `state()` as `gestures`, so a check can compare what each shell made of the same fingers."""
 from editor.command import Standard
 from editor.demo_scene import demo
 from editor.journal import Journal
@@ -27,11 +31,42 @@ from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
 from ui.draw import DrawList
+from ui.gesture import (
+    DOUBLE_TAP, DRAG, DRAG_END, DRAG_START, GestureEvent, GestureRecognizer, LONG_PRESS, PINCH, PINCH_END, PINCH_START, TAP,
+)
 
 comptime STATIC_COLOR = Vec3(0.42, 0.44, 0.48, 0.0)
 comptime BODY_COLOR = Vec3(0.30, 0.55, 0.85, 0.0)
 comptime SELECTED_COLOR = Vec3(1.0, 0.58, 0.12, 0.0)
 comptime MAX_ARGS = 64  # the most arguments a console line may carry (a graph node's settings)
+comptime GESTURE_LOG = 256  # gestures kept for `state()`
+comptime TURN_PER_PX = 0.008  # radians of orbit per pixel of one-finger drag
+comptime PAN_PER_PX = 0.0015  # world units per pixel of two-finger movement, per unit of camera distance
+comptime PITCH_LIMIT = 1.45
+comptime DIST_MIN = 1.0
+comptime DIST_MAX = 400.0
+
+
+def _gesture_name(kind: Int) -> String:
+    if kind == TAP:
+        return "tap"
+    if kind == LONG_PRESS:
+        return "long_press"
+    if kind == DRAG_START:
+        return "drag_start"
+    if kind == DRAG:
+        return "drag"
+    if kind == DRAG_END:
+        return "drag_end"
+    if kind == PINCH_START:
+        return "pinch_start"
+    if kind == PINCH:
+        return "pinch"
+    if kind == PINCH_END:
+        return "pinch_end"
+    if kind == DOUBLE_TAP:
+        return "double_tap"
+    return "?"
 
 
 def _json(s: String) -> String:
@@ -57,6 +92,10 @@ struct EditorMode(GameMode):
     var cam_dist: Float64
     var cam_target: Vec3
     var aspect: Float64
+    var gestures: GestureRecognizer
+    var gesture_log: List[String]
+    var gesture_total: Int
+    var pinch_dist: Float64  # cam_dist when the pinch started
 
     def __init__(out self, var ed: Editor):
         self.ed = ed^
@@ -66,6 +105,10 @@ struct EditorMode(GameMode):
         self.cam_dist = 22.0
         self.cam_target = Vec3(0.0, 3.0, 0.0, 0.0)
         self.aspect = 844.0 / 390.0  # the phone in landscape (the layout's target)
+        self.gestures = GestureRecognizer()
+        self.gesture_log = List[String]()
+        self.gesture_total = 0
+        self.pinch_dist = self.cam_dist
 
     @staticmethod
     def create() raises -> Self:
@@ -75,10 +118,42 @@ struct EditorMode(GameMode):
         """Run one line through the journal now (what a queued request does at the end of the frame)."""
         return self.journal.run[Standard](self.ed, line, drag)
 
+    def touch_input(self) -> Bool:
+        return True
+
+    def gesture(mut self, g: GestureEvent):
+        """What a recognized gesture does now: orbit, zoom and pan the camera; every gesture is logged."""
+        if g.kind == DRAG:
+            self.cam_yaw -= Float64(g.dx) * TURN_PER_PX
+            self.cam_pitch = min(max(self.cam_pitch + Float64(g.dy) * TURN_PER_PX, -PITCH_LIMIT), PITCH_LIMIT)
+        elif g.kind == PINCH_START:
+            self.pinch_dist = self.cam_dist
+        elif g.kind == PINCH:
+            if g.scale > 0:
+                self.cam_dist = min(max(self.pinch_dist / Float64(g.scale), DIST_MIN), DIST_MAX)
+            var yaw = Real(self.cam_yaw)
+            var right = Vec3(cos(yaw), 0.0, -sin(yaw), 0.0)
+            var k = Real(self.cam_dist * PAN_PER_PX)
+            self.cam_target = self.cam_target - right * (Real(g.dx) * k) + Vec3(0.0, 1.0, 0.0, 0.0) * (Real(g.dy) * k)
+        var text = _gesture_name(g.kind) + " " + String(g.x) + " " + String(g.y)
+        if g.kind == DRAG or g.kind == PINCH:
+            text += " " + String(g.dx) + " " + String(g.dy)
+        if g.kind == PINCH:
+            text += " " + String(g.scale)
+        self.gesture_total += 1
+        if len(self.gesture_log) >= GESTURE_LOG:
+            _ = self.gesture_log.pop(0)
+        self.gesture_log.append(text^)
+
     def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         var p = input.pointer
         if p.width > 0 and p.height > 0:
             self.aspect = Float64(p.width) / Float64(p.height)
+        for e in input.touches:
+            for g in self.gestures.touch(e):
+                self.gesture(g)
+        for g in self.gestures.tick(input.touch_ms):
+            self.gesture(g)
         self.journal.run_requests[Standard](self.ed)
         if self.ed.playing:
             _ = self.line("tick 1")
@@ -136,6 +211,18 @@ struct EditorMode(GameMode):
         self.journal.export = String()
         return out^
 
+    def touch_report(self) -> String:
+        """JSON: the gestures kept (`GESTURE_LOG`), their total, the camera they moved (yaw, pitch, distance, target), the
+        fingers down and the touch events the recognizer refused. scripts/touch_check.py compares it across shells."""
+        var t = self.cam_target
+        var out = String('{"total":') + String(self.gesture_total) + String(',"fingers":') + String(self.gestures.fingers())
+        out += String(',"refused":') + String(self.gestures.refused)
+        out += String(',"cam":[') + String(self.cam_yaw) + "," + String(self.cam_pitch) + "," + String(self.cam_dist)
+        out += "," + String(t[0]) + "," + String(t[1]) + "," + String(t[2]) + String('],"gestures":[')
+        for i in range(len(self.gesture_log)):
+            out += ("," if i > 0 else "") + _json(self.gesture_log[i])
+        return out + "]}"
+
     def hash(self) -> UInt64:
         return self.ed.world.hash()
 
@@ -159,5 +246,6 @@ struct EditorMode(GameMode):
         for i in range(len(self.ed.messages)):
             out += ("," if i > 0 else "") + _json(self.ed.messages[i])
         out += String('],"refused":') + String(self.journal.refused)
-        out += String(',"play_frame":') + String(self.ed.play_frame) + String(',"play_len":') + String(self.ed.play_len) + String("}")
+        out += String(',"play_frame":') + String(self.ed.play_frame) + String(',"play_len":') + String(self.ed.play_len)
+        out += String(',"touch":') + self.touch_report() + String("}")
         return out^

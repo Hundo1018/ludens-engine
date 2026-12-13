@@ -46,7 +46,8 @@ void w2c_wgpu_window_new(u32 width, u32 height);
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "ludens", __VA_ARGS__)
 
 /* app_input kinds (shell/web/keys.ts EV) and MainActivity's own two: a camera turn by (x, y) dp, and its end */
-enum { EV_KEY = 1, EV_MOUSE_BUTTON = 2, EV_CURSOR_POS = 3, EV_SCROLL = 4, EV_AXIS = 5, EV_LOOK = 100, EV_LOOK_END = 101 };
+enum { EV_KEY = 1, EV_MOUSE_BUTTON = 2, EV_CURSOR_POS = 3, EV_SCROLL = 4, EV_AXIS = 5, EV_LOOK = 100, EV_LOOK_END = 101,
+       EV_TOUCH = 102 /* MainActivity.nativeTouch: key = finger id, action = 0 up, 1 down, 2 move, 3 cancel -> app_touch */ };
 enum { UP = 0, DOWN = 1, SCRIPT_FRAMES = 240, SCRIPT_END = 300, STATS_EVERY = 300 };
 
 static struct w2c_env g_env;
@@ -64,6 +65,8 @@ static int g_os_probe;  /* this launch runs the os probe, phase 1 or 2 (w2c_os_p
 static int g_os_probe_state; /* 0 not started, 1 running, 2 done */
 static char g_files_dir[512]; /* the app's private files directory */
 static u64 g_inputs;  /* app_input events sent, all sources */
+static int g_touch_frames; /* a touch-script launch (extra ludens_touch): its frame count, from MainActivity.touchFrame */
+static int g_touch_done;
 
 /* ---- input from the Java side (UI thread) ------------------------------------------------------------------- */
 
@@ -106,6 +109,17 @@ JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeInput(JNIEnv* en
   pthread_mutex_lock(&q_lock);
   if (qn < QUEUE)
     q[qn++] = (Ev){kind, key, action, x, y};
+  else
+    q_dropped++;
+  pthread_mutex_unlock(&q_lock);
+}
+
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeTouch(JNIEnv* env, jclass c, jint id, jint action, jfloat x,
+                                                                      jfloat y) {
+  (void)env, (void)c;
+  pthread_mutex_lock(&q_lock);
+  if (qn < QUEUE)
+    q[qn++] = (Ev){EV_TOUCH, id, action, x, y};
   else
     q_dropped++;
   pthread_mutex_unlock(&q_lock);
@@ -157,7 +171,9 @@ static void drain_java(void) {
   if (kdirty) w2c_app_app_set_keyboard(&g_app, g_id, kh);
   for (int i = 0; i < n; i++) {
     Ev e = local[i];
-    if (e.kind == EV_LOOK)
+    if (e.kind == EV_TOUCH)
+      w2c_app_app_touch(&g_app, g_id, (u32)e.key, (u32)e.action, e.x, e.y, -1), g_inputs++;
+    else if (e.kind == EV_LOOK)
       look(e.x, e.y);
     else if (e.kind == EV_LOOK_END)
       look_end();
@@ -488,7 +504,7 @@ enum { HAP_OK = 0, HAP_INVALID = -3, HAP_UNSUPPORTED = -5, MAX_VIBRATE_MS = 5000
 
 static JNIEnv* jenv;      /* the game thread's, attached in android_main */
 static jobject jactivity; /* MainActivity */
-static jmethodID m_caps, m_pattern, m_wave, m_rumble, m_cancel, m_played;
+static jmethodID m_caps, m_pattern, m_wave, m_rumble, m_cancel, m_played, m_raw_touch, m_touch_frame;
 static u64 haptic_calls;
 
 static void dev_jni_init(jclass c);
@@ -504,6 +520,8 @@ static void jni_init(struct android_app* a) {
   m_rumble = (*jenv)->GetMethodID(jenv, c, "hapticRumble", "(IIII)I");
   m_cancel = (*jenv)->GetMethodID(jenv, c, "hapticCancel", "()I");
   m_played = (*jenv)->GetMethodID(jenv, c, "hapticPlayed", "()I");
+  m_raw_touch = (*jenv)->GetMethodID(jenv, c, "rawTouch", "(Z)V");
+  m_touch_frame = (*jenv)->GetMethodID(jenv, c, "touchFrame", "(I)I");
   dev_jni_init(c);
   os_jni_init(c);
   (*jenv)->DeleteLocalRef(jenv, c);
@@ -589,7 +607,11 @@ static void start(struct android_app* a) {
     return;
   }
   look_x = (float)w / 2, look_y = (float)h / 2;
-  LOG("window %dx%d, app started%s", w, h, g_script ? ", script first" : "");
+  int raw = (int)w2c_app_app_touch_input(&g_app, g_id); /* the game wants every finger: PadView sends them, no pad */
+  if (m_raw_touch) (*jenv)->CallVoidMethod(jenv, jactivity, m_raw_touch, (jboolean)(raw == 1));
+  g_touch_frames = raw == 1 ? jcall_int(m_touch_frame, 0) : 0;
+  if (g_touch_frames < 0) g_touch_frames = 0;
+  LOG("window %dx%d, app started%s%s", w, h, g_script ? ", script first" : "", raw == 1 ? ", raw touches" : "");
   if (g_script)
     send(EV_KEY, 68, DOWN, 0, 0, 0); /* D, as in game_node.mjs */
   else
@@ -694,7 +716,12 @@ static void step(struct android_app* a) {
   f64 dt = 1.0 / 60;
   u64 now = mono_ns();
   int scripted = g_script && g_frames < SCRIPT_END;
-  if (scripted) {
+  int touching = g_touch_frames > 0 && !g_touch_done;
+  if (touching) { /* a touch-script launch: frame f's fingers come from MainActivity.touchFrame, a fixed 1/60 s step */
+    if (g_frames > 0) jcall_int(m_touch_frame, g_frames); /* frame 0's were queued at start */
+    read_input(a);
+    drain_java();
+  } else if (scripted) {
     if (g_frames == 10) send(EV_KEY, 32, DOWN, 0, 0, 0); /* Space */
     read_input(a); /* emptied, not used: the script's input only */
     pthread_mutex_lock(&q_lock), qn = 0, pthread_mutex_unlock(&q_lock);
@@ -729,6 +756,17 @@ static void step(struct android_app* a) {
     w2c_app_app_audio_render(&g_app, g_id, buf, 4800);
   }
   ++g_frames;
+  if (touching && g_frames >= g_touch_frames) { /* the module's touch report: scripts/android_apk.py --touch compares it */
+    g_touch_done = 1;
+    u32 len = w2c_app_app_state(&g_app, g_id);
+    const char* st = (const char*)at(w2c_app_app_text_ptr(&g_app, g_id));
+    const char* t = NULL;
+    for (u32 i = 0; i + 8 < len && !t; i++)
+      if (memcmp(st + i, "\"touch\":", 8) == 0) t = st + i + 8;
+    int n = t ? (int)(len - (u32)(t - st)) - 1 : 0; /* without the state's closing brace */
+    LOG("LUDENS_TOUCH {\"frames\":%d,\"inputs\":%llu,\"touch\":%.*s}", g_frames, (unsigned long long)g_inputs, n > 0 ? n : 2,
+        n > 0 ? t : "{}");
+  }
   if (g_script && g_frames == SCRIPT_FRAMES) g_hash240 = w2c_app_app_game_hash(&g_app, g_id);
   if (g_script && g_frames == SCRIPT_END) {
     LOG("LUDENS_RESULT {\"meshHash\":\"%llu\",\"hash\":\"%llu\",\"hash300\":\"%llu\",\"frames\":%d}",

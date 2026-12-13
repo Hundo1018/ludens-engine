@@ -8,8 +8,16 @@ build/editor-web, serves it, and drives it in headless Chrome (an 844 x 390 wind
 command lines (scripts/editor_web_check.mjs: select, move, add, rotate, resize, delete, undo and redo, a refused line, play,
 seek, stop, save). Then it replays the page's journal with `ludens-core script` on the same scene natively and compares
 the world hash: the module (wasm64, in the page) and the CLI (native) must end on the same world. The scene text `save`
-wrote, loaded natively, must too. Frames go to build/shots/editor_*.png."""
+wrote, loaded natively, must too. Frames go to build/shots/editor_*.png.
+
+Touch (step 2 of the A2 plan): the fingers of tests/data/touch/editor_gestures.txt go into the module three ways, and the
+gestures and camera they make must be the same: natively (tests/editor_touch.mojo, which writes
+build/editor_touch_native.json; built here when it is missing), the wasm64 module under node through `app_touch`
+(scripts/touch_node.mjs), and the page in Chrome through real touch events (CDP), the shell's pointer listeners and
+`app_touch`. Native and node must agree on the whole report; the page leaves out the events no touch screen sends, so
+it is held to the gestures and the camera."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -52,6 +60,27 @@ def replay(journal: Path, scene_file: Path | None = None) -> tuple[str, str]:
         return words[words.index("hash") + 1], (Path(d) / "out.scene").read_text()
 
 
+TOUCH_SCRIPT = ROOT / "tests/data/touch/editor_gestures.txt"
+NATIVE_TOUCH = ROOT / "build/editor_touch_native.json"
+
+
+def touch_node(out: Path) -> dict:
+    """The editor module under node, fed the touch script through app_touch: its touch report."""
+    import ludens_wasm_rt
+    deps = ROOT / "build/deps"
+    r = subprocess.run(["node", "scripts/touch_node.mjs", "build/editor.wasm", str(ludens_wasm_rt.HOST_MJS), str(deps / "wgpu-mojo"),
+                        str(deps / "miniaudio-mojo"), str(TOUCH_SCRIPT)], cwd=ROOT, check=True, capture_output=True, text=True)
+    report = json.loads(r.stdout.strip().splitlines()[-1])
+    out.write_text(json.dumps(report["touch"], indent=1))
+    return report
+
+
+def touch_native() -> dict:
+    if not NATIVE_TOUCH.exists() or os.environ.get("LUDENS_TOUCH_REBUILD"):
+        subprocess.run([sys.executable, "scripts/test_native.py", "editor_touch"], cwd=ROOT, check=True)
+    return json.loads(NATIVE_TOUCH.read_text())
+
+
 def main(argv: list[str]) -> int:
     chrome = shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome:
@@ -61,12 +90,17 @@ def main(argv: list[str]) -> int:
     out = ROOT / "build/shots"
     out.mkdir(parents=True, exist_ok=True)
     prefix = out / "editor"
+    native = touch_native()
+    node = touch_node(Path(f"{prefix}_touch_node.json"))
+    same_touch = node["touch"] == native
+    print(f"editor_web_check: touch script, {node['accepted']} events: native Mojo and the wasm64 module under node make "
+          f"{'the same' if same_touch else 'DIFFERENT'} report ({native['total']} gestures, camera {native['cam']})")
     server = subprocess.Popen([sys.executable, "shell/web/serve.py", str(PORT), "build/editor-web"], cwd=ROOT,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         time.sleep(2)
         r = subprocess.run(["node", "scripts/editor_web_check.mjs", chrome, f"http://127.0.0.1:{PORT}/index.html?offscreen%26manual%26nomusic",
-                            str(prefix), "240"], cwd=ROOT, check=False)
+                            str(prefix), "300", str(TOUCH_SCRIPT), f"{prefix}_touch_node.json"], cwd=ROOT, check=False)
     finally:
         server.kill()
     if r.returncode:
@@ -84,7 +118,7 @@ def main(argv: list[str]) -> int:
     same_text = saved == cli_text
     print(f"editor_web_check: the scene `save` wrote in the page, {len(saved)} bytes, and the one ludens-core wrote after "
           f"the journal: {'byte-identical' if same_text else 'DIFFERENT'}")
-    return 0 if same and same_text else 1
+    return 0 if same and same_text and same_touch else 1
 
 
 if __name__ == "__main__":

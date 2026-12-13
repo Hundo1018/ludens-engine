@@ -106,6 +106,34 @@ Errors name the line: `3: `Banana` is not a key name; use a DOM KeyboardEvent.co
 
 Gamepad buttons are key codes so a press has an edge for free. Gamepads past index 2 are ignored.
 
+## Raw touches (#10, step 2 of the A2 editor plan)
+
+A game that recognizes its own gestures (the editor: drag to orbit, pinch to zoom and pan) says so with
+`GameMode.touch_input` returning True. The shells then show no on-screen pad and send every finger through
+`app_touch(app, id, action, x, y, t_ms)`: `id` as the platform numbers it, `action` 0 up, 1 down, 2 move, 3 cancel
+(`ui/gesture.mojo` `TOUCH_*`), canvas pixels, `t_ms` into the coming frame's window (-1: not known). `app_touch_input`
+tells a shell which way to go. Who sends what:
+
+| shell | from | file |
+|---|---|---|
+| web | pointer events with `pointerType` touch, `pointerId` as the id | `shell/web/app.ts` `attachInput` |
+| Android | `MotionEvent` pointers of `PadView` (down, pointer down, move, up, pointer up, cancel) | `PadView.java`, `w2c_android.c` (`EV_TOUCH`) |
+| wasm2c, node | a touch script (`LUDENS_TOUCH_SCRIPT`, `scripts/touch_node.mjs`) | `shell/native/w2c_host.c` |
+
+`game/touch.mojo` `TouchQueue` keeps a frame's events (at most 512; more are dropped and counted; a phase that does not
+exist or a position that is not finite is refused) and hands them to the game as `GameInput.touches`, each timed on the
+game's clock (the sum of the frames' dt, plus its offset in the frame), with `GameInput.touch_ms` the frame's end. Focus
+lost (`app_release_input`) cancels every finger still down. `GestureRecognizer.touch(event)` follows each finger by id
+(at most 10; an 11th, a second down for an id, a move or lift of an id that is not down are refused and counted) and
+`tick(touch_ms)` reports what only time decides (a long press). Because each event is fed with its own time, a finger
+down and up inside one frame is a tap, and the gestures do not depend on how a shell batched its events into frames.
+
+A touch script (`tests/data/touch/*.txt`: `frame id phase x y t_ms`, a 7th field `raw` for events no touch screen
+sends) is the shared test: native Mojo (`tests/editor_touch.mojo`), node and wasm2c (`w2c-host -- --touch`), Chrome
+through real touch events (`editor-web-check`, CDP `Input.dispatchTouchEvent`) and the Android APK (`android-apk --
+--wasm build/editor.wasm --run --touch ...`, the script played as `MotionEvent`s into `PadView`) must end on the same
+gestures and camera.
+
 ## Analog sticks
 
 A stick's analog vector `v` (length 1 is full travel, y forward) is shaped by the action's radial dead zone and response curve:

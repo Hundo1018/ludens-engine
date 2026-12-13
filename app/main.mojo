@@ -30,6 +30,7 @@ from game.scene2d import Scene2D
 from game.loop import FrameLoop
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
+from game.touch import TouchQueue
 from game.photo_camera import PhotoMode
 from std.math import sqrt
 from photo import PhotoCapture, PhotoPost, apply_photo
@@ -138,6 +139,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var out_text: String  # what app_state / app_events last wrote; app_text_ptr is its address
     var controls: Controls
     var input_times: InputTimes  # when in the frame's window each key and button went down (app_input_at)
+    var touches: TouchQueue  # raw finger events for the next frame (app_touch, game/touch.mojo)
     var os_router: OsRouter  # the one reader of os_poll; the profile, and later the saves, take their results from it
     var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
     var haptics_played: Int  # vibrations the backend accepted
@@ -242,6 +244,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.out_text = String()
         self.controls = Controls()
         self.input_times = InputTimes()
+        self.touches = TouchQueue()
         self.os_router = OsRouter()
         self.haptics = WebHaptics(self.os_router)
         self.haptics_played = 0
@@ -344,6 +347,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.out_text = move.out_text^
         self.controls = move.controls^
         self.input_times = move.input_times^
+        self.touches = move.touches^
         self.os_router = move.os_router
         self.haptics = move.haptics^
         self.haptics_played = move.haptics_played
@@ -677,8 +681,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         frame.dt_ms = min(dt, 0.1) * 1000.0
         self.input_times.apply(frame)
         var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
+        var touches = self.touches.frame(frame.dt_ms)
         if self.console.open:
             input = GameInput()  # the keys are typing
+        input.touches = touches^
+        input.touch_ms = self.touches.now_ms()
         input.audio = self.audio_clock
         var intent = input.intent
         if self.photo.active:
@@ -1556,8 +1563,34 @@ def app_system_prefs(app: UInt64, reduce_motion: Int32, text_scale_pct: Int32, h
 
 @export
 def app_release_input(app: UInt64) abi("C"):
-    """The page lost focus: let go of every held key and button (their releases happen elsewhere and never arrive)."""
+    """The page lost focus: let go of every held key and button (their releases happen elsewhere and never arrive), and
+    cancel every finger still down."""
     _app(app)[].input.release_all()
+    _app(app)[].touches.release_all()
+
+
+@export
+def app_touch(app: UInt64, id: Int32, action: Int32, x: Float64, y: Float64, t_ms: Float64) abi("C"):
+    """One finger's change, for a game that wants raw touches (`app_touch_input`): `id` as the platform numbers it,
+    `action` 0 up, 1 down, 2 move, 3 cancel (ui/gesture.mojo TOUCH_*), the position in canvas pixels, `t_ms` ms into
+    the window of input the next frame consumes (-1: not known). The game reads them as `GameInput.touches`."""
+    _app(app)[].touches.record(Int(id), Int(action), x, y, t_ms)
+
+
+@export
+def app_touch_input(app: UInt64) abi("C") -> Int32:
+    """1 when the game wants every finger through `app_touch` (`GameMode.touch_input`) and no on-screen pad, else 0."""
+    var a = _app(app)
+    if not a[].game:
+        return 0
+    return 1 if a[].game.value().touch_input() else 0
+
+
+@export
+def app_touch_counts(app: UInt64) abi("C") -> Int64:
+    """Touch events accepted since the start, plus dropped (a full queue) times 2^20 and refused times 2^40 (checks)."""
+    var t = _app(app)[].touches.copy_counts()
+    return Int64(t[0] + (t[1] << 20) + (t[2] << 40))
 
 
 @export

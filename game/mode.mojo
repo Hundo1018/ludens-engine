@@ -52,6 +52,12 @@ trait GameMode(Movable, Deinitable):
         game's map (game/data/demo.actions: `move`, `look`, `jump`, `pause`, `restart`)."""
         return String()
 
+    def touch_input(self) -> Bool:
+        """True: the shells send every finger to the game (`GameInput.touches`, game/touch.mojo) and show no on-screen pad;
+        the game recognizes its own gestures (ui/gesture.mojo `GestureRecognizer.touch`). False (the default): touches
+        drive the on-screen pad, which the game reads as keys and a look."""
+        return False
+
     def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         """Advance by one frame of wall time, reading any action of `actions_text` by name, the pointer and the time of each
         press (game/game_input.mojo). `input.take(name)` consumes a buffered press and `input.push_context` / `pop_context` change
