@@ -30,6 +30,9 @@ export interface AppExports {
   app_sprites_request(app: bigint): void;
   app_sprites_ptr(app: bigint): bigint;
   app_sprites_pitch(app: bigint): number;
+  app_hud_request(app: bigint): void;
+  app_hud_ptr(app: bigint): bigint;
+  app_hud_pitch(app: bigint): number;
   app_post_fx_request(app: bigint): void;
   app_post_fx_ptr(app: bigint, which: number): bigint;
   app_post_fx_pitch(app: bigint): number;

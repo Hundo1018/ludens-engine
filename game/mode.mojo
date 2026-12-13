@@ -156,6 +156,13 @@ trait GameMode(Movable, Deinitable):
         game without 2D, is empty."""
         return List[SpriteAtlas]()
 
+    def hud_images(self) raises -> List[SpriteAtlas]:
+        """The atlas whose frames the HUD's `DrawList.image` / `nine_slice` and `Ui.image` / `image_button` /
+        `progress_bar` draw (#210): image id = frame index, `atlas.frame_index("icon_coin")`. At most one atlas; the
+        host uploads it once, when it builds the HUD (`app/ui_images.mojo`). The default, empty, is a HUD without
+        images, which draws exactly as before."""
+        return List[SpriteAtlas]()
+
     def scene2d(mut self, mut s: Scene2D) raises:
         """Fill the frame's 2D scene: sprites, meshes, maps, layers, lights, camera (game/scene2d.mojo). Called once per
         drawn frame after the ticks, with `s.sprites` and `s.meshes` emptied. The default draws nothing."""

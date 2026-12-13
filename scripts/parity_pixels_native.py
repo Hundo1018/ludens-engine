@@ -60,6 +60,14 @@ def main() -> int:
     r = subprocess.run([str(ROOT / "build/sprite_pixels"), str(ROOT / "build/sprites_native.rgba")],
                        capture_output=True, text=True, env=env, check=False)
     print((r.stdout + r.stderr).strip()[-600:])
+    if r.returncode:
+        return r.returncode
+    # #210: the HUD frame (app/hud_frame.mojo: images, nine-slice panels, progress bars), 480 x 270
+    entry_build("app/hud_pixels.mojo", [eng, wg, ma, Path(".")], [eng, wg, ma, ma / "examples/web", ROOT / "app", ROOT],
+                "--target", "native", "-o", "build/hud_pixels")
+    r = subprocess.run([str(ROOT / "build/hud_pixels"), str(ROOT / "build/hud_native.rgba")],
+                       capture_output=True, text=True, env=env, check=False)
+    print((r.stdout + r.stderr).strip()[-600:])
     return r.returncode
 
 

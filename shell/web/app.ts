@@ -667,6 +667,41 @@ async function spritePixelParity(x: AppExports, rt: any, app: bigint) {
   return { browser, stats, limits, ok };
 }
 
+// #210: the HUD image frame (app/hud_frame.mojo: images, nine-slice panels, progress bars, image buttons over a 3D
+// scene; 480 x 270) against build/hud_native.rgba, same tolerance row. More than 600 gold icon pixels (826 natively),
+// 7000 green bar pixels (10 035) and 2500 blue gem pixels (3 544) must be in the native frame, so a frame without
+// images cannot pass.
+async function hudPixelParity(x: AppExports, rt: any, app: bigint) {
+  const W = 480, H = 270;
+  x.app_hud_request(app);
+  for (let i = 0; i < 1200 && x.app_hud_ptr(app) === 0n; i++) await new Promise((r) => requestAnimationFrame(r));
+  const ptr = x.app_hud_ptr(app);
+  if (ptr === 0n) throw new Error("HUD image frame never completed");
+  const pitch = x.app_hud_pitch(app);
+  const web = rt.bytes(ptr, pitch * H).slice() as Uint8Array;
+  const native = new Uint8Array(await (await fetch("./hud_native.rgba")).arrayBuffer());
+  if (native.length !== W * H * 4) throw new Error("hud_native.rgba has the wrong size " + native.length);
+  let maxDelta = 0, over8 = 0, over32 = 0, gold = 0, green = 0, blue = 0;
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+    const a = y * pitch + xx * 4, b = (y * W + xx) * 4;
+    let d = 0;
+    for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(web[a + c] - native[b + c]));
+    if (d > maxDelta) maxDelta = d;
+    if (d > 8) over8++;
+    if (d > 32) over32++;
+    const r = native[b], g = native[b + 1], bl = native[b + 2];
+    if (r > 240 && g > 190 && g < 210 && bl < 20) gold++;
+    if (r < 60 && g > 170 && bl < 80) green++;
+    if (bl > 220 && r < 120 && g < 200) blue++;
+  }
+  const browser = navigator.userAgent.includes("Firefox") ? "firefox" : "chrome";
+  const table = await (await fetch("./pixel_tolerance.json")).json();
+  const limits = table[browser];
+  const stats = { maxDelta, fracOver8: over8 / (W * H), fracOver32: over32 / (W * H), goldPixels: gold, greenPixels: green, bluePixels: blue };
+  const ok = gold > 600 && green > 7000 && blue > 2500 && maxDelta <= limits.maxDelta && stats.fracOver8 <= limits.fracOver8 && stats.fracOver32 <= limits.fracOver32;
+  return { browser, stats, limits, ok };
+}
+
 // #139: the picture-effects frames (app/post_fx_frame.mojo, 480 x 270; 0 FXAA + bloom + grade, 1 MSAA 4x + bloom + grade)
 // against build/post_fx_native.rgba and build/post_fx_msaa_native.rgba, same tolerance row.
 async function postFxPixelParity(x: AppExports, rt: any, app: bigint, which: number) {
@@ -770,6 +805,9 @@ function selftest(x: AppExports, rt: any, app: bigint) {
         const sp = await spritePixelParity(x, rt, app);
         log.push(`2D pixel parity vs native (${sp.browser}): ${JSON.stringify(sp.stats)} limits ${JSON.stringify(sp.limits)}`);
         if (!sp.ok) return fail("2D pixels (sprites, tilemap, mesh, lights, normal map, shadows) differ from the native render beyond the tolerance row");
+        const hp = await hudPixelParity(x, rt, app);
+        log.push(`HUD image pixel parity vs native (${hp.browser}): ${JSON.stringify(hp.stats)} limits ${JSON.stringify(hp.limits)}`);
+        if (!hp.ok) return fail("HUD pixels (images, nine-slice panels, progress bars) differ from the native render beyond the tolerance row");
         for (const which of [0, 1]) {
           const pf = await postFxPixelParity(x, rt, app, which);
           log.push(`post fx frame ${which} pixel parity vs native (${pf.browser}): ${JSON.stringify(pf.stats)} limits ${JSON.stringify(pf.limits)}`);
