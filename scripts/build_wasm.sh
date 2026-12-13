@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the shell as one wasm64 module: app/main.mojo + ludens-core + wgpu-mojo + miniaudio-mojo.
+# Build the shell as one wasm64 module: app/main.mojo + ludens-core + wgpu-mojo + miniaudio-mojo, around the demo game or
+# (LUDENS_SHELL_GAME=editor/shell) the editor GUI.
 #   pixi run -e wasm build-wasm [out.wasm]       (default build/app.wasm)
 # Libraries come from the revs pinned in deps.lock (scripts/deps.sh).
 set -euo pipefail
@@ -9,6 +10,9 @@ ENGINE=build/deps/ludens-core
 WGPU=build/deps/wgpu-mojo
 MA=build/deps/miniaudio-mojo
 OUT="${1:-build/app.wasm}"
+# The game the shell runs: a directory whose shell_game.mojo names it `ShellGame` (app/main.mojo). The default is the demo
+# game; LUDENS_SHELL_GAME=editor/shell builds the editor GUI (#10, build/editor.wasm: `pixi run -e wasm build-editor-wasm`).
+SHELL_GAME="${LUDENS_SHELL_GAME:-app/shell_demo}"
 mkdir -p build
 # LUDENS_CONFIG=release (what `ludens build` passes by default): built with -D LUDENS_RELEASE, which leaves the in-game
 # console out (game/console.mojo). The define reaches the driver as a library of its own whose manifest only sets it.
@@ -21,5 +25,5 @@ fi
 
 python3 -m ludens_wasm_rt.build_wasm \
   --lib "$ENGINE" --lib "$WGPU" --lib "$MA" --lib . "${CONFIG_LIB[@]}" \
-  -I "$ENGINE" -I "$WGPU" -I "$MA" -I "$MA/examples/web" -I . \
+  -I "$ENGINE" -I "$WGPU" -I "$MA" -I "$MA/examples/web" -I . -I "$SHELL_GAME" \
   app/main.mojo -o "$OUT" --export 'app_*'
