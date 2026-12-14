@@ -13,7 +13,8 @@ surface. Three checks:
         the native libraries are exactly shell/android/aab_libs.allow; no dex code calls a code loader
         (DexClassLoader, PathClassLoader, InMemoryDexClassLoader, DexFile, System.load, Runtime.load) except the
         callers listed in shell/android/code_loading.allow with a reason; every native library's LOAD segments are
-        aligned to 16 KB (Play: target API 35 and later)
+        aligned to 16 KB (Play: target API 35 and later); THIRD_PARTY_NOTICES.txt is in the assets with sections (listing the
+        com.google.android.gms artifacts when the dex uses Play services) and libludens.so loads it for the licenses screen (#370)
     python3 scripts/play_policy.py --selftest
         each check must fail on an injected violation: an import outside the list, an `os_exec` import, an unexpected
         .so, a DexClassLoader call, a 4 KB-aligned library
@@ -345,6 +346,7 @@ def check_aab(aab: Path, libs_allow: list[tuple[str, str]], loading_allow: list[
                     loads.append({"dex": name, "caller": caller, "shrunk": desc, "calls": loader, "allowed": ok})
                     if not ok:
                         problems.append(f"{name}: {caller} calls {loader} ({CODE_LOADERS[loader]}), not in {LOADING_ALLOW.relative_to(ROOT)}")
+        problems += check_notices(z)
     for pat, _ in libs_allow:
         if not any(fnmatch.fnmatchcase(lib, pat) for lib in libs):
             problems.append(f"{LIBS_ALLOW.relative_to(ROOT)}: `{pat}` is not in the bundle")
@@ -352,6 +354,35 @@ def check_aab(aab: Path, libs_allow: list[tuple[str, str]], loading_allow: list[
         if not why:
             problems.append(f"allow entry `{pat}` has no reason")
     return {"aab": str(aab), "renamed_classes": len(names), "native_libs": libs, "dex_files": dex_files, "code_loader_calls": loads, "problems": problems}
+
+
+NOTICES = "base/assets/THIRD_PARTY_NOTICES.txt"
+NOTICE_RULE = "=" * 100
+
+
+def check_notices(z: zipfile.ZipFile) -> list[str]:
+    """The licenses screen (#370): Google asks an app that uses Play services to show the open-source notices inside
+    the app. The bundle has to carry THIRD_PARTY_NOTICES.txt in the format ui/licenses.mojo reads (sections between
+    rules of 100 `=`), listing the Play services artifacts (com.google.android.gms:...) when its dex code uses them, and the native shell
+    has to load that file for the screen (its name is in libludens.so, as w2c_android.c passes it to app_load_notices)."""
+    names = set(z.namelist())
+    if NOTICES not in names:
+        return [f"{NOTICES} is not in the bundle: the licenses screen has nothing to show"]
+    text = z.read(NOTICES).decode("utf-8", "replace")
+    rules = sum(1 for line in text.splitlines() if line.rstrip("\r") == NOTICE_RULE)
+    problems = []
+    if rules < 2:
+        problems.append(f"{NOTICES} has no section (no rule of 100 `=`): the licenses screen would show one block of text")
+    uses_gms = any(n.endswith(".dex") and b"Lcom/google/android/gms/" in z.read(n) for n in names)
+    if uses_gms and "com.google.android.gms:" not in text:
+        problems.append(f"the dex code uses Play services but {NOTICES} lists no com.google.android.gms artifact")
+    shells = [n for n in names if n.endswith("/libludens.so")]
+    if not shells:
+        problems.append("no libludens.so: no shell to show the licenses screen")
+    for n in shells:
+        if b"THIRD_PARTY_NOTICES.txt" not in z.read(n):
+            problems.append(f"{n} does not load THIRD_PARTY_NOTICES.txt for the licenses screen")
+    return problems
 
 
 # ---- self-test -------------------------------------------------------------------------------------------------------
@@ -467,8 +498,10 @@ def selftest() -> int:
                     z.writestr(k, v)
             return check_aab(p, libs, loading)
 
-        good = {"base/lib/arm64-v8a/libludens.so": _elf(16384), "base/lib/arm64-v8a/libwgpu_native.so": _elf(65536),
-                "base/dex/classes.dex": _dex("Ldev/ludens/shell/Ok;", "Ljava/lang/System;", "loadLibrary")}
+        notices = (f"{NOTICE_RULE}\nludens-engine\nLicense: MIT\n{NOTICE_RULE}\nMIT License\n\n"
+                   f"{NOTICE_RULE}\nJava / Android libraries (Maven)\n{NOTICE_RULE}\n  com.google.android.gms:play-services-ads:24.0.0  Android SDK License\n").encode()
+        good = {"base/lib/arm64-v8a/libludens.so": _elf(16384) + b"THIRD_PARTY_NOTICES.txt\0", "base/lib/arm64-v8a/libwgpu_native.so": _elf(65536),
+                "base/dex/classes.dex": _dex("Ldev/ludens/shell/Ok;", "Ljava/lang/System;", "loadLibrary"), NOTICES: notices}
         r = aab(good)
         expect("a clean bundle passes (loadLibrary is not a loader)", r["problems"], "")
         expect("the dex walk found no loader call", [] if not r["code_loader_calls"] else ["calls"], "")
@@ -481,6 +514,15 @@ def selftest() -> int:
         expect("a renamed caller is named through R8's map and allowed", renamed["problems"], "")
         expect("a System.load call fails", aab({**good, "base/dex/classes2.dex": _dex("Lcom/x/N;", "Ljava/lang/System;", "load")})["problems"], "calls Ljava/lang/System;->load")
         expect("an allowed caller passes", aab({**good, "base/dex/classes2.dex": _dex("Ldev/ludens/shell/Ok;", "Ldalvik/system/DexClassLoader;", "<init>")})["problems"], "")
+        no_notices = dict(good)
+        del no_notices[NOTICES]
+        expect("a bundle without THIRD_PARTY_NOTICES.txt fails", aab(no_notices)["problems"], "the licenses screen has nothing to show")
+        expect("notices without sections fail", aab({**good, NOTICES: b"MIT License\n"})["problems"], "has no section")
+        gms = {**good, "base/dex/classes2.dex": _dex("Lcom/google/android/gms/ads/A;", "Ljava/lang/Object;", "toString"),
+               NOTICES: f"{NOTICE_RULE}\nludens-engine\n{NOTICE_RULE}\nMIT\n".encode()}
+        expect("Play services code with no gms artifact in the notices fails", aab(gms)["problems"], "lists no com.google.android.gms artifact")
+        expect("a shell that does not load the notices fails",
+               aab({**good, "base/lib/arm64-v8a/libludens.so": _elf(16384)})["problems"], "does not load THIRD_PARTY_NOTICES.txt")
         missing = dict(good)
         del missing["base/lib/arm64-v8a/libludens.so"]
         expect("a listed library missing from the bundle fails", aab(missing)["problems"], "`arm64-v8a/libludens.so` is not in the bundle")

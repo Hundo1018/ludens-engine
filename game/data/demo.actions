@@ -6,6 +6,8 @@ action look look
 action jump button buffer_ms=100
 action pause button
 action restart button
+# the engine's third-party licenses screen (ui/licenses.mojo): the shell opens it on this action's press
+action licenses button
 
 bind move.up key:KeyW
 bind move.up key:ArrowUp
@@ -36,3 +38,6 @@ bind pause vpad:b9
 bind restart key:KeyR
 bind restart pad:b3
 bind restart vpad:b3
+bind licenses key:KeyL
+bind licenses pad:b8
+bind licenses vpad:b8

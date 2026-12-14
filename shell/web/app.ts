@@ -145,6 +145,22 @@ async function boot(canvas: HTMLCanvasElement) {
       console.warn("music not loaded: " + String(e));
     }
   }
+  // #370: the licenses screen (ui/licenses.mojo) shows what build_web.py writes beside the page: THIRD_PARTY_NOTICES.txt, then the
+  // font's and the music's own license files. The demo opens it with L, Select or the pad's (c) button (game/data/demo.actions
+  // `licenses`); a game opens it with GameMode.licenses_request. A file that is missing is skipped and logged.
+  if (!location.search.includes("selftest") && !location.search.includes("demo")) {
+    for (const name of ["THIRD_PARTY_NOTICES.txt", "font-LICENSE.txt", "audio-LICENSE.txt"]) {
+      try {
+        const res = await fetch("./" + name);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = new Uint8Array(await res.arrayBuffer()), n = new TextEncoder().encode(name), np = toWasm(n), dp = toWasm(data);
+        x.app_load_notices(app, np, BigInt(n.length), dp, BigInt(data.length));
+        rt.free(np); rt.free(dp);
+      } catch (e) {
+        console.warn(name + " not loaded for the licenses screen: " + String(e));
+      }
+    }
+  }
   // Volume per bus (0 master, 1 music, 2 sfx, 3 ambience, 4 ui, 5 voice; dB, mute: the accessibility menu's settings), the music
   // track (changes at the next bar line) and the master bus loudness in LUFS (0 momentary, 1 integrated).
   Object.defineProperty(stats, "setBus", { value: (bus: number, db: number, mute = false) => x.app_set_bus(app, bus, db, mute ? 1 : 0), enumerable: false, configurable: true });
@@ -255,9 +271,9 @@ const MANUAL = params.has("manual");
 let attachPaused = false; // set by an attached session's `pause` (shell/web/attach.mjs): the loop below then steps nothing
 
 // The demo game's touch controls, as data for the virtual pad kit (vpad.ts): a move stick under the left thumb, Jump under the
-// right, Pause and Restart out of the way at the top. A drag anywhere else on the canvas turns the camera. What each control
+// right, Pause, Restart and Licenses out of the way at the top. A drag anywhere else on the canvas turns the camera. What each control
 // does is not here: the stick is axes 0 / 1 of the on-screen pad (`vpad:a0`, `vpad:a1`) and the buttons are `vpad:b0`, `vpad:b9`,
-// `vpad:b3`, which game/data/demo.actions binds to move, jump, pause and restart. The stick sends its raw vector (`dead: 0`);
+// `vpad:b3`, `vpad:b8`, which game/data/demo.actions binds to move, jump, pause, restart and licenses. The stick sends its raw vector (`dead: 0`);
 // the map's dead zone shapes it.
 const vpadButton = (n: number) => padButtonKey(VPAD_DEVICE, n);
 const DEFAULT_PAD: PadLayout = {
@@ -266,6 +282,7 @@ const DEFAULT_PAD: PadLayout = {
     { id: "jump", key: vpadButton(0), label: "Jump", size: 84, at: { right: 32, bottom: 40 } },
     { id: "pause", key: vpadButton(9), label: "II", size: 44, at: { right: 12, top: 12 } },
     { id: "restart", key: vpadButton(3), label: "R", size: 44, at: { right: 68, top: 12 } },
+    { id: "licenses", key: vpadButton(8), label: "\u00a9", size: 44, at: { right: 124, top: 12 } },
   ],
   look: {},
 };
@@ -284,7 +301,7 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
                      touchSend: ((id: number, action: number, x: number, y: number, ms: number) => void) | null = null): (dtMs: number) => void {
   const mods = (e: KeyboardEvent | MouseEvent) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
   // Space, the arrows and Tab scroll or move focus in a page; the game owns them while the page has focus.
-  const GAME_CODES = new Set(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"]);
+  const GAME_CODES = new Set(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "PageUp", "PageDown", "Home", "End"]);
   addEventListener("keydown", (e) => {
     const k = keyCode(e.code);
     if (k < 0) return;
