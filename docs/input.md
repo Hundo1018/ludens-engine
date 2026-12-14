@@ -40,7 +40,7 @@ struct MyGame(GameMode):
 - `GameMode.actions_text()` (game/mode.mojo): the map as text. The host parses it when the game starts (`Controls.for_game`) and puts a
   saved profile over it again (`ProfileStore.reapply`). "" (the default) is the demo map, so a game that does not override it runs as before.
 - `GameMode.step_input(input, frame_dt)`: the host calls this one. `GameInput` (game/game_input.mojo) has every action of the map
-  (`pressed`, `down`, `released`, `x`, `y`, `axis`, `buffer_ms`, `press_ms`), the primary pointer (`PointerState`: `x`, `y` in canvas
+  (`pressed`, `down`, `released`, `x`, `y`, `axis`, `buffer_ms`, `press_ms`, `presses`), the primary pointer (`PointerState`: `x`, `y` in canvas
   pixels, `width`, `height`, `nx()`, `ny()`, `down`, `pressed`, `released`, `press_ms`) and `intent`, the demo's reading of the same frame.
   The default `step_input` calls `step(input.intent, frame_dt)`, so a game that implements only `step` is unchanged; one that implements
   neither raises on its first frame. With the console open the game gets an empty `GameInput`. The batch runner (`game/batch.mojo`) passes
@@ -59,8 +59,18 @@ the Android shell today) reads 0; no press reads -1. The times are numbers the s
 replays with the same times. `tests/game_input.mojo` (native) and `tests/test_input.mjs` (wasm64 under node, `window.game.pressAt`) send
 the same 7.5 ms press and read back 7.5.
 
-Order with #126 (an engine-owned loop with fixed ticks): this came first. Today the input of a frame is read once and the game spends it in
-its own ticks (`step_input` gets `frame_dt`); when the engine owns the ticks, `press_ms` is what places a press on the tick it fell in.
+### On the engine's ticks
+
+A game on the engine's loop (`GameMode.tick_dt` > 0, docs/game-loop.md) implements `fixed_tick_input(input)` instead of `step_input`.
+`FrameLoop.advance_input` passes each frame's `GameInput` through game/game_loop.mojo `InputLatch`: an action's `pressed` / `released`,
+the pointer's `pressed` / `released` / `cancelled`, look deltas and raw touches go to the first tick after the frame that saw them, also when
+that frame ran no tick (a 144 Hz display over a 60 Hz step), and to that tick only. `down`, sticks, the pointer position and the context are
+the latest frame's. `press_ms` stays the time the press's own frame measured (the first press when several wait for one tick), and
+`presses(name)` counts the presses that waited, so a button mashed faster than the tick rate loses none (`pressed` is true once). `take` in
+one tick is not offered again in a later tick of the same frame, and the host applies every tick's `take` and context change once after the
+frame. A pause drops what waits. `tests/frame_loop.mojo` section 7 checks 144 / 240 / 1000 Hz displays over 60 and 30 Hz steps: every press
+counted once, look deltas summed to the pixel, a press and release shorter than a tick both seen, a 1 s frame's 8 ticks giving the edge to
+the first only.
 
 ## Action map format
 

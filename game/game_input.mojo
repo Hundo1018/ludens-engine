@@ -30,6 +30,7 @@ struct ActionState(Copyable, ImplicitlyCopyable, Movable):
     var buffer_ms: Float64  # the action's `buffer_ms` attribute
     var press_ms: Float64  # ms into the frame's window of the press; -1 when it did not go down this frame
     var buffered: Bool  # a press is pending in the action's buffer (`buffer_ms`): what `GameInput.take` answers
+    var presses: Int  # times it went down since the previous tick (game/game_loop.mojo `InputLatch`); 0 or 1 in a frame
 
 
 struct PointerState(Copyable, ImplicitlyCopyable, Movable):
@@ -151,6 +152,12 @@ struct GameInput(Copyable, Movable):
         var i = self.index(name)
         return self.actions[i].buffer_ms if i >= 0 else 0.0
 
+    def presses(self, name: String) -> Int:
+        """How many times `name` went down since the previous tick: more than 1 when presses faster than the tick rate
+        waited for one tick (a button mashed at 20 Hz against a 10 Hz step); `pressed` is then true once."""
+        var i = self.index(name)
+        return self.actions[i].presses if i >= 0 else 0
+
     def press_ms(self, name: String) -> Float64:
         var i = self.index(name)
         return self.actions[i].press_ms if i >= 0 else -1.0
@@ -163,6 +170,7 @@ struct GameInput(Copyable, Movable):
         self.actions[i].released = released
         self.actions[i].x = 1.0 if down else 0.0
         self.actions[i].press_ms = press_ms if pressed else -1.0
+        self.actions[i].presses = 1 if pressed else 0
 
     def set_buffered(mut self, name: String, pending: Bool):
         var i = self._slot(name, 0)
@@ -177,6 +185,6 @@ struct GameInput(Copyable, Movable):
     def _slot(mut self, name: String, kind: Int) -> Int:
         var i = self.index(name)
         if i < 0:
-            self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0, False))
+            self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0, False, 0))
             i = len(self.actions) - 1
         return i
