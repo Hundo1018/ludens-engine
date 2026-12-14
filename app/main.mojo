@@ -33,7 +33,7 @@ from game.game_input import GameInput
 from game.touch import TouchQueue
 from game.photo_camera import PhotoMode
 from std.math import sqrt
-from photo import PhotoCapture, PhotoPost, apply_photo
+from photo import PhotoCapture, PhotoOf, apply_photo
 from platform.achievements import CheatGuard, LocalAchievements
 from ui.draw import Color, DrawList
 from ui.geom import Rect
@@ -192,7 +192,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var console: Console  # ` opens it (game/console.mojo); empty and inert in a release build
     var console_ready: Bool  # the game's commands and the host's photo cvars are registered
     var photo: PhotoMode  # F9 (game/photo_camera.mojo): the game stands still, a free camera, F8 captures
-    var photo_renderer: Optional[SceneRendererOf[Self.P, PhotoPost, Self.A]]  # made on the first photo frame (app/photo.mojo)
+    var photo_renderer: Optional[SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A]]  # made on the first photo frame: the photo stages, then the game's F (app/photo.mojo)
     var photo_hud: Optional[Hud]  # an empty HUD for photo frames (the HUD is hidden) and the capture
     var photo_capture: Optional[PhotoCapture]
     var photo_want: Bool  # F8 or app_photo_capture: capture on the next drawn photo frame
@@ -639,6 +639,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.console.register(CommandSpec.cvar("photo.bloom", False, 0.0, 0.0, 4.0))
         self.console.register(CommandSpec.cvar("photo.scale", True, 2.0, 1.0, 8.0))
         self.console.register(CommandSpec.cvar("photo.focal", False, self.photo.lens.target_mm, 12.0, 300.0))
+        for i in range(4):  # the game's own post stages' Frame.user numbers in the photo (game/photo_camera.mojo set_user)
+            self.console.register(CommandSpec.cvar("photo.user" + String(i), False, 0.0, -1000.0, 1000.0))
 
     def run_console(mut self, mut m: Self.M) raises:
         """The console's lines for this game frame: a loaded replay's first, then the queue, each run before `step`. A
@@ -672,6 +674,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             return self.photo.set_bloom(v)
         if name == "photo.focal":
             return self.photo.set_focal(v)
+        for i in range(4):
+            if name == "photo.user" + String(i):
+                return self.photo.set_user(i, v)
         return Float32(self.photo.set_scale(Int(v)))
 
     def toggle_photo(mut self, m: Self.M):
@@ -807,12 +812,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         open); a capture asked for is drawn at the capture size into its own texture and read back."""
         var view = View(self.photo.pose(), Real(aspect))
         if not self.photo_renderer:
-            self.photo_renderer = SceneRendererOf[Self.P, PhotoPost, Self.A](self.boot.device(), format, view)
+            self.photo_renderer = SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A](self.boot.device(), format, view)
             self.photo_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
             self.photo_hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.photo_hud.value().set_font(self.boot.device(), self.font_data.copy())
-        apply_photo(self.photo_renderer.value(), self.photo)
+        apply_photo(self.photo_renderer.value(), self.photo, self.acc.access.post_user(self.acc.frame_dt))
+        self.photo_renderer.value().reduce_motion = self.acc.access.reduce_motion
         var items = m.scene()
         self.scene2d.begin_frame()
         m.scene2d(self.scene2d)
@@ -2173,10 +2179,12 @@ def app_photo(app: UInt64, on: Int32) abi("C") -> Int32:
 @export
 def app_photo_set(app: UInt64, which: Int32, value: Float32) abi("C") -> Float32:
     """Set a photo setting: 0 focus (m), 1 f-number (0 = pinhole), 2 exposure (EV), 3 bloom, 4 capture scale, 5 focal
-    length (mm; the zoom gets there over game/zoom_lens.mojo's ZOOM_TIME). Returns the value kept after clamping
+    length (mm; the zoom gets there over game/zoom_lens.mojo's ZOOM_TIME), 6 .. 9 the game's post stages' numbers
+    `Frame.user` x .. w in the photo (NaN gives one back to the game). Returns the value kept after clamping
     (game/photo_camera.mojo)."""
-    var names = ["photo.focus", "photo.fstop", "photo.exposure", "photo.bloom", "photo.scale", "photo.focal"]
-    if which < 0 or which > 5:
+    var names = ["photo.focus", "photo.fstop", "photo.exposure", "photo.bloom", "photo.scale", "photo.focal",
+                 "photo.user0", "photo.user1", "photo.user2", "photo.user3"]
+    if which < 0 or which > 9:
         return -1
     return _app(app)[]._photo_set(names[Int(which)], value)
 

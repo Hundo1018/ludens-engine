@@ -584,16 +584,18 @@ struct Stage[S: Style](PostEffect):
 
 
 struct ThenPost[A: PostEffect, B: PostEffect](PostEffect):
-    """A into a texture of this composite's own, then B reading that texture as `src`."""
+    """A into a texture of this composite's own, then B reading that texture as `src`. With B `NoPost` it is A alone
+    (no texture between): a pipeline parameterised on a game's own `F` (photo mode's `ThenPost[PhotoPost, F]`,
+    app/photo.mojo) works for a game without stages too."""
 
-    comptime NAME: StaticString = Self.B.NAME
-    comptime AFTER: StaticString = Self.B.AFTER
+    comptime NAME: StaticString = Self.B.NAME if Self.B.ON else Self.A.NAME
+    comptime AFTER: StaticString = Self.B.AFTER if Self.B.ON else Self.A.AFTER
     comptime STAGES: Int = Self.A.STAGES + Self.B.STAGES
     comptime ON: Bool = True
-    comptime DIV: Int = Self.B.DIV
+    comptime DIV: Int = Self.B.DIV if Self.B.ON else Self.A.DIV
     comptime HISTORY: Bool = Self.A.HISTORY or Self.B.HISTORY
-    comptime OUT_W: Int = Self.B.OUT_W
-    comptime OUT_H: Int = Self.B.OUT_H
+    comptime OUT_W: Int = Self.B.OUT_W if Self.B.ON else Self.A.OUT_W
+    comptime OUT_H: Int = Self.B.OUT_H if Self.B.ON else Self.A.OUT_H
     comptime SCENE_W: Int = Self.A.SCENE_W if Self.A.SCENE_W > 0 else Self.B.SCENE_W
     comptime SCENE_H: Int = Self.A.SCENE_H if Self.A.SCENE_H > 0 else Self.B.SCENE_H
     comptime ASPECT_W: Int = Self.A.ASPECT_W if Self.A.ASPECT_W > 0 else Self.B.ASPECT_W
@@ -626,6 +628,9 @@ struct ThenPost[A: PostEffect, B: PostEffect](PostEffect):
         return Self(a^, b^)
 
     def bind(mut self, device: Device, color_format: UInt32, width: UInt32, height: UInt32, inp: PostInputs) raises:
+        comptime if not Self.B.ON:
+            self.first.bind(device, color_format, width, height, inp)
+            return
         self.mid_view = None
         self.mid = _target(device, color_format, width, height, Self.A.DIV, Self.A.OUT_W, Self.A.OUT_H)
         self.mid_bytes = _target_bytes(color_format, width, height, Self.A.DIV, Self.A.OUT_W, Self.A.OUT_H)
@@ -638,6 +643,9 @@ struct ThenPost[A: PostEffect, B: PostEffect](PostEffect):
         self.second.update(device, frame)
 
     def record(self, enc: CommandEncoder, var dst: TextureView):
+        comptime if not Self.B.ON:
+            self.first.record(enc, dst^)
+            return
         self.first.record(enc, self.mid_view.value().clone())
         self.second.record(enc, dst^)
 
