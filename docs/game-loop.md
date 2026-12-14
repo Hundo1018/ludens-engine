@@ -132,8 +132,6 @@ budget".
 
 ## Not done yet
 
-- The Android shell does not call `app_suspend` / `app_resume`, so a game's `on_suspend` autosave and `on_resume` do not
-  run there yet (its loop does stop: no frames while in the background).
 - #209's game input edges get the same latch when that work reaches `app/main.mojo`.
 - ludens-core `gameplay/runtime.mojo` `Runtime` (ECS systems, timers, host inbox) is not wired in: the demo has no ECS
   world. A game built on `Runtime` calls `Runtime.advance` from its `fixed_tick`.
