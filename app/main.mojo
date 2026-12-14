@@ -935,7 +935,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var mx = Float32(-1.0e6) if cancel else Float32(self.input.mouse_x)
         var my = Float32(-1.0e6) if cancel else Float32(self.input.mouse_y)
         var dl = self.licenses.frame(
-            area, size, self.font_metrics, mx, my, self.input.is_mouse_button_pressed(MOUSE_LEFT), self.lic_wheel,
+            area, size, self.font_metrics, mx, my, self._pointer_down(), self.lic_wheel,
             self.lic_nav, self.lic_dt_ms,
         )
         self.lic_nav = NAV_NONE
@@ -977,9 +977,15 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var size = Float32(16) * env.px_per_dp * env.text_scale
         var mx = Float32(-1.0e6) if cancel else Float32(self.input.mouse_x)
         var my = Float32(-1.0e6) if cancel else Float32(self.input.mouse_y)
-        var dl = self.consent.frame(area, size, self.font_metrics, mx, my, self.input.is_mouse_button_pressed(MOUSE_LEFT), CNAV_NONE, self.lic_dt_ms)
+        var dl = self.consent.frame(area, size, self.font_metrics, mx, my, self._pointer_down(), CNAV_NONE, self.lic_dt_ms)
         self.apply_consent_choice(self.consent.choice)
         return dl^
+
+    def _pointer_down(self) -> Bool:
+        """The left button for a screen drawn this frame: held, or pressed since the last frame even if already up. A
+        finger's tap reaches the module as a down and an up 50 ms apart (the Android pad, shell/web/app.ts), which a frame
+        slower than that (80 ms on the CI emulator) holds both of; the screen still sees the press, then the release."""
+        return self.input.is_mouse_button_pressed(MOUSE_LEFT) or self.input.is_mouse_button_just_pressed(MOUSE_LEFT)
 
     def apply_consent_choice(mut self, choice: Int):
         """Send: a new random install id, the record written, the crash context armed on the next frame (already
