@@ -680,7 +680,7 @@ async function tier2PixelParity(x: AppExports, rt: any, app: bigint) {
 
 // #141: the tier 3 scenes (app/tier3_frame.mojo; mesh LOD, volumetric fog, irradiance probes). One request draws scene
 // `scene` `frames` times at w x h and reads the last frame back; the time runs from the request to the read-back.
-const TIER3 = ["lod_full", "lod_picked", "vol_off", "vol_shafts", "vol_lights", "gi_env", "gi_probes", "gi_bake", "gi_dynamic"];
+const TIER3 = ["lod_full", "lod_picked", "vol_off", "vol_shafts", "vol_lights", "gi_env", "gi_probes", "gi_bake", "gi_dynamic", "sky", "clouds"];
 async function tier3Frame(x: AppExports, rt: any, app: bigint, scene: number, w: number, h: number, frames: number) {
   const t0 = performance.now();
   x.app_tier3_request(app, scene, w, h, frames);
@@ -753,9 +753,11 @@ async function tier3PixelParity(x: AppExports, rt: any, app: bigint) {
   const effect = {
     lodPicked: countOver(web[0], web[1], 8), fogShafts: countOver(web[2], web[3], 8), fogLights: countOver(web[2], web[4], 8),
     probes: countOver(web[5], web[6], 8), rebake: countOver(web[6], web[7], 2), dynamic: countOver(web[6], web[8], 8),
+    clouds: countOver(web[9], web[10], 8),
   };
-  // Natively (lavapipe, of 57 600 pixels): lodPicked 299, fogShafts 29 932, fogLights 50 630, probes 32 902, rebake 0, dynamic 0.
-  const enough = effect.lodPicked > 100 && effect.fogShafts > 10000 && effect.fogLights > 20000 && effect.probes > 10000 && effect.rebake === 0;
+  // Natively (lavapipe, of 57 600 pixels): lodPicked 299, fogShafts 29 932, fogLights 50 630, probes 32 902, rebake 0, dynamic 0,
+  // clouds 23 195.
+  const enough = effect.lodPicked > 100 && effect.fogShafts > 10000 && effect.fogLights > 20000 && effect.probes > 10000 && effect.rebake === 0 && effect.clouds > 10000;
   return { browser, rows, effect, limits: { flat: limits, edge: table.rasterEdge }, ok: ok && enough };
 }
 

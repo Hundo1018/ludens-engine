@@ -25,7 +25,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 W, H = 320, 180
-SCENES = ["lod_full", "lod_picked", "vol_off", "vol_shafts", "vol_lights", "gi_env", "gi_probes", "gi_bake", "gi_dynamic"]
+SCENES = ["lod_full", "lod_picked", "vol_off", "vol_shafts", "vol_lights", "gi_env", "gi_probes", "gi_bake", "gi_dynamic", "sky", "clouds"]
 
 
 def load(path: Path) -> np.ndarray:

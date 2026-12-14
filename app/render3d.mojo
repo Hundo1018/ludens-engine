@@ -130,6 +130,13 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var vol_far: Float32  # metres along the view: the far end of the froxel grid
     var vol_ambient: Float32  # the share of the environment's light scattered evenly by the fog
     var vol_sun_scale: Float32  # multiplies the sun's in-scatter only (not the extinction): > 1 for visible shafts in thin fog (#323)
+    var cloud_coverage: Float32  # app/clouds.mojo: 0 .. 1, the share of the sky covered; 0 returns the input unchanged
+    var cloud_base: Float32  # metres: the cloud layer's bottom
+    var cloud_top: Float32  # metres: its top
+    var cloud_density: Float32  # extinction per metre inside a full cloud
+    var cloud_scale: Float32  # metres: the size of the largest cloud shapes
+    var cloud_wind: SIMD[DType.float32, 2]  # metres per second along x and z (moves the shapes with post_time)
+    var cloud_far: Float32  # metres: no cloud past this distance along the ray
     # the bokeh's shape (app/lens.mojo DepthOfField reads these through Frame.bokeh and Frame.bokeh2)
     var bokeh_blades: Int  # aperture blades: 0 a round aperture, 3 .. 16 a polygon
     var bokeh_rotation: Float32  # radians: the turn of the polygon
@@ -260,6 +267,13 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.vol_far = 64.0
         self.vol_ambient = 0.3
         self.vol_sun_scale = 1.0
+        self.cloud_coverage = 0.0
+        self.cloud_base = 1500.0
+        self.cloud_top = 3500.0
+        self.cloud_density = 0.004
+        self.cloud_scale = 4000.0
+        self.cloud_wind = SIMD[DType.float32, 2](0.0, 0.0)
+        self.cloud_far = 40000.0
         self.bokeh_blades = 0
         self.bokeh_rotation = 0.0
         self.bokeh_roundness = 0.0
@@ -365,6 +379,13 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.vol_far = move.vol_far
         self.vol_ambient = move.vol_ambient
         self.vol_sun_scale = move.vol_sun_scale
+        self.cloud_coverage = move.cloud_coverage
+        self.cloud_base = move.cloud_base
+        self.cloud_top = move.cloud_top
+        self.cloud_density = move.cloud_density
+        self.cloud_scale = move.cloud_scale
+        self.cloud_wind = move.cloud_wind
+        self.cloud_far = move.cloud_far
         self.bokeh_blades = move.bokeh_blades
         self.bokeh_rotation = move.bokeh_rotation
         self.bokeh_roundness = move.bokeh_roundness
@@ -706,6 +727,9 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
             f.append(x)
         for i in range(8):
             f.append(self.post_transition[i])
+        for x in [min(max(self.cloud_coverage, Float32(0.0)), Float32(1.0)), self.cloud_base, self.cloud_top, max(self.cloud_density, Float32(0.0)),
+                  max(self.cloud_scale, Float32(1.0)), self.cloud_wind[0], self.cloud_wind[1], max(self.cloud_far, Float32(1.0))]:
+            f.append(x)
         return f^
 
     def draw(mut self, device: Device, target: WGPUTextureHandle, width: UInt32, height: UInt32, hud: Hud) raises:

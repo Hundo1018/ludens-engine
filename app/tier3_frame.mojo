@@ -16,6 +16,8 @@ tests/volumetric_native.mojo and tests/probes_native.mojo:
   6 gi_probes     the same with a 3 x 2 x 5 grid of irradiance probes, baked on the GPU once (app/probe_gpu.mojo)
   7 gi_bake       the 30 probes baked again on the GPU, then one frame: the bake's cost
   8 gi_dynamic    the room with DynamicProbes stepping 4 probes a frame (after a full bake at the first request)
+  9 sky           the sky from 100 m up, looking 17 degrees up, the sun ahead and to the right (the baseline of 10)
+ 10 clouds        the same with the cloud layer (app/clouds.mojo): 1500 .. 3500 m, coverage 0.5, as tests/clouds_native.mojo
 """
 from std.math import pi
 from game.camera_view import View
@@ -35,6 +37,7 @@ from app.render_res import PointLight
 from app.shadow_pass import ShadowPass
 from app.lights import SpotLight, sky_environment, sun_shadow_vp
 from app.volumetric import VolumetricFog
+from app.clouds import Clouds
 from app.mesh_pass import unit_sphere_arrays
 from app.mesh_lod import LodChain, LodState
 from app.irradiance import ProbeGrid
@@ -42,14 +45,14 @@ from app.probe_gpu import ProbeProjector, DynamicProbes
 
 comptime T3_W: UInt32 = 320  # the reference images and the pixel rows
 comptime T3_H: UInt32 = 180
-comptime T3_SCENES = 9
+comptime T3_SCENES = 11
 comptime T3_LIT = Then[ShadowPass, DefaultPasses]
 comptime LOD_ROWS = 30
 comptime LOD_COLS = 20
 
 
 def tier3_name(scene: Int) -> String:
-    var names = ["lod_full", "lod_picked", "vol_off", "vol_shafts", "vol_lights", "gi_env", "gi_probes", "gi_bake", "gi_dynamic"]
+    var names = ["lod_full", "lod_picked", "vol_off", "vol_shafts", "vol_lights", "gi_env", "gi_probes", "gi_bake", "gi_dynamic", "sky", "clouds"]
     return String(names[scene]) if scene >= 0 and scene < T3_SCENES else String("?")
 
 
@@ -72,6 +75,10 @@ def fog_view(w: UInt32, h: UInt32) -> View:
 
 def room_view(w: UInt32, h: UInt32) -> View:
     return _look(_v(0.0, 1.6, -1.0), _v(0.0, -0.25, -1.0), w, h)
+
+
+def sky_view(w: UInt32, h: UInt32) -> View:
+    return _look(_v(0.0, 100.0, 0.0), _v(0.0, 0.3, -1.0), w, h)
 
 
 def lod_sphere_pos(i: Int) -> Vec3:
@@ -117,6 +124,8 @@ struct Tier3Frames(Movable):
     var gi_env: SceneRendererOf[T3_LIT]
     var gi: SceneRendererOf[T3_LIT]  # gi_probes, gi_bake
     var dyn_r: SceneRendererOf[T3_LIT]  # gi_dynamic
+    var sky: SceneRendererOf[DefaultPasses]  # sky
+    var clouds: SceneRendererOf[DefaultPasses, Clouds]  # clouds
     var chain: LodChain
     var proj: ProbeProjector
     var dyn: DynamicProbes
@@ -174,6 +183,12 @@ struct Tier3Frames(Movable):
         self.dyn_r.set_sun(device, room_sun, _v(1.0, 0.95, 0.9), 1.0)
         self.dyn_r.set_shadow(device, room_vp, True)
         self.dyn_r.set_environment(device, env)
+        self.sky = SceneRendererOf[DefaultPasses](device, format, sky_view(T3_W, T3_H))
+        self.clouds = SceneRendererOf[DefaultPasses, Clouds](device, format, sky_view(T3_W, T3_H))
+        var cloud_sun = _v(0.4, 0.45, -1.0)
+        self.sky.set_sun(device, cloud_sun, _v(1.0, 0.97, 0.9), 1.0)
+        self.clouds.set_sun(device, cloud_sun, _v(1.0, 0.97, 0.9), 1.0)
+        self.clouds.cloud_coverage = 0.5
         self.proj = ProbeProjector(device, format)
         self.dyn = DynamicProbes(device, format, room_grid(), 4, 0.5)
         self.baked = False
@@ -195,6 +210,8 @@ struct Tier3Frames(Movable):
         self.gi_env = move.gi_env^
         self.gi = move.gi^
         self.dyn_r = move.dyn_r^
+        self.sky = move.sky^
+        self.clouds = move.clouds^
         self.chain = move.chain^
         self.proj = move.proj^
         self.dyn = move.dyn^
@@ -291,6 +308,14 @@ struct Tier3Frames(Movable):
                 for it in items:
                     self.gi.push(it.copy())
                 self.gi.draw(device, self.target.handle().raw, w, h, self.hud)
+        elif scene == 9:
+            for _ in range(frames):
+                self.sky.begin(sky_view(w, h))
+                self.sky.draw(device, self.target.handle().raw, w, h, self.hud)
+        elif scene == 10:
+            for _ in range(frames):
+                self.clouds.begin(sky_view(w, h))
+                self.clouds.draw(device, self.target.handle().raw, w, h, self.hud)
         else:
             var items = room_items(self.dyn_r.cube)
             if not self.dyn_started:
