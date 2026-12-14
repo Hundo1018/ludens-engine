@@ -218,6 +218,7 @@ struct SkinnedPassOf[B: SkinBlend, *Ms: Material](RenderPass):
     renderer's RenderResources."""
 
     comptime SHADOW: Bool = False
+    comptime SKIN_DRAW: Int = Self.B.ID
 
     @staticmethod
     def sig() -> String:

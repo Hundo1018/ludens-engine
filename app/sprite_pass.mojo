@@ -44,6 +44,7 @@ from wgpu import (
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
 )
 from wgpu import null_opaque
+from app.gpu_bytes import texture_bytes
 from wgpu.buffer import Buffer
 from wgpu.device import Device
 from wgpu.pipeline import RenderPipeline
@@ -286,6 +287,7 @@ struct SpritePass(RenderPass):
     var add_pipeline: RenderPipeline
     var lit_pipelines: List[RenderPipeline]  # [mesh * 4 + normals * 2 + additive]
     var has_normals: List[Bool]  # per atlas: a normal map page was uploaded
+    var atlas_bytes: Int  # the atlas pages and normal maps uploaded, RGBA8 (`texture_bytes`)
     var mesh_alpha_pipeline: RenderPipeline
     var mesh_add_pipeline: RenderPipeline
     var bgl: BindGroupLayout
@@ -364,6 +366,7 @@ struct SpritePass(RenderPass):
                 device, sh, layout, color_format, depth_format, 4, GPU_BLEND_ADD if i & 1 else GPU_BLEND_ALPHA, 0, False, DEPTH_ALWAYS, samples,
             ))
         self.has_normals = List[Bool]()
+        self.atlas_bytes = 0
         self.light_buffer = device.create_buffer(
             UInt64(LIGHTS2D_VEC4S * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="sprite_lights",
         )
@@ -409,6 +412,9 @@ struct SpritePass(RenderPass):
         """A game's atlases (`GameMode.sprite_atlases`), uploaded in order with nearest sampling."""
         for a in atlases:
             _ = self.add_atlas(device, a.copy())
+
+    def texture_bytes(self) raises -> Int:
+        return self.atlas_bytes
 
     def take_scene2d(mut self, mut s: Scene2D) raises:
         """The frame's 2D scene (game/scene2d.mojo): the sprite and mesh lists are swapped with the pass's own, so no
@@ -471,6 +477,7 @@ struct SpritePass(RenderPass):
         ]
         self.groups.append(device.create_bind_group(self.bgl, bg, "sprite_group"))
         self.has_normals.append(normals)
+        self.atlas_bytes += texture_bytes(atlas.width, atlas.height, 1, 1, WGPUTextureFormat.RGBA8Unorm) * (2 if normals else 1)
         self.textures.append(tex^)
         self.views.append(view^)
         self.atlases.append(atlas^)

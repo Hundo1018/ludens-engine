@@ -1,5 +1,6 @@
 """A reproducible particle frame for the native/web pixel parity (#121): floor, a cube and a sky sphere, the `spark`
-emitter (additive) and a burst of `smoke` (alpha) stepped 20 times from fixed seeds, drawn by
+emitter (additive), a burst of `smoke` (alpha) and `flip`, an alpha emitter on texture layer 2 whose 4 x 4 flipbook has
+a disc of its own colour in each cell (FLIP_COLORS), stepped 20 times from fixed seeds, drawn by
 SceneRendererOf[Then[DefaultPasses, ParticlePass]] into a 480 x 270 RGBA8Unorm target and read back through
 FrameCapture. The same code runs natively (app/particle_pixels.mojo) and in the web app (app_particles_request)."""
 from game.camera_view import View
@@ -17,10 +18,49 @@ from wgpu.texture import Texture
 from app.render3d import SceneRendererOf, DefaultPasses
 from app.render_pass import Then
 from app.particle_pass import ParticlePass
+from app.textures import box_levels, TEX_SIZE
 
 comptime PARTICLE_FRAME_W: UInt32 = 480
 comptime PARTICLE_FRAME_H: UInt32 = 270
 comptime ParticleFramePasses = Then[DefaultPasses, ParticlePass]
+comptime FLIP_LAYER: UInt32 = 2
+comptime FLIP_CELLS = 4  # the flipbook is FLIP_CELLS x FLIP_CELLS cells over the 256 x 256 layer
+
+
+def flip_color(cell: Int) -> Tuple[Int, Int, Int]:
+    """The colour of flipbook cell `cell` (0 .. 15, row-major from the top left): 16 colours at least 60 levels apart
+    in some channel, so a pixel's cell is told by its colour (shell/web/app.ts counts them)."""
+    var r = [255, 255, 255, 255, 40, 40, 40, 40, 140, 140, 140, 140, 255, 40, 140, 200]
+    var g = [40, 140, 255, 40, 255, 140, 40, 255, 40, 255, 140, 40, 200, 200, 200, 100]
+    var b = [40, 40, 40, 255, 40, 255, 255, 140, 255, 40, 255, 140, 140, 100, 40, 200]
+    return (r[cell], g[cell], b[cell])
+
+
+def flip_atlas() -> List[UInt8]:
+    """The flip emitter's texture (256 x 256 RGBA8): cell c is a disc of radius 26 texels of flip_color(c), opaque to
+    radius 16 and fading to transparent at 26, on a transparent background."""
+    var n = Int(TEX_SIZE)
+    var cell = n // FLIP_CELLS
+    var out = List[UInt8](length=n * n * 4, fill=0)
+    for y in range(n):
+        for x in range(n):
+            var cx = x % cell - cell // 2
+            var cy = y % cell - cell // 2
+            var d2 = cx * cx + cy * cy
+            if d2 <= 26 * 26:
+                var c = flip_color((y // cell) * FLIP_CELLS + x // cell)
+                var o = (y * n + x) * 4
+                out[o] = UInt8(c[0])
+                out[o + 1] = UInt8(c[1])
+                out[o + 2] = UInt8(c[2])
+                # opaque to radius 16, then alpha falls to 0 at 26 (integer steps): a soft rim, so two rasterisers'
+                # filtering of the rim (the texture is minified about 2 x) differ by a few levels, not by the whole step
+                var a = 255
+                for r in range(16, 26):
+                    if d2 > r * r:
+                        a -= 25
+                out[o + 3] = UInt8(max(a, 0))
+    return out^
 
 
 def _v(x: Float64, y: Float64, z: Float64) -> Vec3:
@@ -42,7 +82,8 @@ struct ParticleReference(Movable):
 
     def __init__(out self, device: Device) raises:
         var format = WGPUTextureFormat.RGBA8Unorm  # pinned, so both sides produce the same bytes
-        self.renderer = SceneRendererOf[ParticleFramePasses](device, format, particle_frame_view())
+        self.renderer = SceneRendererOf[ParticleFramePasses](device, format, particle_frame_view(), texture_layers=3)
+        self.renderer.textures.load_layer(device, FLIP_LAYER, box_levels(flip_atlas()))
         self.target = device.create_texture(
             PARTICLE_FRAME_W, PARTICLE_FRAME_H, 1, format,
             WGPUTextureUsage.RENDER_ATTACHMENT | WGPUTextureUsage.COPY_SRC, label="particle_reference_target",
@@ -67,6 +108,27 @@ struct ParticleReference(Movable):
         smoke.rate = 0.0
         smoke.burst_count = 200
         _ = self.renderer.passes.second.system.add(smoke^, 1.5, 0.5, 0.0, 11)
+        # a flipbook on a texture layer other than the white one: 60 a second for 0.4 s each, so after 20 steps the
+        # live particles are at cells 0 to 13
+        var flip = particles_row(table, "smoke")
+        flip.rate = 60.0
+        flip.burst_count = 0
+        flip.lifetime_min = 0.4
+        flip.lifetime_max = 0.4
+        flip.speed_min = 3.0
+        flip.speed_max = 5.0
+        flip.cone_deg = 80.0
+        flip.gravity = [0.0, 0.0, 0.0]
+        flip.drag = 0.0
+        flip.size_curve = [0.6, 0.6]
+        flip.size_jitter = 0.0
+        flip.color_start = [1.0, 1.0, 1.0, 1.0]
+        flip.color_mid = [1.0, 1.0, 1.0, 1.0]
+        flip.color_end = [1.0, 1.0, 1.0, 1.0]
+        flip.layer = Int(FLIP_LAYER)
+        flip.flipbook_cols = FLIP_CELLS
+        flip.flipbook_rows = FLIP_CELLS
+        _ = self.renderer.passes.second.system.add(flip^, -3.2, 1.4, 1.0, 13)
         var view = particle_frame_view()
         for _ in range(20):
             self.renderer.passes.second.advance(1.0 / 60.0, view)

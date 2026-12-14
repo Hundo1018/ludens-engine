@@ -87,6 +87,10 @@ jobs:
       - name: Whole scene frame, every pass and option on (#90), on lavapipe
         if: matrix.group == 'a'
         run: pixi run -e wasm test-scene-frame
+      - name: "Shadow pass and skinned pass with different skin blends refused at compile time (#90)"
+        if: matrix.group == 'a'
+        run: pixi run -e wasm test-pass-list-refusal
+
       - name: Render pipelines (a user-defined one, the 53 style pipelines, their listing) on lavapipe
         if: matrix.group == 'a'
         run: |

@@ -65,6 +65,7 @@ from reference import Reference, fill
 from particle_frame import ParticleReference
 from tier2_frame import Tier2Reference
 from sprite_frame import SpriteReference
+from sprite_bench import SpriteBench
 from hud_frame import HudImageReference
 from app.ui_images import image_atlas_of
 from post_fx_frame import PostFxFrames
@@ -120,6 +121,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var sprite_reference: Optional[SpriteReference]  # #191: the 2D frame of the pixel parity
     var sprites_requested: Bool
     var sprites_ptr: UInt64
+    var sprite_bench: Optional[SpriteBench]  # #191: draw calls and frame time at scale (app_sprite_bench_start)
     var hud_reference: Optional[HudImageReference]  # #210: the HUD image frame of the pixel parity
     var hud_requested: Bool
     var hud_ptr: UInt64
@@ -228,6 +230,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sprite_reference = None
         self.sprites_requested = False
         self.sprites_ptr = 0
+        self.sprite_bench = None
         self.hud_reference = None
         self.hud_requested = False
         self.hud_ptr = 0
@@ -334,6 +337,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sprite_reference = move.sprite_reference^
         self.sprites_requested = move.sprites_requested
         self.sprites_ptr = move.sprites_ptr
+        self.sprite_bench = move.sprite_bench^
         self.hud_reference = move.hud_reference^
         self.hud_requested = move.hud_requested
         self.hud_ptr = move.hud_ptr
@@ -796,7 +800,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """The asset categories of `memory` from where the data is kept."""
         self.memory.font_bytes = len(self.font_data)
         self.memory.audio_bytes = self.sim.mixer.clip_bytes()
-        self.memory.texture_gpu_bytes = self.game_renderer.value().tex_bytes if self.game_renderer else 0
+        var gpu = self.game_renderer.value().tex_bytes if self.game_renderer else 0
+        if self.photo_renderer:
+            gpu += self.photo_renderer.value().tex_bytes
+        if self.hud:
+            gpu += self.hud.value().image_bytes
+        self.memory.texture_gpu_bytes = gpu
 
     def _draw_photo(mut self, mut m: Self.M, target: WGPUTextureHandle, format: UInt32, aspect: Float32) raises:
         """A photo frame: the free camera through the photo pipeline (app/photo.mojo), no HUD (only the console, when
@@ -804,7 +813,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var view = View(self.photo.pose(), Real(aspect))
         if not self.photo_renderer:
             self.photo_renderer = SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A](self.boot.device(), format, view)
-            self.photo_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
+            self.photo_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
             self.photo_hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.photo_hud.value().set_font(self.boot.device(), self.font_data.copy())
@@ -876,7 +885,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.set_ui_env(env)
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](self.boot.device(), format, view)
-            self.game_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
+            self.game_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
         self.game_renderer.value().begin(view)
         self.game_renderer.value().probe = self.probe_cube
         self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)
@@ -1295,6 +1304,36 @@ def app_sprites_pitch(app: UInt64) abi("C") -> UInt32:
     if not a[].sprite_reference:
         return 0
     return a[].sprite_reference.value().pitch()
+
+
+@export
+def app_sprite_bench_start(app: UInt64, scene: UInt32, frames: UInt32) abi("C") -> UInt32:
+    """Run scene `scene` of the 2D draw-cost bench (app/sprite_bench.mojo, #191) for `frames` frames now, offscreen at
+    1920 x 1080; 1 if it started, 0 before the GPU is ready or on an error. Poll app_sprite_bench_poll for the results."""
+    var a = _app(app)
+    try:
+        if not a[].sprite_bench:
+            a[].sprite_bench = SpriteBench(a[].boot.device())
+        a[].sprite_bench.value().start(a[].boot.device(), Int(scene), Int(frames))
+        return 1
+    except e:
+        print("app_sprite_bench_start:", e)
+        return 0
+
+
+@export
+def app_sprite_bench_poll(app: UInt64) abi("C") -> UInt64:
+    """Address of the bench results (SPRITE_BENCH_FIELDS UInt64, app/sprite_bench.mojo) once the last frame was read
+    back, else 0."""
+    var a = _app(app)
+    if not a[].sprite_bench:
+        return 0
+    try:
+        if a[].sprite_bench.value().poll():
+            return a[].sprite_bench.value().results_ptr()
+    except e:
+        print("app_sprite_bench_poll:", e)
+    return 0
 
 
 @export

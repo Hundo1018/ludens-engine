@@ -154,6 +154,7 @@ struct Hud(Movable):
     var image_group: Optional[BindGroup]
     var image_staging: List[Float32]
     var image_verts: Int
+    var image_bytes: Int  # the image page `set_images` uploaded, RGBA8 (the memory report's GPU texture row)
     var ranges: List[DrawRange]  # painter order of the rectangles and images, when there are images
 
     def __init__(out self, device: Device, color_format: UInt32) raises:
@@ -204,6 +205,7 @@ struct Hud(Movable):
         self.image_group = None
         self.image_staging = List[Float32]()
         self.image_verts = 0
+        self.image_bytes = 0
         self.ranges = List[DrawRange]()
 
     def __init__(out self, *, deinit move: Self):
@@ -233,6 +235,7 @@ struct Hud(Movable):
         self.image_group = move.image_group^
         self.image_staging = move.image_staging^
         self.image_verts = move.image_verts
+        self.image_bytes = move.image_bytes
         self.ranges = move.ranges^
 
     def set_images(mut self, device: Device, var atlas: ImageAtlas, pixels: List[UInt8]) raises:
@@ -242,6 +245,7 @@ struct Hud(Movable):
             raise Error("Hud.set_images: a " + String(atlas.page_w) + " x " + String(atlas.page_h) + " page with " + String(len(pixels)) + " bytes")
         var w = UInt32(atlas.page_w)
         var h = UInt32(atlas.page_h)
+        self.image_bytes = atlas.page_w * atlas.page_h * 4
         var tex = device.create_texture(
             w, h, 1, WGPUTextureFormat.RGBA8Unorm, WGPUTextureUsage.TEXTURE_BINDING | WGPUTextureUsage.COPY_DST,
             dimension=2, mip_level_count=1, label="hud_images",
