@@ -46,7 +46,7 @@ bind restart vpad:b3
 bind licenses key:KeyL
 bind licenses pad:b8
 bind licenses vpad:b8
-bind privacy key:KeyI
+bind privacy key:KeyO
 bind privacy pad:b10
 bind privacy vpad:b10
 """

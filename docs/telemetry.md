@@ -62,7 +62,7 @@ Tests:
    0) the game never asks. A choice made before the record arrives wins over it.
 2. **Choice.** "Send" makes a new install id from 16 bytes of `os_random`, writes the record and arms on the next frame.
    "Send" while already sending keeps the id. "Don't send" withdraws and disarms the host (`os_crash_arm(0, 0)`).
-   "Not now" closes the screen without an answer, so the next launch asks again. The `privacy` action (I, gamepad b10,
+   "Not now" closes the screen without an answer, so the next launch asks again. The `privacy` action (O, gamepad b10,
    the pad's (i) button) opens the screen at any time. On the pad, a short tap on no control is a click at the finger,
    so the screen's buttons take a finger on the web and on Android. `app_telemetry(app, op)` makes the same choices for a
    shell or a test.

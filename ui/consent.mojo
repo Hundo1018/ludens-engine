@@ -56,7 +56,7 @@ def consent_body(state: Int, collector: String) -> List[String]:
     var out = List[String]()
     out.append(
         "This game can send play data and crash reports to its developers, to find bugs and see which parts are too"
-        " hard. Nothing is sent unless you choose Send. You can change this at any time with the I key or the (i)"
+        " hard. Nothing is sent unless you choose Send. You can change this at any time with the O key or the (i)"
         " button."
     )
     out.append(

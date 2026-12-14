@@ -150,9 +150,9 @@ const slot = await js(`(async () => { try { let d = await navigator.storage.getD
 want(slot === 0, `the slot was emptied after sending (${slot} bytes)`);
 
 // 6. withdraw
-await key('KeyI');
+await key('KeyO');
 st = await info();
-want(st.consentOpen, 'I opens the screen again');
+want(st.consentOpen, 'O opens the screen again');
 await shot('consent_sending');
 await key('Enter'); // the focus starts on "Don't send" while sending
 for (let i = 0; i < 10; i++) await js(GRAB);
