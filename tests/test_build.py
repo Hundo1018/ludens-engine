@@ -39,7 +39,7 @@ def build() -> subprocess.CompletedProcess:
     return subprocess.run([*LUDENS, "build", "--target", "web"], cwd=ROOT, capture_output=True, text=True, check=False)
 
 
-RUN_HASH = "4173b9d396b3c3a5"  # `ludens new` then `ludens run 300`: the demo scene (editor/core_main.mojo demo())
+RUN_HASH = "4c297ccdb55f7b6b"  # `ludens new` then `ludens run 300`: the demo scene (editor/demo_scene.mojo demo()), ludens-core built for x86-64 (no FMA, scripts/build_core.py REFERENCE_CPU)
 
 
 def manifest_sizes(text: str) -> dict:

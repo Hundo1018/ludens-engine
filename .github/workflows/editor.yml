@@ -188,6 +188,17 @@ jobs:
       - name: "Remote attach to a running game (#13): session lines through ludens relay over WebSocket == the local run"
         if: matrix.group == '2'
         run: pixi run -e wasm test-attach
+      - name: "Editor module (#10) in headless Chrome: command lines through the console, the journal replayed by ludens-core script to the same hash"
+        if: matrix.group == '2'
+        timeout-minutes: 20
+        run: pixi run -e wasm editor-web-check
+      - name: Editor module frames
+        if: matrix.group == '2' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-frames
+          path: build/shots/editor_*
+          if-no-files-found: ignore
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
         if: matrix.group == '3'
         run: pixi run -e wasm test-tables

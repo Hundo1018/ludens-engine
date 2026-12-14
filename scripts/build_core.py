@@ -6,7 +6,12 @@
 The pixi env's conda cc does not link on every system, so the build runs with that env's bin dir off PATH
 (native_libs.native_env); mojo itself is called by absolute path so it still finds its standard library.
 LUDENS_CORE_SRC points at a ludens-core source tree instead of the pinned build/deps/ludens-core (development);
-LUDENS_ENGINE is still read, as its old name. (LUDENS_CORE is something else: the editor core binary, scripts/ludens.py.)"""
+LUDENS_ENGINE is still read, as its old name. (LUDENS_CORE is something else: the editor core binary, scripts/ludens.py.)
+
+`ludens-core` is built for `--target-cpu x86-64` (REFERENCE_CPU): no FMA, the target the wasm64 module is built like
+(ludens-wasm-rt, ludens-core's flag policy), so a scene edited and run by the command line ends on the same world hash
+as the editor module in a page (scripts/editor_web_check.py) on any machine. Built for the host CPU, a quaternion's
+normalization contracts to FMA and the hashes part after one `rotate_body`."""
 import os
 import subprocess
 import sys
@@ -40,7 +45,11 @@ def native_sources(entry: str, engine: bool = True) -> list:
     return sources
 
 
-def build_native(entry: str, out: Path, *, asserts: bool = False, force: bool = False, engine: bool = True, defines: tuple = ()) -> Path:
+REFERENCE_CPU = "x86-64"
+
+
+def build_native(entry: str, out: Path, *, asserts: bool = False, force: bool = False, engine: bool = True, defines: tuple = (),
+                 cpu: str | None = None) -> Path:
     """Build `entry` (relative to the repo) to `out`. Raises SystemExit with the compiler output on failure.
 
     `engine=False` builds with the standard library only (the `ui/` tests: that directory must stand alone)."""
@@ -51,29 +60,33 @@ def build_native(entry: str, out: Path, *, asserts: bool = False, force: bool = 
         # app/ too, with wgpu-mojo: a test can drive the shell's own device code (InputState -> InputFrame) natively.
         includes = ["-I", str(engine_dir()), "-I", str(ROOT / "build/deps/wgpu-mojo"), "-I", "app", "-I", "."]
     sources = native_sources(entry, engine)
-    if not force and out.exists() and out.stat().st_mtime >= newest(sources):
+    flags = out.with_name(out.name + ".flags")  # a binary built with other flags is built again
+    want = " ".join(["cpu=" + (cpu or "host"), *defines, "asserts" if asserts else ""]).strip()
+    if not force and out.exists() and out.stat().st_mtime >= newest(sources) and flags.exists() and flags.read_text() == want:
         return out
     out.parent.mkdir(exist_ok=True)
     mojo = Path(os.environ["CONDA_PREFIX"]) / "bin/mojo"
-    cmd = [str(mojo), "build", *(["-D", "ASSERT=all"] if asserts else []), *[x for d in defines for x in ("-D", d)], *includes, entry, "-o", str(out)]
+    cmd = [str(mojo), "build", *(["--target-cpu", cpu] if cpu else []), *(["-D", "ASSERT=all"] if asserts else []),
+           *[x for d in defines for x in ("-D", d)], *includes, entry, "-o", str(out)]
     proc = subprocess.run(cmd, cwd=ROOT, env=native_libs.native_env(), capture_output=True, text=True, check=False)
     if proc.returncode:
         sys.exit(proc.stdout + proc.stderr)
+    flags.write_text(want)
     return out
 
 
 def core() -> Path:
-    return build_native("editor/core_main.mojo", ROOT / "build/ludens-core")
+    return build_native("editor/core_main.mojo", ROOT / "build/ludens-core", cpu=REFERENCE_CPU)
 
 
 def core_trace() -> Path:
     """The same core built with `-D LUDENS_TRACE=True`: the engine's profiling spans are recorded (`ludens trace`)."""
-    return build_native("editor/core_main.mojo", ROOT / "build/ludens-core-trace", defines=("LUDENS_TRACE=True",))
+    return build_native("editor/core_main.mojo", ROOT / "build/ludens-core-trace", defines=("LUDENS_TRACE=True",), cpu=REFERENCE_CPU)
 
 
 def core_overlay() -> Path:
     """The same core built with `-D LUDENS_DEBUG_DRAW=True`: the solver pushes one arrow per contact point (`ludens overlay`)."""
-    return build_native("editor/core_main.mojo", ROOT / "build/ludens-core-overlay", defines=("LUDENS_DEBUG_DRAW=True",))
+    return build_native("editor/core_main.mojo", ROOT / "build/ludens-core-overlay", defines=("LUDENS_DEBUG_DRAW=True",), cpu=REFERENCE_CPU)
 
 
 def selftest() -> int:

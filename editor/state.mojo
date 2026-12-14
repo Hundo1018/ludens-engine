@@ -11,6 +11,8 @@ from editor.curve import CurveStep, CURVE_INSERT, CURVE_MOVE, CURVE_REMOVE  # th
 comptime STEP_WORLD = 0  # an undo transaction on the world (UndoLog)
 comptime STEP_CURVE = 1  # a curve edit (CurveStep)
 comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
+comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
+comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
 from embed.undo import UndoLog
 from embed.world import EmbedWorld
@@ -22,6 +24,9 @@ struct Editor(Movable):
     var log: UndoLog
     var playing: Bool
     var play_blob: List[UInt8]  # the world as it was when play started
+    var play_frame: Int  # play frames (`tick` units) since play started: where a seek or the next tick starts
+    var play_len: Int  # the furthest play frame reached
+    var play_snaps: List[List[UInt8]]  # the world at play frames 0, SNAP_EVERY, 2 SNAP_EVERY, ... (taken as they pass)
     var selection: List[Int64]  # selected body handles, in selection order
     var messages: List[String]  # errors and notices for the log panel, oldest first
     var curve: List[Vec3]  # the curve being edited (#19)
@@ -34,12 +39,18 @@ struct Editor(Movable):
     var steps_at_begin: Int
     var sheet_text: String  # the scene's event sheet as authored (bodies as `@<i>`); empty = none
     var asset_text: String  # the scene's `asset.<name> = <path>` rows as authored (editor.scene_text); empty = none
+    var requests: List[String]  # command lines the interface asked for; editor.journal.Journal runs them (#10)
+    var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
+    var merge_key: Int  # != 0 while a drag's line runs: `begin` merges the drag's transactions into one undo step
 
     def __init__(out self, var world: EmbedWorld):
         self.world = world^
         self.log = UndoLog()
         self.playing = False
         self.play_blob = List[UInt8]()
+        self.play_frame = 0
+        self.play_len = 0
+        self.play_snaps = List[List[UInt8]]()
         self.selection = List[Int64]()
         self.messages = List[String]()
         self.curve = List[Vec3]()
@@ -52,12 +63,18 @@ struct Editor(Movable):
         self.steps_at_begin = 0
         self.sheet_text = String()
         self.asset_text = String()
+        self.requests = List[String]()
+        self.request_keys = List[Int]()
+        self.merge_key = 0
 
     def __init__(out self, *, deinit move: Self):
         self.world = move.world^
         self.log = move.log^
         self.playing = move.playing
         self.play_blob = move.play_blob^
+        self.play_frame = move.play_frame
+        self.play_len = move.play_len
+        self.play_snaps = move.play_snaps^
         self.selection = move.selection^
         self.messages = move.messages^
         self.curve = move.curve^
@@ -70,6 +87,9 @@ struct Editor(Movable):
         self.steps_at_begin = move.steps_at_begin
         self.sheet_text = move.sheet_text^
         self.asset_text = move.asset_text^
+        self.requests = move.requests^
+        self.request_keys = move.request_keys^
+        self.merge_key = move.merge_key
 
     # ---- play in editor: run the world, then put it back exactly as it was
 
@@ -81,13 +101,42 @@ struct Editor(Movable):
             raise Error("play: a transaction is open")
         self.play_blob = self.world.save()
         self.playing = True
+        self.play_frame = 0
+        self.play_len = 0
+        self.play_snaps = List[List[UInt8]]()
+
+    def _play_frame(mut self) raises:
+        """One play frame (one `tick`): 1/60 s through the world's fixed-step accumulator. The world at every
+        SNAP_EVERY-th frame is kept, taken before the frame runs, so a seek starts from the same bytes."""
+        if self.play_frame % SNAP_EVERY == 0 and len(self.play_snaps) == self.play_frame // SNAP_EVERY and len(self.play_snaps) < MAX_SNAPS:
+            self.play_snaps.append(self.world.save())
+        for _ in range(self.world.ticks_due(1.0 / 60.0)):
+            self.world.physics_tick()
+        self.play_frame += 1
+        if self.play_frame > self.play_len:
+            self.play_len = self.play_frame
 
     def play_ticks(mut self, n: Int) raises:
         if not self.playing:
             raise Error("play: not playing")
         for _ in range(n):
-            for _ in range(self.world.ticks_due(1.0 / 60.0)):
-                self.world.physics_tick()
+            self._play_frame()
+
+    def play_seek(mut self, frame: Int) raises:
+        """Put the world at play frame `frame` (0 .. play_len): load the nearest snapshot at or before it and run the
+        frames after it, the same frames that ran to get there, so the world is bit for bit the one play passed
+        through. Nothing is edited while playing, so every frame up to play_len can be reached again."""
+        if not self.playing:
+            raise Error("seek: not playing")
+        if frame < 0 or frame > self.play_len:
+            raise Error("seek: frame " + String(frame) + " is outside 0.." + String(self.play_len))
+        var k = min(frame // SNAP_EVERY, len(self.play_snaps) - 1)
+        if k < 0:
+            return  # nothing has run since play started: the world is at frame 0
+        self.world.load(self.play_snaps[k])
+        self.play_frame = k * SNAP_EVERY
+        while self.play_frame < frame:
+            self._play_frame()
 
     def play_stop(mut self) raises:
         """Restore the snapshot taken by `play_begin`; the world hash is the one it had before play."""
@@ -96,6 +145,18 @@ struct Editor(Movable):
         self.world.load(self.play_blob)
         self.play_blob = List[UInt8]()
         self.playing = False
+        self.play_frame = 0
+        self.play_len = 0
+        self.play_snaps = List[List[UInt8]]()
+
+    # ---- the interface (#10) asks for command lines; it does not run them
+
+    def request(mut self, line: String, drag: Int = 0):
+        """Queue a command line (`move_body 3 0 1 0`, `select 2`, `undo`); `editor.journal.Journal.run_requests` runs it
+        through the registry exactly as `ludens script` runs the same line. `drag` != 0 names a continuous drag: its
+        edits merge into one undo step and the journal keeps only its last line."""
+        self.requests.append(line)
+        self.request_keys.append(drag)
 
     # ---- selection
 
@@ -132,11 +193,15 @@ struct Editor(Movable):
             raise Error("edit refused while playing; stop first")
         if self.log.depth == 0:
             self.steps_at_begin = self.log.steps()
-        self.log.begin(name, merge_key)
+        self.log.begin(name, merge_key if merge_key != 0 else self.merge_key)
 
     def touch(mut self, h: Int64) raises:
         """Call before changing body `h` inside a transaction."""
         self.log.touch(self.world, h)
+
+    def touch_joint(mut self, slot: Int) raises:
+        """Call before changing or removing joint `slot` inside a transaction."""
+        self.log.touch_joint(self.world, slot)
 
     def created(mut self, h: Int64) raises:
         """Call right after adding body `h` inside a transaction."""
