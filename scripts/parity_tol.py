@@ -12,7 +12,7 @@ passes when the hashes are equal, or when the counts are equal and
   |min_n - min_w| and |max_n - max_w| <= REL * max(|min|, |max|) + ABS.
 
 REL and ABS are the defaults below unless a script passes its own. Measured 2026-12-12 with the native side built for
-haswell (FMA) against wasm64 (/mnt/project-files/golden-cost/fma_presentation_probe.py): the worst presentation stream
+haswell (FMA) against wasm64 (`pixi run -e wasm fma-probe`, scripts/fma_probe.py): the worst presentation stream
 was 6.1e-8 of its scale (audio, occlusion and reverb zones), so REL = 1e-5 leaves a margin of about 160. The simulation
 checks (loop, sheet, game, xfer, world hash) all differed bit for bit under the same build, as expected.
 
