@@ -829,7 +829,7 @@ static void step(struct android_app* a) {
   }
   frame(g_id, dt);
   if (g_trap) { /* the module is stopped where it trapped: no more frames; the report goes out on the next launch */
-    LOG("LUDENS_CRASH {\"trap\":\"%s\",\"frame\":%d,\"armed\":%d,\"written\":%d}", wasm_rt_strerror(g_trap), g_frames,
+    LOG("LUDENS_CRASH {\"trap\":\"%s\",\"frame\":%d,\"armed\":%d,\"written\":%d}", trap_name(g_trap), g_frames,
         crash_armed, crash_written);
     audio_close();
     g_id = 0;

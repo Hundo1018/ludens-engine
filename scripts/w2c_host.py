@@ -482,6 +482,11 @@ def telemetry(wasm: Path) -> dict:
               f"report on disk after: {row['slot_after']}")
         if p.returncode != want_exit:
             bad.append(f"{phase}: exit {p.returncode}, want {want_exit}; {p.stderr.strip()[-300:]}")
+        trap = next((ln for ln in p.stderr.splitlines() if ln.startswith("trap in app_frame: ")), None)
+        row["trap"] = trap
+        # the console's crash is a SIGSEGV inside app_frame: the host names the signal, not wasm2c's trap for it
+        if phase == "crash" and (not trap or not trap.startswith("trap in app_frame: SIGSEGV;")):
+            bad.append(f"crash: the trap line does not name the signal: {trap}")
         if reason:
             if not on_disk():
                 bad.append(f"{phase}: no report on disk")

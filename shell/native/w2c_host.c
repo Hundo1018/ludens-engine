@@ -842,7 +842,7 @@ static int crash_capture(wasm_rt_trap_t t) {
 static struct sigaction g_old_sig[32], g_sys_sig[32];
 static int g_sys_saved;
 static const int FAULT_SIGNALS[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
-static volatile sig_atomic_t g_in_fault, g_in_frame, g_fault_this_frame;
+static volatile sig_atomic_t g_in_fault, g_in_frame, g_fault_this_frame, g_fault_sig;
 static int g_faults_written;
 
 static const char* sig_name(int sig) {
@@ -914,6 +914,7 @@ static void fault_handler(int sig, siginfo_t* si, void* uctx) {
     int w = crash_write(reason, pcs, n);
     g_faults_written += w;
     g_fault_this_frame = g_in_frame && w;
+    g_fault_sig = sig;
 #ifdef __ANDROID__
     __android_log_print(ANDROID_LOG_ERROR, "ludens", "LUDENS_FAULT {\"signal\":\"%s\",\"frames\":%d,\"written\":%d,\"inFrame\":%d}", sig_name(sig), n, w, (int)g_in_frame);
 #else
@@ -969,6 +970,12 @@ static u64 str_in(const char* s) {
   return p;
 }
 
+/* What stopped the module: a fault signal this frame names itself (wasm2c turns a SIGSEGV outside its guard pages into
+ * "Call stack exhausted", which is not what happened), otherwise wasm2c's trap. */
+static const char* trap_name(wasm_rt_trap_t t) {
+  return g_fault_this_frame ? sig_name(g_fault_sig) : wasm_rt_strerror(t);
+}
+
 /* One frame. A trap inside it is caught here: the crash report is written, g_trap is set, and the module must not be
  * called again (its state is wherever the trap left it). */
 static u32 frame(u64 app, f64 dt) {
@@ -982,11 +989,11 @@ static u32 frame(u64 app, f64 dt) {
     /* a fault in this frame already wrote its report (signal, address, the stack at the fault): keep that one */
     int written = g_fault_this_frame ? 1 : crash_capture(t);
 #ifdef __ANDROID__
-    __android_log_print(ANDROID_LOG_ERROR, "ludens", "trap in app_frame: %s; crash report %s", wasm_rt_strerror(t),
+    __android_log_print(ANDROID_LOG_ERROR, "ludens", "trap in app_frame: %s; crash report %s", trap_name(t),
                         written ? "written" : "not written (not armed)");
     return (u32)-1;
 #else
-    fprintf(stderr, "trap in app_frame: %s; crash report %s\n", wasm_rt_strerror(t), written ? "written" : "not written");
+    fprintf(stderr, "trap in app_frame: %s; crash report %s\n", trap_name(t), written ? "written" : "not written");
     exit(70);
 #endif
   }
