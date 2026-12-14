@@ -75,12 +75,34 @@ EXPECT_300: list[Path | None] = [None]  # --expect-300: node's hash after 300 sc
 
 
 def check_300(r: dict) -> bool:
-    """The game hash after 300 scripted frames (LUDENS_RESULT hash300) against node's, when --expect-300 names it."""
+    """The game hash after 300 scripted frames (LUDENS_RESULT hash300) against node's, when --expect-300 names it. The
+    script runs before the assets load (w2c_android.c), so node's number is its run without the pack."""
     if EXPECT_300[0] is None:
         return True
     want = json.loads(EXPECT_300[0].read_text())["hashAfterStats"]
     same = str(r.get("hash300")) == str(want)
     print(f"| hash300 | {want} | {r.get('hash300')} | {'yes' if same else 'NO'} |")
+    return same
+
+
+PACK_LINE = r"pack: (\d+) meshes, (\d+) sounds, (\d+) skipped, (\d+) failed; mesh scene hash (\d+)"
+
+
+def check_pack(find) -> bool:
+    """#12: once the script is done the APK loads its assets/pack/ and logs the counts and `app_mesh_scene_hash`; they
+    must equal node's run with the same pack (--expect-300's `packed` and `meshSceneHash`, scripts/target_parity.py).
+    `find(pattern, secs)` returns the logcat match. No check when the expectation names no pack."""
+    if EXPECT_300[0] is None:
+        return True
+    want = json.loads(EXPECT_300[0].read_text())
+    if not want.get("meshSceneHash"):
+        return True
+    m = find(PACK_LINE, 30)
+    got = None if m is None else {"meshes": int(m.group(1)), "sounds": int(m.group(2)), "skipped": int(m.group(3)),
+                                  "failed": int(m.group(4)), "meshSceneHash": m.group(5)}
+    exp = {**{k: int(v) for k, v in want["packed"].items()}, "meshSceneHash": str(want["meshSceneHash"])}
+    same = got == exp
+    print(f"| pack | {exp} | {got} | {'yes' if same else 'NO'} |")
     return same
 
 
@@ -325,6 +347,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     r = json.loads(m.group(1))
     r["seconds_to_result"] = time.time() - t0
     r["equal"] = (w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True) and check_300(r)
+    r["equal"] = check_pack(lambda pat, secs: wait_for(pat, 0, secs)) and r["equal"]
     # After the script, one packet through the game's Transport to the echo server and back (w2c_android_os.c).
     m = wait_for(r"LUDENS_NET (\{.*\})", 0, 60)
     r["net"] = json.loads(m.group(1)) if m else None
@@ -671,6 +694,18 @@ def run_aab(timeout_s: int, expect: Path | None) -> dict:
         return {"equal": False, "crashed": crashed, "error": err}
     r = json.loads(m.group(1))
     r["equal"] = (w2c_host.check_expect([r], expect, ("meshHash", "hash")) if expect else True) and check_300(r)
+
+    def find(pat: str, secs: int) -> re.Match | None:
+        t = time.time()
+        while True:
+            hit = re.search(pat, dump_logcat(adb, "-s", "ludens:*"))
+            if hit or time.time() - t > secs:
+                return hit
+            time.sleep(1)
+
+    r["equal"] = check_pack(find) and r["equal"]
+    log = dump_logcat(adb)
+    (BUILD / "logcat_release.txt").write_text(log)
     r["crashed"] = "FATAL EXCEPTION" in log or "Fatal signal" in log
     r["equal"] = r["equal"] and not r["crashed"]
     print("release build from the bundle:", r)

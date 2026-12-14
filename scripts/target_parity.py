@@ -17,14 +17,17 @@ compared, on:
   - native: build/native/app_native, from `ludens build --target native` (wasm2c + clang);
   - Chrome and Firefox: build/web from `ludens build --target web`, served by shell/web/serve.py and opened with
     `?manual&offscreen`; the frames come only from `window.game.step` (scripts/hook_web.mjs, scripts/hook_firefox.mjs);
-  - Android (CI, an emulator): the APK runs the same 300 frames when launched with ludens_script and logs `hash300`
-    (shell/native/w2c_android.c); android_apk.py compares it with this script's `node` output.
+  - Android (CI, an emulator): the APK runs the same 300 frames when launched with ludens_script, before its assets
+    load, and logs `hash300` (shell/native/w2c_android.c); then it loads assets/pack/ and logs the packed counts and
+    `app_mesh_scene_hash`. android_apk.py compares the first with node's run without the pack and the second with
+    node's run with it.
 
 The builds run in a temporary project with a glTF mesh, a WAV and a FLAC imported and two of them named by its scene,
 so each target also packs assets and loads them at start (#12: the mesh is drawn and collided with, so the world hash
 depends on it; every target must report the packed counts of PACKED and node's meshSceneHash): their content hashes (assets/index.txt and the files) must be equal across web,
-native and the Android bundle's base/assets/pack/. Writes build/target_parity.json and node's numbers alone to
-build/node300.json (what android_apk.py --expect-300 reads). Firefox: geckodriver and firefox on PATH, or GECKODRIVER
+native and the Android bundle's base/assets/pack/. Writes build/target_parity.json, and to
+build/node300.json (what android_apk.py --expect-300 reads) node's hashAfterStats without the pack and its packed
+counts and meshSceneHash with it. Firefox: geckodriver and firefox on PATH, or GECKODRIVER
 and FIREFOX. LUDENS_ANDROID_ARGS passes more options to android_apk.py (`ludens build --target android`). The default
 targets build the wasm64 module twice and compile its C once: a few minutes."""
 from __future__ import annotations
@@ -215,7 +218,12 @@ def main() -> int:
         rep["build_s"]["web"] = build(project, "web")
         rep["packs"]["web"] = pack_hashes(ROOT / "build/web/assets")
         rep["targets"]["node"] = run_node(ROOT / "build/web/assets")
-        (ROOT / "build/node300.json").write_text(json.dumps(rep["targets"]["node"]) + "\n")
+        # Android's scripted 300 frames run before its assets load (w2c_android.c), so its hash300 is node's without the
+        # pack; the pack it loads afterwards is checked by its counts and meshSceneHash (android_apk.py check_pack).
+        bare = run_node(None)
+        (ROOT / "build/node300.json").write_text(json.dumps({
+            "hashAfterStats": bare["hashAfterStats"], "packed": rep["targets"]["node"].get("packed"),
+            "meshSceneHash": rep["targets"]["node"].get("meshSceneHash")}) + "\n")
         port = free_port()
         server = subprocess.Popen([sys.executable, "shell/web/serve.py", str(port), "build/web"], cwd=ROOT,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
