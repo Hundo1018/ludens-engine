@@ -308,7 +308,8 @@ journaled. So a session is a script. Every editor command and `undo`, `redo`, `s
 (`window.game.console(line)`), and `window.game.state()` carries the world hash, the selection, play state, the journal
 and the screen (`ui`).
 
-Commands added for the screens: `add_box`, `add_sphere`, `delete_body` (removes the body's joints too; one undo puts
+Commands added for the screens: `add_box`, `add_sphere`, `add_capsule`, `duplicate_body` (a copy of a live body, its
+shape, rotation, mass and properties, at rest at a position: the editor's paste), `delete_body` (removes the body's joints too; one undo puts
 both back), `rotate_body`, `resize_body` (a body a joint holds is refused), `deselect`, `seek` (while playing: load the
 nearest of the snapshots kept every 30 play frames, at most 2048, and run on to the frame; the same frames play ran, so
 frame k after a seek is bit for bit frame k of the run). Numbers must be finite (`nan`, `inf` refused) and a line is at
@@ -358,6 +359,28 @@ Measured (2026-12-14, `tests/editor_layout.mojo` 92 checks): rail targets 56 px 
 640×360, 25 % at 568×320); a frame with the entity list of 10007 bodies takes 1.21 ms and 51 draw commands.
 `editor-web-check` taps the controls in Chrome through real touch events at 844×390 (select, the entities tab, close,
 play and stop), then checks density 2 (canvas 1688×780, targets 112 px) and portrait (390×844, a tap changes nothing).
+
+Step 3b adds the rest of the A2 chrome. The top row right of the rail: 篩選 (the filter in the panel: for 靜態, 動態,
+方塊, 球 and 膠囊 each 可選, 鎖住 (drawn, not picked) or 隱藏; view state, not journaled), 凍結 (pauses play: no `tick`
+lines), 地圖 (disabled until the editor has a streamed world), the status chip and 更多; on a narrow window the row
+drops 地圖, then 凍結, the chip, 篩選, and keeps 更多. The asset strip along the right edge while no panel, list or menu
+is open: 方塊, 球, 膠囊, 平台, 柱子 (the strip's assets until step 6 brings imported ones; 匯入 waits for it). A tap on an
+asset takes the brush with it, a tap in the scene places one standing where the finger's ray first meets a pickable
+body or the ground plane (`add_box 10.04 0.50 2.14 0.5 0.5 0.5 1`), above the horizon places nothing, and a second tap
+on the asset goes back to select. A long press on a body opens the nearest one's menu: 複製, 貼上 (one
+`duplicate_body`, standing where the finger is), 刪除, and 手指下 N 個 when the ray passes through more (a body standing
+on the ground always has the ground behind it), which lists them near to far; with no body under the finger: 貼上 and
+放 <asset>. 更多: hide the strip, and 工具列放右邊 (left-hand mode: `A2Layout.mirror` lays the screen out against the
+reflected safe area and reflects it, so the rail is at the right edge, the strip and the panel at the left, and a
+cut-out stays empty). `state().ui` also reports the tool, the asset, left-hand mode, the strip, freeze, the filter, the
+clipboard, the open list or menu (`pop`) and every control's rect (`rects`), by which `editor-web-check` taps them.
+
+Measured (2026-12-14, `tests/editor_layout.mojo` 193 checks): with the strip, the scene keeps 81 % of 844×390 (73 % of
+568×320); every left-hand layout at five sizes is the right-hand one with the insets swapped, reflected; a brush tap
+among 10007 bodies runs in 2.5 ms over its 21 frames (one ray against them 1.1 ms). `editor-web-check` in Chrome with
+real touches: 方塊 on the strip, a box placed on the floor (`add_box 10.04 0.50 2.14 ...`), 復原, 更多 → left-hand mode
+and 試玩 / 停止 at the right edge; the page's journal replayed natively gives the page's hash. wasm2c and node give the
+same report for the touch script, its long press over open ground now opening empty space's menu.
 
 ## Build and run
 

@@ -6,10 +6,16 @@ sizes in dp (`px_per_dp` window pixels per dp: the web shell's devicePixelRatio,
 - the rail at the left edge, inside the safe area (the camera cut-out): 選取, 畫筆, 框選, 復原, 重做, 試玩, one under
   the other, `TARGET_DP` square, `RAIL_PITCH_DP` apart. A window too short for six (less than 366 dp) shrinks the pitch,
   then the buttons, down to `MIN_TARGET_DP` (Android's 48 dp); below that `fits` is False and the last ones fall off;
-- the status chip right of the rail, at the top;
+- the top row right of the rail (step 3b): 篩選, 凍結, 地圖, the status chip, 更多 (`TOP_*`). Where the row does not fit
+  between the rail and the panel or the strip, items are left out in the order 地圖, 凍結, status, 篩選; 更多 goes last;
 - the panel along the right edge when it is open (`PANEL_W_DP` wide, the five tabs and a close button on its top row,
   the tab's content under them);
+- the asset strip along the right edge when `strip_open` (step 3b; the editor opens it when no panel, list or menu is
+  open and it is not hidden): `STRIP_COUNT` buttons one under the other, sized like the rail's;
 - `scene`: what is left, where the world shows and the camera gestures work.
+
+`mirror` (left-hand mode) puts everything the other way round: the rail at the right edge, the strip and the panel at
+the left; every rect is the right-hand one reflected, laid out against the reflected safe area.
 
 A window taller than wide is `portrait`: the editor then places nothing and shows only "請轉成橫向" (`notice`).
 
@@ -25,7 +31,9 @@ comptime RAIL_PAD_DP = Float32(10)
 comptime RAIL_PITCH_DP = Float32(60)
 comptime EDGE_DP = Float32(6)  # space above the first control
 comptime GAP_DP = Float32(8)
-comptime STATUS_W_DP = Float32(150)
+comptime STATUS_W_DP = Float32(128)
+comptime TOP_GAP_DP = Float32(4)
+comptime STRIP_W_DP = Float32(76)
 comptime PANEL_W_DP = Float32(347)
 comptime TAB_PITCH_DP = Float32(57)
 comptime CONTENT_TOP_DP = Float32(70)
@@ -34,6 +42,8 @@ comptime ROW_DP = Float32(56)  # a list row (the hit list, the entity list)
 
 comptime RAIL_COUNT = 6
 comptime TAB_COUNT = 5
+comptime TOP_COUNT = 5
+comptime STRIP_COUNT = 6  # five assets and 匯入
 comptime RAIL_SELECT = 0
 comptime RAIL_BRUSH = 1
 comptime RAIL_MARQUEE = 2
@@ -45,6 +55,11 @@ comptime TAB_ENTITIES = 1
 comptime TAB_ASSETS = 2
 comptime TAB_CHANGES = 3
 comptime TAB_LAYERS = 4
+comptime TOP_FILTER = 0
+comptime TOP_FREEZE = 1
+comptime TOP_MAP = 2
+comptime TOP_STATUS = 3
+comptime TOP_MORE = 4
 
 comptime HIT_NONE = -1  # the scene
 comptime HIT_STATUS = 1
@@ -53,10 +68,39 @@ comptime HIT_PANEL = 3  # the panel's content area
 comptime HIT_POPUP = 4  # an open popup (the hit list): editor_mode places it, `hit` is told with `popup`
 comptime HIT_RAIL = 10  # + the button's index
 comptime HIT_TAB = 20  # + the tab's index
+comptime HIT_TOP = 30  # + the top row item's index (HIT_STATUS stays the chip's)
+comptime HIT_STRIP = 40  # + the strip button's index
 
 
 def _in(r: Rect, x: Float32, y: Float32) -> Bool:
     return r.w > 0 and r.h > 0 and x >= r.x and y >= r.y and x < r.x + r.w and y < r.y + r.h
+
+
+def _flip(r: Rect, width: Float32) -> Rect:
+    """`r` reflected across the window's vertical middle."""
+    return Rect(width - r.x - r.w, r.y, r.w, r.h)
+
+
+def _column(top: Float32, height: Float32, x: Float32, col_w: Float32, k: Float32, count: Int, mut out: List[Rect]) -> Tuple[Float32, Bool]:
+    """`count` square buttons one under the other in a column `col_w` wide from `top`, `height` tall: `TARGET_DP` side
+    and `RAIL_PITCH_DP` apart, the pitch then the side shrunk to fit, never under `MIN_TARGET_DP`; a button that does not
+    fit gets w = 0. Returns the side and whether all fit."""
+    var avail = height - EDGE_DP * k
+    var pitch = min(RAIL_PITCH_DP * k, avail / Float32(count))
+    var side = min(TARGET_DP * k, pitch - 4 * k)
+    if side < MIN_TARGET_DP * k:
+        side = MIN_TARGET_DP * k
+        pitch = side + 4 * k
+    var fits = True
+    var bx = x + (col_w - side) / 2
+    for i in range(count):
+        var by = top + EDGE_DP * k + Float32(i) * pitch
+        if by + side > top + height + Float32(0.001):
+            fits = False
+            out.append(Rect(bx, by, 0, 0))
+        else:
+            out.append(Rect(bx, by, side, side))
+    return (side, fits)
 
 
 struct A2Layout(Copyable, Movable):
@@ -69,30 +113,39 @@ struct A2Layout(Copyable, Movable):
     var safe: Rect
     var rail: Rect
     var rail_buttons: List[Rect]  # RAIL_COUNT; a button that does not fit has w = 0
-    var status: Rect
+    var status: Rect  # the chip, = top[TOP_STATUS]
+    var top: List[Rect]  # TOP_COUNT; an item left out has w = 0
     var panel: Rect  # w = 0: closed
+    var strip: Rect  # w = 0: closed
+    var strip_buttons: List[Rect]  # STRIP_COUNT when open
+    var mirror: Bool
     var tabs: List[Rect]
     var close: Rect
     var content: Rect
     var scene: Rect
     var notice: Rect  # portrait only
 
-    def __init__(out self, width: Float32, height: Float32, px_per_dp: Float32, insets: Insets, panel_open: Bool):
+    def __init__(out self, width: Float32, height: Float32, px_per_dp: Float32, insets: Insets, panel_open: Bool,
+                 strip_open: Bool = False, mirror: Bool = False):
         self.width = max(width, Float32(0))
         self.height = max(height, Float32(0))
         self.k = px_per_dp if px_per_dp > 0 else Float32(1)
         self.portrait = self.height > self.width
         self.fits = True
         self.target = TARGET_DP * self.k
-        var l = max(insets.left, Float32(0))
+        var l = max(insets.right if mirror else insets.left, Float32(0))  # mirrored: laid out right-handed, then flipped
         var t = max(insets.top, Float32(0))
-        var r = max(insets.right, Float32(0))
+        var r = max(insets.left if mirror else insets.right, Float32(0))
         var b = max(insets.bottom, Float32(0))
         self.safe = Rect(l, t, max(self.width - l - r, Float32(0)), max(self.height - t - b, Float32(0)))
         self.rail = Rect(0, 0, 0, 0)
         self.rail_buttons = List[Rect]()
         self.status = Rect(0, 0, 0, 0)
+        self.top = List[Rect]()
         self.panel = Rect(0, 0, 0, 0)
+        self.strip = Rect(0, 0, 0, 0)
+        self.strip_buttons = List[Rect]()
+        self.mirror = mirror
         self.tabs = List[Rect]()
         self.close = Rect(0, 0, 0, 0)
         self.content = Rect(0, 0, 0, 0)
@@ -108,21 +161,9 @@ struct A2Layout(Copyable, Movable):
         var k = self.k
         # the rail: full height (its background reaches the window's edges), buttons inside the safe area
         self.rail = Rect(0, 0, self.safe.x + RAIL_W_DP * k, self.height)
-        var avail = self.safe.h - EDGE_DP * k
-        var pitch = min(RAIL_PITCH_DP * k, avail / Float32(RAIL_COUNT))
-        var side = min(TARGET_DP * k, pitch - 4 * k)
-        if side < MIN_TARGET_DP * k:
-            side = MIN_TARGET_DP * k
-            pitch = side + 4 * k
-        self.target = side
-        var bx = self.safe.x + (RAIL_W_DP * k - side) / 2
-        for i in range(RAIL_COUNT):
-            var by = self.safe.y + EDGE_DP * k + Float32(i) * pitch
-            if by + side > self.safe.y + self.safe.h + Float32(0.001):
-                self.fits = False
-                self.rail_buttons.append(Rect(bx, by, 0, 0))
-            else:
-                self.rail_buttons.append(Rect(bx, by, side, side))
+        var col = _column(self.safe.y, self.safe.h, self.safe.x, RAIL_W_DP * k, k, RAIL_COUNT, self.rail_buttons)
+        self.target = col[0]
+        self.fits = col[1]
         var right = self.safe.x + self.safe.w
         var x0 = self.rail.w + GAP_DP * k
         if panel_open:
@@ -136,12 +177,60 @@ struct A2Layout(Copyable, Movable):
             var cx = self.panel.x + 10 * k
             var cy = self.safe.y + CONTENT_TOP_DP * k
             self.content = Rect(cx, cy, max(right - cx - 10 * k, Float32(0)), max(self.safe.y + self.safe.h - cy, Float32(0)))
-        var scene_right = self.panel.x if self.panel.w > 0 else self.width
+        elif strip_open:
+            var sw = min(STRIP_W_DP * k + (self.width - right), self.width - x0)
+            self.strip = Rect(self.width - sw, 0, sw, self.height)
+            _ = _column(self.safe.y, self.safe.h, self.strip.x, right - self.strip.x, k, STRIP_COUNT, self.strip_buttons)
+        var scene_right = self.width
+        if self.panel.w > 0:
+            scene_right = self.panel.x
+        elif self.strip.w > 0:
+            scene_right = self.strip.x
         self.scene = Rect(self.rail.w, 0, max(scene_right - self.rail.w, Float32(0)), self.height)
-        var sw = min(STATUS_W_DP * k, max(scene_right - x0 - GAP_DP * k, Float32(0)))
-        if sw < MIN_TARGET_DP * k:
-            sw = 0  # no room between the rail and the panel: no chip
-        self.status = Rect(x0, self.safe.y + EDGE_DP * k, sw, TARGET_DP * k)
+        # the top row: drop items in this order until the rest fit between the rail and the panel or strip
+        var widths: List[Float32] = [TARGET_DP, TARGET_DP, TARGET_DP, STATUS_W_DP, TARGET_DP]
+        var keep: List[Bool] = [True, True, True, True, True]
+        var avail_w = scene_right - x0 - GAP_DP * k
+        var order: List[Int] = [TOP_MAP, TOP_FREEZE, TOP_STATUS, TOP_FILTER, TOP_MORE]
+        for d in range(len(order) + 1):
+            var need = Float32(0)
+            var n = 0
+            for i in range(TOP_COUNT):
+                if keep[i]:
+                    need += widths[i] * k
+                    n += 1
+            if n > 0:
+                need += Float32(n - 1) * TOP_GAP_DP * k
+            if need <= avail_w or d == len(order):
+                break
+            keep[order[d]] = False
+        var tx = x0
+        var ty = self.safe.y + EDGE_DP * k
+        for i in range(TOP_COUNT):
+            if keep[i]:
+                self.top.append(Rect(tx, ty, widths[i] * k, TARGET_DP * k))
+                tx += widths[i] * k + TOP_GAP_DP * k
+            else:
+                self.top.append(Rect(tx, ty, 0, 0))
+        self.status = self.top[TOP_STATUS]
+        if mirror:
+            var w = self.width
+            self.safe = _flip(self.safe, w)
+            self.rail = _flip(self.rail, w)
+            for i in range(len(self.rail_buttons)):
+                self.rail_buttons[i] = _flip(self.rail_buttons[i], w)
+            for i in range(len(self.top)):
+                self.top[i] = _flip(self.top[i], w)
+            self.status = _flip(self.status, w)
+            self.panel = _flip(self.panel, w)
+            for i in range(len(self.tabs)):
+                self.tabs[i] = _flip(self.tabs[i], w)
+            self.close = _flip(self.close, w)
+            self.content = _flip(self.content, w)
+            self.strip = _flip(self.strip, w)
+            for i in range(len(self.strip_buttons)):
+                self.strip_buttons[i] = _flip(self.strip_buttons[i], w)
+            self.scene = _flip(self.scene, w)
 
     def dp(self, v: Float32) -> Float32:
         """`v` dp in window pixels."""
@@ -149,7 +238,7 @@ struct A2Layout(Copyable, Movable):
 
     def hit(self, x: Float32, y: Float32, popup: Rect = Rect(0, 0, 0, 0)) -> Int:
         """The control under window pixel (x, y): `HIT_POPUP` inside `popup` first, then the rail, its buttons, the
-        status chip, the tabs, the close button and the panel; `HIT_NONE` for the scene (and everything in portrait)."""
+        status chip, the top row, the strip, the tabs, the close button and the panel; `HIT_NONE` for the scene (and everything in portrait)."""
         if self.portrait:
             return HIT_NONE
         if _in(popup, x, y):
@@ -161,6 +250,14 @@ struct A2Layout(Copyable, Movable):
             return HIT_PANEL  # the rail's background: a control area, not the scene
         if _in(self.status, x, y):
             return HIT_STATUS
+        for i in range(len(self.top)):
+            if _in(self.top[i], x, y):
+                return HIT_TOP + i
+        for i in range(len(self.strip_buttons)):
+            if _in(self.strip_buttons[i], x, y):
+                return HIT_STRIP + i
+        if _in(self.strip, x, y):
+            return HIT_PANEL  # the strip's background
         for i in range(len(self.tabs)):
             if _in(self.tabs[i], x, y):
                 return HIT_TAB + i

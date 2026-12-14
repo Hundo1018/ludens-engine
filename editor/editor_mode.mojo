@@ -25,13 +25,21 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   A tap in the scene selects the nearest body under it (editor/pick.mojo) with `select <h>` and opens the panel on 屬性,
   or clears the selection on empty space; a long press with two or more bodies under it lists them near to far, and a
   row selects that one. In portrait the editor shows only "請轉成橫向". Every edit is still a command line through the
-  journal."""
+  journal.
+- Step 3b: the top row (篩選 opens the filter in the panel: per kind 可選, 鎖住 (shown, not picked) or 隱藏; 凍結 pauses
+  play; 地圖 waits for a streamed world; the status chip; 更多), the asset strip at the right edge (方塊, 球, 膠囊, 平台,
+  柱子; 匯入 comes with step 6): a tap on an asset takes the brush with it and a tap in the scene places one where the
+  finger's ray meets the first pickable body or the ground (`add_box` / `add_sphere` / `add_capsule`), a second tap on
+  the asset goes back to select; a long press on a body opens the nearest one's menu (複製, 貼上 as `duplicate_body`, 刪除,
+  and 手指下 N 個 when the ray passes through more: the list near to far), on empty space 貼上 and 放 <asset>; 更多 hides the strip and mirrors the screen for the left
+  hand (`A2Layout.mirror`)."""
 from editor.a2_layout import (
-    A2Layout, HIT_NONE, RAIL_COUNT, RAIL_MARQUEE, RAIL_BRUSH, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP, TAB_COUNT,
-    TAB_ENTITIES, TAB_PROPS, TARGET_DP,
+    A2Layout, HIT_NONE, RAIL_COUNT, RAIL_MARQUEE, RAIL_BRUSH, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
+    STRIP_COUNT, TAB_COUNT, TAB_ENTITIES, TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE,
+    TOP_STATUS,
 )
 from editor.command import Standard
-from editor.pick import Hit, pixel_hits
+from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
 from editor.journal import Journal
 from editor.state import Editor
@@ -66,6 +74,17 @@ comptime DIST_MAX = 400.0
 comptime TEXT_DP = Float32(15)  # the controls' text size, dp, before the player's text scale
 comptime PANEL_COLOR = Color.rgb(0.11, 0.12, 0.14)
 comptime RAIL_COLOR = Color.rgb(0.07, 0.08, 0.10)
+comptime ASSET_IMPORT = 5  # the strip's last button
+comptime POP_NONE = 0
+comptime POP_HITS = 1  # the bodies under a long press
+comptime POP_BODY = 2  # a body's menu
+comptime POP_SPACE = 3  # empty space's menu
+comptime POP_MORE = 4  # 更多
+comptime FILTER_COUNT = 5  # 靜態, 動態, 方塊, 球, 膠囊
+comptime VIS_PICK = 0
+comptime VIS_LOCK = 1  # shown, not picked
+comptime VIS_HIDE = 2  # neither
+comptime MENU_W_DP = Float32(300)
 
 
 @fieldwise_init
@@ -89,6 +108,76 @@ def rail_label(i: Int) -> String:
     if i == RAIL_REDO:
         return "重做"
     return "試玩"
+
+
+def asset_label(i: Int) -> String:
+    if i == 0:
+        return "方塊"
+    if i == 1:
+        return "球"
+    if i == 2:
+        return "膠囊"
+    if i == 3:
+        return "平台"
+    if i == 4:
+        return "柱子"
+    return "匯入"
+
+
+def asset_half_height(i: Int) -> Float64:
+    """How far the asset's center sits above the point it is placed on."""
+    if i == 2:
+        return 0.9  # radius 0.4 + half length 0.5
+    if i == 3:
+        return 0.25
+    if i == 4:
+        return 2.0
+    return 0.5
+
+
+def asset_line(i: Int, x: Float64, y: Float64, z: Float64) -> String:
+    """The command that places asset `i` with its center at (x, y, z): until step 6 the strip's assets are these five
+    shapes (dynamic 方塊 / 球 / 膠囊 of mass 1, static 平台 and 柱子)."""
+    var at = _fixed(x) + " " + _fixed(y) + " " + _fixed(z)
+    if i == 1:
+        return "add_sphere " + at + " 0.5 1"
+    if i == 2:
+        return "add_capsule " + at + " 0.4 0.5 1"
+    if i == 3:
+        return "add_box " + at + " 2 0.25 2 0"
+    if i == 4:
+        return "add_box " + at + " 0.5 2 0.5 0"
+    return "add_box " + at + " 0.5 0.5 0.5 1"
+
+
+def top_label(i: Int) -> String:
+    if i == TOP_FILTER:
+        return "篩選"
+    if i == TOP_FREEZE:
+        return "凍結"
+    if i == TOP_MAP:
+        return "地圖"
+    return "更多"
+
+
+def filter_label(i: Int) -> String:
+    if i == 0:
+        return "靜態"
+    if i == 1:
+        return "動態"
+    if i == 2:
+        return "方塊"
+    if i == 3:
+        return "球"
+    return "膠囊"
+
+
+def vis_label(v: Int) -> String:
+    if v == VIS_LOCK:
+        return "鎖住"
+    if v == VIS_HIDE:
+        return "隱藏"
+    return "可選"
 
 
 def tab_label(i: Int) -> String:
@@ -142,6 +231,17 @@ def _fixed(v: Float64) -> String:
     return out + ("0" if f < 10 else "") + String(f)
 
 
+def _rect(r: Rect) -> String:
+    return "[" + String(r.x) + "," + String(r.y) + "," + String(r.w) + "," + String(r.h) + "]"
+
+
+def _rects(rs: List[Rect]) -> String:
+    var out = String("[")
+    for i in range(len(rs)):
+        out += ("," if i > 0 else "") + _rect(rs[i])
+    return out + "]"
+
+
 def _json(s: String) -> String:
     """`s` as a JSON string. Byte by byte, so text that is not ASCII (the controls' Chinese labels) passes unchanged."""
     var out = List[UInt8]()
@@ -187,6 +287,17 @@ struct EditorMode(GameMode):
     var popup: Rect  # the hit list, w = 0: closed
     var popup_hits: List[Hit]
     var list_top: Int  # the entity list's first visible row
+    var pop: Int  # what `popup` holds: POP_*
+    var menu_body: Int64  # POP_BODY: the body
+    var menu_x: Float32  # where the long press was (paste and place go there)
+    var menu_y: Float32
+    var clipboard: Int64  # the body 複製 took, -1 none
+    var asset: Int  # the strip's asset the brush places
+    var strip_hidden: Bool
+    var mirror: Bool  # left-hand mode
+    var frozen: Bool  # play paused (凍結)
+    var filter_open: Bool  # the panel shows the filter instead of the tabs
+    var filter: List[Int]  # FILTER_COUNT, VIS_*
     var drawn: DrawList  # the controls as the last `Ui` frame drew them
     var clicks: List[String]  # what the controls did, for state() (the last GESTURE_LOG)
 
@@ -206,7 +317,7 @@ struct EditorMode(GameMode):
         self.ui = Ui(Theme.dark())
         self.view_w = 844
         self.view_h = 390
-        self.layout = A2Layout(self.view_w, self.view_h, 1, self.env.insets, False)
+        self.layout = A2Layout(self.view_w, self.view_h, 1, self.env.insets, False, True, False)
         self.panel_open = False
         self.tab = TAB_PROPS
         self.tool = RAIL_SELECT
@@ -216,6 +327,19 @@ struct EditorMode(GameMode):
         self.popup = Rect(0, 0, 0, 0)
         self.popup_hits = List[Hit]()
         self.list_top = 0
+        self.pop = POP_NONE
+        self.menu_body = -1
+        self.menu_x = 0
+        self.menu_y = 0
+        self.clipboard = -1
+        self.asset = 0
+        self.strip_hidden = False
+        self.mirror = False
+        self.frozen = False
+        self.filter_open = False
+        self.filter = List[Int]()
+        for _ in range(FILTER_COUNT):
+            self.filter.append(VIS_PICK)
         self.drawn = DrawList()
         self.clicks = List[String]()
 
@@ -244,23 +368,97 @@ struct EditorMode(GameMode):
     def view(self) -> View:
         return View(self.camera(), Real(self.aspect))
 
+    def visibility(self, h: Int64) raises -> Int:
+        """VIS_* of a body under the filter: the strictest of its kind's and its static or dynamic setting."""
+        var rec = body_record(self.ed.world, h)
+        var v = self.filter[0] if rec.is_static else self.filter[1]
+        var kv = self.filter[3] if rec.kind == BODY_SPHERE else (self.filter[4] if rec.kind == BODY_CAPSULE else self.filter[2])
+        return max(v, kv)
+
+    def hits_at(self, x: Float32, y: Float32) raises -> List[Hit]:
+        """The pickable bodies under window pixel (x, y), nearest first (bodies the filter locks or hides are left out)."""
+        var all = hits_along(self.ed.world, self.view().unproject(Real(x), Real(y), Real(self.view_w), Real(self.view_h)))
+        var out = List[Hit]()
+        for hit in all:
+            if self.visibility(hit.handle) == VIS_PICK:
+                out.append(hit)
+        return out^
+
+    def place_point(self, x: Float32, y: Float32) raises -> Tuple[Bool, Vec3]:
+        """Where the ray of window pixel (x, y) first meets a pickable body, else the ground (y = 0); False when it meets
+        neither (above the horizon)."""
+        var ray = self.view().unproject(Real(x), Real(y), Real(self.view_w), Real(self.view_h))
+        var hits = self.hits_at(x, y)
+        if len(hits) > 0:
+            return (True, ray.origin + ray.dir * hits[0].t)
+        if ray.dir[1] < Real(-1e-6):
+            var t = -ray.origin[1] / ray.dir[1]
+            return (True, ray.origin + ray.dir * t)
+        return (False, Vec3(0.0, 0.0, 0.0, 0.0))
+
+    def place(mut self, i: Int, x: Float32, y: Float32) raises:
+        """Request asset `i` with its base where window pixel (x, y) lands (`place_point`)."""
+        var at = self.place_point(x, y)
+        if not at[0]:
+            self._log_click("place none")
+            return
+        var p = at[1]
+        self.ed.request(asset_line(i, Float64(p[0]), Float64(p[1]) + asset_half_height(i), Float64(p[2])))
+        self._log_click("place " + asset_label(i))
+
+    def paste(mut self, x: Float32, y: Float32) raises:
+        """Request a copy of the clipboard's body standing where window pixel (x, y) lands."""
+        if self.clipboard < 0 or not self.ed.world.is_alive(self.clipboard):
+            return
+        var at = self.place_point(x, y)
+        if not at[0]:
+            return
+        var rec = body_record(self.ed.world, self.clipboard)
+        var up = rec.size[0] if rec.kind == BODY_SPHERE else (rec.size[0] + rec.size[1] if rec.kind == BODY_CAPSULE else rec.size[1])
+        var p = at[1]
+        self.ed.request("duplicate_body " + String(self.clipboard) + " " + _fixed(Float64(p[0])) + " " +
+                        _fixed(Float64(p[1] + up)) + " " + _fixed(Float64(p[2])))
+        self._log_click("paste " + String(self.clipboard))
+
+    def close_popup(mut self):
+        self.popup = Rect(0, 0, 0, 0)
+        self.pop = POP_NONE
+
+    def open_menu(mut self, kind: Int, x: Float32, y: Float32, rows: Int):
+        self.pop = kind
+        self.menu_x = x
+        self.menu_y = y
+        self.popup = self.layout.popup_at(x, y, rows, MENU_W_DP)
+
     def tap_scene(mut self, x: Float32, y: Float32, long: Bool) raises:
-        """A tap (or a long press) on the scene at window pixel (x, y): select the nearest body under it and open the
-        panel on 屬性, clear the selection on empty space; a long press over two or more lists them (the hit list)."""
+        """A tap (or a long press) on the scene at window pixel (x, y). Select: the nearest pickable body under it is
+        selected and the panel opens on 屬性, empty space clears the selection. Brush: the asset is placed there. A long
+        press over a body opens the nearest one's menu (with 手指下 N 個 when the ray passes through more, which lists
+        them near to far), over nothing empty space's menu."""
         if self.view_w <= 0 or self.view_h <= 0:
             return
-        var hits = pixel_hits(self.ed.world, self.view(), Real(x), Real(y), Real(self.view_w), Real(self.view_h))
-        if long and len(hits) >= 2:
-            self.popup_hits = hits^
-            self.popup = self.layout.popup_at(x, y, len(self.popup_hits))
-            self._log_click("hit_list " + String(len(self.popup_hits)))
+        var hits = self.hits_at(x, y)
+        if long:
+            if len(hits) >= 1:
+                self.menu_body = hits[0].handle
+                var n = len(hits)
+                self.popup_hits = hits^
+                self.open_menu(POP_BODY, x, y, 5 if n >= 2 else 4)
+                self._log_click("menu " + String(self.menu_body))
+            else:
+                self.open_menu(POP_SPACE, x, y, 2)
+                self._log_click("menu space")
+            return
+        if self.tool == RAIL_BRUSH:
+            self.place(self.asset, x, y)
             return
         if len(hits) == 0:
-            if not long and len(self.ed.selection) > 0:
+            if len(self.ed.selection) > 0:
                 self.ed.request("deselect")
             return
         self.ed.request("select " + String(hits[0].handle))
         self.panel_open = True
+        self.filter_open = False
         self.tab = TAB_PROPS
 
     def gesture(mut self, g: GestureEvent) raises:
@@ -298,12 +496,13 @@ struct EditorMode(GameMode):
             self.aspect = Float64(p.width) / Float64(p.height)
             self.view_w = Float32(p.width)
             self.view_h = Float32(p.height)
-        self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open)
+        var strip = not self.panel_open and self.popup.w <= 0 and not self.strip_hidden
+        self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open, strip, self.mirror)
         var samples = List[PointerSample]()
         if self.layout.portrait:  # only "請轉成橫向": fingers do nothing, and none is held when the phone turns back
             self.gestures = GestureRecognizer()
             self.ui_finger = -1
-            self.popup = Rect(0, 0, 0, 0)
+            self.close_popup()
             self._controls(PointerSample(-1, -1, False, False))
             return
         for e in input.touches:
@@ -317,7 +516,7 @@ struct EditorMode(GameMode):
                 continue
             if e.phase == TOUCH_DOWN:
                 if self.popup.w > 0 and not self.popup.contains(e.x, e.y):
-                    self.popup = Rect(0, 0, 0, 0)  # a finger anywhere else closes the hit list
+                    self.close_popup()  # a finger anywhere else closes the list or menu
                 if self.ui_finger < 0 and self.layout.hit(e.x, e.y, self.popup) != HIT_NONE:
                     self.ui_finger = e.id
                     self.ui_x = e.x
@@ -336,7 +535,9 @@ struct EditorMode(GameMode):
         for s in samples:
             self._controls(s)
         self.journal.run_requests[Standard](self.ed)
-        if self.ed.playing:
+        if not self.ed.playing:
+            self.frozen = False
+        elif not self.frozen:
             _ = self.line("tick 1")
 
     def _controls(mut self, s: PointerSample) raises:
@@ -360,8 +561,8 @@ struct EditorMode(GameMode):
                 continue
             var label = rail_label(i)
             var enabled = True
-            if i == RAIL_BRUSH or i == RAIL_MARQUEE:
-                enabled = False  # tiles and box selection come in steps 6 and 4
+            if i == RAIL_MARQUEE:
+                enabled = False  # box selection comes in step 4
             elif i == RAIL_UNDO:
                 enabled = self.ed.can_undo() and not self.ed.playing
             elif i == RAIL_REDO:
@@ -374,14 +575,20 @@ struct EditorMode(GameMode):
                 self._rail(i)
         var status = String(len(self.ed.world.bodies())) + " 個 · 選 " + String(len(self.ed.selection))
         if self.ed.playing:
-            status += " · 試玩中"
+            status += " · 已凍結" if self.frozen else " · 試玩中"
         if lay.status.w > 0:
             self.ui.list.fill(lay.status, Color(0.0, 0.0, 0.0, 0.55))
             self.ui.label(Rect(lay.status.x + 8 * k, lay.status.y, lay.status.w - 8 * k, lay.status.h), status)
+        self._top(lay)
+        if lay.strip.w > 0:
+            self._strip(lay)
         if lay.panel.w > 0:
             self._panel(lay)
         if self.popup.w > 0:
-            self._hit_list(k)
+            if self.pop == POP_HITS:
+                self._hit_list(k)
+            else:
+                self._menu(k)
         self.ui.end_frame()
         self._keep_overlay()
 
@@ -398,11 +605,134 @@ struct EditorMode(GameMode):
             self.ed.request("stop" if self.ed.playing else "play")
         elif i == RAIL_SELECT:
             self.tool = RAIL_SELECT
+        elif i == RAIL_BRUSH:
+            self.tool = RAIL_BRUSH
         self._log_click("rail " + rail_label(i))
+
+    def _top(mut self, lay: A2Layout) raises:
+        """篩選, 凍結, 地圖, 更多 (the status chip is drawn with the rail)."""
+        var k = lay.k
+        for i in range(TOP_COUNT):
+            var r = lay.top[i]
+            if i == TOP_STATUS or r.w <= 0:
+                continue
+            var on = (i == TOP_FILTER and self.panel_open and self.filter_open) or (i == TOP_FREEZE and self.frozen) or (i == TOP_MORE and self.pop == POP_MORE)
+            if on:
+                self.ui.list.fill(Rect(r.x - 2 * k, r.y - 2 * k, r.w + 4 * k, r.h + 4 * k), self.ui.theme.accent)
+            var enabled = i != TOP_MAP and (i != TOP_FREEZE or self.ed.playing)  # 地圖: a streamed world (not in the editor yet)
+            if self.ui.button(r, top_label(i), enabled):
+                if i == TOP_FILTER:
+                    if self.panel_open and self.filter_open:
+                        self.panel_open = False
+                    else:
+                        self.panel_open = True
+                        self.filter_open = True
+                elif i == TOP_FREEZE:
+                    self.frozen = not self.frozen
+                elif i == TOP_MORE:
+                    if self.pop == POP_MORE:
+                        self.close_popup()
+                    else:
+                        self.pop = POP_MORE
+                        var w = min(MENU_W_DP * k, lay.width)
+                        var x = r.x + r.w - w if not lay.mirror else r.x
+                        x = min(max(x, Float32(0)), lay.width - w)
+                        self.popup = Rect(x, r.y + r.h + 4 * k, w, min(Float32(4) * ROW_DP * k + 16 * k, lay.height - r.y - r.h - 4 * k))
+                self._log_click("top " + top_label(i))
+
+    def _strip(mut self, lay: A2Layout) raises:
+        """The asset strip: a tap takes the brush with that asset; a second tap goes back to select."""
+        var k = lay.k
+        self.ui.list.fill(lay.strip, RAIL_COLOR)
+        for i in range(STRIP_COUNT):
+            var r = lay.strip_buttons[i]
+            if r.w <= 0:
+                continue
+            if self.tool == RAIL_BRUSH and i == self.asset:
+                self.ui.list.fill(Rect(r.x - 2 * k, r.y - 2 * k, r.w + 4 * k, r.h + 4 * k), self.ui.theme.accent)
+            if self.ui.button(r, asset_label(i), i != ASSET_IMPORT):  # 匯入: assets come with step 6
+                if self.tool == RAIL_BRUSH and i == self.asset:
+                    self.tool = RAIL_SELECT
+                else:
+                    self.asset = i
+                    self.tool = RAIL_BRUSH
+                self._log_click("asset " + asset_label(i))
+
+    def _menu(mut self, k: Float32) raises:
+        """A body's menu, empty space's menu or 更多: one row per item."""
+        var r = self.popup
+        self.ui.list.fill(r, PANEL_COLOR)
+        self.ui.list.stroke(r, self.ui.theme.border, 1)
+        var row = ROW_DP * k
+        var n = Int((r.h - 16 * k) / row)
+        var labels = List[String]()
+        var enabled = List[Bool]()
+        var can_paste = self.clipboard >= 0 and self.ed.world.is_alive(self.clipboard)
+        if self.pop == POP_BODY:
+            if not self.ed.world.is_alive(self.menu_body):
+                self.close_popup()
+                return
+            var rec = body_record(self.ed.world, self.menu_body)
+            labels.append(body_name(rec.kind, self.menu_body) + " · " + _fixed(Float64(rec.pos[0])) + ", " + _fixed(Float64(rec.pos[1])) + ", " + _fixed(Float64(rec.pos[2])))
+            enabled.append(False)
+            for t in ["複製", "貼上", "刪除"]:
+                labels.append(t)
+            enabled.append(True)
+            enabled.append(can_paste)
+            enabled.append(not self.ed.playing)
+            if len(self.popup_hits) >= 2:
+                labels.append("手指下 " + String(len(self.popup_hits)) + " 個")
+                enabled.append(True)
+        elif self.pop == POP_SPACE:
+            labels.append("貼上")
+            enabled.append(can_paste)
+            labels.append("放" + asset_label(self.asset))
+            enabled.append(not self.ed.playing)
+        else:
+            labels.append("顯示素材條" if self.strip_hidden else "隱藏素材條")
+            enabled.append(True)
+            labels.append("工具列放右邊" if not self.mirror else "工具列放左邊")
+            enabled.append(True)
+            labels.append("快捷鍵")
+            enabled.append(False)  # step 9
+            labels.append("載入 bug 回報")
+            enabled.append(False)  # step 17
+        for i in range(min(n, len(labels))):
+            var rr = Rect(r.x + 8 * k, r.y + 8 * k + Float32(i) * row, r.w - 16 * k, row - 2 * k)
+            if self.pop == POP_BODY and i == 0:
+                self.ui.label(rr, labels[i])
+                continue
+            if self.ui.button(rr, labels[i], enabled[i]):
+                self._menu_pick(labels[i])
+                return
+
+    def _menu_pick(mut self, label: String) raises:
+        var kind = self.pop
+        self.close_popup()
+        self._log_click("menu " + label)
+        if label == "複製":
+            self.clipboard = self.menu_body
+        elif label == "貼上":
+            self.paste(self.menu_x, self.menu_y)
+        elif label == "刪除":
+            self.ed.request("delete_body " + String(self.menu_body))
+        elif label.startswith("手指下"):
+            self.pop = POP_HITS
+            self.popup = self.layout.popup_at(self.menu_x, self.menu_y, len(self.popup_hits))
+            self._log_click("hit_list " + String(len(self.popup_hits)))
+        elif kind == POP_SPACE:
+            self.place(self.asset, self.menu_x, self.menu_y)
+        elif label == "隱藏素材條" or label == "顯示素材條":
+            self.strip_hidden = not self.strip_hidden
+        elif label == "工具列放右邊" or label == "工具列放左邊":
+            self.mirror = not self.mirror
 
     def _panel(mut self, lay: A2Layout) raises:
         var k = lay.k
         self.ui.list.fill(lay.panel, PANEL_COLOR)
+        if self.filter_open:
+            self._filter(lay)
+            return
         for i in range(TAB_COUNT):
             var on = i == self.tab
             if on:
@@ -440,6 +770,40 @@ struct EditorMode(GameMode):
                 self.ed.request("select " + String(hs[picked]))
                 self._log_click("list " + String(hs[picked]))
 
+    def _filter(mut self, lay: A2Layout) raises:
+        """The filter in the panel: per kind 可選, 鎖住 or 隱藏 (view state, not journaled)."""
+        var k = lay.k
+        var t0 = lay.tabs[0]
+        var last = lay.tabs[TAB_COUNT - 1]
+        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "篩選器：哪些點得到、看得到")
+        if self.ui.button(lay.close, "關"):
+            self.panel_open = False
+            self.filter_open = False
+            self._log_click("close")
+        var c = lay.content
+        var row = ROW_DP * k
+        var name_w = min(Float32(64) * k, c.w / 4)
+        var bw = (c.w - name_w) / 3
+        var changed = False
+        for i in range(FILTER_COUNT):
+            var y = c.y + Float32(i) * row
+            if y + row > c.y + c.h + Float32(0.001):
+                break
+            self.ui.label(Rect(c.x, y, name_w, row - 4 * k), filter_label(i))
+            for v in range(3):
+                var r = Rect(c.x + name_w + Float32(v) * bw, y, bw - 4 * k, row - 4 * k)
+                if self.filter[i] == v:
+                    self.ui.list.fill(Rect(r.x - 2 * k, r.y - 2 * k, r.w + 4 * k, r.h + 4 * k), self.ui.theme.accent)
+                if self.ui.button(r, vis_label(v)):
+                    self.filter[i] = v
+                    changed = True
+                    self._log_click("filter " + filter_label(i) + " " + vis_label(v))
+        if changed:  # a selected body the filter now locks or hides is let go
+            for h in self.ed.selection:
+                if self.ed.world.is_alive(h) and self.visibility(h) != VIS_PICK:
+                    self.ed.request("deselect")
+                    break
+
     def _hit_list(mut self, k: Float32) raises:
         var r = self.popup
         self.ui.list.fill(r, PANEL_COLOR)
@@ -453,8 +817,9 @@ struct EditorMode(GameMode):
             if self.ui.button(rr, body_name(rec.kind, hit.handle) + " · " + _fixed(Float64(hit.t)) + " m"):
                 self.ed.request("select " + String(hit.handle))
                 self.panel_open = True
+                self.filter_open = False
                 self.tab = TAB_PROPS
-                self.popup = Rect(0, 0, 0, 0)
+                self.close_popup()
                 self._log_click("hit_list_pick " + String(hit.handle))
                 return
 
@@ -478,6 +843,8 @@ struct EditorMode(GameMode):
     def scene(mut self) raises -> List[DrawItem]:
         var out = List[DrawItem]()
         for hb in self.ed.world.bodies():
+            if self.visibility(hb) == VIS_HIDE:
+                continue
             var rec = body_record(self.ed.world, hb)
             var color = SELECTED_COLOR if self.ed.is_selected(hb) else (STATIC_COLOR if rec.is_static else BODY_COLOR)
             var kind = 1 if rec.kind == BODY_SPHERE else 0
@@ -555,7 +922,9 @@ struct EditorMode(GameMode):
 
     def ui_report(self) -> String:
         """JSON: the window and its density, whether it is portrait, the panel and its tab, the rail button side and
-        whether all six fit, the scene's share of the window, the hit list and what the controls did."""
+        whether all six fit, the scene's share of the window, the tool and asset, left-hand mode, the strip, freeze, the
+        filter, the clipboard, the open list or menu (`pop`, POP_*), where each control is (`rects`, window pixels, so a
+        check can tap them) and what the controls did."""
         var lay = self.layout.copy()
         var out = String('{"w":') + String(lay.width) + String(',"h":') + String(lay.height) + String(',"k":') + String(lay.k)
         var ins = self.env.insets
@@ -564,11 +933,25 @@ struct EditorMode(GameMode):
         out += String(',"panel":') + ("true" if self.panel_open else "false") + String(',"tab":') + String(self.tab)
         out += String(',"target":') + String(lay.target) + String(',"fits":') + ("true" if lay.fits else "false")
         out += String(',"scene_share":') + String(lay.scene_share())
+        out += String(',"tool":') + String(self.tool) + String(',"asset":') + String(self.asset)
+        out += String(',"mirror":') + ("true" if self.mirror else "false")
+        out += String(',"strip":') + ("true" if lay.strip.w > 0 else "false")
+        out += String(',"strip_hidden":') + ("true" if self.strip_hidden else "false")
+        out += String(',"frozen":') + ("true" if self.frozen else "false")
+        out += String(',"filter_open":') + ("true" if self.filter_open else "false")
+        out += String(',"filter":[')
+        for i in range(FILTER_COUNT):
+            out += ("," if i > 0 else "") + String(self.filter[i])
+        out += String('],"clipboard":') + String(self.clipboard) + String(',"pop":') + String(self.pop)
         out += String(',"popup":[')
-        if self.popup.w > 0:
+        if self.popup.w > 0 and self.pop == POP_HITS:
             for i in range(len(self.popup_hits)):
                 out += ("," if i > 0 else "") + String(self.popup_hits[i].handle)
-        out += String('],"clicks":[')
+        out += String('],"rects":{"rail":') + _rects(lay.rail_buttons) + String(',"top":') + _rects(lay.top)
+        out += String(',"strip":') + _rects(lay.strip_buttons) + String(',"tabs":') + _rects(lay.tabs)
+        out += String(',"close":') + _rect(lay.close) + String(',"panel":') + _rect(lay.panel)
+        out += String(',"scene":') + _rect(lay.scene) + String(',"popup":') + _rect(self.popup) + String('}')
+        out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])
         return out + "]}"

@@ -7,13 +7,20 @@ each one. Picking: rays against boxes and spheres from outside, inside and behin
 drawn. The module: a tap selects the nearest body and opens the panel, a tap on empty space clears the selection, a long
 press over a stack lists it near to far and a row selects one, the rail's undo, redo and play, tabs, the close button,
 a tap pressed and released inside one frame, a cancelled press, a finger that leaves a control, portrait, and the
-entity list with 10000 bodies (time per frame printed). Writes build/editor_layout_native.json for the browser check."""
+entity list with 10000 bodies (time per frame printed). Step 3b: the top row (and what it drops on small windows), the
+asset strip, left-hand mode at every size (every control the mirror of the right-hand one, the cut-out still avoided);
+the brush placing assets on the ground and on bodies, above the horizon, undone in one step; a body's menu (copy,
+paste as one `duplicate_body` keeping shape and rotation, delete, paste of a deleted body refused), empty space's menu;
+the filter (hidden bodies not drawn, locked ones not picked, a selected body let go); freeze; 更多 hiding the strip and
+mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time printed). Writes
+build/editor_layout_native.json for the browser check."""
 from editor.a2_layout import (
-    A2Layout, HIT_CLOSE, HIT_NONE, HIT_PANEL, HIT_POPUP, HIT_RAIL, HIT_STATUS, HIT_TAB, MIN_TARGET_DP, PANEL_W_DP, RAIL_COUNT,
-    RAIL_PLAY, RAIL_REDO, RAIL_UNDO, TAB_COUNT, TAB_ENTITIES, TARGET_DP,
+    A2Layout, HIT_CLOSE, HIT_NONE, HIT_PANEL, HIT_POPUP, HIT_RAIL, HIT_STATUS, HIT_STRIP, HIT_TAB, HIT_TOP, MIN_TARGET_DP,
+    PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_COUNT, TAB_ENTITIES,
+    TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE, TOP_STATUS,
 )
-from editor.editor_mode import EditorMode
-from embed.scene_io import body_record
+from editor.editor_mode import EditorMode, POP_BODY, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
+from embed.scene_io import BODY_BOX, body_record
 from editor.pick import NO_HIT, pixel_hits, ray_box, ray_sphere
 from game.camera_view import View
 from game.game_input import GameInput
@@ -60,8 +67,12 @@ def controls(l: A2Layout) -> List[Rect]:
     for r in l.rail_buttons:
         if r.w > 0:
             out.append(r)
-    if l.status.w > 0:
-        out.append(l.status)
+    for r in l.top:
+        if r.w > 0:
+            out.append(r)
+    for r in l.strip_buttons:
+        if r.w > 0:
+            out.append(r)
     for r in l.tabs:
         out.append(r)
     if l.close.w > 0:
@@ -73,8 +84,9 @@ def center(r: Rect) -> Tuple[Float32, Float32]:
     return (r.x + r.w / 2, r.y + r.h / 2)
 
 
-def check_layout(mut c: Check, name: String, w: Float32, h: Float32, k: Float32, ins: Insets, panel: Bool, want_fits: Bool):
-    var l = A2Layout(w, h, k, ins, panel)
+def check_layout(mut c: Check, name: String, w: Float32, h: Float32, k: Float32, ins: Insets, panel: Bool, want_fits: Bool,
+                 strip: Bool = False, mirror: Bool = False):
+    var l = A2Layout(w, h, k, ins, panel, strip, mirror)
     var cs = controls(l)
     var ok_in = True
     var ok_size = True
@@ -99,6 +111,26 @@ def check_layout(mut c: Check, name: String, w: Float32, h: Float32, k: Float32,
     if l.status.w > 0:
         var p = center(l.status)
         ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_STATUS
+    for i in range(len(l.top)):
+        if i != TOP_STATUS and l.top[i].w > 0:
+            var p = center(l.top[i])
+            ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_TOP + i
+    for i in range(len(l.strip_buttons)):
+        if l.strip_buttons[i].w > 0:
+            var p = center(l.strip_buttons[i])
+            ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_STRIP + i
+    if mirror and l.scene.w > 0:  # the right-hand layout with the insets swapped, reflected
+        var ri = Insets(ins.right, ins.top, ins.left, ins.bottom)
+        var rh = A2Layout(w, h, k, ri, panel, strip, False)
+        var same = True
+        for i in range(len(l.rail_buttons)):
+            same = same and abs(l.rail_buttons[i].x - (w - rh.rail_buttons[i].x - rh.rail_buttons[i].w)) < 0.01 and l.rail_buttons[i].y == rh.rail_buttons[i].y
+        for i in range(len(l.top)):
+            same = same and abs(l.top[i].x - (w - rh.top[i].x - rh.top[i].w)) < 0.01 and l.top[i].w == rh.top[i].w
+        for i in range(len(l.strip_buttons)):
+            same = same and abs(l.strip_buttons[i].x - (w - rh.strip_buttons[i].x - rh.strip_buttons[i].w)) < 0.01
+        same = same and abs(l.panel.x - (w - rh.panel.x - rh.panel.w)) < 0.01 and abs(l.scene.x - (w - rh.scene.x - rh.scene.w)) < 0.01
+        c.ok(same and l.rail.x + l.rail.w == w, name + ": every control is the right-hand one reflected, the rail at the right edge")
     if l.scene.w > 0:  # the scene's bottom right corner is no control
         ok_hit = ok_hit and l.hit(l.scene.x + l.scene.w - 2, l.scene.y + l.scene.h - 2) == HIT_NONE
     c.ok(ok_in, name + ": controls inside the safe area")
@@ -121,6 +153,34 @@ def layouts(mut c: Check):
     check_layout(c, "480x280 too short", 480, 280, 1, none, True, False)
     check_layout(c, "7680x4320", 7680, 4320, 1, none, True, True)
     check_layout(c, "1280x800 tablet at 2", 2560, 1600, 2, Insets(0, 48, 0, 0), True, True)
+    check_layout(c, "844x390 strip", 844, 390, 1, none, False, True, True)
+    check_layout(c, "844x390 strip, cut-out 40 right", 844, 390, 1, Insets(0, 0, 40, 0), False, True, True)
+    check_layout(c, "568x320 strip", 568, 320, 1, none, False, True, True)
+    check_layout(c, "480x280 strip too short", 480, 280, 1, none, False, False, True)
+    check_layout(c, "2400x1080 at 2.625 strip", 2400, 1080, 2.625, Insets(105, 0, 0, 0), False, True, True)
+    check_layout(c, "mirror 844x390 strip, cut-out 40", 844, 390, 1, Insets(40, 0, 0, 0), False, True, True, True)
+    check_layout(c, "mirror 844x390 panel, cut-out 40", 844, 390, 1, Insets(40, 0, 0, 0), True, True, False, True)
+    check_layout(c, "mirror 568x320 panel", 568, 320, 1, none, True, True, False, True)
+    check_layout(c, "mirror 2400x1080 at 2.625", 2400, 1080, 2.625, Insets(0, 0, 105, 0), False, True, True, True)
+    var st = A2Layout(844, 390, 1, Insets.none(), False, True, False)
+    c.ok(st.strip.x == 768 and st.strip_buttons[0].x == 778 and st.strip_buttons[5].y == 306 and st.scene.x + st.scene.w == 768, "844x390 strip: x 768-844, buttons at x 778, the sixth at y 306")
+    var all_top = True
+    for r in st.top:
+        all_top = all_top and r.w > 0
+    c.ok(all_top and st.top[TOP_FILTER].x == 84 and st.top[TOP_MORE].x + st.top[TOP_MORE].w == 452, "844x390: the whole top row, 篩選 at x 84, 更多 ends at x 452")
+    var small = A2Layout(568, 320, 1, Insets.none(), True)
+    var kept = String()
+    for i in range(TOP_COUNT):
+        if small.top[i].w > 0:
+            kept += String(i)
+    c.ok(small.top[TOP_MORE].w > 0 and small.top[TOP_MAP].w == 0 and small.top[TOP_MORE].x + small.top[TOP_MORE].w <= small.panel.x, "568x320 with the panel: 更多 kept, 地圖 dropped first (kept " + kept + ")")
+    var tiny = A2Layout(200, 150, 1, Insets.none(), True)
+    var any_top = False
+    for r in tiny.top:
+        any_top = any_top or r.w > 0
+    c.ok(not any_top, "200x150 with the panel: no room, no top row")
+    var mi = A2Layout(844, 390, 1, Insets(40, 0, 0, 0), False, True, True)
+    c.ok(mi.strip.x == 0 and mi.strip.w == 116 and mi.rail.x == 768 and mi.top[TOP_FILTER].x > mi.top[TOP_MORE].x, "mirror, cut-out 40 left: strip x 0-116 (the cut-out stays empty), rail x 768-844, the top row reversed")
     var l = A2Layout(844, 390, 1, Insets.none(), True)
     c.ok(l.panel.x == 844 - PANEL_W_DP and l.panel.w == PANEL_W_DP, "844x390 panel at x 497, as on the boards")
     c.ok(l.target == TARGET_DP and l.rail_buttons[5].y == 306, "844x390: 56 dp buttons, the sixth at y 306")
@@ -300,7 +360,10 @@ def module(mut c: Check) raises -> String:
     var view = View(r.mode.camera(), Real(844.0 / 390.0))
     var line_hits = pixel_hits(r.mode.ed.world, view, stack[0], stack[1], 844, 390)
     r.press(stack[0], stack[1], 700)
-    c.ok(len(r.mode.popup_hits) == len(line_hits) and len(line_hits) >= 2 and r.mode.popup.w > 0, "long press over " + String(len(line_hits)) + " bodies: the hit list")
+    c.ok(r.mode.pop == POP_BODY and r.mode.menu_body == line_hits[0].handle, "long press over a stack: the nearest body's menu")
+    var more_row = r.mode.popup
+    r.tap(more_row.x + more_row.w / 2, more_row.y + 8 + 4 * 56 + 27)
+    c.ok(len(r.mode.popup_hits) == len(line_hits) and len(line_hits) >= 2 and r.mode.popup.w > 0, "its 手指下 " + String(len(line_hits)) + " 個 row: the hit list")
     var ordered = True
     for i in range(1, len(r.mode.popup_hits)):
         ordered = ordered and r.mode.popup_hits[i - 1].t <= r.mode.popup_hits[i].t
@@ -333,6 +396,229 @@ def module(mut c: Check) raises -> String:
     return ui^
 
 
+def ground_pixel(r: Run) raises -> Tuple[Float32, Float32]:
+    """A scene pixel whose only pickable body is the ground (hs[0])."""
+    var hs = r.mode.ed.world.bodies()
+    var sc = r.mode.layout.scene
+    var y = Float32(330)
+    var x = sc.x + 30
+    while x < sc.x + sc.w - 30:
+        var hits = r.mode.hits_at(x, y)
+        if len(hits) == 1 and hits[0].handle == hs[0]:
+            return (x, y)
+        x += 10
+    raise Error("no ground pixel")
+
+
+def empty_pixel(r: Run) raises -> Tuple[Float32, Float32]:
+    """A scene pixel with no body under it whose ray still meets the ground plane (beyond the ground box)."""
+    var sc = r.mode.layout.scene
+    var y = Float32(70)
+    while y < 200:
+        var x = sc.x + 30
+        while x < sc.x + sc.w - 30:
+            if r.mode.layout.hit(x, y) == HIT_NONE and len(r.mode.hits_at(x, y)) == 0 and r.mode.place_point(x, y)[0]:
+                return (x, y)
+            x += 10
+        y += 2
+    raise Error("no empty pixel")
+
+
+def row_at(r: Run, i: Int) -> Tuple[Float32, Float32]:
+    """The middle of row `i` of the open menu."""
+    var p = r.mode.popup
+    return (p.x + p.w / 2, p.y + 8 + Float32(i) * 56 + 27)
+
+
+def chrome_module(mut c: Check) raises:
+    print("module, step 3b")
+    var r = Run()
+    r.frames(2)
+    var hs = r.mode.ed.world.bodies()
+    var n0 = len(hs)
+    c.ok(r.mode.layout.strip.w > 0, "panel closed: the strip is open")
+    # the brush: an asset of the strip, then a tap on the ground
+    var a0 = center(r.mode.layout.strip_buttons[0])
+    r.tap(a0[0], a0[1])
+    c.ok(r.mode.tool == RAIL_BRUSH and r.mode.asset == 0, "a tap on 方塊: the brush with it")
+    var g = ground_pixel(r)
+    r.tap(g[0], g[1])
+    var added = r.mode.ed.world.bodies()
+    var last = r.mode.journal.lines[len(r.mode.journal.lines) - 1]
+    c.ok(len(added) == n0 + 1 and has(last, "add_box ") and has(last, " 0.50 ") and has(last, "0.5 0.5 0.5 1"), "brush on the ground: one box, its base on y = 0 (" + last + ")")
+    var box = added[len(added) - 1]
+    c.ok(abs(Float64(body_record(r.mode.ed.world, box).pos[1]) - 0.5) < 1e-6, "the box stands on the ground (y 0.5)")
+    c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == box and not r.mode.panel_open, "the placed box is selected; the panel stays closed")
+    # on top of a body: the ball asset where the tallest box is drawn
+    var a1 = center(r.mode.layout.strip_buttons[1])
+    r.tap(a1[0], a1[1])
+    c.ok(r.mode.asset == 1 and r.mode.tool == RAIL_BRUSH, "a tap on 球: the brush with the ball")
+    var top_box = hs[4]
+    var tp = r.screen_of(top_box)
+    var first = r.mode.hits_at(tp[0], tp[1])[0].handle
+    r.tap(tp[0], tp[1])
+    var ball = r.mode.ed.world.bodies()[len(r.mode.ed.world.bodies()) - 1]
+    c.ok(body_record(r.mode.ed.world, ball).kind != BODY_BOX and Float64(body_record(r.mode.ed.world, ball).pos[1]) > Float64(body_record(r.mode.ed.world, first).pos[1]), "brush on a body: the ball sits above the body under the finger")
+    # above the horizon: nothing placed
+    var n2 = len(r.mode.ed.world.bodies())
+    var sky = View(r.mode.camera(), Real(844.0 / 390.0)).unproject(Real(600), Real(20), 844, 390)
+    c.ok(sky.dir[1] > 0, "pixel (600, 20) looks above the horizon")
+    r.tap(600, 20)
+    c.ok(len(r.mode.ed.world.bodies()) == n2 and has(r.mode.clicks[len(r.mode.clicks) - 1], "place none"), "brush above the horizon: nothing placed")
+    # undo takes the ball back in one step
+    var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
+    r.tap(undo[0], undo[1])
+    c.ok(len(r.mode.ed.world.bodies()) == n2 - 1, "復原: the ball is gone in one step")
+    # a second tap on the asset goes back to select
+    a1 = center(r.mode.layout.strip_buttons[1])
+    r.tap(a1[0], a1[1])
+    c.ok(r.mode.tool == RAIL_SELECT, "a second tap on 球: back to select")
+    # the rail's brush takes the last asset again
+    var rb = center(r.mode.layout.rail_buttons[RAIL_BRUSH])
+    r.tap(rb[0], rb[1])
+    c.ok(r.mode.tool == RAIL_BRUSH and r.mode.asset == 1, "rail 畫筆: the brush with the last asset")
+    var rs = center(r.mode.layout.rail_buttons[RAIL_SELECT])
+    r.tap(rs[0], rs[1])
+    # a body's menu: rotate the placed box, copy it, paste it on the ground
+    _ = r.mode.line("rotate_body " + String(box) + " 0 0.3826834 0 0.9238795")
+    r.frame()
+    var bp = r.screen_of(box)
+    r.press(bp[0], bp[1], 700)
+    c.ok(r.mode.pop == POP_BODY and r.mode.menu_body == box, "long press on a body standing on the ground: its menu (the ground behind it is row 4)")
+    c.ok(r.mode.layout.strip.w == 0, "a menu is open: the strip closes")
+    var row = row_at(r, 1)
+    r.tap(row[0], row[1])
+    c.ok(r.mode.clipboard == box and r.mode.pop == POP_NONE, "複製: the clipboard holds the box")
+    g = ground_pixel(r)
+    r.press(g[0], g[1], 700)
+    c.ok(r.mode.pop == POP_BODY and r.mode.menu_body == hs[0], "long press on the ground: the ground's menu")
+    var n3 = len(r.mode.ed.world.bodies())
+    row = row_at(r, 2)
+    r.tap(row[0], row[1])
+    last = r.mode.journal.lines[len(r.mode.journal.lines) - 1]
+    var copy = r.mode.ed.world.bodies()[len(r.mode.ed.world.bodies()) - 1]
+    var src = body_record(r.mode.ed.world, box)
+    var dst = body_record(r.mode.ed.world, copy)
+    c.ok(len(r.mode.ed.world.bodies()) == n3 + 1 and has(last, "duplicate_body " + String(box) + " "), "貼上: one duplicate_body line (" + last + ")")
+    c.ok(dst.size[0] == src.size[0] and dst.size[1] == src.size[1] and dst.rot.y == src.rot.y and dst.rot.w == src.rot.w and dst.mass == src.mass, "the copy keeps the shape, rotation and mass")
+    c.ok(abs(Float64(dst.pos[1]) - 0.5) < 1e-6, "the copy stands on the ground")
+    r.tap(undo[0], undo[1])
+    c.ok(len(r.mode.ed.world.bodies()) == n3, "復原: the copy is gone in one step")
+    # 放 <asset> from empty space's menu (no body under the finger, the ground plane beyond the ground box)
+    var e = empty_pixel(r)
+    r.press(e[0], e[1], 700)
+    c.ok(r.mode.pop == POP_SPACE, "long press where no body is: empty space's menu")
+    row = row_at(r, 1)
+    r.tap(row[0], row[1])
+    c.ok(len(r.mode.ed.world.bodies()) == n3 + 1 and has(r.mode.journal.lines[len(r.mode.journal.lines) - 1], "add_sphere"), "放球 from empty space's menu: a ball")
+    r.tap(undo[0], undo[1])
+    # delete from the menu, undo, then delete again: paste of a deleted body is refused
+    bp = r.screen_of(box)
+    r.press(bp[0], bp[1], 700)
+    row = row_at(r, 3)
+    r.tap(row[0], row[1])
+    c.ok(not r.mode.ed.world.is_alive(box), "刪除: the box is gone")
+    r.tap(undo[0], undo[1])
+    c.ok(r.mode.ed.world.is_alive(box), "復原: it is back with the same handle")
+    _ = r.mode.line("delete_body " + String(box))
+    r.frame()
+    var n4 = len(r.mode.ed.world.bodies())
+    var lines = len(r.mode.journal.lines)
+    r.press(g[0], g[1], 700)
+    row = row_at(r, 2)
+    r.tap(row[0], row[1])
+    c.ok(len(r.mode.ed.world.bodies()) == n4 and len(r.mode.journal.lines) == lines, "貼上 of a deleted body: disabled, nothing happens")
+    c.ok(not r.mode.line("duplicate_body " + String(box) + " 0 1 0"), "duplicate_body of a deleted body is refused")
+    # the filter
+    var f = center(r.mode.layout.top[TOP_FILTER])
+    r.tap(f[0], f[1])
+    c.ok(r.mode.panel_open and r.mode.filter_open, "篩選: the filter in the panel")
+    var cc = r.mode.layout.content
+    var bw = (cc.w - min(Float32(64), cc.w / 4)) / 3
+    var name_w = min(Float32(64), cc.w / 4)
+    # 動態 (row 1) locked: a tap on the tallest box picks what is behind it, never a dynamic body
+    r.tap(cc.x + name_w + bw * 1 + bw / 2, cc.y + 56 + 26)
+    c.ok(r.mode.filter[1] == VIS_LOCK, "動態 → 鎖住")
+    var draw_all = len(r.mode.scene())
+    tp = r.screen_of(hs[4])
+    var cl = center(r.mode.layout.close)
+    r.tap(cl[0], cl[1])
+    r.tap(tp[0], tp[1])
+    var picked_dynamic = False
+    for h in r.mode.ed.selection:
+        picked_dynamic = picked_dynamic or not body_record(r.mode.ed.world, h).is_static
+    c.ok(not picked_dynamic, "動態 locked: a tap on a box does not pick it")
+    c.ok(draw_all == len(r.mode.ed.world.bodies()), "locked bodies are still drawn (" + String(draw_all) + ")")
+    # 靜態 (row 0) hidden: not drawn; the selected ground is let go
+    r.tap(f[0], f[1])
+    cc = r.mode.layout.content
+    _ = r.mode.line("select " + String(hs[0]))
+    r.frame()
+    r.tap(cc.x + name_w + bw * 2 + bw / 2, cc.y + 26)
+    r.frames(2)
+    c.ok(r.mode.filter[0] == VIS_HIDE and len(r.mode.scene()) == len(r.mode.ed.world.bodies()) - 1, "靜態 → 隱藏: the ground is not drawn")
+    c.ok(len(r.mode.ed.selection) == 0, "the selected ground is let go")
+    r.tap(cc.x + name_w + bw / 2, cc.y + 26)
+    r.tap(cc.x + name_w + bw / 2, cc.y + 56 + 26)
+    c.ok(r.mode.filter[0] == VIS_PICK and r.mode.filter[1] == VIS_PICK, "both back to 可選")
+    cl = center(r.mode.layout.close)
+    r.tap(cl[0], cl[1])
+    # freeze: disabled until play; while playing the world stops
+    var fz = center(r.mode.layout.top[TOP_FREEZE])
+    r.tap(fz[0], fz[1])
+    c.ok(not r.mode.frozen, "凍結 before play: disabled")
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    r.tap(fz[0], fz[1])
+    var t0 = r.mode.ed.world.tick
+    r.frames(10)
+    c.ok(r.mode.frozen and r.mode.ed.world.tick == t0, "凍結 while playing: no tick for 10 frames")
+    r.tap(fz[0], fz[1])
+    var t1 = r.mode.ed.world.tick
+    r.frames(10)
+    c.ok(r.mode.ed.world.tick == t1 + 10, "凍結 again: 10 ticks in 10 frames")
+    r.tap(play[0], play[1])
+    c.ok(not r.mode.ed.playing and not r.mode.frozen, "停止: not playing, not frozen")
+    # 更多: hide the strip, then left-hand mode
+    var more = center(r.mode.layout.top[TOP_MORE])
+    r.tap(more[0], more[1])
+    c.ok(r.mode.pop == POP_MORE and r.mode.popup.x + r.mode.popup.w <= 844.01, "更多: the menu, inside the window")
+    row = row_at(r, 0)
+    r.tap(row[0], row[1])
+    r.frame()
+    c.ok(r.mode.strip_hidden and r.mode.layout.strip.w == 0 and r.mode.layout.scene.x + r.mode.layout.scene.w == 844, "隱藏素材條: the scene reaches the right edge")
+    r.tap(more[0], more[1])
+    row = row_at(r, 1)
+    r.tap(row[0], row[1])
+    r.frame()
+    c.ok(r.mode.mirror and r.mode.layout.rail.x + r.mode.layout.rail.w == 844, "工具列放右邊: the rail at the right edge")
+    play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    c.ok(r.mode.ed.playing and play[0] > 700, "the mirrored 試玩 (x " + String(play[0]) + ") plays")
+    r.tap(play[0], play[1])
+    more = center(r.mode.layout.top[TOP_MORE])
+    r.tap(more[0], more[1])
+    c.ok(r.mode.popup.x >= 0 and r.mode.popup.x + r.mode.popup.w <= 844.01, "mirrored 更多 menu inside the window")
+    row = row_at(r, 0)
+    r.tap(row[0], row[1])
+    r.frame()
+    c.ok(r.mode.layout.strip.w > 0 and r.mode.layout.strip.x == 0, "顯示素材條 in left-hand mode: the strip at the left edge")
+    # a long press in left-hand mode: the menu stays inside the scene
+    g = ground_pixel(r)
+    r.press(g[0], g[1], 700)
+    var pp = r.mode.popup
+    var sc = r.mode.layout.scene
+    c.ok(r.mode.pop == POP_BODY and pp.x >= sc.x - 0.01 and pp.x + pp.w <= sc.x + sc.w + 0.01, "left-hand mode: a menu inside the scene")
+    # portrait closes a menu
+    r.w = 390
+    r.h = 844
+    r.frame()
+    c.ok(r.mode.pop == POP_NONE and r.mode.popup.w == 0, "portrait closes the menu")
+    r.w = 844
+    r.h = 390
+    r.frames(2)
+
+
 def big_list(mut c: Check) raises:
     print("10000 bodies")
     var r = Run()
@@ -347,6 +633,19 @@ def big_list(mut c: Check) raises:
     print("    a frame with the entity list of", len(r.mode.ed.world.bodies()), "bodies:", ms, "ms")
     c.ok(len(r.mode.ed.world.bodies()) == 10007, "10007 bodies listed")
     c.ok(r.mode.drawn.count() < 400, "only the visible rows are drawn (" + String(r.mode.drawn.count()) + " draw commands)")
+    r.mode.panel_open = False
+    r.mode.tool = RAIL_BRUSH
+    r.frames(2)
+    var g = ground_pixel(r)
+    var n = len(r.mode.ed.world.bodies())
+    var t1 = perf_counter_ns()
+    r.tap(g[0], g[1])
+    var ms2 = Float64(perf_counter_ns() - t1) / 1e6
+    print("    a brush tap among", n, "bodies, 21 frames with it:", ms2, "ms")
+    c.ok(len(r.mode.ed.world.bodies()) == n + 1, "a brush tap among 10007 bodies places one")
+    var t2 = perf_counter_ns()
+    var hits = r.mode.hits_at(g[0], g[1])
+    print("    one ray against", n + 1, "bodies:", Float64(perf_counter_ns() - t2) / 1e6, "ms,", len(hits), "hits")
 
 
 def main() raises:
@@ -354,6 +653,7 @@ def main() raises:
     layouts(c)
     picking(c)
     var ui = module(c)
+    chrome_module(c)
     big_list(c)
     with open("build/editor_layout_native.json", "w") as f:
         f.write(ui)
