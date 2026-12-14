@@ -179,9 +179,25 @@ def android_app_storage(root: Path, t: dict) -> tuple[bool, str]:
     return (not bad, f"external storage used at {bad}" if bad else "no external-storage API or permission")
 
 
+def licenses_screen(root: Path, t: dict) -> tuple[bool, str]:
+    """Google asks an app that uses Play services to show the open-source notices inside the app (#370): the screen
+    exists (ui/licenses.mojo), the module exports the calls that feed and open it, and both shells load the notices."""
+    need = [
+        ("ui/licenses.mojo", "struct LicensesView"),
+        ("app/main.mojo", "def app_load_notices("),
+        ("app/main.mojo", "def app_licenses("),
+        ("shell/native/w2c_android.c", "app_load_notices"),
+        ("shell/native/w2c_android.c", "THIRD_PARTY_NOTICES.txt"),
+        ("shell/web/app.ts", "app_load_notices"),
+        ("scripts/android_apk.py", "def check_licenses("),
+    ]
+    missing = [f"{f}: `{w}`" for f, w in need if w not in _read(root, f)]
+    return not missing, f"missing {missing}" if missing else "the licenses screen, its exports, both shells load the notices, the emulator check"
+
+
 CHECKS = {f.__name__: f for f in (telemetry_opt_in, telemetry_numbers_only, privacy_inventory, network_hosts,
                                    web_same_origin, text_scale, rebinding, android_target_sdk, android_permissions,
-                                   android_app_storage)}
+                                   android_app_storage, licenses_screen)}
 
 
 def run_check(root: Path, name: str, signoff: Path, strict: bool) -> int:

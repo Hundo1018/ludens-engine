@@ -394,6 +394,8 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     if not (r["net"] and r["net"]["equal"]):
         problems.append(f"the WebSocket echo did not come back equal: {r['net']}")
     problems.extend(r["suspend"]["problems"])
+    r["licenses"] = check_licenses(adb, logcat, w, h, dp)
+    problems.extend(r["licenses"]["problems"])
     r["deviceProbe"] = run_device_probe(adb, problems)
     r["osProbe"] = run_os_probe(adb, problems)
     for p_ in problems:
@@ -435,6 +437,74 @@ def check_suspend(adb: str, tail: str, logcat) -> dict:
     print(f"  restore after a killed process {out['restore']} (hash at the suspend {sus[-1]['hash']})")
     if not m or out["restore"]["state"] != 2 or out["restore"]["hash"] != sus[-1]["hash"]:
         bad.append(f"a new process did not load the autosave to the hash of the suspend: {out['restore']} vs {sus[-1]}")
+    return out
+
+
+def check_licenses(adb: str, logcat, w: int, h: int, dp: float) -> dict:
+    """The licenses screen (#370) in the process check_suspend restored: the notices of the APK loaded (`LUDENS_NOTICES`),
+    the L key opens the screen, Page Down scrolls it, Back closes it, the pad's (c) button opens it again and a second
+    press closes it. Each step waits for the `LUDENS_LICENSES` line the shell logs when the screen opens or closes, and
+    every 30 frames while it is open."""
+    out: dict = {"problems": []}
+    bad = out["problems"]
+
+    def info(after: int, want_open: bool, secs: int = 30) -> dict | None:
+        t0 = time.time()
+        while time.time() - t0 < secs:
+            for m in re.finditer(r"LUDENS_LICENSES (\{.*\})", logcat()[after:]):
+                d = json.loads(m.group(1))
+                if d["open"] == want_open:
+                    return d
+            time.sleep(1)
+        return None
+
+    m = re.search(r"LUDENS_NOTICES (\{.*\})", logcat())
+    out["notices"] = json.loads(m.group(1)) if m else None
+    if not out["notices"] or out["notices"]["sections"] < 20 or out["notices"]["bytes"] < 100_000:
+        bad.append(f"the APK's notices were not loaded for the licenses screen: {out['notices']}")
+    steps = []
+    mark = len(logcat())
+    sh([adb, "shell", "input", "keyevent", "KEYCODE_L"])
+    opened = info(mark, True)
+    steps.append(("L", opened))
+    if opened:
+        time.sleep(1)
+        png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
+        (BUILD / "licenses.png").write_bytes(png)
+        out["screenshot_bytes"] = len(png)
+        for _ in range(3):
+            sh([adb, "shell", "input", "keyevent", "KEYCODE_PAGE_DOWN"])
+        time.sleep(2)
+        mark2 = len(logcat())
+        scrolled = info(mark2, True)
+        steps.append(("Page Down x3", scrolled))
+        if not scrolled or scrolled["pos"] <= 0:
+            bad.append(f"Page Down did not scroll the licenses: {scrolled}")
+        mark3 = len(logcat())
+        sh([adb, "shell", "input", "keyevent", "KEYCODE_BACK"])
+        closed = info(mark3, False)
+        steps.append(("Back", closed))
+        if not closed:
+            bad.append("Back did not close the licenses screen")
+        # the pad's (c) button: 44 dp, 124 dp from the right edge and 12 dp from the top (MainActivity's pad layout)
+        bx, by = int(w - (124 + 22) * dp), int((12 + 22) * dp)
+        mark4 = len(logcat())
+        sh([adb, "shell", "input", "tap", str(bx), str(by)])
+        again = info(mark4, True)
+        steps.append(("(c) tap", again))
+        mark5 = len(logcat())
+        sh([adb, "shell", "input", "tap", str(bx), str(by)])
+        shut = info(mark5, False)
+        steps.append(("(c) tap again", shut))
+        if not again or not shut:
+            bad.append(f"the pad's (c) button did not open and close the licenses: {again} {shut}")
+    else:
+        bad.append("the L key did not open the licenses screen")
+    out["steps"] = steps
+    for name, d in steps:
+        print(f"  licenses {name}: {d}")
+    if opened and (opened["sections"] < 20 or opened["glyphs"] <= 0 or opened["glyphs"] >= 8192):
+        bad.append(f"the licenses screen drew no text or more than the HUD's 8192 glyphs: {opened}")
     return out
 
 

@@ -220,3 +220,7 @@ jobs:
       - name: Frame-time overlay (F3) and frame counters in headless Chrome (#123)
         if: matrix.group == 'c'
         run: pixi run -e wasm perf-overlay-web
+
+      - name: "Licenses screen in headless Chrome (#370): L opens it, keys and wheel scroll it, Escape closes it, a 2 MB notices file stays under the HUD's glyph limit"
+        if: matrix.group == 'c'
+        run: pixi run -e wasm licenses-web -- --no-build

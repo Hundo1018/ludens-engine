@@ -30,6 +30,12 @@ kind = "auto"
 check = "android_app_storage"
 
 [[item]]
+id = "play.licenses-screen"
+title = "The open-source notices can be read inside the app (Play services apps): the licenses screen (#370)"
+kind = "auto"
+check = "licenses_screen"
+
+[[item]]
 id = "play.data-safety"
 title = "The Data safety form is filled from `scripts/compliance.py privacy` for this version"
 kind = "manual"

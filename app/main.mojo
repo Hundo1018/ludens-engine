@@ -40,7 +40,7 @@ from ui.geom import Rect
 from ui.immediate import KEY_NONE, Theme, Ui
 from geometry.vec import Real
 from game.camera_view import View
-from game.action_map import parse_source, slot_of
+from game.action_map import GAMEPADS, pad_button_key, parse_source, slot_of
 from game.controls import Controls
 from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
@@ -71,6 +71,10 @@ from app.ui_images import image_atlas_of
 from post_fx_frame import PostFxFrames
 from render import Renderer
 from sim import Sim, SAMPLE_RATE
+from ui.licenses import (
+    LicensesView, NAV_CLOSE, NAV_END, NAV_HOME, NAV_LINE_DOWN, NAV_LINE_UP, NAV_NEXT_SECTION, NAV_NONE, NAV_PAGE_DOWN, NAV_PAGE_UP,
+    NAV_PREV_SECTION,
+)
 from ui.loc import Localizer
 from ui.scale import UiEnv
 from ui.sdf_font import FontMetrics, SdfFont
@@ -198,6 +202,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var photo_want: Bool  # F8 or app_photo_capture: capture on the next drawn photo frame
     var photo_png: List[UInt8]  # the latest capture, until the page takes it (app_take_photo)
     var achievements: CheatGuard[LocalAchievements]  # refuses unlocks once the game reports a cheat (platform/achievements.mojo)
+    var licenses: LicensesView  # the third-party licenses screen (ui/licenses.mojo, #370): the host loads the notices (app_load_notices)
+    var lic_nav: Int  # the NAV_* of this frame's keys and buttons, taken in the step and used when the screen is drawn
+    var lic_dt_ms: Float32
+    var lic_wheel: Float32  # wheel notches since the screen was last drawn, positive = down
 
     def __init__(out self, selector: String, width: UInt32, height: UInt32) raises:
         self.boot = GPUBoot("ludens-engine")
@@ -307,6 +315,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.photo_want = False
         self.photo_png = List[UInt8]()
         self.achievements = CheatGuard[LocalAchievements](LocalAchievements())
+        self.licenses = LicensesView()
+        self.lic_nav = NAV_NONE
+        self.lic_dt_ms = 1000.0 / 60.0
+        self.lic_wheel = 0
 
     def __init__(out self, *, deinit move: Self):
         self.boot = move.boot^
@@ -414,6 +426,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.photo_want = move.photo_want
         self.photo_png = move.photo_png^
         self.achievements = move.achievements^
+        self.licenses = move.licenses^
+        self.lic_nav = move.lic_nav
+        self.lic_dt_ms = move.lic_dt_ms
+        self.lic_wheel = move.lic_wheel
 
     def take_export(mut self, out_ptr: UInt64, cap: UInt64) -> Int32:
         if self.export_file.byte_length() == 0 and self.mode == MODE_GAME and self.game:
@@ -689,6 +705,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """One frame of a game: read the keys, run the console's lines, step it (at most 0.1 s, so a hidden tab does not
         fast-forward), play its cues. With the console open the keys type into it; in photo mode the game is not
         stepped and the keys fly the free camera."""
+        self.lic_dt_ms = Float32(min(dt, 0.1) * 1000.0)
+        if self.licenses.is_open:
+            # kept until the screen is drawn: a host that draws only some frames (?offscreen) loses no key or wheel step
+            var nav = self._licenses_nav()
+            if nav != NAV_NONE:
+                self.lic_nav = nav
+            self.lic_wheel -= Float32(self.input.scroll_y)
         if self.input.is_key_just_pressed(KEY_GRAVE):
             self.console.toggle()
         elif self.console.open:
@@ -706,9 +729,20 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         frame.dt_ms = min(dt, 0.1) * 1000.0
         self.input_times.apply(frame)
         var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
+        # an action named `licenses` in the game's map opens and closes the licenses screen (#370); no game code needed
+        # not while the console is open: its keys are typing (L in a command)
+        var lic_key = not self.console.open and self.controls.actions.pressed("licenses")
+        if lic_key and self.licenses.is_open:
+            self.licenses.close()
+            input = GameInput()  # the press that closed it is not the game's
+        elif lic_key:
+            self.licenses.open()
+            self.lic_nav = NAV_NONE
+        if self.licenses.is_open:
+            return  # the game stands still under the screen, as in photo mode: no step, no game frame, no cues
         var touches = self.touches.frame(frame.dt_ms)
-        if self.console.open:
-            input = GameInput()  # the keys are typing
+        if self.console.open or self.licenses.is_open:
+            input = GameInput()  # the keys are typing, or reading the licenses
         input.touches = touches^
         input.touch_ms = self.touches.now_ms()
         input.audio = self.audio_clock
@@ -730,6 +764,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.set_ui_env(env)
         _ = self.loop.advance_input(m, input, min(dt, 0.1))
         self.services.send_all(m.service_requests())
+        if m.licenses_request():
+            self.licenses.open()
+            self.lic_nav = NAV_NONE
         self.controls.apply(input)
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
@@ -781,6 +818,62 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 top = max(top, steps[2 * i + 1])
             if top > 0 and self.haptics.rumble(0, top, top // 2, max(1, min(total, 5000))) == 0:
                 self.haptics_played += 1
+
+    def _licenses_nav(self) -> Int:
+        """This frame's keys and gamepad buttons as the licenses screen's NAV_*: Escape (Android's Back) or B closes it, the
+        arrows and the d-pad scroll by lines (Up / Down) or move between sections (Left / Right, the shoulder buttons), Page
+        Up / Down, Home and End."""
+        if self.input.is_key_just_pressed(256):  # Escape
+            return NAV_CLOSE
+        if self.input.is_key_just_pressed(266):
+            return NAV_PAGE_UP
+        if self.input.is_key_just_pressed(267) or self.input.is_key_just_pressed(32):  # Page Down, Space
+            return NAV_PAGE_DOWN
+        if self.input.is_key_just_pressed(268):
+            return NAV_HOME
+        if self.input.is_key_just_pressed(269):
+            return NAV_END
+        if self.input.is_key_just_pressed(263):
+            return NAV_PREV_SECTION
+        if self.input.is_key_just_pressed(262):
+            return NAV_NEXT_SECTION
+        if self.input.is_key_pressed(265):  # held: keeps scrolling
+            return NAV_LINE_UP
+        if self.input.is_key_pressed(264):
+            return NAV_LINE_DOWN
+        for d in range(GAMEPADS + 1):  # the gamepads and the on-screen pad (VPAD_DEVICE)
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 1))):  # B / circle
+                return NAV_CLOSE
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 4))):  # left shoulder
+                return NAV_PREV_SECTION
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 5))):
+                return NAV_NEXT_SECTION
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 6))):  # left trigger
+                return NAV_PAGE_UP
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 7))):
+                return NAV_PAGE_DOWN
+            if self.input.is_key_pressed(Int32(pad_button_key(d, 12))):
+                return NAV_LINE_UP
+            if self.input.is_key_pressed(Int32(pad_button_key(d, 13))):
+                return NAV_LINE_DOWN
+        return NAV_NONE
+
+    def _licenses_list(mut self, env: UiEnv, cancel: Bool) -> DrawList:
+        """The licenses screen over the safe area, body text 16 dp at the player's text scale."""
+        var ins = env.insets
+        var w = Float32(self.width)
+        var h = Float32(self.height)
+        var area = Rect(ins.left, ins.top, max(w - ins.left - ins.right, Float32(1)), max(h - ins.top - ins.bottom, Float32(1)))
+        var size = Float32(16) * env.px_per_dp * env.text_scale
+        var mx = Float32(-1.0e6) if cancel else Float32(self.input.mouse_x)
+        var my = Float32(-1.0e6) if cancel else Float32(self.input.mouse_y)
+        var dl = self.licenses.frame(
+            area, size, self.font_metrics, mx, my, self.input.is_mouse_button_pressed(MOUSE_LEFT), self.lic_wheel,
+            self.lic_nav, self.lic_dt_ms,
+        )
+        self.lic_nav = NAV_NONE
+        self.lic_wheel = 0
+        return dl^
 
     def _console_list(self, width: Float32) -> DrawList:
         """The console panel: its last lines and the line being typed, across the top of the frame."""
@@ -919,6 +1012,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var con = self._console_list(Float32(self.width))
         for i in range(con.count()):
             over.cmds.append(con.cmds[i].copy())
+        if self.licenses.is_open:  # over everything the game draws
+            var lic = self._licenses_list(env, cancel)
+            for i in range(lic.count()):
+                over.cmds.append(lic.cmds[i].copy())
         if self.ui_stress > 0:
             var sl = ui_stress_list(self.ui_stress, Float32(self.width))
             for i in range(sl.count()):
@@ -2141,6 +2238,43 @@ def app_console_log(app: UInt64) abi("C") -> Int32:
     """The console log (`frame line` per line, game/console.mojo) written to the text buffer; returns its byte length."""
     var a = _app(app)
     a[].out_text = a[].console.log_text()
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_load_notices(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Add a licenses file for the licenses screen (#370): `THIRD_PARTY_NOTICES.txt` and any other notice file the build
+    ships (scripts/third_party.py), UTF-8. Returns the sections it added (ui/licenses.mojo `parse_notices`)."""
+    var a = _app(app)
+    var data = List[UInt8](capacity=Int(length))
+    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
+    for i in range(Int(length)):
+        data.append(p[i])
+    return Int32(a[].licenses.add_file(_text_of(name_ptr, name_len), data))
+
+
+@export
+def app_licenses(app: UInt64, op: Int32) abi("C") -> Int32:
+    """Open (1) or close (0) the licenses screen, or only ask (-1). Returns 1 when it is open after the call. A game opens it
+    with `GameMode.licenses_request`; a host opens it from its own menu."""
+    var a = _app(app)
+    if op == 1 and not a[].licenses.is_open:
+        a[].licenses.open()
+    elif op == 0:
+        a[].licenses.close()
+    return 1 if a[].licenses.is_open else 0
+
+
+@export
+def app_licenses_info(app: UInt64) abi("C") -> Int32:
+    """The licenses screen as JSON in the text buffer: {"open":B,"files":N,"sections":N,"rows":N,"layouts":N,"pos":F,
+    "max":F,"section":N,"lines":N,"glyphs":N} (lines and glyphs of the last drawn frame). Returns its byte length."""
+    var a = _app(app)
+    ref v = a[].licenses
+    var s = String('{"open":') + ("true" if v.is_open else "false") + ',"files":' + String(v.files) + ',"sections":' + String(len(v.sections))
+    s += ',"rows":' + String(len(v.rows)) + ',"layouts":' + String(v.layouts) + ',"pos":' + String(v.scroll.pos) + ',"max":' + String(v.scroll.hi)
+    s += ',"section":' + String(v.section_at(v.scroll.pos)) + ',"lines":' + String(v.last_lines) + ',"glyphs":' + String(v.last_glyphs) + "}"
+    a[].out_text = s^
     return Int32(a[].out_text.byte_length())
 
 
