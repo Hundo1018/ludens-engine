@@ -16,6 +16,8 @@ html.touch .for-touch{display:block}
 #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#0d0f14;transition:opacity .3s}
 #splash img{width:128px;height:128px}
 #splash.gone{opacity:0;pointer-events:none}
+html.fill canvas{position:fixed;left:0;top:0;margin:0;max-width:none;max-height:none;touch-action:none}
+html.fill p,html.fill #log{display:none}
 </style>
 <div id="splash"><img src="./icons/icon-192.png" alt=""><span id="splash-text">Loading</span></div>
 <canvas id="canvas" width="960" height="540"></canvas>

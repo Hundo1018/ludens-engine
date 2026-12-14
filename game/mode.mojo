@@ -178,9 +178,15 @@ trait GameMode(Movable, Deinitable):
         """The 2D overlay in pixels, origin top-left."""
         ...
 
+    def fills_window(self) -> Bool:
+        """True: the shell gives the game a canvas the size of the window at the screen's pixel density and resizes it
+        when the window turns or changes size (`app_fills_window`; the web shell, Android already fills the screen).
+        `UiEnv.px_per_dp` then says how many pixels a dp is. The default, False, keeps the shell's own canvas size."""
+        return False
+
     def set_ui_env(mut self, env: UiEnv):
         """The host's safe-area insets, text scale, locale index and pseudo-localization flag (ui/scale.mojo `UiEnv`),
-        called every frame before `hud_key`. A game that lays out its HUD from them folds `env.key()` into its `hud_key`.
+        called every frame before the step and before `hud_key`. A game that lays out its HUD from them folds `env.key()` into its `hud_key`.
         The default ignores them."""
         pass
 

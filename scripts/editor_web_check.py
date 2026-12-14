@@ -17,7 +17,6 @@ build/editor_touch_native.json; built here when it is missing), the wasm64 modul
 `app_touch`. Native and node must agree on the whole report; the page leaves out the events no touch screen sends, so
 it is held to the gestures and the camera."""
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -76,8 +75,12 @@ def touch_node(out: Path) -> dict:
 
 
 def touch_native() -> dict:
-    if not NATIVE_TOUCH.exists() or os.environ.get("LUDENS_TOUCH_REBUILD"):
-        subprocess.run([sys.executable, "scripts/test_native.py", "editor_touch"], cwd=ROOT, check=True)
+    """tests/editor_touch.mojo built for the reference CPU (x86-64, no FMA: the target the wasm64 module is built like),
+    so its camera can be compared bit for bit; a host build fuses `yaw - dx * k` and differs in the last bit."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_core
+    exe = build_core.build_native("tests/editor_touch.mojo", ROOT / "build/editor_touch_ref", asserts=True, cpu=build_core.REFERENCE_CPU)
+    subprocess.run([str(exe)], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     return json.loads(NATIVE_TOUCH.read_text())
 
 

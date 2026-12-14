@@ -595,6 +595,13 @@ u32 w2c_env_os_dev_rumble(struct w2c_env* env, u32 pad, u32 strong, u32 weak, u3
 
 /* ---- life cycle ------------------------------------------------------------------------------------------------ */
 
+/* Window pixels per dp (density / 160): the game's touch targets are sized in dp (UiEnv.px_per_dp, the editor's layout). */
+static void set_density(struct android_app* a) {
+  int32_t dpi = a->config ? AConfiguration_getDensity(a->config) : 0;
+  if (g_id && dpi > 0 && dpi != ACONFIGURATION_DENSITY_ANY && dpi != ACONFIGURATION_DENSITY_NONE)
+    w2c_app_app_set_density(&g_app, g_id, (float)dpi / 160.0f);
+}
+
 static void start(struct android_app* a) {
   w2c_native_window = a->window;
   wasm_rt_init();
@@ -607,6 +614,7 @@ static void start(struct android_app* a) {
     return;
   }
   look_x = (float)w / 2, look_y = (float)h / 2;
+  set_density(a);
   int raw = (int)w2c_app_app_touch_input(&g_app, g_id); /* the game wants every finger: PadView sends them, no pad */
   if (m_raw_touch) (*jenv)->CallVoidMethod(jenv, jactivity, m_raw_touch, (jboolean)(raw == 1));
   g_touch_frames = raw == 1 ? jcall_int(m_touch_frame, 0) : 0;
@@ -681,6 +689,7 @@ static void on_cmd(struct android_app* a, int32_t cmd) {
     case APP_CMD_CONFIG_CHANGED:
       if (g_id && a->window)
         w2c_app_app_resize(&g_app, g_id, (u32)ANativeWindow_getWidth(a->window), (u32)ANativeWindow_getHeight(a->window));
+      set_density(a);
       break;
     case APP_CMD_PAUSE:
       pause_app();
@@ -760,14 +769,12 @@ static void step(struct android_app* a) {
     g_touch_done = 1;
     u32 len = w2c_app_app_state(&g_app, g_id);
     const char* st = (const char*)at(w2c_app_app_text_ptr(&g_app, g_id));
-    const char* t = NULL;
-    for (u32 i = 0; i + 8 < len && !t; i++)
-      if (memcmp(st + i, "\"touch\":", 8) == 0) t = st + i + 8;
-    int n = t ? (int)(len - (u32)(t - st)) - 1 : 0; /* without the state's closing brace */
+    const char* t = st; /* the whole state: touches, controls, selection, journal (scripts/android_apk.py compares) */
+    int n = (int)len;
     /* One Android log entry holds about 1000 bytes (the 45-gesture report is longer), so the report goes out in parts
        of 800 bytes, each ending with '|' so that no trailing space is lost; scripts/android_apk.py joins them. */
     char head[96];
-    int hn = snprintf(head, sizeof head, "{\"frames\":%d,\"inputs\":%llu,\"touch\":", g_frames, (unsigned long long)g_inputs);
+    int hn = snprintf(head, sizeof head, "{\"frames\":%d,\"inputs\":%llu,\"state\":", g_frames, (unsigned long long)g_inputs);
     const char* body = n > 0 ? t : "{}";
     int bn = n > 0 ? n : 2, part = 0;
     LOG("LUDENS_TOUCH_PART %d %.*s|", part++, hn, head);

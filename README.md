@@ -131,8 +131,9 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/terrain_pass.mojo`, `app/decal_pass.mojo`, `app/trail_pass.mojo`, `game/terrain.mojo`, `game/decals.mojo`, `game/trails.mojo` | Terrain with chunked LOD and a splat map from the collider's heights, projected decals with a per-frame budget, trails and ribbons (#140): `docs/rendering-tier2.md`. Tests: `test-tier2`, `test-tier2-native`, `tier2-same`. |
 | `ui/` | Shared UI toolkit (#17). Depends on the standard library and wgpu-mojo only. Text, font, layout, focus, gesture, immediate-mode widgets, batching; tests are `tests/ui_*.mojo` (`pixi run -e wasm test-ui`). |
 | `platform/` | Host-side seams (`docs/platform.md`). Standard library only. The Transport trait and its backends (WebSocket on the web, UDP and TCP natively through libc, an in-memory pipe), and the Identity, Achievements, CloudSave and Lobby traits with local implementations; the device seams (haptics, motion, screen, pointer lock, camera, microphone; in memory, and on the web through `app/os_device.mojo` and `shell/web/device_host.mjs`, #135); test `pixi run -e wasm test-transport`, `test-device`, `device-web`. |
-| `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below); the A2 screens follow (#10). Mojo only. |
+| `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`) and tap picking (`pick.mojo`) (#10). Mojo only. |
 | `tests/editor_journal.mojo` | Command lines and the journal: every new command, undo and redo to each step, a drag as one line, seeking, 1000 adds, 3000 corrupted lines, the module through its console. |
+| `tests/editor_layout.mojo` | The A2 layout at many window sizes and densities, picking along the view ray, taps through the module, a 10000-body entity list. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
 | `editor/scene_text.mojo`, `editor/core_main.mojo` | The flat text form of a scene (`path = value` rows) and `ludens-core`, the native process the command line drives. |
 | `game/action_map.mojo`, `game/controls.mojo`, `game/data/demo.actions`, `game/input_strings.mojo`, `app/profile.mojo` | Input actions by intent, analog sticks, rebinding with conflicts, the saved profile, the input buffer, prompts: `docs/input.md` (#117). Test: `pixi run -e wasm test-game`, `test-input`. |
@@ -303,9 +304,9 @@ Every change is a command line. An interface queues one with `Editor.request(lin
 it with `run_line`, the same function `ludens script` runs, and journals it: a drag (requests with one merge key) is
 one line and one undo step, consecutive `tick` lines are summed, a refused line changes nothing and is counted, `save`
 (the scene text of `editor/scene_file.mojo`, handed to the page as `world.scene` through `take_export`) is not
-journaled. So a session is a script. Until the A2 screens exist (the plan's steps 2–10) the module is driven through
-its console: every editor command and `undo`, `redo`, `save` is a console command (`window.game.console(line)`), and
-`window.game.state()` carries the world hash, the selection, play state and the journal.
+journaled. So a session is a script. Every editor command and `undo`, `redo`, `save` is also a console command
+(`window.game.console(line)`), and `window.game.state()` carries the world hash, the selection, play state, the journal
+and the screen (`ui`).
 
 Commands added for the screens: `add_box`, `add_sphere`, `delete_body` (removes the body's joints too; one undo puts
 both back), `rotate_body`, `resize_body` (a body a joint holds is refused), `deselect`, `seek` (while playing: load the
@@ -332,11 +333,31 @@ on the journal (native), and the 8135-byte scene `save` wrote equals the one `lu
 
 Touch (step 2): the module asks the shells for raw fingers (`GameMode.touch_input`, docs/input.md "Raw touches") and
 recognizes gestures itself: one finger dragged turns the orbit camera, two fingers pinch to zoom and move together to
-pan; taps and long presses are logged until the A2 screens use them. `state().touch` has the gestures and the camera.
+pan; a tap selects and a long press lists the bodies under the finger (step 3, below). `state().touch` has the gestures and the camera.
 The shared script `tests/data/touch/editor_gestures.txt` (70 events: taps, a long press, drags, pinches, a finger down
-and up in one frame, a reused id, a cancelled drag, ten fingers and an eleventh, events no touch screen sends) gives 45
-gestures and the camera `[-0.92, 0.59, 31.43, ...]` bit for bit natively (`tests/editor_touch.mojo`), in the wasm64
-module under node and wasm2c, and in Chrome through real touch events.
+and up in one frame, a reused id, a cancelled drag, ten fingers and an eleventh, events no touch screen sends; its fingers stay in the
+part of an 844×390 screen no control covers) gives 44 gestures and the camera `[-0.08, 0.53, 31.43, ...]` bit for bit natively (`tests/editor_touch.mojo`), in the wasm64
+module under node and wasm2c, in Chrome through real touch events and on the Android emulator.
+
+The A2 screen (step 3, `editor/a2_layout.mojo`): phones edit in landscape only; the module fills the window
+(`GameMode.fills_window`, so the web shell sizes the canvas to the window times `devicePixelRatio` and follows rotation)
+and lays out in dp (`UiEnv.px_per_dp`, set by `app_set_density`: the web shell's canvas pixels per CSS pixel, Android's
+`AConfiguration_getDensity / 160`). Left rail of six 56 dp buttons (select, brush, marquee, undo, redo, play; brush and
+marquee are not there yet), a status chip (bodies, selected), and a right panel of 347 dp with tabs (properties,
+entities; the other three come with later steps) that a selection opens; inside the safe area (`app_set_ui` insets). On
+a short screen the rail's pitch shrinks and its buttons stay at least 48 dp; a button that would go below is left out
+(`A2Layout.fits`). Taller than wide: only "請轉成橫向" is drawn and taps do nothing. A finger that goes down on a
+control drives the `Ui` (one `Ui` frame per pointer sample, so a tap inside one frame still clicks); every other finger
+is a gesture. A tap picks the nearest body along the view ray (`editor/pick.mojo`: slab test for boxes and capsules as
+drawn, sphere test; ties go to the lower handle) and sends `select`, or `deselect` on empty space; a long press over two
+or more bodies lists them nearest first. `state().ui` reports the window, density, insets, panel, tab, target size,
+scene share and the controls clicked.
+
+Measured (2026-12-14, `tests/editor_layout.mojo` 92 checks): rail targets 56 px at 844×390, 147 px at 2400×1080 and
+2.625 px per dp, 48.3 px at 568×320; the scene keeps 90 % of the screen with the panel closed and 49 % open (33 % at
+640×360, 25 % at 568×320); a frame with the entity list of 10007 bodies takes 1.21 ms and 51 draw commands.
+`editor-web-check` taps the controls in Chrome through real touch events at 844×390 (select, the entities tab, close,
+play and stop), then checks density 2 (canvas 1688×780, targets 112 px) and portrait (390×844, a tap changes nothing).
 
 ## Build and run
 

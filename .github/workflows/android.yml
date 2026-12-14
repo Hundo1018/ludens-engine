@@ -139,10 +139,10 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
-          # then the editor's APK: the touch script as MotionEvents, the same gestures and camera as node's run above
+          # then the editor's APK: the touch script as MotionEvents; its state against node's in the emulator's window
           script: |
             pixi run -e wasm android-apk -- --no-build --run --aab --permissions location_precise,notifications --expect build/w2c/report.json --expect-300 build/node300.json
-            pixi run -e wasm android-apk -- --wasm build/editor.wasm --run --touch tests/data/touch/editor_gestures.txt --expect-touch build/w2c/touch/report.json
+            pixi run -e wasm android-apk -- --wasm build/editor.wasm --run --touch tests/data/touch/editor_gestures.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
