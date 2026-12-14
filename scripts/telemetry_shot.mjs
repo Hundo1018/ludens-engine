@@ -104,11 +104,14 @@ await reload('launch 2');
 st = await info();
 want(st.consentOpen && st.state === 0 && st.recordStatus === 1, 'after "Not now" a reload asks again (no record: status 1 not found)');
 
-// 3. Send
-await key('Enter');
+// 3. Send, by the pointer: down and up between two frames, as a finger's tap reaches a slow phone (the Android pad sends
+// the up 50 ms after the down; an emulator frame takes 80 ms). EV.MOUSE_BUTTON 2, EV.CURSOR_POS 3 (shell/web/keys.ts)
+const [sx, sy, sw, sh] = st.consentSend;
+await js(`(() => { const s = window.shell, x = s.x, cx = ${sx + sw / 2}, cy = ${sy + sh / 2};
+  x.app_input(s.app, 3, 0, 0, 0, cx, cy); x.app_input(s.app, 2, 0, 1, 0, cx, cy); x.app_input(s.app, 2, 0, 0, 0, cx, cy); })()`);
 for (let i = 0; i < 10; i++) await js(GRAB);
 st = await info();
-want(!st.consentOpen && st.state === 1 && /^[0-9a-f]{32}$/.test(st.installId) && st.installId[12] === '4', `Enter on "Send": opted in, install id ${st.installId} (UUID v4)`);
+want(!st.consentOpen && st.state === 1 && /^[0-9a-f]{32}$/.test(st.installId) && st.installId[12] === '4', `a click on "Send" inside one frame: opted in, install id ${st.installId} (UUID v4)`);
 const installId = st.installId;
 await key('KeyR'); for (let i = 0; i < 40; i++) await js(GRAB);
 await key('KeyR'); for (let i = 0; i < 40; i++) await js(GRAB);
