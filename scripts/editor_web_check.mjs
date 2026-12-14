@@ -237,6 +237,34 @@ if (touchScript) {
   await step();
   c = await state();
   if (c.ui.mirror) problems.push('controls: 工具列放左邊 left left-hand mode on');
+  // step 4: 框選 on the rail, a drag across the scene with real touches selects the bodies whose centers it holds (one
+  // select_many line) and opens 屬性; + on x moves every selected body (one nudge_body line), 復原 takes it back
+  c = await tap(...mid(c.ui.rects.rail[2]));
+  if (c.ui.tool !== 2) problems.push(`controls: 框選: tool ${c.ui.tool}`);
+  const boxFrom = [100, 80], boxTo = [480, 380];
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: boxFrom[0], y: boxFrom[1], id: 41, radiusX: 1, radiusY: 1, force: 1 }] });
+  await step();
+  for (let i = 1; i <= 12; i++) {
+    const x = boxFrom[0] + (boxTo[0] - boxFrom[0]) * i / 12, y = boxFrom[1] + (boxTo[1] - boxFrom[1]) * i / 12;
+    await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 41, radiusX: 1, radiusY: 1, force: 1 }] });
+    await step();
+  }
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await step(25);
+  c = await state();
+  const boxLine = c.journal[c.journal.length - 1] || '';
+  if (c.selection.length < 3 || !boxLine.startsWith('select_many ') || !c.ui.panel || c.ui.tab !== 0) problems.push(`controls: a box drag: ${c.selection.length} selected, line ${boxLine}, panel ${c.ui.panel}, tab ${c.ui.tab}`);
+  await shot('marquee');
+  const hashBox = c.hash;
+  c = await tap(...mid(c.ui.rects.fields[1]));
+  const nudge = c.journal[c.journal.length - 1] || '';
+  if (nudge !== 'nudge_body x 0.50' || c.hash === hashBox) problems.push(`controls: + on x: line ${nudge}, hash changed ${c.hash !== hashBox}`);
+  c = await tap(...mid(c.ui.rects.rail[3]));
+  if (c.hash !== hashBox) problems.push('controls: 復原 after + on x: not the hash before');
+  c = await tap(...mid(c.ui.rects.rail[2]));
+  c = await tap(...mid(c.ui.rects.close));
+  if (c.ui.tool !== 0 || c.ui.panel) problems.push(`controls: after 框選: tool ${c.ui.tool}, panel ${c.ui.panel}`);
+  console.log(`marquee: ${c.selection.length} selected by ${boxLine.split(' ').length - 1} handles`);
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');

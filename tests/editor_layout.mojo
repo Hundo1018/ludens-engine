@@ -16,11 +16,13 @@ mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time 
 build/editor_layout_native.json for the browser check."""
 from editor.a2_layout import (
     A2Layout, HIT_CLOSE, HIT_NONE, HIT_PANEL, HIT_POPUP, HIT_RAIL, HIT_STATUS, HIT_STRIP, HIT_TAB, HIT_TOP, MIN_TARGET_DP,
-    PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_COUNT, TAB_ENTITIES,
-    TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE, TOP_STATUS,
+    PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_COUNT, TAB_ENTITIES,
+    TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE, TOP_STATUS,
 )
 from editor.editor_mode import EditorMode, POP_BODY, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
 from embed.scene_io import BODY_BOX, body_record
+from editor.scene_file import scene_hash
+from editor.builtin import body_field, body_value
 from editor.pick import NO_HIT, pixel_hits, ray_box, ray_sphere
 from game.camera_view import View
 from game.game_input import GameInput
@@ -648,13 +650,203 @@ def big_list(mut c: Check) raises:
     print("    one ray against", n + 1, "bodies:", Float64(perf_counter_ns() - t2) / 1e6, "ms,", len(hits), "hits")
 
 
+def drag(mut r: Run, x0: Float32, y0: Float32, x1: Float32, y1: Float32, steps: Int = 12, id: Int = 1) raises:
+    """One finger from (x0, y0) to (x1, y1) over `steps` frames, then lifted."""
+    r.queue.record(id, TOUCH_DOWN, Float64(x0), Float64(y0), Float64(r.queue.now_ms()) + 2)
+    r.frame()
+    for i in range(1, steps + 1):
+        var f = Float32(i) / Float32(steps)
+        r.queue.record(id, TOUCH_MOVE, Float64(x0 + (x1 - x0) * f), Float64(y0 + (y1 - y0) * f), Float64(r.queue.now_ms()) + 2)
+        r.frame()
+    r.queue.record(id, TOUCH_UP, Float64(x1), Float64(y1), Float64(r.queue.now_ms()) + 2)
+    r.frames(20)
+
+
+def drawn_has(r: Run, part: String) -> Bool:
+    for cmd in r.mode.drawn.cmds:
+        if cmd.text.find(part) >= 0:
+            return True
+    return False
+
+
+def shown(r: Run, rect: Rect) -> Bool:
+    """`rect` is drawn whole inside the panel's content (not scrolled away)."""
+    return rect.w > 0 and inside(rect, r.mode.layout.content)
+
+
+def scroll_to(mut r: Run, rect_of: Int) raises -> Bool:
+    """Drag the 屬性 list up until field rect `rect_of` is whole inside the content; False if it never is."""
+    for _ in range(8):
+        if shown(r, r.mode.field_rects[rect_of]):
+            return True
+        var c = r.mode.layout.content
+        drag(r, c.x + c.w / 2, c.y + c.h - 20, c.x + c.w / 2, c.y + 20)
+        r.frames(60)  # the fling settles
+    return shown(r, r.mode.field_rects[rect_of])
+
+
+def multi_select(mut c: Check) raises:
+    print("module, step 4")
+    var r = Run()
+    r.frames(2)
+    var hs = r.mode.ed.world.bodies()
+    var mq = center(r.mode.layout.rail_buttons[RAIL_MARQUEE])
+    r.tap(mq[0], mq[1])
+    c.ok(r.mode.tool == RAIL_MARQUEE, "框選 on the rail: the marquee tool")
+    # a box around the dynamic boxes, from where they are drawn
+    var x0 = Float32(1e9)
+    var y0 = Float32(1e9)
+    var x1 = Float32(-1e9)
+    var y1 = Float32(-1e9)
+    for i in range(1, len(hs)):
+        var p = r.screen_of(hs[i])
+        x0 = min(x0, p[0])
+        y0 = min(y0, p[1])
+        x1 = max(x1, p[0])
+        y1 = max(y1, p[1])
+    var sc = r.mode.layout.scene
+    x0 = max(x0 - 12, sc.x + 2)
+    y0 = max(y0 - 12, sc.y + 72)  # below the top row
+    x1 = min(x1 + 12, sc.x + sc.w - 2)
+    y1 = min(y1 + 12, sc.y + sc.h - 2)
+    var want = List[Int64]()
+    for h in hs:
+        var p = r.screen_of(h)
+        if p[0] >= x0 and p[0] <= x1 and p[1] >= y0 and p[1] <= y1:
+            want.append(h)
+    var yaw = r.mode.cam_yaw
+    var n_lines = len(r.mode.journal.lines)
+    drag(r, x0, y0, x1, y1)
+    var same = len(r.mode.ed.selection) == len(want)
+    for h in want:
+        same = same and r.mode.ed.is_selected(h)
+    c.ok(same and len(want) >= 3, "a box drag selects the " + String(len(want)) + " bodies whose centers it holds (of " + String(len(hs)) + ")")
+    c.ok(len(r.mode.journal.lines) == n_lines + 1 and has(r.mode.journal.lines[n_lines], "select_many "), "one select_many line (" + r.mode.journal.lines[len(r.mode.journal.lines) - 1] + ")")
+    c.ok(r.mode.cam_yaw == yaw and not r.mode.box_on, "the box drag does not turn the camera; the box is gone after the finger lifts")
+    c.ok(r.mode.panel_open and r.mode.tab == TAB_PROPS, "the panel opens at 屬性")
+    sc = r.mode.layout.scene
+    # a tap takes a selected body out, a second tap puts it back
+    var t = Int64(-1)
+    var tp = (Float32(0), Float32(0))
+    for h in r.mode.ed.selection:
+        var p = r.screen_of(h)
+        var hits = r.mode.hits_at(p[0], p[1])
+        if len(hits) > 0 and hits[0].handle == h and p[0] < sc.x + sc.w - 4:
+            t = h
+            tp = p
+            break
+    c.ok(t >= 0, "a selected body is the first hit where it is drawn")
+    var n_sel = len(r.mode.ed.selection)
+    r.tap(tp[0], tp[1])
+    c.ok(len(r.mode.ed.selection) == n_sel - 1 and not r.mode.ed.is_selected(t), "marquee tool, tap on a selected body: it leaves the selection")
+    r.tap(tp[0], tp[1])
+    c.ok(len(r.mode.ed.selection) == n_sel and r.mode.ed.is_selected(t), "a second tap: it is back")
+    # the 屬性 tab over the selection, plus the static ground
+    _ = r.mode.line("select " + String(hs[0]) + " add")
+    var n = len(r.mode.ed.selection)
+    r.mode.panel_open = True
+    r.mode.tab = TAB_PROPS
+    r.frames(2)
+    c.ok(drawn_has(r, "已選 " + String(n) + " 個"), "the panel's title: 已選 " + String(n) + " 個")
+    c.ok(drawn_has(r, "不一 "), "x differs across the selection: 不一 and the range")
+    c.ok(drawn_has(r, "含靜態物體，沒有質量") and r.mode.field_rects[2 * 4].w == 0, "the ground is static: no mass buttons")
+    # step 0.1, then + on x: each body 0.1 further
+    var s0 = scene_hash(r.mode.ed)
+    var xs = List[Float64]()
+    for h in r.mode.ed.selection:
+        xs.append(body_field(body_record(r.mode.ed.world, h), "x"))
+    var st = center(r.mode.step_rects[2])
+    r.tap(st[0], st[1])
+    c.ok(r.mode.nudge_step == 0.1, "步距 0.1")
+    var plus = center(r.mode.field_rects[1])
+    r.tap(plus[0], plus[1])
+    var each = True
+    for i in range(len(r.mode.ed.selection)):
+        each = each and abs(body_field(body_record(r.mode.ed.world, r.mode.ed.selection[i]), "x") - xs[i] - 0.1) < 1e-5
+    c.ok(each and has(r.mode.journal.lines[len(r.mode.journal.lines) - 1], "nudge_body x 0.10"), "+ on x: every selected body 0.1 further, one line (" + r.mode.journal.lines[len(r.mode.journal.lines) - 1] + ")")
+    var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
+    r.tap(undo[0], undo[1])
+    c.ok(scene_hash(r.mode.ed) == s0, "復原 once: all of them back")
+    # 種類 靜態 on the mixed selection, then back
+    c.ok(scroll_to(r, 2 * 3), "a drag in the panel scrolls 種類 into view")
+    var kind_static = center(r.mode.field_rects[2 * 3])
+    r.tap(kind_static[0], kind_static[1])
+    var all_static = True
+    for h in r.mode.ed.selection:
+        all_static = all_static and body_record(r.mode.ed.world, h).is_static
+    c.ok(all_static and len(r.mode.ed.selection) == n, "靜態: every selected body static, the same handles")
+    r.tap(undo[0], undo[1])
+    c.ok(scene_hash(r.mode.ed) == s0, "復原: the kinds as they were")
+    # friction is below the fold: scroll the panel, then +
+    c.ok(scroll_to(r, 2 * 5 + 1), "a drag in the panel scrolls 摩擦 into view")
+    c.ok(drawn_has(r, "預設"), "摩擦 unset on every body: the world's default and 預設")
+    var fr = List[Float64]()
+    for h in r.mode.ed.selection:
+        fr.append(body_value(r.mode.ed.world, h, "friction"))
+    var fplus = center(r.mode.field_rects[2 * 5 + 1])
+    r.tap(fplus[0], fplus[1])
+    each = True
+    for i in range(len(r.mode.ed.selection)):
+        each = each and abs(body_value(r.mode.ed.world, r.mode.ed.selection[i], "friction") - fr[i] - 0.05) < 1e-5
+    c.ok(each, "+ on 摩擦: every selected body 0.05 more")
+    # restitution at 1 on one body: + does nothing
+    _ = r.mode.line("set_body restitution 1 " + String(r.mode.ed.selection[0]))
+    r.frames(2)
+    c.ok(scroll_to(r, 2 * 6 + 1), "彈性 in view")
+    var lines_now = len(r.mode.journal.lines)
+    var h_now = scene_hash(r.mode.ed)
+    var rplus = center(r.mode.field_rects[2 * 6 + 1])
+    r.tap(rplus[0], rplus[1])
+    c.ok(len(r.mode.journal.lines) == lines_now and scene_hash(r.mode.ed) == h_now, "彈性 + with one body at 1: disabled, nothing changes")
+    # a box over empty sky selects nothing
+    r.mode.panel_open = False
+    r.frames(2)
+    sc = r.mode.layout.scene
+    drag(r, sc.x + sc.w - 90, sc.y + 72, sc.x + sc.w - 20, sc.y + 110)
+    c.ok(len(r.mode.ed.selection) == 0 and has(r.mode.clicks[len(r.mode.clicks) - 1], "box 0"), "a box with no body center inside: an empty selection")
+
+
+def big_box(mut c: Check) raises:
+    print("10000 bodies, box selection")
+    var r = Run()
+    for i in range(10000):
+        _ = r.mode.line("add_box " + String(i % 100 - 50) + " 0.5 " + String(i // 100 - 50) + " 0.2 0.2 0.2 1")
+    r.mode.cam_dist = 160
+    r.mode.cam_pitch = 1.2
+    r.mode.tool = RAIL_MARQUEE
+    r.frames(2)
+    var sc = r.mode.layout.scene
+    var n_lines = len(r.mode.journal.lines)
+    var t0 = perf_counter_ns()
+    drag(r, sc.x + 4, sc.y + 72, sc.x + sc.w - 4, sc.y + sc.h - 4)
+    var ms = Float64(perf_counter_ns() - t0) / 1e6
+    var n = len(r.mode.ed.selection)
+    var longest = 0
+    for i in range(n_lines, len(r.mode.journal.lines)):
+        longest = max(longest, r.mode.journal.lines[i].byte_length())
+    print("    box over", len(r.mode.ed.world.bodies()), "bodies:", n, "selected,", len(r.mode.journal.lines) - n_lines, "lines, longest", longest, "bytes; 33 frames with it:", ms, "ms")
+    c.ok(n >= 5000 and longest <= 4096 and len(r.mode.journal.lines) - n_lines >= 2, "a box over 10000 bodies: lines of at most 4096 bytes")
+    r.mode.panel_open = True
+    r.mode.tab = TAB_PROPS
+    r.frames(2)
+    var t1 = perf_counter_ns()
+    r.frames(10)
+    print("    a frame with the 屬性 tab over", n, "selected bodies:", Float64(perf_counter_ns() - t1) / 1e6 / 10, "ms")
+    var t2 = perf_counter_ns()
+    _ = r.mode.scene()
+    print("    the scene's draw list with", n, "selected:", Float64(perf_counter_ns() - t2) / 1e6, "ms")
+    c.ok(drawn_has(r, "已選 " + String(n) + " 個"), "the 屬性 tab: 已選 " + String(n) + " 個")
+
+
 def main() raises:
     var c = Check()
     layouts(c)
     picking(c)
     var ui = module(c)
     chrome_module(c)
+    multi_select(c)
     big_list(c)
+    big_box(c)
     with open("build/editor_layout_native.json", "w") as f:
         f.write(ui)
     print("editor_layout:", c.passed, "passed,", c.failed, "failed")

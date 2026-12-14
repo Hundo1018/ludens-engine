@@ -389,6 +389,28 @@ real touches: 方塊 on the strip, a box placed on the floor (`add_box 10.04 0.5
 and 試玩 / 停止 at the right edge; the page's journal replayed natively gives the page's hash. wasm2c and node give the
 same report for the touch script, its long press over open ground now opening empty space's menu.
 
+Step 4, properties and multi-select. 框選 on the rail: a finger dragged across the scene draws a box and selects every
+pickable body whose center lands in it (`select_many h...`, split into lines of at most 4000 bytes, the first replacing
+the selection, the rest `select_many add`), then opens 屬性; in this tool a tap on a body takes it out of the selection
+or adds it (`deselect h`, `select h add`), and so does a row of the entity list. 屬性 shows the selection's fields in
+three groups in a scroll area: 變換 (x, y, z), 剛體 (種類 靜態 / 動態, mass) and 物理材質 (friction, restitution,
+gravity scale, linear and angular damping). A field the bodies disagree on reads "不一 lo–hi"; - and + add the step
+(1, 0.5 or 0.1 for x, y, z and mass, 0.05 for the material fields) to every body's own value, and are disabled when
+one body would leave the field's range or while playing. An unset friction (-1 in the record) is shown and nudged as the
+world's default (0.5) and marked 預設. Commands: `select_many [add] h...`, `deselect [h]`, `set_body <field> <value>
+[h...]` and `nudge_body <field> <delta> [h...]` (on the selection when no handle is named; every value checked before
+the first body changes, one undo step; mass or static on a body a joint holds is refused; static 1 zeroes mass and
+velocities, static 0 gives mass 1). Search in the entity list waits for typed text to reach a `GameMode`: today only
+the console gets it.
+
+Measured (2026-12-14): `tests/editor_layout.mojo` 218 checks, `tests/editor_journal.mojo` 57. A box over 10007 bodies
+seen from above selects 9922 in 13 lines (longest 4000 bytes), in 7.7 ms over its 33 frames; a frame with 屬性 over
+them takes 10.8 ms and the scene's draw list 4.3 ms. `set_body friction` on 10000 bodies takes 90 ms, `nudge_body y`
+95 ms, `set_body mass` (each body built again) 81 ms, its undo 3.8 ms; the batch writes refresh and wake once (one pass
+each per body before: 850 ms). `editor-web-check` in Chrome with real touches: 框選, a drag over the scene selects 8
+bodies and opens 屬性, + on x is one `nudge_body x 0.50` line, 復原 gives the hash before; the page's journal replayed
+natively gives the page's hash `2ad8c302dd5120a4`.
+
 ## Build and run
 
 ```
