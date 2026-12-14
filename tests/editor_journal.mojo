@@ -6,6 +6,7 @@ step's hash, a drag as one journal line and one undo step, the journal replayed 
 the module (`EditorMode`) driven through its console lines, and extreme inputs: 1000 adds undone and redone, an empty
 scene, seeking across snapshot edges, and 3000 corrupted lines that must each be refused with nothing changed.
 `pixi run -e wasm test-editor`."""
+from editor.builtin import body_field, body_value
 from editor.command import Standard
 from editor.demo_scene import demo
 from editor.editor_mode import EditorMode
@@ -16,6 +17,7 @@ from embed.scene_io import body_record
 from embed.world import EmbedWorld
 from game.console import ConsoleLine
 from geometry.vec import Vec3
+from std.time import perf_counter_ns
 
 
 struct Check:
@@ -331,6 +333,139 @@ def module(mut c: Check) raises:
     c.ok(m.hash() == h0, "undo through the console: the scene's hash")
 
 
+def field_of(ed: Editor, h: Int64, f: String) raises -> Float64:
+    return body_value(ed.world, h, f)
+
+
+def multi(mut c: Check) raises:
+    """Step 4: select_many, deselect of one body, and set_body / nudge_body over a mixed selection (static ground,
+    dynamic boxes, a ball), each one undo step; refused values change nothing; a hinged body cannot change mass."""
+    var ed = demo()
+    var hs = ed.world.bodies()
+    line(ed, "add_sphere 4 1 0 0.5 2")
+    var ball = ed.selection[0]
+    line(ed, "select_many " + String(hs[0]) + " " + String(hs[1]) + " " + String(hs[2]))
+    c.ok(len(ed.selection) == 3 and ed.selection[0] == hs[0] and ed.selection[2] == hs[2], "select_many: three bodies, in order")
+    line(ed, "select_many add " + String(hs[2]) + " " + String(ball))
+    c.ok(len(ed.selection) == 4 and ed.selection[3] == ball, "select_many add: a body already selected is not added twice")
+    var before = len(ed.selection)
+    c.ok(refused(ed, "select_many add " + String(hs[3]) + " 999999") and len(ed.selection) == before, "select_many with a dead handle: refused, the selection as it was")
+    line(ed, "deselect " + String(hs[1]))
+    c.ok(len(ed.selection) == 3 and not ed.is_selected(hs[1]), "deselect <h>: only that body leaves the selection")
+    line(ed, "select_many " + String(hs[0]) + " " + String(hs[1]) + " " + String(hs[2]) + " " + String(ball))
+    var s0 = scene_hash(ed)
+    var x0 = List[Float64]()
+    for h in ed.selection:
+        x0.append(field_of(ed, h, "x"))
+    line(ed, "nudge_body x 1.5")
+    var each = True
+    for i in range(len(ed.selection)):
+        if abs(field_of(ed, ed.selection[i], "x") - x0[i] - 1.5) > 1e-6:
+            each = False
+    c.ok(each, "nudge_body x 1.5: each of 4 bodies (static ground, boxes, a ball) moves 1.5 from its own x")
+    line(ed, "undo")
+    c.ok(scene_hash(ed) == s0, "one undo: all 4 back (scene hash)")
+    var raw = body_field(body_record(ed.world, hs[1]), "friction")
+    line(ed, "nudge_body friction 0.05 " + String(hs[1]))
+    c.ok(raw < 0 and abs(field_of(ed, hs[1], "friction") - Float64(ed.world.cfg.default_friction) - 0.05) < 1e-6, "an unset friction (" + String(raw) + ") nudges from the world's default (" + String(ed.world.cfg.default_friction) + ")")
+    line(ed, "undo")
+    line(ed, "set_body friction 0.8")
+    var all_f = True
+    for h in ed.selection:
+        all_f = all_f and abs(field_of(ed, h, "friction") - 0.8) < 1e-6
+    c.ok(all_f, "set_body friction 0.8: every selected body")
+    var w1 = ed.world.hash()
+    line(ed, "undo")
+    line(ed, "redo")
+    c.ok(ed.world.hash() == w1, "undo then redo: the same world hash")
+    line(ed, "undo")
+    # refusals: nothing changes, no undo step
+    line(ed, "set_body restitution 0.9 " + String(hs[1]))
+    var w2 = ed.world.hash()
+    var bad = List[String]()
+    bad.append("nudge_body restitution 0.2")  # 0.9 + 0.2 > 1 on one body: the whole line
+    bad.append("set_body restitution 1.5")
+    bad.append("set_body friction -0.1")
+    bad.append("set_body lin_damping -1")
+    bad.append("set_body mass 2")  # the ground is static
+    bad.append("set_body mass 0 " + String(hs[1]))
+    bad.append("set_body static 2")
+    bad.append("nudge_body static 1")
+    bad.append("set_body color 1")
+    bad.append("set_body x nan")
+    bad.append("set_body x 1 999999")
+    bad.append("nudge_body x")
+    var all_refused = True
+    for b in bad:
+        if not refused(ed, b):
+            all_refused = False
+            print("    accepted:", b)
+    c.ok(all_refused and ed.world.hash() == w2, String(len(bad)) + " bad set_body / nudge_body lines are refused; the hash does not change")
+    line(ed, "deselect")
+    c.ok(refused(ed, "nudge_body x 1"), "nudge_body with nothing selected and no handle: refused")
+    # static <-> dynamic keeps the handle
+    var box = hs[1]
+    var m0 = field_of(ed, box, "mass")
+    line(ed, "set_body static 1 " + String(box))
+    var rb = body_record(ed.world, box)
+    c.ok(ed.world.is_alive(box) and rb.is_static and Float64(rb.mass) == 0.0, "set_body static 1: the same handle, static, mass 0")
+    line(ed, "undo")
+    c.ok(not body_record(ed.world, box).is_static and field_of(ed, box, "mass") == m0, "undo: dynamic with its mass again (" + String(m0) + " kg)")
+    line(ed, "set_body static 0 " + String(hs[0]))
+    c.ok(not body_record(ed.world, hs[0]).is_static and field_of(ed, hs[0], "mass") == 1.0, "set_body static 0 on the ground: dynamic, 1 kg")
+    line(ed, "undo")
+    line(ed, "set_body mass 3.5 " + String(box) + " " + String(ball))
+    c.ok(field_of(ed, box, "mass") == 3.5 and field_of(ed, ball, "mass") == 3.5, "set_body mass 3.5 on a box and a ball")
+    # a hinged body: material yes, mass or static no
+    var w = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    var a = w.add_box(Vec3(0.0, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 0.0, True)
+    var b = w.add_box(Vec3(1.5, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
+    _ = w.add_hinge_joint(a, b, Vec3(0.75, 0.0, 0.0, 0.0), Vec3(-0.75, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 1.0, 0.0))
+    var je = Editor(w^)
+    var jh = je.world.hash()
+    c.ok(refused(je, "set_body mass 2 " + String(b)) and refused(je, "set_body static 1 " + String(b)) and je.world.hash() == jh, "a hinged body: mass and static are refused, the hash unchanged")
+    line(je, "set_body friction 0.1 " + String(b))
+    c.ok(abs(field_of(je, b, "friction") - 0.1) < 1e-6, "a hinged body: friction can change")
+    # 10000 bodies in one line
+    var big = demo()
+    var added = List[Int64]()
+    for i in range(10000):
+        line(big, "add_box " + String(i % 100) + " 1 " + String(i // 100) + " 0.2 0.2 0.2 1")
+        added.append(big.selection[0])
+    var whole = String("select_many")
+    for h in added:
+        whole += " " + String(h)
+    c.ok(refused(big, whole), "one select_many line of " + String(whole.byte_length()) + " bytes: refused (lines are at most 4096 bytes)")
+    var sb = scene_hash(big)
+    var t0 = perf_counter_ns()
+    var part = String("select_many")
+    var parts = 0
+    for h in added:
+        var more = " " + String(h)
+        if part.byte_length() + more.byte_length() > 4000:
+            line(big, part)
+            parts += 1
+            part = String("select_many add")
+        part += more
+    line(big, part)
+    parts += 1
+    line(big, "set_body friction 0.25")
+    var ms = Float64(perf_counter_ns() - t0) / 1e6
+    print("    select_many of 10000 bodies in", parts, "lines and set_body friction on them:", ms, "ms")
+    var t1 = perf_counter_ns()
+    line(big, "nudge_body y 2")
+    print("    nudge_body y 2 on 10000 bodies:", Float64(perf_counter_ns() - t1) / 1e6, "ms")
+    var t2 = perf_counter_ns()
+    line(big, "set_body mass 2")
+    print("    set_body mass 2 on 10000 bodies (each removed and built again):", Float64(perf_counter_ns() - t2) / 1e6, "ms")
+    var t3 = perf_counter_ns()
+    line(big, "undo")
+    print("    undo of it:", Float64(perf_counter_ns() - t3) / 1e6, "ms")
+    line(big, "undo")
+    line(big, "undo")
+    c.ok(len(big.selection) == 10000 and scene_hash(big) == sb, "10000 bodies: three undo steps put back mass, y and friction (scene hash)")
+
+
 def main() raises:
     var c = Check()
     print("editor_journal: commands")
@@ -345,6 +480,8 @@ def main() raises:
     extremes(c)
     print("editor_journal: module")
     module(c)
+    print("editor_journal: multi")
+    multi(c)
     print("editor_journal:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_journal: " + String(c.failed) + " checks failed")

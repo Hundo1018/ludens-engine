@@ -32,12 +32,20 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   finger's ray meets the first pickable body or the ground (`add_box` / `add_sphere` / `add_capsule`), a second tap on
   the asset goes back to select; a long press on a body opens the nearest one's menu (複製, 貼上 as `duplicate_body`, 刪除,
   and 手指下 N 個 when the ray passes through more: the list near to far), on empty space 貼上 and 放 <asset>; 更多 hides the strip and mirrors the screen for the left
-  hand (`A2Layout.mirror`)."""
+  hand (`A2Layout.mirror`).
+- Step 4: 框選 is a tool: a one-finger drag in the scene draws a box and selects every pickable body whose center is
+  inside it (`select_many`, split into lines of at most 4096 bytes), and a tap adds a body to the selection or takes it
+  out (`select <h> add`, `deselect <h>`); two fingers still zoom and pan. The 屬性 tab shows the selection's fields in
+  groups (變換, 剛體, 物理材質), each with - and + (`nudge_body`: every body keeps its own value plus the step) and the
+  value, or 不一 and the range when the bodies differ; 靜態 / 動態 is `set_body static`. Every edit is one line and one
+  undo step for the whole selection."""
+from std.collections import Set
 from editor.a2_layout import (
     A2Layout, HIT_NONE, RAIL_COUNT, RAIL_MARQUEE, RAIL_BRUSH, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
     STRIP_COUNT, TAB_COUNT, TAB_ENTITIES, TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE,
     TOP_STATUS,
 )
+from editor.builtin import body_field, body_value
 from editor.command import Standard
 from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
@@ -59,6 +67,7 @@ from ui.gesture import (
     TOUCH_CANCEL, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP,
 )
 from ui.immediate import KEY_NONE, Theme, Ui
+from ui.scroll import ScrollState
 from ui.scale import UiEnv
 
 comptime STATIC_COLOR = Vec3(0.42, 0.44, 0.48, 0.0)
@@ -85,6 +94,75 @@ comptime VIS_PICK = 0
 comptime VIS_LOCK = 1  # shown, not picked
 comptime VIS_HIDE = 2  # neither
 comptime MENU_W_DP = Float32(300)
+comptime LINE_MAX = 4000  # bytes of one select_many line (the journal takes 4096)
+comptime FIELD_COUNT = 10
+
+
+def field_key(i: Int) -> String:
+    """The 屬性 tab's fields in their groups' order (editor.builtin `body_field` names)."""
+    if i == 0:
+        return "x"
+    if i == 1:
+        return "y"
+    if i == 2:
+        return "z"
+    if i == 3:
+        return "static"
+    if i == 4:
+        return "mass"
+    if i == 5:
+        return "friction"
+    if i == 6:
+        return "restitution"
+    if i == 7:
+        return "gravity_scale"
+    if i == 8:
+        return "lin_damping"
+    return "ang_damping"
+
+
+def field_label(i: Int) -> String:
+    if i == 0:
+        return "x"
+    if i == 1:
+        return "y"
+    if i == 2:
+        return "z"
+    if i == 3:
+        return "種類"
+    if i == 4:
+        return "質量"
+    if i == 5:
+        return "摩擦"
+    if i == 6:
+        return "彈性"
+    if i == 7:
+        return "重力倍數"
+    if i == 8:
+        return "線性阻尼"
+    return "角阻尼"
+
+
+def field_group(i: Int) -> String:
+    """The group a field starts, or "" (its group continues)."""
+    if i == 0:
+        return "變換"
+    if i == 3:
+        return "剛體"
+    if i == 5:
+        return "物理材質"
+    return String()
+
+
+def field_low(i: Int) -> Float64:
+    """The smallest value a field takes (-1e30: none); mass must stay above it."""
+    if i >= 4 and i != 7:
+        return 0.0
+    return -1e30
+
+
+def field_high(i: Int) -> Float64:
+    return 1.0 if i == 6 else 1e30
 
 
 @fieldwise_init
@@ -298,6 +376,15 @@ struct EditorMode(GameMode):
     var frozen: Bool  # play paused (凍結)
     var filter_open: Bool  # the panel shows the filter instead of the tabs
     var filter: List[Int]  # FILTER_COUNT, VIS_*
+    var box_on: Bool  # a box selection is being drawn (框選)
+    var box_x0: Float32
+    var box_y0: Float32
+    var box_x1: Float32
+    var box_y1: Float32
+    var nudge_step: Float64  # the step of x, y, z and mass (1, 0.5 or 0.1); the material fields step by 0.05
+    var props_scroll: ScrollState
+    var step_rects: List[Rect]  # the three 步距 buttons as last drawn (window pixels)
+    var field_rects: List[Rect]  # per field two: − and + (種類: 靜態 and 動態); an empty rect when not drawn
     var drawn: DrawList  # the controls as the last `Ui` frame drew them
     var clicks: List[String]  # what the controls did, for state() (the last GESTURE_LOG)
 
@@ -340,6 +427,15 @@ struct EditorMode(GameMode):
         self.filter = List[Int]()
         for _ in range(FILTER_COUNT):
             self.filter.append(VIS_PICK)
+        self.box_on = False
+        self.box_x0 = 0
+        self.box_y0 = 0
+        self.box_x1 = 0
+        self.box_y1 = 0
+        self.nudge_step = 0.5
+        self.props_scroll = ScrollState()
+        self.step_rects = List[Rect]()
+        self.field_rects = List[Rect]()
         self.drawn = DrawList()
         self.clicks = List[String]()
 
@@ -452,6 +548,11 @@ struct EditorMode(GameMode):
         if self.tool == RAIL_BRUSH:
             self.place(self.asset, x, y)
             return
+        if self.tool == RAIL_MARQUEE:  # a tap adds a body to the selection or takes it out
+            if len(hits) > 0:
+                var h = hits[0].handle
+                self.ed.request(("deselect " if self.ed.is_selected(h) else "select ") + String(h) + ("" if self.ed.is_selected(h) else " add"))
+            return
         if len(hits) == 0:
             if len(self.ed.selection) > 0:
                 self.ed.request("deselect")
@@ -461,6 +562,39 @@ struct EditorMode(GameMode):
         self.filter_open = False
         self.tab = TAB_PROPS
 
+    def box_select(mut self, x: Float32, y: Float32, w: Float32, h: Float32) raises:
+        """Select every pickable body whose center lands inside the window rect (x, y, w, h) and in front of the camera:
+        `select_many` lines of at most `LINE_MAX` bytes, the first replacing the selection, the rest adding to it; the
+        panel opens at 屬性 when it selected any."""
+        var view = self.view()
+        var lines = List[String]()
+        var line = String("select_many")
+        var n = 0
+        for hb in self.ed.world.bodies():
+            if self.visibility(hb) != VIS_PICK:
+                continue
+            var sp = view.screen(body_record(self.ed.world, hb).pos, Real(self.view_w), Real(self.view_h))
+            if not sp[2]:
+                continue
+            var px = Float32(sp[0])
+            var py = Float32(sp[1])
+            if px < x or py < y or px > x + w or py > y + h:
+                continue
+            var part = " " + String(hb)
+            if line.byte_length() + part.byte_length() > LINE_MAX:
+                lines.append(line)
+                line = String("select_many add")
+            line += part
+            n += 1
+        lines.append(line)
+        for l in lines:
+            self.ed.request(l)
+        self._log_click("box " + String(n))
+        if n > 0:  # as a tap that selects: the panel at 屬性, which shows the selection's fields
+            self.panel_open = True
+            self.filter_open = False
+            self.tab = TAB_PROPS
+
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
         every gesture is logged."""
@@ -468,6 +602,19 @@ struct EditorMode(GameMode):
             self.tap_scene(g.x, g.y, False)
         elif g.kind == LONG_PRESS:
             self.tap_scene(g.x, g.y, True)
+        elif self.tool == RAIL_MARQUEE and (g.kind == DRAG_START or g.kind == DRAG or g.kind == DRAG_END):
+            if g.kind == DRAG_START:
+                self.box_on = True
+                self.box_x0 = g.x
+                self.box_y0 = g.y
+                self.box_x1 = g.x
+                self.box_y1 = g.y
+            elif g.kind == DRAG:
+                self.box_x1 = g.x
+                self.box_y1 = g.y
+            elif self.box_on:
+                self.box_on = False
+                self.box_select(min(self.box_x0, self.box_x1), min(self.box_y0, self.box_y1), abs(self.box_x1 - self.box_x0), abs(self.box_y1 - self.box_y0))
         elif g.kind == DRAG:
             self.cam_yaw -= Float64(g.dx) * TURN_PER_PX
             self.cam_pitch = min(max(self.cam_pitch + Float64(g.dy) * TURN_PER_PX, -PITCH_LIMIT), PITCH_LIMIT)
@@ -542,6 +689,8 @@ struct EditorMode(GameMode):
 
     def _controls(mut self, s: PointerSample) raises:
         """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
+        self.step_rects = List[Rect]()  # drawn again below when the 屬性 tab shows
+        self.field_rects = List[Rect]()
         var lay = self.layout.copy()
         var k = lay.k
         self.ui.theme.font_size = TEXT_DP * k * max(self.env.text_scale, Float32(0.5))
@@ -561,9 +710,7 @@ struct EditorMode(GameMode):
                 continue
             var label = rail_label(i)
             var enabled = True
-            if i == RAIL_MARQUEE:
-                enabled = False  # box selection comes in step 4
-            elif i == RAIL_UNDO:
+            if i == RAIL_UNDO:
                 enabled = self.ed.can_undo() and not self.ed.playing
             elif i == RAIL_REDO:
                 enabled = self.ed.can_redo() and not self.ed.playing
@@ -584,6 +731,10 @@ struct EditorMode(GameMode):
             self._strip(lay)
         if lay.panel.w > 0:
             self._panel(lay)
+        if self.box_on:
+            var bx = Rect(min(self.box_x0, self.box_x1), min(self.box_y0, self.box_y1), abs(self.box_x1 - self.box_x0), abs(self.box_y1 - self.box_y0))
+            self.ui.list.fill(bx, Color(1.0, 0.58, 0.12, 0.15))
+            self.ui.list.stroke(bx, Color(1.0, 0.58, 0.12, 1.0), 2 * k)
         if self.popup.w > 0:
             if self.pop == POP_HITS:
                 self._hit_list(k)
@@ -607,6 +758,8 @@ struct EditorMode(GameMode):
             self.tool = RAIL_SELECT
         elif i == RAIL_BRUSH:
             self.tool = RAIL_BRUSH
+        elif i == RAIL_MARQUEE:
+            self.tool = RAIL_SELECT if self.tool == RAIL_MARQUEE else RAIL_MARQUEE
         self._log_click("rail " + rail_label(i))
 
     def _top(mut self, lay: A2Layout) raises:
@@ -747,15 +900,9 @@ struct EditorMode(GameMode):
         var row = ROW_DP * k
         if self.tab == TAB_PROPS:
             if len(self.ed.selection) == 0:
-                self.ui.label(Rect(c.x, c.y, c.w, row), "點場景裡的物體來選取")
+                self.ui.label(Rect(c.x, c.y, c.w, row), "點場景裡的物體來選取；框選可一次選很多")
                 return
-            var h = self.ed.selection[len(self.ed.selection) - 1]
-            var rec = body_record(self.ed.world, h)
-            self.ui.label(Rect(c.x, c.y, c.w, row), body_name(rec.kind, h) + (" · 靜態" if rec.is_static else " · 動態"))
-            var pos = String("位置 ") + _fixed(Float64(rec.pos[0])) + ", " + _fixed(Float64(rec.pos[1])) + ", " + _fixed(Float64(rec.pos[2]))
-            self.ui.label(Rect(c.x, c.y + row, c.w, row), pos)
-            if len(self.ed.selection) > 1:
-                self.ui.label(Rect(c.x, c.y + 2 * row, c.w, row), "共選 " + String(len(self.ed.selection)) + " 個")
+            self._props(lay)
         elif self.tab == TAB_ENTITIES:
             var hs = self.ed.world.bodies()
             var items = List[String]()
@@ -767,8 +914,111 @@ struct EditorMode(GameMode):
                     sel = j
             var picked = self.ui.list_box(c, items, sel, self.list_top, row)
             if picked >= 0 and picked != sel and picked < len(hs):
-                self.ed.request("select " + String(hs[picked]))
+                if self.tool == RAIL_MARQUEE:
+                    var hp = hs[picked]
+                    self.ed.request(("deselect " if self.ed.is_selected(hp) else "select ") + String(hp) + ("" if self.ed.is_selected(hp) else " add"))
+                else:
+                    self.ed.request("select " + String(hs[picked]))
                 self._log_click("list " + String(hs[picked]))
+
+    def field_range(self, i: Int) raises -> Tuple[Float64, Float64]:
+        """The smallest and largest value of field `i` over the selection."""
+        var lo = Float64(1e300)
+        var hi = Float64(-1e300)
+        for h in self.ed.selection:
+            if not self.ed.world.is_alive(h):
+                continue
+            var v = body_value(self.ed.world, h, field_key(i))
+            lo = min(lo, v)
+            hi = max(hi, v)
+        return (lo, hi)
+
+    def unset_friction(self) raises -> Bool:
+        """Every selected body uses the world's default friction (none was set)."""
+        for h in self.ed.selection:
+            if self.ed.world.is_alive(h) and body_field(body_record(self.ed.world, h), "friction") >= 0:
+                return False
+        return True
+
+    def _props(mut self, lay: A2Layout) raises:
+        """The selection's fields in groups, in a scroll area: a field is its value, or 不一 and the range."""
+        var k = lay.k
+        var c = lay.content
+        var row = ROW_DP * k
+        var n_sel = len(self.ed.selection)
+        var any_static = False
+        for h in self.ed.selection:
+            if self.ed.world.is_alive(h) and body_record(self.ed.world, h).is_static:
+                any_static = True
+        self.step_rects = List[Rect]()
+        self.field_rects = List[Rect]()
+        for _ in range(2 * FIELD_COUNT):
+            self.field_rects.append(Rect(0, 0, 0, 0))
+        var rows = 2 + FIELD_COUNT + 3
+        var top = self.ui.begin_scroll(c, self.props_scroll, Float32(rows) * row)
+        var y = top
+        var last = self.ed.selection[n_sel - 1]
+        var title = body_name(body_record(self.ed.world, last).kind, last) if n_sel == 1 else "已選 " + String(n_sel) + " 個"
+        self.ui.label(Rect(c.x, y, c.w, row), title)
+        y += row
+        # the step of x, y, z and mass
+        self.ui.label(Rect(c.x, y, 64 * k, row - 4 * k), "步距")
+        var sw = (c.w - 64 * k) / 3
+        for j in range(3):
+            var v = 1.0 if j == 0 else (0.5 if j == 1 else 0.1)
+            var r = Rect(c.x + 64 * k + Float32(j) * sw, y, sw - 4 * k, row - 4 * k)
+            self.step_rects.append(r)
+            if self.nudge_step == v:
+                self.ui.list.fill(Rect(r.x - 2 * k, r.y - 2 * k, r.w + 4 * k, r.h + 4 * k), self.ui.theme.accent)
+            if self.ui.button(r, _fixed(v)):
+                self.nudge_step = v
+        y += row
+        var label_w = 88 * k
+        var bw = TARGET_DP * k
+        for i in range(FIELD_COUNT):
+            var g = field_group(i)
+            if g.byte_length() > 0:
+                self.ui.label(Rect(c.x, y, c.w, row), "— " + g)
+                y += row
+            var rng = self.field_range(i)
+            var same = rng[0] == rng[1]
+            self.ui.label(Rect(c.x, y, label_w, row - 4 * k), field_label(i))
+            var vx = c.x + label_w
+            if i == 3:  # 種類: 靜態 / 動態, neither marked when mixed
+                var hw = (c.w - label_w) / 2
+                for j in range(2):
+                    var r = Rect(vx + Float32(j) * hw, y, hw - 4 * k, row - 4 * k)
+                    self.field_rects[2 * i + j] = r
+                    var on = same and ((j == 0) == (rng[0] == 1.0))
+                    if on:
+                        self.ui.list.fill(Rect(r.x - 2 * k, r.y - 2 * k, r.w + 4 * k, r.h + 4 * k), self.ui.theme.accent)
+                    if self.ui.button(r, "靜態" if j == 0 else "動態", not self.ed.playing):
+                        self.ed.request("set_body static " + ("1" if j == 0 else "0"))
+                        self._log_click("set static " + ("1" if j == 0 else "0"))
+                y += row
+                continue
+            if i == 4 and any_static:
+                self.ui.label(Rect(vx, y, c.w - label_w, row - 4 * k), "含靜態物體，沒有質量")
+                y += row
+                continue
+            var d = self.nudge_step if i <= 4 else 0.05
+            var low_ok = rng[0] - d > field_low(i) + (1e-9 if i == 4 else -1e-9)
+            var high_ok = rng[1] + d <= field_high(i) + 1e-9
+            var vw = c.w - label_w - 2 * bw - 8 * k
+            self.field_rects[2 * i] = Rect(vx, y, bw, bw)
+            self.field_rects[2 * i + 1] = Rect(vx + bw + 8 * k + vw, y, bw, bw)
+            if self.ui.button(Rect(vx, y, bw, bw), "-", low_ok and not self.ed.playing):
+                self.ed.request("nudge_body " + field_key(i) + " " + _fixed(-d))
+                self._log_click("nudge " + field_key(i) + " -")
+            var text = _fixed(rng[0]) if same else "不一 " + _fixed(rng[0]) + "–" + _fixed(rng[1])
+            if i == 5 and self.unset_friction():
+                text += " 預設"
+            self.ui.label(Rect(vx + bw + 4 * k, y, vw, row - 4 * k), text)
+            if self.ui.button(Rect(vx + bw + 8 * k + vw, y, bw, bw), "+", high_ok and not self.ed.playing):
+                self.ed.request("nudge_body " + field_key(i) + " " + _fixed(d))
+                self._log_click("nudge " + field_key(i) + " +")
+            y += row
+        self.ui.end_scroll()
 
     def _filter(mut self, lay: A2Layout) raises:
         """The filter in the panel: per kind 可選, 鎖住 or 隱藏 (view state, not journaled)."""
@@ -798,11 +1048,16 @@ struct EditorMode(GameMode):
                     self.filter[i] = v
                     changed = True
                     self._log_click("filter " + filter_label(i) + " " + vis_label(v))
-        if changed:  # a selected body the filter now locks or hides is let go
+        if changed:  # the selected bodies the filter now locks or hides are let go; the others stay selected
+            var kept = String("select_many")
+            var dropped = 0
             for h in self.ed.selection:
                 if self.ed.world.is_alive(h) and self.visibility(h) != VIS_PICK:
-                    self.ed.request("deselect")
-                    break
+                    dropped += 1
+                else:
+                    kept += " " + String(h)
+            if dropped > 0:
+                self.ed.request(kept if dropped < len(self.ed.selection) else "deselect")
 
     def _hit_list(mut self, k: Float32) raises:
         var r = self.popup
@@ -842,11 +1097,14 @@ struct EditorMode(GameMode):
 
     def scene(mut self) raises -> List[DrawItem]:
         var out = List[DrawItem]()
+        var picked = Set[Int64]()  # one lookup per body: a box selection can hold 10000
+        for h in self.ed.selection:
+            picked.add(h)
         for hb in self.ed.world.bodies():
             if self.visibility(hb) == VIS_HIDE:
                 continue
             var rec = body_record(self.ed.world, hb)
-            var color = SELECTED_COLOR if self.ed.is_selected(hb) else (STATIC_COLOR if rec.is_static else BODY_COLOR)
+            var color = SELECTED_COLOR if hb in picked else (STATIC_COLOR if rec.is_static else BODY_COLOR)
             var kind = 1 if rec.kind == BODY_SPHERE else 0
             var size = rec.size
             if rec.kind == BODY_CAPSULE:  # drawn as its bounding box until the renderer has capsules
@@ -942,7 +1200,8 @@ struct EditorMode(GameMode):
         out += String(',"filter":[')
         for i in range(FILTER_COUNT):
             out += ("," if i > 0 else "") + String(self.filter[i])
-        out += String('],"clipboard":') + String(self.clipboard) + String(',"pop":') + String(self.pop)
+        out += String('],"step":') + String(self.nudge_step) + String(',"box":') + ("true" if self.box_on else "false")
+        out += String(',"clipboard":') + String(self.clipboard) + String(',"pop":') + String(self.pop)
         out += String(',"popup":[')
         if self.popup.w > 0 and self.pop == POP_HITS:
             for i in range(len(self.popup_hits)):
@@ -950,7 +1209,8 @@ struct EditorMode(GameMode):
         out += String('],"rects":{"rail":') + _rects(lay.rail_buttons) + String(',"top":') + _rects(lay.top)
         out += String(',"strip":') + _rects(lay.strip_buttons) + String(',"tabs":') + _rects(lay.tabs)
         out += String(',"close":') + _rect(lay.close) + String(',"panel":') + _rect(lay.panel)
-        out += String(',"scene":') + _rect(lay.scene) + String(',"popup":') + _rect(self.popup) + String('}')
+        out += String(',"scene":') + _rect(lay.scene) + String(',"popup":') + _rect(self.popup)
+        out += String(',"step":') + _rects(self.step_rects) + String(',"fields":') + _rects(self.field_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])
