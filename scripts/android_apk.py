@@ -374,6 +374,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     r["stats"] = stats_lines(tail)[-1] if stats_lines(tail) else {}
     r["statsBeforeBackground"] = before[-1] if before else {}
     r["crashed"] = "FATAL EXCEPTION" in log or "Fatal signal" in log
+    r["suspend"] = check_suspend(adb, tail[mark:], logcat)
     r["device"] = sh([adb, "shell", "getprop ro.product.model; getprop ro.build.version.sdk; getprop ro.product.cpu.abi"]).split()
     print(f"device {' '.join(r['device'])}: result after {r['seconds_to_result']:.0f} s")
     print(f"  pad keys {r['padKeys']}")
@@ -392,12 +393,49 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
         problems.append("no input reached the app")
     if not (r["net"] and r["net"]["equal"]):
         problems.append(f"the WebSocket echo did not come back equal: {r['net']}")
+    problems.extend(r["suspend"]["problems"])
     r["deviceProbe"] = run_device_probe(adb, problems)
     r["osProbe"] = run_os_probe(adb, problems)
     for p_ in problems:
         print("FAIL:", p_)
     r["equal"] = r["equal"] and not problems
     return r
+
+
+def check_suspend(adb: str, tail: str, logcat) -> dict:
+    """The background step above went through onPause and onResume (#199): app_suspend wrote the autosave
+    (`LUDENS_SUSPEND` wrote 1, no file error, the files in the app's private directory), app_resume heard the time away
+    (`LUDENS_RESUME`). Then the process is killed, as Android does to an app in the background, and a new launch with
+    the extra ludens_restore loads the autosave: its hash has to be the one logged at the suspend."""
+    out: dict = {"problems": []}
+    bad = out["problems"]
+    sus = [json.loads(x) for x in re.findall(r"LUDENS_SUSPEND (\{.*\})", tail)]
+    res = [json.loads(x) for x in re.findall(r"LUDENS_RESUME (\{.*\})", tail)]
+    out["suspend"], out["resume"] = sus, res
+    if len(sus) != 1 or sus[0]["wrote"] != 1 or sus[0]["fileErrors"] != 0:
+        bad.append(f"going to the background did not write exactly one autosave: {sus}")
+    if len(res) != 1 or res[0]["hiddenMs"] < 2000:
+        bad.append(f"coming back did not call app_resume once with the time away (3 s): {res}")
+    files = sh([adb, "shell", "run-as", APP_ID, "ls", "-l", "files/ludens/saves/run"])
+    out["files"] = [ln for ln in files.splitlines() if "auto" in ln]
+    if not any(re.search(r"\sauto\.\d$", ln) for ln in out["files"]) or not any("auto.m" in ln for ln in out["files"]):
+        bad.append(f"no autosave and metadata files under files/ludens/saves/run: {files!r}")
+    print(f"  suspend {sus}, resume {res}")
+    print(f"  autosave files {out['files']}")
+    if not sus:
+        return out
+    sh([adb, "shell", "am", "force-stop", APP_ID])
+    mark = len(logcat())
+    sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_restore", "true"])
+    t0, m = time.time(), None
+    while time.time() - t0 < 120 and not m:
+        m = re.compile(r"LUDENS_RESTORE (\{.*\})").search(logcat(), mark)
+        time.sleep(1)
+    out["restore"] = json.loads(m.group(1)) if m else None
+    print(f"  restore after a killed process {out['restore']} (hash at the suspend {sus[-1]['hash']})")
+    if not m or out["restore"]["state"] != 2 or out["restore"]["hash"] != sus[-1]["hash"]:
+        bad.append(f"a new process did not load the autosave to the hash of the suspend: {out['restore']} vs {sus[-1]}")
+    return out
 
 
 def touch_report(log: str) -> str | None:

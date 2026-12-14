@@ -92,6 +92,13 @@ a game that returns True (and has `save_version` > 0) gets its `save_state` writ
 default `on_suspend` returns False: a game that never asked keeps its current behaviour. `on_resume(hidden_ms)` is where a game
 decides whether to stay paused; the demo stays paused (it pauses in `on_suspend`).
 
+The Android shell (`shell/native/w2c_android.c`) does the same on the activity's `onPause` (`app_suspend(1)` after
+`app_wall_clock`) and `onResume` (`app_resume` with the time away). After `onPause` Android may kill the process without
+another call, so the autosave is written there. CI (`scripts/android_apk.py --run`, the emulator job of
+`.github/workflows/android.yml`) presses Home, checks that the autosave and metadata files are in the app's private
+directory, comes back, then kills the process and launches it with the extra `ludens_restore`: the new process loads the
+autosave to the hash logged at the suspend.
+
 `SaveStore` refuses to write a slot it has not read, so the host reads the autosave slot once when the game starts (the payload
 is not applied). `app_load_autosave` asks for it again and loads it into the game when the file arrives;
 `app_load_autosave_state` reports 0 idle, 1 waiting, 2 loaded, -1 failed (no file, damaged, older version, or the game refused

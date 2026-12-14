@@ -31,6 +31,7 @@ import java.util.Locale;
  * frames and logs the hashes for CI (scripts/android_apk.py --run). With the string extra {@code ludens_ws} it opens a
  * WebSocket to that URL for the game's net_send / net_poll (the web shell's {@code ?ws=}); with the int extra
  * {@code ludens_os_probe} the native side runs the os probe (files, clipboard, crash report) instead of the game.
+ * With the boolean extra {@code ludens_restore} the game loads its autosave (written by app_suspend in onPause, #199).
  */
 public class MainActivity extends GameActivity {
     static {
@@ -50,6 +51,7 @@ public class MainActivity extends GameActivity {
     static native void nativeInput(int kind, int key, int action, float x, float y);
     static native void nativeUi(float textScale, float left, float top, float right, float bottom, int zh);
     static native void nativeOsProbe(int phase);
+    static native void nativeRestore(boolean restore);
     static native void nativeClip(byte[] text);
     static native void nativeNet(int kind, byte[] data);
     static native void nativeNetConnecting();
@@ -77,6 +79,7 @@ public class MainActivity extends GameActivity {
         haptics = new Haptics(this); // before super.onCreate: the game thread may ask for these as soon as it starts
         device = new Device(this);
         nativeOsProbe(getIntent().getIntExtra("ludens_os_probe", 0));
+        nativeRestore(getIntent().getBooleanExtra("ludens_restore", false));
         String ws = getIntent().getStringExtra("ludens_ws");
         if (ws != null) {
             nativeNetConnecting();
