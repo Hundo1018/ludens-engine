@@ -55,7 +55,7 @@ struct Controls(Movable):
         var g = GameInput()
         for i in range(len(self.actions.actions)):
             ref a = self.actions.actions[i]
-            g.actions.append(ActionState(a.name, a.kind, a.down, a.pressed, a.released, a.x, a.y, a.buffer_ms, a.press_ms, a.buffer.live()))
+            g.actions.append(ActionState(a.name, a.kind, a.down, a.pressed, a.released, a.x, a.y, a.buffer_ms, a.press_ms, a.buffer.live(), 1 if a.pressed else 0))
         g.pointer = pointer
         g.intent = self.intent()
         g.context = self.actions.context()

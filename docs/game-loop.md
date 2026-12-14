@@ -10,7 +10,7 @@ the input a frame hands to its ticks.
 | Draw between ticks | `GameLoop.alpha()`; 2D: `History2D` (`capture`, `teleport`, `x` / `y` / `angle`); 3D: ludens-core `gameplay/interpolation.mojo` (PoseHistory) |
 | Pause menu, dialogs, photo mode, frame by frame | `GameLoop.pause(id)`, `push_state(id, mask)`, `resume()`, `step_once()` (ludens-core `gameplay/flow.mojo` `FlowStack`) |
 | Slow motion | `GameLoop.set_time_scale(num, den)` |
-| A press in a frame with no tick | `IntentLatch.frame(intent)` every frame, `IntentLatch.tick()` per tick |
+| A press in a frame with no tick | `IntentLatch.frame(intent)` every frame, `IntentLatch.tick()` per tick; the game's own actions: `InputLatch.frame(input)` / `tick()` / `after_tick(input)` (docs/input.md "On the engine's ticks") |
 
 ```mojo
 var loop = GameLoop(60)              # 60 ticks per second; max_steps 8
@@ -88,6 +88,7 @@ runs as before.
 | `ticks_due(frame_dt) -> Int` | after `begin_frame` | only for a game that keeps its own clock (a world whose saved state holds the accumulator): add `frame_dt`, return the ticks to run. -1 (default) uses `GameLoop`'s accumulator |
 | `tick_alpha() -> Float64` | after the ticks | with its own clock: accumulator / step |
 | `fixed_tick(intent)` | once per tick | the game rules and the physics tick |
+| `fixed_tick_input(input)` | once per tick, instead of `fixed_tick` | the same, reading the game's own actions by name and the pointer through `InputLatch`; the default calls `fixed_tick(input.intent)` |
 | `end_frame(frame_dt)` | after the ticks, not while paused | per-frame bookkeeping (timers in wall time, HUD text) |
 | `snapped() -> Bool` | after each frame | True once after the scene jumped (restart, load, teleport): no interpolation across it |
 | `step(intent, frame_dt)` | by tests and tools that drive the game directly | `game.loop.run_frame(self, intent, frame_dt)`, the same ticks without the latch or interpolation |
@@ -134,6 +135,5 @@ budget".
 
 - The Android shell does not call `app_suspend` / `app_resume`, so a game's `on_suspend` autosave and `on_resume` do not
   run there yet (its loop does stop: no frames while in the background).
-- #209's game input edges get the same latch when that work reaches `app/main.mojo`.
 - ludens-core `gameplay/runtime.mojo` `Runtime` (ECS systems, timers, host inbox) is not wired in: the demo has no ECS
   world. A game built on `Runtime` calls `Runtime.advance` from its `fixed_tick`.
