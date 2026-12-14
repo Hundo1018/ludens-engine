@@ -414,11 +414,13 @@ def touch_report(log: str) -> str | None:
     return "".join(parts[i] for i in range(int(end.group(1))))
 
 
-def run_touch(script: Path, expect: Path | None, timeout_s: int) -> dict:
+def run_touch(script: Path, wasm: Path, timeout_s: int) -> dict:
     """Step 2 of the A2 editor plan: the touch script as MotionEvents into the shell's view (MainActivity.touchFrame,
-    TouchScript.java), one script frame per module frame; PadView sends each finger to app_touch. The module's touch
-    report (LUDENS_TOUCH_PART lines) must have the gestures and camera of `expect` (another shell's report on the same script; the
-    lines marked raw are left out here, so refusals may differ)."""
+    TouchScript.java), one script frame per module frame; PadView sends each finger to app_touch. The module's state
+    (LUDENS_TOUCH_PART lines) must have the gestures, camera, refusals, selection, controls and journal that `wasm` gives
+    under node (scripts/touch_node.mjs) in the emulator's window: its size, density and safe area, which the state
+    names, because the editor lays out its controls for them (step 3). The lines marked raw are left out on both sides:
+    the platform's touch events cannot carry them."""
     import base64
     adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
     # A run before this one may have left the release build (run_aab), signed with another key: the debug APK would
@@ -441,21 +443,25 @@ def run_touch(script: Path, expect: Path | None, timeout_s: int) -> dict:
     r = json.loads(text)
     png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
     (BUILD / "touch.png").write_bytes(png)
-    t = r["touch"]
+    st = r["state"]
+    t = st["touch"]
     problems = []
     if "raw touches" not in log:
         problems.append("the shell did not switch PadView to raw touches")
-    if expect:
-        w = json.loads(expect.read_text())
-        w = w.get("node") or w.get("touch") or w  # scripts/w2c_host.py --touch's report, touch_node.mjs's, or the report
-        if t["gestures"] != w["gestures"]:
-            i = next((i for i, (x, y) in enumerate(zip(t["gestures"], w["gestures"], strict=False)) if x != y), min(len(t["gestures"]), len(w["gestures"])))
-            problems.append(f"gesture {i}: {t['gestures'][i:i + 1]}, the other shell {w['gestures'][i:i + 1]} "
-                            f"({len(t['gestures'])} against {len(w['gestures'])})")
-        if t["cam"] != w["cam"]:
-            problems.append(f"camera {t['cam']}, the other shell {w['cam']}")
-    print(f"touch on Android: {r['frames']} frames, {t['total']} gestures, camera {t['cam']}"
-          + (f"; problems: {problems}" if problems else (f"; the same as {expect}" if expect else "")))
+    ui = st["ui"]
+    window = ",".join(str(v) for v in [ui["w"], ui["h"], ui["k"], *ui["insets"]])
+    screen = BUILD / "touch_screen.txt"  # what a touch screen can send: the script without its raw lines
+    screen.write_text("".join(ln for ln in script.read_text().splitlines(keepends=True) if not ln.rstrip().endswith(" raw")))
+    import ludens_wasm_rt
+    node = json.loads(sh(["node", str(ROOT / "scripts/touch_node.mjs"), str(wasm), str(ludens_wasm_rt.HOST_MJS),
+                          str(w2c_host.DEPS / "wgpu-mojo"), str(w2c_host.DEPS / "miniaudio-mojo"), str(screen), window],
+                         cwd=ROOT).strip().splitlines()[-1])
+    for k in ("touch", "ui", "selection", "journal"):
+        if st[k] != node[k]:
+            problems.append(f"{k}: Android {json.dumps(st[k])[:300]}, node {json.dumps(node[k])[:300]}")
+    expect = f"node in the same window ({window})"
+    print(f"touch on Android: {r['frames']} frames, {t['total']} gestures, camera {t['cam']}, selection {st['selection']}, "
+          f"controls {ui['clicks']}" + (f"; problems: {problems}" if problems else f"; the same as {expect}"))
     (BUILD / "touch.json").write_text(json.dumps(r, indent=1))
     return {**r, "problems": problems, "equal": not problems, "screenshot_bytes": len(png)}
 
@@ -846,7 +852,6 @@ def main() -> int:
     ap.add_argument("--pack-notices", type=Path, help="with --pack: the licenses of those assets, appended to the notices")
     ap.add_argument("--touch", type=Path, help="with --run: only the touch script (tests/data/touch/*.txt) played as MotionEvents "
                     "into the shell's view of an APK built from a module that wants raw touches (--wasm build/editor.wasm)")
-    ap.add_argument("--expect-touch", type=Path, help="with --touch: the touch report another shell made (scripts/touch_node.mjs)")
     ap.add_argument("--expect-300", type=Path, help="with --run: node's hash after 300 scripted frames (target_parity.py node)")
     a = ap.parse_args()
     PACK[0] = a.pack
@@ -867,7 +872,7 @@ def main() -> int:
     if a.run and a.touch:
         if a.no_build:
             fetch_sdk()
-        rep["touch"] = run_touch(a.touch, a.expect_touch, a.timeout)
+        rep["touch"] = run_touch(a.touch, a.wasm, a.timeout)
         (BUILD / "report.json").write_text(json.dumps(rep, indent=1))
         return 0 if rep["touch"]["equal"] else 1
     if a.run:

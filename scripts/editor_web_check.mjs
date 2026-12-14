@@ -2,8 +2,8 @@
 // journal. usage: node scripts/editor_web_check.mjs <chrome> <url> <out-prefix> [timeout_s]
 // The page runs with ?manual: a frame happens only on window.game.step, so each line runs in a known frame. Lines go in
 // through window.game.console (editor/editor_mode.mojo makes every editor command a console command); the A2 screens
-// (later steps) send the same lines with ed.request. The window is a phone held in landscape, 844 x 390 CSS px; the
-// shell's canvas is still its fixed 960 x 540 backing store (the A2 layout, step 3 of the plan, sizes it to the screen).
+// send the same lines with ed.request. The window is a phone held in landscape, 844 x 390 CSS px; the module fills it
+// (GameMode.fills_window), so the canvas is 844 x 390 at density 1.
 // Steps: select, move, add a box and a sphere, rotate, resize, delete, undo and redo each, a refused line, play 120
 // frames, seek back to frame 40, 10 more frames, stop, save. Writes <prefix>_start.png, _edited.png, _playing.png,
 // <prefix>_state.json (the final window.game.state(): hash, selection, journal), <prefix>_journal.txt (the journal as
@@ -43,7 +43,16 @@ ws.addEventListener('message', (e) => {
   if (m.method === 'Runtime.exceptionThrown') { console.log('exception:', m.params.exceptionDetails.exception?.description); problems.push('page exception'); }
 });
 const send = (method, params = {}) => new Promise((r) => { pending.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-const js = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value;
+const js = async (expression) => {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r?.exceptionDetails) { // a throw in the page: say what, instead of an undefined value further on
+    const what = r.exceptionDetails.exception?.description ?? r.exceptionDetails.text;
+    console.log('evaluate threw:', what);
+    problems.push('page script threw: ' + String(what).split('\n')[0]);
+    return undefined;
+  }
+  return r?.result?.value;
+};
 await send('Runtime.enable');
 // --window-size is the window: headless Chrome's page under it was 844 x 247 CSS px. The viewport is set to the phone.
 await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: false });
@@ -89,6 +98,10 @@ async function shot(name) {
 }
 
 for (let i = 0; i < 200; i++) { if (await js('!!(window.game && window.shell && window.shell.app)')) break; await sleep(250); }
+if (!(await js('!!(window.game && window.shell && window.shell.app)'))) {
+  console.log('the page never started:', await js('window.shell && window.shell.error'));
+  problems.push('the page never started: ' + (await js('window.shell && window.shell.error')));
+}
 const trail = []; // [journal length, hash] after each line: where the page and the native replay part, if they do
 const state = async () => { const st = JSON.parse(await js('JSON.stringify(window.game.state())')); const n = st.journal.length; if (!trail.length || trail[trail.length - 1][0] !== n) trail.push([n, st.hash]); else trail[trail.length - 1][1] = st.hash; return st; };
 const step = (n = 1) => js(`window.game.step(${n})`);
@@ -159,8 +172,51 @@ if (touchScript) {
   const fingers = parseTouchScript(readFileSync(touchScript, 'utf8'), { screen: true });
   if (await js('window.shell.x.app_touch_input(window.shell.app)') !== 1) problems.push('touch: the module does not ask for raw touches');
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
-  // the canvas at the page's top left at its backing size, so a script pixel is a CSS pixel is a canvas pixel
-  await js(`(() => { const c = document.querySelector('canvas'); Object.assign(c.style, { position: 'fixed', left: '0px', top: '0px', width: c.width + 'px', height: c.height + 'px', zIndex: '1000', aspectRatio: 'auto', maxWidth: 'none', maxHeight: 'none', margin: '0' }); return 1; })()`);
+  // Step 3: the module fills the window (GameMode.fills_window), so at density 1 a script pixel is a CSS pixel is a canvas
+  // pixel. The A2 controls with real touches, at the boards' 844 x 390 (rail x 10-66, 試玩 at y 306-362; the panel from
+  // x 497: tabs 57 apart from x 499, the close button at x 784), then at density 2, then in portrait.
+  const tap = async (x, y, id = 40) => {
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id, radiusX: 1, radiusY: 1, force: 1 }] });
+    await step();
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await step(25); // past the double-tap window
+    return state();
+  };
+  // headless Chrome's emulated scale factor fires neither a resize nor the resolution media query the shell watches, so
+  // the resize a real density change brings (a window moved to another screen, zoom) is sent here
+  const metrics = async (width, height, dsf) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dsf, mobile: false });
+    await sleep(200);
+    await js(`window.dispatchEvent(new Event('resize'))`);
+    await step(3);
+    return state();
+  };
+  let u = (await state()).ui;
+  if (u.w !== 844 || u.h !== 390 || u.k !== 1 || u.portrait || !u.fits) problems.push(`controls: window ${JSON.stringify(u)}, want 844 x 390 at 1`);
+  let c = await tap(422, 195); // the middle of the view: the camera's target, the stack or the floor behind it
+  if (c.selection.length !== 1 || !c.ui.panel || c.ui.tab !== 0) problems.push(`controls: a tap on the scene selected ${JSON.stringify(c.selection)}, panel ${c.ui.panel}, tab ${c.ui.tab}`);
+  c = await tap(499 + 57 + 28, 34);
+  if (c.ui.tab !== 1) problems.push(`controls: the 實體 tab: tab ${c.ui.tab}`);
+  c = await tap(499 + 5 * 57 + 28, 34);
+  if (c.ui.panel) problems.push('controls: the close button left the panel open');
+  c = await tap(38, 334);
+  if (!c.playing) problems.push('controls: 試玩 did not play');
+  await step(10);
+  c = await tap(38, 334);
+  if (c.playing) problems.push('controls: 停止 did not stop');
+  c = await metrics(844, 390, 2);
+  if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
+  await shot('controls_dpr2');
+  c = await metrics(390, 844, 1);
+  const before = c.selection.join();
+  if (!c.ui.portrait) problems.push(`controls: 390 x 844 is not portrait: ${JSON.stringify(c.ui)}`);
+  await shot('portrait');
+  c = await tap(195, 400);
+  if (c.selection.join() !== before) problems.push('controls: a tap in portrait changed the selection');
+  c = await metrics(844, 390, 1);
+  if (c.ui.portrait || c.ui.w !== 844) problems.push(`controls: back to landscape: ${JSON.stringify(c.ui)}`);
+  console.log(`controls: ${JSON.stringify(c.ui.clicks)}, selection ${JSON.stringify(c.selection)}`);
+  const gesturesBefore = c.touch.total; // the controls' taps on the scene are gestures too: the script's start after them
   await shot('untouched');
   if (process.env.TOUCH_DEBUG) await js(`(() => { const c = document.querySelector('canvas'); for (const t of ['pointerdown','pointermove','pointerup','pointercancel']) c.addEventListener(t, (e) => console.log('dbg', t, e.pointerType, e.pointerId, e.offsetX, e.offsetY)); return 1; })()`);
   const active = new Map(); // script id -> [x, y]
@@ -189,8 +245,10 @@ if (touchScript) {
   if (touchExpect) {
     const want = JSON.parse(readFileSync(touchExpect, 'utf8'));
     const w = want.touch ?? want;
-    const n = Math.max(w.gestures.length, st.touch.gestures.length);
-    for (let i = 0; i < n; i++) if (w.gestures[i] !== st.touch.gestures[i]) { problems.push(`touch: gesture ${i} is ${JSON.stringify(st.touch.gestures[i])}, the other shell made ${JSON.stringify(w.gestures[i])}`); break; }
+    const made = st.touch.gestures.slice(-w.gestures.length);
+    if (st.touch.total - gesturesBefore !== w.total) problems.push(`touch: ${st.touch.total - gesturesBefore} gestures, the other shell made ${w.total}`);
+    const n = Math.max(w.gestures.length, made.length);
+    for (let i = 0; i < n; i++) if (w.gestures[i] !== made[i]) { problems.push(`touch: gesture ${i} is ${JSON.stringify(made[i])}, the other shell made ${JSON.stringify(w.gestures[i])}`); break; }
     if (JSON.stringify(w.cam) !== JSON.stringify(st.touch.cam)) problems.push(`touch: camera ${JSON.stringify(st.touch.cam)}, the other shell ${JSON.stringify(w.cam)}`);
     if (!problems.some((p) => p.startsWith('touch:'))) console.log(`touch: the same ${n} gestures and camera as ${touchExpect}`);
   }

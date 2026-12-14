@@ -731,6 +731,17 @@ static int touch_main(u64 app, const char* path) {
     last = fr[n++];
   }
   fclose(f);
+  /* The window the fingers are in (LUDENS_TOUCH_WINDOW "w,h,px_per_dp,left,top,right,bottom"; default the A2 boards'
+     844 x 390 at 1): the editor lays its controls out for it, so every shell that compares runs at the same one. */
+  double win[7] = {844, 390, 1, 0, 0, 0, 0};
+  const char* ws = getenv("LUDENS_TOUCH_WINDOW");
+  if (ws && sscanf(ws, "%lf,%lf,%lf,%lf,%lf,%lf,%lf", &win[0], &win[1], &win[2], &win[3], &win[4], &win[5], &win[6]) != 7) {
+    fprintf(stderr, "LUDENS_TOUCH_WINDOW: want w,h,px_per_dp,left,top,right,bottom: %s\n", ws);
+    return 1;
+  }
+  w2c_app_app_resize(&g_app, app, (u32)win[0], (u32)win[1]);
+  w2c_app_app_set_density(&g_app, app, (float)win[2]);
+  w2c_app_app_set_ui(&g_app, app, 1, (float)win[3], (float)win[4], (float)win[5], (float)win[6], 0, 0);
   int frames = last + 30 > 240 ? last + 30 : 240;
   for (int fi = 0, k = 0; fi < frames; fi++) {
     for (; k < n && fr[k] == fi; k++) w2c_app_app_touch(&g_app, app, (u32)id[k], (u32)ph[k], x[k], y[k], t[k]);

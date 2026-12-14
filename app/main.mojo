@@ -714,6 +714,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
         m.service_results(self.services.status(), self.services.collect())
+        # the screen and the player's settings before the step too, not only before drawing: a game that lays out its
+        # controls in step_input (the editor) gets them in a shell that does not draw (node, the touch checks)
+        var env = self.acc.ui_env(self.ui_env)
+        env.high_contrast = self.high_contrast
+        m.set_ui_env(env)
         _ = self.loop.advance_input(m, input, min(dt, 0.1))
         self.services.send_all(m.service_requests())
         self.controls.apply(input)
@@ -1492,7 +1497,27 @@ def app_set_ui(
     """The player's UI settings and the window's safe area (`UiEnv`): text scale (clamped by the game to 0.5 .. 2), insets in
     window pixels, the locale index in the game's own list and the pseudo-localization flag. Applied from the next frame."""
     var a = _app(app)
-    a[].ui_env = UiEnv(text_scale, Insets(left, top, right, bottom), Int(locale), pseudo != 0, keyboard=a[].ui_env.keyboard)
+    a[].ui_env = UiEnv(
+        text_scale, Insets(left, top, right, bottom), Int(locale), pseudo != 0, keyboard=a[].ui_env.keyboard,
+        px_per_dp=a[].ui_env.px_per_dp,
+    )
+
+
+@export
+def app_set_density(app: UInt64, px_per_dp: Float32) abi("C"):
+    """Window pixels per dp: the web shell's devicePixelRatio, Android's density / 160. The game gets it as
+    `UiEnv.px_per_dp` and sizes its touch targets with it (the editor's A2 layout). Not set: 1."""
+    _app(app)[].ui_env.px_per_dp = px_per_dp if px_per_dp > 0 else Float32(1)
+
+
+@export
+def app_fills_window(app: UInt64) abi("C") -> Int32:
+    """1 when the game asks the shell for a canvas the size of the window, at the screen's pixel density, that follows
+    rotation and resizing (`GameMode.fills_window`; the editor); 0 for the shell's own size."""
+    var a = _app(app)
+    if not a[].game:
+        return 0
+    return 1 if a[].game.value().fills_window() else 0
 
 
 @export
