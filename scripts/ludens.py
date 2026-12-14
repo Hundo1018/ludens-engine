@@ -8,7 +8,9 @@
     ludens cmd --list                   every registered command and graph type, with its package (plugins.toml and the
                                         project's `plugins = [...]` manifests; a name registered twice fails naming both)
     ludens script <file> [-o OUT]       run a file of commands (one per line, `#` comments, `undo`, `redo`)
-    ludens import [FILE ...]            copy FILEs into the project's assets/, import every asset there (glTF, WAV, MP3, FLAC)
+    ludens import [FILE ...]            copy FILEs into the project's assets/, import every asset there (glTF, WAV, MP3, FLAC,
+                                        point caches, OpenVDB, Alembic)
+    ludens preview FILE [-o PNG] [--frame N]   a simulation cache's summary and a picture of one frame
     ludens bake                         import again what `<asset>.import` settings changed; report each mesh's collision bake
     ludens pack [-o DIR]                the artifacts of the assets the scene names, by content hash, in DIR/assets
     ludens build --target web           build build/web (wasm64 module + JS + the scene's assets) and MANIFEST.sha256
@@ -127,6 +129,17 @@ def soft_project(explicit: str | None) -> Path | None:
 def cmd_import(a) -> int:
     import asset_pack
     return asset_pack.do_import(core_path(), find_project(a.project), a.files)
+
+
+def cmd_preview(a) -> int:
+    """`ludens preview FILE`: a simulation cache's summary (frames, counts, bounds, a VDB file's grids, the Alembic
+    objects not kept) and, with -o, a PNG of one frame (top and front view). Reads `FILE.import` like the import."""
+    args = [str(core_path()), "preview", a.file]
+    if a.output or a.frame:
+        args.append(a.output or os.devnull)
+    if a.frame:
+        args.append(str(a.frame))
+    return subprocess.run(args, check=False).returncode
 
 
 def cmd_bake(a) -> int:
@@ -436,9 +449,14 @@ def main() -> int:
     p.add_argument("ticks", type=int)
     p.add_argument("-o", "--output")
     p.set_defaults(f=cmd_run)
-    p = sp.add_parser("import", help="copy files into the project's assets/ and import every asset there (glTF -> .lmesh, WAV -> .lsound, MP3 / FLAC checked and kept)")
+    p = sp.add_parser("import", help="copy files into the project's assets/ and import every asset there (glTF -> .lmesh, WAV -> .lsound, MP3 / FLAC checked and kept, .ldpc / .vdb / .abc simulation caches)")
     p.add_argument("files", nargs="*")
     p.set_defaults(f=cmd_import)
+    p = sp.add_parser("preview", help="summary of a simulation cache (.ldpc, .vdb, .abc) and, with -o, a PNG of one frame")
+    p.add_argument("file")
+    p.add_argument("-o", "--output")
+    p.add_argument("--frame", type=int, default=0)
+    p.set_defaults(f=cmd_preview)
     p = sp.add_parser("bake", help="import again the assets whose bytes or `<asset>.import` settings changed; one line per mesh with its collision bake")
     p.set_defaults(f=cmd_bake)
     p = sp.add_parser("pack", help="put the artifacts of the assets the scene names into DIR/assets (default build/pack), named by hash")

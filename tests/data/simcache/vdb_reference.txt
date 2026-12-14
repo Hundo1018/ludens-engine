@@ -1,0 +1,4 @@
+sphere.vdb sphere 7674 -12 -7 -12 12 17 12
+smoke.vdb density 1072 -6 0 -6 6 11 6
+smoke.vdb temperature 1072 -6 0 -6 6 11 6
+smoke.vdb velocity 1072 -6 0 -6 6 11 6

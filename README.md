@@ -233,7 +233,14 @@ collision mesh welded and repaired by ludens-core's 17.45 bake), `.wav` becomes 
 `scripts/assets/convert_wav.py`), `.mp3` and `.flac` are checked (every MP3 frame header; FLAC's marker, STREAMINFO,
 metadata chain and first frame sync) and kept compressed for `app/audio_stream.mojo`, and `.cap` physics captures
 (`ludens capture`, a simulation cache) are kept byte for byte after every frame length, keyframe and count in them is
-checked against the file's size (a damaged count of 2^62 is an error, not an allocation). An unchanged source is not imported again; a source that fails is reported by name
+checked against the file's size (a damaged count of 2^62 is an error, not an allocation). Simulation caches from other
+tools (`editor/importer_simcache.mojo`): `.ldpc` point caches are kept after every frame is decoded, a `.vdb` file keeps
+one float grid (the first, or `grid = <name>` in its `.import`; a smoke cache's `velocity` grid comes first and is a
+vector grid) as a file of its own that ludens-core's `vdb_grid` reads, and an `.abc` Alembic archive from Blender, Houdini
+or Maya has its meshes, points and linear curves baked to world space per frame into ludens-core's `AbcArchive` (read by
+`abc_read`; normals, UVs and other geometry parameters are not kept). `ludens preview <file> [-o out.png] [--frame N]`
+prints a cache's frames, counts and bounds and draws one frame from the top and the front; tests/sim_cache_import.mojo
+compares Blender's and OpenVDB's own readers on files they wrote (tests/data/simcache/make.py). An unchanged source is not imported again; a source that fails is reported by name
 and the others still import. A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
 reports a named asset that is missing, not imported or changed since, and `ludens pack` (and `ludens build` inside a
 project) copies exactly those artifacts, by hash, with `assets/index.txt` (`<name> <file> <bytes>`). Import time and
