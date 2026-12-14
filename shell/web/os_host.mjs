@@ -1,4 +1,5 @@
 import { createCrashImports } from "./crash_host.mjs";
+import { createTelemetryImports } from "./telemetry_host.mjs";
 import { browserDevice, createDeviceImports } from "./device_host.mjs";
 import { browserServices, createWebServices, SVC_SHARE, SVC_LOCATION } from "./web_services.mjs";
 
@@ -24,6 +25,8 @@ import { browserServices, createWebServices, SVC_SHARE, SVC_LOCATION } from "./w
 // or hands over bytes to save, never a path. Asynchronous work never calls back into wasm: its result
 // is queued and the game takes it with os_poll inside a frame (ludens-wasm-rt's re-entry rule).
 // os_crash_arm(ptr, len) and `crash.capture(error)` (#147) are in crash_host.mjs; the report goes to the same storage.
+// os_tel_collector, os_tel_send and os_random (#147) are in telemetry_host.mjs: `collector` is the URL batches and reports are
+// POSTed to (none by default: then nothing is sent and the consent screen is not shown).
 //   os_svc_available(svc) -> 0, os_svc_request(...) -> -5: no store or ads on the web (app/os_service.mojo), unless
 //   `services` is given: createFakeServices (services_fake.mjs) answers them, for `?services=fake` and the tests.
 //   The share sheet, notifications and location (svc 5 to 7) are the browser's own, in web_services.mjs (`webServices`
@@ -227,7 +230,7 @@ export function browserTextInput({ doc = globalThis.document, canvas = null } = 
 export function createOsImports(rt, {
   clipboard = globalThis.navigator?.clipboard, storage = memoryStorage(), device = browserDevice(), sourceMap = null,
   dialogs = globalThis.document ? browserDialogs() : null, textInput = globalThis.document ? browserTextInput() : null,
-  services = null, webServices = undefined,
+  services = null, webServices = undefined, collector = null,
 } = {}) {
   const inbox = [];
   const status = { clipboardWrites: 0, fileWrites: 0, fileReads: 0, dirLists: 0, dialogs: 0, textEvents: 0, textActive: false, refused: 0, dropped: 0 };
@@ -254,6 +257,7 @@ export function createOsImports(rt, {
   const rect = (x, y, w, h) => ({ x: Number(x), y: Number(y), w: Number(w), h: Number(h) });
   const dev = createDeviceImports(rt, (p) => inbox.push(p), device); // os_dev_*: shell/web/device_host.mjs
   const crash = createCrashImports(rt, storage, { sourceMap }); // os_crash_arm: shell/web/crash_host.mjs
+  const tel = createTelemetryImports(rt, { collector }); // os_tel_*, os_random: shell/web/telemetry_host.mjs
   // services: a function (push) -> { available(svc), request(svc, op, id, bytes) }, e.g. createFakeServices
   const pushSvc = (kind, id, st, payload) => inbox.push(packet(kind, id, st, payload));
   const svc = services ? services(pushSvc) : null;
@@ -263,9 +267,11 @@ export function createOsImports(rt, {
     status,
     device: dev.status,
     crash,
+    telemetry: tel.status,
     env: {
       ...dev.env,
       ...crash.env,
+      ...tel.env,
       // In-app purchases and ads (app/os_service.mojo, docs/store-ads.md): a web page has no store and no ad network.
       os_svc_available(s) {
         s = Number(s);

@@ -41,12 +41,15 @@ jobs:
         run: pixi run -e wasm w2c-host -- --os-probe
       - name: Directory list, open / save dialogs, text input and IME (app/os_input_probe.mojo, #8)
         run: pixi run -e wasm w2c-host -- --os-input
+      - name: Crash reports with the native stack, three crashes each sent by the next launch (#147)
+        run: pixi run -e wasm w2c-host -- --telemetry
       - uses: actions/upload-artifact@v4
         with:
           name: w2c
           path: |
             build/app.wasm
             build/w2c/report.json
+            build/w2c/telemetry/report.json
             build/w2c/android/*/app_native
 
   arm64-linux:
@@ -152,6 +155,8 @@ jobs:
             build/android/screen.png
             build/android/screen_resumed.png
             build/android/licenses.png
+            build/android/consent.png
+            build/android/telemetry/*.bin
             build/android/logcat.txt
             build/android/vibrator.txt
             build/android/logcat_device.txt

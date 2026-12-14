@@ -24,7 +24,12 @@
  *
  * Files (os_file_*) are real files under the app's private directory (files/ludens/), written to a temporary file and
  * renamed. A trap inside app_frame writes the crash report (saves/crash/pending, when the game armed one), logs
- * `LUDENS_CRASH` and closes the activity; the next launch sends the report. Clipboard and WebSocket:
+ * `LUDENS_CRASH` and closes the activity; the next launch sends the report. A fault signal (SIGSEGV, SIGBUS, SIGILL,
+ * SIGFPE, SIGABRT) writes it too, with the native stack (w2c_host.c install_fault_handlers, `LUDENS_FAULT` in logcat);
+ * outside app_frame the system's handler then runs (its tombstone). Telemetry (#147): the collector is a URL
+ * (extra ludens_collector, or the manifest's dev.ludens.collector), posted by Collector.java; `LUDENS_TEL` lines follow
+ * the choice; extra ludens_console runs a console line (ludens_console_frame: at frame N, or -N: N frames after the
+ * player opted in). Clipboard and WebSocket:
  * w2c_android_os.c. Launched with the int extra ludens_os_probe (1, then 2 in a new process), the os probe
  * (w2c_os_probe.c) runs instead of the game.
  */
@@ -32,6 +37,7 @@
 #define W2C_HOST_CLIPBOARD /* w2c_android_os.c */
 #define W2C_HOST_NET
 #define W2C_HOST_SVC
+#define W2C_HOST_TELEMETRY /* w2c_android_os.c: the collector is a URL MainActivity posts to (#147) */
 #include "w2c_host.c"
 
 #include <aaudio/AAudio.h>
@@ -78,6 +84,14 @@ static int g_suspended;  /* app_suspend was called and app_resume is owed */
 static u64 g_hidden_ns;  /* clock at the suspend */
 static int g_lic_open;   /* the licenses screen was open at the last frame (#370) */
 #define RESTORE_FRAME 5   /* the autosave slot's first read (start_game) has come back by then */
+static char g_console[128]; /* extra ludens_console: a console line (#147's crash check, scripts/android_apk.py) run at */
+static int g_console_frame; /* frame N (extra ludens_console_frame N > 0), or N frames after telemetry is on (N < 0) */
+static int g_console_wait;
+static int g_tel_open;      /* the consent screen was open at the last look, every 30 frames (#147) */
+static int g_tel_state = -1; /* app_telemetry(-1) at the last frame: 0 no answer, 1 sending, 2 not sending */
+#ifndef LUDENS_BUILD_ID
+#define LUDENS_BUILD_ID "unknown" /* scripts/android_apk.py passes the first 16 hex digits of app.wasm's SHA-256 */
+#endif
 
 /* ---- input from the Java side (UI thread) ------------------------------------------------------------------- */
 
@@ -112,6 +126,16 @@ JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeConfig(JNIEnv* e
 JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeRestore(JNIEnv* env, jclass c, jboolean restore) {
   (void)env, (void)c;
   g_restore = restore ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeConsole(JNIEnv* env, jclass c, jstring line, jint frame) {
+  (void)c;
+  g_console[0] = 0, g_console_frame = 0;
+  if (!line) return;
+  const char* t = (*env)->GetStringUTFChars(env, line, NULL);
+  snprintf(g_console, sizeof g_console, "%s", t);
+  (*env)->ReleaseStringUTFChars(env, line, t);
+  g_console_frame = frame;
 }
 
 JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeOsProbe(JNIEnv* env, jclass c, jint phase) {
@@ -640,7 +664,9 @@ static void set_density(struct android_app* a) {
 
 static void start(struct android_app* a) {
   w2c_native_window = a->window;
+  fault_handlers_save_system();
   wasm_rt_init();
+  install_fault_handlers(); /* this thread runs the module: the alternate signal stack is per thread */
   wasm2c_app_instantiate(&g_app, &g_env);
   int w = ANativeWindow_getWidth(a->window), h = ANativeWindow_getHeight(a->window);
   g_id = w2c_app_app_init(&g_app, str_in("#canvas"), 7, (u32)w, (u32)h);
@@ -651,6 +677,7 @@ static void start(struct android_app* a) {
   }
   look_x = (float)w / 2, look_y = (float)h / 2;
   set_density(a);
+  w2c_app_app_set_build_id(&g_app, g_id, str_in(LUDENS_BUILD_ID), strlen(LUDENS_BUILD_ID));
   int raw = (int)w2c_app_app_touch_input(&g_app, g_id); /* the game wants every finger: PadView sends them, no pad */
   if (m_raw_touch) (*jenv)->CallVoidMethod(jenv, jactivity, m_raw_touch, (jboolean)(raw == 1));
   g_touch_frames = raw == 1 ? jcall_int(m_touch_frame, 0) : 0;
@@ -847,6 +874,23 @@ static void step(struct android_app* a) {
     g_lic_open = lic_open;
     u32 n = w2c_app_app_licenses_info(&g_app, g_id);
     LOG("LUDENS_LICENSES %.*s", (int)n, (const char*)at(w2c_app_app_text_ptr(&g_app, g_id)));
+  }
+  if (g_console_frame < 0 && w2c_app_app_telemetry(&g_app, g_id, -1) == 1) g_console_wait++;
+  if (g_console_frame && (g_frames == g_console_frame || (g_console_frame < 0 && g_console_wait == -g_console_frame))) {
+    g_console_frame = 0;
+    LOG("console: %s (frame %d)", g_console, g_frames);
+    w2c_app_app_console(&g_app, g_id, str_in(g_console), strlen(g_console));
+  }
+  if (tel_collector_set()) { /* android_apk.py follows telemetry here (#147): logged when the choice changes, when the
+                                 consent screen opens or closes (looked at every 30 frames) and every 300 frames */
+    int st = (int)w2c_app_app_telemetry(&g_app, g_id, -1);
+    if (st != g_tel_state || g_frames % 30 == 0) {
+      u32 tn = w2c_app_app_telemetry_info(&g_app, g_id);
+      const char* tj = (const char*)at(w2c_app_app_text_ptr(&g_app, g_id));
+      int tel_open = strstr(tj, "\"consentOpen\":true") != NULL;
+      if (st != g_tel_state || tel_open != g_tel_open || g_frames % STATS_EVERY == 0) LOG("LUDENS_TEL %.*s", (int)tn, tj);
+      g_tel_open = tel_open, g_tel_state = st;
+    }
   }
   if (g_restore == 1 && g_frames >= RESTORE_FRAME) {
     int rc = (int)w2c_app_app_load_autosave(&g_app, g_id);

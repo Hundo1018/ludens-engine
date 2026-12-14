@@ -22,6 +22,9 @@ env.net_poll  # take a received packet
 env.os_clipboard_read_request  # the clipboard: text only
 env.os_clipboard_write  # the clipboard: text only
 env.os_crash_arm  # where the crash report goes (the app's storage)
+env.os_random  # random bytes for the install id the player's opt-in creates (#147); nothing about the device
+env.os_tel_collector  # the collector URL the build names (#147); none: the game never asks
+env.os_tel_send  # one telemetry batch or crash report to that collector, only after the player opted in (#147)
 env.os_dev_camera_close  # the camera, after the player's permission (#135)
 env.os_dev_camera_frame  # the camera, after the player's permission (#135)
 env.os_dev_camera_open  # the camera, after the player's permission (#135)

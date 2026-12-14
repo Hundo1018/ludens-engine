@@ -11,6 +11,8 @@ action pause button
 action restart button
 # the engine's third-party licenses screen (ui/licenses.mojo): the shell opens it on this action's press
 action licenses button
+# the telemetry consent screen (ui/consent.mojo, #147): send play data and crash reports or not, changed at any time
+action privacy button
 
 bind move.up key:KeyW
 bind move.up key:ArrowUp
@@ -44,4 +46,7 @@ bind restart vpad:b3
 bind licenses key:KeyL
 bind licenses pad:b8
 bind licenses vpad:b8
+bind privacy key:KeyI
+bind privacy pad:b10
+bind privacy vpad:b10
 """

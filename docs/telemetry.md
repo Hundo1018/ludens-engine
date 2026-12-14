@@ -13,12 +13,27 @@ Code:
 | `platform/crash_report.mojo` | `CrashReporter` (log lines, black box, packed context), `encode_crash` / `decode_crash`, `CrashUpload` (next launch) |
 | `app/telemetry_outbox.mojo` | `OutboxForward`: ludens-core `diag/outbox` records into the telemetry queue |
 | `app/os_crash.mojo` | the `os_crash_arm(ptr, len)` import and `arm_web` |
+| `game/telemetry_host.mojo` | `TelemetryHost`: what the app does each frame (consent record, queue, black box, arming, next-launch upload), drivable from a native test |
+| `ui/consent.mojo` | `ConsentView`: the consent screen ("Send", "Don't send", "Not now"; keys, gamepad, pointer) |
+| `app/os_telemetry.mojo` | the `os_tel_collector`, `os_tel_send` and `os_random` imports; `CollectorTransport` |
+| `app/main.mojo` | the wiring: `GameMode.telemetry`, the shell's own events and log lines, the screen, the console's `crash`, `app_telemetry`, `app_telemetry_info`, `app_set_build_id` |
+| `shell/web/telemetry_host.mjs` | on the web: the collector (a URL POSTed to, or an object), `crypto.getRandomValues` |
 | `shell/web/crash_host.mjs` | on the web: stack parsing, source map lookup, the report written from wasm memory |
-| `shell/native/w2c_host.c` | native shells (wasm2c): the trap caught around `app_frame`, the report written from wasm memory with the trap's name and no frames (`docs/native-shell.md`) |
+| `shell/native/w2c_host.c` | native shells (wasm2c): a trap or a fault signal writes the report from wasm memory with the native stack; the collector is a directory (`LUDENS_COLLECTOR_DIR`) on Linux |
+| `shell/android/.../Collector.java` | Android: the collector URL and the POSTs (`w2c_android_os.c` calls it) |
 | `scripts/wasm_sourcemap.py` | a source map from the module's DWARF line tables, and the module without debug sections |
 | `scripts/telemetry_read.py` | the reference reader: one JSON object per file; `--map` maps crash frames afterwards |
+| `scripts/native_stack.py` | names a report's native frames from the unstripped binary's symbol table |
 
-Tests: `pixi run -e wasm test-telemetry` (CI: the `editor` workflow).
+Tests:
+
+| command | what it checks |
+|---|---|
+| `pixi run -e wasm test-telemetry` (CI: `editor`) | the formats, the queue, the outbox, the crash probe and its source map |
+| `pixi run -e wasm python3 scripts/test_native.py telemetry_host` | `TelemetryHost`: 35 checks (prompt once, 2000 events into 1024, the black box, withdraw, next launch, damaged files, an answer before the record) |
+| `pixi run -e wasm telemetry-web -- --map` (CI: `parity`) | the web shell in headless Chrome: the screen, opt in, batches, the console's `crash`, the report sent on reload and mapped to `CRASH-LINE`, withdrawal |
+| `pixi run -e wasm w2c-host -- --telemetry` (CI: `android`) | Linux wasm2c: a SIGSEGV inside `app_frame`, a SIGSEGV in the host's C and an `abort()`, each sent by the next launch with the same bytes |
+| `pixi run -e wasm android-apk -- --run` (CI: `android`, emulator) | Android: a tap on Send, the crash, the next launch's POST to a collector through `adb reverse`, the pad's (i) button and withdrawal |
 
 ## Consent and identity
 
@@ -36,6 +51,45 @@ Tests: `pixi run -e wasm test-telemetry` (CI: the `editor` workflow).
 - **No personal data:** an event holds numbers only (kind, tick, time, key, values) and has no string field. The batch
   header holds the install id, a session id that is random per launch, the build id (printable ASCII, at most 64 bytes)
   and numeric tags. A crash report carries the game's log lines, so a game must not log personal data into the reporter.
+
+## In the app
+
+`app/main.mojo` runs a `TelemetryHost` over `OsCloudSave` (the consent record and the crash slot) and `CollectorTransport`
+(the collector). Each frame, after the game's step:
+
+1. **Start.** At launch the consent record is read. With no record (or a damaged one) and a collector, the consent screen
+   opens by itself, once. The game does not step while the screen is open. With no collector (`os_tel_collector` gives
+   0) the game never asks. A choice made before the record arrives wins over it.
+2. **Choice.** "Send" makes a new install id from 16 bytes of `os_random`, writes the record and arms on the next frame.
+   "Send" while already sending keeps the id. "Don't send" withdraws and disarms the host (`os_crash_arm(0, 0)`).
+   "Not now" closes the screen without an answer, so the next launch asks again. The `privacy` action (I, gamepad b10,
+   the pad's (i) button) opens the screen at any time. On the pad, a short tap on no control is a click at the finger,
+   so the screen's buttons take a finger on the web and on Android. `app_telemetry(app, op)` makes the same choices for a
+   shell or a test.
+3. **Events.** `GameMode.telemetry(out)` hands over the frame's events and log lines (`game/telemetry_out.mojo`). The
+   demo game records a level end and a level start on each restart. The shell adds `EV_SETTING_CHANGED` for each bus
+   volume (key 100 + bus, centi-dB, -10000 = muted) and a log line for each console command.
+4. **Black box and arming.** Once a second: the game's `save_state()` from the previous arm, every frame's input since
+   then (49 bytes a frame, at most 1200 frames), 8 counters and the tick are packed (ludens-core `gameplay/blackbox`)
+   and the crash context is armed (`os_crash_arm`). The console's `crash` (a cheat) arms on that frame and then loads
+   wasm address 2^36, past any linear memory.
+5. **Sending.** The queue is flushed once a second through `os_tel_send`; a full send queue (`-4`) keeps the batch. The
+   report found at launch is sent after the record is read (`CrashUpload`).
+
+`app_set_build_id` sets the build id: the first 16 hex digits of the module's SHA-256 on the web (`shell/web/app.ts`) and
+on Android (`scripts/android_apk.py` compiles it in). `app_telemetry_info` returns the state as JSON for the checks.
+
+The collector per shell:
+
+| shell | `os_tel_collector` | `os_tel_send` |
+|---|---|---|
+| web | `?collector=<url>` or the `collector` option of `createOsImports` | `fetch` POST, `application/octet-stream`, no credentials, `keepalive` up to 60 KiB, at most 16 in flight |
+| Android | extra `ludens_collector`, or the manifest meta-data `dev.ludens.collector` (Gradle `ludens.collector`) | `HttpURLConnection` POST on one thread, at most 16 in flight; https only, plain http only to 127.0.0.1 (`res/xml/network_security_config.xml`) |
+| Linux (wasm2c) | `LUDENS_COLLECTOR_DIR` | each message written there as `NNNNN.bin` |
+
+Measured (2026-12-14): the web run (`telemetry-web -- --map`) received 3 batches (5 events) and 1 report of 4,113 bytes;
+its 4 wasm frames map to `app/main.mojo` lines 1316 (`CRASH-LINE`), 1022, 1272 and 1343; the black box held a 3,334-byte
+snapshot, 6 input frames and 8 counters. The consent screen draws 841 glyph bytes.
 
 ## Events and the queue
 
@@ -101,9 +155,15 @@ latest black box, which is ludens-core `gameplay/blackbox` `pack` output or any 
   If a source map was given (the `sourceMap` option of `createOsImports`), it maps the frames to source lines. It writes
   the report to `saves/crash/pending`, which is the CloudSave slot `crash/pending` of `OsCloudSave`. If nothing is armed,
   nothing is written.
-- **Native.** The code that calls a frame catches the raised error, builds the report with
-  `encode_crash(reporter.context(), reason, frames)` and writes it with `save_crash(save, id, report)`. No native stack is
-  collected (frames empty). A signal handler for faults is not built.
+- **Native (wasm2c: Linux, Android).** `shell/native/w2c_host.c` writes the report from wasm memory, without calling into
+  the module, in two cases. A wasm trap in `app_frame`: wasm2c's runtime calls `ludens_trap_handler`
+  (`-DWASM_RT_TRAP_HANDLER`), which takes the native stack before it jumps back; the reason is `wasm trap: <name>`. A
+  fault signal (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT; `install_fault_handlers`, on a 256 KiB alternate stack): the
+  reason is `signal SIGSEGV at 0x...`, with the wasm address when the fault lies above the memory's base (the native build
+  has no bounds checks, so an out-of-bounds wasm load is a SIGSEGV). A fault inside `app_frame` then stops the app as a
+  trap does; outside it, the system's handler runs (on Android its tombstone). A SIGSEGV in wasm2c's guard region goes
+  to wasm2c's own handler. The frames are native (`func_index` 0xffffffff, below). The handler builds the report with
+  malloc and stdio, which is not async-signal-safe: a fault inside malloc can hang instead of writing.
 - **Next launch.** `CrashUpload.start(save, id)` reads the slot, and `step(save, t, granted)` is called each frame. A valid
   report is sent as one Transport message if the player has opted in, and then the slot is cleared by writing an empty
   file. Results:
@@ -136,7 +196,10 @@ latest black box, which is ludens-core `gameplay/blackbox` `pack` output or any 
 | checksum | 8 | FNV-1a 64 over every byte before it |
 
 `offset` is the frame's byte offset in the module, as the browser prints it (`wasm-function[22]:0x476d`). A frame with
-`line` 0 was not mapped. `scripts/telemetry_read.py --map app.wasm.map` maps such frames later, when the source map is
+`line` 0 was not mapped. A native frame has `func_index` 0xffffffff, `offset` = its program counter minus the load
+address of the object that holds it, `file` = that object's name (`app_native`, `libludens.so`, `libc.so.6`) and `name`
+= its exported symbol, if any. `scripts/native_stack.py <report> <binary>` names the frames afterwards from the
+unstripped binary of the same build: a wasm2c function `w2c_app_<name>` is the module's function `<name>`. `scripts/telemetry_read.py --map app.wasm.map` maps such frames later, when the source map is
 kept on the developer's side and not shipped.
 
 Both formats start with a different magic, so a collector can receive batches and crash reports on one connection.
@@ -168,12 +231,11 @@ crash stacks ships that build. The cause is Mojo's frontend, which keeps a few m
 
 ## Not built
 
-- `app/main.mojo` does not record events, arm the crash context, or run `CrashUpload` yet. The demo game has no consent
-  screen. The web shell's frame loop already calls `crash.capture`, which writes nothing until the module arms.
-- HTTPS as a second way to send. Batches and reports are byte messages, so an HTTPS sink would POST the same bytes.
-  The web host has no fetch import for that yet.
-- Native stack traces and fault signal handlers.
-- The collector, and any dashboard.
+- The collector server and any dashboard. `scripts/telemetry_read.py` reads what one receives.
+- Mapping a native frame back to a Mojo source line. The name of the wasm2c function says which Mojo function it was.
+  Line numbers would need the DWARF of the C that wasm2c writes, which the release binary does not keep.
+- A crash report from a real phone. The Android check runs on the CI emulator (x86_64); engine #360 lists what needs a
+  device.
 
 ## Related issues
 

@@ -10,7 +10,7 @@ import java.util.Set;
 /**
  * Virtual pad core: the parts of shell/web/vpad.ts that the web shell's DEFAULT_PAD uses (sticks sending two axes,
  * buttons, a drag on no control turning the camera), with the same dead zone and the same events. Not ported: sticks
- * as four keys and the look tap key. State and events only; PadView draws it. Distances are in dp, the CSS pixels of
+ * as four keys and the look tap key (a short tap on no control is a click instead: Sink.tap). State and events only; PadView draws it. Distances are in dp, the CSS pixels of
  * the web version.
  */
 final class VirtualPad {
@@ -19,6 +19,9 @@ final class VirtualPad {
         void look(float dx, float dy); // camera turn in dp; (0, 0) is never sent
         void lookEnd();
         void axis(int axis, float value);
+        /** A short tap that started on no control and did not move (TAP_DP, TAP_MS), at its start in dp: the shell
+         *  turns it into a click there, so screens drawn by the game (consent, licenses) take a finger (#147). */
+        default void tap(float x, float y) { }
     }
 
     /** Distance in dp from the named edges; NaN = not placed from that edge. */
@@ -143,6 +146,8 @@ final class VirtualPad {
         } else {
             looking = null;
             sink.lookEnd();
+            float[] l = (float[]) o[1];
+            if (!cancelled && l[4] == 0 && now - (Long) o[2] <= TAP_MS) sink.tap(l[0], l[1]);
         }
     }
 

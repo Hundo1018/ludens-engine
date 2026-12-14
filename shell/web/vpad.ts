@@ -41,6 +41,9 @@ export interface PadSink {
   key(code: number, down: boolean): void;
   look(dx: number, dy: number): void; // camera turn in pixels; (0, 0) is never sent
   lookEnd(): void;
+  // a short tap that starts on no control and does not move (TAP_PX, TAP_MS), at the finger's client x, y: the shell turns it
+  // into a click there, so a screen's buttons (consent, licenses) work on a phone (#147)
+  tap?(x: number, y: number): void;
   stick?(id: string, x: number, y: number): void; // -1..1, y down like the Gamepad API; sent on change
   axis?(axis: number, value: number): void; // a stick's `axes`: one call per axis, sent on change
 }
@@ -159,7 +162,9 @@ export class VirtualPad {
       this.looking = null;
       this.sink.lookEnd();
       const tap = this.layout.look?.tapKey;
-      if (tap !== undefined && !cancelled && !o.far && now - o.t0 <= TAP_MS) { this.sink.key(tap, true); this.sink.key(tap, false); }
+      const short = !cancelled && !o.far && now - o.t0 <= TAP_MS;
+      if (tap !== undefined && short) { this.sink.key(tap, true); this.sink.key(tap, false); }
+      if (short) this.sink.tap?.(o.x0, o.y0);
     }
   }
 

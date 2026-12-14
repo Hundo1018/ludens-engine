@@ -6,6 +6,7 @@ from embed.world import EmbedWorld, EVENT_BEGAN
 from game.cheats import CheatMark, cheat_commands
 from game.console import CommandSpec, ConsoleLine
 from game.cue import SoundCue
+from game.telemetry_out import TelemetryOut
 from game.draw_item import DrawItem
 from game.demo_table import DemoRow, demo_default_table, demo_row, DEMO_TABLE_TEXT
 from game.table import table_load
@@ -97,6 +98,7 @@ struct DemoMode(GameMode):
     var spawned: Int  # crates added by `spawn`, after the scene's own bodies
     var cam_back: Real  # the `cam.distance` cvar: metres the camera sits behind the ball (a setting: not saved, not hashed)
     var snap: Bool  # the scene jumped (restart, load) since the loop last asked (GameMode.snapped; not game state)
+    var tel_out: TelemetryOut  # level start / end events and log lines for the shell's telemetry (#147; not game state)
 
     def __init__(out self) raises:
         self.tuner = Tuner(demo_default_table(), DEMO_TABLE_TEXT)
@@ -131,6 +133,7 @@ struct DemoMode(GameMode):
         self.spawned = 0
         self.cam_back = 7.0
         self.snap = False
+        self.tel_out = TelemetryOut()
         self._build()
         self._refresh_texts()
 
@@ -187,6 +190,7 @@ struct DemoMode(GameMode):
         self.spawned = move.spawned
         self.cam_back = move.cam_back
         self.snap = move.snap
+        self.tel_out = move.tel_out^
 
     def _refresh_texts(mut self):
         var key = (UInt64(self.jumps) << 20) ^ UInt64(self.loc.version) ^ (self.env.key() << 1)
@@ -415,6 +419,12 @@ struct DemoMode(GameMode):
         return True
 
     def _restart(mut self) raises:
+        # telemetry (#147): the level is the scene (1 arena, 2 bare); a restart ends the running one (outcome 0) after its seconds
+        var level = 1 if self.scene_name == "arena" else 2
+        if self.tick > 0:
+            self.tel_out.level_end(level, 0, self.tick // 60)
+            self.tel_out.log("restart " + self.scene_name + " at tick " + String(self.tick))
+        self.tel_out.level_start(level)
         self.snap = True
         self.world = EmbedWorld(1.0 / 60.0, self._gravity())
         self.placed_cues.clear()
@@ -532,6 +542,11 @@ struct DemoMode(GameMode):
         var back = Vec3(sin(self.yaw), 0.0, cos(self.yaw), 0.0)
         var pos = target + back * self.cam_back + Vec3(0.0, 2.2, 0.0, 0.0)
         return CameraPose(pos, Quat.from_axis_angle(Vec3(0.0, 1.0, 0.0, 0.0), self.yaw), 1.0, 1.78, 0.1, 400.0)
+
+    def telemetry(mut self, mut out: TelemetryOut):
+        out.events.extend(self.tel_out.events.copy())
+        out.lines.extend(self.tel_out.lines.copy())
+        self.tel_out = TelemetryOut()
 
     def cues(mut self) -> List[Int]:
         var out = self.cue_queue.copy()

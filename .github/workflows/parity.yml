@@ -220,3 +220,7 @@ jobs:
       - name: "Licenses screen in headless Chrome (#370): L opens it, keys and wheel scroll it, Escape closes it, a 2 MB notices file stays under the HUD's glyph limit"
         if: matrix.group == 'c'
         run: pixi run -e wasm licenses-web -- --no-build
+
+      - name: "Telemetry and crash reports in headless Chrome (#147): consent screen, opt in, batches, the console's crash, the report sent on reload and mapped by a source map, withdrawal"
+        if: matrix.group == 'c'
+        run: pixi run -e wasm telemetry-web -- --map

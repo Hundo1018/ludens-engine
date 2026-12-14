@@ -223,10 +223,20 @@ def gradle(tasks: list[str], props: dict | None = None, env: dict | None = None)
     sdk, exe, libs = fetch_sdk(), fetch_gradle(), fetch_wgpu()
     base = {"ludens.ndkVersion": ndk_version(), "ludens.w2c": w2c_host.OUT / "gpu", "ludens.wabt": w2c_host.wabt_prefix(),
             "ludens.native": ROOT / "shell/native", "ludens.wgpuInclude": w2c_host.DEPS / "wgpu-mojo/ffi/include",
-            "ludens.wgpuLibs": libs, "ludens.assets": stage_assets(), "ludens.gamesAppId": GAMES_APP_ID[0], "ludens.permissions": PERMISSIONS[0],
+            "ludens.wgpuLibs": libs, "ludens.assets": stage_assets(), "ludens.buildId": build_id(), "ludens.gamesAppId": GAMES_APP_ID[0], "ludens.permissions": PERMISSIONS[0],
             **(props or {})}
     return sh([str(exe), "-p", str(PROJECT), "--no-daemon", "--console=plain", *(f"-P{k}={v}" for k, v in base.items()),
                *tasks], env={**os.environ, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk), **(env or {})})
+
+
+BUILT_WASM = [ROOT / "build/app.wasm"]  # the module build_apk compiled in (build_id reads it)
+
+
+def build_id() -> str:
+    """The build id telemetry and crash reports carry (#147): the first 16 hex digits of the module's SHA-256, as
+    shell/web/app.ts computes it from the module it loads, so a report from either shell names the same build."""
+    wasm = BUILT_WASM[0]
+    return hashlib.sha256(wasm.read_bytes()).hexdigest()[:16] if wasm.is_file() else "unknown"
 
 
 def bundletool(*args: str) -> str:
@@ -236,6 +246,7 @@ def bundletool(*args: str) -> str:
 
 
 def build_apk(wasm: Path, reuse: bool) -> dict:
+    BUILT_WASM[0] = wasm
     w2c = w2c_host.OUT / "gpu"
     if not (reuse and (w2c / "app.c").is_file() and (w2c / "wgpu_imports.c").is_file()):
         w2c_host.build(wasm, False, w2c_host.HOST_C, w2c, gpu=True)
@@ -396,6 +407,8 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     problems.extend(r["suspend"]["problems"])
     r["licenses"] = check_licenses(adb, logcat, w, h, dp)
     problems.extend(r["licenses"]["problems"])
+    r["telemetry"] = check_telemetry(adb, logcat, w, dp)
+    problems.extend(r["telemetry"]["problems"])
     r["deviceProbe"] = run_device_probe(adb, problems)
     r["osProbe"] = run_os_probe(adb, problems)
     for p_ in problems:
@@ -505,6 +518,177 @@ def check_licenses(adb: str, logcat, w: int, h: int, dp: float) -> dict:
         print(f"  licenses {name}: {d}")
     if opened and (opened["sections"] < 20 or opened["glyphs"] <= 0 or opened["glyphs"] >= 8192):
         bad.append(f"the licenses screen drew no text or more than the HUD's 8192 glyphs: {opened}")
+    return out
+
+
+TEL_PORT = 8147  # the collector check_telemetry serves here and reaches from the device through `adb reverse`
+
+
+def collector_server(out: Path):
+    """An HTTP collector on 127.0.0.1:TEL_PORT: each POST /collect body kept as out/NNN.bin (scripts/telemetry_web.py
+    does the same for the web shell). Returns the server; shutdown() stops it."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    lock = threading.Lock()
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            if self.path != "/collect":
+                return self.send_error(404)
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            with lock:
+                (out / f"{len(list(out.glob('*.bin'))):03d}.bin").write_bytes(data)
+            self.send_response(204)
+            self.end_headers()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", TEL_PORT), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def unstripped_lib(abi: str) -> Path | None:
+    """libludens.so for `abi` as CMake linked it, with its symbol table (the APK's copy is stripped): what
+    scripts/native_stack.py names the frames of an Android crash report from."""
+    libs = sorted((PROJECT / "app/build/intermediates/cxx").glob(f"**/obj/{abi}/libludens.so"), key=lambda q: q.stat().st_mtime)
+    return libs[-1] if libs else None
+
+
+def check_telemetry(adb: str, logcat, w: int, dp: float) -> dict:
+    """#147 on the device, three launches against a collector on this machine (collector_server, `adb reverse`):
+      1. no consent record: the consent screen opens by itself; a tap on its Send button (the rect the module reports;
+         the pad turns a short tap on no control into a click there) opts in; R restarts (a level end and start), and
+         300 frames after opting in the console's `crash` loads wasm address 2^36: a SIGSEGV in app_frame, the report
+         written with the native stack, the activity closed;
+      2. the next launch sends exactly the bytes of the report file and empties it; the batches and the report carry one
+         install id and the build id of build/app.wasm; the report's native frames are named from the unstripped
+         libludens.so (scripts/native_stack.py) and include the module's own functions;
+      3. the pad's (i) button opens the screen on "Don't send", Enter withdraws; nothing more reaches the collector."""
+    import native_stack
+    import telemetry_read
+    out: dict = {"problems": []}
+    bad = out["problems"]
+    coll = BUILD / "telemetry"
+    srv = collector_server(coll)
+    url = f"http://127.0.0.1:{TEL_PORT}/collect"
+    try:
+        sh([adb, "reverse", f"tcp:{TEL_PORT}", f"tcp:{TEL_PORT}"])
+        sh([adb, "shell", "am", "force-stop", APP_ID])
+        sh([adb, "shell", "run-as", APP_ID, "rm", "-rf", "files/ludens/saves/telemetry", "files/ludens/saves/crash"])
+
+        def tel(after: int, pred, secs: int = 90) -> dict | None:
+            t0 = time.time()
+            while time.time() - t0 < secs:
+                for m in re.finditer(r"LUDENS_TEL (\{.*\})", logcat()[after:]):
+                    d = json.loads(m.group(1))
+                    if pred(d):
+                        return d
+                time.sleep(1)
+            return None
+
+        def received() -> list[dict]:
+            return [{"file": f, **telemetry_read.decode(f.read_bytes())} for f in sorted(coll.glob("*.bin"))]
+
+        # 1. first launch: the question, a tap on Send, play, the crash
+        mark = len(logcat())
+        sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "ludens_collector", url, "--es", "ludens_console", "crash",
+            "--ei", "ludens_console_frame", "-300"])
+        asked = tel(mark, lambda d: d["consentOpen"] and d["consentSend"][2] > 0)
+        out["asked"] = asked
+        if not asked:
+            bad.append("the consent screen did not open on the first launch with a collector")
+            return out
+        x, y, bw, bh = asked["consentSend"]
+        time.sleep(1)
+        png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
+        (BUILD / "consent.png").write_bytes(png)
+        sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
+        on = tel(mark, lambda d: d["state"] == 1, 30)
+        out["optedIn"] = on
+        if not on or on["consentOpen"]:
+            bad.append(f"a tap on Send did not opt in and close the screen: {on}")
+            return out
+        sh([adb, "shell", "input", "keyevent", "KEYCODE_R"])
+        t0, crash = time.time(), None
+        while time.time() - t0 < 120 and not crash:
+            crash = re.search(r"LUDENS_CRASH (\{.*\})", logcat()[mark:])
+            time.sleep(1)
+        fault = re.search(r"LUDENS_FAULT (\{.*\})", logcat()[mark:])
+        out["crash"] = json.loads(crash.group(1)) if crash else None
+        out["fault"] = json.loads(fault.group(1)) if fault else None
+        print(f"  telemetry: asked {asked['consentOpened']}x, opted in (install id {on['installId']}), crash {out['crash']}, "
+              f"fault {out['fault']}")
+        if not crash or out["crash"]["written"] != 1 or not fault or out["fault"]["inFrame"] != 1:
+            bad.append(f"the console's crash did not write a report from a fault in app_frame: {out['crash']} {out['fault']}")
+            return out
+        time.sleep(2)
+        on_disk = subprocess.run([adb, "exec-out", "run-as", APP_ID, "cat", "files/ludens/saves/crash/pending"],
+                                 capture_output=True, check=False).stdout
+        before = received()
+        out["batchesBeforeCrash"] = sum(m["type"] == "batch" for m in before)
+
+        # 2. next launch: the report goes out. A new process, as after a real crash (the trapped module is not used again)
+        sh([adb, "shell", "am", "force-stop", APP_ID])
+        mark = len(logcat())
+        sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "ludens_collector", url])
+        sent = tel(mark, lambda d: d["upload"] == 3, 60)
+        time.sleep(3)
+        after = received()
+        reports = [m for m in after if m["type"] == "crash"]
+        out["reports"] = len(reports)
+        if not sent or len(reports) != 1:
+            bad.append(f"the next launch did not send the report once: {sent and sent['upload']}, {len(reports)} received")
+            return out
+        rep = reports[0]
+        if rep["file"].read_bytes() != on_disk:
+            bad.append(f"the report received ({rep['file'].stat().st_size} bytes) is not the file on the device ({len(on_disk)} bytes)")
+        left = subprocess.run([adb, "exec-out", "run-as", APP_ID, "cat", "files/ludens/saves/crash/pending"], capture_output=True,
+                              check=False).stdout
+        if left:
+            bad.append(f"the report file was not emptied after sending ({len(left)} bytes)")
+        ids = {m["install_id"] for m in after}
+        builds = {m["build_id"] for m in after}
+        if len(ids) != 1 or builds != {build_id()} or out["batchesBeforeCrash"] < 1:
+            bad.append(f"install ids {ids}, build ids {builds} (want {build_id()}), {out['batchesBeforeCrash']} batches before the crash")
+        abi = sh([adb, "shell", "getprop", "ro.product.cpu.abi"]).strip()
+        lib = unstripped_lib(abi)
+        named = native_stack.name_frames(rep, lib) if lib else 0
+        names = [f"{f['file']}:{(f['name'] or '?')[:60]}" for f in rep["frames"]]
+        out.update(reason=rep["reason"], frames=len(rep["frames"]), named=named, names=names[:12], log=rep["log"][-3:],
+                   report_bytes=len(on_disk), batches=sum(m["type"] == "batch" for m in after))
+        print(f"  telemetry: report {len(on_disk)} bytes, reason {rep['reason']!r}, {len(rep['frames'])} frames, {named} named "
+              f"from {lib}")
+        for n_ in names[:10]:
+            print("   ", n_)
+        if not rep["reason"].startswith("signal SIGSEGV at ") or "(wasm address 0x1000000000" not in rep["reason"]:
+            bad.append(f"report reason {rep['reason']!r}")
+        if named < 3 or not any(":w2c_app_" in n_ for n_ in names):
+            bad.append(f"{named} frames named from the unstripped library, none of the module: {names[:6]}")
+        if not any("console: crash" in ln for ln in rep["log"]):
+            bad.append(f"the report's last log lines lack the console line: {rep['log'][-3:]}")
+
+        # 3. the pad's (i) button and Enter withdraw; nothing more is sent
+        mark = len(logcat())
+        bx, by = int(w - (180 + 22) * dp), int((12 + 22) * dp)
+        sh([adb, "shell", "input", "tap", str(bx), str(by)])
+        opened = tel(mark, lambda d: d["consentOpen"], 30)
+        sh([adb, "shell", "input", "keyevent", "KEYCODE_ENTER"])
+        off = tel(mark, lambda d: d["state"] == 2, 30)
+        n_off = len(received())
+        sh([adb, "shell", "input", "keyevent", "KEYCODE_R"])
+        time.sleep(6)
+        n_later = len(received())
+        out["withdraw"] = {"opened": bool(opened), "state": off and off["state"], "sentAfter": n_later - n_off}
+        print(f"  telemetry: (i) opened {bool(opened)}, Enter -> state {off and off['state']}, {n_later - n_off} sent after")
+        if not opened or not off or not re.fullmatch(r"0+", off["installId"]) or n_later != n_off:
+            bad.append(f"the (i) button and Enter did not withdraw: {out['withdraw']}")
+    finally:
+        srv.shutdown()
     return out
 
 

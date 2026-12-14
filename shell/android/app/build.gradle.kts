@@ -48,6 +48,9 @@ android {
         // Play Games Services' project id (Games.java), from the Play Console. Empty: Play Games is not started.
         resValue("string", "game_services_project_id", propOr("ludens.gamesAppId", ""))
         manifestPlaceholders["playGamesEnabled"] = propOr("ludens.gamesAppId", "").isNotEmpty().toString()
+        // The telemetry collector (#147, Collector.java): an https URL, or empty for none (the game then never asks for
+        // consent). A launch extra ludens_collector takes its place for one run.
+        manifestPlaceholders["collectorUrl"] = propOr("ludens.collector", "")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             cmake {
@@ -58,6 +61,7 @@ android {
                     "-DLUDENS_NATIVE=${prop("ludens.native")}",
                     "-DLUDENS_WGPU_INCLUDE=${prop("ludens.wgpuInclude")}",
                     "-DLUDENS_WGPU_LIBS=${prop("ludens.wgpuLibs")}",
+                    "-DLUDENS_BUILD_ID=${propOr("ludens.buildId", "unknown")}",
                 )
             }
         }

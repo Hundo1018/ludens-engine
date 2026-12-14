@@ -20,7 +20,11 @@ target_include_directories(ludens PRIVATE ${LUDENS_W2C} ${LUDENS_W2C}/probe ${LU
 target_compile_options(ludens PRIVATE -O3 -ffp-contract=off -w)
 # APIs newer than minSdk 26 are weak symbols, called only under __builtin_available (AAudio usage, API 28).
 # LUDENS_PROBE: app/device_probe.mojo is linked in as the module "probe" (w2c_android_dev.c, launch extra ludens_device_probe).
-target_compile_definitions(ludens PRIVATE W2C_GPU LUDENS_PROBE __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
+# WASM_RT_TRAP_HANDLER: wasm2c's runtime calls ludens_trap_handler on a trap, which takes the native stack for the crash
+# report before jumping back (#147, w2c_host.c). LUDENS_BUILD_ID: the build id in telemetry and crash reports (the first 16
+# hex digits of app.wasm's SHA-256, from scripts/android_apk.py; the web shell computes the same).
+target_compile_definitions(ludens PRIVATE W2C_GPU LUDENS_PROBE __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__
+    WASM_RT_TRAP_HANDLER=ludens_trap_handler LUDENS_BUILD_ID="${LUDENS_BUILD_ID}")
 
 add_library(wgpu_native SHARED IMPORTED)
 # The release's libwgpu_native.so has no SONAME: without IMPORTED_NO_SONAME the linker records the build machine's
@@ -33,4 +37,4 @@ set_target_properties(wgpu_native PROPERTIES IMPORTED_LOCATION ${LUDENS_WGPU_LIB
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u Java_com_google_androidgamesdk_GameActivity_initializeNativeCode")
 # GameActivity's glue is C++: link with the C++ driver and the static libc++ (ANDROID_STL=c++_static from Gradle).
 set_target_properties(ludens PROPERTIES LINKER_LANGUAGE CXX)
-target_link_libraries(ludens game-activity::game-activity_static wgpu_native aaudio camera2ndk mediandk android log m)
+target_link_libraries(ludens game-activity::game-activity_static wgpu_native aaudio camera2ndk mediandk android log dl m)
