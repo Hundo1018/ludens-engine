@@ -12,6 +12,7 @@ mojo = "==1.2.0"
 # wasm64 build and the parity gate: dev-only, see wasm.toml.
 [feature.wasm.dependencies]
 python = ">=3.11"
+# A pin change: `pixi run -e wasm toolchain-compare -- --b-llvm <new> --out build/toolchain-cmp` compares code sections and run hashes
 clang = "23.1.5.*"
 lld = "23.1.5.*"
 llvm-tools = "23.1.5.*"
@@ -152,6 +153,10 @@ editor-same = "python3 scripts/editor_same.py"
 # #11: every `ludens` subcommand answers --help and -h
 test-cli-help = "python3 tests/test_cli_help.py"
 game-same = "python3 scripts/game_same.py"
+# #371: the native / wasm64 drift with the native side built with FMA, where parity_tol.REL's 6.1e-8 comes from (measures, does not gate)
+fma-probe = "python3 scripts/fma_probe.py"
+# #371: app / parity / bench modules built with two LLVM versions, code sections and run hashes compared (PR #316's table)
+toolchain-compare = "python3 scripts/compare_toolchains.py"
 # #121: particle simulation, packing, budgets, LOD and the `particles` component (CPU only); the emitter table's accessors are current
 test-particles = "python3 scripts/gen_table.py game/data/particles.schema --table game/data/particles.table -o game/particles_table.mojo --check && python3 scripts/test_native.py particles"
 # #121: the particle pass on lavapipe (depth, alpha order, additive, tile means, frame cost at 1k / 10k / 100k)
