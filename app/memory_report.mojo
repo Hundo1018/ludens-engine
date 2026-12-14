@@ -7,7 +7,9 @@ calls counts once: the size is read between frames). The asset categories are co
 
 - `font`: the `.lfont` bytes the HUD holds (`app_load_font`).
 - `audio`: the mixer's clips, interleaved stereo f32 (a mono `.lsound` of n samples is 8 n bytes).
-- "texture_gpu": the textures the renderer holds on the GPU (`CTR_TEXTURE_BYTES`); not in linear memory, listed beside it.
+- "texture_gpu": the textures on the GPU: the game renderer's (`CTR_TEXTURE_BYTES`: its texture array, shadow and
+  environment maps, frame targets, and the sprite atlases a game loads with `GameMode.sprite_atlases`), the photo-mode
+  renderer's while it exists, and the HUD's image page (`GameMode.hud_images`). Not in linear memory, listed beside it.
 
 `other` is linear memory minus font and audio: the code's data, the heap and the game's own state."""
 

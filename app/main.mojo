@@ -791,7 +791,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """The asset categories of `memory` from where the data is kept."""
         self.memory.font_bytes = len(self.font_data)
         self.memory.audio_bytes = self.sim.mixer.clip_bytes()
-        self.memory.texture_gpu_bytes = self.game_renderer.value().tex_bytes if self.game_renderer else 0
+        var gpu = self.game_renderer.value().tex_bytes if self.game_renderer else 0
+        if self.photo_renderer:
+            gpu += self.photo_renderer.value().tex_bytes
+        if self.hud:
+            gpu += self.hud.value().image_bytes
+        self.memory.texture_gpu_bytes = gpu
 
     def _draw_photo(mut self, mut m: Self.M, target: WGPUTextureHandle, format: UInt32, aspect: Float32) raises:
         """A photo frame: the free camera through the photo pipeline (app/photo.mojo), no HUD (only the console, when
@@ -799,7 +804,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var view = View(self.photo.pose(), Real(aspect))
         if not self.photo_renderer:
             self.photo_renderer = SceneRendererOf[Self.P, PhotoPost, Self.A](self.boot.device(), format, view)
-            self.photo_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
+            self.photo_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
             self.photo_hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.photo_hud.value().set_font(self.boot.device(), self.font_data.copy())
@@ -870,7 +875,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.set_ui_env(env)
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](self.boot.device(), format, view)
-            self.game_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
+            self.game_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
         self.game_renderer.value().begin(view)
         self.game_renderer.value().probe = self.probe_cube
         self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)

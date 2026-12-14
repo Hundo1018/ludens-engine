@@ -11,6 +11,9 @@
 #                    (2048^2 depth), the environment cube (128^2, 6 faces, 8 levels), the IES table (128 x 256 floats), the light
 #                    cookies (256^2, 8 layers) and the frame's depth (W x H), 4 bytes a texel
 #   a resize changes the depth part by the new W x H and nothing else
+#   loaded textures (#219) a sprite atlas page of W x H adds W x H x 4 bytes to tex_bytes when it is uploaded, twice that with a
+#                   normal map; a HUD image page adds page_w x page_h x 4 to Hud.image_bytes; a failed upload adds nothing;
+#                   a resize keeps them; a renderer without a sprite pass counts none
 #   post pipelines  one stage adds the scene's colour target (W x H x 4); ThenPost adds the texture between its two parts, Join the two
 #                   between its three, Scaled[_, 2] makes its neighbour's target a quarter of that
 from harness.runner import Suite
@@ -25,6 +28,10 @@ from hud import Hud
 from ui.draw import Color, DrawList
 from ui.geom import Rect
 from app.render3d import SceneRendererOf, DefaultPasses
+from app.render_pass import Then
+from app.sprite_pass import SpritePass
+from app.ui_images import image_atlas_of
+from game.sprite_atlas import AtlasFrame, SpriteAtlas
 from app.primitive_pass import VERTS_PER_INSTANCE
 from app.post import Stage, Copy, ThenPost, Join, Scaled, PostEffect
 from app.post_fx import Bloom
@@ -59,6 +66,69 @@ def post_bytes[F: PostEffect](
     r.begin(view.copy())
     r.draw(device, target.handle().raw, W, H, hud)
     return r.tex_bytes
+
+
+def page(w: Int, h: Int, normals: Bool = False) -> SpriteAtlas:
+    var a = SpriteAtlas(w, h)
+    _ = a.add_frame("all", AtlasFrame(0, 0, w, h, 0, 0, 100))
+    if normals:
+        a.normals = List[UInt8](length=w * h * 4, fill=128)
+    return a^
+
+
+def one_atlas(w: Int, h: Int, normals: Bool = False) -> List[SpriteAtlas]:
+    var out = List[SpriteAtlas]()
+    out.append(page(w, h, normals))
+    return out^
+
+
+def loaded_textures(mut s: Suite, device: Device, format: UInt32, view: View, target: Texture, mut hud: Hud) raises:
+    """#219: what a game loads (sprite atlases, the HUD image page) shows in the texture bytes by exactly its size."""
+    var r = SceneRendererOf[Then[DefaultPasses, SpritePass]](device, format, view.copy())
+    r.begin(view.copy())
+    r.draw(device, target.handle().raw, W, H, hud)
+    var base = r.tex_bytes
+    r.add_atlases(device, one_atlas(100, 60))
+    s.eqi(r.tex_bytes - base, 100 * 60 * 4, "a 100 x 60 atlas page: +24000 bytes")
+    r.add_atlases(device, one_atlas(37, 19, True))
+    s.eqi(r.tex_bytes - base, 100 * 60 * 4 + 2 * 37 * 19 * 4, "a 37 x 19 page with a normal map: + 2 x 2812 bytes")
+    r.add_atlases(device, one_atlas(1, 1))
+    s.eqi(r.tex_bytes - base, 24000 + 5624 + 4, "a 1 x 1 page: +4 bytes")
+    var big = 2048 * 1024 * 4
+    r.add_atlases(device, one_atlas(2048, 1024))
+    s.eqi(r.tex_bytes - base, 24000 + 5624 + 4 + big, "a 2048 x 1024 page: +8 MiB (8388608 bytes)")
+    var bad = one_atlas(16, 16)
+    bad[0].pixels = List[UInt8](length=10, fill=0)
+    var raised = False
+    try:
+        r.add_atlases(device, bad)
+    except:
+        raised = True
+    s.check(raised, "a page whose pixels do not match its size is refused")
+    s.eqi(r.tex_bytes - base, 24000 + 5624 + 4 + big, "the refused page adds nothing")
+    var t3 = device.create_texture(320, 200, 1, format, WGPUTextureUsage.RENDER_ATTACHMENT | WGPUTextureUsage.COPY_SRC, label="t3")
+    r.begin(view.copy())
+    r.draw(device, t3.handle().raw, 320, 200, hud)
+    s.eqi(r.tex_bytes - (base - Int(W) * Int(H) * 4 + 320 * 200 * 4), 24000 + 5624 + 4 + big, "after a resize to 320 x 200 the atlases are still counted")
+    var plain = SceneRendererOf[DefaultPasses](device, format, view.copy())
+    plain.begin(view.copy())
+    plain.draw(device, target.handle().raw, W, H, hud)
+    var pb = plain.tex_bytes
+    plain.add_atlases(device, one_atlas(64, 64))
+    s.eqi(plain.tex_bytes, pb, "a renderer without a sprite pass keeps no atlas and counts none")
+    # the HUD's image page
+    var h2 = Hud(device, format)
+    s.eqi(h2.image_bytes, 0, "a HUD without images: 0 bytes")
+    var img = page(48, 30)
+    h2.set_images(device, image_atlas_of(img), img.pixels)
+    s.eqi(h2.image_bytes, 48 * 30 * 4, "a 48 x 30 HUD image page: 5760 bytes")
+    var raised2 = False
+    try:
+        h2.set_images(device, image_atlas_of(img), List[UInt8](length=3, fill=0))
+    except:
+        raised2 = True
+    s.check(raised2 and h2.image_bytes == 48 * 30 * 4, "a page with the wrong byte count is refused and leaves the count")
+    s.check(t3.handle().raw == t3.handle().raw, "t3 alive until here")
 
 
 def main() raises:
@@ -139,5 +209,6 @@ def main() raises:
     for d in [2, 4, 8, 16, 32, 16, 8, 4, 2]:
         chain += Int(W // UInt32(d)) * Int(H // UInt32(d)) * 4
     s.eqi(bloom, one + chain, "Bloom adds its nine targets, 1 / 2 down to 1 / 32 and back up to 1 / 2: " + String(chain) + " bytes")
+    loaded_textures(s, device, format, view, target, hud)
     s.check(target.handle().raw == target.handle().raw and t2.handle().raw == t2.handle().raw, "the targets are alive until here")  # their last use: not before the draws
     s.finish()
