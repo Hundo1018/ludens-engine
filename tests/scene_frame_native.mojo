@@ -51,7 +51,9 @@ from app.mesh_pass import MeshPass
 from app.skin_draw import MotorSkinnedPass
 from app.skin_pass import build_palette
 from geometry.mat import Mat4
-from app.shadow_pass import ShadowPass
+from app.shadow_pass import ShadowPass, MotorShadowPass
+from geometry.motor import Motor3
+from geometry.skinning import skin_motor_k, skin_lbs_k
 
 comptime W: UInt32 = 960
 comptime H: UInt32 = 540
@@ -228,6 +230,133 @@ def _bar_heights[P: RenderPass](
     return (cols[(first + last) // 2], (cols[first + inset] + cols[last - inset]) // 2)
 
 
+def _bar_static[P: RenderPass](mut r: SceneRendererOf[P], motor: Bool) raises -> Int:
+    """The twisted bar of _twist_bar skinned on the CPU by ludens-core (geometry/skinning.mojo: `skin_motor_k`, motor
+    blending, or `skin_lbs_k`), registered as a static mesh: the outline the skinned pass must draw and cast (#90)."""
+    comptime SEG = 16
+    var rest = List[Vec3]()
+    var nrest = List[Vec3]()
+    var uv = List[Float32]()
+    var jidx = List[Int]()
+    var w = List[Real]()
+    for i in range(SEG + 1):
+        var t = Float64(i) / Float64(SEG)
+        for c in range(4):
+            var a = Float64(c) * 1.5707963267948966 + 0.7853981633974483
+            rest.append(_v(-2.0 + 4.0 * t, 0.42 * cos(a), 0.42 * sin(a)))
+            nrest.append(_v(-2.0 + 4.0 * t, 0.42 * cos(a) + cos(a), 0.42 * sin(a) + sin(a)))
+            uv.append(Float32(t))
+            uv.append(Float32(c) / 4.0)
+            jidx.append(0)
+            jidx.append(1)
+            w.append(Real(1.0 - t))
+            w.append(Real(t))
+    var out = List[Vec3](length=len(rest), fill=_v(0, 0, 0))
+    var nout = List[Vec3](length=len(rest), fill=_v(0, 0, 0))
+    if motor:
+        var bones = List[Motor3]()
+        bones.append(Motor3.identity())
+        bones.append(Motor3.from_quat(Quat.from_axis_angle(_v(1, 0, 0), Real(170.0 * 3.141592653589793 / 180.0))))
+        skin_motor_k(bones, rest, jidx, w, 2, out)
+        skin_motor_k(bones, nrest, jidx, w, 2, nout)
+    else:
+        var mats = List[Mat4]()
+        mats.append(Mat4.identity())
+        mats.append(_rot_x(170.0))
+        skin_lbs_k(mats, rest, jidx, w, 2, out)
+        skin_lbs_k(mats, nrest, jidx, w, 2, nout)
+    var pos = List[Float32]()
+    var nrm = List[Float32]()
+    for v in range(len(out)):
+        var n = nout[v] - out[v]
+        var ln = sqrt(Float64(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]))
+        for k in range(3):
+            pos.append(Float32(out[v][k]))
+            nrm.append(Float32(Float64(n[k]) / max(ln, 1e-12)))
+    var idx = List[UInt32]()
+    for i in range(SEG):
+        for c in range(4):
+            var a0 = UInt32(4 * i + c)
+            var a1 = UInt32(4 * i + (c + 1) % 4)
+            var b0 = a0 + 4
+            var b1 = a1 + 4
+            for v in [a0, b0, a1, a1, b0, b1]:
+                idx.append(v)
+    return r.meshes.add_static(pos^, nrm^, uv^, idx^)
+
+
+def _bar_masks[P: RenderPass](
+    device: Device, mut r: SceneRendererOf[P], mesh: Int, skinned: Bool, light: List[Float32], mut cap: FrameCapture,
+    target: Texture, hud: Hud, dump: String,
+) raises -> Tuple[List[Bool], List[Bool]]:
+    """The bar over a pale floor (a cube mesh: primitives do not receive the sun's shadow), lit by the sun of `light`. Returns (body, shadow): body is where the frame with the bar
+    and no shadow differs from the floor alone; shadow is where switching the shadow on darkens a pixel by more than 8
+    levels outside the body. Both are 960 x 540 masks."""
+    var frames = List[List[UInt8]]()
+    for k in range(3):  # floor alone, bar without shadow, bar with shadow
+        r.set_shadow(device, light, k == 2)
+        r.probe = 0
+        r.begin(r.view.copy())
+        r.push(DrawItem(0, _v(0, -0.25, 0), 0.0, 0.0, 0.0, 1.0, _v(12, 0.25, 12), _v(0.85, 0.85, 0.85), r.cube, -1, 0, 1))
+        if k > 0:
+            r.push(DrawItem(0, _v(0, 1.2, 4), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(0.8, 0.6, 0.3), mesh, 0 if skinned else -1, 0, 1))
+        r.draw(device, target.handle().raw, W, H, hud)
+        frames.append(_capture_pixels(device, cap, target))
+    if dump.byte_length() > 0:
+        with open(dump, "w") as f:
+            f.write_bytes(frames[2])
+    var body = List[Bool]()
+    var shade = List[Bool]()
+    for i in range(0, len(frames[0]), 4):
+        var b = False
+        var darker = False
+        for c in range(3):
+            if frames[1][i + c] != frames[0][i + c]:
+                b = True
+            if Int(frames[1][i + c]) - Int(frames[2][i + c]) > 8:
+                darker = True
+        body.append(b)
+        shade.append(darker and not b)
+    return (body^, shade^)
+
+
+def _mask_stats(a: List[Bool], b: List[Bool]) -> Tuple[Int, Int, Int]:
+    """(pixels in a, pixels in b, pixels in exactly one of them)."""
+    var na = 0
+    var nb = 0
+    var x = 0
+    for i in range(len(a)):
+        if a[i]:
+            na += 1
+        if b[i]:
+            nb += 1
+        if a[i] != b[i]:
+            x += 1
+    return (na, nb, x)
+
+
+def _mask_ratio(m: List[Bool]) -> Float64:
+    """Pixels of the mask in its middle column over the mean of the columns a tenth of its width in from each end."""
+    var cols = List[Int]()
+    for x in range(Int(W)):
+        var n = 0
+        for y in range(Int(H)):
+            if m[y * Int(W) + x]:
+                n += 1
+        cols.append(n)
+    var first = -1
+    var last = -1
+    for x in range(Int(W)):
+        if cols[x] > 0:
+            if first < 0:
+                first = x
+            last = x
+    if first < 0:
+        return 0.0
+    var inset = (last - first) // 10
+    return Float64(cols[(first + last) // 2]) / Float64(max((cols[first + inset] + cols[last - inset]) // 2, 1))
+
+
 def _options[P: RenderPass](device: Device, mut r: SceneRendererOf[P], light: List[Float32], ao: List[Float32]) raises:
     """Every option on, as frame 0 of the reference; no probe cube (it is added inside draw(), after a separate shadow
     pass has run, so only a shadow pass inside the list would see it)."""
@@ -397,6 +526,62 @@ def main() raises:
     s.check(lbs_h[1] > 20 and mot_h[1] > 20, "the bar is on screen in both renderers")
     s.check(lbs_ratio < 0.5, "LBS collapses the twisted middle to under half the ends' height (candy wrapper)")
     s.check(mot_ratio > 0.8, "motor skinning keeps the twisted middle at over 0.8 of the ends' height")
+
+    # #90: the shadow pass casts each skinned item with the blend its pass draws it with. The bar over a floor, its body
+    # and its shadow against the same bar skinned on the CPU by ludens-core and drawn as a static mesh.
+    var lbs_list = SceneRendererOf[Then[ShadowPass, DefaultPasses]](device, format, view)
+    var motor_list = SceneRendererOf[Then[MotorShadowPass, Then[PrimitivePass, Then[MeshPass, MotorSkinnedPass]]]](device, format, view)
+    var motor_ref = Tuple[List[Bool], List[Bool]](List[Bool](), List[Bool]())
+    for k in range(2):
+        var name = String("LBS") if k == 0 else String("motor")
+        var skin_m: Tuple[List[Bool], List[Bool]]
+        var ref_m: Tuple[List[Bool], List[Bool]]
+        if k == 0:
+            var bar = _twist_bar(lbs_list)
+            var st = _bar_static(lbs_list, False)
+            skin_m = _bar_masks(device, lbs_list, bar, True, light, cap, target, hud, dump + ".shadow_lbs.rgba" if dump.byte_length() > 0 else String())
+            ref_m = _bar_masks(device, lbs_list, st, False, light, cap, target, hud, String())
+        else:
+            var bar = _twist_bar(motor_list)
+            var st = _bar_static(motor_list, True)
+            skin_m = _bar_masks(device, motor_list, bar, True, light, cap, target, hud, dump + ".shadow_motor.rgba" if dump.byte_length() > 0 else String())
+            ref_m = _bar_masks(device, motor_list, st, False, light, cap, target, hud, String())
+        var bs = _mask_stats(skin_m[0], ref_m[0])
+        var ss = _mask_stats(skin_m[1], ref_m[1])
+        print(name, "bar: body", bs[0], "px, CPU-skinned body", bs[1], "px, in one only", bs[2], "; shadow", ss[0], "px, CPU-skinned shadow", ss[1], "px, in one only", ss[2],
+              "; middle / ends: body", _mask_ratio(skin_m[0]), "shadow", _mask_ratio(skin_m[1]))
+        s.check(ss[0] > 3000, name + ": the bar casts a shadow of more than 3000 pixels on the floor")
+        s.check(bs[2] * 50 < bs[0], name + ": the skinned body is the CPU-skinned body to within 2 % of its pixels")
+        s.check(ss[2] * 50 < ss[0], name + ": the skinned shadow is the CPU-skinned bar's shadow to within 2 % of its pixels")
+        if k == 1:
+            motor_ref = ref_m^
+    # the old frame: a motor-skinned body over the shadow of an LBS caster (a separate ShadowPass); it must fail the check
+    var old = SceneRendererOf[Then[PrimitivePass, Then[MeshPass, MotorSkinnedPass]]](device, format, view)
+    var old_bar = _twist_bar(old)
+    var old_frames = List[List[UInt8]]()
+    for k in range(2):  # the motor bar with no shadow, then with an LBS caster's shadow map
+        old.set_shadow(device, light, k == 1)
+        old.probe = 0
+        old.begin(old.view.copy())
+        old.push(DrawItem(0, _v(0, -0.25, 0), 0.0, 0.0, 0.0, 1.0, _v(12, 0.25, 12), _v(0.85, 0.85, 0.85), old.cube, -1, 0, 1))
+        old.push(DrawItem(0, _v(0, 1.2, 4), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(0.8, 0.6, 0.3), old_bar, 0, 0, 1))
+        if k == 1:
+            var cs = List[DrawItem]()
+            cs.append(DrawItem(0, _v(0, 1.2, 4), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(0.8, 0.6, 0.3), old_bar, 0, 0, 1))
+            shadow.draw(device, cs, old.meshes, light, old.shadow_target(), old.skin_palette.copy())
+        old.draw(device, target.handle().raw, W, H, hud)
+        old_frames.append(_capture_pixels(device, cap, target))
+    var old_shade = List[Bool]()
+    for i in range(0, len(old_frames[0]), 4):
+        var darker = False
+        for c in range(3):
+            if Int(old_frames[0][i + c]) - Int(old_frames[1][i + c]) > 8:
+                darker = True
+        old_shade.append(darker and not motor_ref[0][i // 4])
+    var os = _mask_stats(old_shade, motor_ref[1])
+    print("motor body with an LBS caster (before #90): shadow", os[0], "px, CPU-skinned motor shadow", os[1], "px, in one only", os[2], "; shadow middle / ends", _mask_ratio(old_shade))
+    s.check(os[2] * 50 > os[1], "the old pairing (motor body, LBS shadow) is caught: its shadow differs from the motor shadow by more than 2 %")
+    _keep(target)
     renderer.set_atmosphere(device, _v(0.25, 0.45, 0.8), _v(0.75, 0.8, 0.85), 0.02, 1.0, True, True)  # back as before
 
     # MAT_PBR: the specular highlight follows the roughness
