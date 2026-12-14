@@ -171,7 +171,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var high_contrast: Bool  # prefers-contrast: more, passed to the game in UiEnv
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
-    var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0)
+    var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0 and for a waiting event)
+    var cue_count: Int  # the game's cues: clips of `sounds()`
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
     var scene2d: Scene2D  # the game's 2D scene (GameMode.scene2d), kept across frames; drawn by a SpritePass in P
     var hud: Optional[Hud]
@@ -280,6 +281,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.acc = AccessHost()
         self.input_loc = input_localizer()
         self.cue_events = List[Int]()
+        self.cue_count = 0
         self.game_renderer = None
         self.scene2d = Scene2D()
         self.hud = None
@@ -386,6 +388,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.acc = move.acc^
         self.input_loc = move.input_loc^
         self.cue_events = move.cue_events^
+        self.cue_count = move.cue_count
         self.game_renderer = move.game_renderer^
         self.scene2d = move.scene2d^
         self.hud = move.hud^
@@ -567,21 +570,34 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var clips = self.game.value().sounds(Int(SAMPLE_RATE))
             for i in range(len(clips)):
                 _ = self.sim.mixer.add_clip("cue" + String(i + 1), clips[i].copy())
+            # An event whose clips are files the shell hands over later (app_load_audio, the pack) waits for them
+            # instead of failing the start (#390); app_audio_waiting names what is still missing.
             for ev in parse_events(self.game.value().audio_events()):
-                _ = self.sim.mixer.add_event(ev.copy())
-            self.cue_events.append(-1)  # cue numbers start at 1
-            for i in range(len(clips)):
-                var name = "cue" + String(i + 1)
-                if self.sim.mixer.event_id(name) < 0:
-                    var ev = AudioEvent(name)
-                    ev.clip_names.append(name)
-                    ev.spatial = True
-                    ev.min_distance = 8.0
-                    _ = self.sim.mixer.add_event(ev^)
-                self.cue_events.append(self.sim.mixer.event_id(name))
+                _ = self.sim.mixer.add_event_later(ev.copy())
+            self.cue_count = len(clips)
+            self._map_cues()
+            var waiting = self.sim.mixer.waiting_text()
+            if waiting.byte_length() > 0:
+                print("audio: events waiting for their clips:\n" + waiting, end="")
         self.sim.mixer.set_bus_db(BUS_MUSIC, -14.0)  # music sits under the effects by default
         self.sim.scene.set_tone(330.0, 0.0)  # the demo's contact tone is silent while the game plays
         self.mode = MODE_GAME
+
+    def _map_cues(mut self) raises:
+        """cue N -> the mixer event named `cueN`: the game's own, else a default spatial event on clip `cueN`; -1 while
+        the game's own event of that name waits for its clips (a cue mapped to -1 is not played). Run again when audio
+        files arrive, since a waiting event may have been registered."""
+        self.cue_events = List[Int]()
+        self.cue_events.append(-1)  # cue numbers start at 1
+        for i in range(self.cue_count):
+            var name = "cue" + String(i + 1)
+            if self.sim.mixer.event_id(name) < 0 and not self.sim.mixer.is_waiting(name):
+                var ev = AudioEvent(name)
+                ev.clip_names.append(name)
+                ev.spatial = True
+                ev.min_distance = 8.0
+                _ = self.sim.mixer.add_event(ev^)
+            self.cue_events.append(self.sim.mixer.event_id(name))
 
     def _advance(mut self, dt: Float64) raises:
         """The simulation half of a frame: the game (or the physics demo) takes its step. Nothing runs, and no play time
@@ -741,14 +757,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         for cue in m.cues():
             self.event_log.append(self.game_frames)
             self.event_log.append(cue)
-            if cue > 0 and cue < len(self.cue_events):
+            if cue > 0 and cue < len(self.cue_events) and self.cue_events[cue] >= 0:
                 _ = self.sim.mixer.play_event(self.cue_events[cue], flat=True)  # no position: heard from the center
                 self.acc.heard(self.sim.mixer, self.cue_events[cue])
         for c in m.positioned_cues():
             if c.logged:
                 self.event_log.append(self.game_frames)
                 self.event_log.append(c.cue)
-            if c.cue > 0 and c.cue < len(self.cue_events):
+            if c.cue > 0 and c.cue < len(self.cue_events) and self.cue_events[c.cue] >= 0:
                 _ = self.sim.mixer.play_event(self.cue_events[c.cue], c.x, c.y, c.z, c.gain_db, False, c.vx, c.vy, c.vz)
                 self.acc.heard(self.sim.mixer, self.cue_events[c.cue])
         for w in m.haptics():
@@ -1716,6 +1732,8 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
             bytes[i] = src[i]
         if name.endswith(".lsound"):
             _ = a[].sim.mixer.add_clip_mono(String(name[byte = 0 : name.byte_length() - 7]), lsound_to_mono(bytes))
+            if a[].game:
+                a[]._map_cues()  # the clip may have completed a game event that waited for it (#390)
         elif name.endswith(".audio"):
             for ev in parse_events(String(unsafe_from_utf8=Span(bytes))):
                 _ = a[].sim.mixer.add_event(ev.copy())
@@ -1730,6 +1748,15 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
     except e:
         print("app_load_audio:", e)
         return -1
+
+
+@export
+def app_audio_waiting(app: UInt64) abi("C") -> Int32:
+    """The game's audio events still waiting for clips (#390), one line each, `<event>: <missing clip> ...`, written to the
+    text buffer (read at app_text_ptr); returns its byte length, 0 when none waits."""
+    var a = _app(app)
+    a[].out_text = a[].sim.mixer.waiting_text()
+    return Int32(a[].out_text.byte_length())
 
 
 @export
