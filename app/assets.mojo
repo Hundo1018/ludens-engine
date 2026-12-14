@@ -9,6 +9,7 @@ fps.
 Blob kinds (scripts/assets/convert_glb.py): 1 positions f32x3, 2 normals f32x3, 3 uv f32x2, 4 joints u16x4, 5 weights f32x4,
 6 indices u32, 7 inverse bind f32x16 (column-major), 8 rest f32x10 (T3 R4 S3, quaternion x y z w), 9 parents i32,
 10 root transform f32x16 (column-major), 100 + k clip k (f32x10 per joint per frame)."""
+from std.math import sqrt
 from geometry.mat import Mat4
 from geometry.quat import Quat
 from geometry.vec import Real
@@ -286,6 +287,62 @@ def pose_palette_clip(c: Character, clip: List[Float32], frame: Int) raises -> L
 def pose_palette(c: Character, clock: Float64) raises -> List[Float32]:
     """The palette at a clock: the clip sampled at frame floor(clock * fps), looping."""
     return pose_palette_frame(c, Int(clock * Float64(c.fps)) % c.frames)
+
+
+def blended_locals(clip: List[Float32], frame: Float64, joints: Int) raises -> List[Mat4]:
+    """The clip's locals at a fractional frame: frames floor(frame) and the next one (the first again past the last, as
+    a looping clip plays), translation and scale lerped, rotation nlerped along the shorter arc."""
+    var frames = len(clip) // (10 * joints)
+    if frames < 1 or frame < 0.0 or frame >= Float64(frames):
+        raise Error("blended_locals: frame " + String(frame) + " is outside the clip (" + String(frames) + " frames)")
+    var a = Int(frame)
+    var b = (a + 1) % frames
+    var u = Float32(frame - Float64(a))
+    var mix = List[Float32](length=10 * joints, fill=0.0)
+    for j in range(joints):
+        var oa = (a * joints + j) * 10
+        var ob = (b * joints + j) * 10
+        var o = j * 10
+        for k in range(3):
+            mix[o + k] = clip[oa + k] + (clip[ob + k] - clip[oa + k]) * u
+            mix[o + 7 + k] = clip[oa + 7 + k] + (clip[ob + 7 + k] - clip[oa + 7 + k]) * u
+        var dot = Float32(0)
+        for k in range(4):
+            dot += clip[oa + 3 + k] * clip[ob + 3 + k]
+        var sign = Float32(1) if dot >= 0 else Float32(-1)
+        var n2 = Float32(0)
+        for k in range(4):
+            var q = clip[oa + 3 + k] + (sign * clip[ob + 3 + k] - clip[oa + 3 + k]) * u
+            mix[o + 3 + k] = q
+            n2 += q * q
+        var inv = Float32(1) / sqrt(n2) if n2 > 0 else Float32(1)
+        for k in range(4):
+            mix[o + 3 + k] *= inv
+    return locals_at(mix, 0, joints)
+
+
+def pose_palette_blend(c: Character, clip: List[Float32], frame: Float64) raises -> List[Float32]:
+    """pose_palette_clip at a fractional frame (blended_locals), so a pose drawn faster than the clip's fps moves every
+    frame instead of holding a clip frame. A whole frame gives pose_palette_clip's palette exactly."""
+    if frame == Float64(Int(frame)):
+        return pose_palette_clip(c, clip, Int(frame))
+    var locals = blended_locals(clip, frame, c.joint_count)
+    var ibm = palette_to_mats(c.ibm)
+    var root = palette_to_mats(c.root)[0].copy()
+    strip_root_xz(locals, root)
+    return build_palette_root(locals, c.parents, ibm, root)
+
+
+def pose_palette_at(c: Character, clock: Float64) raises -> List[Float32]:
+    """The palette at a clock, blended between the two clip frames around clock * fps (looping); pose_palette holds
+    frame floor(clock * fps) instead."""
+    var f = clock * Float64(c.fps)
+    f = f - Float64(c.frames) * Float64(Int(f / Float64(c.frames)))
+    if f < 0.0:
+        f += Float64(c.frames)
+    if f >= Float64(c.frames):
+        f = 0.0
+    return pose_palette_blend(c, c.clip, f)
 
 
 def rest_palette(c: Character) raises -> List[Float32]:
