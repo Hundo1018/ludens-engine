@@ -117,6 +117,8 @@ test-rt = "python3 scripts/test_native.py rt_gpu_native"
 test-scene-probe = "python3 scripts/test_native.py scene_probe_native"
 # #90: a whole SceneRenderer frame with every pass and option on (tile means against tests/golden/scene_frame_tiles.txt).
 test-scene-frame = "python3 scripts/test_native.py scene_frame_native"
+# #90: a pass list whose shadow pass and skinned pass use different skin blends does not compile; matching lists do
+test-pass-list-refusal = "python3 scripts/pass_list_refusal.py"
 # The style pipelines (app/styles_*.mojo): every one renders, differs from the plain frame and from the others.
 test-styles = "python3 scripts/test_native.py style_own custom_pipeline_native style_gallery_native"
 style-gallery = "python3 scripts/style_gallery.py"

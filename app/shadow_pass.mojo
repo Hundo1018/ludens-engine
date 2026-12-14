@@ -45,7 +45,7 @@ from wgpu.command import CommandEncoder
 from wgpu.texture import TextureView
 from app.mesh_pass import MeshRegistry, model_floats, FLOATS_PER_INSTANCE, RenderCaps
 from app.gpu_mesh import GpuMeshCache, MeshBatches, STATIC_BUFFERS, S_POS, SKINNED_BUFFERS, K_POS, K_JNT, K_WGT
-from app.skin_gpu import SKIN_FN
+from app.skin_blend import SkinBlend, LinearBlend, MotorBlend
 from app.wgsl import LIGHT_WGSL
 from app.render_res import RenderResources
 from app.lights import MAX_CASCADES
@@ -71,11 +71,13 @@ fn vs_main(i : VsIn) -> @builtin(position) vec4<f32> {
 }
 """
 
-# the skinned casters: the engine's skinning arithmetic (SKIN_FN, the source the drawn character uses), at the palette
-# base the instance carries in info.x. Only positions are needed for depth.
-comptime SKIN_SHADOW_WGSL = LIGHT_WGSL + """
+# the skinned casters: the skinning arithmetic of the blend B (app/skin_blend.mojo; LinearBlend is SKIN_FN, the source
+# the compute path uses), at the palette base the instance carries in info.x, so a caster's depth is the outline its
+# skinned pass draws (#90). Only positions are needed for depth.
+def skin_shadow_wgsl[B: SkinBlend]() -> String:
+    return String(LIGHT_WGSL) + """
 @group(0) @binding(1) var<storage, read> palette : array<mat4x4<f32>>;
-""" + SKIN_FN + """
+""" + String(B.WGSL) + """
 
 struct SkVsIn {
   @location(0) pos : vec3<f32>,
@@ -223,8 +225,8 @@ def begin_depth_pass(enc: CommandEncoder, depth_view: TextureView) -> RenderPass
     return rpass^
 
 
-struct ShadowCaster(Movable):
-    """The depth-only pipelines (static and skinned casters), the light's uniform, the casters' palette and instance
+struct ShadowCasterOf[B: SkinBlend](Movable):
+    """The depth-only pipelines (static casters, and skinned casters moved by the blend B), the light's uniform, the casters' palette and instance
     buffers. prepare() and record() take the GpuMeshCache to bind from: ShadowPass.draw passes its own, the renderer's
     pipeline passes the renderer's."""
 
@@ -296,7 +298,7 @@ struct ShadowCaster(Movable):
         self.depth_format = depth_format
         self.stat = MeshBatches[False]()
         self.skin = MeshBatches[True]()
-        var skin_shader = device.create_shader_module_wgsl(SKIN_SHADOW_WGSL, "shadow_skin_vs")
+        var skin_shader = device.create_shader_module_wgsl(skin_shadow_wgsl[Self.B](), "shadow_skin_vs")
         var skin_entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
                 null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
@@ -587,8 +589,10 @@ def casts_shadow(it: DrawItem) -> Bool:
     return it.mesh_id >= 0 and it.material != MAT_SKY
 
 
-struct ShadowPass(RenderPass):
-    """The sun's depth pass. Two ways to use it:
+struct ShadowPassOf[B: SkinBlend](RenderPass):
+    """The sun's depth pass; skinned casters are moved by the blend B, which must be the blend of the pass list's
+    skinned pass (SKIN_CAST against SKIN_DRAW, checked when the list is built), so a character casts the outline it
+    draws: `ShadowPass` with `SkinnedPass` (LBS), `MotorShadowPass` with `MotorSkinnedPass`. Two ways to use it:
 
       - on its own: `draw(device, casters, registry, light_vp, depth_view, palette)` renders the given casters into
         `depth_view` (its own command buffer, its own copies of the meshes);
@@ -597,11 +601,12 @@ struct ShadowPass(RenderPass):
         frame's command buffer before the colour pass, from the renderer's mesh copies."""
 
     comptime SHADOW: Bool = True
+    comptime SKIN_CAST: Int = Self.B.ID
     @staticmethod
     def sig() -> String:
-        return "Shadow"
+        return "Shadow" if Self.B.ID == LinearBlend.ID else "Shadow(" + Self.B.NAME + ")"
 
-    var caster: ShadowCaster
+    var caster: ShadowCasterOf[Self.B]
     var gpu: GpuMeshCache  # draw()'s mesh copies; unused in a renderer's pass list
     var active: Bool  # prepared this frame in a pass list (the renderer's shadow is on)
     var places: List[Int]  # this frame's cascades: x, y, size in the sun's map
@@ -609,7 +614,7 @@ struct ShadowPass(RenderPass):
     var bounds: MeshBounds  # the meshes' bounding radii, for sorting the casters into views
 
     def __init__(out self, device: Device, depth_format: UInt32, caps: RenderCaps = RenderCaps.default()) raises:
-        self.caster = ShadowCaster(device, depth_format, caps)
+        self.caster = ShadowCasterOf[Self.B](device, depth_format, caps)
         self.gpu = GpuMeshCache()
         self.active = False
         self.places = List[Int]()
@@ -690,3 +695,10 @@ struct ShadowPass(RenderPass):
     def record_view_depth(self, mut rpass: RenderPassEncoder, meshes: MeshRegistry, gpu: GpuMeshCache):
         if self.contact:
             self.caster.record_camera(rpass, meshes, gpu)
+
+
+comptime ShadowCaster = ShadowCasterOf[LinearBlend]
+comptime ShadowPass = ShadowPassOf[LinearBlend]
+"""The sun's depth pass for linear blend skinning (`SkinnedPass`)."""
+comptime MotorShadowPass = ShadowPassOf[MotorBlend]
+"""The sun's depth pass for motor skinning (`MotorSkinnedPass`)."""

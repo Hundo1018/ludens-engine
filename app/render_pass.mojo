@@ -45,6 +45,12 @@ struct DrawCounts(Copyable, ImplicitlyCopyable, Movable):
 trait RenderPass(Movable, Deinitable):
     comptime SHADOW: Bool
     """True if the pass records into the shadow map (record_shadow); the renderer opens the depth pass only then."""
+    comptime SKIN_DRAW: Int = 0
+    """The SkinBlend.ID the pass draws skinned items with (app/skin_blend.mojo); 0 if it draws none."""
+    comptime SKIN_CAST: Int = 0
+    """The SkinBlend.ID the pass casts skinned items' shadows and depth with; 0 if it casts none. In one list a
+    caster's blend must be the drawing pass's (#90): otherwise a character casts another outline than it shows, e.g.
+    the collapsed LBS twist under a motor-skinned body. `Then.create` refuses such a list at compile time."""
 
     @staticmethod
     def create(
@@ -102,6 +108,8 @@ struct Then[P: RenderPass, Q: RenderPass](RenderPass):
     """P, then Q: prepared and recorded in that order."""
 
     comptime SHADOW: Bool = Self.P.SHADOW or Self.Q.SHADOW
+    comptime SKIN_DRAW: Int = Self.P.SKIN_DRAW if Self.P.SKIN_DRAW != 0 else Self.Q.SKIN_DRAW
+    comptime SKIN_CAST: Int = Self.P.SKIN_CAST if Self.P.SKIN_CAST != 0 else Self.Q.SKIN_CAST
 
     var first: Self.P
     var second: Self.Q
@@ -115,6 +123,15 @@ struct Then[P: RenderPass, Q: RenderPass](RenderPass):
         device: Device, color_format: UInt32, depth_format: UInt32, ref textures: TextureArray,
         ref res: RenderResources, caps: RenderCaps,
     ) raises -> Self:
+        comptime assert (
+            Self.P.SKIN_DRAW == 0 or Self.Q.SKIN_DRAW == 0 or Self.P.SKIN_DRAW == Self.Q.SKIN_DRAW
+        ), "two skinned passes with different blends in one pass list"
+        comptime assert (
+            Self.P.SKIN_CAST == 0 or Self.Q.SKIN_CAST == 0 or Self.P.SKIN_CAST == Self.Q.SKIN_CAST
+        ), "two shadow casters with different skin blends in one pass list"
+        comptime assert (
+            Self.SKIN_CAST == 0 or Self.SKIN_DRAW == 0 or Self.SKIN_CAST == Self.SKIN_DRAW
+        ), "the shadow pass casts skinned items with another blend than the skinned pass draws them: use MotorShadowPass with MotorSkinnedPass (#90)"
         var p = Self.P.create(device, color_format, depth_format, textures, res, caps)
         var q = Self.Q.create(device, color_format, depth_format, textures, res, caps)
         return Self(p^, q^)

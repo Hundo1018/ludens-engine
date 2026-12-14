@@ -1,9 +1,13 @@
 """How a skinned vertex blends its joints (issue #90 step 5): a SkinBlend is the WGSL of `skin_position` and
 `skin_normal` over the palette (`palette : array<mat4x4<f32>>`, one rigid matrix per joint, base + joint index).
-SkinnedPassOf[B, *Ms] draws with B; the palette the host writes is the same for every blend.
+SkinnedPassOf[B, *Ms] draws with B; the palette the host writes is the same for every blend. ShadowPassOf[B] casts the
+shadows and the camera depth with the same B (`ShadowPass` = LinearBlend, `MotorShadowPass` = MotorBlend), and a pass
+list whose shadow pass and skinned pass name different blends does not compile (`Then.create`), so a character's
+shadow is the outline it draws (#90; `tests/scene_frame_native.mojo`, `scripts/pass_list_refusal.py`):
+    SceneRendererOf[Then[MotorShadowPass, Then[PrimitivePass, Then[MeshPass, MotorSkinnedPass]]]]
 
   LinearBlend  linear blend skinning (LBS): the weighted sum of the joint matrices (app/skin_gpu.mojo SKIN_FN, the
-               source the compute path and the shadow pass use). A joint twisted by a large angle collapses the
+               source the compute path and `ShadowPass` use). A joint twisted by a large angle collapses the
                vertices between the joints toward the axis (the candy-wrapper effect).
   MotorBlend   motor blending (dual-quaternion / dual-number blending of the rigid motions, ludens-core's motor
                skinning): each joint matrix becomes a unit dual quaternion, they are summed on one hemisphere and
@@ -16,13 +20,21 @@ from app.skin_gpu import SKIN_FN
 trait SkinBlend:
     comptime WGSL: StaticString
     """Defines `skin_position(p, j, w, base) -> vec3<f32>` and `skin_normal(n, j, w, base) -> vec3<f32>`."""
+    comptime ID: Int
+    """A number of its own, 1 or more: a pass list checks that its shadow pass casts with the blend its skinned pass
+    draws with (RenderPass.SKIN_CAST and SKIN_DRAW)."""
+    comptime NAME: StaticString
 
 
 struct LinearBlend(SkinBlend):
     comptime WGSL: StaticString = SKIN_FN
+    comptime ID: Int = 1
+    comptime NAME: StaticString = "linear"
 
 
 struct MotorBlend(SkinBlend):
+    comptime ID: Int = 2
+    comptime NAME: StaticString = "motor"
     comptime WGSL: StaticString = """
 struct Dq { r : vec4<f32>, d : vec4<f32> };
 fn dq_qmul(a : vec4<f32>, b : vec4<f32>) -> vec4<f32> {
