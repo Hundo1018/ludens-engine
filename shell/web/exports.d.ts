@@ -27,6 +27,10 @@ export interface AppExports {
   app_tier2_request(app: bigint): void;
   app_tier2_ptr(app: bigint): bigint;
   app_tier2_pitch(app: bigint): number;
+  app_tier3_request(app: bigint, scene: number, w: number, h: number, frames: number): void;
+  app_tier3_ptr(app: bigint): bigint;
+  app_tier3_pitch(app: bigint): number;
+  app_tier3_failed(app: bigint): number;
   app_sprites_request(app: bigint): void;
   app_sprites_ptr(app: bigint): bigint;
   app_sprites_pitch(app: bigint): number;

@@ -678,6 +678,118 @@ async function tier2PixelParity(x: AppExports, rt: any, app: bigint) {
   return { browser, stats, limits, ok };
 }
 
+// #141: the tier 3 scenes (app/tier3_frame.mojo; mesh LOD, volumetric fog, irradiance probes). One request draws scene
+// `scene` `frames` times at w x h and reads the last frame back; the time runs from the request to the read-back.
+const TIER3 = ["lod_full", "lod_picked", "vol_off", "vol_shafts", "vol_lights", "gi_env", "gi_probes", "gi_bake", "gi_dynamic"];
+async function tier3Frame(x: AppExports, rt: any, app: bigint, scene: number, w: number, h: number, frames: number) {
+  const t0 = performance.now();
+  x.app_tier3_request(app, scene, w, h, frames);
+  for (let i = 0; i < 6000 && x.app_tier3_ptr(app) === 0n; i++) {
+    if (x.app_tier3_failed(app)) throw new Error("tier 3 scene " + TIER3[scene] + " raised (see the console)");
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  const ptr = x.app_tier3_ptr(app);
+  if (ptr === 0n) throw new Error("tier 3 scene " + TIER3[scene] + " never completed");
+  const ms = performance.now() - t0;
+  const pitch = x.app_tier3_pitch(app);
+  const px = new Uint8Array(w * h * 4);
+  const src = rt.bytes(ptr, pitch * h) as Uint8Array;
+  for (let y = 0; y < h; y++) px.set(src.subarray(y * pitch, y * pitch + w * 4), y * w * 4);
+  return { px, ms };
+}
+// Pixels of a and b whose largest channel difference is over `d`.
+function countOver(a: Uint8Array, b: Uint8Array, d: number) {
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    let m = 0;
+    for (let c = 0; c < 3; c++) m = Math.max(m, Math.abs(a[i + c] - b[i + c]));
+    if (m > d) n++;
+  }
+  return n;
+}
+// Every scene at 320 x 180 against build/tier3_native/tier3_<name>.rgba (edges: the rasterEdge row). So that a
+// frame without the feature cannot pass, the browser's own frames must also differ where the feature is: fog with shafts
+// against no fog, probes against the flat ambient, LOD picks against full detail; and the GPU bake made in the browser
+// must match the one-time bake (`gi_bake` rebakes every frame). Each browser frame is uploaded (PUT /upload/) for
+// scripts/tier3_web.py when the server takes it.
+async function tier3PixelParity(x: AppExports, rt: any, app: bigint) {
+  const W = 320, H = 180;
+  const browser = navigator.userAgent.includes("Firefox") ? "firefox" : "chrome";
+  const table = await (await fetch("./pixel_tolerance.json")).json();
+  const limits = table[browser];
+  const rows: any[] = [], web: Uint8Array[] = [];
+  let ok = true;
+  for (let s = 0; s < TIER3.length; s++) {
+    const { px } = await tier3Frame(x, rt, app, s, W, H, 1);
+    web.push(px);
+    await fetch("./upload/tier3_" + TIER3[s] + "_" + browser + ".rgba", { method: "PUT", body: px }).catch(() => {});
+    const native = new Uint8Array(await (await fetch("./tier3_" + TIER3[s] + "_native.rgba")).arrayBuffer());
+    if (native.length !== W * H * 4) throw new Error("tier3_" + TIER3[s] + "_native.rgba has the wrong size " + native.length);
+    // Edge pixels of the native frame (a luma step over 8 in the 3 x 3 around them) meet the "rasterEdge" row as a
+    // fraction of the edge pixels; the rest meet the browser's row as a fraction of the frame (pixel_tolerance.json).
+    const luma = (o: number) => (native[o] + native[o + 1] + native[o + 2]) / 3;
+    const edge = { pixels: 0, over8: 0, over32: 0, maxDelta: 0 }, flat = { over8: 0, over32: 0, maxDelta: 0 };
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+      const i = (y * W + xx) * 4;
+      let d = 0;
+      for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(px[i + c] - native[i + c]));
+      let lo = 255, hi = 0;
+      for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+        const l = luma((Math.min(Math.max(y + j, 0), H - 1) * W + Math.min(Math.max(xx + k, 0), W - 1)) * 4);
+        lo = Math.min(lo, l); hi = Math.max(hi, l);
+      }
+      const part = hi - lo > 8 ? edge : flat;
+      if (part === edge) edge.pixels++;
+      part.maxDelta = Math.max(part.maxDelta, d);
+      if (d > 8) part.over8++;
+      if (d > 32) part.over32++;
+    }
+    rows.push({ scene: TIER3[s], edge, flat });
+    const el = table.rasterEdge;
+    const flatOk = flat.maxDelta <= limits.maxDelta && flat.over8 / (W * H) <= limits.fracOver8 && flat.over32 / (W * H) <= limits.fracOver32;
+    const edgeOk = edge.pixels === 0 || (edge.maxDelta <= el.maxDelta && edge.over8 / edge.pixels <= el.fracOver8 && edge.over32 / edge.pixels <= el.fracOver32);
+    if (!(flatOk && edgeOk)) ok = false;
+  }
+  const effect = {
+    lodPicked: countOver(web[0], web[1], 8), fogShafts: countOver(web[2], web[3], 8), fogLights: countOver(web[2], web[4], 8),
+    probes: countOver(web[5], web[6], 8), rebake: countOver(web[6], web[7], 2), dynamic: countOver(web[6], web[8], 8),
+  };
+  // Natively (lavapipe, of 57 600 pixels): lodPicked 299, fogShafts 29 932, fogLights 50 630, probes 32 902, rebake 0, dynamic 0.
+  const enough = effect.lodPicked > 100 && effect.fogShafts > 10000 && effect.fogLights > 20000 && effect.probes > 10000 && effect.rebake === 0;
+  return { browser, rows, effect, limits: { flat: limits, edge: table.rasterEdge }, ok: ok && enough };
+}
+
+// ?selftest=tier3-bench[&size=1920x1080][&frames=20][&scenes=0,3]: frame time of every tier 3 scene in this browser on this GPU. One
+// warm-up request of 2 frames, then requests of 2 and of 2 + `frames` frames, each timed to the read-back.
+async function selftestTier3Bench(x: AppExports, rt: any, app: bigint) {
+  const report = (ok: boolean, text: string) => { document.getElementById("log")!.textContent = text; document.title = ok ? "PASS" : "FAIL"; };
+  try {
+    x.app_offscreen(app, 1);
+    for (let i = 0; i < 300 && stats.frames < 10 && !stats.error; i++) await new Promise((r) => setTimeout(r, 50));
+    if (stats.error) return report(false, "FAIL: " + stats.error);
+    const [w, h] = (params.get("size") ?? "1920x1080").split("x").map(Number);
+    const frames = Number(params.get("frames") ?? "20");
+    const adapter = await (navigator as any).gpu?.requestAdapter();
+    const info = adapter?.info ?? {};
+    const lines = [`tier3 bench ${w}x${h}, ${frames} frames per scene`, `browser ${navigator.userAgent}`,
+      `adapter ${info.vendor ?? "?"} | ${info.architecture ?? "?"} | ${info.device ?? "?"} | ${info.description ?? "?"}`];
+    const only = (params.get("scenes") ?? "").split(",").filter((v) => v !== "").map(Number);
+    for (let s = 0; s < TIER3.length; s++) {
+      if (only.length && !only.includes(s)) continue;
+      await tier3Frame(x, rt, app, s, w, h, 2); // warm-up: pipelines, the bake of gi_probes, the dynamic probes' start
+      // A request waits for the page's next frame before it draws, and the read-back is seen a frame later: a time that
+      // does not depend on the drawing. So the time of a request of 2 frames is taken off one of 2 + `frames`, and the
+      // rest divided by `frames`.
+      const base = (await tier3Frame(x, rt, app, s, w, h, 2)).ms;
+      const { ms } = await tier3Frame(x, rt, app, s, w, h, 2 + frames);
+      lines.push(`bench ${TIER3[s]} ${((ms - base) / frames).toFixed(2)} (request of 2 frames ${base.toFixed(0)} ms, of ${2 + frames} frames ${ms.toFixed(0)} ms)`);
+      console.log(lines[lines.length - 1]); // a runner that times out still has the scenes done so far
+      document.getElementById("log")!.textContent = lines.join("\n");
+    }
+    report(true, lines.join("\n") + "\nselftest: PASS");
+  } catch (e) { report(false, "FAIL: " + e); }
+}
+
 // #191, #218: the 2D frame (app/sprite_frame.mojo: sprites, tilemap, a mesh, lights, a normal map, shadows; 480 x 270)
 // against build/sprites_native.rgba, same tolerance row. More than 120 glow pixels (251 natively) and 5000 dark ones
 // (10 367: the shadow and the unlit ground) must be in the native frame, so an empty frame cannot pass.
@@ -803,6 +915,7 @@ function selftest(x: AppExports, rt: any, app: bigint) {
   if (mode.startsWith("net")) return selftestNet(x, rt, app);
   if (mode.startsWith("record")) return selftestRecord(x, rt, app);
   if (mode.startsWith("uicount-")) return selftestUiCount(Number(mode.slice(8)));
+  if (mode === "tier3-bench") return selftestTier3Bench(x, rt, app);
   if (mode === "parity-offscreen") x.app_offscreen(app, 1); // Chrome: never draw to the canvas
   const log: string[] = [];
   const fail = (m: string) => { log.push("FAIL: " + m); finish(false); };
@@ -856,6 +969,10 @@ function selftest(x: AppExports, rt: any, app: bigint) {
           log.push(`post fx frame ${which} pixel parity vs native (${pf.browser}): ${JSON.stringify(pf.stats)} limits ${JSON.stringify(pf.limits)}`);
           if (!pf.ok) return fail("post fx frame " + which + " differs from the native render beyond the tolerance row");
         }
+        const t3 = await tier3PixelParity(x, rt, app);
+        for (const r of t3.rows) log.push(`tier 3 ${r.scene} pixel parity vs native (${t3.browser}): ${JSON.stringify(r)}`);
+        log.push(`tier 3 effect pixels (browser frames): ${JSON.stringify(t3.effect)}`);
+        if (!t3.ok) return fail("tier 3 frames differ from the native render beyond the tolerance row, or a feature left no pixels");
       }
       finish(true);
     } catch (e) { clearInterval(timer); fail(String(e)); }
