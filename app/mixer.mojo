@@ -96,6 +96,7 @@ struct Mixer(Movable):
     var clip_names: List[String]
     var events: List[AudioEvent]
     var event_clips: List[List[Int]]
+    var waiting: List[AudioEvent]  # events whose clips are not all registered yet (`add_event_later`, #390)
     var voices: List[Voice]
     var spats: List[Spatializer]  # one per voice slot; valid while the slot's voice is spatial
     var listener: SpatializerListener
@@ -143,6 +144,7 @@ struct Mixer(Movable):
         self.clip_names = List[String]()
         self.events = List[AudioEvent]()
         self.event_clips = List[List[Int]]()
+        self.waiting = List[AudioEvent]()
         self.voices = List[Voice]()
         self.spats = List[Spatializer]()
         for _ in range(MAX_VOICES):
@@ -206,6 +208,7 @@ struct Mixer(Movable):
         self.clip_names = move.clip_names^
         self.events = move.events^
         self.event_clips = move.event_clips^
+        self.waiting = move.waiting^
         self.voices = move.voices^
         self.spats = move.spats^
         self.listener = move.listener^
@@ -254,7 +257,9 @@ struct Mixer(Movable):
             raise Error("clip `" + name + "` must be a non-empty whole number of stereo frames")
         self.clips.append(stereo^)
         self.clip_names.append(name)
-        return len(self.clips) - 1
+        var id = len(self.clips) - 1
+        self._admit_waiting()
+        return id
 
     def add_clip_mono(mut self, name: String, mono: List[Float32]) raises -> Int:
         var stereo = List[Float32](capacity=2 * len(mono))
@@ -310,6 +315,50 @@ struct Mixer(Movable):
         self.events.append(event^)
         self.event_clips.append(ids^)
         return len(self.events) - 1
+
+    def add_event_later(mut self, var event: AudioEvent) raises -> Int:
+        """Register an event now if every clip it names is registered (returns its id, like `add_event`), else keep it
+        waiting and return -1: it is registered, in the order it came, by the `add_clip` that brings its last clip (#390:
+        a game's events are known when it starts, its clip files arrive later). `waiting_text` names what is missing."""
+        if self._missing(event) >= 0:
+            self.waiting.append(event^)
+            return -1
+        return self.add_event(event^)
+
+    def _missing(self, event: AudioEvent) -> Int:
+        """The index in `event.clip_names` of the first clip not registered, -1 when all are."""
+        for i in range(len(event.clip_names)):
+            if self.clip_id(event.clip_names[i]) < 0:
+                return i
+        return -1
+
+    def _admit_waiting(mut self) raises:
+        if len(self.waiting) == 0:
+            return
+        var still = List[AudioEvent]()
+        for ev in self.waiting:
+            if self._missing(ev) >= 0:
+                still.append(ev.copy())
+            else:
+                _ = self.add_event(ev.copy())
+        self.waiting = still^
+
+    def is_waiting(self, name: String) -> Bool:
+        for ev in self.waiting:
+            if ev.name == name:
+                return True
+        return False
+
+    def waiting_text(self) -> String:
+        """One line per waiting event: `<event>: <missing clip> <missing clip> ...`; empty when none waits."""
+        var out = String()
+        for ev in self.waiting:
+            out += ev.name + ":"
+            for n in ev.clip_names:
+                if self.clip_id(n) < 0:
+                    out += " " + n
+            out += "\n"
+        return out
 
     def track_id(self, name: String) -> Int:
         for i in range(len(self.track_names)):

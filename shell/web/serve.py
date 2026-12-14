@@ -14,9 +14,10 @@ class Handler(SimpleHTTPRequestHandler):
                       ".js": "text/javascript"}
 
     def do_PUT(self):
-        """PUT /upload/<name>: the self-tests hand a recording back to be checked with ffmpeg (writes <root>/../<name>)."""
+        """PUT /upload/<name>: the self-tests hand a recording or a frame back to be checked (writes <root>/../<name>;
+        letters, digits, dots and underscores only)."""
         name = self.path.rsplit("/", 1)[-1]
-        if not self.path.startswith("/upload/") or not name.replace(".", "").isalnum():
+        if not self.path.startswith("/upload/") or not name.replace(".", "").replace("_", "").isalnum():
             return self.send_error(404)
         data = self.rfile.read(int(self.headers["Content-Length"]))
         (Path(self.directory).parent / name).write_bytes(data)

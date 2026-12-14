@@ -30,8 +30,8 @@ Rules (README "Rules"):
       cannot grow the module's reach without the list saying why. The list's own rules (a reason per entry, no `os_*`
       name that runs, loads or installs) are checked too.
   R10 the built-in importers (editor/importers.mojo, editor/importer_*.mojo) are written only against the #18
-      registration point (#12): from editor/ they import only `editor.ext` (the `Importer` trait and `ImporterRegistry`)
-      and `editor.json_lite`; every `struct <Name>Importer` conforms to `Importer` and is listed in the
+      registration point (#12): from editor/ they import only `editor.ext` (the `Importer` trait and `ImporterRegistry`),
+      `editor.json_lite`, `editor.importer_settings` and each other; every `struct <Name>Importer` conforms to `Importer` and is listed in the
       `BuiltinImporters` registry; and no module outside them calls a concrete importer (`GlbImporter().import_file(`):
       a file is imported through the registry (`BuiltinImporters.import_file`, `AssetDb.build[...]`), and a type list
       of importers anywhere in editor/ (`db.build[GlbImporter, ...]`) names exactly the registry's importers.
@@ -52,7 +52,7 @@ HOST_IMPORT = re.compile(r"\bw2c_env_([A-Za-z0-9_]+)\s*\(")
 UI_ALLOWED_IMPORTS = {"std", "wgpu", "ui"}
 PLATFORM_ALLOWED_IMPORTS = {"std", "platform"}  # R8
 BUILTIN_EDITOR_ALLOWED = {"editor.ext", "editor.state"}  # R4, see issue #18
-IMPORTER_EDITOR_ALLOWED = {"editor.ext", "editor.json_lite"}  # R10, see issue #12
+IMPORTER_EDITOR_ALLOWED = {"editor.ext", "editor.json_lite", "editor.importer_settings"}  # R10, see issue #12; importer modules may also import each other
 IMPORTER_STRUCT = re.compile(r"^struct\s+(\w+Importer)\b(?:\[[^\]]*\])?\s*(?:\(([^)]*)\))?\s*:", re.MULTILINE)
 BUILTIN_REGISTRY = re.compile(r"^comptime\s+BuiltinImporters\s*=\s*ImporterRegistry\[([^\]]*)\]", re.MULTILINE)
 IMPORTER_LIST = re.compile(r"\[(\s*\w+Importer\s*(?:,\s*\w+Importer\s*)*)\]")
@@ -148,7 +148,7 @@ def check(root: Path) -> list[str]:
         rel = p.relative_to(root)
         for m in IMPORT.finditer(text):
             mod = m.group(1) or m.group(2)
-            if mod.split(".")[0] == "editor" and mod not in IMPORTER_EDITOR_ALLOWED:
+            if mod.split(".")[0] == "editor" and mod not in IMPORTER_EDITOR_ALLOWED and not re.match(r"^editor\.importers?(_\w+)?$", mod):
                 line = text.count("\n", 0, m.start()) + 1
                 problems.append(f"R10 {rel}:{line}: a built-in importer imports `{mod}` (allowed from editor/: {', '.join(sorted(IMPORTER_EDITOR_ALLOWED))})")
         for m in IMPORTER_STRUCT.finditer(text):

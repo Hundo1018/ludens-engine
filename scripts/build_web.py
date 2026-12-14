@@ -52,6 +52,8 @@ def build(OUT: Path, module: Path, *, music: bool, offline: bool) -> None:  # no
     for name in ("post_fx_native.rgba", "post_fx_msaa_native.rgba", "tier2_native.rgba", "sprites_native.rgba", "hud_native.rgba"):  # #139 picture effects, #140 tier 2, #191 2D, #210 HUD images
         if (ROOT / "build" / name).exists():
             shutil.copy(ROOT / "build" / name, OUT / name)
+    for f in sorted((ROOT / "build/tier3_native").glob("tier3_*.rgba")):  # #141: one native frame per tier 3 scene
+        shutil.copy(f, OUT / f.name.replace(".rgba", "_native.rgba"))
     shutil.copy(ROOT / "assets/fonts/NotoSansTC-Regular-24.lfont", OUT / "font.lfont")  # the HUD's SDF font (#116)
     sys.path.insert(0, str(ROOT / "scripts"))
     import check_font_asset

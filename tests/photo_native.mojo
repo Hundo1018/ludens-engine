@@ -5,6 +5,9 @@
 #   - exposure +1 EV doubles every channel that does not reach white (within 1 of 255 rounding);
 #   - an f-number blurs the edge of a box out of focus;
 #   - bloom 1.0 brightens the frame;
+#   - a game's own post stage (a tint read from Frame.user.x) is drawn in the photo after the photo stages: at the photo's
+#     defaults the photo is the game's frame pixel for pixel, `set_user` changes the stage's number for the photo only and
+#     NaN gives it back, +1 EV is applied before the tint; `PhotoOf[NoPost]` is `PhotoPost` with no texture between;
 #   - PhotoCapture draws the free camera's view at twice the frame (1280 x 720 for 640 x 360) and writes
 #     build/photo/capture.png; scripts/test_console.py decodes it with Pillow.
 from harness.runner import Suite
@@ -12,6 +15,7 @@ from wgpu import Instance
 from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUTextureHandle
 from wgpu.capture import FrameCapture, padded_row_pitch
 from wgpu.device import Device
+from wgpu.texture import Texture
 from game.draw_item import DrawItem, MAT_COLOR
 from game.camera_view import View
 from game.photo_camera import PhotoMode
@@ -21,8 +25,8 @@ from hud import Hud
 from ui.draw import DrawList
 from app.render3d import SceneRendererOf, DefaultPasses
 from app.render_pass import RenderPass, AuxTarget
-from app.post import PostEffect
-from app.photo import PhotoCapture, PhotoPost, apply_photo
+from app.post import NoPost, PostEffect, Stage, Style
+from app.photo import PhotoCapture, PhotoOf, PhotoPost, apply_photo
 from std.os import makedirs
 from std.os.path import exists
 
@@ -88,6 +92,111 @@ def diff(a: List[UInt8], b: List[UInt8]) -> Int:
         if a[i] != b[i] or a[i + 1] != b[i + 1] or a[i + 2] != b[i + 2]:
             n += 1
     return n
+
+
+struct Tint(Style):
+    """A game's own stage for the test: green times 1 - Frame.user.x (the game sets 0.5)."""
+
+    comptime NAME: StaticString = "tint"
+    comptime AFTER: StaticString = ""
+    comptime WGSL: StaticString = """
+fn style(uv : vec2<f32>, px : vec2<f32>) -> vec3<f32> {
+  let c = src_texel(uv);
+  return vec3<f32>(c.r, c.g * (1.0 - clamp(frame.user.x, 0.0, 1.0)), c.b);
+}
+"""
+
+
+def game_post(mut s: Suite, device: Device, format: UInt32, target: Texture, hud: Hud, mut cap: FrameCapture, view: View, base: List[UInt8]) raises:
+    """#146: the game's own post stage in the photo, and its number changed for the photo only."""
+    var game_user = SIMD[DType.float32, 4](0.5, 0.0, 0.0, 0.0)
+    var g = SceneRendererOf[DefaultPasses, Stage[Tint]](device, format, view)
+    g.post_user = game_user
+    g.begin(view.copy())
+    scene(g)
+    g.draw(device, target.handle().raw, W, H, hud)
+    var paused = read(device, cap, target.handle().raw)  # what the game shows when paused at this view
+    var tinted = diff(base, paused)
+    print("the game's tint stage changes", tinted, "of", Int(W) * Int(H), "pixels against no stage")
+    s.check(tinted > 100000, "the game's stage shows: " + String(tinted) + " pixels differ from the frame without it")
+
+    var photo = PhotoMode()
+    var r = SceneRendererOf[DefaultPasses, PhotoOf[Stage[Tint]]](device, format, view)
+    apply_photo(r, photo, game_user)
+    r.begin(view.copy())
+    scene(r)
+    r.draw(device, target.handle().raw, W, H, hud)
+    var same = read(device, cap, target.handle().raw)
+    print("photo at its defaults with the game's stage: pixels that differ from the paused frame:", diff(paused, same))
+    s.eqi(diff(paused, same), 0, "photo at its defaults = the paused frame, the game's stage included")
+
+    s.check(photo.set_user(0, 1.0) == 1.0, "set_user(0, 1) keeps 1")
+    apply_photo(r, photo, game_user)
+    r.begin(view.copy())
+    scene(r)
+    r.draw(device, target.handle().raw, W, H, hud)
+    var full = read(device, cap, target.handle().raw)
+    var green = 0
+    var rb_off = 0
+    for i in range(0, len(full), 4):
+        green = max(green, Int(full[i + 1]))
+        if full[i] != paused[i] or full[i + 2] != paused[i + 2]:
+            rb_off += 1
+    print("photo.user0 = 1: largest green", green, "; pixels whose red or blue moved", rb_off)
+    s.check(green == 0 and rb_off == 0, "photo.user0 = 1 drives the game's stage: green 0 everywhere, red and blue unchanged")
+    s.eqi(Int(g.post_user[0] * 10), 5, "the game's own renderer still has its 0.5")
+
+    _ = photo.set_user(0, Float32(0.0) / Float32(0.0))
+    apply_photo(r, photo, game_user)
+    r.begin(view.copy())
+    scene(r)
+    r.draw(device, target.handle().raw, W, H, hud)
+    s.eqi(diff(paused, read(device, cap, target.handle().raw)), 0, "NaN gives the number back to the game: the paused frame again")
+
+    _ = photo.set_exposure(1.0)
+    apply_photo(r, photo, game_user)
+    r.begin(view.copy())
+    scene(r)
+    r.draw(device, target.handle().raw, W, H, hud)
+    var bright = read(device, cap, target.handle().raw)
+    var checked = 0
+    var worst = 0
+    for i in range(0, len(base), 4):
+        var rr = Int(base[i])
+        var gg = Int(base[i + 1])
+        if rr < 127 and gg < 127:
+            worst = max(worst, abs(Int(bright[i]) - 2 * rr))
+            worst = max(worst, abs(Int(bright[i + 1]) - gg))  # (2 g) x (1 - 0.5): the exposure ran before the tint
+            checked += 1
+    print("+1 EV then the game's tint:", checked, "pixels checked ; largest error", worst)
+    s.check(checked > 50000 and worst <= 1, "+1 EV is applied before the game's stage: red doubled, green 2 x 0.5 = as it was")
+    _ = photo.set_exposure(0.0)
+
+    # limits
+    s.check(photo.set_user(2, 5000.0) == 1000.0 and photo.set_user(3, -5000.0) == -1000.0, "set_user clamps to -1000 .. 1000")
+    var oob = photo.set_user(4, 1.0)
+    var neg = photo.set_user(-1, 1.0)
+    s.check(oob != oob and neg != neg, "an index out of 0 .. 3 changes nothing and returns NaN")
+    var merged = photo.post_user(SIMD[DType.float32, 4](0.1, 0.2, 0.3, 0.4))
+    s.check(merged[0] == Float32(0.1) and merged[1] == Float32(0.2) and merged[2] == 1000.0 and merged[3] == -1000.0, "post_user: the game's numbers where the photo set none")
+
+    # PhotoOf[NoPost] is PhotoPost: same frame, no extra texture
+    var a = SceneRendererOf[DefaultPasses, PhotoPost](device, format, view)
+    var b = SceneRendererOf[DefaultPasses, PhotoOf[NoPost]](device, format, view)
+    var fresh = PhotoMode()
+    apply_photo(a, fresh)
+    apply_photo(b, fresh)
+    a.begin(view.copy())
+    scene(a)
+    a.draw(device, target.handle().raw, W, H, hud)
+    var fa = read(device, cap, target.handle().raw)
+    b.begin(view.copy())
+    scene(b)
+    b.draw(device, target.handle().raw, W, H, hud)
+    var fb = read(device, cap, target.handle().raw)
+    s.eqi(diff(fa, fb), 0, "PhotoOf[NoPost] draws what PhotoPost draws")
+    s.eqi(b.tex_bytes, a.tex_bytes, "PhotoOf[NoPost] holds no texture more than PhotoPost: " + String(b.tex_bytes))
+    s.check(r.tex_bytes > a.tex_bytes, "with the game's stage the photo renderer holds one target more")
 
 
 def main() raises:
@@ -164,6 +273,8 @@ def main() raises:
     print("bloom 1.0 at threshold 0.5: frame sum", total(bloomed), "against", total(base))
     s.check(total(bloomed) > total(base) * 1.01, "bloom brightens the frame")
     _ = photo.set_bloom(0.0)
+
+    game_post(s, device, format, target, hud, cap, view, base)
 
     # the free camera moved 2 m back and turned, captured at twice the frame
     photo.move(-1.0, 0.0, 0.0, 40.0, 0.0, 0.5)

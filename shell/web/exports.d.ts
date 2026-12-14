@@ -27,6 +27,10 @@ export interface AppExports {
   app_tier2_request(app: bigint): void;
   app_tier2_ptr(app: bigint): bigint;
   app_tier2_pitch(app: bigint): number;
+  app_tier3_request(app: bigint, scene: number, w: number, h: number, frames: number): void;
+  app_tier3_ptr(app: bigint): bigint;
+  app_tier3_pitch(app: bigint): number;
+  app_tier3_failed(app: bigint): number;
   app_sprites_request(app: bigint): void;
   app_sprites_ptr(app: bigint): bigint;
   app_sprites_pitch(app: bigint): number;
@@ -72,6 +76,7 @@ export interface AppExports {
   app_configure(app: bigint, seed: bigint, scene_ptr: bigint, scene_len: bigint): number;
   app_state(app: bigint): number;
   app_load_audio(app: bigint, name_ptr: bigint, name_len: bigint, ptr: bigint, length: bigint): number;
+  app_audio_waiting(app: bigint): number;
   app_music(app: bigint, name_ptr: bigint, name_len: bigint): number;
   app_stream(app: bigint, name_ptr: bigint, name_len: bigint, bus: number, gain: number, loop: number, loop_start: number): number;
   app_set_bus(app: bigint, bus: number, db: number, mute: number): number;
@@ -103,6 +108,9 @@ export interface AppExports {
   app_shake_offset(app: bigint, axis: number): number;
   app_console(app: bigint, ptr: bigint, length: bigint): number;
   app_console_log(app: bigint): number;
+  app_load_notices(app: bigint, name_ptr: bigint, name_len: bigint, ptr: bigint, length: bigint): number;
+  app_licenses(app: bigint, op: number): number;
+  app_licenses_info(app: bigint): number;
   app_console_replay(app: bigint, ptr: bigint, length: bigint): number;
   app_cheated(app: bigint): number;
   app_photo(app: bigint, on: number): number;

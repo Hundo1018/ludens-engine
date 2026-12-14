@@ -38,6 +38,12 @@ reseeds it), so the same seed and the same calls give the same bytes. At the lim
 replaced when the new play's priority is equal or higher; a lower priority is dropped and counted (`Mixer.dropped`). With
 all 24 voices busy, the lowest-priority, oldest voice is the candidate under the same rule.
 
+A game's own events (`GameMode.audio_events`) may name clips that are files the shell hands over after the game starts
+(`app_load_audio("<clip>.lsound", ...)`, the pack): `Mixer.add_event_later` keeps such an event waiting and registers it
+when its last clip arrives (#390). A cue mapped to a waiting event plays nothing; `app_audio_waiting` lists each waiting
+event and its missing clips, and the shell prints them when the game starts. `Mixer.add_event` (and an `.audio` file
+through `app_load_audio`) still refuses an unknown clip.
+
 ## Buses and ducking
 
 Six buses (Master, Music, Sfx, Ambience, Ui, Voice) have a volume in dB and a mute (`app_set_bus`; `stats.setBus` in the

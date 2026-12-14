@@ -56,6 +56,7 @@ test-perf-gate = { cmd = "python3 tests/test_perf_gate.py", depends-on = ["build
 frame-trace = "python3 scripts/frame_trace.py"
 # the F3 overlay and the counters in headless Chrome
 perf-overlay-web = "python3 scripts/perf_overlay_web.py"
+licenses-web = "python3 scripts/licenses_web.py"
 # one source change at a time to the counters and the gate; the covering test must fail (not in CI: about 40 minutes for all 33)
 mutation-perf = "python3 scripts/mutation_perf.py"
 # per-tick physics cost against a ludens-core checkout, native + wasm64 (scripts/phys_profile.py --core DIR)
@@ -134,7 +135,8 @@ test-post-fx = "python3 scripts/test_native.py post_fx_native"
 post-fx-cost = "python3 scripts/post_fx_cost.py"
 # #141: mesh LOD (the simplifier and the level choice, CPU), the froxel volumetric fog and the baked irradiance probes on lavapipe,
 # and LOD on a dense scene (600 spheres at 1080p: triangles drawn, frame difference)
-test-tier3 = "python3 scripts/test_native.py mesh_lod volumetric_native probes_native mesh_lod_native"
+test-tier3 = "python3 scripts/test_native.py mesh_lod volumetric_native probes_native mesh_lod_native clouds_native"
+tier3-web = "python3 scripts/tier3_web.py"
 # #141: the reference images of tier 3 (build/shots/tier3/*.png; --docs also copies them to docs/images/tier3/)
 tier3-shots = "python3 scripts/tier3_shots.py"
 # Screen-space effects and lens shapes (docs/rendering-tier4.md): the bokeh's shape and the anamorphic streak on lavapipe

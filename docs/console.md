@@ -97,10 +97,14 @@ F9 enters and leaves it. While it is on:
   entry, so at 4 times the focal length the pointer turns the view a quarter as fast.
 - the HUD is not drawn (the console still is, when open). In headless Chrome the photo frame differs from the paused frame where
   the pause banner and the counters were (`scripts/game_screenshot.mjs`).
-- the frame is drawn by a second renderer with `PhotoPost`: depth of field, bloom, then exposure (app/photo.mojo). The settings are
-  the cvars `photo.focus` (m), `photo.fstop` (0 = pinhole, else 1 to 32), `photo.exposure` (EV, -4 to 4), `photo.bloom` (0 to 4),
-  `photo.scale` (1 to 8) and `photo.focal` (mm, 12 to 300), or `app_photo_set` / `window.game.photoSet`. The game's own post stages are not part of the photo
-  pipeline.
+- the frame is drawn by a second renderer with `PhotoOf[F]` (app/photo.mojo): `PhotoPost` (depth of field, bloom, then exposure)
+  on the scene, then the game's own post stages F on the result, so the photo keeps the game's look. The settings are the cvars
+  `photo.focus` (m), `photo.fstop` (0 = pinhole, else 1 to 32), `photo.exposure` (EV, -4 to 4), `photo.bloom` (0 to 4),
+  `photo.scale` (1 to 8) and `photo.focal` (mm, 12 to 300), or `app_photo_set` / `window.game.photoSet`. The game's stages read
+  the same numbers as in play (`Frame.user`, the accessibility settings' in this shell); `photo.user0` .. `photo.user3` (-1000
+  to 1000; `app_photo_set` 6 .. 9, `photoSet("user0", v)`) replace one for the photo only, and NaN gives it back. The game's
+  own renderer is not touched, so its frame after photo mode is what it was. A game without stages (`F` = `NoPost`) gets
+  `PhotoPost` alone, with no texture between.
 - F8 (or `app_photo_capture`) draws the next frame again at the capture size (the window times `photo.scale`, 2 by default; a side
   is kept at most 8192 with the proportions) into a texture of its own, reads it back and encodes a PNG (platform/png.mojo). The
   page takes it with `app_take_photo` and offers it as a download.
@@ -110,6 +114,11 @@ Measured on lavapipe, `tests/photo_native.mojo` (640 x 360):
 | check | result |
 |---|---|
 | photo pipeline at its defaults against the plain pipeline | 0 pixels differ |
+| a game stage (green x (1 - user.x), the game sets 0.5): photo at its defaults against the paused game frame | 0 pixels differ (the stage itself changes all 230 400) |
+| `photo.user0` = 1 | green 0 in every pixel, red and blue unchanged; the game's renderer keeps 0.5 |
+| `photo.user0` = NaN | the paused frame again, 0 pixels differ |
+| +1 EV with the game stage | red doubled, green 2 x 0.5 = unchanged in 110 466 pixels, largest error 0: the exposure runs before the game's stages |
+| `PhotoOf[NoPost]` against `PhotoPost` | 0 pixels differ, same texture bytes |
 | +1 EV | every channel below 127 doubled exactly (340 140 channels, largest error 0) |
 | f/1 focused at 8 m, the edge of a box at 3 m | 6 px wide, 0 px without depth of field |
 | bloom 1.0 at threshold 0.5 | frame sum 101 691 850 against 82 110 854 |
@@ -123,7 +132,6 @@ small: the 256 x 128 test picture is 12 841 bytes.
 
 - No key binding screen for the console or photo keys: they are fixed (backquote, F9, F8, Z / X; `app/controls.mojo`).
 - Photo mode has no on-screen panel for its settings; the console cvars and the hook set them.
-- A game's own post stages are not drawn in photo mode.
 - The demo game unlocks no achievements, so the guard has nothing to refuse there; `tests/console.mojo` drives it directly.
 
 ## Tests

@@ -72,11 +72,38 @@ How the Android part is found, so it stays right when a dependency moves:
   --deps build/deps`.
 
 - Show the notices. A file in the APK meets the letter of MIT and Apache-2.0; Google asks apps that use Play services
-  to show the notices to the user. Give the game a menu entry ("Licenses") that opens `THIRD_PARTY_NOTICES.txt`; on
-  the web, a link to the file (ludens-playground links `credits.html`). An engine-side screen is not written yet.
+  to show the notices to the user. The engine has the screen (#370, `ui/licenses.mojo`, "Licenses screen" below):
+  give the game a menu entry that returns True from `GameMode.licenses_request`, or an action named `licenses` in its
+  action map.
 - Its own assets: every asset with its license and author, as ludens-playground's `assets/manifest.toml` and
   `docs/asset-policy.md` do (CC0, CC-BY 4.0 with credit, OFL). The same fields in a `shipped.toml` of the game's own,
   passed with `--assets`, put them in the notices and fail the build on a missing one (above).
+
+## Licenses screen (#370)
+
+`ui/licenses.mojo` shows `THIRD_PARTY_NOTICES.txt` and the license files beside it inside the game, on the web and on
+Android, as one document with a heading per component (the layout of Android's own Settings > Legal information >
+Third-party licenses). The shells load the files and pass them with `app_load_notices`: `shell/web/app.ts` fetches
+`THIRD_PARTY_NOTICES.txt`, `font-LICENSE.txt` and `audio-LICENSE.txt` from beside the page, `shell/native/w2c_android.c`
+reads the same names from the APK's assets. The screen opens with `GameMode.licenses_request`, an action named
+`licenses` (the demo binds L, a gamepad's Select and the on-screen pad's (c) button), or `app_licenses(app, 1)` from a
+host menu. While it is open the game is not stepped.
+
+- Input: a drag scrolls (with inertia), the wheel 40 px a notch wherever the pointer is; Up / Down (held) and the d-pad
+  scroll, Page Up / Down and the triggers a page, Home and End, Left / Right and the shoulder buttons step a component,
+  Escape (Android's Back) or B closes it. The bar has previous, next and Close buttons.
+- Parts between rules of 100 `-` inside a section are sections of their own: the Android notices' one Maven section
+  becomes its artifact list plus one section per notice the libraries carry.
+- Only the lines in view are drawn, and the text column is at most 40 em: `tests/ui_licenses.mojo` pages through a 2 MB
+  file (162 sections, a 200 KB word, CJK text) in a 3840 x 2160 area, a 2304 x 1080 phone area and a 100 x 60 one, at 8,
+  12 and 44 px: the worst page has 7,725 non-space text bytes, under the HUD's 8,192 glyphs. Wrapping the 2 MB takes
+  19 to 22 ms natively; in the browser the first frame after opening it takes 370 ms (SwiftShader, with the capture).
+- Checks: `pixi run -e wasm test-ui` (`ui_licenses`, 59 checks), `pixi run -e wasm licenses-web` (headless Chrome: L
+  opens it over 494,348 of 518,400 pixels, Page Down, 3 wheel notches = 120 px, End, Home, Escape back to the same
+  frame, 178 frames of a 2 MB file at most 2,685 text bytes, the game hash unchanged while it is open),
+  `scripts/android_apk.py --run` on the emulator (the APK's notices loaded, L, Page Down, Back, the (c) button), and
+  the bundle gate `scripts/play_policy.py aab` (the notices are in the assets with sections and the Play services
+  artifacts, and `libludens.so` loads them). `scripts/compliance.py check android-play` item `play.licenses-screen`.
 
 ## Spine and DragonBones data
 
