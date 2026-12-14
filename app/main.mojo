@@ -793,7 +793,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.telem.wants_prompt() and not self.consent.is_open:
             self.consent.open(self._consent_state())
             input = GameInput()
-        var priv_key = self.controls.actions.pressed("privacy")
+        var priv_key = not self.console.open and self.controls.actions.pressed("privacy")  # O in a command types
         if priv_key and self.consent.is_open:
             self.consent.close()
             input = GameInput()
