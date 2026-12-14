@@ -680,6 +680,57 @@ static u64 str_in(const char* s) {
   return p;
 }
 
+/* #12: the packed assets of `ludens pack`, handed to the module as shell/web/app.ts does: assets/index.txt has one
+ * `<name> <file> <bytes>` line per asset; a `.lmesh` goes through app_load_mesh, a `.lsound` / `.mp3` / `.flac` through
+ * app_load_audio as `<name>.<kind>` (a clip or stream named after the asset); other kinds (`.cap`) are counted as skipped.
+ * `read` returns the file as a module buffer (mw_alloc, freed here) or 0. A file whose size is not the line's, or that the
+ * module refuses, counts as failed. Returns 0 when there is no index. */
+typedef u64 (*PackRead)(void* ctx, const char* path, u64* len);
+typedef struct { int meshes, sounds, skipped, failed; } PackCount;
+
+static int load_pack(u64 app, void* ctx, PackRead read, PackCount* c) {
+  u64 ln, lp = read(ctx, "index.txt", &ln);
+  if (!lp) return 0;
+  char* list = malloc(ln + 1);
+  memcpy(list, at(lp), ln);
+  list[ln] = 0;
+  w2c_app_mw_free(&g_app, lp);
+  char* save = NULL;
+  for (char* line = strtok_r(list, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+    char name[256], file[256];
+    unsigned long long want;
+    if (sscanf(line, "%255s %255s %llu", name, file, &want) != 3 || strchr(file, '/') || file[0] == '.') {
+      c->failed++;
+      continue;
+    }
+    const char* dot = strrchr(file, '.');
+    const char* kind = dot ? dot + 1 : "";
+    int mesh = strcmp(kind, "lmesh") == 0;
+    int sound = strcmp(kind, "lsound") == 0 || strcmp(kind, "mp3") == 0 || strcmp(kind, "flac") == 0;
+    if (!mesh && !sound) {
+      c->skipped++;
+      continue;
+    }
+    u64 dn, dp = read(ctx, file, &dn);
+    if (!dp || dn != want) {
+      c->failed++;
+      if (dp) w2c_app_mw_free(&g_app, dp);
+      continue;
+    }
+    char label[300];
+    snprintf(label, sizeof label, mesh ? "%s" : "%s.%s", name, kind);
+    u64 np = str_in(label);
+    int ok = mesh ? (int32_t)w2c_app_app_load_mesh(&g_app, app, np, strlen(label), dp, dn) >= 0
+                  : w2c_app_app_load_audio(&g_app, app, np, strlen(label), dp, dn) == 0;
+    if (!ok) c->failed++;
+    else if (mesh) c->meshes++;
+    else c->sounds++;
+    w2c_app_mw_free(&g_app, np), w2c_app_mw_free(&g_app, dp);
+  }
+  free(list);
+  return 1;
+}
+
 /* One frame. A trap inside it is caught here: the crash report is written, g_trap is set, and the module must not be
  * called again (its state is wherever the trap left it). */
 static u32 frame(u64 app, f64 dt) {
@@ -754,6 +805,25 @@ static int touch_main(u64 app, const char* path) {
   return 0;
 }
 
+static u64 read_pack_file(void* ctx, const char* name, u64* len) {
+  char path[8192];
+  snprintf(path, sizeof path, "%s/%s", (const char*)ctx, name);
+  FILE* f = fopen(path, "rb");
+  if (!f) return 0;
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  u64 p = w2c_app_mw_alloc(&g_app, n > 0 ? (u64)n : 1, 16);
+  size_t got = n > 0 ? fread(at(p), 1, (size_t)n, f) : 0;
+  fclose(f);
+  if (got != (size_t)(n > 0 ? n : 0)) {
+    w2c_app_mw_free(&g_app, p);
+    return 0;
+  }
+  *len = (u64)(n > 0 ? n : 0);
+  return p;
+}
+
 int main(int argc, char** argv) {
   int stats_frames = argc > 1 ? atoi(argv[1]) : 0;
   wasm_rt_init();
@@ -776,17 +846,31 @@ int main(int argc, char** argv) {
     fprintf(stderr, "app_set_mode failed\n");
     return 1;
   }
+  /* the packed assets beside the executable (ludens build --target native puts them in assets/), or LUDENS_ASSETS */
+  char pack_dir[4096];
+  if (getenv("LUDENS_ASSETS")) {
+    snprintf(pack_dir, sizeof pack_dir, "%s", getenv("LUDENS_ASSETS"));
+  } else {
+    snprintf(pack_dir, sizeof pack_dir, "%s", argv[0]);
+    char* slash = strrchr(pack_dir, '/');
+    if (slash) snprintf(slash + 1, sizeof pack_dir - (size_t)(slash + 1 - pack_dir), "assets");
+    else snprintf(pack_dir, sizeof pack_dir, "assets");
+  }
+  PackCount packed = {0, 0, 0, 0};
+  int has_pack = load_pack(app, pack_dir, read_pack_file, &packed);
   if (getenv("LUDENS_TOUCH_SCRIPT")) return touch_main(app, getenv("LUDENS_TOUCH_SCRIPT"));
   const u32 KEY = 1, DOWN = 1, UP = 0;
-  w2c_app_app_input(&g_app, app, KEY, 68, DOWN, 0, 0, 0); /* D */
+  /* LUDENS_NO_INPUT: the same frames with no keys, so the camera stays at the start (scripts/pack_frame.py draws the pack) */
+  const int keys = getenv("LUDENS_NO_INPUT") == NULL;
+  if (keys) w2c_app_app_input(&g_app, app, KEY, 68, DOWN, 0, 0, 0); /* D */
   u64 buf = w2c_app_mw_alloc(&g_app, 4800 * 2 * 4, 16);
   double rms = 0;
   u64 t1 = mono_ns();
   for (int f = 0; f < 240; f++) {
-    if (f == 10) w2c_app_app_input(&g_app, app, KEY, 32, DOWN, 0, 0, 0); /* Space */
+    if (f == 10 && keys) w2c_app_app_input(&g_app, app, KEY, 32, DOWN, 0, 0, 0); /* Space */
     frame(app, 1.0 / 60);
     if (f == 10) {
-      w2c_app_app_input(&g_app, app, KEY, 32, UP, 0, 0, 0);
+      if (keys) w2c_app_app_input(&g_app, app, KEY, 32, UP, 0, 0, 0);
       if (w2c_app_app_audio_render(&g_app, app, buf, 4800) != 0) {
         fprintf(stderr, "app_audio_render failed\n");
         return 1;
@@ -800,6 +884,9 @@ int main(int argc, char** argv) {
   u64 t_script = mono_ns() - t1;
   printf("{\"meshHash\":\"%llu\",\"hash\":\"%llu\",\"rmsAfterJump\":%.17g",
          (unsigned long long)w2c_app_app_mesh_hash(&g_app), (unsigned long long)w2c_app_app_game_hash(&g_app, app), rms);
+  if (has_pack) /* scripts/game_node.mjs prints the same with LUDENS_ASSETS */
+    printf(",\"packed\":{\"meshes\":%d,\"sounds\":%d,\"skipped\":%d,\"failed\":%d},\"meshSceneHash\":\"%llu\"", packed.meshes,
+           packed.sounds, packed.skipped, packed.failed, (unsigned long long)w2c_app_app_mesh_scene_hash(&g_app, app));
   if (stats_frames > 0) {
     u64 t2 = mono_ns();
     for (int f = 0; f < stats_frames; f++) frame(app, 1.0 / 60);

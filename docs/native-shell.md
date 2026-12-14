@@ -238,7 +238,8 @@ build fails if one differs. A store build ships the license of every asset in `T
 (`docs/third-party.md`): the project lists its own in `assets/shipped.toml` (the engine's format, `built` naming the
 source path such as `assets/rock.glb` or `assets/*.glb`, `license_file` a path in the project), and the build stops
 naming each packed asset that has no entry. `LUDENS_ANDROID_ARGS` passes more options to `android_apk.py` (`--games-app-id`,
-`--permissions`, `--version-code`). The module does not read `assets/pack/` yet, as on the other targets.
+`--permissions`, `--version-code`). At start `load_assets` hands the module `assets/pack/index.txt`'s meshes and sounds (`load_pack`, shared with
+the Linux probe; #12) and logs how many loaded, failed or were skipped and the mesh scene hash.
 
 Measured in this container (first build, SDK, NDK and Gradle fetched; 4 shared cores), the temporary project of
 `target-parity` (a 1,000-triangle mesh and a FLAC packed):

@@ -9,6 +9,7 @@ from game.game_input import GameInput
 from game.intent import Intent
 from game.services import ServiceRequest, ServiceResult, ServiceStatus
 from game.draw_item import DrawItem
+from game.lmesh import LMesh
 from game.scene2d import Scene2D
 from game.sprite_atlas import SpriteAtlas
 from procedural.camera_math import CameraPose
@@ -161,6 +162,14 @@ trait GameMode(Movable, Deinitable):
         `Sprite.atlas` indexes this list. Drawn only by a pass list with `SpritePass` (game/scene2d.mojo). The default, a
         game without 2D, is empty."""
         return List[SpriteAtlas]()
+
+    def on_mesh(mut self, name: String, mesh_id: Int, mesh: LMesh) raises:
+        """A packed mesh arrived (#12): `name` is its asset name in the scene (`asset.<name> = ...`, `assets/index.txt`),
+        `mesh_id` what a `DrawItem` draws it with (`DrawItem(..., mesh_id=id)`), and `mesh` the `.lmesh` as read
+        (game/lmesh.mojo): its `col_pos` / `col_idx` are the baked collision mesh for the game's physics world. The shell
+        calls it once per mesh, in `assets/index.txt` order, after the game exists (a mesh handed over earlier is replayed
+        when the game is made). The default ignores it, so the mesh is registered but not drawn."""
+        pass
 
     def hud_images(self) raises -> List[SpriteAtlas]:
         """The atlas whose frames the HUD's `DrawList.image` / `nine_slice` and `Ui.image` / `image_button` /

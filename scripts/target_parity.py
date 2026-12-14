@@ -7,7 +7,8 @@ the same 300 scripted ticks and gives the same world hash, and every target ship
     pixi run -e wasm target-parity -- --targets web,android   # web and the Android bundle (SDK fetched; no device), as
                                                         # the CI android workflow runs it before its emulator
     pixi run -e wasm target-parity -- node --out F      # only node's run, as JSON: the reference an Android device
-                                                        # compares with (android_apk.py --run --expect-300 F)
+                                                        # compares with (android_apk.py --run --expect-300 F); add
+                                                        # --assets DIR for the pack the device loads
 
 The script is the one of scripts/game_node.mjs: D held from the start, Space down for frame 10, 240 frames, then 60
 more with D still held, at a fixed 1/60 s step. The hash after 240 frames (`hash`) and after 300 (`hashAfterStats`) are
@@ -20,7 +21,8 @@ compared, on:
     (shell/native/w2c_android.c); android_apk.py compares it with this script's `node` output.
 
 The builds run in a temporary project with a glTF mesh, a WAV and a FLAC imported and two of them named by its scene,
-so each target also packs assets: their content hashes (assets/index.txt and the files) must be equal across web,
+so each target also packs assets and loads them at start (#12: the mesh is drawn and collided with, so the world hash
+depends on it; every target must report the packed counts of PACKED and node's meshSceneHash): their content hashes (assets/index.txt and the files) must be equal across web,
 native and the Android bundle's base/assets/pack/. Writes build/target_parity.json and node's numbers alone to
 build/node300.json (what android_apk.py --expect-300 reads). Firefox: geckodriver and firefox on PATH, or GECKODRIVER
 and FIREFOX. LUDENS_ANDROID_ARGS passes more options to android_apk.py (`ludens build --target android`). The default
@@ -47,7 +49,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "scripts/assets"))
 LUDENS = [sys.executable, str(ROOT / "scripts/ludens.py")]
 STATS_FRAMES = 60  # after the 240 scripted frames: 300 in all
-FIELDS = ("hash", "hashAfterStats")
+FIELDS = ("hash", "hashAfterStats", "meshSceneHash")
+PACKED = {"meshes": 1, "sounds": 1, "skipped": 0, "failed": 0}  # what every target loads from the pack (#12)
 
 # window.game replays game_node.mjs's script: D down before frame 0, Space down before frame 10 and up after it. The steps
 # do not draw (app_step): a headless browser may have no WebGPU adapter (Firefox here), and drawing does not change the
@@ -63,7 +66,9 @@ EXPR = """(async () => {
   g.step(229, false);
   const hash = g.hash();
   g.step(60, false);
-  return { hash, hashAfterStats: g.hash(), tick: g.state().tick, ms: performance.now() - t0, ua: navigator.userAgent };
+  const s = window.shell;
+  return { hash, hashAfterStats: g.hash(), meshSceneHash: s.meshSceneHash(), packed: s.packed, tick: g.state().tick,
+           ms: performance.now() - t0, ua: navigator.userAgent };
 })()"""
 
 
@@ -85,14 +90,19 @@ def last_json(text: str) -> dict:
     return json.loads(text.strip().splitlines()[-1])
 
 
-def run_node() -> dict:
+def run_node(assets: Path | None) -> dict:
+    """game_node.mjs, handed the packed assets as the other targets load theirs (LUDENS_ASSETS, #12)."""
     import ludens_wasm_rt
     t0 = time.perf_counter()
+    env = {k: v for k, v in os.environ.items() if k != "LUDENS_ASSETS"}
+    if assets is not None:
+        env["LUDENS_ASSETS"] = str(assets)
     r = subprocess.run(["node", str(ROOT / "scripts/game_node.mjs"), str(ROOT / "build/app.wasm"), str(ludens_wasm_rt.HOST_MJS),
                         str(ROOT / "build/deps/wgpu-mojo"), str(ROOT / "build/deps/miniaudio-mojo"), str(STATS_FRAMES)],
-                       capture_output=True, text=True, check=True, cwd=ROOT)
+                       capture_output=True, text=True, check=True, cwd=ROOT, env=env)
     out = last_json(r.stdout)
-    return {"meshHash": out["meshHash"], "hash": out["hash"], "hashAfterStats": out["hashAfterStats"], "seconds": time.perf_counter() - t0}
+    return {"meshHash": out["meshHash"], "hash": out["hash"], "hashAfterStats": out["hashAfterStats"],
+            "meshSceneHash": out.get("meshSceneHash"), "packed": out.get("packed"), "seconds": time.perf_counter() - t0}
 
 
 def make_project(tmp: Path) -> Path:
@@ -137,7 +147,8 @@ def run_native() -> dict:
     if r.returncode:
         return {"error": r.stderr[-800:]}
     out = last_json(r.stdout)
-    return {"meshHash": out["meshHash"], "hash": out["hash"], "hashAfterStats": out["hashAfterStats"], "seconds": time.perf_counter() - t0}
+    return {"meshHash": out["meshHash"], "hash": out["hash"], "hashAfterStats": out["hashAfterStats"],
+            "meshSceneHash": out.get("meshSceneHash"), "packed": out.get("packed"), "seconds": time.perf_counter() - t0}
 
 
 def run_browser(runner: list[str], url: str, env: dict | None = None) -> dict:
@@ -163,6 +174,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("what", nargs="?", choices=["all", "node"], default="all")
     ap.add_argument("--out", type=Path, help="node: where to write its JSON (default: print it)")
+    ap.add_argument("--assets", type=Path, help="node: the packed assets to hand over (an assets/ directory with index.txt)")
     ap.add_argument("--targets", default="native,web", help="comma-separated: native, web (Chrome and Firefox; always built: its pack and module are the reference), android (built; a device runs it in CI)")
     ap.add_argument("--require-firefox", action="store_true", help="fail when Firefox or geckodriver is missing")
     a = ap.parse_args()
@@ -173,7 +185,7 @@ def main() -> int:
     if a.what == "node":
         if not (ROOT / "build/app.wasm").is_file():
             subprocess.run(["bash", str(ROOT / "scripts/build_wasm.sh")], cwd=ROOT, check=True)
-        r = run_node()
+        r = run_node(a.assets)
         text = json.dumps(r)
         if a.out:
             a.out.write_text(text + "\n")
@@ -202,7 +214,7 @@ def main() -> int:
         # web last: build/app.wasm is the web build's from here on (the same bytes: a build is reproducible)
         rep["build_s"]["web"] = build(project, "web")
         rep["packs"]["web"] = pack_hashes(ROOT / "build/web/assets")
-        rep["targets"]["node"] = run_node()
+        rep["targets"]["node"] = run_node(ROOT / "build/web/assets")
         (ROOT / "build/node300.json").write_text(json.dumps(rep["targets"]["node"]) + "\n")
         port = free_port()
         server = subprocess.Popen([sys.executable, "shell/web/serve.py", str(port), "build/web"], cwd=ROOT,
@@ -222,19 +234,20 @@ def main() -> int:
 
     ok = True
     ref = rep["targets"]["node"]
-    print("| target | hash (240) | hashAfterStats (300) | equal to node | seconds |")
-    print("|---|---:|---:|:---:|---:|")
+    print("| target | hash (240) | hashAfterStats (300) | meshSceneHash | packed | equal to node | seconds |")
+    print("|---|---:|---:|---:|---|:---:|---:|")
     for name, r in rep["targets"].items():
         if "skipped" in r or "error" in r:
             bad = "error" in r or (name == "firefox" and a.require_firefox) or name == "chrome"
             ok &= not bad
-            print(f"| {name} | {r.get('skipped') or 'ERROR'} | | {'NO' if bad else 'skipped'} | |")
+            print(f"| {name} | {r.get('skipped') or 'ERROR'} | | | | {'NO' if bad else 'skipped'} | |")
             if "error" in r:
                 print(r["error"], file=sys.stderr)
             continue
-        same = all(str(r[k]) == str(ref[k]) for k in FIELDS)
+        same = all(str(r.get(k)) == str(ref.get(k)) for k in FIELDS) and r.get("packed") == PACKED
         ok &= same
-        print(f"| {name} | {r['hash']} | {r['hashAfterStats']} | {'yes' if same else 'NO'} | {r['seconds']:.1f} |")
+        p = r.get("packed") or {}
+        print(f"| {name} | {r['hash']} | {r['hashAfterStats']} | {r.get('meshSceneHash')} | {p.get('meshes')} mesh, {p.get('sounds')} sound | {'yes' if same else 'NO'} | {r['seconds']:.1f} |")
     print("| android | in CI: android_apk.py --run --expect-300 (an emulator) | | | |")
     packs = rep["packs"]
     same_pack = all(p == packs["web"] for p in packs.values()) and len(packs["web"]) == 3

@@ -114,6 +114,11 @@ jobs:
         run: |
           pixi run -e wasm test-frame-stats
           pixi run -e wasm test-frame-counters
+      - name: Packed mesh at run time (#12) - the .lmesh reader, and a frame drawn on lavapipe with and without the pack
+        if: matrix.group == 'b'
+        run: |
+          pixi run -e wasm test-lmesh
+          pixi run -e wasm pack-frame
       - name: Frame budgets (#123), the scripted scene native and wasm64 against budgets.toml; the gate's own test
         if: matrix.group == 'b'
         run: |

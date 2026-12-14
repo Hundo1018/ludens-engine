@@ -6,15 +6,16 @@
   `grows` counts the frames the size went up in (two `memory.grow` calls in one frame count once). Linear memory never
   shrinks, so the size is also the peak; `peak_pages` is kept separately for hosts that report less often.
 - Categories are counted where the data is held: `font` (the `.lfont` bytes, `app_load_font`), `audio` (the mixer's
-  clips as interleaved stereo f32, so a mono `.lsound` of n samples is 8 n bytes), "texture_gpu" (the renderer's textures
-  on the GPU, the `texture bytes` counter: listed beside linear memory, not in it). `other` is linear memory minus font and
-  audio.
-- F3 shows two rows under the counters: `memory MiB 31.3 peak 44.9 grows 3` and `font 6.2 audio 1.6 gpu tex 3.0`.
+  clips as interleaved stereo f32, so a mono `.lsound` of n samples is 8 n bytes), `mesh` (the packed meshes of
+  `app_load_mesh`: the `.lmesh` arrays as kept, 4 bytes per float and 8 per index, plus the draw arrays each renderer holding
+  them keeps), "texture_gpu" (the renderer's textures on the GPU, the `texture bytes` counter: listed beside linear memory,
+  not in it). `other` is linear memory minus font, audio and mesh.
+- F3 shows two rows under the counters: `memory MiB 31.3 peak 44.9 grows 3` and `font 6.2 audio 1.6 mesh 2.5 gpu tex 3.0`.
 - `app_memory_report(app)` writes the same as JSON (`pages`, `peak_pages`, `grows`, `linear_bytes`, `font`, `audio`,
-  "texture_gpu", `other`); `window.game.memory()` returns it as an object and reads the memory size itself, so it works
+  `mesh`, "texture_gpu", `other`); `window.game.memory()` returns it as an object and reads the memory size itself, so it works
   headless.
 
-Meshes and a game's own data are in `other`: the engine holds no separate mesh store (a game builds its `DrawItem`s).
+A game's own meshes (built in code) and its data are in `other`; only the packed meshes the shell loaded count as `mesh`.
 
 ## Measured
 

@@ -24,7 +24,7 @@ The settings change the collision mesh only; the draw mesh is the file's.
 1), u32 collision vertex count, u32 collision triangle count, u32[6] bake report (welded, degenerate removed, duplicate
 removed, flipped, open edges, non-manifold edges); then f32 positions (3 per vertex), f32 normals (3 per vertex, when
 present), u32 indices (3 per triangle), f32 collision positions, u32 collision indices, u8 active-edge flags (one per
-collision triangle, bit k = edge k). `read_lmesh` reads it back.
+collision triangle, bit k = edge k). `game/lmesh.mojo` (`read_lmesh`) reads it back at run time.
 
 `WavImporter` (`.wav`): integer PCM, 8 / 16 / 24 / 32 bit, any channel count, to the engine's `.lsound` (48 kHz mono
 int16, the format of `scripts/assets/convert_wav.py`, read by `app/audio_assets.mojo` and `shell/web/assets.mjs`). The
@@ -44,8 +44,8 @@ from editor.json_lite import J_ARR, J_NUM, J_OBJ, J_STR, JsonDoc, json_parse
 from physics.capture import CaptureReader
 from geometry.mesh_bake import bake_collision_mesh
 from geometry.vec import Real
+from game.lmesh import LMESH_VERSION
 
-comptime LMESH_VERSION = 1
 comptime MAX_TRIANGLES = 50_000_000
 
 
@@ -454,64 +454,6 @@ def lmesh_from(md: MeshData, settings: MeshSettings = MeshSettings()) raises -> 
     for a in baked.active:
         out.append(a)
     return out^
-
-
-struct LMesh(Movable):
-    var pos: List[Float32]
-    var nrm: List[Float32]
-    var idx: List[Int]
-    var col_pos: List[Float32]
-    var col_idx: List[Int]
-    var active: List[UInt8]
-    var report: List[Int]  # welded, degenerate, duplicate, flipped, open edges, non-manifold edges
-
-    def __init__(out self):
-        self.pos = List[Float32]()
-        self.nrm = List[Float32]()
-        self.idx = List[Int]()
-        self.col_pos = List[Float32]()
-        self.col_idx = List[Int]()
-        self.active = List[UInt8]()
-        self.report = List[Int]()
-
-
-def read_lmesh(b: List[UInt8]) raises -> LMesh:
-    if len(b) < 48 or b[0] != 76 or b[1] != 77 or b[2] != 83 or b[3] != 72:
-        raise Error("not an .lmesh")
-    if _u32_at(b, 4) != LMESH_VERSION:
-        raise Error(".lmesh version " + String(_u32_at(b, 4)))
-    var nv = _u32_at(b, 8)
-    var nt = _u32_at(b, 12)
-    var hn = _u32_at(b, 16)
-    var cv = _u32_at(b, 20)
-    var ctn = _u32_at(b, 24)
-    var m = LMesh()
-    for k in range(6):
-        m.report.append(_u32_at(b, 28 + 4 * k))
-    var need = 52 + 4 * (3 * nv * (1 + hn) + 3 * nt + 3 * cv + 3 * ctn) + ctn
-    if len(b) != need:
-        raise Error(".lmesh is " + String(len(b)) + " bytes, its header says " + String(need))
-    var o = 52
-    for _ in range(3 * nv):
-        m.pos.append(_f32_at(b, o))
-        o += 4
-    if hn == 1:
-        for _ in range(3 * nv):
-            m.nrm.append(_f32_at(b, o))
-            o += 4
-    for _ in range(3 * nt):
-        m.idx.append(_u32_at(b, o))
-        o += 4
-    for _ in range(3 * cv):
-        m.col_pos.append(_f32_at(b, o))
-        o += 4
-    for _ in range(3 * ctn):
-        m.col_idx.append(_u32_at(b, o))
-        o += 4
-    for _ in range(ctn):
-        m.active.append(b[o])
-        o += 1
-    return m^
 
 
 struct GlbImporter(Importer):

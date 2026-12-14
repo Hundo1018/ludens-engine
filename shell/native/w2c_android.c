@@ -458,6 +458,12 @@ static u64 asset_in(AAssetManager* m, const char* name, u64* len) {
   return p;
 }
 
+static u64 read_pack_asset(void* ctx, const char* name, u64* len) {
+  char path[300];
+  snprintf(path, sizeof path, "pack/%s", name);
+  return asset_in((AAssetManager*)ctx, path, len);
+}
+
 static void load_assets(struct android_app* a) {
   AAssetManager* m = a->activity->assetManager;
   u64 n, p = asset_in(m, "font.lfont", &n);
@@ -490,6 +496,11 @@ static void load_assets(struct android_app* a) {
       w2c_app_mw_free(&g_app, np), w2c_app_mw_free(&g_app, dp);
     }
   }
+  /* #12: the scene's packed assets (ludens build --target android puts them in assets/pack/, android_apk.py --pack) */
+  PackCount packed = {0, 0, 0, 0};
+  if (load_pack(g_id, m, read_pack_asset, &packed))
+    LOG("pack: %d meshes, %d sounds, %d skipped, %d failed; mesh scene hash %llu", packed.meshes, packed.sounds, packed.skipped,
+        packed.failed, (unsigned long long)w2c_app_app_mesh_scene_hash(&g_app, g_id));
   u64 mp = str_in("calm");
   u32 music = w2c_app_app_music(&g_app, g_id, mp, 4);
   w2c_app_mw_free(&g_app, mp);

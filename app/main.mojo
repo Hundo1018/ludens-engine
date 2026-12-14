@@ -58,6 +58,8 @@ from render3d import SceneRendererOf, DefaultPasses
 from app.render_pass import RenderPass, AuxTarget, NoAux
 from app.post import PostEffect, NoPost, scene_aspect
 from app.mesh_pass import mesh_probe_hash
+from game.lmesh import LMesh, read_lmesh
+from game.draw_item import DrawItem
 from app.skin_gpu import GpuSkinning, SkinJob
 from app.skin_pass import CpuSkinning, Skinning, synthetic_scene
 from geometry.vec import Vec3
@@ -89,6 +91,21 @@ comptime NET_CAP = 65536
 comptime NET_PER_FRAME = 16
 comptime MODE_DEMO = 0  # the physics demo the parity gates and selftests compare
 comptime MODE_GAME = 1  # the game (App.M)
+# the mesh_id of the first packed mesh (app_load_mesh): a renderer's static meshes 0 and 1 are its unit cube and sphere
+# (app/render3d.mojo), so packed mesh k is 2 + k in the game's and in the photo renderer alike
+comptime LOADED_MESH_BASE = 2
+
+
+def register_meshes[P: RenderPass, F: PostEffect, A: AuxTarget](mut r: SceneRendererOf[P, F, A], meshes: List[LMesh]) raises:
+    """Add the packed meshes this renderer does not hold yet, in arrival order, and check each lands at its mesh_id."""
+    while len(r.meshes.meshes) - LOADED_MESH_BASE < len(meshes):
+        var k = len(r.meshes.meshes) - LOADED_MESH_BASE
+        if k < 0:
+            raise Error("register_meshes: the renderer has " + String(len(r.meshes.meshes)) + " built-in meshes, expected " + String(LOADED_MESH_BASE))
+        var a = meshes[k].draw_arrays()
+        var id = r.meshes.add_static(a[0].copy(), a[1].copy(), a[2].copy(), a[3].copy())
+        if id != LOADED_MESH_BASE + k:
+            raise Error("register_meshes: packed mesh " + String(k) + " got mesh_id " + String(id))
 
 
 struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoAux](Movable):
@@ -196,6 +213,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var photo_want: Bool  # F8 or app_photo_capture: capture on the next drawn photo frame
     var photo_png: List[UInt8]  # the latest capture, until the page takes it (app_take_photo)
     var achievements: CheatGuard[LocalAchievements]  # refuses unlocks once the game reports a cheat (platform/achievements.mojo)
+    var meshes_in: List[LMesh]  # the packed meshes the shell handed over (app_load_mesh, #12), in arrival order
+    var mesh_names: List[String]  # their asset names
+    var meshes_told: Int  # how many of them the game has heard of (GameMode.on_mesh)
 
     def __init__(out self, selector: String, width: UInt32, height: UInt32) raises:
         self.boot = GPUBoot("ludens-engine")
@@ -304,6 +324,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.photo_want = False
         self.photo_png = List[UInt8]()
         self.achievements = CheatGuard[LocalAchievements](LocalAchievements())
+        self.meshes_in = List[LMesh]()
+        self.mesh_names = List[String]()
+        self.meshes_told = 0
 
     def __init__(out self, *, deinit move: Self):
         self.boot = move.boot^
@@ -410,6 +433,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.photo_want = move.photo_want
         self.photo_png = move.photo_png^
         self.achievements = move.achievements^
+        self.meshes_in = move.meshes_in^
+        self.mesh_names = move.mesh_names^
+        self.meshes_told = move.meshes_told
 
     def take_export(mut self, out_ptr: UInt64, cap: UInt64) -> Int32:
         if self.export_file.byte_length() == 0 and self.mode == MODE_GAME and self.game:
@@ -547,6 +573,23 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.game = m^
         return wrote
 
+    def tell_meshes(mut self) raises:
+        """Give the game the meshes it has not heard of yet (GameMode.on_mesh), in arrival order."""
+        if not self.game:
+            return
+        while self.meshes_told < len(self.meshes_in):
+            var k = self.meshes_told
+            self.meshes_told += 1
+            var m = self.game.take()
+            var failed = String()
+            try:
+                m.on_mesh(self.mesh_names[k], LOADED_MESH_BASE + k, self.meshes_in[k])
+            except e:
+                failed = String(e)
+            self.game = m^
+            if failed.byte_length() > 0:
+                raise Error("on_mesh(" + self.mesh_names[k] + "): " + failed)
+
     def start_game(mut self) raises:
         if not self.game:
             self.game = Self.M.create()
@@ -582,6 +625,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sim.mixer.set_bus_db(BUS_MUSIC, -14.0)  # music sits under the effects by default
         self.sim.scene.set_tone(330.0, 0.0)  # the demo's contact tone is silent while the game plays
         self.mode = MODE_GAME
+        self.tell_meshes()  # meshes the shell handed over before the game existed
 
     def _advance(mut self, dt: Float64) raises:
         """The simulation half of a frame: the game (or the physics demo) takes its step. Nothing runs, and no play time
@@ -791,6 +835,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """The asset categories of `memory` from where the data is kept."""
         self.memory.font_bytes = len(self.font_data)
         self.memory.audio_bytes = self.sim.mixer.clip_bytes()
+        var mesh = 0
+        for m in self.meshes_in:
+            # the .lmesh arrays, then the draw arrays (positions, normals, uv, u32 indices) per renderer that holds them
+            mesh += 4 * (len(m.pos) + len(m.nrm) + len(m.col_pos)) + 8 * (len(m.idx) + len(m.col_idx)) + len(m.active)
+            var per_renderer = 4 * (2 * len(m.pos) + 2 * m.vertices() + len(m.idx))
+            mesh += per_renderer * ((1 if self.game_renderer else 0) + (1 if self.photo_renderer else 0))
+        self.memory.mesh_bytes = mesh
         self.memory.texture_gpu_bytes = self.game_renderer.value().tex_bytes if self.game_renderer else 0
 
     def _draw_photo(mut self, mut m: Self.M, target: WGPUTextureHandle, format: UInt32, aspect: Float32) raises:
@@ -803,6 +854,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo_hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.photo_hud.value().set_font(self.boot.device(), self.font_data.copy())
+        register_meshes(self.photo_renderer.value(), self.meshes_in)
         apply_photo(self.photo_renderer.value(), self.photo)
         var items = m.scene()
         self.scene2d.begin_frame()
@@ -871,6 +923,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](self.boot.device(), format, view)
             self.game_renderer.value().passes.add_atlases(self.boot.device(), m.sprite_atlases())
+        register_meshes(self.game_renderer.value(), self.meshes_in)
         self.game_renderer.value().begin(view)
         self.game_renderer.value().probe = self.probe_cube
         self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)
@@ -1730,6 +1783,94 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
     except e:
         print("app_load_audio:", e)
         return -1
+
+
+@export
+def app_load_mesh(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Hand over a packed `.lmesh` (#12; `ludens pack` writes it, `assets/index.txt` names it): it is read and checked
+    (game/lmesh.mojo `read_lmesh`), kept, added to the game's renderers, and given to the game (`GameMode.on_mesh`) with
+    `name` and its mesh_id: the n-th mesh handed over (from 0) is mesh_id 2 + n. The bytes are copied. Returns the mesh_id,
+    or -1 when the file does not parse or the game refuses it (the error is printed; nothing is kept)."""
+    try:
+        var a = _app(app)
+        var name_src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
+        var name_bytes = List[UInt8](length=Int(name_len), fill=0)
+        for i in range(Int(name_len)):
+            name_bytes[i] = name_src[i]
+        var bytes = List[UInt8](length=Int(length), fill=0)
+        var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+        for i in range(Int(length)):
+            bytes[i] = src[i]
+        var mesh = read_lmesh(bytes)
+        var name = String(unsafe_from_utf8=Span(name_bytes))
+        a[].meshes_in.append(mesh^)
+        a[].mesh_names.append(name)
+        var id = LOADED_MESH_BASE + len(a[].meshes_in) - 1
+        try:
+            if a[].game_renderer:
+                register_meshes(a[].game_renderer.value(), a[].meshes_in)
+            if a[].photo_renderer:
+                register_meshes(a[].photo_renderer.value(), a[].meshes_in)
+            a[].tell_meshes()
+        except e:
+            # a renderer that already took it keeps it under an id no later mesh reuses: drop it from both lists so the
+            # next mesh is not shifted, and rebuild the renderers on the next frame
+            _ = a[].meshes_in.pop()
+            _ = a[].mesh_names.pop()
+            a[].meshes_told = min(a[].meshes_told, len(a[].meshes_in))
+            a[].game_renderer = None
+            a[].photo_renderer = None
+            raise e^
+        return Int32(id)
+    except e:
+        print("app_load_mesh:", e)
+        return -1
+
+
+@export
+def app_mesh_scene_hash(app: UInt64) abi("C") -> UInt64:
+    """FNV-1a 64 over the packed meshes and how the game draws them (#12): per mesh handed over, its name, mesh_id and
+    `LMesh.content_hash`; then per item of the game's current `scene()` with a packed mesh_id, that id and its position,
+    rotation and half extent rounded to 1e-4. Equal on every target for the same pack and inputs (node, native, Android, a
+    browser); 0 = no game."""
+    try:
+        var a = _app(app)
+        if not a[].game:
+            return 0
+        var h = UInt64(0xCBF29CE484222325)
+        for k in range(len(a[].meshes_in)):
+            for c in a[].mesh_names[k].as_bytes():
+                h = (h ^ UInt64(c)) * 0x100000001B3
+            h = _fnv_u64(h, UInt64(LOADED_MESH_BASE + k))
+            h = _fnv_u64(h, a[].meshes_in[k].content_hash())
+        var m = a[].game.take()
+        var items = List[DrawItem]()
+        var failed = String()
+        try:
+            items = m.scene()
+        except e:
+            failed = String(e)
+        a[].game = m^
+        if failed.byte_length() > 0:
+            raise Error(failed)
+        for it in items:
+            if it.mesh_id < LOADED_MESH_BASE:
+                continue
+            h = _fnv_u64(h, UInt64(it.mesh_id))
+            for v in [Float64(it.pos[0]), Float64(it.pos[1]), Float64(it.pos[2]), Float64(it.qx), Float64(it.qy), Float64(it.qz), Float64(it.qw), Float64(it.half[0]), Float64(it.half[1]), Float64(it.half[2])]:
+                var q = v * 10000.0
+                h = _fnv_u64(h, UInt64(Int(q + 0.5) if q >= 0.0 else -Int(-q + 0.5)))
+        return h
+    except e:
+        print("app_mesh_scene_hash:", e)
+        return 0
+
+
+def _fnv_u64(h0: UInt64, w: UInt64) -> UInt64:
+    var h = h0
+    for k in range(8):
+        h = (h ^ ((w >> UInt64(8 * k)) & 0xFF)) * 0x100000001B3
+    return h
 
 
 @export
