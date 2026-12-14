@@ -93,6 +93,12 @@ trait RenderPass(Movable, Deinitable):
         """Upload a game's 2D atlases (`GameMode.sprite_atlases`), once per renderer. Only the sprite pass keeps them."""
         pass
 
+    def texture_bytes(self) raises -> Int:
+        """Bytes of the textures the pass itself uploaded (a sprite atlas page: width x height x 4, and as much again for
+        its normal map), for the memory report's GPU texture row (app/memory_report.mojo). The default, a pass that
+        holds none, is 0."""
+        return 0
+
     def take_scene2d(mut self, mut s: Scene2D) raises:
         """Take the frame's 2D scene (`GameMode.scene2d`) before `prepare`. Only the sprite pass reads it; it swaps the
         per-frame lists with its own, so `s` gets last frame's lists back (the host clears them)."""
@@ -157,6 +163,9 @@ struct Then[P: RenderPass, Q: RenderPass](RenderPass):
     def add_atlases(mut self, device: Device, atlases: List[SpriteAtlas]) raises:
         self.first.add_atlases(device, atlases)
         self.second.add_atlases(device, atlases)
+
+    def texture_bytes(self) raises -> Int:
+        return self.first.texture_bytes() + self.second.texture_bytes()
 
     def take_scene2d(mut self, mut s: Scene2D) raises:
         self.first.take_scene2d(s)
