@@ -52,6 +52,12 @@ trait GameMode(Movable, Deinitable):
         game's map (game/data/demo.actions: `move`, `look`, `jump`, `pause`, `restart`)."""
         return String()
 
+    def touch_input(self) -> Bool:
+        """True: the shells send every finger to the game (`GameInput.touches`, game/touch.mojo) and show no on-screen pad;
+        the game recognizes its own gestures (ui/gesture.mojo `GestureRecognizer.touch`). False (the default): touches
+        drive the on-screen pad, which the game reads as keys and a look."""
+        return False
+
     def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         """Advance by one frame of wall time, reading any action of `actions_text` by name, the pointer and the time of each
         press (game/game_input.mojo). `input.take(name)` consumes a buffered press and `input.push_context` / `pop_context` change
@@ -154,6 +160,13 @@ trait GameMode(Movable, Deinitable):
         """The game's 2D atlases (game/sprite_atlas.mojo); the host uploads them once, when it builds the renderer, and
         `Sprite.atlas` indexes this list. Drawn only by a pass list with `SpritePass` (game/scene2d.mojo). The default, a
         game without 2D, is empty."""
+        return List[SpriteAtlas]()
+
+    def hud_images(self) raises -> List[SpriteAtlas]:
+        """The atlas whose frames the HUD's `DrawList.image` / `nine_slice` and `Ui.image` / `image_button` /
+        `progress_bar` draw (#210): image id = frame index, `atlas.frame_index("icon_coin")`. At most one atlas; the
+        host uploads it once, when it builds the HUD (`app/ui_images.mojo`). The default, empty, is a HUD without
+        images, which draws exactly as before."""
         return List[SpriteAtlas]()
 
     def scene2d(mut self, mut s: Scene2D) raises:

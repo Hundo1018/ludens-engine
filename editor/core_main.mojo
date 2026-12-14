@@ -42,6 +42,9 @@ from game.eventsheet import Sheet
 from game.table import Table, check_refs, schema_from_text, table_from_text, table_load
 from game.tuning import Tuner
 from editor.state import Editor
+from editor.demo_scene import demo
+from editor.journal import run_line
+from editor.scene_file import scene_text_of
 from editor.entry import cli_run_in, gui_move_body_in
 from editor.scene_text import (
     GRAPH_PREFIX, curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines,
@@ -60,7 +63,6 @@ from platform.transport import NET_CLOSED, poll_bytes, send_bytes
 from platform.transport_tcp import TcpListener, TcpTransport
 from std.ffi import external_call
 
-comptime DEMO_DT = 1.0 / 60.0
 
 
 def hex16(v: UInt64) -> String:
@@ -183,31 +185,10 @@ def run_scene(mut ed: Editor, path: String, n: Int) raises -> String:
 
 
 def save(ed: Editor, path: String) raises:
-    var rows = scene_to_fields(export_scene(ed.world))
-    for r in sheet_to_rows(ed.sheet_text):  # the scene's event sheet goes back out as authored
-        rows.append(r.copy())
-    for r in scene_asset_rows(ed.asset_text):  # and the assets it names
-        rows.append(r.copy())
-    for r in curve_to_rows(ed.curve):
-        rows.append(r.copy())
     if len(ed.graph.nodes) > 0 or ed.graph.type_name.byte_length() > 0:
-        for r in lines_to_rows(graph_to_text(ed.graph), GRAPH_PREFIX):
-            rows.append(r.copy())
         for msg in StandardGraphs.problems(ed.graph):
             print("warning: graph:", msg, file=stderr)
-    write_file(path, scene_rows_to_text(rows))
-
-
-def demo() raises -> Editor:
-    """A floor and a stack of boxes and spheres over it: enough to run, edit and compare."""
-    var w = EmbedWorld(DEMO_DT, Vec3(0.0, -9.81, 0.0, 0.0))
-    w.set_solver(8, 4)
-    _ = w.add_box(Vec3(0.0, -1.0, 0.0, 0.0), Vec3(20.0, 1.0, 20.0, 0.0), 0.0, True)
-    for i in range(4):
-        _ = w.add_box(Vec3(Real(i % 2) * 1.2 - 0.6, 0.5 + Real(i) * 1.1, Real(i // 2) * 1.2 - 0.6, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
-    _ = w.add_sphere(Vec3(0.1, 6.0, 0.0, 0.0), 0.4, 2.0, False)
-    _ = w.add_sphere(Vec3(-0.4, 8.0, 0.2, 0.0), 0.3, 1.0, False)
-    return Editor(w^)
+    write_file(path, scene_text_of(ed))
 
 
 def run_ticks(mut ed: Editor, n: Int) raises:
@@ -658,15 +639,7 @@ def run_command(args: List[String]) raises:
             if line.byte_length() == 0 or line.startswith("#"):
                 continue
             try:
-                var w = words(line)
-                if w[0] == "undo":
-                    if not ed.undo():
-                        raise Error("nothing to undo")
-                elif w[0] == "redo":
-                    if not ed.redo():
-                        raise Error("nothing to redo")
-                else:
-                    cli_run_in[Standard](ed, w)
+                run_line[Standard](ed, line)  # the line the editor module's journal holds (editor/journal.mojo)
             except e:
                 raise Error(args[2] + ":" + String(i + 1) + ": " + String(e))
         report(ed)

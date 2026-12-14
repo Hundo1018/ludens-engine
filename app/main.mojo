@@ -1,6 +1,6 @@
 """Shell entry: one Mojo program, the C-ABI below is only the JS face.
 
-`App` is `AppOf[DemoMode, DefaultPasses]`: the shell around one game (a `GameMode`, game/mode.mojo) drawn through one
+`App` is `AppOf[ShellGame, DefaultPasses]` (`ShellGame` is the demo game, or the editor in build/editor.wasm): the shell around one game (a `GameMode`, game/mode.mojo) drawn through one
 render pipeline: a pass list (app/render_pass.mojo), a graph of post stages (app/post.mojo) and an aux pass list.
 Another game reuses this shell by naming its own types, e.g.
 `AppOf[MyMode, Then[ShadowPass, DefaultPasses], History[Stage[MyStyle]], Aux[NormalPasses]]` (docs/PIPELINES.md);
@@ -20,7 +20,7 @@ from frame_stats import (
     CTR_DRAWS, CTR_TRIANGLES, CTR_TEXTURE_BYTES, CTR_PARTICLES, CTR_BODIES, CTR_AI_AGENTS,
 )
 from perf_overlay import perf_overlay
-from game.demo_mode import DemoMode
+from shell_game import ShellGame  # the demo game (app/shell_demo), or the editor (editor/shell): scripts/build_wasm.sh
 from game.mode import GameMode
 from game.transition import for_access
 from game.display import DisplaySettings, FrameCap
@@ -30,6 +30,7 @@ from game.scene2d import Scene2D
 from game.loop import FrameLoop
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
+from game.touch import TouchQueue
 from game.photo_camera import PhotoMode
 from std.math import sqrt
 from photo import PhotoCapture, PhotoPost, apply_photo
@@ -64,6 +65,8 @@ from reference import Reference, fill
 from particle_frame import ParticleReference
 from tier2_frame import Tier2Reference
 from sprite_frame import SpriteReference
+from hud_frame import HudImageReference
+from app.ui_images import image_atlas_of
 from post_fx_frame import PostFxFrames
 from render import Renderer
 from sim import Sim, SAMPLE_RATE
@@ -117,6 +120,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var sprite_reference: Optional[SpriteReference]  # #191: the 2D frame of the pixel parity
     var sprites_requested: Bool
     var sprites_ptr: UInt64
+    var hud_reference: Optional[HudImageReference]  # #210: the HUD image frame of the pixel parity
+    var hud_requested: Bool
+    var hud_ptr: UInt64
     var post_fx_frames: Optional[PostFxFrames]  # #139: the picture-effects frames of the pixel parity
     var post_fx_requested: Bool
     var post_fx_ptr: List[UInt64]
@@ -138,6 +144,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var out_text: String  # what app_state / app_events last wrote; app_text_ptr is its address
     var controls: Controls
     var input_times: InputTimes  # when in the frame's window each key and button went down (app_input_at)
+    var touches: TouchQueue  # raw finger events for the next frame (app_touch, game/touch.mojo)
     var os_router: OsRouter  # the one reader of os_poll; the profile, and later the saves, take their results from it
     var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
     var haptics_played: Int  # vibrations the backend accepted
@@ -221,6 +228,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sprite_reference = None
         self.sprites_requested = False
         self.sprites_ptr = 0
+        self.hud_reference = None
+        self.hud_requested = False
+        self.hud_ptr = 0
         self.post_fx_frames = None
         self.post_fx_requested = False
         self.post_fx_ptr = [UInt64(0), UInt64(0)]
@@ -242,6 +252,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.out_text = String()
         self.controls = Controls()
         self.input_times = InputTimes()
+        self.touches = TouchQueue()
         self.os_router = OsRouter()
         self.haptics = WebHaptics(self.os_router)
         self.haptics_played = 0
@@ -323,6 +334,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sprite_reference = move.sprite_reference^
         self.sprites_requested = move.sprites_requested
         self.sprites_ptr = move.sprites_ptr
+        self.hud_reference = move.hud_reference^
+        self.hud_requested = move.hud_requested
+        self.hud_ptr = move.hud_ptr
         self.post_fx_frames = move.post_fx_frames^
         self.post_fx_requested = move.post_fx_requested
         self.post_fx_ptr = move.post_fx_ptr^
@@ -344,6 +358,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.out_text = move.out_text^
         self.controls = move.controls^
         self.input_times = move.input_times^
+        self.touches = move.touches^
         self.os_router = move.os_router
         self.haptics = move.haptics^
         self.haptics_played = move.haptics_played
@@ -454,6 +469,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.sprite_reference.value().start(self.boot.device())
         if self.sprite_reference and self.sprites_ptr == 0:
             self.sprites_ptr = self.sprite_reference.value().poll()
+        if self.hud_requested and not self.hud_reference:
+            self.hud_reference = HudImageReference(self.boot.device())
+            self.hud_reference.value().start(self.boot.device())
+        if self.hud_reference and self.hud_ptr == 0:
+            self.hud_ptr = self.hud_reference.value().poll()
         if self.post_fx_requested and not self.post_fx_frames:
             self.post_fx_frames = PostFxFrames(self.boot.device())
             self.post_fx_frames.value().start(self.boot.device())
@@ -677,8 +697,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         frame.dt_ms = min(dt, 0.1) * 1000.0
         self.input_times.apply(frame)
         var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
+        var touches = self.touches.frame(frame.dt_ms)
         if self.console.open:
             input = GameInput()  # the keys are typing
+        input.touches = touches^
+        input.touch_ms = self.touches.now_ms()
         input.audio = self.audio_clock
         var intent = input.intent
         if self.photo.active:
@@ -829,6 +852,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.hud.value().set_font(self.boot.device(), self.font_data.copy())
+            var images = m.hud_images()
+            if len(images) > 1:
+                raise Error("GameMode.hud_images: at most one atlas, got " + String(len(images)))
+            if len(images) == 1:
+                self.hud.value().set_images(self.boot.device(), image_atlas_of(images[0]), images[0].pixels)
         if self.font_dirty and self.font_metrics:
             m.set_font_metrics(self.font_metrics.value())
             self.font_dirty = False
@@ -1014,8 +1042,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         return 1
 
 
-comptime App = AppOf[DemoMode, DefaultPasses]
-"""The shell the C-ABI exports: the demo game, the default passes."""
+comptime App = AppOf[ShellGame, DefaultPasses]
+"""The shell the C-ABI exports: the build's game (`ShellGame`: the demo game, or the editor in `build/editor.wasm`), the
+default passes."""
 
 
 def _app(handle: UInt64) -> Pointer[App, MutUntrackedOrigin]:
@@ -1255,6 +1284,28 @@ def app_sprites_pitch(app: UInt64) abi("C") -> UInt32:
     if not a[].sprite_reference:
         return 0
     return a[].sprite_reference.value().pitch()
+
+
+@export
+def app_hud_request(app: UInt64) abi("C"):
+    """Render the HUD image frame (app/hud_frame.mojo: images, nine-slice panels, progress bars, image buttons over a
+    3D scene; 480 x 270) for the pixel parity (#210)."""
+    _app(app)[].hud_requested = True
+
+
+@export
+def app_hud_ptr(app: UInt64) abi("C") -> UInt64:
+    """Address of the HUD image frame's pixels (RGBA8, rows of app_hud_pitch bytes), 0 until ready."""
+    return _app(app)[].hud_ptr
+
+
+@export
+def app_hud_pitch(app: UInt64) abi("C") -> UInt32:
+    """Bytes per row of the HUD image frame; 0 before app_hud_request has started it."""
+    var a = _app(app)
+    if not a[].hud_reference:
+        return 0
+    return a[].hud_reference.value().pitch()
 
 
 @export
@@ -1555,8 +1606,34 @@ def app_system_prefs(app: UInt64, reduce_motion: Int32, text_scale_pct: Int32, h
 
 @export
 def app_release_input(app: UInt64) abi("C"):
-    """The page lost focus: let go of every held key and button (their releases happen elsewhere and never arrive)."""
+    """The page lost focus: let go of every held key and button (their releases happen elsewhere and never arrive), and
+    cancel every finger still down."""
     _app(app)[].input.release_all()
+    _app(app)[].touches.release_all()
+
+
+@export
+def app_touch(app: UInt64, id: Int32, action: Int32, x: Float64, y: Float64, t_ms: Float64) abi("C"):
+    """One finger's change, for a game that wants raw touches (`app_touch_input`): `id` as the platform numbers it,
+    `action` 0 up, 1 down, 2 move, 3 cancel (ui/gesture.mojo TOUCH_*), the position in canvas pixels, `t_ms` ms into
+    the window of input the next frame consumes (-1: not known). The game reads them as `GameInput.touches`."""
+    _app(app)[].touches.record(Int(id), Int(action), x, y, t_ms)
+
+
+@export
+def app_touch_input(app: UInt64) abi("C") -> Int32:
+    """1 when the game wants every finger through `app_touch` (`GameMode.touch_input`) and no on-screen pad, else 0."""
+    var a = _app(app)
+    if not a[].game:
+        return 0
+    return 1 if a[].game.value().touch_input() else 0
+
+
+@export
+def app_touch_counts(app: UInt64) abi("C") -> Int64:
+    """Touch events accepted since the start, plus dropped (a full queue) times 2^20 and refused times 2^40 (checks)."""
+    var t = _app(app)[].touches.copy_counts()
+    return Int64(t[0] + (t[1] << 20) + (t[2] << 40))
 
 
 @export

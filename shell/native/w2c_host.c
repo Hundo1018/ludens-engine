@@ -705,6 +705,44 @@ static u32 frame(u64 app, f64 dt) {
 }
 
 #ifndef W2C_NO_MAIN /* shell/native/w2c_android.c includes this file for the imports and has its own entry point */
+/* LUDENS_TOUCH_SCRIPT=<file>: a module that wants raw touches (build/editor.wasm, step 2 of the A2 editor plan) fed the
+ * touch script's fingers through app_touch, one script frame per app_frame at 1/60 s, as scripts/touch_node.mjs does; prints
+ * {"shell":"wasm2c","wants":..,"state":<app_state>}. scripts/w2c_host.py --touch compares its `touch` with node's. */
+static int touch_main(u64 app, const char* path) {
+  FILE* f = fopen(path, "rb");
+  if (!f) {
+    fprintf(stderr, "cannot open %s\n", path);
+    return 1;
+  }
+  enum { MAX_EVENTS = 4096 };
+  static int fr[MAX_EVENTS], id[MAX_EVENTS], ph[MAX_EVENTS];
+  static double x[MAX_EVENTS], y[MAX_EVENTS], t[MAX_EVENTS];
+  int n = 0, last = 0;
+  char line[256];
+  while (fgets(line, sizeof line, f) && n < MAX_EVENTS) {
+    char* p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '#' || *p == '\n' || *p == '\r' || *p == 0) continue;
+    if (sscanf(p, "%d %d %d %lf %lf %lf", &fr[n], &id[n], &ph[n], &x[n], &y[n], &t[n]) != 6) {
+      fprintf(stderr, "%s: bad line: %s", path, line);
+      fclose(f);
+      return 1;
+    }
+    last = fr[n++];
+  }
+  fclose(f);
+  int frames = last + 30 > 240 ? last + 30 : 240;
+  for (int fi = 0, k = 0; fi < frames; fi++) {
+    for (; k < n && fr[k] == fi; k++) w2c_app_app_touch(&g_app, app, (u32)id[k], (u32)ph[k], x[k], y[k], t[k]);
+    frame(app, 1.0 / 60);
+  }
+  u32 len = w2c_app_app_state(&g_app, app);
+  u64 ptr = w2c_app_app_text_ptr(&g_app, app);
+  printf("{\"shell\":\"wasm2c\",\"events\":%d,\"wants\":%u,\"state\":%.*s}\n", n, w2c_app_app_touch_input(&g_app, app),
+         (int)len, (const char*)at(ptr));
+  return 0;
+}
+
 int main(int argc, char** argv) {
   int stats_frames = argc > 1 ? atoi(argv[1]) : 0;
   wasm_rt_init();
@@ -727,6 +765,7 @@ int main(int argc, char** argv) {
     fprintf(stderr, "app_set_mode failed\n");
     return 1;
   }
+  if (getenv("LUDENS_TOUCH_SCRIPT")) return touch_main(app, getenv("LUDENS_TOUCH_SCRIPT"));
   const u32 KEY = 1, DOWN = 1, UP = 0;
   w2c_app_app_input(&g_app, app, KEY, 68, DOWN, 0, 0, 0); /* D */
   u64 buf = w2c_app_mw_alloc(&g_app, 4800 * 2 * 4, 16);

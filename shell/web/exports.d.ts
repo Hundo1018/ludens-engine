@@ -30,6 +30,9 @@ export interface AppExports {
   app_sprites_request(app: bigint): void;
   app_sprites_ptr(app: bigint): bigint;
   app_sprites_pitch(app: bigint): number;
+  app_hud_request(app: bigint): void;
+  app_hud_ptr(app: bigint): bigint;
+  app_hud_pitch(app: bigint): number;
   app_post_fx_request(app: bigint): void;
   app_post_fx_ptr(app: bigint, which: number): bigint;
   app_post_fx_pitch(app: bigint): number;
@@ -58,6 +61,9 @@ export interface AppExports {
   app_load_autosave_state(app: bigint): number;
   app_system_prefs(app: bigint, reduce_motion: number, text_scale_pct: number, high_contrast: number): void;
   app_release_input(app: bigint): void;
+  app_touch(app: bigint, id: number, action: number, x: number, y: number, t_ms: number): void;
+  app_touch_input(app: bigint): number;
+  app_touch_counts(app: bigint): bigint;
   app_step(app: bigint, dt: number): number;
   app_configure(app: bigint, seed: bigint, scene_ptr: bigint, scene_len: bigint): number;
   app_state(app: bigint): number;

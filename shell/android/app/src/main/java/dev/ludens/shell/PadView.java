@@ -20,6 +20,45 @@ final class PadView extends View {
     private final Map<Integer, String> stickOf = new HashMap<>();
     private final Mouse mouse;
     Runnable captureChanged; // set by MainActivity: pointer capture began or ended
+    private Touch raw; // the game wants every finger (app_touch_input): no pad, each finger goes here
+
+    /** One finger's change for app_touch: 0 up, 1 down, 2 move, 3 cancel (ui/gesture.mojo TOUCH_*), window px. */
+    interface Touch {
+        void touch(int id, int action, float x, float y);
+    }
+
+    /** Raw fingers to `t` instead of the pad (null: the pad again). Fingers held on the pad are let go. */
+    void setRawTouch(Touch t) {
+        if (t != null) {
+            pad.release();
+            stickOf.clear();
+        }
+        raw = t;
+        invalidate();
+    }
+
+    // Every finger of the event, as the web shell sends pointer events (shell/web/app.ts attachInput's touchSend).
+    private void rawEvent(MotionEvent e) {
+        int act = e.getActionMasked(), i = e.getActionIndex();
+        switch (act) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                raw.touch(e.getPointerId(i), 1, e.getX(i), e.getY(i));
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int k = 0; k < e.getPointerCount(); k++) raw.touch(e.getPointerId(k), 2, e.getX(k), e.getY(k));
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                raw.touch(e.getPointerId(i), 0, e.getX(i), e.getY(i));
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                for (int k = 0; k < e.getPointerCount(); k++) raw.touch(e.getPointerId(k), 3, e.getX(k), e.getY(k));
+                break;
+            default:
+                break;
+        }
+    }
 
     /** A real mouse (Chromebook, DeX, a USB mouse): pointer position in window px, GLFW buttons, wheel. */
     interface Mouse {
@@ -113,6 +152,10 @@ final class PadView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return onMouse(e);
+        if (raw != null) {
+            rawEvent(e);
+            return true;
+        }
         shown = true;
         int act = e.getActionMasked(), i = e.getActionIndex();
         long now = e.getEventTime();
@@ -163,7 +206,7 @@ final class PadView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        if (!shown) return;
+        if (!shown || raw != null) return;
         for (VirtualPad.StickSpec s : pad.sticks) {
             VirtualPad.StickState st = pad.stick(s.id);
             float r = s.radius * dp;

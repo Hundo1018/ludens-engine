@@ -55,6 +55,7 @@ public class MainActivity extends GameActivity {
     static native void nativeNetConnecting();
     static native void nativeSvc(int kind, int id, int status, byte[] text);
     static native void nativeKeyboard(float height);
+    static native void nativeTouch(int id, int action, float x, float y);
 
     private PadView padView;
     private Haptics haptics;
@@ -64,10 +65,15 @@ public class MainActivity extends GameActivity {
     private Services services;
     private Pickers pickers;
     private TextInputView textInput;
+    private TouchScript touchScript; // extra ludens_touch (a base64 touch script): played into padView, a frame at a time
 
     @Override
     protected void onCreate(Bundle state) {
         nativeConfig(getIntent().getBooleanExtra("ludens_script", false), getIntent().getBooleanExtra("ludens_device_probe", false));
+        String touch = getIntent().getStringExtra("ludens_touch");
+        if (touch != null)
+            touchScript = new TouchScript(new String(android.util.Base64.decode(touch, android.util.Base64.DEFAULT),
+                java.nio.charset.StandardCharsets.UTF_8));
         haptics = new Haptics(this); // before super.onCreate: the game thread may ask for these as soon as it starts
         device = new Device(this);
         nativeOsProbe(getIntent().getIntExtra("ludens_os_probe", 0));
@@ -259,6 +265,34 @@ public class MainActivity extends GameActivity {
     public void textInputStart(float x, float y, float w, float h) { runOnUiThread(() -> textInput.start(x, y, w, h)); }
     public void textInputRect(float x, float y, float w, float h) { runOnUiThread(() -> textInput.rect(x, y, w, h)); }
     public void textInputEnd() { runOnUiThread(() -> textInput.end()); }
+
+    /** The game thread, once the game exists: whether it wants every finger (app_touch_input) instead of the pad. */
+    public void rawTouch(boolean on) {
+        runOnUiThread(() -> padView.setRawTouch(on ? (id, action, x, y) -> nativeTouch(id, action, x, y) : null));
+    }
+
+    /**
+     * The game thread, before it steps frame {@code f} of a touch-script launch (extra ludens_touch): that frame's
+     * fingers go into padView as MotionEvents on the UI thread, and this returns once they are queued for the game.
+     * Returns the script's frame count, 0 without a script.
+     */
+    public int touchFrame(int f) {
+        if (touchScript == null) return 0;
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                touchScript.frame(f, padView);
+            } finally {
+                done.countDown();
+            }
+        });
+        try {
+            done.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return touchScript.frames;
+    }
 
     @Override
     @SuppressWarnings("deprecation") // the pickers' startActivityForResult answers here

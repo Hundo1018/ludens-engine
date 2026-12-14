@@ -251,8 +251,11 @@ const inputMs = (t: number = performance.now()) => Math.max(0, t - inputWindowSt
 
 // Keyboard, mouse, touch and gamepads, all as the GLFW-coded events app_input takes, each with its time in the frame's window
 // (app_input_at, GameInput.press_ms). Returns the per-frame gamepad poll.
+// With `touch` (the game wants raw touches: app_touch_input, GameMode.touch_input) every finger goes there as
+// (pointerId, 0 up / 1 down / 2 move / 3 cancel, canvas x, y, ms) and no on-screen pad is shown.
 function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number, action: number, mods: number, x: number, y: number, ms: number) => void,
-                     releaseHeld: () => void): (dtMs: number) => void {
+                     releaseHeld: () => void,
+                     touchSend: ((id: number, action: number, x: number, y: number, ms: number) => void) | null = null): (dtMs: number) => void {
   const mods = (e: KeyboardEvent | MouseEvent) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
   // Space, the arrows and Tab scroll or move focus in a page; the game owns them while the page has focus.
   const GAME_CODES = new Set(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"]);
@@ -278,7 +281,7 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     lookEnd: () => { if (turning) { turning = false; send(EV.MOUSE_BUTTON, 0, ACTION.UP, 0, vx, vy, inputMs()); } },
   };
   const logged = (what: string) => { stats.padLog.push(what); if (stats.padLog.length > 64) stats.padLog.shift(); };
-  const touch = mountVirtualPad(canvas, DEFAULT_PAD, {
+  const touch = touchSend ? { release: () => {} } : mountVirtualPad(canvas, DEFAULT_PAD, {
     key: (code, down) => { logged(`${down ? "+" : "-"}${code}`); sink.key(code, down); },
     axis: (axis, value) => { logged(`a${axis}=${value}`); sink.axis!(VPAD_DEVICE, axis, value); },
     look: (dx, dy) => { logged("look"); sink.look(dx, dy); },
@@ -290,8 +293,19 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
   // The pointer in canvas pixels: the page may show the canvas smaller than its 960 x 540 backing store.
   const cx = (e: PointerEvent) => (e.offsetX * canvas.width) / (canvas.clientWidth || canvas.width);
   const cy = (e: PointerEvent) => (e.offsetY * canvas.height) / (canvas.clientHeight || canvas.height);
+  if (touchSend) { // raw fingers to the game: the same canvas pixels as the mouse
+    const finger = (action: number) => (e: PointerEvent) => {
+      if (!isTouch(e)) return;
+      e.preventDefault();
+      touchSend(e.pointerId, action, cx(e), cy(e), inputMs(e.timeStamp));
+    };
+    canvas.addEventListener("pointerdown", finger(1));
+    canvas.addEventListener("pointermove", finger(2));
+    canvas.addEventListener("pointerup", finger(0));
+    canvas.addEventListener("pointercancel", finger(3));
+  }
   canvas.addEventListener("pointermove", (e) => {
-    if (isTouch(e)) return; // the virtual pad has it
+    if (isTouch(e)) return; // the virtual pad (or the raw-touch listeners above) has it
     vx = cx(e); vy = cy(e);
     send(EV.CURSOR_POS, 0, 0, mods(e), vx, vy, inputMs(e.timeStamp));
   });
@@ -451,7 +465,9 @@ async function main() {
     else if (hiddenAt >= 0) { x.app_resume(app, performance.now() - hiddenAt); hiddenAt = -1; last = performance.now(); }
   });
   addEventListener("pagehide", () => { x.app_wall_clock(app, Date.now()); x.app_suspend(app, 2); });
-  const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app));
+  const rawTouch = x.app_touch_input(app) === 1;
+  const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app),
+    rawTouch ? (id, a, px, py, ms) => x.app_touch(app, id, a, px, py, ms) : null);
   let fillAudio: (() => void) | null = null;
   // Two keys pressed before the first start resolves must not start two contexts: both would render the same mixer.
   let starting = false;
@@ -667,6 +683,41 @@ async function spritePixelParity(x: AppExports, rt: any, app: bigint) {
   return { browser, stats, limits, ok };
 }
 
+// #210: the HUD image frame (app/hud_frame.mojo: images, nine-slice panels, progress bars, image buttons over a 3D
+// scene; 480 x 270) against build/hud_native.rgba, same tolerance row. More than 600 gold icon pixels (826 natively),
+// 7000 green bar pixels (10 035) and 2500 blue gem pixels (3 544) must be in the native frame, so a frame without
+// images cannot pass.
+async function hudPixelParity(x: AppExports, rt: any, app: bigint) {
+  const W = 480, H = 270;
+  x.app_hud_request(app);
+  for (let i = 0; i < 1200 && x.app_hud_ptr(app) === 0n; i++) await new Promise((r) => requestAnimationFrame(r));
+  const ptr = x.app_hud_ptr(app);
+  if (ptr === 0n) throw new Error("HUD image frame never completed");
+  const pitch = x.app_hud_pitch(app);
+  const web = rt.bytes(ptr, pitch * H).slice() as Uint8Array;
+  const native = new Uint8Array(await (await fetch("./hud_native.rgba")).arrayBuffer());
+  if (native.length !== W * H * 4) throw new Error("hud_native.rgba has the wrong size " + native.length);
+  let maxDelta = 0, over8 = 0, over32 = 0, gold = 0, green = 0, blue = 0;
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+    const a = y * pitch + xx * 4, b = (y * W + xx) * 4;
+    let d = 0;
+    for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(web[a + c] - native[b + c]));
+    if (d > maxDelta) maxDelta = d;
+    if (d > 8) over8++;
+    if (d > 32) over32++;
+    const r = native[b], g = native[b + 1], bl = native[b + 2];
+    if (r > 240 && g > 190 && g < 210 && bl < 20) gold++;
+    if (r < 60 && g > 170 && bl < 80) green++;
+    if (bl > 220 && r < 120 && g < 200) blue++;
+  }
+  const browser = navigator.userAgent.includes("Firefox") ? "firefox" : "chrome";
+  const table = await (await fetch("./pixel_tolerance.json")).json();
+  const limits = table[browser];
+  const stats = { maxDelta, fracOver8: over8 / (W * H), fracOver32: over32 / (W * H), goldPixels: gold, greenPixels: green, bluePixels: blue };
+  const ok = gold > 600 && green > 7000 && blue > 2500 && maxDelta <= limits.maxDelta && stats.fracOver8 <= limits.fracOver8 && stats.fracOver32 <= limits.fracOver32;
+  return { browser, stats, limits, ok };
+}
+
 // #139: the picture-effects frames (app/post_fx_frame.mojo, 480 x 270; 0 FXAA + bloom + grade, 1 MSAA 4x + bloom + grade)
 // against build/post_fx_native.rgba and build/post_fx_msaa_native.rgba, same tolerance row.
 async function postFxPixelParity(x: AppExports, rt: any, app: bigint, which: number) {
@@ -770,6 +821,9 @@ function selftest(x: AppExports, rt: any, app: bigint) {
         const sp = await spritePixelParity(x, rt, app);
         log.push(`2D pixel parity vs native (${sp.browser}): ${JSON.stringify(sp.stats)} limits ${JSON.stringify(sp.limits)}`);
         if (!sp.ok) return fail("2D pixels (sprites, tilemap, mesh, lights, normal map, shadows) differ from the native render beyond the tolerance row");
+        const hp = await hudPixelParity(x, rt, app);
+        log.push(`HUD image pixel parity vs native (${hp.browser}): ${JSON.stringify(hp.stats)} limits ${JSON.stringify(hp.limits)}`);
+        if (!hp.ok) return fail("HUD pixels (images, nine-slice panels, progress bars) differ from the native render beyond the tolerance row");
         for (const which of [0, 1]) {
           const pf = await postFxPixelParity(x, rt, app, which);
           log.push(`post fx frame ${which} pixel parity vs native (${pf.browser}): ${JSON.stringify(pf.stats)} limits ${JSON.stringify(pf.limits)}`);
