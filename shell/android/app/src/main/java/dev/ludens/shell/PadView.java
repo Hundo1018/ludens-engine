@@ -164,7 +164,7 @@ final class PadView extends View {
             case MotionEvent.ACTION_POINTER_DOWN: {
                 int id = e.getPointerId(i);
                 float x = e.getX(i), y = e.getY(i);
-                if (!downOnButton(id, x, y) && !downOnStick(id, x, y)) pad.lookDown(id, x / dp, y / dp, now);
+                if (!downOnButton(id, x, y) && !downOnStick(id, x, y, now)) pad.lookDown(id, x / dp, y / dp, now);
                 break;
             }
             case MotionEvent.ACTION_MOVE:
@@ -194,9 +194,9 @@ final class PadView extends View {
         return false;
     }
 
-    private boolean downOnStick(int id, float x, float y) {
+    private boolean downOnStick(int id, float x, float y, long now) {
         for (VirtualPad.StickSpec s : pad.sticks) {
-            if (inZone(s, x, y) && pad.stickDown(s.id, id, x / dp, y / dp)) {
+            if (inZone(s, x, y) && pad.stickDown(s.id, id, x / dp, y / dp, now)) {
                 stickOf.put(id, s.id);
                 return true;
             }
