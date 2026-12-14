@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import re
 import shutil
@@ -423,6 +424,23 @@ def os_input() -> dict:
 SEG = {"step": 1, "physics": 2, "frame": 8}  # app/frame_stats.mojo SEG_*; fields avg, p50, p95, p99, max, frames
 
 
+def touch_check(wasm: Path, script: Path) -> int:
+    """Step 2 of the A2 editor plan: the same fingers through app_touch under wasm2c (shell/native/w2c_host.c,
+    LUDENS_TOUCH_SCRIPT) and under node (scripts/touch_node.mjs) give the same gestures, camera and refusals."""
+    import ludens_wasm_rt
+    out = OUT / "touch"
+    b = build(wasm, False, out=out)
+    native = json.loads(sh([str(out / "app_native")], env={**os.environ, "LUDENS_TOUCH_SCRIPT": str(script)}).strip().splitlines()[-1])
+    node = json.loads(sh(["node", str(ROOT / "scripts/touch_node.mjs"), str(wasm), str(ludens_wasm_rt.HOST_MJS),
+                          str(DEPS / "wgpu-mojo"), str(DEPS / "miniaudio-mojo"), str(script)], cwd=ROOT).strip().splitlines()[-1])
+    same = native["state"]["touch"] == node["touch"]
+    t = node["touch"]
+    print(f"touch {script.name}: {native['events']} events, wasm2c (executable {b['exe_bytes']:,} bytes) and node: "
+          f"{'the same' if same else 'DIFFERENT'} report: {t['total']} gestures, {t['refused']} refused, camera {t['cam']}")
+    (out / "report.json").write_text(json.dumps({"wasm2c": native["state"]["touch"], "node": t, "same": same}, indent=1))
+    return 0 if same and native["wants"] == 1 else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wasm", type=Path, default=ROOT / "build/app.wasm")
@@ -441,7 +459,12 @@ def main() -> int:
     ap.add_argument("--os-input", action="store_true", help="only the directory list, dialog and text input imports "
                     "(app/os_input_probe.mojo, tests/test_os_input.mjs's checks); links the app objects of an earlier run")
     ap.add_argument("--adb", choices=sorted(ANDROID_ABIS), help="with --expect: run that ABI's executable through adb")
+    ap.add_argument("--touch", type=Path, help="only the touch script (tests/data/touch/*.txt) through app_touch: the module "
+                    "(--wasm, default build/editor.wasm) under wasm2c and under node must make the same touch report")
     a = ap.parse_args()
+    if a.touch:
+        wasm = a.wasm if a.wasm != ROOT / "build/app.wasm" else ROOT / "build/editor.wasm"
+        return touch_check(wasm, a.touch)
     if a.os_probe:
         r = os_probe()
         (OUT / "os_probe" / "report.json").write_text(json.dumps(r, indent=1))

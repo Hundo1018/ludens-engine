@@ -2,8 +2,8 @@
 
 Build and run: `pixi run -e wasm test-ui`."""
 from ui.gesture import (
-    DOUBLE_TAP, DRAG, DRAG_END, DRAG_START, GestureConfig, GestureEvent, GestureRecognizer, LONG_PRESS, PINCH, PINCH_END, PINCH_START,
-    TAP, Touch,
+    DOUBLE_TAP, DRAG, DRAG_END, DRAG_START, GestureConfig, GestureEvent, GestureRecognizer, LONG_PRESS, MAX_FINGERS, PINCH, PINCH_END,
+    PINCH_START, TAP, TOUCH_CANCEL, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP, Touch, TouchEvent,
 )
 
 
@@ -151,6 +151,106 @@ def main() raises:
     all += kinds(g.feed(List[Touch](), 200))
     all += kinds(g.feed(List[Touch](), 600))
     c.ok(all == "0 0 ", "a second tap far away is two TAPs, not a double (" + all + ")")
+
+    # ---- per finger (`touch`): ids, events inside one frame, cancel, limits
+    g = GestureRecognizer()
+    all = String()
+    all += kinds(g.touch(TouchEvent(7, TOUCH_DOWN, 30, 30, 1000)))
+    var up_same = g.touch(TouchEvent(7, TOUCH_UP, 31, 30, 1000))  # down and up at the same time (one frame)
+    all += kinds(up_same)
+    c.ok(all == "0 " and up_same[0].x == 31, "down and up in the same ms: one TAP where it lifted (" + all + ")")
+    all = String()
+    all += kinds(g.touch(TouchEvent(7, TOUCH_DOWN, 30, 30, 1100)))  # the id is reused after its lift
+    all += kinds(g.touch(TouchEvent(7, TOUCH_UP, 30, 30, 1150)))
+    c.ok(all == "0 " and g.fingers() == 0, "a reused id is a new finger: another TAP (" + all + ")")
+
+    g = GestureRecognizer()
+    all = String()
+    all += kinds(g.touch(TouchEvent(1, TOUCH_DOWN, 100, 100, 0)))
+    all += kinds(g.touch(TouchEvent(2, TOUCH_DOWN, 200, 100, 0)))
+    all += kinds(g.touch(TouchEvent(1, TOUCH_MOVE, 50, 100, 16)))
+    all += kinds(g.touch(TouchEvent(2, TOUCH_MOVE, 250, 100, 16)))
+    all += kinds(g.touch(TouchEvent(2, TOUCH_UP, 250, 100, 32)))
+    all += kinds(g.touch(TouchEvent(1, TOUCH_UP, 50, 100, 33)))
+    c.ok(all == "5 6 6 7 ", "two ids: PINCH_START, two PINCH, PINCH_END, the last finger makes nothing (" + all + ")")
+
+    g = GestureRecognizer()
+    _ = g.touch(TouchEvent(1, TOUCH_DOWN, 100, 100, 0))
+    var ev2 = g.touch(TouchEvent(2, TOUCH_DOWN, 200, 100, 0))
+    ev2 = g.touch(TouchEvent(1, TOUCH_MOVE, 50, 100, 16))
+    c.ok(len(ev2) == 1 and ev2[0].kind == PINCH and ev2[0].scale == 1.5 and ev2[0].dx == -25, "pinch scale 150/100 and the midpoint moved -25")
+
+    g = GestureRecognizer()
+    all = String()
+    _ = g.touch(TouchEvent(4, TOUCH_DOWN, 10, 10, 0))
+    all += kinds(g.touch(TouchEvent(4, TOUCH_MOVE, 40, 10, 16)))
+    all += kinds(g.touch(TouchEvent(4, TOUCH_CANCEL, 40, 10, 32)))
+    c.ok(all == "2 3 4 " and g.fingers() == 0, "a cancelled drag ends with DRAG_END (" + all + ")")
+    g = GestureRecognizer()
+    all = String()
+    _ = g.touch(TouchEvent(4, TOUCH_DOWN, 10, 10, 0))
+    all += kinds(g.touch(TouchEvent(4, TOUCH_CANCEL, 10, 10, 50)))
+    c.ok(all == "", "a cancelled touch is not a tap (" + all + ")")
+    g = GestureRecognizer()
+    all = String()
+    _ = g.touch(TouchEvent(1, TOUCH_DOWN, 100, 100, 0))
+    _ = g.touch(TouchEvent(2, TOUCH_DOWN, 200, 100, 0))
+    all += kinds(g.touch(TouchEvent(1, TOUCH_CANCEL, 100, 100, 20)))
+    all += kinds(g.touch(TouchEvent(2, TOUCH_MOVE, 260, 100, 40)))
+    all += kinds(g.touch(TouchEvent(3, TOUCH_DOWN, 300, 100, 50)))  # a new finger while a cancelled one is still down
+    all += kinds(g.touch(TouchEvent(3, TOUCH_UP, 300, 100, 60)))
+    all += kinds(g.touch(TouchEvent(2, TOUCH_UP, 260, 100, 80)))
+    c.ok(all == "7 ", "one finger of a pinch cancelled: PINCH_END, then nothing until all are up (" + all + ")")
+    all = String()
+    all += kinds(g.touch(TouchEvent(2, TOUCH_DOWN, 50, 50, 100)))
+    all += kinds(g.touch(TouchEvent(2, TOUCH_UP, 50, 50, 150)))
+    c.ok(all == "0 ", "after all are up, a tap works again (" + all + ")")
+
+    g = GestureRecognizer()
+    for i in range(MAX_FINGERS + 2):
+        _ = g.touch(TouchEvent(i, TOUCH_DOWN, Float32(20 * i), 10, 0))
+    c.ok(g.fingers() == MAX_FINGERS and g.refused == 2, "12 fingers down: 10 kept, 2 refused (" + String(g.refused) + ")")
+    _ = g.touch(TouchEvent(11, TOUCH_MOVE, 5, 5, 10))  # the refused finger moves and lifts: refused again
+    _ = g.touch(TouchEvent(11, TOUCH_UP, 5, 5, 20))
+    _ = g.touch(TouchEvent(3, TOUCH_DOWN, 5, 5, 20))  # a down for an id that is down
+    _ = g.touch(TouchEvent(3, 9, 5, 5, 20))  # no such phase
+    c.ok(g.refused == 6 and g.fingers() == MAX_FINGERS, "unknown id moves and lifts, a second down, a bad phase: refused (" + String(g.refused) + ")")
+    all = String()
+    for i in range(MAX_FINGERS):
+        all += kinds(g.touch(TouchEvent(i, TOUCH_UP, Float32(20 * i), 10, 30)))
+    c.ok(g.fingers() == 0 and all.startswith("6 ") and all.endswith("7 "), "ten lifts: the pinch follows the first two left, then ends (" + all + ")")
+
+    # long press reported by tick with no event; a lift after it is not a tap
+    g = GestureRecognizer()
+    all = String()
+    _ = g.touch(TouchEvent(1, TOUCH_DOWN, 10, 10, 0))
+    all += kinds(g.tick(400))
+    all += kinds(g.tick(520))
+    all += kinds(g.touch(TouchEvent(1, TOUCH_UP, 10, 10, 700)))
+    c.ok(all == "1 ", "tick: LONG_PRESS at 520 ms, the lift makes nothing (" + all + ")")
+
+    # the same events batched differently (two per call or one per call) give the same gestures
+    var a = GestureRecognizer()
+    var b = GestureRecognizer()
+    var ka = String()
+    var kb = String()
+    var evs = List[TouchEvent]()
+    evs.append(TouchEvent(1, TOUCH_DOWN, 100, 100, 0))
+    for k in range(1, 30):
+        evs.append(TouchEvent(1, TOUCH_MOVE, Float32(100 + 3 * k), Float32(100 + k), 4 * k))
+        if k == 10:
+            evs.append(TouchEvent(2, TOUCH_DOWN, 300, 120, 4 * k))
+        if k > 10:
+            evs.append(TouchEvent(2, TOUCH_MOVE, Float32(300 + 2 * k), 120, 4 * k))
+    evs.append(TouchEvent(1, TOUCH_UP, 190, 130, 130))
+    evs.append(TouchEvent(2, TOUCH_UP, 360, 120, 130))
+    for i in range(len(evs)):
+        ka += kinds(a.touch(evs[i]))
+        if i % 3 == 2:
+            ka += kinds(a.tick(evs[i].t_ms))
+    for e in evs:
+        kb += kinds(b.touch(e))
+    c.ok(ka == kb and ka.startswith("2 3 3"), "ticks between events change nothing (" + String(ka.byte_length()) + " bytes)")
 
     print("ui_gesture:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:

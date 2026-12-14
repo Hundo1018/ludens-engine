@@ -330,6 +330,14 @@ generated corrupted lines, 2905 refused, none leaving a change behind, the 58 th
 refused line, play, seek, stop); the page's hash `97b81d951dc7411c` (wasm64) equals the hash `ludens-core script` gives
 on the journal (native), and the 8135-byte scene `save` wrote equals the one `ludens-core` wrote, byte for byte.
 
+Touch (step 2): the module asks the shells for raw fingers (`GameMode.touch_input`, docs/input.md "Raw touches") and
+recognizes gestures itself: one finger dragged turns the orbit camera, two fingers pinch to zoom and move together to
+pan; taps and long presses are logged until the A2 screens use them. `state().touch` has the gestures and the camera.
+The shared script `tests/data/touch/editor_gestures.txt` (70 events: taps, a long press, drags, pinches, a finger down
+and up in one frame, a reused id, a cancelled drag, ten fingers and an eleventh, events no touch screen sends) gives 45
+gestures and the camera `[-0.92, 0.59, 31.43, ...]` bit for bit natively (`tests/editor_touch.mojo`), in the wasm64
+module under node and wasm2c, and in Chrome through real touch events.
+
 ## Build and run
 
 ```

@@ -251,8 +251,11 @@ const inputMs = (t: number = performance.now()) => Math.max(0, t - inputWindowSt
 
 // Keyboard, mouse, touch and gamepads, all as the GLFW-coded events app_input takes, each with its time in the frame's window
 // (app_input_at, GameInput.press_ms). Returns the per-frame gamepad poll.
+// With `touch` (the game wants raw touches: app_touch_input, GameMode.touch_input) every finger goes there as
+// (pointerId, 0 up / 1 down / 2 move / 3 cancel, canvas x, y, ms) and no on-screen pad is shown.
 function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number, action: number, mods: number, x: number, y: number, ms: number) => void,
-                     releaseHeld: () => void): (dtMs: number) => void {
+                     releaseHeld: () => void,
+                     touchSend: ((id: number, action: number, x: number, y: number, ms: number) => void) | null = null): (dtMs: number) => void {
   const mods = (e: KeyboardEvent | MouseEvent) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
   // Space, the arrows and Tab scroll or move focus in a page; the game owns them while the page has focus.
   const GAME_CODES = new Set(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"]);
@@ -278,7 +281,7 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     lookEnd: () => { if (turning) { turning = false; send(EV.MOUSE_BUTTON, 0, ACTION.UP, 0, vx, vy, inputMs()); } },
   };
   const logged = (what: string) => { stats.padLog.push(what); if (stats.padLog.length > 64) stats.padLog.shift(); };
-  const touch = mountVirtualPad(canvas, DEFAULT_PAD, {
+  const touch = touchSend ? { release: () => {} } : mountVirtualPad(canvas, DEFAULT_PAD, {
     key: (code, down) => { logged(`${down ? "+" : "-"}${code}`); sink.key(code, down); },
     axis: (axis, value) => { logged(`a${axis}=${value}`); sink.axis!(VPAD_DEVICE, axis, value); },
     look: (dx, dy) => { logged("look"); sink.look(dx, dy); },
@@ -290,8 +293,19 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
   // The pointer in canvas pixels: the page may show the canvas smaller than its 960 x 540 backing store.
   const cx = (e: PointerEvent) => (e.offsetX * canvas.width) / (canvas.clientWidth || canvas.width);
   const cy = (e: PointerEvent) => (e.offsetY * canvas.height) / (canvas.clientHeight || canvas.height);
+  if (touchSend) { // raw fingers to the game: the same canvas pixels as the mouse
+    const finger = (action: number) => (e: PointerEvent) => {
+      if (!isTouch(e)) return;
+      e.preventDefault();
+      touchSend(e.pointerId, action, cx(e), cy(e), inputMs(e.timeStamp));
+    };
+    canvas.addEventListener("pointerdown", finger(1));
+    canvas.addEventListener("pointermove", finger(2));
+    canvas.addEventListener("pointerup", finger(0));
+    canvas.addEventListener("pointercancel", finger(3));
+  }
   canvas.addEventListener("pointermove", (e) => {
-    if (isTouch(e)) return; // the virtual pad has it
+    if (isTouch(e)) return; // the virtual pad (or the raw-touch listeners above) has it
     vx = cx(e); vy = cy(e);
     send(EV.CURSOR_POS, 0, 0, mods(e), vx, vy, inputMs(e.timeStamp));
   });
@@ -451,7 +465,9 @@ async function main() {
     else if (hiddenAt >= 0) { x.app_resume(app, performance.now() - hiddenAt); hiddenAt = -1; last = performance.now(); }
   });
   addEventListener("pagehide", () => { x.app_wall_clock(app, Date.now()); x.app_suspend(app, 2); });
-  const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app));
+  const rawTouch = x.app_touch_input(app) === 1;
+  const pollPads = attachInput(canvas, (k, key, a, m, px, py, ms) => x.app_input_at(app, k, key, a, m, px, py, ms), () => x.app_release_input(app),
+    rawTouch ? (id, a, px, py, ms) => x.app_touch(app, id, a, px, py, ms) : null);
   let fillAudio: (() => void) | null = null;
   // Two keys pressed before the first start resolves must not start two contexts: both would render the same mixer.
   let starting = false;
