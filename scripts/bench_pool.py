@@ -19,6 +19,7 @@ import ludens_wasm_rt
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import native_libs  # noqa: E402
 from bench import build, parallel_engine  # noqa: E402
 
 SIZES = [(1000, 30), (10000, 10)]
@@ -64,6 +65,7 @@ def main() -> int:
     workers = [int(w) for w in args.workers.split(",")]
     subprocess.run(["bash", "scripts/deps.sh"], cwd=ROOT, check=True)
     lib = pool_lib()
+    native_libs.build_all()  # libwasmrt_math.a etc., which wasm.toml's [native] section names
     build("--target", "native", "-o", "build/bench_pool", engine=parallel_engine(), entry="app/bench_pool.mojo")
     build("--lib", str(lib), "--threads", "-o", "build/bench_pool_threads.wasm", "--export", "bench_*",
           entry="app/bench_pool.mojo")
