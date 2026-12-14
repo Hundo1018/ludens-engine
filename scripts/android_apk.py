@@ -431,6 +431,8 @@ def run_telemetry_only() -> dict:
     def logcat() -> str:
         return dump_logcat(adb, "-s", "ludens:*", "wgpu:*", "AndroidRuntime:E")
 
+    # a run before this one may have left the release bundle's APK, signed with the upload key: another signature
+    subprocess.run([adb, "uninstall", APP_ID], capture_output=True, check=False)
     sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
     sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
