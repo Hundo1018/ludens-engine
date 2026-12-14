@@ -107,6 +107,7 @@ def network_hosts(root: Path, t: dict) -> tuple[bool, str]:
                 continue
             for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
                 for host in URL.findall(line):
+                    host = host.rstrip(".")  # the full stop of a sentence that ends with a URL
                     if host in ("schemas.android.com", "www.w3.org"):  # XML namespaces, not requests
                         continue
                     seen.setdefault(host, []).append(f"{p.relative_to(root)}:{n}")
@@ -244,7 +245,8 @@ def selftest() -> int:
         (r / "compliance/common.toml").write_text('[[item]]\nid = "a"\ntitle = "t"\nkind = "auto"\ncheck = "network_hosts"\n'
                                                   '[[item]]\nid = "m"\ntitle = "sign me"\nkind = "manual"\n')
         (r / "compliance/x.toml").write_text('name = "x"\ninclude = ["common"]\nhosts = ["ok.example"]\n')
-        (r / "shell/web/a.ts").write_text('const u = "wss://ok.example/x";\nfetch("https://evil.example/t");\n')
+        (r / "shell/web/a.ts").write_text('const u = "wss://ok.example/x";\nfetch("https://evil.example/t");\n'
+                                          '// a sentence that ends at http://ok.example.\n')
         (r / "platform/telemetry.mojo").write_text("comptime EV_A: Int = 1\ncomptime EV_GAME_FIRST: Int = 256\n")
         (r / "platform/new.mojo").write_text("")
         (r / "compliance/privacy.toml").write_text('[telemetry]\nEV_A = "a"\n[local]\n"platform/telemetry.mojo" = "x"\n')
