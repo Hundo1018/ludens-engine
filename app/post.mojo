@@ -53,8 +53,8 @@ from wgpu.bind_group import BindGroup, BindGroupLayout
 from wgpu.sampler import Sampler
 from wgpu.texture import Texture, TextureView
 
-comptime FRAME_FLOATS = 96  # res (4), camera (16), t (4), user (4), lens (4), the previous camera (16), fx (4), vol (8),
-# tone (4), ao (4), ssr (4), bokeh (8), streak (8), transition (8)
+comptime FRAME_FLOATS = 104  # res (4), camera (16), t (4), user (4), lens (4), the previous camera (16), fx (4), vol (8),
+# tone (4), ao (4), ssr (4), bokeh (8), streak (8), transition (8), clouds (8)
 comptime FRAME_BYTES = FRAME_FLOATS * 4
 
 comptime FRAME_WGSL = """
@@ -83,6 +83,8 @@ struct Frame {
   stint : vec4<f32>,  // app/lens.mojo AnamorphicStreak: the streak's colour (rgb), unused
   xfade : vec4<f32>,  // app/transition_post.mojo: kind, progress, the cross-fade's step, unused (game/transition.mojo uniforms)
   xcol : vec4<f32>,   // app/transition_post.mojo: the fade colour (rgb), the wipe's angle (rad)
+  cloud : vec4<f32>,  // app/clouds.mojo: coverage (0 off), base (m), top (m), extinction per metre in a full cloud
+  cloud2 : vec4<f32>, // app/clouds.mojo: feature size (m), wind x, wind z (m/s), farthest distance (m)
 };
 """
 

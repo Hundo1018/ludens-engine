@@ -68,6 +68,15 @@ def main() -> int:
     r = subprocess.run([str(ROOT / "build/hud_pixels"), str(ROOT / "build/hud_native.rgba")],
                        capture_output=True, text=True, env=env, check=False)
     print((r.stdout + r.stderr).strip()[-600:])
+    if r.returncode:
+        return r.returncode
+    # #141: the tier 3 scenes (app/tier3_frame.mojo: mesh LOD, volumetric fog, probes), 320 x 180 each, into build/tier3_native/
+    entry_build("app/tier3_pixels.mojo", [eng, wg, ma, Path(".")], [eng, wg, ma, ma / "examples/web", ROOT / "app", ROOT],
+                "--target", "native", "-o", "build/tier3_pixels")
+    (ROOT / "build/tier3_native").mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([str(ROOT / "build/tier3_pixels"), str(ROOT / "build/tier3_native")],
+                       capture_output=True, text=True, env=env, check=False)
+    print((r.stdout + r.stderr).strip()[-900:])
     return r.returncode
 
 

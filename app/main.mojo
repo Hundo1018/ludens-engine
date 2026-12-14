@@ -64,6 +64,7 @@ from geometry.vec import Vec3
 from reference import Reference, fill
 from particle_frame import ParticleReference
 from tier2_frame import Tier2Reference
+from tier3_frame import Tier3Frames
 from sprite_frame import SpriteReference
 from sprite_bench import SpriteBench
 from hud_frame import HudImageReference
@@ -122,6 +123,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var tier2_reference: Optional[Tier2Reference]  # #140: terrain, decals and trails, for the pixel parity
     var tier2_requested: Bool
     var tier2_ptr: UInt64
+    var tier3: Optional[Tier3Frames]  # #141: mesh LOD, volumetric fog and probe frames, pixel rows and frame times
+    var tier3_scene: Int  # the pending request's scene, -1 when none
+    var tier3_w: UInt32
+    var tier3_h: UInt32
+    var tier3_frames: Int
+    var tier3_ptr: UInt64
+    var tier3_failed: Bool
     var sprite_reference: Optional[SpriteReference]  # #191: the 2D frame of the pixel parity
     var sprites_requested: Bool
     var sprites_ptr: UInt64
@@ -235,6 +243,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tier2_reference = None
         self.tier2_requested = False
         self.tier2_ptr = 0
+        self.tier3 = None
+        self.tier3_scene = -1
+        self.tier3_w = 0
+        self.tier3_h = 0
+        self.tier3_frames = 0
+        self.tier3_ptr = 0
+        self.tier3_failed = False
         self.sprite_reference = None
         self.sprites_requested = False
         self.sprites_ptr = 0
@@ -346,6 +361,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tier2_reference = move.tier2_reference^
         self.tier2_requested = move.tier2_requested
         self.tier2_ptr = move.tier2_ptr
+        self.tier3 = move.tier3^
+        self.tier3_scene = move.tier3_scene
+        self.tier3_w = move.tier3_w
+        self.tier3_h = move.tier3_h
+        self.tier3_frames = move.tier3_frames
+        self.tier3_ptr = move.tier3_ptr
+        self.tier3_failed = move.tier3_failed
         self.sprite_reference = move.sprite_reference^
         self.sprites_requested = move.sprites_requested
         self.sprites_ptr = move.sprites_ptr
@@ -484,6 +506,18 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.tier2_reference.value().start(self.boot.device())
         if self.tier2_reference and self.tier2_ptr == 0:
             self.tier2_ptr = self.tier2_reference.value().poll()
+        if self.tier3_scene >= 0:
+            var scene = self.tier3_scene
+            self.tier3_scene = -1
+            try:
+                if not self.tier3:
+                    self.tier3 = Tier3Frames(self.boot.device())
+                self.tier3.value().render(self.boot.device(), scene, self.tier3_w, self.tier3_h, self.tier3_frames)
+            except e:
+                print("tier3:", e)
+                self.tier3_failed = True
+        if self.tier3 and self.tier3_ptr == 0 and not self.tier3_failed:
+            self.tier3_ptr = self.tier3.value().poll()
         if self.sprites_requested and not self.sprite_reference:
             self.sprite_reference = SpriteReference(self.boot.device())
             self.sprite_reference.value().start(self.boot.device())
@@ -1379,6 +1413,42 @@ def app_tier2_pitch(app: UInt64) abi("C") -> UInt32:
     if not a[].tier2_reference:
         return 0
     return a[].tier2_reference.value().pitch()
+
+
+@export
+def app_tier3_request(app: UInt64, scene: UInt32, w: UInt32, h: UInt32, frames: UInt32) abi("C"):
+    """Draw tier 3 scene `scene` (app/tier3_frame.mojo: 0 .. 8) `frames` times at w x h on the next frame, then read the
+    last one back (#141). Releases the previous read-back. Time it from here to app_tier3_ptr turning non-zero."""
+    var a = _app(app)
+    if a[].tier3 and a[].tier3_ptr != 0:
+        a[].tier3.value().release()
+    a[].tier3_ptr = 0
+    a[].tier3_failed = False
+    a[].tier3_scene = Int(scene)
+    a[].tier3_w = w
+    a[].tier3_h = h
+    a[].tier3_frames = Int(frames)
+
+
+@export
+def app_tier3_ptr(app: UInt64) abi("C") -> UInt64:
+    """Address of the requested tier 3 frame's pixels (RGBA8, rows of app_tier3_pitch bytes), 0 until ready."""
+    return _app(app)[].tier3_ptr
+
+
+@export
+def app_tier3_pitch(app: UInt64) abi("C") -> UInt32:
+    """Bytes per row of the last tier 3 frame; 0 before the first request has run."""
+    var a = _app(app)
+    if not a[].tier3:
+        return 0
+    return a[].tier3.value().pitch()
+
+
+@export
+def app_tier3_failed(app: UInt64) abi("C") -> UInt32:
+    """1 when the last tier 3 request raised (the message went to the console), else 0."""
+    return UInt32(1) if _app(app)[].tier3_failed else UInt32(0)
 
 
 @export

@@ -179,6 +179,16 @@ jobs:
           export GECKODRIVER="${GECKOWEBDRIVER:+$GECKOWEBDRIVER/geckodriver}"
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm web-check
+      - name: "Tier 3 frames (#141): native against each browser, per scene, edge and flat pixels"
+        if: matrix.group == 'c'
+        run: pixi run -e wasm tier3-web
+      - name: Tier 3 pictures (native, browsers, differences)
+        if: matrix.group == 'c' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tier3-web
+          path: build/shots/tier3_web/
+          if-no-files-found: ignore
 
       - name: Demo game in headless Chrome (software WebGPU), frames checked
         if: matrix.group == 'c'
