@@ -878,8 +878,9 @@ static void step(struct android_app* a) {
   if (g_console_frame < 0 && w2c_app_app_telemetry(&g_app, g_id, -1) == 1) g_console_wait++;
   if (g_console_frame && (g_frames == g_console_frame || (g_console_frame < 0 && g_console_wait == -g_console_frame))) {
     g_console_frame = 0;
-    LOG("console: %s (frame %d)", g_console, g_frames);
-    w2c_app_app_console(&g_app, g_id, str_in(g_console), strlen(g_console));
+    LOG("console: %s (frame %d, %d frames with telemetry on)", g_console, g_frames, g_console_wait);
+    int crc = (int)w2c_app_app_console(&g_app, g_id, str_in(g_console), strlen(g_console));
+    LOG("console: %s answered %d", g_console, crc); /* not reached when the line traps (crash) */
   }
   if (tel_collector_set()) { /* android_apk.py follows telemetry here (#147): logged when the choice changes, when the
                                  consent screen opens or closes (looked at every 30 frames) and every 300 frames */

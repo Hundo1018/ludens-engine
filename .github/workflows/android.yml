@@ -121,6 +121,10 @@ jobs:
           path: ~/.gradle/caches/modules-2
           key: gradle-${{ runner.os }}-${{ hashFiles('shell/android/**/*.gradle.kts', 'shell/android/gradle.properties', 'scripts/android_apk.py') }}
           restore-keys: gradle-${{ runner.os }}-
+      # target-parity's `ludens build` (release: no in-game console) writes over build/app.wasm; the telemetry check
+      # crashes the app through the console's `crash` line, so it runs on an APK of the w2c job's debug module (#147).
+      - name: Keep the debug app.wasm
+        run: cp build/app.wasm build/app_debug.wasm
       - name: "ludens build --target android in a project (#15): the APK and the signed bundle with the scene's assets byte for byte as the web build's; node's hashes after 240 and 300 frames (SDK, Gradle and wgpu-native fetched and hash-checked; a throwaway upload key)"
         env:
           # A made-up Play Games project id: Play Games starts and every request is answered (with errors, no account)
@@ -144,9 +148,11 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
+          # then an APK of the debug module: telemetry, consent and the crash report (#147; the release APK has no console);
           # then the editor's APK: the touch script as MotionEvents; its state against node's in the emulator's window
           script: |
-            pixi run -e wasm android-apk -- --no-build --run --aab --permissions location_precise,notifications --expect build/w2c/report.json --expect-300 build/node300.json
+            pixi run -e wasm android-apk -- --no-build --run --aab --skip-telemetry --permissions location_precise,notifications --expect build/w2c/report.json --expect-300 build/node300.json
+            pixi run -e wasm android-apk -- --wasm build/app_debug.wasm --run --telemetry-only
             pixi run -e wasm android-apk -- --wasm build/editor.wasm --run --touch tests/data/touch/editor_gestures.txt
       - uses: actions/upload-artifact@v4
         if: always()
@@ -158,6 +164,7 @@ jobs:
             build/android/screen_resumed.png
             build/android/licenses.png
             build/android/consent.png
+            build/android/logcat_telemetry.txt
             build/android/telemetry/*.bin
             build/android/logcat.txt
             build/android/vibrator.txt
@@ -177,6 +184,7 @@ jobs:
             build/android/ludens-release.aab
             build/android/logcat_release.txt
             build/android/report.json
+            build/android/report_telemetry.json
             build/android/play_policy.json
             build/android/touch.json
             build/android/touch.png
