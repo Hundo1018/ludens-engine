@@ -96,6 +96,13 @@ trait GameMode(Movable, Deinitable):
         """One fixed tick. `intent` holds the latest axes and every key that went down since the previous tick."""
         pass
 
+    def fixed_tick_input(mut self, mut input: GameInput) raises:
+        """One fixed tick reading the game's own actions by name (#209): `input` is the frame's `GameInput` through
+        game/game_loop.mojo `InputLatch`, so an action's `pressed` / `released` edge from a frame that ran no tick reaches
+        the next tick, and only that one; `take` and `push_context` / `pop_context` work as in `step_input`. The default
+        passes `input.intent` to `fixed_tick`, so a game that implements only `fixed_tick` runs as before."""
+        self.fixed_tick(input.intent)
+
     def end_frame(mut self, frame_dt: Float64) raises:
         """Once per display frame after its ticks (not while paused)."""
         pass

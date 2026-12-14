@@ -13,6 +13,12 @@
  * load and the game goes on
  * as in a normal launch. Every 300 frames logcat gets `LUDENS_STATS {...}`: input, sound, vibration and frame counts.
  *
+ * Background (#199): onPause calls app_suspend(1) after app_wall_clock, so the game pauses and writes its autosave as
+ * on the web's hidden page (logcat `LUDENS_SUSPEND {...}` with the hash after it); onResume calls app_resume with the
+ * time away (`LUDENS_RESUME`). Launched with the boolean extra ludens_restore, the game asks for its autosave at frame
+ * RESTORE_FRAME and logcat gets `LUDENS_RESTORE {"state":2,"hash":...}` once it is loaded (android_apk.py compares the
+ * hash with the one written at the suspend of the previous process).
+ *
  * The haptics imports (os_dev_state / caps / permission_request / vibrate / vibrate_wave / rumble) call Haptics.java
  * through MainActivity: the phone's motor with its strength per step where it has amplitude control, gamepad rumble.
  *
@@ -67,6 +73,10 @@ static char g_files_dir[512]; /* the app's private files directory */
 static u64 g_inputs;  /* app_input events sent, all sources */
 static int g_touch_frames; /* a touch-script launch (extra ludens_touch): its frame count, from MainActivity.touchFrame */
 static int g_touch_done;
+static int g_restore;    /* this launch loads the autosave (extra ludens_restore, #199): 1 to ask, 2 waiting, 3 done */
+static int g_suspended;  /* app_suspend was called and app_resume is owed */
+static u64 g_hidden_ns;  /* clock at the suspend */
+#define RESTORE_FRAME 5   /* the autosave slot's first read (start_game) has come back by then */
 
 /* ---- input from the Java side (UI thread) ------------------------------------------------------------------- */
 
@@ -96,6 +106,11 @@ JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeConfig(JNIEnv* e
   (void)env, (void)c;
   g_script = script ? 1 : 0;
   g_probe = probe ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeRestore(JNIEnv* env, jclass c, jboolean restore) {
+  (void)env, (void)c;
+  g_restore = restore ? 1 : 0;
 }
 
 JNIEXPORT void JNICALL Java_dev_ludens_shell_MainActivity_nativeOsProbe(JNIEnv* env, jclass c, jint phase) {
@@ -649,12 +664,27 @@ static void pause_app(void) {
   release_pads();
   w2c_app_app_release_input(&g_app, g_id);
   audio_close();
+  /* The game pauses and writes its autosave now: after onPause the process may be killed without another call (#199). */
+  struct timespec wall;
+  clock_gettime(CLOCK_REALTIME, &wall);
+  w2c_app_app_wall_clock(&g_app, g_id, (f64)wall.tv_sec * 1000.0 + (f64)(wall.tv_nsec / 1000000));
+  int wrote = (int)w2c_app_app_suspend(&g_app, g_id, 1);
+  g_suspended = 1;
+  g_hidden_ns = mono_ns();
+  LOG("LUDENS_SUSPEND {\"reason\":1,\"wrote\":%d,\"frame\":%d,\"hash\":\"%llu\",\"fileWrites\":%d,\"fileErrors\":%d}", wrote,
+      g_frames, (unsigned long long)w2c_app_app_game_hash(&g_app, g_id), file_writes, file_errors);
 }
 
 static void resume_app(struct android_app* a) {
   if (!g_paused || !g_id || !a->window) return;
   g_paused = 0;
   g_last_ns = mono_ns(); /* the time away is not game time */
+  if (g_suspended) {
+    f64 hidden_ms = (f64)(g_last_ns - g_hidden_ns) / 1e6;
+    w2c_app_app_resume(&g_app, g_id, hidden_ms);
+    g_suspended = 0;
+    LOG("LUDENS_RESUME {\"hiddenMs\":%.0f,\"frame\":%d}", hidden_ms, g_frames);
+  }
   audio_open();
 }
 
@@ -802,6 +832,18 @@ static void step(struct android_app* a) {
     load_assets(a);
   }
   if (g_script && g_frames > SCRIPT_END) net_test_step();
+  if (g_restore == 1 && g_frames >= RESTORE_FRAME) {
+    int rc = (int)w2c_app_app_load_autosave(&g_app, g_id);
+    g_restore = rc == 0 ? 2 : 3;
+    if (rc != 0) LOG("LUDENS_RESTORE {\"state\":-2,\"asked\":%d}", rc);
+  } else if (g_restore == 2) {
+    int st = (int)w2c_app_app_load_autosave_state(&g_app, g_id);
+    if (st != 1) {
+      g_restore = 3;
+      LOG("LUDENS_RESTORE {\"state\":%d,\"frame\":%d,\"hash\":\"%llu\"}", st, g_frames,
+          (unsigned long long)w2c_app_app_game_hash(&g_app, g_id));
+    }
+  }
   audio_fill();
   if (g_frames % STATS_EVERY == 0) stats();
 }

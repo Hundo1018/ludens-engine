@@ -98,7 +98,7 @@ or commit them.
 | Asset import rules (triangles, bones, texture size, names) and per-platform variants | `docs/asset-rules.md` | `scripts/assets/validate.py`, `asset_rules.toml` in the game |
 | Licenses of what a build ships (THIRD_PARTY_NOTICES.txt), Spine / DragonBones data | `docs/third-party.md` | `scripts/third_party.py` |
 | Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
-| Fixed step, interpolation between ticks, pause states, slow motion | `docs/game-loop.md` | `game/game_loop.mojo` (`GameLoop`, `IntentLatch`, `History2D`); the shell runs it as `game/loop.mojo` (`FrameLoop`) over `GameMode.tick_dt` / `fixed_tick` |
+| Fixed step, interpolation between ticks, pause states, slow motion | `docs/game-loop.md` | `game/game_loop.mojo` (`GameLoop`, `IntentLatch`, `InputLatch`, `History2D`); the shell runs it as `game/loop.mojo` (`FrameLoop`) over `GameMode.tick_dt` / `fixed_tick` / `fixed_tick_input` |
 | Bug reports that replay, playtest heatmaps, feedback prompts | `docs/playtest.md` | `game/bug_report.mojo`, `game/feedback.mojo`, `scripts/heatmap.py` |
 | Store and privacy compliance: checklists per target, privacy inventory | `docs/compliance.md` | `compliance/*.toml`, `scripts/compliance.py` |
 | Releases: versions, player changelog, checks, upload to Steam, itch.io, Google Play | `docs/release.md` | `scripts/release.py` |
@@ -129,7 +129,7 @@ change that adds the feature.
 | The server that checks purchase tokens and subscription state | the client side is done: `GameMode.service_requests` / `service_results` with `game/services.mojo` (purchases, subscriptions, ads, Play Games, review; `docs/store-ads.md`) |
 | Store SDKs for Steam | `platform/` has the traits (achievements, cloud save, identity) with local implementations; Google Play has them on Android (`docs/store-ads.md`) |
 | Native desktop and mobile shells | only `shell/web/` ships. `docs/native-shell.md`: a Linux probe (wasm2c + wgpu-native, headless; `ludens build --target native` packs it with the scene's assets) and an Android APK and bundle (`ludens build --target android` packs it with the scene's assets; `shell/android/`: HUD text, sound, on-screen pad, gamepads, background and back, vibration, sensors, camera, microphone, files on disk, crash reports, clipboard, file pickers, text input and IME, WebSocket, share, local notifications, location, Play Billing, AdMob, Play Games, in-app review); Safari has no memory64, so no iOS |
-| Editor screens past the A2 skeleton: asset strip, brush and marquee, top row (filter, freeze, map), context menu, gizmos, multi-select | issue #10; the command layer, the `ludens` command line, the journal (`editor/journal.mojo`), the editor module `build/editor.wasm` with raw touches (orbit, pinch), the A2 rail, status, panel (properties, entities), tap to select and the portrait notice (`editor/a2_layout.mojo`, `editor/editor_mode.mojo`, README "Editor module") exist |
+| Editor screens past the A2 chrome: marquee, multi-select, gizmos, the world map, imported assets on the strip, painting tiles | issue #10; the command layer, the `ludens` command line, the journal (`editor/journal.mojo`), the editor module `build/editor.wasm` with raw touches (orbit, pinch), the A2 rail, top row (filter, freeze, more), asset strip and brush, body and empty-space menus (copy, paste, delete), left-hand mode, panel (properties, entities), tap to select and the portrait notice (`editor/a2_layout.mojo`, `editor/editor_mode.mojo`, README "Editor module") exist |
 | Extension API for built-ins | issue #18 |
 | Video playback, voice chat | issue #142 (its MP3 / FLAC streaming is done: `docs/audio-streaming.md`) |
 | HRTF (sounds above, below, in front or behind) | issue #137; occlusion and reverb zones exist (`docs/spatial-audio.md`, `Mixer.set_occlusion`, `Mixer.set_reverb_zones`) |
@@ -142,7 +142,7 @@ change that adds the feature.
   `xfer-same`, `parity`, the world hash of `scripts/parity_hashes.py`). Presentation output (audio samples, font rasters,
   UI layout and scrolling, particles, sprite and skeleton records, the 2D camera view, terrain / decal / trail vertices,
   the PCM) is a `ui.testing.ParityStream` compared bit for bit or within `scripts/parity_tol.py`'s tolerance (rel 1e-5;
-  measured worst 6.1e-8 with the native side built with FMA). Counts, ids and draw order stay exact. A new presentation
+  measured worst 6.1e-8 with the native side built with FMA; `pixi run -e wasm fma-probe` measures it again). Counts, ids and draw order stay exact. A new presentation
   check uses `ParityStream`; a new simulation check compares hashes.
 - Many PRs in one evening: merge them as one train with one CI run (`docs/merging.md`, `scripts/merge_train.py`);
   label the lower PRs of a stack `stacked` so only the top runs every job. Land with `--watch-main` and report what

@@ -2,7 +2,7 @@
 reaches them (ludens-engine #18)."""
 from editor.ext import Command
 from editor.state import Editor
-from embed.scene_io import BODY_BOX, BODY_SPHERE, body_record, restore_body
+from embed.scene_io import BODY_BOX, BODY_SPHERE, add_body_record, body_record, restore_body
 from embed.world import unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
@@ -266,6 +266,66 @@ struct AddSphere(Command):
             raise Error("add_sphere: radius must be > 0 and mass >= 0")
         ed.begin("add_sphere")
         var h = ed.world.add_sphere(Vec3(v[0], v[1], v[2], 0.0), v[3], v[4], v[4] == 0)
+        ed.created(h)
+        ed.commit()
+        ed.select(h)
+
+
+struct AddCapsule(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "add_capsule"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """add_capsule <x> <y> <z> <radius> <half_length> <mass>: an upright capsule (mass 0 = static), selected."""
+        if len(args) != 6:
+            raise Error("add_capsule: expected <x> <y> <z> <radius> <half_length> <mass>")
+        var v = List[Real]()
+        for a in args:
+            v.append(_real(a, "add_capsule"))
+        if not (v[3] > 0 and v[4] >= 0) or not (v[5] >= 0):
+            raise Error("add_capsule: radius must be > 0, half length >= 0 and mass >= 0")
+        ed.begin("add_capsule")
+        var h = ed.world.add_capsule(Vec3(v[0], v[1], v[2], 0.0), v[3], v[4], v[5], v[5] == 0)
+        ed.created(h)
+        ed.commit()
+        ed.select(h)
+
+
+struct DuplicateBody(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "duplicate_body"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """duplicate_body <handle> <x> <y> <z>: a copy of a live body (shape, rotation, mass, every property; at rest) at
+        a position, selected. The editor's paste: one line, one undo step."""
+        if len(args) != 4:
+            raise Error("duplicate_body: expected <handle> <x> <y> <z>")
+        var handle = _handle(args[0], "duplicate_body")
+        if not ed.world.is_alive(handle):
+            raise Error("duplicate_body: the handle is not a live body")
+        var pos = Vec3(_real(args[1], "duplicate_body"), _real(args[2], "duplicate_body"), _real(args[3], "duplicate_body"), 0.0)
+        var rec = body_record(ed.world, handle)
+        rec.pos = pos
+        rec.vel = Vec3(0.0, 0.0, 0.0, 0.0)
+        rec.omega = Vec3(0.0, 0.0, 0.0, 0.0)
+        ed.begin("duplicate_body")
+        var h = add_body_record(ed.world, rec)
         ed.created(h)
         ed.commit()
         ed.select(h)

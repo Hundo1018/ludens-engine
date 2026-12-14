@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Physics tick cost of n awake resting boxes against one ludens-core checkout, native (serial) and wasm64 under node.
+"""Physics tick cost of n awake resting boxes against one ludens-core checkout: native serial, native island-parallel
+(`cfg.parallel`, all cores) and wasm64 under node.
 
-    pixi run -e wasm phys-profile [--core DIR] [--sizes 200,1000] [--cfg 4x4,1x4] [--reps 7] [--no-wasm]
+    pixi run -e wasm phys-profile [--core DIR] [--sizes 50,200,1000] [--cfg 4x4,2x4] [--reps 7] [--no-wasm] [--no-parallel]
 
 `--core` defaults to the pinned core (build/deps/ludens-core); pass another checkout (a branch under test) to compare.
 Each cell is the minimum over `--reps` runs of the mean per-tick time of 30 (or 8 for n >= 1000) ticks after 3 warm-up
@@ -51,10 +52,11 @@ def ticks_for(n: int) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--core", type=Path, default=ROOT / "build/deps/ludens-core")
-    ap.add_argument("--sizes", default="200,1000")
-    ap.add_argument("--cfg", default="4x4,1x4", help="iters x substeps, comma-separated")
+    ap.add_argument("--sizes", default="50,200,1000")
+    ap.add_argument("--cfg", default="4x4,2x4", help="iters x substeps, comma-separated (core's default is 2 x 4)")
     ap.add_argument("--reps", type=int, default=7)
     ap.add_argument("--no-wasm", action="store_true")
+    ap.add_argument("--no-parallel", action="store_true", help="skip the native island-parallel column")
     a = ap.parse_args()
     subprocess.run(["bash", "scripts/deps.sh"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     (ROOT / "build").mkdir(exist_ok=True)
@@ -63,21 +65,31 @@ def main() -> int:
     core = a.core.resolve()
     tag = core.name
     build(variant(core, tag), "--target", "native", "-o", f"build/phys_profile_{tag}")
+    if not a.no_parallel:
+        build(core, "--target", "native", "-o", f"build/phys_profile_{tag}_par")
     if not a.no_wasm:
         build(core, "--target", "wasm64", "-o", f"build/phys_profile_{tag}.wasm", "--export", "phys_profile_*")
     sizes = [int(x) for x in a.sizes.split(",")]
     cfgs = [tuple(int(v) for v in c.split("x")) for c in a.cfg.split(",")]
+    def run_native(exe: str, n: int, it: int, sub: int, par: bool) -> tuple[float, str]:
+        best, h = None, ""
+        for _ in range(a.reps):
+            argv = [str(ROOT / exe), str(n), str(ticks_for(n)), str(it), str(sub)] + (["3", "par"] if par else [])
+            out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+            ms = float(re.search(r"ms_per_tick ([\d.e+-]+)", out).group(1))
+            h = re.search(r"hash (\d+)", out).group(1)
+            best = ms if best is None else min(best, ms)
+        return best, h
+
     rows = {}
     for n in sizes:
         for it, sub in cfgs:
-            best, h = None, None
-            for _ in range(a.reps):
-                out = subprocess.run([str(ROOT / f"build/phys_profile_{tag}"), str(n), str(ticks_for(n)), str(it), str(sub)],
-                                     capture_output=True, text=True, check=True).stdout
-                ms = float(re.search(r"ms_per_tick ([\d.e+-]+)", out).group(1))
-                h = re.search(r"hash (\d+)", out).group(1)
-                best = ms if best is None else min(best, ms)
+            best, h = run_native(f"build/phys_profile_{tag}", n, it, sub, False)
             rows[(n, it, sub)] = {"native": best, "hash": h}
+            if not a.no_parallel:
+                pb, ph = run_native(f"build/phys_profile_{tag}_par", n, it, sub, True)
+                rows[(n, it, sub)]["par"] = pb
+                rows[(n, it, sub)]["par_hash"] = ph
     if not a.no_wasm:
         cells = [[n, it, sub, ticks_for(n)] for (n, it, sub) in rows]
         js = f"""import('{ludens_wasm_rt.HOST_MJS}').then(async m => {{
@@ -101,14 +113,18 @@ def main() -> int:
             rows[(n, it, sub)]["wasm"] = ms
             rows[(n, it, sub)]["wasm_hash"] = h
     print(f"core: {core}")
-    print("| boxes | iters x substeps | native ms/tick | wasm64 ms/tick | hash | wasm hash = native |")
-    print("|---:|---|---:|---:|---|:---:|")
+    print("| boxes | iters x substeps | native serial ms/tick | native parallel ms/tick | wasm64 ms/tick | hash "
+          "| parallel hash = serial | wasm hash = native |")
+    print("|---:|---|---:|---:|---:|---|:---:|:---:|")
     ok = True
     for (n, it, sub), v in rows.items():
         w = v.get("wasm")
+        p = v.get("par")
         same = "-" if w is None else ("yes" if v["wasm_hash"] == v["hash"] else "NO")
-        ok &= same != "NO"
-        print(f"| {n} | {it} x {sub} | {v['native']:.3f} | {'-' if w is None else f'{w:.3f}'} | {v['hash']} | {same} |")
+        psame = "-" if p is None else ("yes" if v["par_hash"] == v["hash"] else "NO")
+        ok &= same != "NO" and psame != "NO"
+        print(f"| {n} | {it} x {sub} | {v['native']:.3f} | {'-' if p is None else f'{p:.3f}'} "
+              f"| {'-' if w is None else f'{w:.3f}'} | {v['hash']} | {psame} | {same} |")
     return 0 if ok else 1
 
 

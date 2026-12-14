@@ -656,6 +656,12 @@ async function pixelParity(x: AppExports, rt: any, app: bigint) {
 }
 
 // #121: the particle frame (app/particle_frame.mojo, 480 x 270) against build/particles_native.rgba, same tolerance row.
+// The native frame must hold more than 60 spark pixels and at least 6 of the 16 flipbook cell colours of the `flip`
+// emitter (texture layer 2, FLIP_COLORS in app/particle_frame.mojo; 12 natively on lavapipe), 20 pixels or more each, so a frame
+// without the additive burst, or with the flipbook layer unsampled or a fixed cell, cannot pass.
+const FLIP_COLORS = [[255, 40, 40], [255, 140, 40], [255, 255, 40], [255, 40, 255], [40, 255, 40], [40, 140, 255], [40, 40, 255],
+  [40, 255, 140], [140, 40, 255], [140, 255, 40], [140, 140, 255], [140, 40, 140], [255, 200, 140], [40, 200, 100], [140, 200, 40],
+  [200, 100, 200]];
 async function particlePixelParity(x: AppExports, rt: any, app: bigint) {
   const W = 480, H = 270;
   x.app_particles_request(app);
@@ -667,6 +673,7 @@ async function particlePixelParity(x: AppExports, rt: any, app: bigint) {
   const native = new Uint8Array(await (await fetch("./particles_native.rgba")).arrayBuffer());
   if (native.length !== W * H * 4) throw new Error("particles_native.rgba has the wrong size " + native.length);
   let maxDelta = 0, over8 = 0, over32 = 0, lit = 0;
+  const cell = new Array(FLIP_COLORS.length).fill(0);
   for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
     const a = y * pitch + xx * 4, b = (y * W + xx) * 4;
     let d = 0;
@@ -675,12 +682,17 @@ async function particlePixelParity(x: AppExports, rt: any, app: bigint) {
     if (d > 8) over8++;
     if (d > 32) over32++;
     if (native[b] > 200 && native[b + 1] > 120 && native[b + 2] < 120) lit++; // spark colours: the burst is in the picture
+    for (let k = 0; k < FLIP_COLORS.length; k++) {
+      const c = FLIP_COLORS[k];
+      if (Math.abs(native[b] - c[0]) <= 6 && Math.abs(native[b + 1] - c[1]) <= 6 && Math.abs(native[b + 2] - c[2]) <= 6) cell[k]++;
+    }
   }
+  const flipCells = cell.filter((n) => n >= 20).length;
   const browser = navigator.userAgent.includes("Firefox") ? "firefox" : "chrome";
   const table = await (await fetch("./pixel_tolerance.json")).json();
   const limits = table[browser];
-  const stats = { maxDelta, fracOver8: over8 / (W * H), fracOver32: over32 / (W * H), sparkPixels: lit };
-  const ok = lit > 60 && maxDelta <= limits.maxDelta && stats.fracOver8 <= limits.fracOver8 && stats.fracOver32 <= limits.fracOver32;
+  const stats = { maxDelta, fracOver8: over8 / (W * H), fracOver32: over32 / (W * H), sparkPixels: lit, flipCells, cellPixels: cell };
+  const ok = lit > 60 && flipCells >= 6 && maxDelta <= limits.maxDelta && stats.fracOver8 <= limits.fracOver8 && stats.fracOver32 <= limits.fracOver32;
   return { browser, stats, limits, ok };
 }
 

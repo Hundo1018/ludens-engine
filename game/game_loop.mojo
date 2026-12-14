@@ -33,15 +33,28 @@ Input: `IntentLatch` collects a frame's `Intent`. Button edges (jump, pause, res
 so a press in a frame with 0 ticks reaches the next tick and a frame with 2 ticks gives the edge to the first only.
 Look deltas add up the same way. Stick values are the latest frame's.
 
+`InputLatch` does the same for a whole `GameInput` (#209): every named action's pressed / released edge, the pointer's
+pressed / released / cancelled edges, look actions' deltas and raw touches wait for a tick and go to the first tick only;
+`down`, stick values, the pointer position, the context and the audio clock are the latest frame's. A press keeps the
+`press_ms` of the frame that saw it (ms into that frame's window, game/game_input.mojo); when two presses of one action
+wait for the same tick, the first one's time is kept and `GameInput.presses` counts them. A press and its release in one waiting stretch arrive together
+(`pressed` and `released` both true, `down` false): a tap shorter than a tick is not lost. What a tick takes
+(`GameInput.take`) is marked not buffered for the later ticks of the frame, and the frame's `taken` / `requests` collect
+every tick's, so the host applies them once after the frame.
+
 2D interpolation: `History2D` keeps the previous and current tick's x, y and angle per slot. New slots and slots
 marked with `teleport` start with previous = current, so a spawn or a teleport does not slide across the screen for
 one frame. Angles take the shorter way round.
 
-Standard library, ludens-core gameplay/flow.mojo and game/intent.mojo."""
+Standard library, ludens-core gameplay/flow.mojo, game/intent.mojo, game/game_input.mojo, game/action_map.mojo and
+ui/gesture.mojo."""
 from std.math import isfinite, pi
 
+from game.action_map import KIND_LOOK
+from game.game_input import GameInput
 from game.intent import Intent
 from gameplay.flow import FlowStack, TICK_SIM
+from ui.gesture import TouchEvent
 
 comptime ONE_TICK = 1_000_000_000  # accumulator units per tick: ns * tick_hz
 comptime PAUSE_MENU = 1  # suggested FlowStack ids; a game may use its own
@@ -266,3 +279,147 @@ struct History2D(Movable, Sized):
     def angle(self, i: Int, alpha: Float64) -> Float64:
         """The shorter way from the previous angle to the current one."""
         return self.pa[i] + _wrap_angle(self.ca[i] - self.pa[i]) * alpha
+
+
+struct InputLatch(Copyable, Movable):
+    """A display frame's `GameInput`, held until a tick takes it (#209): the named-action version of `IntentLatch`."""
+
+    var latest: GameInput  # down, sticks, pointer position, context, audio: the last frame's
+    var pressed: List[Bool]  # per action of `latest`, by index: an edge no tick has taken yet
+    var released: List[Bool]
+    var press_ms: List[Float64]  # the first waiting press's ms into its frame's window; -1 = none
+    var presses: List[Int]  # presses waiting, counted (a mash faster than the tick rate)
+    var look_x: List[Float64]  # summed look deltas (KIND_LOOK) no tick has taken
+    var look_y: List[Float64]
+    var p_pressed: Bool  # the pointer's waiting edges
+    var p_released: Bool
+    var p_cancelled: Bool
+    var p_press_ms: Float64
+    var touches: List[TouchEvent]
+    var intent: IntentLatch
+    var taken: List[String]  # every tick's `take` since the last `frame`, for the host
+    var requests: List[String]
+
+    def __init__(out self):
+        self.latest = GameInput()
+        self.pressed = List[Bool]()
+        self.released = List[Bool]()
+        self.press_ms = List[Float64]()
+        self.presses = List[Int]()
+        self.look_x = List[Float64]()
+        self.look_y = List[Float64]()
+        self.p_pressed = False
+        self.p_released = False
+        self.p_cancelled = False
+        self.p_press_ms = -1.0
+        self.touches = List[TouchEvent]()
+        self.intent = IntentLatch()
+        self.taken = List[String]()
+        self.requests = List[String]()
+
+    def _slot(mut self, name: String) -> Int:
+        """The latch's index of action `name`, added (with nothing waiting) when the map grew."""
+        for i in range(len(self.latest.actions)):
+            if self.latest.actions[i].name == name:
+                return i
+        return -1
+
+    def frame(mut self, input: GameInput):
+        """Once per display frame, before its ticks."""
+        var old = self.latest.copy()
+        var pressed = List[Bool]()
+        var released = List[Bool]()
+        var press_ms = List[Float64]()
+        var presses = List[Int]()
+        var look_x = List[Float64]()
+        var look_y = List[Float64]()
+        for a in input.actions:
+            var j = old.index(a.name)  # the same action in the previous frame (maps can change between frames)
+            var wp = j >= 0 and self.pressed[j]
+            var wr = j >= 0 and self.released[j]
+            var wms = self.press_ms[j] if j >= 0 else -1.0
+            if a.pressed and not wp:
+                wms = a.press_ms
+            pressed.append(wp or a.pressed)
+            released.append(wr or a.released)
+            press_ms.append(wms)
+            presses.append((self.presses[j] if j >= 0 else 0) + (1 if a.pressed else 0))
+            var lx = self.look_x[j] if j >= 0 else 0.0
+            var ly = self.look_y[j] if j >= 0 else 0.0
+            if a.kind == KIND_LOOK:
+                lx += a.x
+                ly += a.y
+            look_x.append(lx)
+            look_y.append(ly)
+        self.latest = input.copy()
+        self.latest.taken = List[String]()
+        self.latest.requests = List[String]()
+        self.latest.touches = List[TouchEvent]()
+        self.pressed = pressed^
+        self.released = released^
+        self.press_ms = press_ms^
+        self.presses = presses^
+        self.look_x = look_x^
+        self.look_y = look_y^
+        var p = input.pointer
+        if p.pressed and not self.p_pressed:
+            self.p_press_ms = p.press_ms
+        self.p_pressed = self.p_pressed or p.pressed
+        self.p_released = self.p_released or p.released
+        self.p_cancelled = self.p_cancelled or p.cancelled
+        for t in input.touches:
+            self.touches.append(t)
+        self.intent.frame(input.intent)
+        self.taken = List[String]()
+        self.requests = List[String]()
+
+    def pending(self) -> Bool:
+        """An edge, a look delta or a touch waits for a tick."""
+        if self.intent.pending() or self.p_pressed or self.p_released or len(self.touches) > 0:
+            return True
+        for i in range(len(self.pressed)):
+            if self.pressed[i] or self.released[i] or self.look_x[i] != 0.0 or self.look_y[i] != 0.0:
+                return True
+        return False
+
+    def tick(mut self) -> GameInput:
+        """The input for one tick: the latest state with the edges, look deltas and touches no tick has taken yet."""
+        var out = self.latest.copy()
+        for i in range(len(out.actions)):
+            out.actions[i].pressed = self.pressed[i]
+            out.actions[i].released = self.released[i]
+            out.actions[i].press_ms = self.press_ms[i] if self.pressed[i] else -1.0
+            out.actions[i].presses = self.presses[i]
+            if out.actions[i].kind == KIND_LOOK:
+                out.actions[i].x = self.look_x[i]
+                out.actions[i].y = self.look_y[i]
+                out.actions[i].down = self.look_x[i] != 0.0 or self.look_y[i] != 0.0
+            self.pressed[i] = False
+            self.released[i] = False
+            self.press_ms[i] = -1.0
+            self.presses[i] = 0
+            self.look_x[i] = 0.0
+            self.look_y[i] = 0.0
+        out.pointer.pressed = self.p_pressed
+        out.pointer.released = self.p_released
+        out.pointer.cancelled = self.p_cancelled
+        out.pointer.press_ms = self.p_press_ms if self.p_pressed else -1.0
+        self.p_pressed = False
+        self.p_released = False
+        self.p_cancelled = False
+        self.p_press_ms = -1.0
+        out.touches = self.touches^
+        self.touches = List[TouchEvent]()
+        out.intent = self.intent.tick()
+        return out^
+
+    def after_tick(mut self, input: GameInput):
+        """Collect what the tick's game did to `input` (`take`, `push_context` / `pop_context`): a taken buffer stays taken
+        for the frame's later ticks, and the host gets every tick's list from `taken` / `requests`."""
+        for name in input.taken:
+            var i = self._slot(name)
+            if i >= 0:
+                self.latest.actions[i].buffered = False
+            self.taken.append(name)
+        for r in input.requests:
+            self.requests.append(r)

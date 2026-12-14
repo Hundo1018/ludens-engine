@@ -10,7 +10,9 @@ calls counts once: the size is read between frames). The asset categories are co
 - `mesh`: the packed meshes the shell loaded (`app_load_mesh`, #12), as the module keeps them: the `.lmesh` arrays (4 bytes
   per float, 8 per index, 1 per active-edge flag) and, per renderer that holds them, the draw arrays (positions, normals,
   uv, u32 indices).
-- "texture_gpu": the textures the renderer holds on the GPU (`CTR_TEXTURE_BYTES`); not in linear memory, listed beside it.
+- "texture_gpu": the textures on the GPU: the game renderer's (`CTR_TEXTURE_BYTES`: its texture array, shadow and
+  environment maps, frame targets, and the sprite atlases a game loads with `GameMode.sprite_atlases`), the photo-mode
+  renderer's while it exists, and the HUD's image page (`GameMode.hud_images`). Not in linear memory, listed beside it.
 
 `other` is linear memory minus font, audio and mesh: the code's data, the heap and the game's own state."""
 

@@ -19,6 +19,7 @@ from wgpu import WGPUColor
 from wgpu import WGPUTextureHandle
 from wgpu.buffer import Buffer
 from wgpu.device import Device
+from game.sprite_atlas import SpriteAtlas
 from wgpu.pipeline import RenderPipeline
 from wgpu.bind_group import BindGroup
 from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUOrigin3D, WGPUTextureAspect
@@ -619,16 +620,23 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
                     self.blit.value().bind(device, self.color_format, width, height, binp)
             self.tex_bytes = self._count_texture_bytes(width, height)
 
+    def add_atlases(mut self, device: Device, atlases: List[SpriteAtlas]) raises:
+        """Upload a game's 2D atlases to the passes (`GameMode.sprite_atlases`, app/sprite_pass.mojo) and count their
+        pages in `tex_bytes` now, not at the next resize."""
+        var before = self.passes.texture_bytes()
+        self.passes.add_atlases(device, atlases)
+        self.tex_bytes += self.passes.texture_bytes() - before
+
     def _count_texture_bytes(self, width: UInt32, height: UInt32) raises -> Int:
         """Bytes of the textures this renderer holds: the scene's texture array, the shadow, atlas and environment maps, and
-        the depth / colour targets `_depth_view` made for this frame size. From the sizes it created them with (the web host
+        the depth / colour targets `_depth_view` made for this frame size, and what the passes uploaded (sprite atlases). From the sizes it created them with (the web host
         cannot be asked: app/gpu_bytes.mojo)."""
         var sw = Int(width)
         var sh = Int(height)
         comptime if Self.F.SCENE_W > 0:
             sw = Self.F.SCENE_W
             sh = Self.F.SCENE_H
-        var n = self.textures.bytes() + self.res.texture_bytes()
+        var n = self.textures.bytes() + self.res.texture_bytes() + self.passes.texture_bytes()
         n += texture_bytes(sw, sh, 1, 1, DEPTH_FORMAT)  # the scene's depth
         comptime if Self.F.ON:
             n += texture_bytes(sw, sh, 1, 1, self.color_format)  # the scene's colour

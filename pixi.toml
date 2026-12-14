@@ -12,6 +12,7 @@ mojo = "==1.2.0"
 # wasm64 build and the parity gate: dev-only, see wasm.toml.
 [feature.wasm.dependencies]
 python = ">=3.11"
+# A pin change: `pixi run -e wasm toolchain-compare -- --b-llvm <new> --out build/toolchain-cmp` compares code sections and run hashes
 clang = "23.1.5.*"
 lld = "23.1.5.*"
 llvm-tools = "23.1.5.*"
@@ -31,6 +32,7 @@ build-wasm = "bash scripts/build_wasm.sh"
 build-web = { cmd = "python3 scripts/build_web.py", depends-on = ["build-wasm"] }
 test-web = { cmd = "bash scripts/test_web.sh", depends-on = ["build-web"] }
 bench = "python3 scripts/bench.py"
+sprite-bench = "python3 scripts/sprite_bench.py"
 # ludens-core's parallel solver on ludens-wasm-rt's worker pool (rt_parallel_for, --threads) against native threads.
 bench-pool = "python3 scripts/bench_pool.py"
 # Native shell probe: the same app.wasm through wasm2c + clang, hashes against node; --gpu draws through wgpu-native (scripts/w2c_host.py)
@@ -118,6 +120,8 @@ test-rt = "python3 scripts/test_native.py rt_gpu_native"
 test-scene-probe = "python3 scripts/test_native.py scene_probe_native"
 # #90: a whole SceneRenderer frame with every pass and option on (tile means against tests/golden/scene_frame_tiles.txt).
 test-scene-frame = "python3 scripts/test_native.py scene_frame_native"
+# #90: a pass list whose shadow pass and skinned pass use different skin blends does not compile; matching lists do
+test-pass-list-refusal = "python3 scripts/pass_list_refusal.py"
 # The style pipelines (app/styles_*.mojo): every one renders, differs from the plain frame and from the others.
 test-styles = "python3 scripts/test_native.py style_own custom_pipeline_native style_gallery_native"
 style-gallery = "python3 scripts/style_gallery.py"
@@ -151,6 +155,10 @@ editor-same = "python3 scripts/editor_same.py"
 # #11: every `ludens` subcommand answers --help and -h
 test-cli-help = "python3 tests/test_cli_help.py"
 game-same = "python3 scripts/game_same.py"
+# #371: the native / wasm64 drift with the native side built with FMA, where parity_tol.REL's 6.1e-8 comes from (measures, does not gate)
+fma-probe = "python3 scripts/fma_probe.py"
+# #371: app / parity / bench modules built with two LLVM versions, code sections and run hashes compared (PR #316's table)
+toolchain-compare = "python3 scripts/compare_toolchains.py"
 # #121: particle simulation, packing, budgets, LOD and the `particles` component (CPU only); the emitter table's accessors are current
 test-particles = "python3 scripts/gen_table.py game/data/particles.schema --table game/data/particles.table -o game/particles_table.mojo --check && python3 scripts/test_native.py particles"
 # #121: the particle pass on lavapipe (depth, alpha order, additive, tile means, frame cost at 1k / 10k / 100k)

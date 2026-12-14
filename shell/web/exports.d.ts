@@ -30,6 +30,8 @@ export interface AppExports {
   app_sprites_request(app: bigint): void;
   app_sprites_ptr(app: bigint): bigint;
   app_sprites_pitch(app: bigint): number;
+  app_sprite_bench_start(app: bigint, scene: number, frames: number): number;
+  app_sprite_bench_poll(app: bigint): bigint;
   app_hud_request(app: bigint): void;
   app_hud_ptr(app: bigint): bigint;
   app_hud_pitch(app: bigint): number;
