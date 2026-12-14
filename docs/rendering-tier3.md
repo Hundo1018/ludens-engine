@@ -6,9 +6,12 @@
 | volumetric fog | a froxel grid, 160 x 90 x 64, filled and integrated by two compute passes, read by one full-screen stage | `app/volumetric.mojo` | `tests/volumetric_native.mojo` |
 | global illumination | a grid of irradiance probes (order-2 spherical harmonics), baked by rendering six faces per probe, blended per pixel by the mesh and skinned passes | `app/irradiance.mojo` | `tests/probes_native.mojo` |
 
+| GPU probe bake, dynamic probes | each face projected onto the harmonics by a compute pass, nothing read back; `DynamicProbes` recaptures a few probes a frame | `app/probe_gpu.mojo` | `tests/probes_native.mojo` |
+| the same frames natively and in a browser | nine scenes drawn by one module on both sides, compared per scene, timed per scene | `app/tier3_frame.mojo`, `app/tier3_pixels.mojo`, `shell/web/app.ts` | `scripts/parity_pixels_native.py` + `pixi run -e wasm test-web`, `scripts/tier3_web.py` |
+
 `pixi run -e wasm test-tier3` runs the four tests (the parity workflow runs it in CI); `pixi run -e wasm tier3-shots`
-writes the reference images to `build/shots/tier3/` (`--docs` copies them to `docs/images/tier3/`). Not built here:
-clouds, dynamic GI, the browser images. See "Left open" below.
+writes the reference images to `build/shots/tier3/` (`--docs` copies them to `docs/images/tier3/`). Not built yet:
+clouds. See "Left open" below.
 
 All numbers below are from lavapipe (Mesa's CPU Vulkan driver) on a 4-core container, measured with the commands named.
 Frame times there are CPU rasteriser times: they rank the features against each other and against the frame without
@@ -164,7 +167,49 @@ Cost, `probes_native --cost`, 1920 x 1080 (the room): environment only 45.7 ms, 
 before evaluating, or a 3D texture with hardware filtering, would cut that and is the next step if a GPU measurement
 shows the same share.
 
-Leaks: a probe on one side of a thin wall lights the other side. Keep walls a cell thick or split the grid.
+Leaks: a probe on one side of a thin wall lights the other side. Keep walls a cell thick or split the grid. A probe
+inside a solid box sees the room through it (the box's faces are back faces from inside, and are culled): in the test,
+its constant term is 2.16 / 2.27 / 2.46 against 2.61 / 2.41 / 2.51 with the box gone. DDGI moves such probes out of
+geometry or turns them off by the share of back faces they see; neither is done here.
+
+### Baking on the GPU
+
+`bake_probes` reads six faces back per probe and projects them on the CPU; a browser cannot wait for a read-back inside
+a frame, so `ProbeProjector` (`app/probe_gpu.mojo`) projects each face with a compute pass (one workgroup of 256
+threads, a tree reduction over the 6 x 32 x 32 texels, the same solid-angle weights as `cube_environment`) and writes the
+nine coefficients into the renderer's probe buffer. `set_probe_grid` places the grid without uploading harmonics.
+
+```mojo
+var proj = ProbeProjector(device, format)
+proj.bake(device, r, grid, items)        # into r.res.probes; nothing comes back to the CPU
+```
+
+`tests/probes_native.mojo`, the room's 30 probes: the GPU coefficients against the CPU bake differ by at most 2.38e-7 (the
+largest coefficient is 2.547); the frame lit by either bake is the same, 0 pixels differ. Time on lavapipe: CPU bake
+743 ms (24.8 ms per probe), GPU bake 722 ms with one read-back for the check.
+
+### Dynamic probes
+
+```mojo
+var dyn = DynamicProbes(device, format, grid, per_frame=4, keep=0.5)
+dyn.start(device, r, items)              # one full bake
+# every frame, before drawing:
+_ = dyn.step(device, r, items)           # recapture the next 4 probes, round robin, new = captured * (1 - keep) + old * keep
+```
+
+Each recapture is lit by the probes as they are, so the light bounces once more every time a probe comes round again
+(DDGI, Majercik et al. 2019, keeps probes current the same way; it traces rays where this rasterises six faces). Checks
+in `tests/probes_native.mojo` (30 / 30 pass, lavapipe):
+
+| check | measured |
+|---|---|
+| refused: 0 probes a frame; keep 1, -0.01, NaN; grids of 0 and 2049 probes | all refused; a grid of 2048 is taken |
+| the change per round (8 frames for 30 probes), rounds 1 to 6 | 0.218, 0.120, 0.067, 0.039, 0.036, 0.0077 (largest coefficient change) |
+| settled against the one-bounce bake | largest coefficient 0.488 apart: the extra bounces |
+| the red wall turns blue: frames until the probe beside it sees more blue than red | 4 with keep 0.5, 4 with keep 0 (the probe's turn in the round) |
+| a grid of one probe, 4 a frame asked | 1 recaptured each frame, the round robin stays at 0 |
+| a 16 x 16 x 8 grid (2048 probes), starting at probe 2046 | 2046, 2047, 0, 1 recaptured and lit, probe 2 untouched, next is 2; 55 ms for the step |
+| step time, 30-probe grid, 4 a frame | 96.6 ms a frame on lavapipe (24 captures of 32 x 32) |
 
 ## Reference images
 
@@ -182,11 +227,68 @@ Leaks: a probe on one side of a thin wall lights the other side. Keep walls a ce
 | `vol_dir_shadow.png`, `vol_area_shadow.png` | the roof's shadow of a directional light; an area light behind a block |
 | `gi_environment.png`, `gi_probes.png` | the red and green room with the sky's ambient, then with the baked probes |
 
+## In a browser
+
+`app/tier3_frame.mojo` draws nine scenes, the same on both sides: `lod_full`, `lod_picked` (600 spheres), `vol_off`,
+`vol_shafts` (a roof's shadow in the fog), `vol_lights` (8 spot and 4 point lights with shadows in the fog), `gi_env`,
+`gi_probes` (the room lit by a GPU bake), `gi_bake` (the bake redone every frame), `gi_dynamic` (`DynamicProbes`, 4 a
+frame). Natively `app/tier3_pixels.mojo` writes them (`scripts/parity_pixels_native.py` runs it into
+`build/tier3_native/`); in the page `?selftest=parity` draws each through `app_tier3_request` and compares.
+
+The comparison splits each frame: an edge pixel (a luma step over 8 in the 3 x 3 around it in the native frame) meets
+the `rasterEdge` row of `shell/web/pixel_tolerance.json` as a share of the edge pixels; every other pixel meets the
+browser's row. Which pixels a triangle or a shadow-map texel covers along an edge is the rasteriser's choice, and on a
+320 x 180 frame of 600 spheres the edges are a quarter of the picture. So that a frame without the feature cannot pass,
+the browser's own frames must also differ where the feature is (pixels over 8 apart): LOD picks against full detail
+over 100, fog with shafts and with lights against no fog over 10 000 and 20 000, probes against the flat ambient over
+10 000; and the bake redone every frame must equal the one-time bake (0 pixels over 2).
+
+Headless Chrome 158 (SwiftShader) against lavapipe, `pixi run -e wasm test-web`, then `pixi run -e wasm tier3-web`:
+
+| scene | edge pixels | edge over 8 | edge over 32 | edge largest | other pixels over 8 | other largest |
+|---|---:|---:|---:|---:|---:|---:|
+| lod_full | 14617 | 78 | 40 | 104 | 1 | 17 |
+| lod_picked | 14367 | 62 | 40 | 100 | 0 | 2 |
+| vol_off | 2795 | 82 | 40 | 255 | 0 | 5 |
+| vol_shafts | 3914 | 82 | 35 | 127 | 0 | 4 |
+| vol_lights | 6553 | 42 | 9 | 50 | 0 | 8 |
+| gi_env | 2884 | 65 | 50 | 201 | 0 | 0 |
+| gi_probes, gi_bake, gi_dynamic | 2815 | 59 | 30 | 200 | 0 | 1 |
+
+The browser's frames: LOD 325 pixels, shafts 36 904, lights 57 549, probes 32 927, the rebake 0 (natively 299, 29 932,
+50 630, 32 902, 0). The browser's pictures and the differences: `docs/images/tier3/web/` (columns of
+`sheet_chrome.png`: native, Chrome, pixels over 8 in yellow and over 32 in red). The CI's Firefox and Chrome pictures are
+the `tier3-web` artifact of the parity workflow.
+
+### Frame times
+
+`index.html?selftest=tier3-bench&size=1920x1080&frames=20` draws each scene 2 frames to warm up, then requests of 2 and
+of 2 + `frames` frames, each timed from the request to the read-back; the difference divided by `frames` is the time
+of a frame (it takes off the wait for the page's next frame before drawing and after it). It prints
+`bench <scene> <ms per frame>` with the adapter's name; `&scenes=0,3` picks scenes. On GitHub Pages the same page is
+`https://hundo1018.github.io/ludens-engine/index.html?selftest=tier3-bench`. `pixi run -e wasm python3
+scripts/tier3_web.py --native-bench 1920 1080 5` times the same scenes natively (one request of `frames` frames).
+
+| scene | lavapipe 1920 x 1080 | lavapipe 640 x 360 | headless Chrome 158, SwiftShader, 640 x 360 |
+|---|---:|---:|---:|
+| lod_full | 538.1 | 691.3 | 2746.8 |
+| lod_picked | 83.4 | 55.0 | 1402.9 |
+| vol_off | 38.4 | 10.2 | 476.7 |
+| vol_shafts | 82.4 | 46.6 | 823.4 |
+| vol_lights | 197.3 | 96.5 | 2186.5 |
+| gi_env | 57.6 | 9.3 | 646.6 |
+| gi_probes | 91.7 | 14.9 | 697.1 |
+| gi_bake | 408.7 | 352.8 | 1760.0 |
+| gi_dynamic | 148.7 | 58.8 | 993.3 |
+
+ms per frame, 5 frames; all three are CPU rasterisers on a 4-core container. In the browser at 640 x 360 the features
+add: LOD saves 1343.9 ms, the shafts add 346.7, the 12 lights another 1363.1, the probes 50.5, four dynamic probes a
+frame 296.2 over the static probes, a full rebake of 30 probes 1062.9. These show that every scene runs through WebGPU
+in a browser and how the features rank there; they are not what a GPU spends. A GPU number needs the bench page on a
+machine with a GPU.
+
 ## Left open
 
 - **Clouds.** The issue asks for them as a separate step. Not built.
-- **Dynamic GI.** The issue asks for it only after measuring on WebGPU; the baked probes' own cost (above) is the first
-  measurement, on lavapipe only.
-- **Browser images and browser frame times.** Everything above ran natively on lavapipe. The compute passes use a 3D
-  RGBA16Float storage texture and a fragment-stage storage buffer, both core WebGPU, but no browser has run them here.
-- **Spot, directional and area lights in the fog; temporal reprojection of the froxels.**
+- **Frame times on a GPU.** The bench page exists; it has run only on SwiftShader and lavapipe.
+- **Temporal reprojection of the froxels; moving probes out of geometry.**
