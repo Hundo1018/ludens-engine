@@ -781,7 +781,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.input_times.apply(frame)
         var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
         # an action named `licenses` in the game's map opens and closes the licenses screen (#370); no game code needed
-        var lic_key = self.controls.actions.pressed("licenses")
+        # not while the console is open: its keys are typing (L in a command)
+        var lic_key = not self.console.open and self.controls.actions.pressed("licenses")
         if lic_key and self.licenses.is_open:
             self.licenses.close()
             input = GameInput()  # the press that closed it is not the game's

@@ -5,6 +5,7 @@
     pixi run -e wasm test-console-web        # builds build/app.wasm first
 
   - typed: ` opens the console, g o d Enter runs `god`, ` closes it; the log holds `god` at its frame and the run is marked;
+    `noclip` typed the same way (L is the licenses key) is logged too;
   - lines submitted through the hook at ticks 30 .. 160 (teleport, god, spawn, noclip twice) give a log; that log loaded into
     a fresh run with the same keys (`replay`) gives the same hash at every one of the 240 ticks; without the lines the
     final hash differs;
@@ -47,6 +48,10 @@ def main() -> int:
                  {"tick": 34, "press": "Enter"}, {"tick": 35, "press": "Backquote"}])
     end = typed[-1]
     check(end["console_log"] == "34 god\n" and end["cheated"], f"typed ` g o d Enter: log {end['console_log']!r}, cheated {end['cheated']}")
+    # letters bound to shell actions (L licenses, O privacy) type into the console instead of opening their screens
+    word = run([{"tick": 30, "press": "Backquote"}] + [{"tick": 31 + i, "press": c} for i, c in enumerate("noclip")]
+               + [{"tick": 37, "press": "Enter"}, {"tick": 38, "press": "Backquote"}])
+    check(word[-1]["console_log"] == "37 noclip\n", f"typed ` n o c l i p Enter: log {word[-1]['console_log']!r}")
 
     lined = run([{"tick": t, "console": line} for t, line in LINES])
     log = lined[-1]["console_log"]
