@@ -121,4 +121,9 @@ vertices as `Batch.ranges` in painter order; `app/hud.mojo` (`Hud.set_images`) d
 after an image covers it, and keeps the old single draw when a list has no images. `app/ui_images.mojo` makes the atlas from
 a sprite atlas (`scripts/assets/pack_atlas.py`), so an image id is a frame index. A list without image commands keeps its
 hash. Checks: `test-ui` (`ui_image`: hashes, uv, painter order, nine-slice corners at three sizes, tiling, clipping, widgets)
-and `test-hud-images` (lavapipe: the same bytes without images, exact texels, corners pixel-equal at three sizes).
+and `test-hud-images` (lavapipe: the same bytes without images, exact texels, corners pixel-equal at three sizes). A game
+gives the shell its atlas through `GameMode.hud_images` (at most one; the host uploads it when it builds the HUD). Native
+against web: `app/hud_frame.mojo` draws a HUD with every image command over a 3D scene, `app/hud_pixels.mojo` writes it
+with wgpu-native (`scripts/parity_pixels_native.py`, `build/hud_native.rgba`), and `?selftest=parity` renders it in the
+browser (`app_hud_request`, `app_hud_ptr`, `app_hud_pitch`) and compares the two with the per-browser limits of
+`shell/web/pixel_tolerance.json`.

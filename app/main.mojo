@@ -64,6 +64,8 @@ from reference import Reference, fill
 from particle_frame import ParticleReference
 from tier2_frame import Tier2Reference
 from sprite_frame import SpriteReference
+from hud_frame import HudImageReference
+from app.ui_images import image_atlas_of
 from post_fx_frame import PostFxFrames
 from render import Renderer
 from sim import Sim, SAMPLE_RATE
@@ -117,6 +119,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var sprite_reference: Optional[SpriteReference]  # #191: the 2D frame of the pixel parity
     var sprites_requested: Bool
     var sprites_ptr: UInt64
+    var hud_reference: Optional[HudImageReference]  # #210: the HUD image frame of the pixel parity
+    var hud_requested: Bool
+    var hud_ptr: UInt64
     var post_fx_frames: Optional[PostFxFrames]  # #139: the picture-effects frames of the pixel parity
     var post_fx_requested: Bool
     var post_fx_ptr: List[UInt64]
@@ -221,6 +226,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sprite_reference = None
         self.sprites_requested = False
         self.sprites_ptr = 0
+        self.hud_reference = None
+        self.hud_requested = False
+        self.hud_ptr = 0
         self.post_fx_frames = None
         self.post_fx_requested = False
         self.post_fx_ptr = [UInt64(0), UInt64(0)]
@@ -323,6 +331,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sprite_reference = move.sprite_reference^
         self.sprites_requested = move.sprites_requested
         self.sprites_ptr = move.sprites_ptr
+        self.hud_reference = move.hud_reference^
+        self.hud_requested = move.hud_requested
+        self.hud_ptr = move.hud_ptr
         self.post_fx_frames = move.post_fx_frames^
         self.post_fx_requested = move.post_fx_requested
         self.post_fx_ptr = move.post_fx_ptr^
@@ -454,6 +465,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.sprite_reference.value().start(self.boot.device())
         if self.sprite_reference and self.sprites_ptr == 0:
             self.sprites_ptr = self.sprite_reference.value().poll()
+        if self.hud_requested and not self.hud_reference:
+            self.hud_reference = HudImageReference(self.boot.device())
+            self.hud_reference.value().start(self.boot.device())
+        if self.hud_reference and self.hud_ptr == 0:
+            self.hud_ptr = self.hud_reference.value().poll()
         if self.post_fx_requested and not self.post_fx_frames:
             self.post_fx_frames = PostFxFrames(self.boot.device())
             self.post_fx_frames.value().start(self.boot.device())
@@ -829,6 +845,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.hud.value().set_font(self.boot.device(), self.font_data.copy())
+            var images = m.hud_images()
+            if len(images) > 1:
+                raise Error("GameMode.hud_images: at most one atlas, got " + String(len(images)))
+            if len(images) == 1:
+                self.hud.value().set_images(self.boot.device(), image_atlas_of(images[0]), images[0].pixels)
         if self.font_dirty and self.font_metrics:
             m.set_font_metrics(self.font_metrics.value())
             self.font_dirty = False
@@ -1255,6 +1276,28 @@ def app_sprites_pitch(app: UInt64) abi("C") -> UInt32:
     if not a[].sprite_reference:
         return 0
     return a[].sprite_reference.value().pitch()
+
+
+@export
+def app_hud_request(app: UInt64) abi("C"):
+    """Render the HUD image frame (app/hud_frame.mojo: images, nine-slice panels, progress bars, image buttons over a
+    3D scene; 480 x 270) for the pixel parity (#210)."""
+    _app(app)[].hud_requested = True
+
+
+@export
+def app_hud_ptr(app: UInt64) abi("C") -> UInt64:
+    """Address of the HUD image frame's pixels (RGBA8, rows of app_hud_pitch bytes), 0 until ready."""
+    return _app(app)[].hud_ptr
+
+
+@export
+def app_hud_pitch(app: UInt64) abi("C") -> UInt32:
+    """Bytes per row of the HUD image frame; 0 before app_hud_request has started it."""
+    var a = _app(app)
+    if not a[].hud_reference:
+        return 0
+    return a[].hud_reference.value().pitch()
 
 
 @export
