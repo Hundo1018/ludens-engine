@@ -1,7 +1,7 @@
 """The shell's side of the engine loop (ludens-engine #126): the host calls `FrameLoop.advance(game, intent, frame_dt)`
 once per display frame and draws `FrameLoop.items(game)` with `FrameLoop.camera(game)`, so a game writes one tick
 instead of its own accumulator loop. The clock, the pause stack and the input latch are game/game_loop.mojo's
-`GameLoop` and `IntentLatch`; this module adds the `GameMode` calls and 3D interpolation of the drawn scene.
+`GameLoop` and `InputLatch`; this module adds the `GameMode` calls and 3D interpolation of the drawn scene.
 
 A game opts in by returning its step from `GameMode.tick_dt` (0, the default, keeps the old contract: the loop calls
 `GameMode.step` once a frame and draws the latest state). For a game that opts in, each display frame is:
@@ -11,8 +11,8 @@ A game opts in by returning its step from `GameMode.tick_dt` (0, the default, ke
 2. the ticks due: `ticks_due(frame_dt)` when the game keeps its own clock (a world whose saved state holds the
    accumulator, such as `EmbedWorld.ticks_due`), else `GameLoop.advance` (integer accumulator, `max_steps`, debt
    counted in `debt_dropped`).
-3. `fixed_tick(intent)` per tick, with `IntentLatch.tick()`: a key that went down in a frame with no tick reaches the
-   next tick, and only that one.
+3. `fixed_tick_input(input)` per tick (its default calls `fixed_tick(input.intent)`), with `InputLatch.tick()`: a key
+   or a named action that went down (or up) in a frame with no tick reaches the next tick, and only that one (#209).
 4. `end_frame(frame_dt)`.
 
 Drawing: `items(game)` and `camera(game)` interpolate between the last two ticks with `alpha`, so motion is smooth on
@@ -26,7 +26,7 @@ tick's motion by `1 - alpha`. The cost is one tick of latency (16.7 ms at a 60 H
 ids): while paused no ticks run, no time accumulates and latched input is dropped, so pausing N frames then resuming
 gives the same state as not pausing. `step_once()` runs one tick on the next frame while paused."""
 from game.draw_item import DrawItem
-from game.game_loop import GameLoop, IntentLatch
+from game.game_loop import GameLoop, InputLatch
 from game.game_input import GameInput
 from game.intent import Intent
 from game.mode import GameMode
@@ -63,7 +63,7 @@ def blend_item(a: DrawItem, b: DrawItem, alpha: Float64) -> DrawItem:
 
 struct FrameLoop(Movable):
     var clock: GameLoop  # ticks, alpha and the pause stack for a game without its own clock (game/game_loop.mojo)
-    var latch: IntentLatch
+    var latch: InputLatch
     var alpha: Float64  # leftover fraction of a tick after the latest frame, in [0, 1]
     var ticks: Int  # ticks the latest frame ran
     var total_ticks: Int
@@ -77,7 +77,7 @@ struct FrameLoop(Movable):
 
     def __init__(out self, max_steps: Int = 8) raises:
         self.clock = GameLoop(60, max_steps)
-        self.latch = IntentLatch()
+        self.latch = InputLatch()
         self.alpha = 1.0
         self.ticks = 0
         self.total_ticks = 0
@@ -134,7 +134,8 @@ struct FrameLoop(Movable):
     def advance_input[M: GameMode](mut self, mut m: M, mut input: GameInput, frame_dt: Float64) raises -> Int:
         """What the shell calls: `advance` with the frame's `GameInput` (game/game_input.mojo, #209). A game whose `tick_dt`
         is 0 gets the whole `GameInput` through `step_input` once a frame, as before the loop existed; a game on the
-        loop's ticks reads `input.intent` through the latch (named-action edges are not latched per tick yet)."""
+        loop's ticks gets it through `InputLatch` in `fixed_tick_input`, every action's edge in the first tick after it.
+        Afterwards `input.taken` / `input.requests` hold what every tick took and asked, for the host to apply."""
         if self.background:
             self.ticks = 0
             return 0
@@ -144,7 +145,10 @@ struct FrameLoop(Movable):
             self.alpha = 1.0
             self.has_prev = False
             return 0
-        return self.advance(m, input.intent, frame_dt)
+        var n = self._ticks(m, input, frame_dt)
+        input.taken = self.latch.taken.copy()
+        input.requests = self.latch.requests.copy()
+        return n
 
     def advance[M: GameMode](mut self, mut m: M, intent: Intent, frame_dt: Float64) raises -> Int:
         """One display frame of `m`; returns the ticks it ran (0 while paused). A game whose `tick_dt` is 0 is stepped
@@ -152,22 +156,28 @@ struct FrameLoop(Movable):
         if self.background:
             self.ticks = 0
             return 0
-        var dt = m.tick_dt()
-        if dt <= 0:
+        if m.tick_dt() <= 0:
             m.step(intent, self._frame_time(frame_dt, 0.0))
             self.ticks = 0
             self.alpha = 1.0
             self.has_prev = False
             return 0
+        var input = GameInput.from_intent(intent)
+        return self._ticks(m, input, frame_dt)
+
+    def _ticks[M: GameMode](mut self, mut m: M, input: GameInput, frame_dt: Float64) raises -> Int:
+        """The frame of a game on ticks (`tick_dt` > 0): latch the input, `begin_frame`, the ticks due, `end_frame`."""
+        var dt = m.tick_dt()
+        var intent = input.intent
         self.ticks = 0
         var fdt = self._frame_time(frame_dt, dt)  # one tick at most right after a background resume
         var stepping = not self.clock.running()  # paused; only a step_once request gets past here
         if stepping and self.clock.single_steps == 0:
-            self.latch = IntentLatch()
+            self.latch = InputLatch()
             return 0
-        self.latch.frame(intent)
+        self.latch.frame(input)
         if not m.begin_frame(intent, fdt):
-            self.latch = IntentLatch()
+            self.latch = InputLatch()
             if m.snapped():
                 self.has_prev = False
             return 0
@@ -184,7 +194,9 @@ struct FrameLoop(Movable):
             if i == n - 1 and self.interpolate:
                 self.prev = m.scene()
                 self.prev_cam = m.camera()
-            m.fixed_tick(self.latch.tick())
+            var t = self.latch.tick()
+            m.fixed_tick_input(t)
+            self.latch.after_tick(t)
         m.end_frame(fdt)
         if n > 0:
             self.cur_cam = m.camera()

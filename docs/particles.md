@@ -85,13 +85,29 @@ r.passes.second.advance(1.0 / 60.0, view)
 
 ## Native against browser
 
-`app/particle_frame.mojo` draws a fixed frame (floor, a cube, the `spark` emitter additive and a burst of `smoke` alpha,
-20 steps from seeds 7 and 11, 480 x 270, RGBA8Unorm) with `SceneRendererOf[Then[DefaultPasses, ParticlePass]]`.
+`app/particle_frame.mojo` draws a fixed frame (floor, a cube, the `spark` emitter additive, a burst of `smoke` alpha and
+`flip`, an alpha emitter on texture layer 2 with a 4 x 4 flipbook, 20 steps from seeds 7, 11 and 13, 480 x 270,
+RGBA8Unorm) with `SceneRendererOf[Then[DefaultPasses, ParticlePass]]`. Each flipbook cell is a disc of its own colour
+(`flip_color`), so the frame shows which cell each particle's age picked.
 `app/particle_pixels.mojo` writes it natively (`scripts/parity_pixels_native.py`, `build/particles_native.rgba`); the web
 app exports it (`app_particles_request`, `app_particles_ptr`, `app_particles_pitch`) and `?selftest=parity` compares the
 two with the per-browser limits of `shell/web/pixel_tolerance.json`, the same row as the reference frame, and requires at
-least 60 spark-coloured pixels so that an empty frame cannot pass. `scripts/web_check.py` and `.github/workflows/parity.yml`
-already run it.
+least 60 spark-coloured pixels and at least 6 flipbook cell colours of 20 pixels or more, so that a frame without the
+burst, with layer 2 unsampled or with one fixed cell cannot pass. `scripts/web_check.py` and
+`.github/workflows/parity.yml` run it in Firefox and in headless Chrome.
+
+Measured 2026-12-14 (native: lavapipe; the browser: headless Chrome for Testing 158, SwiftShader WebGPU, in this container):
+
+| | value | limit (chrome row) |
+|---|---:|---:|
+| largest channel difference | 147 | 160 |
+| pixels over 8 levels | 1.0e-4 (13 of 129 600) | 3e-4 |
+| pixels over 32 levels | 3.1e-5 (4) | 3e-4 |
+| spark pixels | 264 | > 60 |
+| flipbook cell colours with 20 pixels or more | 12 of 16 | 6 or more |
+
+The disc rims fade over 10 texels: with hard rims the texture, minified about 2 x, gave 76 pixels over 8 levels
+(5.9e-4) in Chrome, past the row.
 
 ## Measured
 
@@ -121,8 +137,6 @@ that the upload and sort are a small part at 1k and 10k.
 
 ## Not done here
 
-- A texture layer other than 0 in the pass is not drawn by any test; the flipbook cell is checked in the packed records
-  (`tests/particles.mojo`), not in pixels.
 - Particle rotation, soft particles (fade against scene depth), collision with the world, trails and sub-emitters.
 - GPU simulation. The CPU step is the reference a GPU one would have to match.
 - Emission shapes other than a point (box, sphere, mesh surface).

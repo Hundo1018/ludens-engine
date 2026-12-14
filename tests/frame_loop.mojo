@@ -13,11 +13,18 @@ only: `pixi run -e wasm test-game`.
 6. In the background (a hidden tab, #126): no tick and no step whatever the frame time (0, 1 h, NaN); the first frame
    back runs at most one tick even after 1 h away; a menu pause pushed before or during the background is still there
    after it; pausing or resuming twice is harmless; a hidden spell between frames leaves the hash as if it never
-   happened; a game without ticks gets at most 1/60 s on its first step back."""
+   happened; a game without ticks gets at most 1/60 s on its first step back.
+7. Named actions through `InputLatch` (#209): a game on ticks that reads `attack`, `aim` (a look), `block` and the pointer
+   in `fixed_tick_input` sees every press and release once, in the first tick after the frame, at 144 / 240 / 1000 Hz
+   displays over 60 and 30 Hz steps; a tap shorter than a tick; two presses waiting for one tick; a 1 s frame with 8
+   ticks; look deltas summed; a pause drops waiting edges; `take` in the first tick is not offered again in the second
+   and reaches the host; a map that gains an action between frames; the same input twice gives the same record."""
 from game.demo_mode import DemoMode
 from game.draw_item import DrawItem
 from game.intent import Intent
-from game.game_loop import IntentLatch, PAUSE_DIALOG, PAUSE_MENU
+from game.action_map import KIND_LOOK
+from game.game_input import GameInput
+from game.game_loop import InputLatch, IntentLatch, PAUSE_DIALOG, PAUSE_MENU
 from game.loop import FrameLoop
 from game.mode import GameMode
 from geometry.quat import Quat
@@ -149,6 +156,231 @@ struct Stepper(GameMode):
 
     def hash(self) -> UInt64:
         return UInt64(self.steps)
+
+
+struct Actor(GameMode):
+    """A game on ticks that reads its own actions: records every edge a tick saw as "tick:what" strings."""
+    var hz: Float64
+    var ticks: Int
+    var log: List[String]
+    var attacks: Int
+    var releases: Int
+    var clicks: Int
+    var presses: Int  # summed GameInput.presses
+    var aim_x: Float64
+    var take_first: Bool  # take the buffered `block` in every tick that offers it
+
+    def __init__(out self, hz: Float64 = 60.0):
+        self.hz = hz
+        self.ticks = 0
+        self.log = List[String]()
+        self.attacks = 0
+        self.releases = 0
+        self.clicks = 0
+        self.presses = 0
+        self.aim_x = 0.0
+        self.take_first = False
+
+    @staticmethod
+    def create() raises -> Self:
+        return Self()
+
+    def step(mut self, intent: Intent, frame_dt: Float64) raises:
+        raise Error("Actor runs on FrameLoop only")
+
+    def tick_dt(self) -> Float64:
+        return 1.0 / self.hz
+
+    def fixed_tick_input(mut self, mut input: GameInput) raises:
+        if input.pressed("attack"):
+            self.attacks += 1
+            self.log.append(String(self.ticks) + ":attack@" + String(input.press_ms("attack")))
+        if input.released("attack"):
+            self.releases += 1
+            self.log.append(String(self.ticks) + ":release")
+        if input.pointer.pressed:
+            self.clicks += 1
+            self.log.append(String(self.ticks) + ":click")
+        self.aim_x += input.x("aim")
+        self.presses += input.presses("attack")
+        if self.take_first and input.take("block"):
+            self.log.append(String(self.ticks) + ":block")
+        self.ticks += 1
+
+    def scene(mut self) raises -> List[DrawItem]:
+        return List[DrawItem]()
+
+    def camera(self) -> CameraPose:
+        return CameraPose(Vec3(0, 2, 5, 0), Quat(0.0, 0.0, 0.0, 1.0), 1.0, 1.78, 0.1, 100.0)
+
+    def cues(mut self) -> List[Int]:
+        return List[Int]()
+
+    def sounds(self, rate: Int) -> List[List[Float32]]:
+        return List[List[Float32]]()
+
+    def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
+        return DrawList()
+
+    def hash(self) -> UInt64:
+        return UInt64(self.ticks)
+
+
+def feed[M: GameMode](mut lp: FrameLoop, mut m: M, var g: GameInput, dt: Float64) raises -> Int:
+    return lp.advance_input(m, g, dt)
+
+
+def frame_input(attack_down: Bool, attack_pressed: Bool, attack_released: Bool, ms: Float64, aim: Float64) -> GameInput:
+    var g = GameInput()
+    g.set_button("attack", attack_down, attack_pressed, attack_released, ms)
+    g.set_axes("aim", aim, 0.0)
+    g.actions[g.index("aim")].kind = KIND_LOOK
+    return g^
+
+
+def named_rates(display_hz: Int, step_hz: Float64, mut c: Check) raises:
+    # press on frame f % 5 == 1, release on f % 5 == 3, 1 px of aim every frame: every edge reaches exactly one tick
+    var m = Actor(step_hz)
+    var lp = FrameLoop()
+    var frames = display_hz * 3
+    var presses = 0
+    var releases = 0
+    var zero = 0
+    var aim = 0.0
+    for f in range(frames):
+        var p = f % 5 == 1
+        var r = f % 5 == 3
+        var down = f % 5 == 1 or f % 5 == 2
+        if p:
+            presses += 1
+        if r:
+            releases += 1
+        var g = frame_input(down, p, r, Float64(f % 7), 1.0)
+        aim += 1.0
+        var n = lp.advance_input(m, g, 1.0 / Float64(display_hz))
+        if p and n == 0:
+            zero += 1
+    # edges still waiting after the last frame: one more frame with a tick takes them
+    var tail = frame_input(False, False, False, -1.0, 0.0)
+    _ = lp.advance_input(m, tail, 1.0)
+    var label = String(display_hz) + " Hz display, " + String(Int(step_hz)) + " Hz step: "
+    if step_hz < Float64(display_hz):
+        c.ok(zero > 0, label + "some presses fell in frames with no tick (" + String(zero) + " of " + String(presses) + ")")
+    c.ok(m.presses == presses, label + "every press counted once: " + String(m.presses) + " of " + String(presses))
+    if Float64(display_hz) / 5.0 <= step_hz:  # at most one press per tick: one edge each
+        c.ok(m.attacks == presses and m.releases == releases, label + "every press and release is its own tick edge: " + String(m.attacks) + " / " + String(m.releases))
+    else:  # presses faster than ticks merge into one edge per tick; none is lost
+        c.ok(m.attacks < presses and m.attacks > 0 and m.releases == m.attacks, label + String(presses) + " presses merged into " + String(m.attacks) + " tick edges, counted in presses()")
+    c.ok(abs(m.aim_x - aim) < 1e-9, label + "look deltas summed, none lost or doubled: " + String(m.aim_x) + " of " + String(aim))
+
+
+def named_actions(mut c: Check) raises:
+    named_rates(144, 60.0, c)
+    named_rates(240, 60.0, c)
+    named_rates(240, 30.0, c)
+    named_rates(1000, 60.0, c)
+    named_rates(60, 60.0, c)
+    named_rates(30, 60.0, c)
+
+    # a tap shorter than a tick: press and release in two frames with no tick between (240 Hz display, 30 Hz step)
+    var t = Actor(30.0)
+    var lt = FrameLoop()
+    _ = feed(lt, t, frame_input(False, False, False, -1.0, 0.0), 1.5 / 30.0)  # one tick, half a tick owed
+    var n1 = feed(lt, t, frame_input(True, True, False, 2.5, 0.0), 1.0 / 240.0)
+    var n2 = feed(lt, t, frame_input(False, False, True, -1.0, 0.0), 1.0 / 240.0)
+    c.ok(n1 == 0 and n2 == 0 and t.attacks == 0, "tap: press and release in frames with no tick, nothing ran yet")
+    var n3 = feed(lt, t, frame_input(False, False, False, -1.0, 0.0), 1.0 / 30.0)
+    c.ok(n3 == 1 and t.attacks == 1 and t.releases == 1, "tap: the next tick sees both the press and the release")
+    c.ok(len(t.log) == 2 and t.log[0] == "1:attack@2.5", "tap: the press keeps the ms its frame measured: " + (t.log[0] if len(t.log) else String("none")))
+
+    # two presses waiting for one tick: one edge, the first press's time
+    var w = Actor(30.0)
+    var lw = FrameLoop()
+    _ = feed(lw, w, frame_input(False, False, False, -1.0, 0.0), 1.5 / 30.0)
+    _ = feed(lw, w, frame_input(True, True, False, 1.0, 0.0), 1.0 / 240.0)
+    _ = feed(lw, w, frame_input(False, False, True, -1.0, 0.0), 1.0 / 240.0)
+    _ = feed(lw, w, frame_input(True, True, False, 3.0, 0.0), 1.0 / 240.0)
+    _ = feed(lw, w, frame_input(True, False, False, -1.0, 0.0), 1.0 / 30.0)
+    c.ok(w.attacks == 1 and w.presses == 2 and len(w.log) > 0 and w.log[0] == "1:attack@1.0", "two presses before one tick: one edge with the first press's ms, presses() = 2")
+
+    # a 1 s frame runs 8 ticks: the edge and the summed look go to the first only
+    var b = Actor(60.0)
+    var lb = FrameLoop(max_steps=8)
+    var nb = feed(lb, b, frame_input(True, True, False, 0.0, 7.0), 1.0)
+    c.ok(nb == 8 and b.attacks == 1 and b.log[0] == "0:attack@0.0" and b.aim_x == 7.0, "1 s frame, 8 ticks: one edge, in the first tick; look 7 px once")
+
+    # a pause drops what waits: a press made while paused does not fire after resume
+    var pz = Actor(60.0)
+    var lz = FrameLoop()
+    _ = feed(lz, pz, frame_input(False, False, False, -1.0, 0.0), 1.0 / 60.0)
+    lz.pause(PAUSE_MENU)
+    for _ in range(5):
+        _ = feed(lz, pz, frame_input(True, True, False, 0.0, 3.0), 1.0 / 60.0)
+    _ = lz.resume()
+    _ = feed(lz, pz, frame_input(True, False, False, -1.0, 0.0), 1.0 / 60.0)
+    c.ok(pz.attacks == 0 and pz.aim_x == 0.0, "presses and look made while paused are dropped, not fired after resume")
+
+    # take: the first tick takes the buffered press, the second tick of the frame is not offered it, the host gets it once
+    var k = Actor(60.0)
+    k.take_first = True
+    var lk = FrameLoop()
+    var gk = frame_input(False, False, False, -1.0, 0.0)
+    gk.set_button("block", True, True, False, 0.0)
+    gk.set_buffered("block", True)
+    var nk = lk.advance_input(k, gk, 2.5 / 60.0)
+    var blocks = 0
+    for e in k.log:
+        if e.endswith(":block"):
+            blocks += 1
+    c.ok(nk == 2 and blocks == 1 and len(gk.taken) == 1 and gk.taken[0] == "block", "take in tick 1 of 2: once, and the host sees it in input.taken")
+
+    # the pointer's press is latched like an action
+    var pt = Actor(30.0)
+    var lpt = FrameLoop()
+    _ = feed(lpt, pt, frame_input(False, False, False, -1.0, 0.0), 1.5 / 30.0)
+    var gp = frame_input(False, False, False, -1.0, 0.0)
+    gp.pointer.pressed = True
+    gp.pointer.down = True
+    var np = lpt.advance_input(pt, gp, 1.0 / 240.0)
+    _ = feed(lpt, pt, frame_input(False, False, False, -1.0, 0.0), 1.0 / 30.0)
+    c.ok(np == 0 and pt.clicks == 1, "a click in a frame with no tick reaches the next tick")
+
+    # the map gains an action between frames (a context pushed): no edge is misattributed
+    var mg = Actor(30.0)
+    var lmg = FrameLoop()
+    _ = feed(lmg, mg, frame_input(False, False, False, -1.0, 0.0), 1.5 / 30.0)
+    var g1 = GameInput()
+    g1.set_button("block", True, True, False, 0.0)
+    _ = lmg.advance_input(mg, g1, 1.0 / 240.0)
+    _ = feed(lmg, mg, frame_input(True, True, False, 4.0, 0.0), 1.0 / 30.0)
+    c.ok(mg.attacks == 1 and mg.log[0] == "1:attack@4.0", "an action that appears in a later frame gets its own edge only")
+
+    # the same input twice gives the same record (144 Hz, 60 Hz step, 3 s)
+    var r1 = Actor(60.0)
+    var r2 = Actor(60.0)
+    var l1 = FrameLoop()
+    var l2 = FrameLoop()
+    for f in range(432):
+        var a = frame_input(f % 9 < 4, f % 9 == 0, f % 9 == 4, Float64(f % 11) * 0.5, Float64(f % 3))
+        var b2 = frame_input(f % 9 < 4, f % 9 == 0, f % 9 == 4, Float64(f % 11) * 0.5, Float64(f % 3))
+        _ = l1.advance_input(r1, a, 1.0 / 144.0)
+        _ = l2.advance_input(r2, b2, 1.0 / 144.0)
+    var same = len(r1.log) == len(r2.log) and len(r1.log) > 0
+    if same:
+        for i in range(len(r1.log)):
+            same = same and r1.log[i] == r2.log[i]
+    c.ok(same, "same input twice: same " + String(len(r1.log)) + "-entry record")
+
+    # the latch alone, no loop
+    var latch = InputLatch()
+    latch.frame(frame_input(True, True, False, 5.0, 2.0))
+    latch.frame(frame_input(True, False, False, -1.0, 3.0))
+    c.ok(latch.pending(), "latch: an edge waits")
+    var first = latch.tick()
+    var second = latch.tick()
+    c.ok(first.pressed("attack") and first.press_ms("attack") == 5.0 and first.x("aim") == 5.0 and first.down("attack"), "latch: edge and its ms kept, look summed, down latest")
+    c.ok(not second.pressed("attack") and second.press_ms("attack") == -1.0 and second.x("aim") == 0.0 and second.down("attack"), "latch: a second tick gets no edge and no look, still down")
+    c.ok(not latch.pending(), "latch: nothing waits after a tick")
 
 
 def background(mut c: Check) raises:
@@ -391,6 +623,9 @@ def main() raises:
 
     # 6. background (#126)
     background(c)
+
+    # 7. named actions through the latch (#209)
+    named_actions(c)
 
     print("frame_loop:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed:

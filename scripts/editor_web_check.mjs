@@ -174,7 +174,8 @@ if (touchScript) {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
   // Step 3: the module fills the window (GameMode.fills_window), so at density 1 a script pixel is a CSS pixel is a canvas
   // pixel. The A2 controls with real touches, at the boards' 844 x 390 (rail x 10-66, 試玩 at y 306-362; the panel from
-  // x 497: tabs 57 apart from x 499, the close button at x 784), then at density 2, then in portrait.
+  // x 497: tabs 57 apart from x 499, the close button at x 784; step 3b's by `state().ui.rects`), then at density 2,
+  // then in portrait.
   const tap = async (x, y, id = 40) => {
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id, radiusX: 1, radiusY: 1, force: 1 }] });
     await step();
@@ -204,6 +205,38 @@ if (touchScript) {
   await step(10);
   c = await tap(38, 334);
   if (c.playing) problems.push('controls: 停止 did not stop');
+  // step 3b, by the rects the module reports: the strip's 方塊 takes the brush, a tap on the floor places a box standing
+  // on it, 復原 takes it back, a second tap on 方塊 returns to select; 更多 → left-hand mode, the rail's 試玩 at the right
+  // edge plays and stops; 更多 → right-hand mode again
+  const mid = (r) => [r[0] + r[2] / 2, r[1] + r[3] / 2];
+  const row = (pop, i) => [pop[0] + pop[2] / 2, pop[1] + 8 + i * 56 + 27];
+  c = await tap(...mid(c.ui.rects.strip[0]));
+  if (c.ui.tool !== 1 || c.ui.asset !== 0) problems.push(`controls: 方塊 on the strip: tool ${c.ui.tool}, asset ${c.ui.asset}`);
+  const nBodies = c.bodies.length;
+  c = await tap(600, 330);
+  const placed = c.journal[c.journal.length - 1] || '';
+  if (c.bodies.length !== nBodies + 1 || !/^add_box \S+ 0\.50 \S+ 0\.5 0\.5 0\.5 1$/.test(placed)) problems.push(`controls: the brush on the floor: ${c.bodies.length - nBodies} bodies, line ${placed}`);
+  c = await tap(...mid(c.ui.rects.rail[3]));
+  if (c.bodies.length !== nBodies) problems.push('controls: 復原 left the placed box');
+  c = await tap(...mid(c.ui.rects.strip[0]));
+  if (c.ui.tool !== 0) problems.push(`controls: a second tap on 方塊: tool ${c.ui.tool}`);
+  c = await tap(...mid(c.ui.rects.top[4]));
+  if (c.ui.pop !== 4) problems.push(`controls: 更多 opened ${c.ui.pop}`);
+  c = await tap(...row(c.ui.rects.popup, 1));
+  await step();
+  c = await state();
+  const mplay = c.ui.rects.rail[5];
+  if (!c.ui.mirror || mplay[0] < 700) problems.push(`controls: left-hand mode: mirror ${c.ui.mirror}, 試玩 at ${JSON.stringify(mplay)}`);
+  await shot('left_hand');
+  c = await tap(...mid(mplay));
+  if (!c.playing) problems.push('controls: the mirrored 試玩 did not play');
+  c = await tap(...mid(mplay));
+  if (c.playing) problems.push('controls: the mirrored 停止 did not stop');
+  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...row(c.ui.rects.popup, 1));
+  await step();
+  c = await state();
+  if (c.ui.mirror) problems.push('controls: 工具列放左邊 left left-hand mode on');
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');
