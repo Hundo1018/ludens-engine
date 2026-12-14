@@ -63,6 +63,17 @@ height on screen and reports texts under `min_px` and texts or fills whose ink l
   Traditional Chinese: 13 checks, no problem, smallest capitals 15.64 px. The F2 tuning overlay is left out: it uses the
   5x7 dot font, which has no cap height to measure.
 
+## A mode that fills the window
+
+A `GameMode` whose `fills_window()` is True (the editor module, #10) is not sized by the display settings: the web
+shell sets the canvas to the window's CSS size times `devicePixelRatio` (at most 8192 a side), calls `app_resize`, and
+sends the density with `app_set_density(app, px_per_dp)` (canvas pixels per CSS pixel); it does so again on resize,
+rotation and a `resolution` media query change. Android sends `AConfiguration_getDensity / 160` at start and on a
+configuration change; wasm2c and node take it from the touch window (`LUDENS_TOUCH_WINDOW` `w,h,px_per_dp,l,t,r,b`).
+The density reaches the mode as `UiEnv.px_per_dp` through `set_ui_env`, before each step and before `hud_key`, so a
+layout in dp is the same physical size on every screen. A headless Chrome that only changes the device scale factor
+fires no `resize` and no `resolution` change; `scripts/editor_web_check.mjs` dispatches `resize` itself.
+
 ## Not done here
 
 Native shells (borderless, vsync off) are not built; the caps let them report it when they are. A Windows `.ico` is made

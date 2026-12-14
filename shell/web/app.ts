@@ -167,6 +167,24 @@ async function boot(canvas: HTMLCanvasElement) {
   };
   applyUi();
   addEventListener("resize", applyUi);
+  // A game that fills the window (GameMode.fills_window, the editor): the canvas is the window, drawn at the screen's
+  // pixel density, and follows rotation and resizing; the game hears the density (app_set_density) to size its controls
+  // in dp. The page's help text is hidden (html.fill).
+  const fitWindow = () => {
+    const vw = Math.max(1, window.innerWidth), vh = Math.max(1, window.innerHeight);
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.min(8192, Math.max(1, Math.round(vw * dpr))), h = Math.min(8192, Math.max(1, Math.round(vh * dpr)));
+    Object.assign(canvas.style, { width: vw + "px", height: vh + "px", aspectRatio: "auto" });
+    if (w !== canvas.width || h !== canvas.height) {
+      canvas.width = w; canvas.height = h;
+      x.app_resize(app, w, h);
+    }
+    x.app_set_density(app, w / vw);
+    applyUi();
+  };
+  // a change of devicePixelRatio alone (browser zoom, a window moved to another screen) fires no resize: watch it
+  const watchDensity = () => matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+    .addEventListener("change", () => { fitWindow(); watchDensity(); }, { once: true });
   // The on-screen keyboard (#17): the part of the canvas below the visual viewport, in canvas px. A game's Ui moves its
   // focused text field above it (Ui.set_keyboard); 0 when the keyboard is closed or the browser has no visualViewport.
   const applyKeyboard = () => {
@@ -186,6 +204,14 @@ async function boot(canvas: HTMLCanvasElement) {
   const uiCount = (params.get("selftest") ?? "").startsWith("uicount-");
   const gameMode = uiCount || (!location.search.includes("selftest") && !location.search.includes("demo"));
   if (gameMode) x.app_set_mode(app, 1);
+  // after the game exists: it says whether it fills the window
+  if (x.app_fills_window(app) === 1) {
+    document.documentElement.classList.add("fill");
+    fitWindow();
+    addEventListener("resize", fitWindow);
+    screen.orientation?.addEventListener("change", fitWindow);
+    watchDensity();
+  }
   if (uiCount) x.app_ui_stress(app, Number(params.get("selftest")!.slice(8)));
   // window.game (docs/automation.md): read the state, press keys, step with or without drawing. ?seed=N and ?scene=NAME start
   // the game over with that seed and scene; ?manual stops the animation loop, so frames come only from window.game.step.
@@ -432,6 +458,7 @@ async function main() {
   // borderless window and requestAnimationFrame is always synchronised to the display (game/display.mojo DISPLAY_CAP_*)
   x.app_display_caps(app, (document.fullscreenEnabled ? 1 : 0) | 4 | 16);
   const baseW = canvas.width, baseH = canvas.height;
+  const fill = x.app_fills_window(app) === 1; // GameMode.fills_window: the editor
   let displayGen = -1, wantFullscreen = false;
   const applyDisplay = () => {
     const g = x.app_display_gen(app);
@@ -440,7 +467,7 @@ async function main() {
     const n = x.app_display(app); // first: it writes the text the pointer then names
     const d = JSON.parse(rt.str(x.app_text_ptr(app), n));
     const w = Math.max(1, Math.round((baseW * d.scale) / 100)), h = Math.max(1, Math.round((baseH * d.scale) / 100));
-    if (w !== canvas.width || h !== canvas.height) {
+    if (!fill && (w !== canvas.width || h !== canvas.height)) { // a game that fills the window sizes it in fitWindow
       // the canvas keeps its size on the page; its backing store (what the frame is drawn into) shrinks, the browser scales it up
       canvas.style.width = baseW + "px"; canvas.style.aspectRatio = `${baseW} / ${baseH}`;
       canvas.width = w; canvas.height = h;

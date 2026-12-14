@@ -106,7 +106,7 @@ def main() raises:
     c.ok(r.mode.gestures.fingers() == 0, "every finger is up at the end")
     c.ok(r.mode.gestures.refused == 5, "refused by the recognizer: the 11th finger and its lift, a second down, a move and a lift of an id not down (" + String(r.mode.gestures.refused) + ")")
     c.ok(r.queue.refused == 1, "refused by the queue: the phase that does not exist (" + String(r.queue.refused) + ")")
-    c.ok(r.mode.gesture_log[0] == "tap 101.0 100.0", "the first tap is where its finger lifted (" + r.mode.gesture_log[0] + ")")
+    c.ok(r.mode.gesture_log[0] == "tap 145.0 155.0", "the first tap is where its finger lifted (" + r.mode.gesture_log[0] + ")")
 
     var again = play(script)
     c.ok(gestures(again) == gestures(r) and again.mode.state() == r.mode.state(), "the same script twice: the same gestures and state")

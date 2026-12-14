@@ -426,18 +426,24 @@ SEG = {"step": 1, "physics": 2, "frame": 8}  # app/frame_stats.mojo SEG_*; field
 
 def touch_check(wasm: Path, script: Path) -> int:
     """Step 2 of the A2 editor plan: the same fingers through app_touch under wasm2c (shell/native/w2c_host.c,
-    LUDENS_TOUCH_SCRIPT) and under node (scripts/touch_node.mjs) give the same gestures, camera and refusals."""
+    LUDENS_TOUCH_SCRIPT) and under node (scripts/touch_node.mjs) give the same gestures, camera, refusals, selection,
+    controls and journal, both in an 844 x 390 window at 1 pixel per dp (step 3's layout depends on the window)."""
     import ludens_wasm_rt
     out = OUT / "touch"
     b = build(wasm, False, out=out)
     native = json.loads(sh([str(out / "app_native")], env={**os.environ, "LUDENS_TOUCH_SCRIPT": str(script)}).strip().splitlines()[-1])
     node = json.loads(sh(["node", str(ROOT / "scripts/touch_node.mjs"), str(wasm), str(ludens_wasm_rt.HOST_MJS),
                           str(DEPS / "wgpu-mojo"), str(DEPS / "miniaudio-mojo"), str(script)], cwd=ROOT).strip().splitlines()[-1])
-    same = native["state"]["touch"] == node["touch"]
+    st = native["state"]
+    keys = ("touch", "ui", "selection", "journal")
+    diff = [k for k in keys if st[k] != node[k]]
+    same = not diff
     t = node["touch"]
     print(f"touch {script.name}: {native['events']} events, wasm2c (executable {b['exe_bytes']:,} bytes) and node: "
-          f"{'the same' if same else 'DIFFERENT'} report: {t['total']} gestures, {t['refused']} refused, camera {t['cam']}")
-    (out / "report.json").write_text(json.dumps({"wasm2c": native["state"]["touch"], "node": t, "same": same}, indent=1))
+          f"{'the same' if same else 'DIFFERENT ' + str(diff)} report: {t['total']} gestures, {t['refused']} refused, "
+          f"camera {t['cam']}, selection {node['selection']}, controls {node['ui']['clicks']}")
+    (out / "report.json").write_text(json.dumps({"wasm2c": {k: st[k] for k in keys}, "node": {k: node[k] for k in keys},
+                                                 "same": same}, indent=1))
     return 0 if same and native["wants"] == 1 else 1
 
 
