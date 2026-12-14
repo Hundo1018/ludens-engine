@@ -31,6 +31,7 @@ build-wasm = "bash scripts/build_wasm.sh"
 build-web = { cmd = "python3 scripts/build_web.py", depends-on = ["build-wasm"] }
 test-web = { cmd = "bash scripts/test_web.sh", depends-on = ["build-web"] }
 bench = "python3 scripts/bench.py"
+sprite-bench = "python3 scripts/sprite_bench.py"
 # ludens-core's parallel solver on ludens-wasm-rt's worker pool (rt_parallel_for, --threads) against native threads.
 bench-pool = "python3 scripts/bench_pool.py"
 # Native shell probe: the same app.wasm through wasm2c + clang, hashes against node; --gpu draws through wgpu-native (scripts/w2c_host.py)
