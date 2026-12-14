@@ -216,6 +216,7 @@ def fetch_wgpu() -> Path:
 
 GAMES_APP_ID = [""]  # --games-app-id, for every Gradle run of this process
 PERMISSIONS = [""]  # --permissions, likewise
+SKIP_TELEMETRY = [False]  # --skip-telemetry: run_on_device leaves check_telemetry out
 
 
 def gradle(tasks: list[str], props: dict | None = None, env: dict | None = None) -> str:
@@ -407,13 +408,41 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     problems.extend(r["suspend"]["problems"])
     r["licenses"] = check_licenses(adb, logcat, w, h, dp)
     problems.extend(r["licenses"]["problems"])
-    r["telemetry"] = check_telemetry(adb, logcat, w, dp)
-    problems.extend(r["telemetry"]["problems"])
+    if SKIP_TELEMETRY[0]:
+        print("telemetry: skipped (--skip-telemetry: its crash needs the in-game console, which a release module leaves out; "
+              "run --telemetry-only with a debug module)")
+    else:
+        r["telemetry"] = check_telemetry(adb, logcat, w, dp)
+        problems.extend(r["telemetry"]["problems"])
     r["deviceProbe"] = run_device_probe(adb, problems)
     r["osProbe"] = run_os_probe(adb, problems)
     for p_ in problems:
         print("FAIL:", p_)
     r["equal"] = r["equal"] and not problems
+    return r
+
+
+def run_telemetry_only() -> dict:
+    """--telemetry-only: install the APK just built and run check_telemetry alone. Its crash is the console's `crash`
+    line, so the APK must carry a debug module (`ludens build --config release`, the default, leaves the console out
+    and the line does nothing); CI builds this APK from the w2c job's debug build/app.wasm."""
+    adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
+
+    def logcat() -> str:
+        return dump_logcat(adb, "-s", "ludens:*", "wgpu:*", "AndroidRuntime:E")
+
+    sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
+    sh([adb, "logcat", "-c"])
+    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    w, h = map(int, re.search(r"(\d+)x(\d+)", sh([adb, "shell", "wm", "size"]).splitlines()[-1]).groups())
+    w = max(w, h)  # the activity is landscape
+    dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
+    r = check_telemetry(adb, logcat, w, dp)
+    r["module"] = str(BUILT_WASM[0])
+    r["buildId"] = build_id()
+    for p_ in r["problems"]:
+        print("FAIL:", p_)
+    r["equal"] = not r["problems"]
     return r
 
 
@@ -689,6 +718,8 @@ def check_telemetry(adb: str, logcat, w: int, dp: float) -> dict:
             bad.append(f"the (i) button and Enter did not withdraw: {out['withdraw']}")
     finally:
         srv.shutdown()
+        # the whole log of the three launches (native crash lines included) for the artifacts
+        (BUILD / "logcat_telemetry.txt").write_text(dump_logcat(adb))
     return out
 
 
@@ -1138,6 +1169,10 @@ def main() -> int:
     ap.add_argument("--games-app-id", default="", help="Play Games Services project id (Play Console); empty: Play Games off")
     ap.add_argument("--permissions", default="", help="run-time permissions to declare, comma-separated: location, "
                     "location_precise, notifications (share needs none)")
+    ap.add_argument("--skip-telemetry", action="store_true", help="with --run: leave the telemetry check out (a release "
+                    "module has no console, so its crash line does nothing; run --telemetry-only with a debug module)")
+    ap.add_argument("--telemetry-only", action="store_true", help="with --run: only the telemetry and crash report check "
+                    "(#147) on the APK built from --wasm, which must be a debug module")
     ap.add_argument("--version-code", type=int, default=1)
     ap.add_argument("--version-name", default="0.1")
     ap.add_argument("--pack", type=Path, help="a game's packed assets (`ludens pack`), shipped as assets/pack/")
@@ -1151,6 +1186,7 @@ def main() -> int:
     EXPECT_300[0] = a.expect_300
     GAMES_APP_ID[0] = a.games_app_id
     PERMISSIONS[0] = a.permissions
+    SKIP_TELEMETRY[0] = a.skip_telemetry
     BUILD.mkdir(parents=True, exist_ok=True)
     rep = {}
     if not a.no_build:
@@ -1167,6 +1203,13 @@ def main() -> int:
         rep["touch"] = run_touch(a.touch, a.wasm, a.timeout)
         (BUILD / "report.json").write_text(json.dumps(rep, indent=1))
         return 0 if rep["touch"]["equal"] else 1
+    if a.run and a.telemetry_only:
+        if a.no_build:
+            fetch_sdk()
+        rep["telemetry"] = run_telemetry_only()
+        rep["retries"] = RETRIES
+        (BUILD / "report_telemetry.json").write_text(json.dumps(rep, indent=1, default=str))
+        return 0 if rep["telemetry"]["equal"] else 1
     if a.run:
         if a.no_build:
             fetch_sdk()
