@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The frame-time overlay (F3) and the frame counters in the web shell, in headless Chrome on a software WebGPU adapter (#123).
+"""The third-party licenses screen (#370) in the web shell, in headless Chrome on a software WebGPU adapter.
 
-    pixi run -e wasm perf-overlay-web
+    pixi run -e wasm licenses-web [-- --no-build]
 
-Builds the web bundle, serves it, and runs scripts/licenses_shot.mjs: F3 draws the overlay and F3 again hides it;
-`app_frame_stats` after 300 frames reports the demo scene's counters and no GPU rows. Frames go to build/shots/perf_*.rgba."""
+Builds the web bundle (unless --no-build), serves build/web, and runs scripts/licenses_shot.mjs: the page loads
+THIRD_PARTY_NOTICES.txt, L opens the screen, Page Down, the wheel, End and Home scroll it, Escape closes it, and a 2 MB
+notices file stays under the HUD's 8192 glyphs a page. Frames go to build/shots/licenses_*.rgba."""
 import shutil
 import subprocess
 import sys
