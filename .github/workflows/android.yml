@@ -111,6 +111,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: "The pad's tap rules in VirtualPad.java under the JDK, as vpad.ts (#147: a tap on the stick's zone presses a screen's button)"
+        run: pixi run -e wasm test-vpad-java
       # Gradle's downloaded dependencies (Billing, AdMob, Play Games, AGP, bundletool, ...): without them every run fetches
       # a few hundred artifacts from Maven Central and Google, and Maven Central answered 429 (run 48455695743).
       # A changed build file still restores the newest older cache and downloads only what is new.

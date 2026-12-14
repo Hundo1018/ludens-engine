@@ -184,6 +184,8 @@ build-pages = "python3 scripts/build_pages.py"
 sheet-cost = "python3 scripts/sheet_cost.py"
 test-pad = "node --experimental-strip-types --no-warnings scripts/test_pad.mjs"
 test-vpad = "node --experimental-strip-types --no-warnings scripts/test_vpad.mjs"
+# shell/android VirtualPad.java under the JDK: the tap rules it shares with vpad.ts (scripts/test_virtualpad_java.py)
+test-vpad-java = "python3 scripts/test_virtualpad_java.py"
 test-assets = "node --no-warnings scripts/test_assets.mjs"
 # #139: TextureView.clone() on the web: the reference counts in shell/web/view_refs.mjs
 test-view-refs = "node --no-warnings tests/test_view_refs.mjs"

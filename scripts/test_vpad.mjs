@@ -156,5 +156,28 @@ ok(t.pad.stickDown("move", 9, 50, 50), "and the stick takes a new finger");
   ok(log.join(" ") === "a0=1.00 a1=0.00 a0=0.00 a1=0.00", `focus lost zeroes the axes: ${log.join(" ")}`);
 }
 
+// a short tap in a stick's zone is a tap at the finger too (#147: the consent screen's Send is drawn over the stick's zone)
+{
+  const taps = [];
+  const t2 = make();
+  t2.pad.sink.tap = (x, y) => taps.push(`${x},${y}`);
+  t2.pad.stickDown("move", 1, 220, 270, 1000);
+  t2.pad.move(1, 224, 272); // 4.5 px: inside TAP_PX and the dead zone
+  t2.pad.up(1, 1080);
+  ok(taps.join(" ") === "220,270" && t2.keys() === "", `a short tap on the stick's zone: tap at its start, no key (${taps.join(" ")})`);
+  taps.length = 0;
+  t2.pad.stickDown("move", 2, 220, 270, 2000);
+  t2.pad.up(2, 2300); // longer than TAP_MS
+  t2.pad.stickDown("move", 3, 220, 270, 3000);
+  t2.pad.move(3, 240, 270); // 20 px: a push of the stick
+  t2.pad.move(3, 220, 270); // and back to where it started
+  t2.pad.up(3, 3100);
+  t2.pad.stickDown("move", 4, 220, 270, 4000);
+  t2.pad.up(4, 4050, true);
+  t2.pad.stickDown("move", 5, 220, 270); // no time given: never a tap
+  t2.pad.up(5, 0);
+  ok(taps.length === 0, `a long press, a push that came back, a cancelled touch and an untimed touch are not taps (${taps.join(" ")})`);
+}
+
 console.log(`test_vpad: ${passed} / ${passed + failed} checks`);
 process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)
