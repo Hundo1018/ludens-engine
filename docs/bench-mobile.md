@@ -124,12 +124,38 @@ p95; the normal page 60.08 frames per second over 10 s. Sustained run here (wasm
 - Frame time on the phone (screen resolution, vsync the same on both sides) is only in the Godot export and in the web
   route's paced count; the bench scenes of route B draw nothing.
 
+## The app on a phone: suspend, licenses screen, crash reports (#199, #370, #147)
+
+The CI emulator is x86_64, so these run on arm64 only on a real phone. With USB debugging on and one phone attached:
+
+```sh
+pixi run -e wasm build-wasm
+ANDROID_SERIAL=<S> pixi run -e wasm android-apk -- --run --expect build/w2c/report.json
+```
+
+`--run` does on the phone what the emulator job does: the hashes against node, then `check_suspend` (#199: Home,
+`LUDENS_SUSPEND` with the autosave written, back to the app, `LUDENS_RESUME`, then `am kill` in the background and
+`LUDENS_RESTORE` with the hash at the suspend), `check_licenses` (#370: the screen opens with L and with the pad's (c) button, Page Down scrolls it, Back closes it)
+and `check_telemetry` (#147: taps Send on the consent screen, crashes the game from the console, relaunches, and the
+collector on the computer, reached through `adb reverse tcp:8147`, must receive the report byte for byte with frames
+named from the unstripped `libludens.so`, at least one `w2c_app_` frame, then the (i) button withdraws). Keep
+`build/android/report.json`, `build/android/telemetry/` and the logcat it prints.
+
+By hand on the same phone, because no script reaches them:
+
+| issue | what | record |
+|---|---|---|
+| #199 | swipe the app away from recent apps, then start it; lock the screen for 1 minute; take a phone call (or an alarm) over the game; Doze (`adb shell dumpsys deviceidle force-idle`, wait, `unforce`) | after each: does the game come back to the frame it left, and the `LUDENS_SUSPEND` / `LUDENS_RESUME` / `LUDENS_RESTORE` lines (`adb logcat -s ludens`) |
+| #370 | open the licenses screen with the pad's (c) button on the smallest phone; scroll to the end with a finger and with a fling | can the text be read at arm's length, how long the fling to the last page takes, a screenshot of the first page |
+| #147 | the crash report from an arm64 phone: `fault_pc` reads the aarch64 `pc` register, which neither the emulator nor CI runs | the report's first frames (`python3 scripts/telemetry_read.py build/android/telemetry/*.bin`) and whether the innermost one is a `w2c_app_` function |
+
 ## What still needs phones or a Play Console
 
 | issue | needs | the script's step |
 |---|---|---|
 | #21 | two phones with different GPU vendors; route A results (memory64, adapter, first frame, frame time against desktop, hash), route B1 (memory64 runtime and wgpu-native on Vulkan) and B2 (the hash on the phone), then the A or B decision with these numbers | `inventory`, `web`, `native --apk` |
 | #22 | the Play internal test track (a Play developer account), install from Play and the same hash; an editor app and a player app; the same AAB twice from one commit | AAB, signing, 16 KB alignment and bundletool already run in `android-apk --aab` (`docs/native-shell.md`); none of the Play steps |
+| #147, #199, #370 | one arm64 phone; the scripted checks and the table above | `android-apk -- --run` |
 | #25 | at least three phones (Qualcomm and ARM GPUs, one low end); per phone frame time p50 / p95, start time, APK size, peak RSS, 5 minutes sustained, stack drift; one issue per item Godot wins | `native --apk --sustain 300`, `godot ... --sustain 300` (both engines), `report --csv` |
 
 On 12-09 the native route was decided (Mojo → wasm-rt → app.wasm → wasm2c), so B1 (a wasm runtime on the phone) and
