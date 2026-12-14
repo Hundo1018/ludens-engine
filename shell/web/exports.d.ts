@@ -76,6 +76,7 @@ export interface AppExports {
   app_configure(app: bigint, seed: bigint, scene_ptr: bigint, scene_len: bigint): number;
   app_state(app: bigint): number;
   app_load_audio(app: bigint, name_ptr: bigint, name_len: bigint, ptr: bigint, length: bigint): number;
+  app_audio_waiting(app: bigint): number;
   app_music(app: bigint, name_ptr: bigint, name_len: bigint): number;
   app_stream(app: bigint, name_ptr: bigint, name_len: bigint, bus: number, gain: number, loop: number, loop_start: number): number;
   app_set_bus(app: bigint, bus: number, db: number, mute: number): number;
