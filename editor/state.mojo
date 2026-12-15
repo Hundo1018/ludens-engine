@@ -14,10 +14,59 @@ comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
 comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
-from embed.scene_io import SceneBody, write_body_record
+from embed.scene_io import SceneBody, body_record, write_body_record
 from embed.undo import UndoLog
 from embed.world import EmbedWorld
-from geometry.vec import Vec3
+from geometry.vec import Real, Vec3
+
+
+comptime BODY_FIELDS = "x y z mass static friction restitution gravity_scale lin_damping ang_damping"
+
+
+def with_field(rec: SceneBody, field: String, v: Real, what: String) raises -> SceneBody:
+    """`rec` with one field set (`BODY_FIELDS`); `what` names the command in the errors. The built-ins' `set_body`,
+    `nudge_body` and `keep_tuned` use it, and so do the changes of a loaded report (`editor.report.replay_load`)."""
+    var out = rec.copy()
+    if field == "x":
+        out.pos = Vec3(v, rec.pos[1], rec.pos[2], 0.0)
+    elif field == "y":
+        out.pos = Vec3(rec.pos[0], v, rec.pos[2], 0.0)
+    elif field == "z":
+        out.pos = Vec3(rec.pos[0], rec.pos[1], v, 0.0)
+    elif field == "mass":
+        if rec.is_static:
+            raise Error(what + ": a static body has no mass (set static 0 first)")
+        if not (v > 0):
+            raise Error(what + ": mass must be > 0")
+        out.mass = v
+    elif field == "static":
+        if v != 0 and v != 1:
+            raise Error(what + ": static is 0 or 1")
+        out.is_static = v == 1
+        if out.is_static:
+            out.mass = 0
+            out.vel = Vec3(0.0, 0.0, 0.0, 0.0)
+            out.omega = Vec3(0.0, 0.0, 0.0, 0.0)
+        elif rec.is_static:
+            out.mass = 1  # a static body made dynamic gets mass 1
+    elif field == "gravity_scale":
+        out.props.gravity_scale = v
+    elif field == "friction" or field == "restitution" or field == "lin_damping" or field == "ang_damping":
+        if v < 0:
+            raise Error(what + ": " + field + " must be >= 0 (got " + String(v) + ")")
+        if field == "friction":
+            out.props.friction = v
+        elif field == "restitution":
+            if v > 1:
+                raise Error(what + ": restitution must be <= 1 (got " + String(v) + ")")
+            out.props.restitution = v
+        elif field == "lin_damping":
+            out.props.lin_damping = v
+        else:
+            out.props.ang_damping = v
+    else:
+        raise Error(what + ": no field `" + field + "` (fields: " + BODY_FIELDS + ")")
+    return out^
 
 
 @fieldwise_init
@@ -29,6 +78,23 @@ struct PlayTune(Copyable, Movable):
     var field: String
     var value: Float64
     var rec: SceneBody
+    var recompute: Bool  # from a loaded report: `rec` is built at its frame (`with_field` on the body's record then)
+
+
+@fieldwise_init
+struct ReplayMark(Copyable, Movable):
+    """A frame of a replayed report where something went wrong (`editor/report.mojo`): two bodies overlapping deeper than
+    the limit (MARK_OVERLAP, `a` and `b` the bodies, `depth` metres), or a body the solver quarantined for a non-finite
+    value (MARK_NAN, `a` = the body left asleep at the origin, -1 when none is found). Only the first frame of a run of the same error is marked."""
+    var frame: Int
+    var kind: Int
+    var a: Int64
+    var b: Int64
+    var depth: Float64
+
+
+comptime MARK_OVERLAP = 0
+comptime MARK_NAN = 1
 
 
 @fieldwise_init
@@ -49,6 +115,10 @@ struct Editor(Movable):
     var play_snaps: List[List[UInt8]]  # the world at play frames 0, SNAP_EVERY, 2 SNAP_EVERY, ... (taken as they pass)
     var play_tunes: List[PlayTune]  # fields changed while playing, in frame order
     var kept: List[KeptValue]  # after `stop`: the last value play gave each changed field (`keep_tuned` applies them)
+    var replaying: Bool  # playing a loaded report (editor/report.mojo): its lines are not journaled, `stop` offers nothing
+    var marks: List[ReplayMark]  # the report's error frames, in frame order
+    var report_frames: Int  # the frames the report covers
+    var report_same: Int  # 1: running the report gave its hash; 0: it did not; -1: no report
     var selection: List[Int64]  # selected body handles, in selection order
     var messages: List[String]  # errors and notices for the log panel, oldest first
     var curve: List[Vec3]  # the curve being edited (#19)
@@ -75,6 +145,10 @@ struct Editor(Movable):
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
         self.kept = List[KeptValue]()
+        self.replaying = False
+        self.marks = List[ReplayMark]()
+        self.report_frames = 0
+        self.report_same = -1
         self.selection = List[Int64]()
         self.messages = List[String]()
         self.curve = List[Vec3]()
@@ -101,6 +175,10 @@ struct Editor(Movable):
         self.play_snaps = move.play_snaps^
         self.play_tunes = move.play_tunes^
         self.kept = move.kept^
+        self.replaying = move.replaying
+        self.marks = move.marks^
+        self.report_frames = move.report_frames
+        self.report_same = move.report_same
         self.selection = move.selection^
         self.messages = move.messages^
         self.curve = move.curve^
@@ -145,7 +223,10 @@ struct Editor(Movable):
             self.play_len = self.play_frame
         for t in self.play_tunes:  # a seek runs the frames again: the changes made at this frame too
             if t.frame == self.play_frame:
-                write_body_record(self.world, t.handle, t.rec)
+                if t.recompute:
+                    write_body_record(self.world, t.handle, with_field(body_record(self.world, t.handle), t.field, Real(t.value), "report"))
+                else:
+                    write_body_record(self.world, t.handle, t.rec)
 
     def play_tune(mut self, h: Int64, field: String, value: Float64, rec: SceneBody) raises:
         """Write `rec` (same shape and mass) to the running body `h` at the current play frame and keep it, so a seek
@@ -159,7 +240,7 @@ struct Editor(Movable):
         for t in self.play_tunes:
             if t.frame <= f:
                 kept.append(t.copy())
-        kept.append(PlayTune(f, h, field, value, rec.copy()))
+        kept.append(PlayTune(f, h, field, value, rec.copy(), False))
         self.play_tunes = kept^
         var snaps = (f + SNAP_EVERY - 1) // SNAP_EVERY  # snapshots at frames < f stay: they were taken before this
         while len(self.play_snaps) > snaps:
@@ -189,11 +270,14 @@ struct Editor(Movable):
             self._play_frame()
 
     def play_stop(mut self) raises:
-        """Restore the snapshot taken by `play_begin`; the world hash is the one it had before play."""
+        """Restore the snapshot taken by `play_begin`; the world hash is the one it had before play. A replayed report
+        offers nothing to keep: its changes are the report's, not this scene's."""
         if not self.playing:
             raise Error("play: not playing")
         self.kept = List[KeptValue]()
-        for t in self.play_tunes:  # the values the world has now: changes up to this frame, the last of each field
+        for t in self.play_tunes:
+            if self.replaying:
+                break  # the values the world has now: changes up to this frame, the last of each field
             if t.frame > self.play_frame:
                 continue
             var at = -1
@@ -211,6 +295,10 @@ struct Editor(Movable):
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
+        self.replaying = False
+        self.marks = List[ReplayMark]()
+        self.report_frames = 0
+        self.report_same = -1
 
     # ---- the interface (#10) asks for command lines; it does not run them
 

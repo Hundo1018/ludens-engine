@@ -347,6 +347,9 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     # Android shows "Viewing full screen" over an immersive app the first time; a player taps it away once. Here it
     # would take the focus (and the touches) from the game, so it is marked as seen.
     sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    # A system app's "isn't responding" dialog on a loaded emulator covers the game and takes its taps (main c6429f8,
+    # 2026-12-15: "Pixel Launcher isn't responding", the jump tap sent no key): no ANR or crash dialogs.
+    sh([adb, "shell", "settings", "put", "global", "hide_error_dialogs", "1"])
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true",
         "--es", "ludens_ws", f"ws://127.0.0.1:{NET_PORT}"])
     t0 = time.time()
@@ -376,6 +379,9 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     if w < h:
         w, h = h, w  # the activity is landscape
     dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
+    # a system dialog that opened before hide_error_dialogs took effect (the ANR above came 1 s after the app started)
+    subprocess.run([adb, "shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS"],
+                   capture_output=True, check=False)
     mark = len(logcat())
     jump = (w - (32 + 42) * dp, h - (40 + 42) * dp)
     stick = (36 * dp + 56 * dp, h - 36 * dp - 56 * dp)
@@ -459,6 +465,9 @@ def run_telemetry_only() -> dict:
     sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
     sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    # A system app's "isn't responding" dialog on a loaded emulator covers the game and takes its taps (main c6429f8,
+    # 2026-12-15: "Pixel Launcher isn't responding", the jump tap sent no key): no ANR or crash dialogs.
+    sh([adb, "shell", "settings", "put", "global", "hide_error_dialogs", "1"])
     w, h = map(int, re.search(r"(\d+)x(\d+)", sh([adb, "shell", "wm", "size"]).splitlines()[-1]).groups())
     w = max(w, h)  # the activity is landscape
     dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
@@ -777,6 +786,9 @@ def run_touch(script: Path, wasm: Path, timeout_s: int) -> dict:
     sh([adb, "install", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
     sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    # A system app's "isn't responding" dialog on a loaded emulator covers the game and takes its taps (main c6429f8,
+    # 2026-12-15: "Pixel Launcher isn't responding", the jump tap sent no key): no ANR or crash dialogs.
+    sh([adb, "shell", "settings", "put", "global", "hide_error_dialogs", "1"])
     b64 = base64.b64encode(script.read_bytes()).decode()
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "ludens_touch", b64])
     t0, text = time.time(), None
@@ -1165,7 +1177,12 @@ def run_devices_probe(adb: str, problems: list[str]) -> dict | None:
     t1 = time.time()
     posted = ""
     while time.time() - t1 < 30:
-        posted = sh([adb, "shell", "dumpsys", "notification", "--noredact"])
+        # dumpsys can exit 255 with the whole dump printed (run 49481312509, 2026-12-15): what it printed decides
+        p = subprocess.run([adb, "shell", "dumpsys", "notification", "--noredact"], capture_output=True, text=True,
+                           errors="replace", check=False)
+        posted = p.stdout
+        if p.returncode and "NotificationRecord" not in posted:
+            posted = sh([adb, "shell", "dumpsys", "notification", "--noredact"])
         if re.search(r"tag=ludens-probe(?![-\w])", posted):
             break
         time.sleep(1)

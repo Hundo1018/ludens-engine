@@ -9,7 +9,8 @@ the C-ABI below exports the default instance.
 ludens, wgpu and miniaudio are called Mojo to Mojo; none of it goes through ludens' C-ABI."""
 from audio_assets import load_music, lsound_to_mono
 from access_host import AccessHost
-from audio_event import AudioEvent, BUS_MUSIC, parse_events
+from audio_event import BUS_MUSIC, parse_events
+from mixer import map_cue_events
 from audio_math import Rng
 from controls import (
     KEY_BACKSPACE, KEY_E, KEY_ENTER, KEY_F2, KEY_F3, KEY_F8, KEY_F9, KEY_GRAVE, KEY_Q, KEY_X, KEY_Z, MOUSE_LEFT, InputTimes, pointer_state, read_frame,
@@ -47,6 +48,7 @@ from hud import Hud, refresh_hud
 from platform.transport import NET_DROPPED, NET_NONE
 from os_router import OsRouter
 from game_services import GameServiceHost
+from game_files import GameFileHost
 from os_device import WebHaptics
 from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
@@ -199,6 +201,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var haptics: WebHaptics  # the game's vibrations (GameMode.haptics) go to the phone's motor or the first gamepad
     var haptics_played: Int  # vibrations the backend accepted
     var services: GameServiceHost  # the game's store, ad, Play Games and review requests (GameMode.service_requests)
+    var files: GameFileHost  # the game's open and save dialogs (GameMode.file_requests)
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
     var saves: SaveStore[OsCloudSave]  # run saves through the host's files (platform/save_store.mojo): the autosave on suspend
     var load_state: Int  # app_load_autosave: 0 idle, 1 waiting for the file, 2 loaded, -1 failed
@@ -222,7 +225,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
     var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0 and for a waiting event)
-    var cue_count: Int  # the game's cues: clips of `sounds()`
+    var cue_count: Int  # the game's cues: clips of `sounds()`, or `cue_names()` when it names more
+    var cue_names: List[String]  # the event each cue plays (GameMode.cue_names; empty: `cueN`)
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
     var scene2d: Scene2D  # the game's 2D scene (GameMode.scene2d), kept across frames; drawn by a SpritePass in P
     var hud: Optional[Hud]
@@ -331,6 +335,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics = WebHaptics(self.os_router)
         self.haptics_played = 0
         self.services = GameServiceHost(self.os_router)
+        self.files = GameFileHost(self.os_router)
         self.profile = ProfileStore(self.os_router)
         self.saves = SaveStore[OsCloudSave](OsCloudSave(self.os_router))
         self.load_state = 0
@@ -355,6 +360,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.input_loc = input_localizer()
         self.cue_events = List[Int]()
         self.cue_count = 0
+        self.cue_names = List[String]()
         self.game_renderer = None
         self.scene2d = Scene2D()
         self.hud = None
@@ -470,6 +476,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics = move.haptics^
         self.haptics_played = move.haptics_played
         self.services = move.services^
+        self.files = move.files^
         self.profile = move.profile^
         self.saves = move.saves^
         self.load_state = move.load_state
@@ -494,6 +501,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.input_loc = move.input_loc^
         self.cue_events = move.cue_events^
         self.cue_count = move.cue_count
+        self.cue_names = move.cue_names^
         self.game_renderer = move.game_renderer^
         self.scene2d = move.scene2d^
         self.hud = move.hud^
@@ -723,7 +731,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             # instead of failing the start (#390); app_audio_waiting names what is still missing.
             for ev in parse_events(self.game.value().audio_events()):
                 _ = self.sim.mixer.add_event_later(ev.copy())
-            self.cue_count = len(clips)
+            self.cue_names = self.game.value().cue_names()
+            self.cue_count = max(len(clips), len(self.cue_names))
             self._map_cues()
             var waiting = self.sim.mixer.waiting_text()
             if waiting.byte_length() > 0:
@@ -734,20 +743,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tell_meshes()  # meshes the shell handed over before the game existed
 
     def _map_cues(mut self) raises:
-        """cue N -> the mixer event named `cueN`: the game's own, else a default spatial event on clip `cueN`; -1 while
-        the game's own event of that name waits for its clips (a cue mapped to -1 is not played). Run again when audio
-        files arrive, since a waiting event may have been registered."""
-        self.cue_events = List[Int]()
-        self.cue_events.append(-1)  # cue numbers start at 1
-        for i in range(self.cue_count):
-            var name = "cue" + String(i + 1)
-            if self.sim.mixer.event_id(name) < 0 and not self.sim.mixer.is_waiting(name):
-                var ev = AudioEvent(name)
-                ev.clip_names.append(name)
-                ev.spatial = True
-                ev.min_distance = 8.0
-                _ = self.sim.mixer.add_event(ev^)
-            self.cue_events.append(self.sim.mixer.event_id(name))
+        """cue N -> the mixer event the game names for it (`cue_names()`), else `cueN` (a default spatial event on clip `cueN`
+        when the game has none); -1 while the event waits for its clips (a cue mapped to -1 is not played). Run again
+        when audio files arrive, since a waiting event may have been registered (#390)."""
+        self.cue_events = map_cue_events(self.sim.mixer, self.cue_names, self.cue_count)
 
     def _advance(mut self, dt: Float64) raises:
         """The simulation half of a frame: the game (or the physics demo) takes its step. Nothing runs, and no play time
@@ -927,6 +926,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.photo.move(intent.forward, intent.right, up, intent.look_dx, intent.look_dy, min(dt, 0.1))
             return  # the simulation stands still: no step, no game frame, no cues
         m.service_results(self.services.status(), self.services.collect())
+        for r in self.files.collect():
+            m.file_result(r)
         # the screen and the player's settings before the step too, not only before drawing: a game that lays out its
         # controls in step_input (the editor) gets them in a shell that does not draw (node, the touch checks)
         var env = self.acc.ui_env(self.ui_env)
@@ -934,6 +935,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.set_ui_env(env)
         _ = self.loop.advance_input(m, input, min(dt, 0.1))
         self.services.send_all(m.service_requests())
+        self.files.send_all(m.file_requests())
         if m.licenses_request():
             self.licenses.open()
             self.lic_nav = NAV_NONE
