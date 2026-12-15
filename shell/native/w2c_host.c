@@ -1025,6 +1025,8 @@ static int load_pack(u64 app, void* ctx, PackRead read, PackCount* c) {
  * "Call stack exhausted", which is not what happened), otherwise wasm2c's trap. */
 static const char* trap_name(wasm_rt_trap_t t) {
   return g_fault_this_frame ? sig_name(g_fault_sig) : wasm_rt_strerror(t);
+}
+
 /* One frame. A trap inside it is caught here: the crash report is written, g_trap is set, and the module must not be
  * called again (its state is wherever the trap left it). */
 static u32 frame(u64 app, f64 dt) {
@@ -1136,6 +1138,8 @@ static void tel_info(u64 app) {
   u32 n = w2c_app_app_telemetry_info(&g_app, app);
   printf("LUDENS_TEL %.*s\n", (int)n, (const char*)at(w2c_app_app_text_ptr(&g_app, app)));
   fflush(stdout);
+}
+
 __attribute__((noinline)) static int telemetry_main(u64 app, const char* phase) {
   int is_launch = strcmp(phase, "launch") == 0;
   /* the consent record is read in the first frames; Send after it keeps the id a granted record already has */
@@ -1144,6 +1148,8 @@ __attribute__((noinline)) static int telemetry_main(u64 app, const char* phase) 
   for (int f = 0; f < 120; f++) frame(app, 1.0 / 60);
   if (is_launch) {
     tel_info(app);
+    return 0;
+  }
   w2c_app_app_input(&g_app, app, 1, 82, 1, 0, 0, 0); /* R: a restart, a level end and start */
   frame(app, 1.0 / 60);
   w2c_app_app_input(&g_app, app, 1, 82, 0, 0, 0, 0);
@@ -1158,12 +1164,16 @@ __attribute__((noinline)) static int telemetry_main(u64 app, const char* phase) 
     for (int f = 0; f < 5; f++) frame(app, 1.0 / 60); /* frame() exits 70 on the trap */
     fprintf(stderr, "no trap after `crash`\n");
     return 1;
+  }
   if (strcmp(phase, "fault") == 0) {
     *(volatile int*)(uintptr_t)8 = 1;
     return 1;
+  }
   if (strcmp(phase, "abort") == 0) abort();
   fprintf(stderr, "LUDENS_TEL_PHASE: crash, fault, abort or launch\n");
   return 2;
+}
+
 int main(int argc, char** argv) {
   int stats_frames = argc > 1 ? atoi(argv[1]) : 0;
   fault_handlers_save_system();
