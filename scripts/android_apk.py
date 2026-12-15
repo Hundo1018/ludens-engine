@@ -379,6 +379,9 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     if w < h:
         w, h = h, w  # the activity is landscape
     dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
+    # a system dialog that opened before hide_error_dialogs took effect (the ANR above came 1 s after the app started)
+    subprocess.run([adb, "shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS"],
+                   capture_output=True, check=False)
     mark = len(logcat())
     jump = (w - (32 + 42) * dp, h - (40 + 42) * dp)
     stick = (36 * dp + 56 * dp, h - 36 * dp - 56 * dp)
