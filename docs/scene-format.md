@@ -1,6 +1,7 @@
 # Scene format v2 (design)
 
-Status: design only. Nothing in this document is implemented except the two measuring scripts named in it. It answers
+Status: design. Implemented: the two measuring scripts named in it, and the key-wise merge driver of §5 (`ludens merge`,
+`scripts/scene_merge.py`, #125), which today merges data tables, schemas and v1 scenes too. It answers
 issue #9 (scene format) and states what ludens-core has to provide first (17.97, entities inside `EmbedWorld`).
 
 Where numbers appear they were measured by a script in this repository and the command is given. Where a number is
@@ -196,9 +197,12 @@ has a *true* conflict when both changed one key to different values, or one dele
 | flat rows, an empty line after each row | 1 / 100 | 0 | 6 / 90 | 0 | 25 / 28 | 0 |
 | flat rows, every field of a present component written | 0 / 100 | 0 | 4 / 90 | 1 / 90 | 23 / 28 | 0 |
 | flat rows, one file per entity | 1 / 100 | 0 | 3 / 90 | 0 | 14 / 28 | 0 |
-| flat rows + the key-wise merge driver | 0 / 100 | 0 | 0 / 90 | 0 | 0 / 28 | 0 |
+| flat rows + `ludens merge` (the driver itself, `scripts/scene_merge.py`) | 0 / 100 | 0 | 0 / 90 | 0 | 0 / 28 | 0 |
 
-No form merged cleanly in a trial that had a true conflict (0 missed in every cell).
+No form merged cleanly in a trial that had a true conflict (0 missed in every cell). The driver row was first the
+prototype merge inside the probe; since #125 the probe runs the real driver on the three row files and compares its
+clean result byte for byte with the key-wise merge in canonical order (2026-12-15, same seed: 0 false, 0 wrong and 0
+missed of 10 and 72 true conflicts at N = 20 and 80).
 
 What the numbers say, including where they contradict the first draft of this design:
 
@@ -224,6 +228,16 @@ Decisions that follow:
 - **Flat rows are chosen for a different reason than the draft gave**: the row is the one unit that is saved,
   diffed, merged, journalled, overridden by a prefab instance and sent to a running game. With sections or TOML the
   merge tool, the journal and the override would each need a second representation of the same thing.
+
+Implemented (#125, 2026-12-15): `ludens merge BASE OURS THEIRS [PATH]` (`scripts/scene_merge.py`), registered by
+`ludens new` (`.gitattributes` for `*.scene`, `*.rows`, `*.table`, `*.schema`; `merge.ludens-scene.driver` in git config;
+`*.conflicts` in `.gitignore`) or `ludens merge --install`. Besides the key rule above: deleting an entity (all its rows;
+the first key segment in a v2 scene, `<table>.<entry>` in a table) against any change of it on the other side is one
+conflict on the entity; comments merge with the row after them; the header line is a key; the result keeps `ours`' row
+order with new rows placed by key bytes, so a sorted input gives a sorted output; on a conflict the file keeps `ours`'
+value and `<path>.conflicts` lists base / ours / theirs, and `ludens check` fails while such a file exists. Not yet: the
+CI job below, and the v2 checks after a merge (parents, references, orphan overrides), which need the v2 parser.
+Test: `pixi run -e wasm test-merge`; a 1e5-row scene with 2 000 edits against 500 additions merges in about 0.9 s.
 
 After a merge, `ludens check` (also run at load) reports: an entity whose parent does not exist (attached to the root,
 with a warning), a reference to an entity or asset that does not exist (named), and an override on an entity the

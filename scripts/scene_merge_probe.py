@@ -24,7 +24,8 @@ changed one key to different values, or one deleted an entity the other changed.
   wrong           git merges cleanly but the result is not the key-wise merge of the two edits (or does not parse)
   missed          git merges cleanly in a trial that has a true conflict
 
-`rows + driver` is the key-wise three-way merge itself (the prototype of `ludens merge`).
+`rows (v2) + ludens merge` runs the real merge driver (`scripts/scene_merge.py`) on the three rows files; a clean
+result must equal the key-wise merge of the two edits, byte for byte in the canonical sorted form.
 
 The size table writes scenes of 1e3 / 1e4 / 1e5 entities and measures bytes, gzip bytes, the git pack after
 `git gc`, the pack growth over 20 commits of 5 edits each, and the time Python takes to split the rows.
@@ -37,6 +38,9 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scene_merge  # noqa: E402
 
 # field -> default text. A component is present when its bare name is a field with value "+".
 SCHEMA = [
@@ -460,6 +464,7 @@ def merge_per_entity(d: Path, base: Scene, a: Scene, b: Scene, spaced: bool) -> 
     return True, merged
 
 
+DRIVER_FORM = "rows (v2) + `ludens merge` (scripts/scene_merge.py)"
 PER_ENTITY = {"rows, one file per entity": False, "rows, one file per entity, an empty line between rows": True}
 
 
@@ -470,8 +475,8 @@ def merge_table(entities: int, trials: int, ops_list: list[int], seed: int) -> l
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
         for ops in ops_list:
-            stats = {name: [0, 0, 0] for name in [*FORMS, *PER_ENTITY]}  # false, wrong, missed
-            driver_conflicts = true_trials = 0
+            stats = {name: [0, 0, 0] for name in [*FORMS, *PER_ENTITY, DRIVER_FORM]}  # false, wrong, missed
+            true_trials = 0
             for t in range(trials):
                 rng = random.Random(f"{seed}/{ops}/{t}")
                 base, order = make_scene(rng, entities)
@@ -480,7 +485,6 @@ def merge_table(entities: int, trials: int, ops_list: list[int], seed: int) -> l
                 want, conflicts = key_merge(base, a, b)
                 true_conflict = bool(conflicts)
                 true_trials += true_conflict
-                driver_conflicts += true_conflict
                 for name, (write, read) in FORMS.items():
                     clean, text = git_merge_file(d, write(base, order), write(a, oa), write(b, ob))
                     if t < 4:  # cross-check git merge-file against a real two-branch merge
@@ -504,13 +508,19 @@ def merge_table(entities: int, trials: int, ops_list: list[int], seed: int) -> l
                         stats[name][0] += 1
                     else:
                         stats[name][1] += got != want
+                # the real driver (scripts/scene_merge.py, `ludens merge`) on the three row files
+                text, found = scene_merge.merge_text(to_rows(base, order), to_rows(a, oa), to_rows(b, ob))
+                if true_conflict:
+                    stats[DRIVER_FORM][2] += not found
+                elif found:
+                    stats[DRIVER_FORM][0] += 1
+                else:
+                    stats[DRIVER_FORM][1] += from_rows(text) != want or text != to_rows(want, list(want))
             free = trials - true_trials
             pct = lambda n, of: f"{n} / {of}" + (f" ({100 * n / of:.0f} %)" if of else "")
             for name in stats:
                 f, w, m = stats[name]
                 out.append(f"| {name} | {ops} | {true_trials} | {pct(f, free)} | {pct(w, free)} | {pct(m, true_trials)} |")
-            out.append(f"| rows (v2) + key merge driver | {ops} | {true_trials} | {pct(0, free)} | {pct(0, free)} | "
-                       f"{pct(true_trials - driver_conflicts, true_trials)} |")
     out += ["", f"`git merge-file` and a real two-branch `git merge` gave the same clean / conflict answer in "
                 f"{agree} of {total} cross-checked merges."]
     return out
