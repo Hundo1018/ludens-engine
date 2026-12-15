@@ -13,6 +13,8 @@ While `active`:
     PHOTO_LOOK times fov_y over the field at `enter`, so a long lens does not swing the view faster on screen;
   - `focus` (m), `fstop` (0 = pinhole), `exposure` (EV, applied as 2^EV) and the post-effect numbers `bloom`,
     `grade` go to the photo pipeline (app/photo.mojo). Each setter clamps to its range and returns the value it kept;
+  - the game's own post stages are drawn after the photo stages; `set_user(i, v)` replaces number i of the four they
+    read (`Frame.user`) for the photo, NaN gives it back to the game (`post_user(game)` merges them);
   - `capture_size(w, h)` is the frame times `scale` (2 by default), each side at most MAX_CAPTURE_SIDE.
 
 Leaving (`leave`) gives the game back its own camera."""
@@ -51,6 +53,7 @@ struct PhotoMode(Copyable, Movable):
     var exposure: Float32  # EV
     var bloom: Float32  # bloom intensity, 0 = off
     var grade: Float32  # colour-grade amount, 0..1
+    var user: SIMD[DType.float32, 4]  # the game's post stages' four numbers (Frame.user) while in photo mode; NaN = the game's own
     var scale: Int  # capture size = frame size times this
     var hud_hidden: Bool
     var clamped: Int  # moves the bound cut short (for tests and the overlay)
@@ -76,6 +79,7 @@ struct PhotoMode(Copyable, Movable):
         self.exposure = 0.0
         self.bloom = 0.0
         self.grade = 0.0
+        self.user = SIMD[DType.float32, 4](_nan())
         self.scale = 2
         self.hud_hidden = True
         self.clamped = 0
@@ -171,6 +175,26 @@ struct PhotoMode(Copyable, Movable):
         self.grade = max(Float32(0.0), min(Float32(1.0), v))
         return self.grade
 
+    def set_user(mut self, i: Int, v: Float32) -> Float32:
+        """Number `i` (0 .. 3) of the four the game's own post stages read (`Frame.user`, SceneRendererOf.post_user), for the
+        photo only: -1000 .. 1000. NaN gives the number back to the game. Returns the value kept (NaN when given back);
+        an index out of range changes nothing and returns NaN."""
+        if i < 0 or i > 3:
+            return _nan()
+        if v != v:
+            self.user[i] = _nan()
+        else:
+            self.user[i] = max(Float32(-1000.0), min(Float32(1000.0), v))
+        return self.user[i]
+
+    def post_user(self, game: SIMD[DType.float32, 4]) -> SIMD[DType.float32, 4]:
+        """The four numbers for the photo: the game's (`game`), each replaced by the photo's where one was set."""
+        var out = game
+        for i in range(4):
+            if self.user[i] == self.user[i]:
+                out[i] = self.user[i]
+        return out
+
     def set_scale(mut self, k: Int) -> Int:
         self.scale = max(1, min(8, k))
         return self.scale
@@ -184,6 +208,11 @@ struct PhotoMode(Copyable, Movable):
             w = w * MAX_CAPTURE_SIDE // big
             h = h * MAX_CAPTURE_SIDE // big
         return (max(w, 1), max(h, 1))
+
+
+def _nan() -> Float32:
+    var z = Float32(0.0)
+    return z / z
 
 
 def _atan2(y: Real, x: Real) -> Real:

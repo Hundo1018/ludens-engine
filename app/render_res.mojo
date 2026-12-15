@@ -276,7 +276,7 @@ struct RenderResources(Movable):
         self.env_view = env_sub_view(self.env_tex, 4, 0, ENV_MIPS, 0, 6)
         self.unit_cube = 0
         self.unit_sphere = 1
-        self.probes = device.create_buffer(UInt64(PROBE_BYTES), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="probes")
+        self.probes = device.create_buffer(UInt64(PROBE_BYTES), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST | WGPUBufferUsage.COPY_SRC, label="probes")
         device.queue_write_data(self.probes, UInt64(0), List[Float32](length=PROBE_BYTES // 4, fill=Float32(0)))
         self.camera = device.create_buffer(UInt64(64), WGPUBufferUsage.UNIFORM | WGPUBufferUsage.COPY_DST, label="mesh_cam")
         # shadow resources, always bound; with the shadow off the sampled value is ignored (factor 1.0)
@@ -928,6 +928,16 @@ struct RenderResources(Movable):
                     data.append(sh[27 * i + 3 * k + c])
                 data.append(0.0)
         device.queue_write_data(self.probes, UInt64(0), data)
+        self.set_probe_grid(device, origin, cell, nx, ny, nz)
+
+    def set_probe_grid(mut self, device: Device, origin: Vec3, cell: Vec3, nx: Int, ny: Int, nz: Int) raises:
+        """set_probes without the harmonics: the grid's placement, for probes written into `probes` on the GPU
+        (app/probe_gpu.mojo)."""
+        if nx < 1 or ny < 1 or nz < 1 or nx * ny * nz > MAX_PROBES:
+            raise Error("renderer: a probe grid has 1 .. " + String(MAX_PROBES) + " probes")
+        for a in range(3):
+            if not (Float64(cell[a]) > 0.0):
+                raise Error("renderer: the probes' spacing is above 0 on every axis")
         self._put3(L_PROBE_ORG, origin, 1.0)
         self._put3(L_PROBE_CELL, cell, 0.0)
         self.rig[L_PROBE_DIM] = Float32(nx)

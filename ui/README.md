@@ -22,6 +22,7 @@ Shared UI toolkit for the game and the editor (ludens-engine #17).
 | `sdf_font.mojo` | SDF font (`.lfont` from `scripts/assets/convert_font.py`): glyph lookup, wrapping with real advances, glyph quads, a missing glyph draws a box and is counted, a software rasteriser with the fragment shader's arithmetic. `FontMetrics` is the atlas-free part a game can hold |
 | `scale.mojo` | `UiScale` (reference resolution, text scale 0.5 to 2, safe-area insets) and `UiEnv` (what the host tells a game) |
 | `loc.mojo` | `Localizer` / `StringTable`: dot-keys with context and maximum length, fallback chain, plurals, run-time switch, pseudo-localization, validation, glyph coverage check |
+| `licenses.mojo` | The third-party licenses screen (#370): `parse_notices` reads `THIRD_PARTY_NOTICES.txt` (scripts/third_party.py), `LicensesView` draws it as one document, only the lines in view, a column of at most 40 em; drag, wheel, keys, gamepad (docs/third-party.md "Licenses screen") |
 | `text.mojo` | UTF-8 decoding and greedy line breaking: spaces, CJK between-character breaks, closing / opening marks (kinsoku), over-long words, newlines; glyph widths come from a `GlyphMetrics` the caller supplies |
 
 Tests: `pixi run -e wasm test-ui` builds `tests/ui_*.mojo` with the standard library only on the include path, which is

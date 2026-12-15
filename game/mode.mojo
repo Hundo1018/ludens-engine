@@ -223,6 +223,13 @@ trait GameMode(Movable, Deinitable):
         panel key (F2) went down. An empty list (the default) means no overlay."""
         return DrawList()
 
+    def licenses_request(mut self) -> Bool:
+        """True once to open the engine's third-party licenses screen (ui/licenses.mojo, #370) over the game: a game's
+        "Licenses" menu entry. Asked after each `step`; the default never asks. A game whose action map has an action named
+        `licenses` gets the same without code: its press opens and closes the screen. While the screen is open the game is
+        not stepped (it stands still, as in photo mode) and is drawn as it was."""
+        return False
+
     def take_export(mut self) -> String:
         """A file the game wants the host to save, once: the file name, a newline, then its text; empty when there is none
         (the tuning panel's Export button, `game/tuning.mojo`)."""

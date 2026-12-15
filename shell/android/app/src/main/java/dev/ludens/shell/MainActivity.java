@@ -101,13 +101,14 @@ public class MainActivity extends GameActivity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         hideBars();
 
-        // shell/web/app.ts DEFAULT_PAD: a move stick, Jump, pause and restart; a drag on no control turns the camera.
+        // shell/web/app.ts DEFAULT_PAD: a move stick, Jump, pause, restart and licenses (#370); a drag on no control turns the camera.
         VirtualPad pad = new VirtualPad(
             Arrays.asList(new VirtualPad.StickSpec("move", 56, 0, 0, 1, new VirtualPad.Placement(36, Float.NaN, Float.NaN, 36))),
             Arrays.asList(
                 new VirtualPad.ButtonSpec("jump", vpadButton(0), "Jump", 84, new VirtualPad.Placement(Float.NaN, 32, Float.NaN, 40)),
                 new VirtualPad.ButtonSpec("pause", vpadButton(9), "II", 44, new VirtualPad.Placement(Float.NaN, 12, 12, Float.NaN)),
-                new VirtualPad.ButtonSpec("restart", vpadButton(3), "R", 44, new VirtualPad.Placement(Float.NaN, 68, 12, Float.NaN))),
+                new VirtualPad.ButtonSpec("restart", vpadButton(3), "R", 44, new VirtualPad.Placement(Float.NaN, 68, 12, Float.NaN)),
+                new VirtualPad.ButtonSpec("licenses", vpadButton(8), "\u00a9", 44, new VirtualPad.Placement(Float.NaN, 124, 12, Float.NaN))),
             true,
             new VirtualPad.Sink() {
                 @Override public void key(int code, boolean down) {

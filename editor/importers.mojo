@@ -36,11 +36,17 @@ the container is checked (MP3: every frame header from the first to the end of t
 `fLaC` marker, a STREAMINFO block, the metadata chain and the first frame's sync code), so a broken file fails at import
 and not when the game plays it. The game streams them through `app/audio_stream.mojo` (miniaudio's decoders); keeping
 them compressed is the trade-off docs/audio-streaming.md measures (a 4 s FLAC 12.4x and an MP3 23.6x smaller than the
-f32 clip, decoded per render block at 7 to 76 us). WAV, MP3 and FLAC take no settings."""
+f32 clip, decoded per render block at 7 to 76 us). WAV, MP3 and FLAC take no settings.
+
+Simulation caches: `CaptureImporter` (`.cap`, below) and, in editor/importer_simcache.mojo, `PointCacheImporter`
+(`.ldpc`), `VdbImporter` (`.vdb`, one float grid picked) and `AbcImporter` (`.abc` from any tool, baked to ludens-core's
+`AbcArchive`)."""
 from std.math import floor, sqrt
 from std.math import pi
 from editor.ext import Importer, ImporterRegistry
 from editor.json_lite import J_ARR, J_NUM, J_OBJ, J_STR, JsonDoc, json_parse
+from editor.importer_settings import Setting, no_settings, parse_settings, setting_number
+from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter
 from physics.capture import CaptureReader
 from geometry.mesh_bake import bake_collision_mesh
 from geometry.vec import Real
@@ -324,47 +330,6 @@ def parse_gltf(data: List[UInt8]) raises -> MeshData:
 # --------------------------------------------------------------- settings
 
 
-@fieldwise_init
-struct Setting(Copyable, Movable):
-    var key: String
-    var value: String
-    var line: Int
-
-
-def parse_settings(text: String) raises -> List[Setting]:
-    """`key = value` lines; `#` starts a comment, blank lines are ignored, a key appears once. An error names its line."""
-    var out = List[Setting]()
-    var lines = text.split("\n")
-    for i in range(len(lines)):
-        var raw = String(lines[i])
-        var hash = raw.find("#")
-        var cut = String(raw[byte=:hash]) if hash >= 0 else raw
-        var line = String(cut.strip())
-        if line.byte_length() == 0:
-            continue
-        var eq = line.find("=")
-        if eq < 0:
-            raise Error("settings line " + String(i + 1) + ": expected `key = value`, got `" + line + "`")
-        var key = String(line[byte=:eq].strip())
-        var value = String(line[byte = eq + 1 :].strip())
-        for k in range(len(out)):
-            if out[k].key == key:
-                raise Error("settings line " + String(i + 1) + ": `" + key + "` again (first on line " + String(out[k].line) + ")")
-        out.append(Setting(key, value, i + 1))
-    return out^
-
-
-def _setting_number(st: Setting, lo: Float64, hi: Float64) raises -> Float64:
-    var v: Float64
-    try:
-        v = Float64(st.value)
-    except:
-        raise Error("settings line " + String(st.line) + ": `" + st.key + "` must be a number, got `" + st.value + "`")
-    if not (v >= lo and v <= hi):
-        raise Error("settings line " + String(st.line) + ": `" + st.key + "` = " + st.value + " is outside " + String(lo) + " .. " + String(hi))
-    return v
-
-
 struct MeshSettings(Copyable, Movable):
     var weld_tol: Float64  # < 0: 1e-5 of the bounding-box diagonal
     var simplify_tris: Int  # < 0: no simplification
@@ -382,26 +347,19 @@ struct MeshSettings(Copyable, Movable):
         var m = MeshSettings()
         for st in parse_settings(text):
             if st.key == "weld_tol":
-                m.weld_tol = _setting_number(st, 0.0, 1e6)
+                m.weld_tol = setting_number(st, 0.0, 1e6)
             elif st.key == "simplify_tris":
-                var v = _setting_number(st, 1.0, Float64(MAX_TRIANGLES))
+                var v = setting_number(st, 1.0, Float64(MAX_TRIANGLES))
                 if v != floor(v):
                     raise Error("settings line " + String(st.line) + ": `simplify_tris` must be a whole number, got `" + st.value + "`")
                 m.simplify_tris = Int(v)
             elif st.key == "simplify_error":
-                m.simplify_error = _setting_number(st, 0.0, 1e30)
+                m.simplify_error = setting_number(st, 0.0, 1e30)
             elif st.key == "active_angle_deg":
-                m.active_angle_deg = _setting_number(st, 0.0, 180.0)
+                m.active_angle_deg = setting_number(st, 0.0, 180.0)
             else:
                 raise Error("settings line " + String(st.line) + ": unknown key `" + st.key + "` (mesh settings: weld_tol, simplify_tris, simplify_error, active_angle_deg)")
         return m^
-
-
-def no_settings(text: String, kind: String) raises:
-    """Importers that take no settings: any key is an error that names its line."""
-    var sts = parse_settings(text)
-    if len(sts) > 0:
-        raise Error("settings line " + String(sts[0].line) + ": " + kind + " takes no import settings (got `" + sts[0].key + "`)")
 
 
 def lmesh_from(md: MeshData, settings: MeshSettings = MeshSettings()) raises -> List[UInt8]:
@@ -823,7 +781,9 @@ struct CaptureImporter(Importer):
         return data.copy()
 
 
-comptime BuiltinImporters = ImporterRegistry[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter]
+comptime BuiltinImporters = ImporterRegistry[
+    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter
+]
 """The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
 
 
@@ -840,4 +800,10 @@ def artifact_kind(path: String) -> String:
         return "flac"
     if p.endswith(".cap"):
         return "cap"
+    if p.endswith(".ldpc"):
+        return "ldpc"
+    if p.endswith(".vdb"):
+        return "vdb"
+    if p.endswith(".abc"):
+        return "abc"
     return "bin"

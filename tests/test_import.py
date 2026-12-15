@@ -14,7 +14,9 @@ fixtures (kept byte for byte; truncated or foreign files fail). Then 30 meshes p
 positions, counts and offsets up to 2^63, negative and fractional counts, 4 GB headers, JSON nested 200000 deep, an
 8 MB string, coordinates of 3e38 and 1e-45, every vertex at one point): each ends in an error naming the file or in an
 artifact, never a crash. A physics capture (`ludens capture`) imports as a simulation cache, byte for byte; 13 chosen
-and 187 random damaged copies of it each end in an error or an artifact, never a crash."""
+and 187 random damaged copies of it each end in an error or an artifact, never a crash. Blender's Alembic and OpenVDB's
+files (tests/data/simcache) import, a VDB grid is picked by `.import` settings, and `ludens preview` lists and draws them
+(the readers themselves: tests/sim_cache_import.mojo)."""
 import json
 import math
 import os
@@ -79,7 +81,7 @@ def manifest(project: Path) -> dict:
 
 
 def artifact(project: Path, src: str) -> bytes:
-    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap")) else "lsound"
+    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc")) else "lsound"
     return (project / ".ludens/import" / f"{manifest(project)[src][1]}.{kind}").read_bytes()
 
 
@@ -378,6 +380,30 @@ def main() -> int:
             shutil.rmtree(bad / "assets", ignore_errors=True)
             (bad / "assets").mkdir()
             check(r.returncode != 0, f"damaged capture `{label}` is refused: {next((ln.split(': ', 1)[-1] for ln in r.stderr.splitlines() if 'assets/dmg.cap:' in ln), r.stderr[-120:])[:120]}")
+        # simulation caches from other tools (tests/data/simcache, made by OpenVDB and Blender): import and preview
+        sim = ROOT / "tests/data/simcache"
+        shutil.rmtree(bad / "assets", ignore_errors=True)
+        (bad / "assets").mkdir()
+        r = ludens(bad, "import", str(sim / "scene.abc"), str(sim / "smoke.vdb"), str(sim / "sphere.vdb"))
+        check(r.returncode == 0 and artifact(bad, "assets/sphere.vdb") == (sim / "sphere.vdb").read_bytes()
+              and len(artifact(bad, "assets/smoke.vdb")) < (sim / "smoke.vdb").stat().st_size and artifact(bad, "assets/scene.abc")[:5] == b"Ogawa",
+              "ludens import: Blender's Alembic (baked), a 3-grid smoke VDB (density kept, smaller) and a level set (byte for byte)"
+              + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        (bad / "assets/smoke.vdb.import").write_text("grid = velocity\n", encoding="utf-8")
+        r = ludens(bad, "bake")
+        check(r.returncode != 0 and "Tree_vec3s_5_4_3" in r.stderr and "assets/smoke.vdb" in r.stderr, "bake: grid = velocity fails naming the file and the grid type")
+        (bad / "assets/smoke.vdb.import").write_text("grid = temperature\n", encoding="utf-8")
+        r = ludens(bad, "bake")
+        check(r.returncode == 0, "bake: grid = temperature imports again" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        png = tmp / "scene.png"
+        r = ludens(bad, "preview", str(sim / "scene.abc"), "-o", str(png), "--frame", "6")
+        check(r.returncode == 0 and "Ball: mesh, 12 frames, 12 .. 12 vertices, 20 faces" in r.stdout and png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n",
+              "ludens preview scene.abc --frame 6: the objects listed, a PNG written" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        r = ludens(bad, "preview", str(bad / "assets/smoke.vdb"))
+        check(r.returncode == 0 and "kept temperature" in r.stdout and "grid velocity: Tree_vec3s_5_4_3" in r.stdout,
+              "ludens preview reads the asset's .import settings (kept temperature)" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        r = ludens(bad, "preview", str(ROOT / "README.md"))
+        check(r.returncode != 0 and "no preview" in r.stderr, "ludens preview of a file that is not a cache is refused")
         r = ludens(bad, "import", str(ROOT / "README.md"))
         check(r.returncode != 0 and "no importer for README.md" in r.stderr, "a file no importer takes is refused before anything is copied")
 

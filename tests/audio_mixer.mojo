@@ -815,6 +815,103 @@ def test_limiter(mut c: Check) raises:
     c.near(Float64(buf[10]), 1.5, 1e-7, "limiter off: 1.5 passes through")
 
 
+def two_clip_event(name: String, a: String, b: String) -> AudioEvent:
+    var e = AudioEvent(name)
+    e.clip_names.append(a)
+    e.clip_names.append(b)
+    return e^
+
+
+def test_waiting(mut c: Check) raises:
+    """#390: events that name clips not registered yet wait for them (add_event_later) instead of failing."""
+    # events before clips: a two-clip event waits after the first clip and is registered by the second
+    var m = Mixer(RATE, 7)
+    c.ok(m.add_event_later(two_clip_event("hit", "h1", "h2")) == -1, "waiting: an event with no clips yet waits")
+    c.ok(m.event_id("hit") == -1 and m.is_waiting("hit"), "waiting: a waiting event has no id")
+    c.ok(m.waiting_text() == "hit: h1 h2\n", "waiting: the text names both missing clips: " + m.waiting_text())
+    _ = m.add_clip("h1", constant_clip(400, 0.25))
+    c.ok(m.event_id("hit") == -1 and m.waiting_text() == "hit: h2\n", "waiting: one clip of two keeps it waiting")
+    _ = m.add_clip("h2", constant_clip(400, 0.25))
+    c.ok(m.event_id("hit") == 0 and not m.is_waiting("hit") and m.waiting_text() == "", "waiting: the last clip registers it")
+    var out = List[Float32]()
+    _ = m.play_event(m.event_id("hit"), flat=True)
+    m.render(out, 256)
+    var loud = 0.0
+    for v in out:
+        loud = max(loud, Float64(abs(v)))
+    c.ok(loud > 0.0, "waiting: the registered event plays")
+
+    # clips before events: registered at once, same id as add_event
+    var m2 = Mixer(RATE, 7)
+    _ = m2.add_clip("k", constant_clip(100, 0.1))
+    c.ok(m2.add_event_later(event("kick", "k")) == 0, "waiting: an event whose clips exist is registered at once")
+
+    # a clip that never arrives: the event stays waiting, others go on
+    var m3 = Mixer(RATE, 7)
+    _ = m3.add_event_later(event("ghost", "never"))
+    _ = m3.add_event_later(event("real", "here"))
+    _ = m3.add_clip("here", constant_clip(100, 0.1))
+    c.ok(m3.event_id("real") == 0 and m3.event_id("ghost") == -1, "waiting: a missing clip holds only its own event")
+    c.ok(m3.waiting_text() == "ghost: never\n", "waiting: the missing clip is named: " + m3.waiting_text())
+
+    # two events sharing one clip: one add_clip registers both, in the order they came
+    var m4 = Mixer(RATE, 7)
+    _ = m4.add_event_later(event("first", "shared"))
+    _ = m4.add_event_later(event("second", "shared"))
+    _ = m4.add_clip("shared", constant_clip(100, 0.1))
+    c.ok(m4.event_id("first") == 0 and m4.event_id("second") == 1, "waiting: a shared clip registers both in order")
+
+    # a clip name that is a prefix of another: `steps` does not satisfy `step`
+    var m5 = Mixer(RATE, 7)
+    _ = m5.add_event_later(event("walk", "step"))
+    _ = m5.add_clip("steps", constant_clip(100, 0.1))
+    _ = m5.add_clip("ste", constant_clip(100, 0.1))
+    c.ok(m5.is_waiting("walk"), "waiting: `steps` and `ste` do not satisfy `step`")
+    _ = m5.add_clip("step", constant_clip(100, 0.1))
+    c.ok(m5.event_id("walk") == 0, "waiting: `step` does")
+
+    # clips arriving in the other order: the event whose clip came first is registered first
+    var m6 = Mixer(RATE, 7)
+    _ = m6.add_event_later(event("a", "x"))
+    _ = m6.add_event_later(event("b", "y"))
+    _ = m6.add_clip("y", constant_clip(100, 0.1))
+    _ = m6.add_clip("x", constant_clip(100, 0.1))
+    c.ok(m6.event_id("b") == 0 and m6.event_id("a") == 1, "waiting: registered when complete, not in arrival order")
+
+    # many: 2000 events on one clip, one add_clip registers all of them
+    var m7 = Mixer(RATE, 7)
+    for i in range(2000):
+        _ = m7.add_event_later(event("e" + String(i), "bulk"))
+    _ = m7.add_clip("bulk", constant_clip(100, 0.1))
+    c.ok(len(m7.events) == 2000 and len(m7.waiting) == 0 and m7.event_id("e1999") == 1999, "waiting: 2000 events on one clip")
+
+    # an empty clip list never waits; add_event is still strict
+    var m8 = Mixer(RATE, 7)
+    var none = AudioEvent("none")
+    c.ok(m8.add_event_later(none^) == 0, "waiting: an event with no clips is registered (as add_event does)")
+    var refused = False
+    try:
+        _ = m8.add_event(event("strict", "absent"))
+    except:
+        refused = True
+    c.ok(refused, "waiting: add_event still refuses an unknown clip")
+
+    # same output as an event registered the usual way
+    var late = Mixer(RATE, 11)
+    _ = late.add_event_later(event("tone", "t"))
+    _ = late.add_clip("t", constant_clip(3000, 0.3))
+    var early = Mixer(RATE, 11)
+    _ = early.add_clip("t", constant_clip(3000, 0.3))
+    _ = early.add_event(event("tone", "t"))
+    var a = List[Float32]()
+    var b = List[Float32]()
+    _ = late.play_event(0, flat=True)
+    _ = early.play_event(0, flat=True)
+    late.render(a, 2048)
+    early.render(b, 2048)
+    c.ok(hash_pcm(a) == hash_pcm(b), "waiting: a late event renders the same samples as an early one")
+
+
 def main() raises:
     var c = Check()
     test_math(c)
@@ -832,6 +929,7 @@ def main() raises:
     test_loudness(c)
     test_assets(c)
     test_limiter(c)
+    test_waiting(c)
     print("audio_mixer:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:
         raise Error("audio_mixer: failed checks")

@@ -76,6 +76,7 @@ static int g_touch_done;
 static int g_restore;    /* this launch loads the autosave (extra ludens_restore, #199): 1 to ask, 2 waiting, 3 done */
 static int g_suspended;  /* app_suspend was called and app_resume is owed */
 static u64 g_hidden_ns;  /* clock at the suspend */
+static int g_lic_open;   /* the licenses screen was open at the last frame (#370) */
 #define RESTORE_FRAME 5   /* the autosave slot's first read (start_game) has come back by then */
 
 /* ---- input from the Java side (UI thread) ------------------------------------------------------------------- */
@@ -216,6 +217,10 @@ static int glfw_key(int k) {
     case AKEYCODE_DPAD_LEFT: return 263;
     case AKEYCODE_DPAD_DOWN: return 264;
     case AKEYCODE_DPAD_UP: return 265;
+    case AKEYCODE_PAGE_UP: return 266;
+    case AKEYCODE_PAGE_DOWN: return 267;
+    case AKEYCODE_MOVE_HOME: return 268;
+    case AKEYCODE_MOVE_END: return 269;
     case AKEYCODE_GRAVE: return 96;
     case AKEYCODE_MINUS: return 45;
     case AKEYCODE_PERIOD: return 46;
@@ -516,6 +521,22 @@ static void load_assets(struct android_app* a) {
   if (load_pack(g_id, m, read_pack_asset, &packed))
     LOG("pack: %d meshes, %d sounds, %d skipped, %d failed; mesh scene hash %llu", packed.meshes, packed.sounds, packed.skipped,
         packed.failed, (unsigned long long)w2c_app_app_mesh_scene_hash(&g_app, g_id));
+  /* #370: the licenses screen (ui/licenses.mojo) shows the notices the APK carries (android_apk.py stage_assets) */
+  static const char* notices[] = {"THIRD_PARTY_NOTICES.txt", "font-LICENSE.txt", "audio-LICENSE.txt"};
+  int sections = 0;
+  u64 notice_bytes = 0;
+  for (size_t i = 0; i < sizeof notices / sizeof *notices; i++) {
+    u64 dn, dp = asset_in(m, notices[i], &dn);
+    if (!dp) {
+      LOG("%s missing", notices[i]);
+      continue;
+    }
+    u64 np = str_in(notices[i]);
+    sections += (int)w2c_app_app_load_notices(&g_app, g_id, np, strlen(notices[i]), dp, dn);
+    notice_bytes += dn;
+    w2c_app_mw_free(&g_app, np), w2c_app_mw_free(&g_app, dp);
+  }
+  LOG("LUDENS_NOTICES {\"sections\":%d,\"bytes\":%llu}", sections, (unsigned long long)notice_bytes);
   u64 mp = str_in("calm");
   u32 music = w2c_app_app_music(&g_app, g_id, mp, 4);
   w2c_app_mw_free(&g_app, mp);
@@ -832,6 +853,12 @@ static void step(struct android_app* a) {
     load_assets(a);
   }
   if (g_script && g_frames > SCRIPT_END) net_test_step();
+  int lic_open = (int)w2c_app_app_licenses(&g_app, g_id, -1);
+  if (lic_open != g_lic_open || (lic_open && g_frames % 30 == 0)) { /* android_apk.py follows the licenses screen here */
+    g_lic_open = lic_open;
+    u32 n = w2c_app_app_licenses_info(&g_app, g_id);
+    LOG("LUDENS_LICENSES %.*s", (int)n, (const char*)at(w2c_app_app_text_ptr(&g_app, g_id)));
+  }
   if (g_restore == 1 && g_frames >= RESTORE_FRAME) {
     int rc = (int)w2c_app_app_load_autosave(&g_app, g_id);
     g_restore = rc == 0 ? 2 : 3;

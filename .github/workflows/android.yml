@@ -151,6 +151,7 @@ jobs:
             build/android/ludens-debug.apk
             build/android/screen.png
             build/android/screen_resumed.png
+            build/android/licenses.png
             build/android/logcat.txt
             build/android/vibrator.txt
             build/android/logcat_device.txt

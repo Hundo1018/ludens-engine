@@ -27,7 +27,7 @@ def build() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     for f in sorted(WEB.iterdir()):
-        if f.name not in TEST_ONLY:
+        if f.name not in TEST_ONLY and not f.name.endswith("_native.rgba"):  # native references: self-tests only
             if f.is_dir():
                 shutil.copytree(f, OUT / f.name)  # audio/ (#120)
             else:

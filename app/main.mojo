@@ -33,14 +33,14 @@ from game.game_input import GameInput
 from game.touch import TouchQueue
 from game.photo_camera import PhotoMode
 from std.math import sqrt
-from photo import PhotoCapture, PhotoPost, apply_photo
+from photo import PhotoCapture, PhotoOf, apply_photo
 from platform.achievements import CheatGuard, LocalAchievements
 from ui.draw import Color, DrawList
 from ui.geom import Rect
 from ui.immediate import KEY_NONE, Theme, Ui
 from geometry.vec import Real
 from game.camera_view import View
-from game.action_map import parse_source, slot_of
+from game.action_map import GAMEPADS, pad_button_key, parse_source, slot_of
 from game.controls import Controls
 from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
@@ -66,6 +66,7 @@ from geometry.vec import Vec3
 from reference import Reference, fill
 from particle_frame import ParticleReference
 from tier2_frame import Tier2Reference
+from tier3_frame import Tier3Frames
 from sprite_frame import SpriteReference
 from sprite_bench import SpriteBench
 from hud_frame import HudImageReference
@@ -73,6 +74,10 @@ from app.ui_images import image_atlas_of
 from post_fx_frame import PostFxFrames
 from render import Renderer
 from sim import Sim, SAMPLE_RATE
+from ui.licenses import (
+    LicensesView, NAV_CLOSE, NAV_END, NAV_HOME, NAV_LINE_DOWN, NAV_LINE_UP, NAV_NEXT_SECTION, NAV_NONE, NAV_PAGE_DOWN, NAV_PAGE_UP,
+    NAV_PREV_SECTION,
+)
 from ui.loc import Localizer
 from ui.scale import UiEnv
 from ui.sdf_font import FontMetrics, SdfFont
@@ -135,6 +140,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var tier2_reference: Optional[Tier2Reference]  # #140: terrain, decals and trails, for the pixel parity
     var tier2_requested: Bool
     var tier2_ptr: UInt64
+    var tier3: Optional[Tier3Frames]  # #141: mesh LOD, volumetric fog and probe frames, pixel rows and frame times
+    var tier3_scene: Int  # the pending request's scene, -1 when none
+    var tier3_w: UInt32
+    var tier3_h: UInt32
+    var tier3_frames: Int
+    var tier3_ptr: UInt64
+    var tier3_failed: Bool
     var sprite_reference: Optional[SpriteReference]  # #191: the 2D frame of the pixel parity
     var sprites_requested: Bool
     var sprites_ptr: UInt64
@@ -190,7 +202,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var high_contrast: Bool  # prefers-contrast: more, passed to the game in UiEnv
     var acc: AccessHost  # the player's accessibility settings, captions and camera shake (app/access_host.mojo)
     var input_loc: Localizer  # display names of the input sources (game/input_strings.mojo)
-    var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0)
+    var cue_events: List[Int]  # the mixer's event id of each game cue, by cue number (-1 for cue 0 and for a waiting event)
+    var cue_count: Int  # the game's cues: clips of `sounds()`
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
     var scene2d: Scene2D  # the game's 2D scene (GameMode.scene2d), kept across frames; drawn by a SpritePass in P
     var hud: Optional[Hud]
@@ -209,7 +222,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var console: Console  # ` opens it (game/console.mojo); empty and inert in a release build
     var console_ready: Bool  # the game's commands and the host's photo cvars are registered
     var photo: PhotoMode  # F9 (game/photo_camera.mojo): the game stands still, a free camera, F8 captures
-    var photo_renderer: Optional[SceneRendererOf[Self.P, PhotoPost, Self.A]]  # made on the first photo frame (app/photo.mojo)
+    var photo_renderer: Optional[SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A]]  # made on the first photo frame: the photo stages, then the game's F (app/photo.mojo)
     var photo_hud: Optional[Hud]  # an empty HUD for photo frames (the HUD is hidden) and the capture
     var photo_capture: Optional[PhotoCapture]
     var photo_want: Bool  # F8 or app_photo_capture: capture on the next drawn photo frame
@@ -218,6 +231,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var meshes_in: List[LMesh]  # the packed meshes the shell handed over (app_load_mesh, #12), in arrival order
     var mesh_names: List[String]  # their asset names
     var meshes_told: Int  # how many of them the game has heard of (GameMode.on_mesh)
+    var licenses: LicensesView  # the third-party licenses screen (ui/licenses.mojo, #370): the host loads the notices (app_load_notices)
+    var lic_nav: Int  # the NAV_* of this frame's keys and buttons, taken in the step and used when the screen is drawn
+    var lic_dt_ms: Float32
+    var lic_wheel: Float32  # wheel notches since the screen was last drawn, positive = down
 
     def __init__(out self, selector: String, width: UInt32, height: UInt32) raises:
         self.boot = GPUBoot("ludens-engine")
@@ -247,6 +264,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tier2_reference = None
         self.tier2_requested = False
         self.tier2_ptr = 0
+        self.tier3 = None
+        self.tier3_scene = -1
+        self.tier3_w = 0
+        self.tier3_h = 0
+        self.tier3_frames = 0
+        self.tier3_ptr = 0
+        self.tier3_failed = False
         self.sprite_reference = None
         self.sprites_requested = False
         self.sprites_ptr = 0
@@ -303,6 +327,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.acc = AccessHost()
         self.input_loc = input_localizer()
         self.cue_events = List[Int]()
+        self.cue_count = 0
         self.game_renderer = None
         self.scene2d = Scene2D()
         self.hud = None
@@ -330,6 +355,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.meshes_in = List[LMesh]()
         self.mesh_names = List[String]()
         self.meshes_told = 0
+        self.licenses = LicensesView()
+        self.lic_nav = NAV_NONE
+        self.lic_dt_ms = 1000.0 / 60.0
+        self.lic_wheel = 0
 
     def __init__(out self, *, deinit move: Self):
         self.boot = move.boot^
@@ -357,6 +386,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tier2_reference = move.tier2_reference^
         self.tier2_requested = move.tier2_requested
         self.tier2_ptr = move.tier2_ptr
+        self.tier3 = move.tier3^
+        self.tier3_scene = move.tier3_scene
+        self.tier3_w = move.tier3_w
+        self.tier3_h = move.tier3_h
+        self.tier3_frames = move.tier3_frames
+        self.tier3_ptr = move.tier3_ptr
+        self.tier3_failed = move.tier3_failed
         self.sprite_reference = move.sprite_reference^
         self.sprites_requested = move.sprites_requested
         self.sprites_ptr = move.sprites_ptr
@@ -413,6 +449,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.acc = move.acc^
         self.input_loc = move.input_loc^
         self.cue_events = move.cue_events^
+        self.cue_count = move.cue_count
         self.game_renderer = move.game_renderer^
         self.scene2d = move.scene2d^
         self.hud = move.hud^
@@ -440,6 +477,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.meshes_in = move.meshes_in^
         self.mesh_names = move.mesh_names^
         self.meshes_told = move.meshes_told
+        self.licenses = move.licenses^
+        self.lic_nav = move.lic_nav
+        self.lic_dt_ms = move.lic_dt_ms
+        self.lic_wheel = move.lic_wheel
 
     def take_export(mut self, out_ptr: UInt64, cap: UInt64) -> Int32:
         if self.export_file.byte_length() == 0 and self.mode == MODE_GAME and self.game:
@@ -494,6 +535,18 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.tier2_reference.value().start(self.boot.device())
         if self.tier2_reference and self.tier2_ptr == 0:
             self.tier2_ptr = self.tier2_reference.value().poll()
+        if self.tier3_scene >= 0:
+            var scene = self.tier3_scene
+            self.tier3_scene = -1
+            try:
+                if not self.tier3:
+                    self.tier3 = Tier3Frames(self.boot.device())
+                self.tier3.value().render(self.boot.device(), scene, self.tier3_w, self.tier3_h, self.tier3_frames)
+            except e:
+                print("tier3:", e)
+                self.tier3_failed = True
+        if self.tier3 and self.tier3_ptr == 0 and not self.tier3_failed:
+            self.tier3_ptr = self.tier3.value().poll()
         if self.sprites_requested and not self.sprite_reference:
             self.sprite_reference = SpriteReference(self.boot.device())
             self.sprite_reference.value().start(self.boot.device())
@@ -614,22 +667,35 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var clips = self.game.value().sounds(Int(SAMPLE_RATE))
             for i in range(len(clips)):
                 _ = self.sim.mixer.add_clip("cue" + String(i + 1), clips[i].copy())
+            # An event whose clips are files the shell hands over later (app_load_audio, the pack) waits for them
+            # instead of failing the start (#390); app_audio_waiting names what is still missing.
             for ev in parse_events(self.game.value().audio_events()):
-                _ = self.sim.mixer.add_event(ev.copy())
-            self.cue_events.append(-1)  # cue numbers start at 1
-            for i in range(len(clips)):
-                var name = "cue" + String(i + 1)
-                if self.sim.mixer.event_id(name) < 0:
-                    var ev = AudioEvent(name)
-                    ev.clip_names.append(name)
-                    ev.spatial = True
-                    ev.min_distance = 8.0
-                    _ = self.sim.mixer.add_event(ev^)
-                self.cue_events.append(self.sim.mixer.event_id(name))
+                _ = self.sim.mixer.add_event_later(ev.copy())
+            self.cue_count = len(clips)
+            self._map_cues()
+            var waiting = self.sim.mixer.waiting_text()
+            if waiting.byte_length() > 0:
+                print("audio: events waiting for their clips:\n" + waiting, end="")
         self.sim.mixer.set_bus_db(BUS_MUSIC, -14.0)  # music sits under the effects by default
         self.sim.scene.set_tone(330.0, 0.0)  # the demo's contact tone is silent while the game plays
         self.mode = MODE_GAME
         self.tell_meshes()  # meshes the shell handed over before the game existed
+
+    def _map_cues(mut self) raises:
+        """cue N -> the mixer event named `cueN`: the game's own, else a default spatial event on clip `cueN`; -1 while
+        the game's own event of that name waits for its clips (a cue mapped to -1 is not played). Run again when audio
+        files arrive, since a waiting event may have been registered."""
+        self.cue_events = List[Int]()
+        self.cue_events.append(-1)  # cue numbers start at 1
+        for i in range(self.cue_count):
+            var name = "cue" + String(i + 1)
+            if self.sim.mixer.event_id(name) < 0 and not self.sim.mixer.is_waiting(name):
+                var ev = AudioEvent(name)
+                ev.clip_names.append(name)
+                ev.spatial = True
+                ev.min_distance = 8.0
+                _ = self.sim.mixer.add_event(ev^)
+            self.cue_events.append(self.sim.mixer.event_id(name))
 
     def _advance(mut self, dt: Float64) raises:
         """The simulation half of a frame: the game (or the physics demo) takes its step. Nothing runs, and no play time
@@ -683,6 +749,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.console.register(CommandSpec.cvar("photo.bloom", False, 0.0, 0.0, 4.0))
         self.console.register(CommandSpec.cvar("photo.scale", True, 2.0, 1.0, 8.0))
         self.console.register(CommandSpec.cvar("photo.focal", False, self.photo.lens.target_mm, 12.0, 300.0))
+        for i in range(4):  # the game's own post stages' Frame.user numbers in the photo (game/photo_camera.mojo set_user)
+            self.console.register(CommandSpec.cvar("photo.user" + String(i), False, 0.0, -1000.0, 1000.0))
 
     def run_console(mut self, mut m: Self.M) raises:
         """The console's lines for this game frame: a loaded replay's first, then the queue, each run before `step`. A
@@ -716,6 +784,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             return self.photo.set_bloom(v)
         if name == "photo.focal":
             return self.photo.set_focal(v)
+        for i in range(4):
+            if name == "photo.user" + String(i):
+                return self.photo.set_user(i, v)
         return Float32(self.photo.set_scale(Int(v)))
 
     def toggle_photo(mut self, m: Self.M):
@@ -728,6 +799,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """One frame of a game: read the keys, run the console's lines, step it (at most 0.1 s, so a hidden tab does not
         fast-forward), play its cues. With the console open the keys type into it; in photo mode the game is not
         stepped and the keys fly the free camera."""
+        self.lic_dt_ms = Float32(min(dt, 0.1) * 1000.0)
+        if self.licenses.is_open:
+            # kept until the screen is drawn: a host that draws only some frames (?offscreen) loses no key or wheel step
+            var nav = self._licenses_nav()
+            if nav != NAV_NONE:
+                self.lic_nav = nav
+            self.lic_wheel -= Float32(self.input.scroll_y)
         if self.input.is_key_just_pressed(KEY_GRAVE):
             self.console.toggle()
         elif self.console.open:
@@ -745,9 +823,20 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         frame.dt_ms = min(dt, 0.1) * 1000.0
         self.input_times.apply(frame)
         var input = self.controls.poll_input(frame, pointer_state(self.input, Float64(self.width), Float64(self.height), self.input_times))
+        # an action named `licenses` in the game's map opens and closes the licenses screen (#370); no game code needed
+        # not while the console is open: its keys are typing (L in a command)
+        var lic_key = not self.console.open and self.controls.actions.pressed("licenses")
+        if lic_key and self.licenses.is_open:
+            self.licenses.close()
+            input = GameInput()  # the press that closed it is not the game's
+        elif lic_key:
+            self.licenses.open()
+            self.lic_nav = NAV_NONE
+        if self.licenses.is_open:
+            return  # the game stands still under the screen, as in photo mode: no step, no game frame, no cues
         var touches = self.touches.frame(frame.dt_ms)
-        if self.console.open:
-            input = GameInput()  # the keys are typing
+        if self.console.open or self.licenses.is_open:
+            input = GameInput()  # the keys are typing, or reading the licenses
         input.touches = touches^
         input.touch_ms = self.touches.now_ms()
         input.audio = self.audio_clock
@@ -769,6 +858,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.set_ui_env(env)
         _ = self.loop.advance_input(m, input, min(dt, 0.1))
         self.services.send_all(m.service_requests())
+        if m.licenses_request():
+            self.licenses.open()
+            self.lic_nav = NAV_NONE
         self.controls.apply(input)
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
@@ -789,14 +881,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         for cue in m.cues():
             self.event_log.append(self.game_frames)
             self.event_log.append(cue)
-            if cue > 0 and cue < len(self.cue_events):
+            if cue > 0 and cue < len(self.cue_events) and self.cue_events[cue] >= 0:
                 _ = self.sim.mixer.play_event(self.cue_events[cue], flat=True)  # no position: heard from the center
                 self.acc.heard(self.sim.mixer, self.cue_events[cue])
         for c in m.positioned_cues():
             if c.logged:
                 self.event_log.append(self.game_frames)
                 self.event_log.append(c.cue)
-            if c.cue > 0 and c.cue < len(self.cue_events):
+            if c.cue > 0 and c.cue < len(self.cue_events) and self.cue_events[c.cue] >= 0:
                 _ = self.sim.mixer.play_event(self.cue_events[c.cue], c.x, c.y, c.z, c.gain_db, False, c.vx, c.vy, c.vz)
                 self.acc.heard(self.sim.mixer, self.cue_events[c.cue])
         for w in m.haptics():
@@ -820,6 +912,62 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 top = max(top, steps[2 * i + 1])
             if top > 0 and self.haptics.rumble(0, top, top // 2, max(1, min(total, 5000))) == 0:
                 self.haptics_played += 1
+
+    def _licenses_nav(self) -> Int:
+        """This frame's keys and gamepad buttons as the licenses screen's NAV_*: Escape (Android's Back) or B closes it, the
+        arrows and the d-pad scroll by lines (Up / Down) or move between sections (Left / Right, the shoulder buttons), Page
+        Up / Down, Home and End."""
+        if self.input.is_key_just_pressed(256):  # Escape
+            return NAV_CLOSE
+        if self.input.is_key_just_pressed(266):
+            return NAV_PAGE_UP
+        if self.input.is_key_just_pressed(267) or self.input.is_key_just_pressed(32):  # Page Down, Space
+            return NAV_PAGE_DOWN
+        if self.input.is_key_just_pressed(268):
+            return NAV_HOME
+        if self.input.is_key_just_pressed(269):
+            return NAV_END
+        if self.input.is_key_just_pressed(263):
+            return NAV_PREV_SECTION
+        if self.input.is_key_just_pressed(262):
+            return NAV_NEXT_SECTION
+        if self.input.is_key_pressed(265):  # held: keeps scrolling
+            return NAV_LINE_UP
+        if self.input.is_key_pressed(264):
+            return NAV_LINE_DOWN
+        for d in range(GAMEPADS + 1):  # the gamepads and the on-screen pad (VPAD_DEVICE)
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 1))):  # B / circle
+                return NAV_CLOSE
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 4))):  # left shoulder
+                return NAV_PREV_SECTION
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 5))):
+                return NAV_NEXT_SECTION
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 6))):  # left trigger
+                return NAV_PAGE_UP
+            if self.input.is_key_just_pressed(Int32(pad_button_key(d, 7))):
+                return NAV_PAGE_DOWN
+            if self.input.is_key_pressed(Int32(pad_button_key(d, 12))):
+                return NAV_LINE_UP
+            if self.input.is_key_pressed(Int32(pad_button_key(d, 13))):
+                return NAV_LINE_DOWN
+        return NAV_NONE
+
+    def _licenses_list(mut self, env: UiEnv, cancel: Bool) -> DrawList:
+        """The licenses screen over the safe area, body text 16 dp at the player's text scale."""
+        var ins = env.insets
+        var w = Float32(self.width)
+        var h = Float32(self.height)
+        var area = Rect(ins.left, ins.top, max(w - ins.left - ins.right, Float32(1)), max(h - ins.top - ins.bottom, Float32(1)))
+        var size = Float32(16) * env.px_per_dp * env.text_scale
+        var mx = Float32(-1.0e6) if cancel else Float32(self.input.mouse_x)
+        var my = Float32(-1.0e6) if cancel else Float32(self.input.mouse_y)
+        var dl = self.licenses.frame(
+            area, size, self.font_metrics, mx, my, self.input.is_mouse_button_pressed(MOUSE_LEFT), self.lic_wheel,
+            self.lic_nav, self.lic_dt_ms,
+        )
+        self.lic_nav = NAV_NONE
+        self.lic_wheel = 0
+        return dl^
 
     def _console_list(self, width: Float32) -> DrawList:
         """The console panel: its last lines and the line being typed, across the top of the frame."""
@@ -858,13 +1006,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         open); a capture asked for is drawn at the capture size into its own texture and read back."""
         var view = View(self.photo.pose(), Real(aspect))
         if not self.photo_renderer:
-            self.photo_renderer = SceneRendererOf[Self.P, PhotoPost, Self.A](self.boot.device(), format, view)
+            self.photo_renderer = SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A](self.boot.device(), format, view)
             self.photo_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
             self.photo_hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.photo_hud.value().set_font(self.boot.device(), self.font_data.copy())
         register_meshes(self.photo_renderer.value(), self.meshes_in)
-        apply_photo(self.photo_renderer.value(), self.photo)
+        apply_photo(self.photo_renderer.value(), self.photo, self.acc.access.post_user(self.acc.frame_dt))
+        self.photo_renderer.value().reduce_motion = self.acc.access.reduce_motion
         var items = m.scene()
         self.scene2d.begin_frame()
         m.scene2d(self.scene2d)
@@ -966,6 +1115,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var con = self._console_list(Float32(self.width))
         for i in range(con.count()):
             over.cmds.append(con.cmds[i].copy())
+        if self.licenses.is_open:  # over everything the game draws
+            var lic = self._licenses_list(env, cancel)
+            for i in range(lic.count()):
+                over.cmds.append(lic.cmds[i].copy())
         if self.ui_stress > 0:
             var sl = ui_stress_list(self.ui_stress, Float32(self.width))
             for i in range(sl.count()):
@@ -1329,6 +1482,42 @@ def app_tier2_pitch(app: UInt64) abi("C") -> UInt32:
     if not a[].tier2_reference:
         return 0
     return a[].tier2_reference.value().pitch()
+
+
+@export
+def app_tier3_request(app: UInt64, scene: UInt32, w: UInt32, h: UInt32, frames: UInt32) abi("C"):
+    """Draw tier 3 scene `scene` (app/tier3_frame.mojo: 0 .. 8) `frames` times at w x h on the next frame, then read the
+    last one back (#141). Releases the previous read-back. Time it from here to app_tier3_ptr turning non-zero."""
+    var a = _app(app)
+    if a[].tier3 and a[].tier3_ptr != 0:
+        a[].tier3.value().release()
+    a[].tier3_ptr = 0
+    a[].tier3_failed = False
+    a[].tier3_scene = Int(scene)
+    a[].tier3_w = w
+    a[].tier3_h = h
+    a[].tier3_frames = Int(frames)
+
+
+@export
+def app_tier3_ptr(app: UInt64) abi("C") -> UInt64:
+    """Address of the requested tier 3 frame's pixels (RGBA8, rows of app_tier3_pitch bytes), 0 until ready."""
+    return _app(app)[].tier3_ptr
+
+
+@export
+def app_tier3_pitch(app: UInt64) abi("C") -> UInt32:
+    """Bytes per row of the last tier 3 frame; 0 before the first request has run."""
+    var a = _app(app)
+    if not a[].tier3:
+        return 0
+    return a[].tier3.value().pitch()
+
+
+@export
+def app_tier3_failed(app: UInt64) abi("C") -> UInt32:
+    """1 when the last tier 3 request raised (the message went to the console), else 0."""
+    return UInt32(1) if _app(app)[].tier3_failed else UInt32(0)
 
 
 @export
@@ -1808,6 +1997,8 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
             bytes[i] = src[i]
         if name.endswith(".lsound"):
             _ = a[].sim.mixer.add_clip_mono(String(name[byte = 0 : name.byte_length() - 7]), lsound_to_mono(bytes))
+            if a[].game:
+                a[]._map_cues()  # the clip may have completed a game event that waited for it (#390)
         elif name.endswith(".audio"):
             for ev in parse_events(String(unsafe_from_utf8=Span(bytes))):
                 _ = a[].sim.mixer.add_event(ev.copy())
@@ -1910,6 +2101,15 @@ def _fnv_u64(h0: UInt64, w: UInt64) -> UInt64:
     for k in range(8):
         h = (h ^ ((w >> UInt64(8 * k)) & 0xFF)) * 0x100000001B3
     return h
+
+
+@export
+def app_audio_waiting(app: UInt64) abi("C") -> Int32:
+    """The game's audio events still waiting for clips (#390), one line each, `<event>: <missing clip> ...`, written to the
+    text buffer (read at app_text_ptr); returns its byte length, 0 when none waits."""
+    var a = _app(app)
+    a[].out_text = a[].sim.mixer.waiting_text()
+    return Int32(a[].out_text.byte_length())
 
 
 @export
@@ -2280,6 +2480,43 @@ def app_console_log(app: UInt64) abi("C") -> Int32:
 
 
 @export
+def app_load_notices(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Add a licenses file for the licenses screen (#370): `THIRD_PARTY_NOTICES.txt` and any other notice file the build
+    ships (scripts/third_party.py), UTF-8. Returns the sections it added (ui/licenses.mojo `parse_notices`)."""
+    var a = _app(app)
+    var data = List[UInt8](capacity=Int(length))
+    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
+    for i in range(Int(length)):
+        data.append(p[i])
+    return Int32(a[].licenses.add_file(_text_of(name_ptr, name_len), data))
+
+
+@export
+def app_licenses(app: UInt64, op: Int32) abi("C") -> Int32:
+    """Open (1) or close (0) the licenses screen, or only ask (-1). Returns 1 when it is open after the call. A game opens it
+    with `GameMode.licenses_request`; a host opens it from its own menu."""
+    var a = _app(app)
+    if op == 1 and not a[].licenses.is_open:
+        a[].licenses.open()
+    elif op == 0:
+        a[].licenses.close()
+    return 1 if a[].licenses.is_open else 0
+
+
+@export
+def app_licenses_info(app: UInt64) abi("C") -> Int32:
+    """The licenses screen as JSON in the text buffer: {"open":B,"files":N,"sections":N,"rows":N,"layouts":N,"pos":F,
+    "max":F,"section":N,"lines":N,"glyphs":N} (lines and glyphs of the last drawn frame). Returns its byte length."""
+    var a = _app(app)
+    ref v = a[].licenses
+    var s = String('{"open":') + ("true" if v.is_open else "false") + ',"files":' + String(v.files) + ',"sections":' + String(len(v.sections))
+    s += ',"rows":' + String(len(v.rows)) + ',"layouts":' + String(v.layouts) + ',"pos":' + String(v.scroll.pos) + ',"max":' + String(v.scroll.hi)
+    s += ',"section":' + String(v.section_at(v.scroll.pos)) + ',"lines":' + String(v.last_lines) + ',"glyphs":' + String(v.last_glyphs) + "}"
+    a[].out_text = s^
+    return Int32(a[].out_text.byte_length())
+
+
+@export
 def app_console_replay(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     """Load a console log to play back: each line is submitted at the start of its game frame. 0 = loaded, -1 = it does
     not parse (the reason is in the text buffer)."""
@@ -2314,10 +2551,12 @@ def app_photo(app: UInt64, on: Int32) abi("C") -> Int32:
 @export
 def app_photo_set(app: UInt64, which: Int32, value: Float32) abi("C") -> Float32:
     """Set a photo setting: 0 focus (m), 1 f-number (0 = pinhole), 2 exposure (EV), 3 bloom, 4 capture scale, 5 focal
-    length (mm; the zoom gets there over game/zoom_lens.mojo's ZOOM_TIME). Returns the value kept after clamping
+    length (mm; the zoom gets there over game/zoom_lens.mojo's ZOOM_TIME), 6 .. 9 the game's post stages' numbers
+    `Frame.user` x .. w in the photo (NaN gives one back to the game). Returns the value kept after clamping
     (game/photo_camera.mojo)."""
-    var names = ["photo.focus", "photo.fstop", "photo.exposure", "photo.bloom", "photo.scale", "photo.focal"]
-    if which < 0 or which > 5:
+    var names = ["photo.focus", "photo.fstop", "photo.exposure", "photo.bloom", "photo.scale", "photo.focal",
+                 "photo.user0", "photo.user1", "photo.user2", "photo.user3"]
+    if which < 0 or which > 9:
         return -1
     return _app(app)[]._photo_set(names[Int(which)], value)
 

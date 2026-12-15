@@ -8,6 +8,12 @@
 #   bake       a room with a red wall on the left and a green one on the right, lit by the sun and a sky: the probe by
 #              the red wall receives more red than green from that side, the one by the green wall the opposite; the
 #              middle probe gets both. Prints the bake time per probe.
+#   gpu        the same bake by the GPU projection (app/probe_gpu.mojo): harmonics and frame against the CPU bake.
+#   dynamic    DynamicProbes (#141 dynamic GI): bad arguments refused (no probe a frame, keep outside [0, 1), NaN, grids of
+#              0 and MAX_PROBES + 1); the round-robin recapture settles (the change per round shrinks); after the red wall
+#              turns blue the probe beside it turns blue within a counted number of frames, faster with keep 0; a grid of
+#              one probe; the last two probes of a MAX_PROBES grid and the wrap to 0; a probe inside a solid box (back
+#              faces are culled, so it sees the room through the box: measured, the known light leak of probe GI).
 #   cost       frame time at 1920 x 1080 with the probes and with the environment only (printed; lavapipe).
 # `probes_native --dump DIR` writes DIR/gi_*.rgba (scripts/tier3_shots.py makes PNGs of them).
 from std.math import pi
@@ -19,6 +25,7 @@ from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUTextureHandle
 from wgpu.capture import FrameCapture, padded_row_pitch
 from wgpu.device import Device
 from wgpu.texture import Texture
+from wgpu.buffer import Buffer
 from game.draw_item import DrawItem, MAT_COLOR
 from game.camera_view import View
 from geometry.vec import Real, Vec3
@@ -31,6 +38,9 @@ from app.shadow_pass import ShadowPass
 from app.post import PostEffect
 from app.lights import Environment, sky_environment, sun_shadow_vp
 from app.irradiance import ProbeGrid, bake_probes, probe_irradiance, probe_sh_at
+from app.probe_gpu import ProbeProjector, DynamicProbes
+from app.render_res import PROBE_BYTES, MAX_PROBES
+from wgpu import WGPUBufferUsage
 
 comptime Lit = Then[ShadowPass, DefaultPasses]
 comptime W: UInt32 = 320
@@ -152,6 +162,68 @@ def room[P: RenderPass, F: PostEffect, A: AuxTarget](r: SceneRendererOf[P, F, A]
     return items^
 
 
+def read_probes(device: Device, proj: ProbeProjector, n: Int) raises -> List[Float32]:
+    """The projector's scratch probes read back, as bake_probes returns them: 27 floats per probe."""
+    var rb = device.create_buffer(UInt64(PROBE_BYTES), WGPUBufferUsage.MAP_READ | WGPUBufferUsage.COPY_DST, label="probe_rb")
+    var enc = device.create_command_encoder("probe_rb")
+    enc.copy_buffer_to_buffer(proj.scratch.handle().raw, UInt64(0), rb.handle().raw, UInt64(0), UInt64(PROBE_BYTES))
+    var cmd = enc^.finish("probe_rb")
+    device.queue_submit(cmd)
+    var raw = rb.read_data[Float32]()
+    var out = List[Float32]()
+    for i in range(n):
+        for k in range(9):
+            for c in range(3):
+                out.append(raw[(9 * i + k) * 4 + c])
+    return out^
+
+
+def read_live(device: Device, buf: Buffer, n: Int) raises -> List[Float32]:
+    """A renderer's probes (r.res.probes) read back: 27 floats per probe, for the first n probes."""
+    var rb = device.create_buffer(UInt64(PROBE_BYTES), WGPUBufferUsage.MAP_READ | WGPUBufferUsage.COPY_DST, label="live_rb")
+    var enc = device.create_command_encoder("live_rb")
+    enc.copy_buffer_to_buffer(buf, UInt64(0), rb, UInt64(0), UInt64(PROBE_BYTES))
+    var cmd = enc^.finish("live_rb")
+    device.queue_submit(cmd)
+    var raw = rb.read_data[Float32]()
+    var out = List[Float32]()
+    for i in range(n):
+        for k in range(9):
+            for c in range(3):
+                out.append(raw[(9 * i + k) * 4 + c])
+    return out^
+
+
+def max_change(a: List[Float32], b: List[Float32]) -> Float64:
+    var m = 0.0
+    for i in range(len(a)):
+        m = max(m, abs(Float64(a[i]) - Float64(b[i])))
+    return m
+
+
+def all_finite(a: List[Float32]) -> Bool:
+    for v in a:
+        if not (abs(Float64(v)) < 1e30):
+            return False
+    return True
+
+
+def refused(device: Device, format: UInt32, grid: ProbeGrid, per_frame: Int, keep: Float32) -> Bool:
+    try:
+        _ = DynamicProbes(device, format, grid, per_frame, keep)
+    except:
+        return True
+    return False
+
+
+def grid_refused(nx: Int, ny: Int, nz: Int) -> Bool:
+    try:
+        _ = ProbeGrid(_v(0.0, 0.0, 0.0), _v(1.0, 1.0, 1.0), nx, ny, nz)
+    except:
+        return True
+    return False
+
+
 def main() raises:
     var s = Suite("probes_native")
     var device = Instance().request_adapter().request_device()
@@ -223,11 +295,143 @@ def main() raises:
     s.check(p_red[0] > 1.5 * p_red[1], "beside the red wall, facing it: red above green by half again")
     s.check(p_green[1] > 1.5 * p_green[0], "beside the green wall, facing it: green above red by half again")
     s.check(p_mid_l[0] / p_mid_l[1] > p_mid_r[0] / p_mid_r[1], "in the middle, the side toward the red wall is redder")
+    # the same bake on the GPU (app/probe_gpu.mojo: faces projected by a compute pass, nothing read back): the harmonics
+    # against the CPU's, then the frame. It runs first, while the renderer's ambient is still the environment.
+    var proj = ProbeProjector(device, format)
+    var tg = perf_counter_ns()
+    proj.bake(device, r, bake_grid, items)
+    var gpu_sh = read_probes(device, proj, bake_grid.count())
+    var gms = Float64(perf_counter_ns() - tg) / 1e6
+    var worst_abs = 0.0
+    var largest = 0.0
+    for i in range(len(baked)):
+        worst_abs = max(worst_abs, abs(Float64(gpu_sh[i]) - Float64(baked[i])))
+        largest = max(largest, abs(Float64(baked[i])))
+    print("GPU bake:", bake_grid.count(), "probes,", gms, "ms incl. one read-back (", gms / Float64(bake_grid.count()), "ms per probe); largest coefficient difference against the CPU bake", worst_abs, "of coefficients up to", largest)
+    s.check(worst_abs <= 1e-4 * largest, "the GPU projection gives the CPU's harmonics to 1e-4 of the largest coefficient")
+    var lit_gpu = rig.shoot(device, r, view, items)
     r.set_probes(device, bake_grid.origin, bake_grid.cell, bake_grid.nx, bake_grid.ny, bake_grid.nz, baked)
     var lit = rig.shoot(device, r, view, items)
+    var worst_px = 0
+    for i in range(len(lit)):
+        worst_px = max(worst_px, abs(Int(lit[i]) - Int(lit_gpu[i])))
+    print("frame lit by the GPU bake against the CPU bake: largest channel difference", worst_px, "; pixels that differ", diff(lit, lit_gpu))
+    s.check(worst_px <= 1, "the GPU-baked frame is the CPU-baked frame within 1 level")
     dump(dir, "gi_probes", lit)
     print("pixels changed by the probes:", diff(plain, lit), "of", Int(W * H))
     s.check(diff(plain, lit) > Int(W * H) // 4, "the probes change the room's ambient")
+
+    # ---- dynamic probes
+    s.check(refused(device, format, bake_grid, 0, 0.5), "dynamic probes: 0 probes a frame is refused")
+    s.check(refused(device, format, bake_grid, 4, 1.0), "dynamic probes: keep 1 (never changes) is refused")
+    s.check(refused(device, format, bake_grid, 4, -0.01), "dynamic probes: keep below 0 is refused")
+    var zero = Float32(len(args) - len(args))
+    s.check(refused(device, format, bake_grid, 4, zero / zero), "dynamic probes: keep NaN is refused")
+    s.check(grid_refused(0, 1, 1), "probe grid of 0 probes is refused")
+    s.check(grid_refused(MAX_PROBES + 1, 1, 1), "probe grid of MAX_PROBES + 1 probes is refused")
+    s.check(not grid_refused(MAX_PROBES, 1, 1), "probe grid of MAX_PROBES probes is taken")
+    var n = bake_grid.count()
+    var dr = SceneRendererOf[Lit](device, format, view)
+    dr.set_sun(device, to_sun, _v(1.0, 0.95, 0.9), 1.0)
+    dr.set_shadow(device, sun_shadow_vp(to_sun, _v(0.0, 0.0, -8.0), 12.0, 30.0), True)
+    dr.set_environment(device, env)
+    var ditems = room(dr)
+    var dyn = DynamicProbes(device, format, bake_grid, 4, 0.5)
+    dyn.start(device, dr, ditems)
+    var prev = read_live(device, dr.res.probes, n)
+    var first_bake = prev.copy()
+    var frames_per_round = (n + 3) // 4
+    var changes = List[Float64]()
+    var td = perf_counter_ns()
+    for _ in range(6):
+        for _ in range(frames_per_round):
+            _ = dyn.step(device, dr, ditems)
+        var now = read_live(device, dr.res.probes, n)
+        changes.append(max_change(prev, now))
+        prev = now^
+    var step_ms = Float64(perf_counter_ns() - td) / 1e6 / Float64(6 * frames_per_round)
+    print("dynamic probes,", n, "probes, 4 a frame, keep 0.5: largest coefficient change per round of", frames_per_round, "frames:",
+          changes[0], changes[1], changes[2], changes[3], changes[4], changes[5], "; step", step_ms, "ms a frame incl. read-back every round (lavapipe)")
+    print("  settled against the one-bounce bake: largest coefficient difference", max_change(first_bake, prev))
+    s.check(changes[5] < 0.25 * changes[0], "dynamic probes settle: the 6th round changes the probes by under a quarter of the 1st")
+    s.check(all_finite(prev), "dynamic probes: every coefficient finite after 6 rounds")
+    # the red wall turns blue: frames until the probe beside it (x = -2, y = 1, z = -8) sees more blue than red toward it
+    var p_wall = _v(-2.0, 1.0, -8.0)
+    var to_wall = _v(-1.0, 0.0, 0.0)
+    for keep in [Float32(0.5), Float32(0.0)]:
+        var kr = SceneRendererOf[Lit](device, format, view)
+        kr.set_sun(device, to_sun, _v(1.0, 0.95, 0.9), 1.0)
+        kr.set_shadow(device, sun_shadow_vp(to_sun, _v(0.0, 0.0, -8.0), 12.0, 30.0), True)
+        kr.set_environment(device, env)
+        var kitems = room(kr)
+        var kd = DynamicProbes(device, format, bake_grid, 4, keep)
+        kd.start(device, kr, kitems)
+        kitems[1].color = _v(0.1, 0.1, 0.85)
+        var frames = 0
+        var turned = -1
+        while frames < 8 * frames_per_round:
+            _ = kd.step(device, kr, kitems)
+            frames += 1
+            var irr = probe_irradiance(bake_grid, read_live(device, kr.res.probes, n), p_wall, to_wall)
+            if irr[2] > irr[0]:
+                turned = frames
+                break
+        print("red wall turned blue, keep", keep, ": the probe beside it sees more blue than red after", turned, "frames (", frames_per_round, "frames a round)")
+        s.check(turned > 0 and turned <= 3 * frames_per_round, "dynamic probes, keep " + String(keep) + ": the wall's new colour reaches its probe within 3 rounds")
+    # one probe
+    var one = ProbeGrid(_v(0.0, 1.0, -8.0), _v(1.0, 1.0, 1.0), 1, 1, 1)
+    var r1 = SceneRendererOf[Lit](device, format, view)
+    r1.set_environment(device, env)
+    var i1 = room(r1)
+    var d1 = DynamicProbes(device, format, one, 4, 0.5)
+    d1.start(device, r1, i1)
+    var did = 0
+    for _ in range(3):
+        did += d1.step(device, r1, i1)
+    var c1 = read_live(device, r1.res.probes, 1)
+    s.eqi(did, 3, "one-probe grid: 4 a frame asked, 1 recaptured each of 3 frames")
+    s.eqi(d1.next, 0, "one-probe grid: the round robin stays on probe 0")
+    s.check(all_finite(c1) and Float64(c1[0]) > 0.0, "one-probe grid: a finite, positive constant term")
+    # MAX_PROBES: the last two probes and the wrap to 0 (16 x 16 x 8 over the room; no full bake: 2048 captures)
+    var big_grid = ProbeGrid(_v(-2.9, 0.1, -13.9), _v(5.8 / 15.0, 3.0 / 15.0, 11.8 / 7.0), 16, 16, 8)
+    s.eqi(big_grid.count(), MAX_PROBES, "the big grid holds MAX_PROBES probes")
+    var rb = SceneRendererOf[Lit](device, format, view)
+    rb.set_environment(device, env)
+    var ib = room(rb)
+    rb.res.set_probe_grid(device, big_grid.origin, big_grid.cell, big_grid.nx, big_grid.ny, big_grid.nz)
+    var db = DynamicProbes(device, format, big_grid, 4, 0.0)
+    db.next = MAX_PROBES - 2
+    var tb = perf_counter_ns()
+    _ = db.step(device, rb, ib)
+    var cb = read_live(device, rb.res.probes, MAX_PROBES)
+    print("MAX_PROBES grid: one step of 4 probes", Float64(perf_counter_ns() - tb) / 1e6, "ms incl. read-back; constant terms of probes 2046, 2047, 0, 1, 2:",
+          cb[27 * 2046], cb[27 * 2047], cb[0], cb[27], cb[54])
+    s.eqi(db.next, 2, "MAX_PROBES grid: after probes 2046, 2047, 0, 1 the next is 2")
+    s.check(Float64(cb[27 * 2046]) > 0.0 and Float64(cb[27 * 2047]) > 0.0 and Float64(cb[0]) > 0.0 and Float64(cb[27]) > 0.0,
+            "MAX_PROBES grid: probes 2046, 2047, 0 and 1 hold light")
+    s.check(Float64(cb[54]) == 0.0, "MAX_PROBES grid: probe 2 untouched")
+    s.check(all_finite(cb), "MAX_PROBES grid: every coefficient finite")
+    # a probe inside the white box at (-1, 0.5, -9): what it sees, against the same probe with the box gone
+    var inside = ProbeGrid(_v(-1.0, 0.5, -9.0), _v(1.0, 1.0, 1.0), 1, 1, 1)
+    var with_box = List[Float32]()
+    var without = List[Float32]()
+    for gone in [False, True]:
+        var ri = SceneRendererOf[Lit](device, format, view)
+        ri.set_sun(device, to_sun, _v(1.0, 0.95, 0.9), 1.0)
+        ri.set_shadow(device, sun_shadow_vp(to_sun, _v(0.0, 0.0, -8.0), 12.0, 30.0), True)
+        ri.set_environment(device, env)
+        var ii = room(ri)
+        if gone:
+            _ = ii.pop(4)
+        var pi_ = ProbeProjector(device, format)
+        pi_.bake(device, ri, inside, ii)
+        if gone:
+            without = read_probes(device, pi_, 1)
+        else:
+            with_box = read_probes(device, pi_, 1)
+    print("probe inside a solid box: constant term", with_box[0], with_box[1], with_box[2], "; same place with the box gone", without[0], without[1], without[2],
+          "; largest coefficient difference", max_change(with_box, without))
+    s.check(all_finite(with_box), "probe inside a solid box: finite harmonics")
 
     if cost:
         var big = Rig(device, format, 1920, 1080)

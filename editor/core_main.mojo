@@ -14,6 +14,7 @@
     ludens-core tune   <schema> <table> <entry>.<field> <value> [...]   edit rows of a table in place, checked by the schema
     ludens-core import <out-dir> <root> <file> [...]   import asset files (paths relative to root) into out-dir (#12)
     ludens-core importers                 (the file extensions `import` accepts, one per line)
+    ludens-core preview <file> [<out.png>] [<frame>]   a simulation cache (.ldpc, .vdb, .abc): summary and a picture (#12)
     ludens-core assets <scene>            (the scene's `asset.<name> = <path>` rows as `<name> <path>`)
     ludens-core session <scene> <file>    run a file of session lines (below) in one process; an error names its line
     ludens-core serve  <scene> [<port>]   hold the scene and answer session lines from a TCP peer (127.0.0.1; port 0 or
@@ -57,6 +58,8 @@ from geometry.vec import Real, Vec3
 from physics.capture import CaptureReader, verify
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
 from editor.importers import BuiltinImporters, CaptureImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, WavImporter, artifact_kind
+from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter, sim_preview
+from platform.png import encode_png
 from editor.cvar import CVarSet
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
@@ -265,7 +268,9 @@ def import_assets(args: List[String]) raises:
         except:
             pass
         sources.append(SourceFile(args[i], data^, settings^, List[String]()))
-    var log = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter](sources^)
+    var log = db.build[
+        GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter
+    ](sources^)
     var failed = 0
     for path in log:
         var k = db.find(path)
@@ -596,6 +601,23 @@ def run_command(args: List[String]) raises:
             raise Error("usage: assets <scene>")
         for r in scene_asset_rows(read_file(args[1])):
             print(String(r.path[byte = 6 :]), r.text)
+    elif sub == "preview":
+        # a simulation cache's summary and a picture of one frame (editor.importer_simcache.sim_preview)
+        if len(args) < 2 or len(args) > 4:
+            raise Error("usage: preview <file> [<out.png>] [<frame>]")
+        var settings = String()
+        try:
+            settings = read_file(args[1] + ".import")
+        except:
+            pass
+        var frame = 0
+        if len(args) == 4:
+            frame = Int(real_arg(args[3], "frame"))
+        var pv = sim_preview(args[1], read_bytes(args[1]), settings, frame)
+        print(pv.text, end="")
+        if len(args) >= 3:
+            write_bytes(args[2], encode_png(pv.rgba, pv.width, pv.height, 4 * pv.width))
+            print("wrote", args[2], String(pv.width) + "x" + String(pv.height))
     elif sub == "importers":
         BuiltinImporters.check()
         for e in BuiltinImporters.extensions():
