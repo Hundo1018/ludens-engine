@@ -74,6 +74,25 @@ from app.ui_images import image_atlas_of
 from post_fx_frame import PostFxFrames
 from render import Renderer
 from sim import Sim, SAMPLE_RATE
+from ui.consent import (
+    CHOICE_DONT_SEND,
+    CHOICE_SEND,
+    CNAV_CLOSE,
+    CNAV_LEFT,
+    CNAV_NONE,
+    CNAV_PRESS,
+    CNAV_RIGHT,
+    ConsentView,
+    STATE_NOT_SENDING,
+    STATE_SENDING,
+    STATE_UNSET,
+)
+from game.intent import Intent
+from game.telemetry_host import TelemetryHost
+from game.telemetry_out import TelemetryOut
+from os_crash import os_crash_arm
+from os_telemetry import CollectorTransport, collector_name, random_bytes
+from platform.telemetry import CONSENT_GRANTED, CONSENT_WITHDRAWN, EV_SETTING_CHANGED, TelEvent, install_id_from
 from ui.licenses import (
     LicensesView, NAV_CLOSE, NAV_END, NAV_HOME, NAV_LINE_DOWN, NAV_LINE_UP, NAV_NEXT_SECTION, NAV_NONE, NAV_PAGE_DOWN, NAV_PAGE_UP,
     NAV_PREV_SECTION,
@@ -235,6 +254,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var lic_nav: Int  # the NAV_* of this frame's keys and buttons, taken in the step and used when the screen is drawn
     var lic_dt_ms: Float32
     var lic_wheel: Float32  # wheel notches since the screen was last drawn, positive = down
+    var telem: TelemetryHost[OsCloudSave, CollectorTransport]  # events, crash context, next-launch upload (#147, docs/telemetry.md)
+    var consent: ConsentView  # the opt-in / withdraw screen (ui/consent.mojo): first launch with a collector, then the `privacy` action
+    var tel_ms: Float64  # session time: frames' dt since start-up, also while the game stands still
+    var tel_intent: Intent  # the game's intent of this frame (Intent() when it did not step)
+    var tel_events: List[TelEvent]  # the shell's own events (a setting changed) for the next telemetry frame
+    var tel_lines: List[String]  # the shell's own crash log lines (console lines, scene loads)
+    var crash_due: Bool  # the console's `crash` command: a wasm trap at the end of this frame (the crash path's own test)
+    var crash_sink: Int
 
     def __init__(out self, selector: String, width: UInt32, height: UInt32) raises:
         self.boot = GPUBoot("ludens-engine")
@@ -359,6 +386,23 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.lic_nav = NAV_NONE
         self.lic_dt_ms = 1000.0 / 60.0
         self.lic_wheel = 0
+        var sid = random_bytes(8)
+        var session = UInt64(0)
+        for i in range(len(sid)):
+            session |= UInt64(sid[i]) << UInt64(8 * i)
+        var coll = collector_name()
+        self.telem = TelemetryHost[OsCloudSave, CollectorTransport](
+            OsCloudSave(self.os_router, telemetry=True), CollectorTransport(), "unknown", session, coll.byte_length() > 0
+        )
+        self.telem.start()
+        self.consent = ConsentView()
+        self.consent.collector = coll
+        self.tel_ms = 0
+        self.tel_intent = Intent.idle()
+        self.tel_events = List[TelEvent]()
+        self.tel_lines = List[String]()
+        self.crash_due = False
+        self.crash_sink = 0
 
     def __init__(out self, *, deinit move: Self):
         self.boot = move.boot^
@@ -481,6 +525,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.lic_nav = move.lic_nav
         self.lic_dt_ms = move.lic_dt_ms
         self.lic_wheel = move.lic_wheel
+        self.telem = move.telem^
+        self.consent = move.consent^
+        self.tel_ms = move.tel_ms
+        self.tel_intent = move.tel_intent
+        self.tel_events = move.tel_events^
+        self.tel_lines = move.tel_lines^
+        self.crash_due = move.crash_due
+        self.crash_sink = move.crash_sink
 
     def take_export(mut self, out_ptr: UInt64, cap: UInt64) -> Int32:
         if self.export_file.byte_length() == 0 and self.mode == MODE_GAME and self.game:
@@ -707,8 +759,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             # the mode goes back into its slot even when the call raises: the next frame takes it again
             var failed = String()
             try:
+                self.tel_intent = Intent.idle()
                 self._step_mode(m, dt)
                 self.play_ms += dt * 1000.0
+                self._telemetry_frame(m, dt)
             except e:
                 failed = String(e)
             self.game = m^
@@ -751,6 +805,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.console.register(CommandSpec.cvar("photo.focal", False, self.photo.lens.target_mm, 12.0, 300.0))
         for i in range(4):  # the game's own post stages' Frame.user numbers in the photo (game/photo_camera.mojo set_user)
             self.console.register(CommandSpec.cvar("photo.user" + String(i), False, 0.0, -1000.0, 1000.0))
+        # #147: a wasm trap at the end of the frame, to test the crash report end to end (a cheat: dev builds only)
+        self.console.register(CommandSpec("crash", "", 0, 0, cheat=True))
 
     def run_console(mut self, mut m: Self.M) raises:
         """The console's lines for this game frame: a loaded replay's first, then the queue, each run before `step`. A
@@ -761,6 +817,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         except e:
             self.console.print_line(String(e))
         for line in self.console.take():
+            self.tel_lines.append("console: " + line.text())
+            if line.name == "crash":
+                self.crash_due = True
+                continue
             if line.name.startswith("photo."):
                 self._photo_set(line.name, Float32(line.number(0)))
                 continue
@@ -832,6 +892,20 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         elif lic_key:
             self.licenses.open()
             self.lic_nav = NAV_NONE
+        # the consent screen (#147): opened once on the first launch with a collector, then by the `privacy` action
+        if self.telem.wants_prompt() and not self.consent.is_open:
+            self.consent.open(self._consent_state())
+            input = GameInput()
+        var priv_key = not self.console.open and self.controls.actions.pressed("privacy")  # O in a command types
+        if priv_key and self.consent.is_open:
+            self.consent.close()
+            input = GameInput()
+        elif priv_key:
+            self.consent.open(self._consent_state())
+        if self.consent.is_open:
+            # keys and buttons act in the step (a frame that is not drawn still takes them); the pointer acts when drawn
+            self.apply_consent_choice(self.consent.navigate(self._consent_nav()))
+            return  # the game stands still under the question
         if self.licenses.is_open:
             return  # the game stands still under the screen, as in photo mode: no step, no game frame, no cues
         var touches = self.touches.frame(frame.dt_ms)
@@ -841,6 +915,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         input.touch_ms = self.touches.now_ms()
         input.audio = self.audio_clock
         var intent = input.intent
+        if not self.photo.active:
+            self.tel_intent = intent
         if self.photo.active:
             var up = Real(0)
             var zoom = Real(0)
@@ -962,12 +1038,98 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var mx = Float32(-1.0e6) if cancel else Float32(self.input.mouse_x)
         var my = Float32(-1.0e6) if cancel else Float32(self.input.mouse_y)
         var dl = self.licenses.frame(
-            area, size, self.font_metrics, mx, my, self.input.is_mouse_button_pressed(MOUSE_LEFT), self.lic_wheel,
+            area, size, self.font_metrics, mx, my, self._pointer_down(), self.lic_wheel,
             self.lic_nav, self.lic_dt_ms,
         )
         self.lic_nav = NAV_NONE
         self.lic_wheel = 0
         return dl^
+
+    def _consent_state(self) -> Int:
+        var st = self.telem.state()
+        return STATE_SENDING if st == CONSENT_GRANTED else (STATE_NOT_SENDING if st == CONSENT_WITHDRAWN else STATE_UNSET)
+
+    def _consent_nav(self) -> Int:
+        """This frame's keys and gamepad buttons as the consent screen's CNAV_*: Left / Right, the d-pad and the shoulder
+        buttons move the focus; Enter, Space or A presses it; Escape (Android's Back) or B closes without an answer."""
+        if self.input.is_key_just_pressed(256):
+            return CNAV_CLOSE
+        if self.input.is_key_just_pressed(257) or self.input.is_key_just_pressed(335) or self.input.is_key_just_pressed(32):
+            return CNAV_PRESS
+        if self.input.is_key_just_pressed(263):
+            return CNAV_LEFT
+        if self.input.is_key_just_pressed(262):
+            return CNAV_RIGHT
+        for g in range(GAMEPADS):
+            if self.input.is_key_just_pressed(Int32(pad_button_key(g, 1))):
+                return CNAV_CLOSE
+            if self.input.is_key_just_pressed(Int32(pad_button_key(g, 0))):
+                return CNAV_PRESS
+            if self.input.is_key_just_pressed(Int32(pad_button_key(g, 14))) or self.input.is_key_just_pressed(Int32(pad_button_key(g, 4))):
+                return CNAV_LEFT
+            if self.input.is_key_just_pressed(Int32(pad_button_key(g, 15))) or self.input.is_key_just_pressed(Int32(pad_button_key(g, 5))):
+                return CNAV_RIGHT
+        return CNAV_NONE
+
+    def _consent_list(mut self, env: UiEnv, cancel: Bool) -> DrawList:
+        """The consent screen over the safe area, body text 16 dp at the player's text scale; applies the choice."""
+        var ins = env.insets
+        var w = Float32(self.width)
+        var h = Float32(self.height)
+        var area = Rect(ins.left, ins.top, max(w - ins.left - ins.right, Float32(1)), max(h - ins.top - ins.bottom, Float32(1)))
+        var size = Float32(16) * env.px_per_dp * env.text_scale
+        var mx = Float32(-1.0e6) if cancel else Float32(self.input.mouse_x)
+        var my = Float32(-1.0e6) if cancel else Float32(self.input.mouse_y)
+        var dl = self.consent.frame(area, size, self.font_metrics, mx, my, self._pointer_down(), CNAV_NONE, self.lic_dt_ms)
+        self.apply_consent_choice(self.consent.choice)
+        return dl^
+
+    def _pointer_down(self) -> Bool:
+        """The left button for a screen drawn this frame: held, or pressed since the last frame even if already up. A
+        finger's tap reaches the module as a down and an up 50 ms apart (the Android pad, shell/web/app.ts), which a frame
+        slower than that (80 ms on the CI emulator) holds both of; the screen still sees the press, then the release."""
+        return self.input.is_mouse_button_pressed(MOUSE_LEFT) or self.input.is_mouse_button_just_pressed(MOUSE_LEFT)
+
+    def apply_consent_choice(mut self, choice: Int):
+        """Send: a new random install id, the record written, the crash context armed on the next frame (already
+        sending: nothing changes, the id stays). Don't send: the queue, the id and the context dropped, the host's
+        crash capture disarmed."""
+        if choice == CHOICE_SEND and self.telem.state() != CONSENT_GRANTED:
+            var r = random_bytes(16)
+            if len(r) == 16:
+                var a = UInt64(0)
+                var b = UInt64(0)
+                for i in range(8):
+                    a |= UInt64(r[i]) << UInt64(8 * i)
+                    b |= UInt64(r[8 + i]) << UInt64(8 * i)
+                _ = self.telem.grant(install_id_from(a, b))
+        elif choice == CHOICE_DONT_SEND:
+            self.telem.withdraw()
+            _ = os_crash_arm(0, 0)
+
+    def _telemetry_frame(mut self, mut m: Self.M, dt: Float64) raises:
+        """After the game's step: its events and log lines, the shell's own, the black box and the crash context
+        (game/telemetry_host.mojo); then the console's `crash` command, if it ran."""
+        self.tel_ms += min(dt, 0.1) * 1000.0
+        var out = TelemetryOut()
+        m.telemetry(out)
+        var events = self.tel_events^
+        self.tel_events = List[TelEvent]()
+        events.extend(out.events.copy())
+        var lines = self.tel_lines^
+        self.tel_lines = List[String]()
+        lines.extend(out.lines.copy())
+        var ms = Int(self.tel_ms)
+        if self.crash_due:
+            self.telem.last_arm_ms = -1000000  # pack the context with this frame's lines (the console's `crash`) before the trap
+        var snap = m.save_state() if self.telem.arm_due(ms) else List[UInt8]()
+        self.telem.frame(self.game_frames, ms, min(dt, 0.1) * 1000.0, self.tel_intent, events, lines, snap)
+        if self.telem.armed():
+            _ = os_crash_arm(self.telem.rep.context_ptr(), UInt64(self.telem.rep.context_len()))
+        if self.crash_due:
+            self.crash_due = False
+            # kept in a field: a load whose value is unused may be removed by the optimizer, and with it the trap
+            self.crash_sink = Int(_crash_now((UInt64(1) << 36) + UInt64(self.game_frames & 1)))
 
     def _console_list(self, width: Float32) -> DrawList:
         """The console panel: its last lines and the line being typed, across the top of the frame."""
@@ -1119,6 +1281,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var lic = self._licenses_list(env, cancel)
             for i in range(lic.count()):
                 over.cmds.append(lic.cmds[i].copy())
+        if self.consent.is_open:
+            var cl = self._consent_list(env, cancel)
+            for i in range(cl.count()):
+                over.cmds.append(cl.cmds[i].copy())
         if self.ui_stress > 0:
             var sl = ui_stress_list(self.ui_stress, Float32(self.width))
             for i in range(sl.count()):
@@ -1265,6 +1431,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
 comptime App = AppOf[ShellGame, DefaultPasses]
 """The shell the C-ABI exports: the build's game (`ShellGame`: the demo game, or the editor in `build/editor.wasm`), the
 default passes."""
+
+
+@no_inline
+def _crash_now(address: UInt64) -> UInt8:
+    """A load at wasm address 2^36 (64 GiB), past any linear memory (the console's `crash`, #147): a trap on the web; in
+    a native build without bounds checks, a SIGSEGV at that address inside app_frame, which the shell reports."""
+    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(address))
+    return p[]  # CRASH-LINE
 
 
 def _app(handle: UInt64) -> Pointer[App, MutUntrackedOrigin]:
@@ -1813,7 +1987,10 @@ def app_set_keyboard(app: UInt64, height: Float32) abi("C"):
 def app_suspend(app: UInt64, reason: Int32) abi("C") -> Int32:
     """The page is hidden (reason 1) or being unloaded (2, `pagehide`): input is let go, `GameMode.on_suspend` runs, and the game's
     autosave is written if it asks for one. 1 = an autosave was queued, 0 = none."""
-    return _app(app)[].suspend(Int(reason))
+    var a = _app(app)
+    a[].tel_lines.append("suspend " + String(reason))
+    _ = a[].telem.tel.flush(a[].telem.sink)  # what is queued goes out before the page or the activity may be killed
+    return a[].suspend(Int(reason))
 
 
 @export
@@ -2159,6 +2336,11 @@ def app_set_bus(app: UInt64, bus: Int32, db: Float32, mute: Int32) abi("C") -> I
     var a = _app(app)
     if bus < 0 or bus > 5:
         return -1
+    # telemetry (#147): a setting changed, key 100 + bus, values in hundredths of a dB (mute as -10000)
+    var old = Int(a[].sim.mixer.bus_db[Int(bus)] * 100) if not a[].sim.mixer.bus_mute[Int(bus)] else -10000
+    var new = Int(db * 100) if mute == 0 else -10000
+    if old != new:
+        a[].tel_events.append(TelEvent(EV_SETTING_CHANGED, 0, 0, 100 + Int(bus), [old, new]))
     a[].sim.mixer.set_bus_db(Int(bus), db)
     a[].sim.mixer.set_bus_mute(Int(bus), mute != 0)
     return 0
@@ -2512,6 +2694,50 @@ def app_licenses_info(app: UInt64) abi("C") -> Int32:
     var s = String('{"open":') + ("true" if v.is_open else "false") + ',"files":' + String(v.files) + ',"sections":' + String(len(v.sections))
     s += ',"rows":' + String(len(v.rows)) + ',"layouts":' + String(v.layouts) + ',"pos":' + String(v.scroll.pos) + ',"max":' + String(v.scroll.hi)
     s += ',"section":' + String(v.section_at(v.scroll.pos)) + ',"lines":' + String(v.last_lines) + ',"glyphs":' + String(v.last_glyphs) + "}"
+    a[].out_text = s^
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_set_build_id(app: UInt64, ptr: UInt64, length: UInt64) abi("C"):
+    """The build id telemetry batches and crash reports carry (#147): printable ASCII, at most 64 bytes, e.g. the first
+    16 hex digits of the module's SHA-256 (what the shells pass), so a report is matched to its source map."""
+    var a = _app(app)
+    var id = _text_of(ptr, length)
+    a[].telem.tel.set_build_id(id)
+    a[].telem.rep.set_build_id(id)
+
+
+@export
+def app_telemetry(app: UInt64, op: Int32) abi("C") -> Int32:
+    """The player's telemetry choice, as the consent screen's buttons make it: 1 = send (opt in with a new install id),
+    0 = don't send (withdraw), 2 = open the consent screen, -1 = only ask. Returns the state: 0 no answer, 1 sending,
+    2 not sending. A choice closes the consent screen if it is open, as its buttons do."""
+    var a = _app(app)
+    if op == 1 or op == 0:
+        a[].apply_consent_choice(CHOICE_SEND if op == 1 else CHOICE_DONT_SEND)
+        a[].consent.close()
+    elif op == 2 and not a[].consent.is_open:
+        a[].consent.open(a[]._consent_state())
+    return Int32(a[].telem.state())
+
+
+@export
+def app_telemetry_info(app: UInt64) abi("C") -> Int32:
+    """Telemetry as JSON in the text buffer (game/telemetry_host.mojo `info`, plus "consentOpen", "consentOpened",
+    "collector", "installId"). Returns its byte length."""
+    var a = _app(app)
+    var s = a[].telem.info()
+    var id = a[].telem.tel.install_id()
+    var hexid = String()
+    for b in id:
+        var hx = hex(Int(b), prefix="")
+        hexid += ("0" + hx) if hx.byte_length() < 2 else hx
+    s = String(s[byte=0:s.byte_length() - 1]) + ',"consentOpen":' + ("true" if a[].consent.is_open else "false")
+    s += ',"consentOpened":' + String(a[].consent.opened) + ',"consentGlyphs":' + String(a[].consent.last_glyphs)
+    var sr = a[].consent.send_rect
+    s += ',"consentSend":[' + String(Int(sr.x)) + "," + String(Int(sr.y)) + "," + String(Int(sr.w)) + "," + String(Int(sr.h)) + "]"
+    s += ',"collector":"' + a[].consent.collector + '","installId":"' + hexid + '"}'
     a[].out_text = s^
     return Int32(a[].out_text.byte_length())
 

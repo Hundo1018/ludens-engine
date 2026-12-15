@@ -23,16 +23,19 @@ struct OsCloudSave(CloudSave):
     var _acks: PacketQueue
     var _foreign: Int
     var _router: Optional[OsRouter]
+    var _telemetry: Bool  # take the router's telemetry queue (read ids 118, 119) instead of its file queue
 
     def __init__(out self):
         self._acks = PacketQueue()
         self._foreign = 0
         self._router = None
+        self._telemetry = False
 
-    def __init__(out self, router: OsRouter):
+    def __init__(out self, router: OsRouter, telemetry: Bool = False):
         self._acks = PacketQueue()
         self._foreign = 0
         self._router = router
+        self._telemetry = telemetry
 
     def write_request(mut self, id: Int, slot: String, ptr: UInt64, length: Int) -> Int:
         if not valid_path(slot) or length < 0 or length > MAX_SAVE_BYTES:
@@ -57,7 +60,7 @@ struct OsCloudSave(CloudSave):
         if n != 0:
             return n
         if self._router:
-            var got = self._router.value().take_file(buf, cap)
+            var got = self._router.value().take_telemetry(buf, cap) if self._telemetry else self._router.value().take_file(buf, cap)
             if got >= PACKET_HEADER:
                 Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(buf))[0] = UInt8(KIND_SAVE_READ)
             return got

@@ -5,7 +5,7 @@
     pixi run -e wasm test-console-web        # builds build/app.wasm first
 
   - typed: ` opens the console, g o d Enter runs `god`, ` closes it; the log holds `god` at its frame and the run is marked;
-    `noclip` typed the same way (L is the licenses key) is logged too;
+    `noclip` typed the same way (L is the licenses key, O the privacy key) is logged too;
   - lines submitted through the hook at ticks 30 .. 160 (teleport, god, spawn, noclip twice) give a log; that log loaded into
     a fresh run with the same keys (`replay`) gives the same hash at every one of the 240 ticks; without the lines the
     final hash differs;

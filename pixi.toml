@@ -59,6 +59,8 @@ frame-trace = "python3 scripts/frame_trace.py"
 # the F3 overlay and the counters in headless Chrome
 perf-overlay-web = "python3 scripts/perf_overlay_web.py"
 licenses-web = "python3 scripts/licenses_web.py"
+# #147: consent, batches, the console's crash and the next launch's report in headless Chrome (--map: mapped frames)
+telemetry-web = "python3 scripts/telemetry_web.py"
 # one source change at a time to the counters and the gate; the covering test must fail (not in CI: about 40 minutes for all 33)
 mutation-perf = "python3 scripts/mutation_perf.py"
 # per-tick physics cost against a ludens-core checkout, native + wasm64 (scripts/phys_profile.py --core DIR)
@@ -193,6 +195,8 @@ build-pages = "python3 scripts/build_pages.py"
 sheet-cost = "python3 scripts/sheet_cost.py"
 test-pad = "node --experimental-strip-types --no-warnings scripts/test_pad.mjs"
 test-vpad = "node --experimental-strip-types --no-warnings scripts/test_vpad.mjs"
+# shell/android VirtualPad.java under the JDK: the tap rules it shares with vpad.ts (scripts/test_virtualpad_java.py)
+test-vpad-java = "python3 scripts/test_virtualpad_java.py"
 test-assets = "node --no-warnings scripts/test_assets.mjs"
 # #139: TextureView.clone() on the web: the reference counts in shell/web/view_refs.mjs
 test-view-refs = "node --no-warnings tests/test_view_refs.mjs"
@@ -254,7 +258,7 @@ device-web = "python3 scripts/device_web_check.py"
 test-mods = "node tests/test_mods.mjs"
 # #149: live operations. Ed25519 signer (RFC 8032 vectors), A/B buckets, remote config into the demo tuner, the run check, then the web host against Python-signed files.
 test-live-ops = "python3 scripts/live_ops.py --selftest && python3 scripts/test_native.py live_ops && node tests/test_live_host.mjs"
-test-telemetry = "python3 scripts/test_native.py platform_telemetry outbox_forward && python3 scripts/test_crash.py"
+test-telemetry = "python3 scripts/test_native.py platform_telemetry outbox_forward telemetry_host && python3 scripts/test_crash.py"
 # net_poll / os_poll: an oversized packet is dropped and counted, the packets behind it still arrive.
 test-net = "node tests/test_net.mjs"
 # platform/ seams (docs/platform.md), standard library only: one Transport send / poll script over the memory pipe, UDP

@@ -168,6 +168,10 @@ struct Telemetry(Movable):
         self._sent_events = 0
         self._sent_batches = 0
 
+    def set_build_id(mut self, build_id: String):
+        """The build id of later batches (ASCII, cut to MAX_BUILD_ID): a host that learns it after start-up."""
+        self._build_id = clip_ascii(build_id, MAX_BUILD_ID)
+
     # consent
 
     def state(self) -> Int:

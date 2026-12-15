@@ -41,6 +41,9 @@ export interface PadSink {
   key(code: number, down: boolean): void;
   look(dx: number, dy: number): void; // camera turn in pixels; (0, 0) is never sent
   lookEnd(): void;
+  // a short tap that starts on no control or in a stick's zone and does not move (TAP_PX, TAP_MS), at the finger's client
+  // x, y: the shell turns it into a click there, so a screen's buttons (consent, licenses) work on a phone (#147)
+  tap?(x: number, y: number): void;
   stick?(id: string, x: number, y: number): void; // -1..1, y down like the Gamepad API; sent on change
   axis?(axis: number, value: number): void; // a stick's `axes`: one call per axis, sent on change
 }
@@ -76,7 +79,7 @@ export function vectorKeys(x: number, y: number, keys: { up: number; down: numbe
 }
 
 type Owner =
-  | { kind: "stick"; id: string }
+  | { kind: "stick"; id: string; t0: number; far: boolean }
   | { kind: "button"; id: string }
   | { kind: "look"; x0: number; y0: number; x: number; y: number; t0: number; far: boolean };
 
@@ -96,13 +99,15 @@ export class VirtualPad {
     for (const spec of layout.buttons) this.buttons.set(spec.id, { spec, pointers: new Set() });
   }
 
-  /** A finger went down in a stick's zone. False if the stick already has a finger: the caller leaves that touch alone. */
-  stickDown(id: string, pointer: number, x: number, y: number): boolean {
+  /** A finger went down in a stick's zone. False if the stick already has a finger: the caller leaves that touch alone.
+   *  With `now`, a short tap that does not move the finger (TAP_PX, TAP_MS) is also a `tap` at the finger: a screen's
+   *  button drawn over the zone (the consent screen's Send) takes a finger there. */
+  stickDown(id: string, pointer: number, x: number, y: number, now = -Infinity): boolean {
     const s = this.sticks.get(id);
     if (!s || s.pointer !== null || this.owner.has(pointer)) return false;
     s.pointer = pointer;
     s.state = { active: true, ox: x, oy: y, dx: 0, dy: 0, x: 0, y: 0 };
-    this.owner.set(pointer, { kind: "stick", id });
+    this.owner.set(pointer, { kind: "stick", id, t0: now, far: false });
     return true;
   }
 
@@ -129,6 +134,7 @@ export class VirtualPad {
     if (o.kind === "stick") {
       const s = this.sticks.get(o.id)!;
       const v = stickVector(x - s.state.ox, y - s.state.oy, s.spec.radius, s.spec.dead);
+      if (Math.hypot(x - s.state.ox, y - s.state.oy) > TAP_PX) o.far = true;
       const changed = v.x !== s.state.x || v.y !== s.state.y;
       s.state = { active: true, ox: s.state.ox, oy: s.state.oy, ...v };
       if (changed) { this.sink.stick?.(o.id, v.x, v.y); this.emitAxes(s.spec, v.x, v.y); this.sync(); }
@@ -148,10 +154,13 @@ export class VirtualPad {
     if (o.kind === "stick") {
       const s = this.sticks.get(o.id)!;
       const moved = s.state.x !== 0 || s.state.y !== 0;
+      const short = !cancelled && !o.far && now - o.t0 <= TAP_MS;
+      const ox = s.state.ox, oy = s.state.oy;
       s.pointer = null;
       s.state = { active: false, ox: 0, oy: 0, dx: 0, dy: 0, x: 0, y: 0 };
       if (moved) { this.sink.stick?.(o.id, 0, 0); this.emitAxes(s.spec, 0, 0); }
       this.sync();
+      if (short) this.sink.tap?.(ox, oy);
     } else if (o.kind === "button") {
       this.buttons.get(o.id)!.pointers.delete(pointer);
       this.sync();
@@ -159,7 +168,9 @@ export class VirtualPad {
       this.looking = null;
       this.sink.lookEnd();
       const tap = this.layout.look?.tapKey;
-      if (tap !== undefined && !cancelled && !o.far && now - o.t0 <= TAP_MS) { this.sink.key(tap, true); this.sink.key(tap, false); }
+      const short = !cancelled && !o.far && now - o.t0 <= TAP_MS;
+      if (tap !== undefined && short) { this.sink.key(tap, true); this.sink.key(tap, false); }
+      if (short) this.sink.tap?.(o.x0, o.y0);
     }
   }
 

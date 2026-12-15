@@ -97,7 +97,7 @@ or commit them.
 | Live operations: signed remote config, A/B buckets, content packs, server check of a submitted run | `docs/live-ops.md` | `platform/live_ops.mojo`, `game/remote_config.mojo`, `game/score_check.mojo`, `shell/web/live_host.mjs`, `scripts/live_ops.py` |
 | Asset import rules (triangles, bones, texture size, names) and per-platform variants | `docs/asset-rules.md` | `scripts/assets/validate.py`, `asset_rules.toml` in the game |
 | Licenses of what a build ships (THIRD_PARTY_NOTICES.txt), the in-game licenses screen, Spine / DragonBones data | `docs/third-party.md` | `scripts/third_party.py`, `ui/licenses.mojo` (`LicensesView`), `GameMode.licenses_request`, `app_load_notices` |
-| Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
+| Telemetry, crash reports, the consent screen | `docs/telemetry.md` | `GameMode.telemetry` (`game/telemetry_out.mojo`), `game/telemetry_host.mojo`, `ui/consent.mojo`, `platform/telemetry.mojo`, `platform/crash_report.mojo`, `scripts/telemetry_read.py` |
 | Fixed step, interpolation between ticks, pause states, slow motion | `docs/game-loop.md` | `game/game_loop.mojo` (`GameLoop`, `IntentLatch`, `InputLatch`, `History2D`); the shell runs it as `game/loop.mojo` (`FrameLoop`) over `GameMode.tick_dt` / `fixed_tick` / `fixed_tick_input` |
 | Bug reports that replay, playtest heatmaps, feedback prompts | `docs/playtest.md` | `game/bug_report.mojo`, `game/feedback.mojo`, `scripts/heatmap.py` |
 | Store and privacy compliance: checklists per target, privacy inventory | `docs/compliance.md` | `compliance/*.toml`, `scripts/compliance.py` |

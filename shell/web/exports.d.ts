@@ -113,6 +113,9 @@ export interface AppExports {
   app_load_notices(app: bigint, name_ptr: bigint, name_len: bigint, ptr: bigint, length: bigint): number;
   app_licenses(app: bigint, op: number): number;
   app_licenses_info(app: bigint): number;
+  app_set_build_id(app: bigint, ptr: bigint, length: bigint): void;
+  app_telemetry(app: bigint, op: number): number;
+  app_telemetry_info(app: bigint): number;
   app_console_replay(app: bigint, ptr: bigint, length: bigint): number;
   app_cheated(app: bigint): number;
   app_photo(app: bigint, on: number): number;

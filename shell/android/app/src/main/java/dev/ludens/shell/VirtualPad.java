@@ -10,7 +10,7 @@ import java.util.Set;
 /**
  * Virtual pad core: the parts of shell/web/vpad.ts that the web shell's DEFAULT_PAD uses (sticks sending two axes,
  * buttons, a drag on no control turning the camera), with the same dead zone and the same events. Not ported: sticks
- * as four keys and the look tap key. State and events only; PadView draws it. Distances are in dp, the CSS pixels of
+ * as four keys and the look tap key (a short tap on no control or on a stick's zone is a click instead: Sink.tap). State and events only; PadView draws it. Distances are in dp, the CSS pixels of
  * the web version.
  */
 final class VirtualPad {
@@ -19,6 +19,9 @@ final class VirtualPad {
         void look(float dx, float dy); // camera turn in dp; (0, 0) is never sent
         void lookEnd();
         void axis(int axis, float value);
+        /** A short tap that started on no control and did not move (TAP_DP, TAP_MS), at its start in dp: the shell
+         *  turns it into a click there, so screens drawn by the game (consent, licenses) take a finger (#147). */
+        default void tap(float x, float y) { }
     }
 
     /** Distance in dp from the named edges; NaN = not placed from that edge. */
@@ -81,13 +84,17 @@ final class VirtualPad {
     StickState stick(String id) { return stickState.get(id); }
     boolean pressed(String id) { return !buttonPointers.get(id).isEmpty(); }
 
-    boolean stickDown(String id, int pointer, float x, float y) {
+    boolean stickDown(String id, int pointer, float x, float y) { return stickDown(id, pointer, x, y, Long.MIN_VALUE); }
+
+    /** With `now`, a short tap that does not move the finger (TAP_DP, TAP_MS) is also Sink.tap at the finger, as vpad.ts:
+     *  a screen's button drawn over the stick's zone (the consent screen's Send) takes a finger there. */
+    boolean stickDown(String id, int pointer, float x, float y, long now) {
         if (stickPointer.containsKey(id) || owner.containsKey(pointer)) return false;
         stickPointer.put(id, pointer);
         StickState s = new StickState();
         s.active = true; s.ox = x; s.oy = y;
         stickState.put(id, s);
-        owner.put(pointer, new Object[] {"stick", id});
+        owner.put(pointer, new Object[] {"stick", id, now, new boolean[] {false}});
         return true;
     }
 
@@ -114,6 +121,7 @@ final class VirtualPad {
             StickSpec spec = spec(id);
             StickState s = stickState.get(id);
             float[] v = stickVector(x - s.ox, y - s.oy, spec.radius, spec.dead);
+            if (Math.hypot(x - s.ox, y - s.oy) > TAP_DP) ((boolean[]) o[3])[0] = true;
             boolean changed = v[2] != s.x || v[3] != s.y;
             s.dx = v[0]; s.dy = v[1]; s.x = v[2]; s.y = v[3];
             if (changed) { emitAxes(spec, s.x, s.y); sync(); }
@@ -133,16 +141,22 @@ final class VirtualPad {
             String id = (String) o[1];
             StickState s = stickState.get(id);
             boolean moved = s.x != 0 || s.y != 0;
+            long t0 = (Long) o[2];
+            boolean shortTap = !cancelled && !((boolean[]) o[3])[0] && t0 != Long.MIN_VALUE && now - t0 <= TAP_MS;
+            float ox = s.ox, oy = s.oy;
             stickPointer.remove(id);
             stickState.put(id, new StickState());
             if (moved) emitAxes(spec(id), 0, 0);
             sync();
+            if (shortTap) sink.tap(ox, oy);
         } else if (o[0].equals("button")) {
             buttonPointers.get((String) o[1]).remove(pointer);
             sync();
         } else {
             looking = null;
             sink.lookEnd();
+            float[] l = (float[]) o[1];
+            if (!cancelled && l[4] == 0 && now - (Long) o[2] <= TAP_MS) sink.tap(l[0], l[1]);
         }
     }
 

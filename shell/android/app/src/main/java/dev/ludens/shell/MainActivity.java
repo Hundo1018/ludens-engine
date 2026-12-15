@@ -58,6 +58,7 @@ public class MainActivity extends GameActivity {
     static native void nativeSvc(int kind, int id, int status, byte[] text);
     static native void nativeKeyboard(float height);
     static native void nativeTouch(int id, int action, float x, float y);
+    static native void nativeConsole(String line, int frame);
 
     private PadView padView;
     private Haptics haptics;
@@ -68,6 +69,7 @@ public class MainActivity extends GameActivity {
     private Pickers pickers;
     private TextInputView textInput;
     private TouchScript touchScript; // extra ludens_touch (a base64 touch script): played into padView, a frame at a time
+    private Collector collector; // #147: where telemetry and crash reports go (extra ludens_collector or manifest meta-data)
 
     @Override
     protected void onCreate(Bundle state) {
@@ -80,6 +82,8 @@ public class MainActivity extends GameActivity {
         device = new Device(this);
         nativeOsProbe(getIntent().getIntExtra("ludens_os_probe", 0));
         nativeRestore(getIntent().getBooleanExtra("ludens_restore", false));
+        nativeConsole(getIntent().getStringExtra("ludens_console"), getIntent().getIntExtra("ludens_console_frame", 0));
+        collector = Collector.from(this, getIntent().getStringExtra("ludens_collector"));
         String ws = getIntent().getStringExtra("ludens_ws");
         if (ws != null) {
             nativeNetConnecting();
@@ -101,14 +105,16 @@ public class MainActivity extends GameActivity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         hideBars();
 
-        // shell/web/app.ts DEFAULT_PAD: a move stick, Jump, pause, restart and licenses (#370); a drag on no control turns the camera.
+        // shell/web/app.ts DEFAULT_PAD: a move stick, Jump, pause, restart, licenses (#370) and privacy (#147); a drag on no
+        // control turns the camera, a short tap on no control clicks there (the consent and licenses screens' buttons).
         VirtualPad pad = new VirtualPad(
             Arrays.asList(new VirtualPad.StickSpec("move", 56, 0, 0, 1, new VirtualPad.Placement(36, Float.NaN, Float.NaN, 36))),
             Arrays.asList(
                 new VirtualPad.ButtonSpec("jump", vpadButton(0), "Jump", 84, new VirtualPad.Placement(Float.NaN, 32, Float.NaN, 40)),
                 new VirtualPad.ButtonSpec("pause", vpadButton(9), "II", 44, new VirtualPad.Placement(Float.NaN, 12, 12, Float.NaN)),
                 new VirtualPad.ButtonSpec("restart", vpadButton(3), "R", 44, new VirtualPad.Placement(Float.NaN, 68, 12, Float.NaN)),
-                new VirtualPad.ButtonSpec("licenses", vpadButton(8), "\u00a9", 44, new VirtualPad.Placement(Float.NaN, 124, 12, Float.NaN))),
+                new VirtualPad.ButtonSpec("licenses", vpadButton(8), "\u00a9", 44, new VirtualPad.Placement(Float.NaN, 124, 12, Float.NaN)),
+                new VirtualPad.ButtonSpec("privacy", vpadButton(10), "i", 44, new VirtualPad.Placement(Float.NaN, 180, 12, Float.NaN))),
             true,
             new VirtualPad.Sink() {
                 @Override public void key(int code, boolean down) {
@@ -118,6 +124,12 @@ public class MainActivity extends GameActivity {
                 @Override public void look(float dx, float dy) { nativeInput(LOOK, 0, 0, dx, dy); }
                 @Override public void lookEnd() { nativeInput(LOOK_END, 0, 0, 0, 0); }
                 @Override public void axis(int axis, float value) { nativeInput(EV_AXIS, axis, VPAD_DEVICE, value, 0); }
+                @Override public void tap(float x, float y) { // dp -> window px; up 50 ms later, as shell/web/app.ts does
+                    float d = getResources().getDisplayMetrics().density, px = x * d, py = y * d;
+                    nativeInput(EV_CURSOR_POS, 0, 0, px, py);
+                    nativeInput(EV_MOUSE_BUTTON, 0, DOWN, px, py);
+                    padView.postDelayed(() -> nativeInput(EV_MOUSE_BUTTON, 0, UP, px, py), 50);
+                }
             });
         padView = new PadView(this, pad, new PadView.Mouse() {
             @Override public void move(float x, float y) { nativeInput(EV_CURSOR_POS, 0, 0, x, y); }
@@ -245,6 +257,16 @@ public class MainActivity extends GameActivity {
     public int netSend(byte[] data) {
         WebSocket s = socket;
         return s == null ? -1 : s.send(data);
+    }
+
+    /** os_tel_collector (#147): the collector URL as UTF-8, or null with none (the module then never asks for consent). */
+    public byte[] telCollector() {
+        return collector == null ? null : collector.url.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** os_tel_send: 0 posted (on the collector's thread), -4 with 16 posts in flight, -1 with no collector. */
+    public int telSend(byte[] data) {
+        return collector == null ? -1 : collector.post(data);
     }
 
     /** os_svc_available (app/os_service.mojo): AVAIL_* of the store (1), ads (2), Play Games (3) or review (4) service. */

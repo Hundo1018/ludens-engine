@@ -11,10 +11,24 @@
  * generated wgpu_imports.c implement them on wgpu-native, and a capture path writes one drawn frame.
  *
  * Imports defined here: host_* (clock, write), os_* files (in-memory storage, results delivered between frames like
- * the web host's Promise callbacks), net_* (no socket: send -1, poll 0, like net_host.mjs without ?ws).
+ * the web host's Promise callbacks), net_* (no socket: send -1, poll 0, like net_host.mjs without ?ws), os_tel_* and
+ * os_random (#147: the collector is a directory, LUDENS_COLLECTOR_DIR; /dev/urandom).
+ *
+ * Crash reports (#147, docs/telemetry.md): a wasm trap in app_frame and a fault signal in the host's own code (SIGSEGV,
+ * SIGBUS, SIGILL, SIGFPE, SIGABRT) both write the report the module armed, with the native stack: built with
+ * -DWASM_RT_TRAP_HANDLER=ludens_trap_handler (scripts/w2c_host.py, the Android CMakeLists) wasm2c's runtime calls
+ * ludens_trap_handler on a trap, which walks the stack (_Unwind_Backtrace) before the longjmp back to frame().
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* dladdr, Dl_info */
+#endif
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
+#include <signal.h>
+#include <ucontext.h>
+#include <stdint.h>
+#include <unwind.h>
 #include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
@@ -607,11 +621,105 @@ u32 w2c_env_os_svc_request(struct w2c_env* env, u32 svc, u32 op, u32 id, u64 ptr
 }
 #endif
 
+/* ---- os_tel_*, os_random (#147, app/os_telemetry.mojo) ----------------------------------------------------------
+ * The collector is a directory (LUDENS_COLLECTOR_DIR): each message the module sends is written there as NNNNN.bin, in
+ * order, the bytes a collector server would receive. Unset: no collector (os_tel_collector 0, sends -1), so the
+ * module never asks for consent. The Android shell defines W2C_HOST_TELEMETRY and posts to a URL instead. */
+enum { TEL_MAX_MESSAGE = 8 << 20 };
+#ifndef W2C_HOST_TELEMETRY
+static u32 tel_seq;
+u32 w2c_env_os_tel_collector(struct w2c_env* env, u64 buf, u64 cap) {
+  (void)env;
+  const char* d = getenv("LUDENS_COLLECTOR_DIR");
+  if (!d || !*d) return 0;
+  u64 n = strlen(d);
+  if (n > cap || !in_bounds(buf, n)) return (u32)-1;
+  memcpy(at(buf), d, n);
+  return (u32)n;
+}
+
+u32 w2c_env_os_tel_send(struct w2c_env* env, u64 ptr, u64 len) {
+  (void)env;
+  const char* d = getenv("LUDENS_COLLECTOR_DIR");
+  if (!d || !*d) return (u32)-1;
+  if (len == 0 || len > TEL_MAX_MESSAGE || !in_bounds(ptr, len)) return (u32)-3;
+  /* the next free number, so a later launch adds to what the one before it sent instead of writing over it */
+  char path[1024];
+  int fd = -1;
+  for (int tries = 0; fd < 0 && tries < 100000; tries++) {
+    snprintf(path, sizeof path, "%s/%05u.bin", d, tel_seq++);
+    fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (fd < 0 && errno != EEXIST) return (u32)-1;
+  }
+  if (fd < 0) return (u32)-1;
+  u64 w = 0;
+  while (w < len) {
+    ssize_t r = write(fd, at(ptr) + w, (size_t)(len - w));
+    if (r <= 0) break;
+    w += (u64)r;
+  }
+  close(fd);
+  return w == len ? 0 : (u32)-1;
+}
+#endif
+
+u32 w2c_env_os_random(struct w2c_env* env, u64 ptr, u64 len) {
+  (void)env;
+  if (!in_bounds(ptr, len)) return (u32)-1;
+  int fd = open("/dev/urandom", O_RDONLY);
+  if (fd < 0) return (u32)-1;
+  u64 got = 0;
+  while (got < len) {
+    ssize_t r = read(fd, at(ptr) + got, (size_t)(len - got));
+    if (r <= 0) break;
+    got += (u64)r;
+  }
+  close(fd);
+  return got == len ? 0 : (u32)-1;
+}
+
+/* ---- the native stack of a crash ------------------------------------------------------------------------------
+ * Program counters from _Unwind_Backtrace, innermost first. In the report each is a frame with func_index 0xffffffff
+ * (not a wasm index), `offset` its address minus the load address of the object that holds it (dladdr), `file` that
+ * object's name and `name` its symbol when the dynamic symbol table has one. wasm2c's functions are static, so their
+ * names come afterwards from the unstripped binary: `python3 scripts/native_stack.py <report> <binary>` (its symbol table)
+ * names each frame, and a wasm2c name w2c_app_f<N> or the module's own function name gives the wasm function. */
+enum { MAX_STACK = 64 };
+static uintptr_t g_stack[MAX_STACK];
+static int g_stack_n;
+struct unwind_acc {
+  uintptr_t* pcs;
+  int n, cap;
+};
+static _Unwind_Reason_Code unwind_one(struct _Unwind_Context* c, void* arg) {
+  struct unwind_acc* u = (struct unwind_acc*)arg;
+  uintptr_t pc = (uintptr_t)_Unwind_GetIP(c);
+  if (pc == 0) return _URC_NO_REASON;
+  if (u->n >= u->cap) return _URC_END_OF_STACK;
+  u->pcs[u->n++] = pc;
+  return _URC_NO_REASON;
+}
+static int capture_stack(uintptr_t* pcs, int cap) {
+  struct unwind_acc u = {pcs, 0, cap};
+  _Unwind_Backtrace(unwind_one, &u);
+  return u.n;
+}
+
+#ifdef WASM_RT_TRAP_HANDLER
+/* With WASM_RT_TRAP_HANDLER, wasm-rt-impl.c leaves the jump buffer to the embedder: frame() sets it, the handler jumps. */
+WASM_RT_THREAD_LOCAL wasm_rt_jmp_buf g_wasm_rt_jmp_buf;
+void WASM_RT_TRAP_HANDLER(wasm_rt_trap_t code) {
+  g_stack_n = capture_stack(g_stack, MAX_STACK);
+  WASM_RT_LONGJMP(g_wasm_rt_jmp_buf, code);
+}
+#endif
+
 /* ---- os_crash_arm and the crash report (app/os_crash.mojo, shell/web/crash_host.mjs) ----------------------------
  * The module tells where its packed crash context lies. When a call into it traps, frame() catches the trap and
  * crash_capture() copies those bytes without calling into the module and writes the report in the format of
  * platform/crash_report.mojo (encodeCrash in crash_host.mjs) to saves/crash/pending: the module sends it on the next
- * launch. wasm2c gives no wasm stack, so the report has the trap's name and no frames. Not armed: nothing is written. */
+ * launch. wasm2c gives no wasm stack: the report has the trap's name and the native stack (above), whose wasm2c
+ * function names give the wasm functions. Not armed: nothing is written. */
 
 #define CRASH_PATH "saves/crash/pending"
 static wasm_rt_memory_t* crash_mem; /* the memory of the module that armed */
@@ -630,12 +738,47 @@ static void put_le(u8* b, u64* at_, u64 v, int n) {
   for (int i = 0; i < n; i++) b[(*at_)++] = (u8)(v >> (8 * i));
 }
 
-/* The report bytes for `reason` (malloc'd), or NULL when not armed or the context lies outside the memory. */
-static u8* crash_report(const char* reason, u64* out_n) {
+/* One native frame of the report: func_index, offset, line, column, file, name (platform/crash_report.mojo). */
+static u64 put_frame(u8* b, u64 k, uintptr_t pc) {
+  Dl_info info;
+  memset(&info, 0, sizeof info);
+  const char* file = "";
+  const char* name = "";
+  uintptr_t base = 0;
+  if (dladdr((void*)pc, &info)) {
+    base = (uintptr_t)info.dli_fbase;
+    if (info.dli_fname) {
+      const char* slash = strrchr(info.dli_fname, '/');
+      file = slash ? slash + 1 : info.dli_fname;
+    }
+    if (info.dli_sname) name = info.dli_sname;
+  }
+  u64 fl = strlen(file), nl = strlen(name);
+  if (fl > 256) fl = 256;
+  if (nl > 256) nl = 256;
+  if (b) {
+    put_le(b, &k, 0xffffffffu, 4);
+    put_le(b, &k, (u64)(pc - base) & 0xffffffffu, 4);
+    put_le(b, &k, 0, 4);
+    put_le(b, &k, 0, 4);
+    put_le(b, &k, fl, 2);
+    memcpy(b + k, file, fl), k += fl;
+    put_le(b, &k, nl, 2);
+    memcpy(b + k, name, nl), k += nl;
+    return k;
+  }
+  return k + 4 + 4 + 4 + 4 + 2 + fl + 2 + nl;
+}
+
+/* The report bytes for `reason` and the stack `pcs` (malloc'd), or NULL when not armed or the context lies outside the
+ * memory. */
+static u8* crash_report_stack(const char* reason, const uintptr_t* pcs, int npcs, u64* out_n) {
   if (!crash_mem || crash_len == 0 || crash_ptr > crash_mem->size || crash_len > crash_mem->size - crash_ptr) return NULL;
   u64 rl = strlen(reason);
   if (rl > 1024) rl = 1024;
+  if (npcs > MAX_STACK) npcs = MAX_STACK;
   u64 n = 8 + crash_len + 2 + rl + 2, k = 0;
+  for (int i = 0; i < npcs; i++) n = put_frame(NULL, n, pcs[i]);
   u8* b = malloc(n + 8);
   put_le(b, &k, 0x5352434c, 4); /* "LCRS" */
   put_le(b, &k, 1, 2);          /* format */
@@ -643,7 +786,8 @@ static u8* crash_report(const char* reason, u64* out_n) {
   memcpy(b + k, crash_mem->data + crash_ptr, crash_len), k += crash_len;
   put_le(b, &k, rl, 2);
   memcpy(b + k, reason, rl), k += rl;
-  put_le(b, &k, 0, 2); /* frames */
+  put_le(b, &k, (u64)npcs, 2);
+  for (int i = 0; i < npcs; i++) k = put_frame(b, k, pcs[i]);
   u64 h = 0xcbf29ce484222325ull;
   for (u64 i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
   put_le(b, &k, h, 8);
@@ -651,12 +795,12 @@ static u8* crash_report(const char* reason, u64* out_n) {
   return b;
 }
 
-/* Write the report for trap `t` where the os_* storage keeps files. 1 when written. */
-static int crash_capture(wasm_rt_trap_t t) {
-  char reason[128];
-  snprintf(reason, sizeof reason, "wasm trap: %s", wasm_rt_strerror(t));
+static u8* crash_report(const char* reason, u64* out_n) { return crash_report_stack(reason, NULL, 0, out_n); }
+
+/* Write the report for `reason` with the stack `pcs` where the os_* storage keeps files. 1 when written. */
+static int crash_write(const char* reason, const uintptr_t* pcs, int npcs) {
   u64 n;
-  u8* b = crash_report(reason, &n);
+  u8* b = crash_report_stack(reason, pcs, npcs, &n);
   if (!b) return 0;
   int ok;
   if (g_files_root) {
@@ -669,6 +813,152 @@ static int crash_capture(wasm_rt_trap_t t) {
   free(b);
   crash_written += ok;
   return ok;
+}
+
+/* Write the report for trap `t`, with the stack the trap handler took (none without WASM_RT_TRAP_HANDLER). */
+static int crash_capture(wasm_rt_trap_t t) {
+  char reason[128];
+  snprintf(reason, sizeof reason, "wasm trap: %s", wasm_rt_strerror(t));
+  int n = g_stack_n;
+  g_stack_n = 0;
+  return crash_write(reason, g_stack, n);
+}
+
+/* ---- fault signals (#147) -------------------------------------------------------------------------------------
+ * fault_handlers_save_system() before wasm_rt_init() keeps the handlers the system had (on Android the one that writes
+ * the tombstone); install_fault_handlers() after it puts fault_handler in front of wasm2c's.
+ *
+ * SIGSEGV / SIGBUS inside a wasm memory's reservation: wasm2c's guard-page trap; it goes to wasm2c's handler, which
+ * traps, and frame() writes the report. Any other SIGSEGV, SIGBUS, SIGILL, SIGFPE or SIGABRT writes the armed report
+ * with the reason "signal SIGSEGV at 0x..." (plus the wasm address when it lies above the memory's base: a native build
+ * without bounds checks, scripts/w2c_host.py drop_range_check, faults there on an out-of-bounds wasm access) and the
+ * native stack. Then:
+ *   inside app_frame (g_in_frame), SIGSEGV / SIGBUS: wasm2c's handler traps back to frame(), which keeps this report
+ *     and stops the app as for any trap;
+ *   otherwise: the system's handler runs (the process ends as it would have, with its usual crash dump).
+ * The report is built with malloc and written with stdio from the handler: not async-signal-safe, so a fault inside
+ * malloc itself can deadlock instead of writing (the same trade-off as a first-party crash reporter without a separate
+ * process). */
+static struct sigaction g_old_sig[32], g_sys_sig[32];
+static int g_sys_saved;
+static const int FAULT_SIGNALS[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
+static volatile sig_atomic_t g_in_fault, g_in_frame, g_fault_this_frame, g_fault_sig;
+static int g_faults_written;
+
+static const char* sig_name(int sig) {
+  switch (sig) {
+    case SIGSEGV: return "SIGSEGV";
+    case SIGBUS: return "SIGBUS";
+    case SIGILL: return "SIGILL";
+    case SIGFPE: return "SIGFPE";
+    case SIGABRT: return "SIGABRT";
+  }
+  return "signal";
+}
+
+static int in_wasm_reservation(const void* addr) {
+  wasm_rt_memory_t* m = w2c_app_memory(&g_app);
+  if (!m || !m->data) return 0;
+  uintptr_t a = (uintptr_t)addr, lo = (uintptr_t)m->data;
+  return a >= lo && a - lo < ((uintptr_t)1 << 34); /* 16 GiB: past any guard region wasm2c reserves for memory64 */
+}
+
+/* The program counter of the faulting instruction from the signal's context, 0 where this file does not know the layout. */
+static uintptr_t fault_pc(void* uctx) {
+  if (!uctx) return 0;
+  ucontext_t* uc = (ucontext_t*)uctx;
+#if defined(__x86_64__)
+  return (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
+#elif defined(__aarch64__)
+  return (uintptr_t)uc->uc_mcontext.pc;
+#else
+  (void)uc;
+  return 0;
+#endif
+}
+
+static void fault_handlers_save_system(void) {
+  for (unsigned i = 0; i < sizeof FAULT_SIGNALS / sizeof FAULT_SIGNALS[0]; i++)
+    sigaction(FAULT_SIGNALS[i], NULL, &g_sys_sig[FAULT_SIGNALS[i]]);
+  g_sys_saved = 1;
+}
+
+static void fault_handler(int sig, siginfo_t* si, void* uctx) {
+  int memsig = sig == SIGSEGV || sig == SIGBUS;
+  int wasm2c_has = (g_old_sig[sig].sa_flags & SA_SIGINFO) && g_old_sig[sig].sa_sigaction;
+  if (memsig && si && in_wasm_reservation(si->si_addr) && wasm2c_has) {
+    g_old_sig[sig].sa_sigaction(sig, si, uctx);
+    return;
+  }
+  if (!g_in_fault) {
+    g_in_fault = 1;
+    char reason[200];
+    wasm_rt_memory_t* m = w2c_app_memory(&g_app);
+    uintptr_t a = si ? (uintptr_t)si->si_addr : 0;
+    if (memsig && m && m->data && a >= (uintptr_t)m->data)
+      snprintf(reason, sizeof reason, "signal %s at %p (wasm address %#llx)", sig_name(sig), (void*)a,
+               (unsigned long long)(a - (uintptr_t)m->data));
+    else
+      snprintf(reason, sizeof reason, "signal %s at %p", sig_name(sig), (void*)a);
+    uintptr_t pcs[MAX_STACK];
+    int n = capture_stack(pcs, MAX_STACK);
+    /* start at the faulting instruction: drop this handler's own frame and the kernel's signal return frame */
+    uintptr_t fpc = fault_pc(uctx);
+    for (int i = 0; fpc && i < n; i++) {
+      if (pcs[i] == fpc || pcs[i] == fpc + 1) {
+        memmove(pcs, pcs + i, (size_t)(n - i) * sizeof pcs[0]);
+        n -= i;
+        break;
+      }
+    }
+    int w = crash_write(reason, pcs, n);
+    g_faults_written += w;
+    g_fault_this_frame = g_in_frame && w;
+    g_fault_sig = sig;
+#ifdef __ANDROID__
+    __android_log_print(ANDROID_LOG_ERROR, "ludens", "LUDENS_FAULT {\"signal\":\"%s\",\"frames\":%d,\"written\":%d,\"inFrame\":%d}", sig_name(sig), n, w, (int)g_in_frame);
+#else
+    fprintf(stderr, "LUDENS_FAULT {\"signal\":\"%s\",\"frames\":%d,\"written\":%d,\"inFrame\":%d}\n", sig_name(sig), n, w, (int)g_in_frame);
+#endif
+    if (g_in_frame && memsig && wasm2c_has) {
+      g_in_fault = 0;
+      g_old_sig[sig].sa_sigaction(sig, si, uctx); /* wasm2c traps: longjmp back to frame() */
+      return;
+    }
+  }
+  /* the default action: re-raise with the system's handler (its crash dump on Android) */
+  struct sigaction dfl;
+  memset(&dfl, 0, sizeof dfl);
+  dfl.sa_handler = SIG_DFL;
+  sigaction(sig, g_sys_saved ? &g_sys_sig[sig] : &dfl, NULL);
+  raise(sig);
+}
+
+/* The handler runs on the alternate signal stack (a stack overflow leaves none other). wasm2c's runtime installs one of
+ * SIGSTKSZ bytes (8 KiB with the conda sysroot): too small for _Unwind_Backtrace's first call, snprintf and stdio, and
+ * the handler then faults on it and the process dies without a report (seen: every SIGSEGV of the fault phase after a
+ * launch). install_fault_handlers() puts a 256 KiB one in its place on the calling thread, which must be the thread that
+ * runs the module. */
+enum { FAULT_ALT_STACK = 256 << 10 };
+
+static void install_fault_handlers(void) {
+  static void* alt;
+  if (!alt && (alt = malloc(FAULT_ALT_STACK)) != NULL) {
+    stack_t ss;
+    memset(&ss, 0, sizeof ss);
+    ss.ss_sp = alt;
+    ss.ss_size = FAULT_ALT_STACK;
+    if (sigaltstack(&ss, NULL) != 0) free(alt), alt = NULL;
+  }
+  for (unsigned i = 0; i < sizeof FAULT_SIGNALS / sizeof FAULT_SIGNALS[0]; i++) {
+    int sig = FAULT_SIGNALS[i];
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = fault_handler;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigemptyset(&sa.sa_mask);
+    sigaction(sig, &sa, &g_old_sig[sig]);
+  }
 }
 
 /* ---- driver: the script of scripts/game_node.mjs ------------------------------------------------------------ */
@@ -731,6 +1021,10 @@ static int load_pack(u64 app, void* ctx, PackRead read, PackCount* c) {
   return 1;
 }
 
+/* What stopped the module: a fault signal this frame names itself (wasm2c turns a SIGSEGV outside its guard pages into
+ * "Call stack exhausted", which is not what happened), otherwise wasm2c's trap. */
+static const char* trap_name(wasm_rt_trap_t t) {
+  return g_fault_this_frame ? sig_name(g_fault_sig) : wasm_rt_strerror(t);
 /* One frame. A trap inside it is caught here: the crash report is written, g_trap is set, and the module must not be
  * called again (its state is wherever the trap left it). */
 static u32 frame(u64 app, f64 dt) {
@@ -739,18 +1033,22 @@ static u32 frame(u64 app, f64 dt) {
   WASM_RT_SAVE_STACK_DEPTH();
   wasm_rt_trap_t t = (wasm_rt_trap_t)WASM_RT_SETJMP(g_wasm_rt_jmp_buf);
   if (t != WASM_RT_TRAP_NONE) {
+    g_in_frame = 0;
     g_trap = t;
-    int written = crash_capture(t);
+    /* a fault in this frame already wrote its report (signal, address, the stack at the fault): keep that one */
+    int written = g_fault_this_frame ? 1 : crash_capture(t);
 #ifdef __ANDROID__
-    __android_log_print(ANDROID_LOG_ERROR, "ludens", "trap in app_frame: %s; crash report %s", wasm_rt_strerror(t),
+    __android_log_print(ANDROID_LOG_ERROR, "ludens", "trap in app_frame: %s; crash report %s", trap_name(t),
                         written ? "written" : "not written (not armed)");
     return (u32)-1;
 #else
-    fprintf(stderr, "trap in app_frame: %s; crash report %s\n", wasm_rt_strerror(t), written ? "written" : "not written");
+    fprintf(stderr, "trap in app_frame: %s; crash report %s\n", trap_name(t), written ? "written" : "not written");
     exit(70);
 #endif
   }
+  g_in_frame = 1, g_fault_this_frame = 0;
   u32 r = w2c_app_app_frame(&g_app, app, dt);
+  g_in_frame = 0;
   deliver_pending();
   return r;
 }
@@ -824,9 +1122,54 @@ static u64 read_pack_file(void* ctx, const char* name, u64* len) {
   return p;
 }
 
+/* LUDENS_TEL_PHASE (#147, scripts/w2c_host.py --telemetry): one launch of the telemetry check, with the files on disk under
+ * LUDENS_FILES_ROOT and the collector LUDENS_COLLECTOR_DIR, so a second process sees what the first wrote.
+ * Each phase but launch: 30 frames (the consent record is read), opt in (a granted record keeps its id), 120 frames, R
+ * (a level end and start), 70 frames, then
+ *   crash   the console's `crash`: a load at wasm address 2^36 in app_frame, a SIGSEGV (no bounds checks), then a trap
+ *           back to frame(), which exits 70
+ *   fault   a write to address 8 in this host's C: SIGSEGV, the system's handler, killed by the signal
+ *   abort   abort(): SIGABRT
+ *   launch  150 frames: the consent record is read and a report left by the run before is sent
+ * Prints LUDENS_TEL <app_telemetry_info> at the end of a phase that ends normally (and before the crash). */
+static void tel_info(u64 app) {
+  u32 n = w2c_app_app_telemetry_info(&g_app, app);
+  printf("LUDENS_TEL %.*s\n", (int)n, (const char*)at(w2c_app_app_text_ptr(&g_app, app)));
+  fflush(stdout);
+__attribute__((noinline)) static int telemetry_main(u64 app, const char* phase) {
+  int is_launch = strcmp(phase, "launch") == 0;
+  /* the consent record is read in the first frames; Send after it keeps the id a granted record already has */
+  for (int f = 0; f < 30; f++) frame(app, 1.0 / 60);
+  if (!is_launch) w2c_app_app_telemetry(&g_app, app, 1);
+  for (int f = 0; f < 120; f++) frame(app, 1.0 / 60);
+  if (is_launch) {
+    tel_info(app);
+  w2c_app_app_input(&g_app, app, 1, 82, 1, 0, 0, 0); /* R: a restart, a level end and start */
+  frame(app, 1.0 / 60);
+  w2c_app_app_input(&g_app, app, 1, 82, 0, 0, 0, 0);
+  for (int f = 0; f < 70; f++) frame(app, 1.0 / 60);
+  tel_info(app);
+  if (strcmp(phase, "crash") == 0) {
+    u64 line = str_in("crash");
+    if (w2c_app_app_console(&g_app, app, line, 5) != 0) {
+      fprintf(stderr, "the console refused `crash`\n");
+      return 1;
+    }
+    for (int f = 0; f < 5; f++) frame(app, 1.0 / 60); /* frame() exits 70 on the trap */
+    fprintf(stderr, "no trap after `crash`\n");
+    return 1;
+  if (strcmp(phase, "fault") == 0) {
+    *(volatile int*)(uintptr_t)8 = 1;
+    return 1;
+  if (strcmp(phase, "abort") == 0) abort();
+  fprintf(stderr, "LUDENS_TEL_PHASE: crash, fault, abort or launch\n");
+  return 2;
 int main(int argc, char** argv) {
   int stats_frames = argc > 1 ? atoi(argv[1]) : 0;
+  fault_handlers_save_system();
   wasm_rt_init();
+  install_fault_handlers();
+  if (getenv("LUDENS_FILES_ROOT")) g_files_root = getenv("LUDENS_FILES_ROOT");
   static struct w2c_env env;
   u64 t0 = mono_ns();
   wasm2c_app_instantiate(&g_app, &env);
@@ -859,6 +1202,7 @@ int main(int argc, char** argv) {
   PackCount packed = {0, 0, 0, 0};
   int has_pack = load_pack(app, pack_dir, read_pack_file, &packed);
   if (getenv("LUDENS_TOUCH_SCRIPT")) return touch_main(app, getenv("LUDENS_TOUCH_SCRIPT"));
+  if (getenv("LUDENS_TEL_PHASE")) return telemetry_main(app, getenv("LUDENS_TEL_PHASE"));
   const u32 KEY = 1, DOWN = 1, UP = 0;
   /* LUDENS_NO_INPUT: the same frames with no keys, so the camera stays at the start (scripts/pack_frame.py draws the pack) */
   const int keys = getenv("LUDENS_NO_INPUT") == NULL;
