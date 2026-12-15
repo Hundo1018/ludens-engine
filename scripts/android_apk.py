@@ -145,6 +145,19 @@ def transient(out: str, markers: tuple[str, ...]) -> bool:
     return any(m in out for m in markers)
 
 
+def quiet_system(adb: str) -> None:
+    """Keep system windows off the game, which would take the focus and the touches from it: Android shows "Viewing
+    full screen" over an immersive app the first time (a player taps it away once), so it is marked as seen; and a slow
+    emulator can show "Pixel Launcher isn't responding" over the game (engine #405: main's input check got no pad key, 4
+    inputs instead of about 60, with that dialog on the screenshot), so error dialogs are hidden (Settings.Global
+    HIDE_ERROR_DIALOGS, which the activity manager reads before showing an ANR or crash dialog) and any system dialog
+    already open is closed."""
+    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    sh([adb, "shell", "settings", "put", "global", "hide_error_dialogs", "1"])
+    subprocess.run([adb, "shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS"],
+                   capture_output=True, check=False)
+
+
 def sh(cmd: list[str], **kw) -> str:
     """w2c_host.sh, except that an adb call that failed because the device was offline, and a Gradle run that failed on
     a download, are retried (RETRY_WAITS). Before an adb retry: `adb reconnect offline`, then `adb wait-for-device`."""
@@ -344,9 +357,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     # The network check: an echo server here, the device's localhost port forwarded to it.
     echo = subprocess.Popen([sys.executable, str(ROOT / "scripts/echo_server.py"), str(NET_PORT)])
     sh([adb, "reverse", f"tcp:{NET_PORT}", f"tcp:{NET_PORT}"])
-    # Android shows "Viewing full screen" over an immersive app the first time; a player taps it away once. Here it
-    # would take the focus (and the touches) from the game, so it is marked as seen.
-    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    quiet_system(adb)
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--ez", "ludens_script", "true",
         "--es", "ludens_ws", f"ws://127.0.0.1:{NET_PORT}"])
     t0 = time.time()
@@ -376,6 +387,7 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
     if w < h:
         w, h = h, w  # the activity is landscape
     dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
+    quiet_system(adb)  # a dialog that came up while the script ran would take the taps below
     mark = len(logcat())
     jump = (w - (32 + 42) * dp, h - (40 + 42) * dp)
     stick = (36 * dp + 56 * dp, h - 36 * dp - 56 * dp)
@@ -458,7 +470,7 @@ def run_telemetry_only() -> dict:
     subprocess.run([adb, "uninstall", APP_ID], capture_output=True, check=False)
     sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
-    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    quiet_system(adb)
     w, h = map(int, re.search(r"(\d+)x(\d+)", sh([adb, "shell", "wm", "size"]).splitlines()[-1]).groups())
     w = max(w, h)  # the activity is landscape
     dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
@@ -776,7 +788,7 @@ def run_touch(script: Path, wasm: Path, timeout_s: int) -> dict:
     subprocess.run([adb, "uninstall", APP_ID], capture_output=True, check=False)
     sh([adb, "install", str(BUILD / "ludens-debug.apk")])
     sh([adb, "logcat", "-c"])
-    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    quiet_system(adb)
     b64 = base64.b64encode(script.read_bytes()).decode()
     sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "ludens_touch", b64])
     t0, text = time.time(), None
