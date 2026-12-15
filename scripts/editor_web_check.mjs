@@ -308,6 +308,23 @@ if (touchScript) {
   c = await tap(...mid(c.ui.rects.rail[5]));
   if (c.playing || c.hash !== hashPlay0) problems.push(`timeline: 停止: playing ${c.playing}, hash back ${c.hash === hashPlay0}`);
   console.log(`play: pinned x changed while playing, kept and undone; timeline held at frame ${held} of ${framesPlayed}`);
+  // step 5b: 熱點 from the status chip while playing, a group picked
+  c = await tap(...mid(c.ui.rects.status));
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  await step(60);
+  c = await tap(...mid(c.ui.rects.top[1])); // 凍結: the groups stay where they are
+  if (!c.ui.heat_open || c.ui.heat_groups < 1 || !c.ui.rects.heat.length) problems.push(`heat: open ${c.ui.heat_open}, ${c.ui.heat_groups} groups, ${c.ui.rects.heat.length} rows`);
+  else {
+    const hashHeat = c.hash;
+    c = await tap(...mid(c.ui.rects.heat[0]));
+    if (!c.selection.length || c.hash !== hashHeat || !c.ui.clicks.includes('heat_pick 0')) problems.push(`heat: group 1 picked: ${c.selection.length} selected, hash kept ${c.hash === hashHeat}`);
+    await shot('heat');
+  }
+  const heatGroups = c.ui.heat_groups, heatSel = c.selection.length;
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  c = await tap(...mid(c.ui.rects.status));
+  if (c.playing || c.ui.heat_open || c.hash !== hashPlay0) problems.push(`heat: 停止 and close: playing ${c.playing}, open ${c.ui.heat_open}, hash back ${c.hash === hashPlay0}`);
+  console.log(`heat: ${heatGroups} groups while playing, group 1 picked (${heatSel} bodies)`);
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');
