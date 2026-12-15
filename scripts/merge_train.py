@@ -99,10 +99,34 @@ def resolve_insertions(text):
             out.extend(lines[start:i - 1])
             out.append(end_marker)
             continue
-        seen = {x for x in ours}
+        # Both sides whole: dropping "theirs lines that ours already has" deleted shared lines such as `}`,
+        # `return 0;` and blank lines inside C functions (train 2026-12-15, w2c_host.c). Identical sides keep one copy.
         out.extend(ours)
-        out.extend(x for x in theirs if x not in seen)
+        if theirs != ours:
+            out.extend(theirs)
     return "".join(out), bad
+
+
+CODE_EXT = (".c", ".h", ".cc", ".cpp", ".ts", ".js", ".mjs", ".mojo", ".py", ".rs", ".kt", ".java", ".gradle")
+PAIRS = ("{}", "[]", "()")
+
+
+def bracket_balance(text):
+    """(open - close) for {}, [] and (), counted naively: strings and comments count the same on every side."""
+    return tuple(text.count(o) - text.count(c) for o, c in PAIRS)
+
+
+def bracket_problem(path, result, ours, base, theirs):
+    """None if the merged code file has the bracket balance a union of both sides must have: ours + theirs - base.
+    git factors lines both sides end with (a `}`) out of an insertion hunk, so keeping both sides can leave one
+    function unclosed; that resolution is refused here and the PR is skipped."""
+    if not path.endswith(CODE_EXT):
+        return None
+    want = tuple(o + t - b for o, b, t in zip(bracket_balance(ours), bracket_balance(base), bracket_balance(theirs)))
+    got = bracket_balance(result)
+    if got == want:
+        return None
+    return "brackets " + ", ".join(f"{p} {g - w:+d}" for p, g, w in zip(PAIRS, got, want) if g != w)
 
 
 def _row_key(line):
@@ -210,6 +234,41 @@ def validate(path, text):
 
 # ---------------------------------------------------------------- build
 
+def stage_text(repo, stage, path):
+    """The file at an index stage of a conflicted merge (1 base, 2 ours, 3 theirs); "" when that side has none."""
+    p = git(repo, "show", f":{stage}:{path}", check=False)
+    return p.stdout if p.returncode == 0 else ""
+
+
+def selftest():
+    """The resolutions on the cases that went wrong before; exits 1 on a failure."""
+    fails = []
+
+    def check(cond, what):
+        if not cond:
+            fails.append(what)
+
+    # 2026-12-15: two PRs added a function at one place; git left the shared closing `}` outside the hunk.
+    ours_f = "int a(void) {\n  if (x) {\n    return 0;\n  }\n  return 1;\n}\n"
+    theirs_f = "int b(void) {\n  if (y) {\n    return 0;\n  }\n  return 2;\n}\n"
+    base_f = ""
+    hunk = ("<<<<<<< ours\nint a(void) {\n  if (x) {\n    return 0;\n  }\n  return 1;\n||||||| base\n=======\n"
+            "int b(void) {\n  if (y) {\n    return 0;\n  }\n  return 2;\n>>>>>>> theirs\n}\n")
+    text, bad = resolve_insertions(hunk)
+    check(bad == 0, "insertion hunk resolved")
+    check(text.count("    return 0;\n") == 2 and text.count("  }\n") == 2, "lines both sides share are kept twice")
+    check(bracket_problem("x.c", text, ours_f, base_f, theirs_f) == "brackets {} +1", "unclosed function refused")
+    whole = ours_f + theirs_f
+    check(bracket_problem("x.c", whole, ours_f, base_f, theirs_f) is None, "a correct union passes")
+    check(bracket_problem("x.md", text, ours_f, base_f, theirs_f) is None, "only code files are counted")
+    same, bad = resolve_insertions("<<<<<<< o\nimport a\n||||||| b\n=======\nimport a\n>>>>>>> t\n")
+    check((same, bad) == ("import a\n", 0), "identical sides keep one copy")
+    for f in fails:
+        print("FAIL", f)
+    print(f"merge_train selftest: {7 - len(fails)} / 7")
+    return 1 if fails else 0
+
+
 def state_file(repo):
     d = git(repo, "rev-parse", "--absolute-git-dir").stdout.strip()
     return os.path.join(d, "merge-train.json")
@@ -269,7 +328,7 @@ def build(a):
             if bad:
                 why.append(f"{f}: {bad} hunk(s) changed the same lines")
                 continue
-            err = validate(f, new)
+            err = validate(f, new) or bracket_problem(f, new, *(stage_text(repo, k, f) for k in (2, 1, 3)))
             if err:
                 why.append(f"{f}: after keeping both sides: {err}")
                 continue
@@ -439,6 +498,8 @@ def main():
                            help="after landing, wait for main's runs of the merge commit, rerun failed jobs once; "
                                 "exit 1 if one is still red (main_ci.py watch)")
             q.add_argument("--timeout-min", type=float, default=90)
+    if sys.argv[1:] == ["--selftest"]:
+        return selftest()
     a = ap.parse_args()
     return {"build": build, "push": push, "status": status, "land": land}[a.cmd](a)
 
