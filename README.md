@@ -131,7 +131,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/terrain_pass.mojo`, `app/decal_pass.mojo`, `app/trail_pass.mojo`, `game/terrain.mojo`, `game/decals.mojo`, `game/trails.mojo` | Terrain with chunked LOD and a splat map from the collider's heights, projected decals with a per-frame budget, trails and ribbons (#140): `docs/rendering-tier2.md`. Tests: `test-tier2`, `test-tier2-native`, `tier2-same`. |
 | `ui/` | Shared UI toolkit (#17). Depends on the standard library and wgpu-mojo only. Text, font, layout, focus, gesture, immediate-mode widgets, batching; tests are `tests/ui_*.mojo` (`pixi run -e wasm test-ui`). |
 | `platform/` | Host-side seams (`docs/platform.md`). Standard library only. The Transport trait and its backends (WebSocket on the web, UDP and TCP natively through libc, an in-memory pipe), and the Identity, Achievements, CloudSave and Lobby traits with local implementations; the device seams (haptics, motion, screen, pointer lock, camera, microphone; in memory, and on the web through `app/os_device.mojo` and `shell/web/device_host.mjs`, #135); test `pixi run -e wasm test-transport`, `test-device`, `device-web`. |
-| `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`) and tap picking (`pick.mojo`) (#10). Mojo only. |
+| `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`), tap picking (`pick.mojo`) and hotspots (`hotspot.mojo`) (#10). Mojo only. |
 | `tests/editor_journal.mojo` | Command lines and the journal: every new command, undo and redo to each step, a drag as one line, seeking, 1000 adds, 3000 corrupted lines, the module through its console. |
 | `tests/editor_layout.mojo` | The A2 layout at many window sizes and densities, picking along the view ray, taps through the module, a 10000-body entity list. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
@@ -426,6 +426,21 @@ frames, one at frame 0: every seek gives the hash a fresh run of the same lines 
 hash before play. `editor-web-check` in Chrome with real touches: pin x, play, + on x (`nudge_body x 0.50`), 停止 offers
 the value, 保留 then 復原 gives the hash before; a timeline drag held play at frame 79 of 145 with one `seek` line, and
 停止 gives the hash before play; the page's journal (48 lines) replayed natively gives the page's hash.
+
+Step 5b, hotspots. The status chip shows the frame's time (the mean of the last 30 frames) and, tapped, opens 熱點 in
+the panel: the measured ms of the command lines, physics (`tick 1`), the scene's draw list and the controls, then the
+groups of touching dynamic bodies (`editor/hotspot.mojo`: joined over the last tick's contact pairs as islands are; a
+static body joins none) ranked by contact points. A group's ms is the physics time split by contact points: an
+estimate, and marked so (the solver has no per-group timer). While frozen or scrubbing, the estimate uses the last
+30 frames that ran physics. A tap on a group selects its bodies (`select_many`) and turns the camera to their center.
+The ranking is a count, the same on every build; the times are display only and never reach the journal.
+
+Measured (2026-12-15): `tests/editor_hotspot.mojo` 16 checks (a tower of 10 above a tower of 3 above a lone box, the
+floor in no group, the same ranking after save, load and a tick; empty, floor-only and untouching worlds give none);
+over 10007 bodies `heat_report` takes 0.36 ms, and a frame with 熱點 open over 10000 boxes on the floor (9988 groups)
+takes 0.62 ms against 0.06 ms with the tabs. `tests/editor_layout.mojo` 253 checks. `editor-web-check` in Chrome:
+熱點 from the status chip while playing shows 5 groups, a tap on the first selects its 2 bodies with the world hash
+unchanged, and 停止 gives the hash before play.
 
 ## Build and run
 

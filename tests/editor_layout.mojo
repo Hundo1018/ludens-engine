@@ -19,6 +19,7 @@ from editor.a2_layout import (
     PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_COUNT, TAB_ENTITIES,
     TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE, TOP_STATUS,
 )
+from editor.hotspot import heat_report
 from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash
@@ -956,6 +957,65 @@ def big_box(mut c: Check) raises:
     c.ok(drawn_has(r, "已選 " + String(n) + " 個"), "the 屬性 tab: 已選 " + String(n) + " 個")
 
 
+def heat_module(mut c: Check) raises:
+    print("module, step 5b: hotspots")
+    var r = Run()
+    r.frames(2)
+    var st = center(r.mode.layout.status)
+    r.tap(st[0], st[1])
+    c.ok(r.mode.panel_open and r.mode.heat_open and drawn_has(r, "試玩時才有物理接觸"), "the status chip opens 熱點; before play: no contacts")
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    r.frames(120)
+    c.ok(r.mode.ed.playing and r.mode.heat_open and r.mode.heat_groups >= 1 and len(r.mode.heat_rects) >= 1, "playing 120 frames: " + String(r.mode.heat_groups) + " groups shown")
+    c.ok(r.mode.physics_ms() > 0 and r.mode.seg_mean(3) > 0 and drawn_has(r, "物理") and drawn_has(r, "ms（30 幀平均）"), "physics and controls measured (" + String(r.mode.physics_ms()) + " / " + String(r.mode.seg_mean(3)) + " ms)")
+    var rep = heat_report(r.mode.ed.world)
+    var g0 = rep.groups[0].bodies.copy()
+    var h0 = r.mode.ed.world.hash()
+    var phys = r.mode.physics_ms()
+    r.mode.frozen = True  # hold the world so the row still names the same group
+    r.frames(40)
+    c.ok(r.mode.physics_ms() == phys and r.mode.seg_mean(1) == 0 and drawn_has(r, "物理停著"), "frozen 40 frames: the estimate keeps the last physics time (" + String(phys) + " ms)")
+    c.ok(len(r.mode.heat_rects) >= min(3, r.mode.heat_groups), "frozen: " + String(len(r.mode.heat_rects)) + " group rows fit under the times")
+    var row0 = center(r.mode.heat_rects[0])
+    r.tap(row0[0], row0[1])
+    var same = len(r.mode.ed.selection) == len(g0)
+    for i in range(min(len(g0), len(r.mode.ed.selection))):
+        same = same and r.mode.ed.selection[i] == g0[i]
+    c.ok(same, "a tap on group 1: its " + String(len(g0)) + " bodies selected")
+    var tg = r.mode.cam_target
+    c.ok(abs(tg[0] - rep.groups[0].center[0]) < 1e-6 and abs(tg[1] - rep.groups[0].center[1]) < 1e-6, "the camera turns to the group's center")
+    c.ok(r.mode.ed.world.hash() == h0, "picking a group changes nothing in the world")
+    r.tap(st[0], st[1])
+    c.ok(not r.mode.heat_open and r.mode.panel_open, "the status chip again: back to the tabs")
+    r.tap(play[0], play[1])
+    c.ok(not r.mode.ed.playing, "停止")
+
+
+def big_heat(mut c: Check) raises:
+    print("10000 bodies, hotspots")
+    var r = Run()
+    for i in range(10000):  # resting on the demo floor (20 m each way), 0.1 m apart
+        _ = r.mode.line("add_box " + String(Float64(i % 100) * 0.4 - 19.8) + " 0.15 " + String(Float64(i // 100) * 0.4 - 19.8) + " 0.15 0.15 0.15 1")
+    _ = r.mode.line("play")
+    _ = r.mode.line("tick 3")
+    r.mode.panel_open = True
+    r.mode.heat_open = True
+    r.mode.frozen = True
+    r.frames(2)
+    var t0 = perf_counter_ns()
+    r.frames(10)
+    var with_heat = Float64(perf_counter_ns() - t0) / 1e6 / 10
+    r.mode.heat_open = False
+    r.frames(2)
+    var t1 = perf_counter_ns()
+    r.frames(10)
+    var without = Float64(perf_counter_ns() - t1) / 1e6 / 10
+    print("    a frame with 熱點 open:", with_heat, "ms; with the tabs:", without, "ms;", r.mode.heat_groups, "groups")
+    c.ok(r.mode.heat_groups >= 9000, "10000 boxes on the floor: one group each (" + String(r.mode.heat_groups) + ")")
+    c.ok(with_heat - without < 20.0, "熱點 adds under 20 ms a frame over 10000 bodies")
+
+
 def main() raises:
     var c = Check()
     layouts(c)
@@ -964,8 +1024,10 @@ def main() raises:
     chrome_module(c)
     multi_select(c)
     play_module(c)
+    heat_module(c)
     big_list(c)
     big_box(c)
+    big_heat(c)
     with open("build/editor_layout_native.json", "w") as f:
         f.write(ui)
     print("editor_layout:", c.passed, "passed,", c.failed, "failed")
