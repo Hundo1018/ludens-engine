@@ -153,11 +153,12 @@ def main() raises:
     mem.set_pages(500, 3)
     mem.font_bytes = 6516944
     mem.audio_bytes = 1651200
+    mem.mesh_bytes = 2 * 1048576 + 524288
     mem.texture_gpu_bytes = 3 * 1048576
     var ml = mem.lines()
     s.check(len(ml) == 2 and ml[0] == "memory MiB      31.3  peak 44.9  grows 3", "memory row: " + ml[0])
-    s.check(ml[1] == "  font 6.2  audio 1.6  gpu tex 3.0", "asset row: " + ml[1])
-    s.eqi(mem.other_bytes(), 500 * 65536 - 6516944 - 1651200, "other = linear - font - audio")
+    s.check(ml[1] == "  font 6.2  audio 1.6  mesh 2.5  gpu tex 3.0", "asset row: " + ml[1])
+    s.eqi(mem.other_bytes(), 500 * 65536 - 6516944 - 1651200 - (2 * 1048576 + 524288), "other = linear - font - audio - mesh")
     var plain = perf_overlay(FrameStats(), 0, 0)
     var with_mem = perf_overlay(FrameStats(), 0, 0, ml)
     s.eqi(with_mem.count() - plain.count(), 2, "the overlay gets the two memory rows")

@@ -3,6 +3,7 @@ packet whoever asked for it, so two consumers that each poll drop each other's r
 owner, chosen by what the packet is:
 
     kind 2 (file read) with id PROFILE_READ_ID  -> the input profile (app/profile.mojo)
+    kind 2 (file read) with id 118 or 119       -> telemetry's consent record and crash slot (game/telemetry_host.mojo)
     kind 2 (file read) with any other id        -> the save seam (app/os_cloud_save.mojo)
     kind 1 (clipboard text)                     -> the clipboard consumer
     kinds 3 to 5 (directory list, open / save dialog) -> the dialog consumer (`take_dialog`)
@@ -35,6 +36,8 @@ from platform.packets import (
 )
 
 comptime PROFILE_READ_ID: Int32 = 117  # the request id the input profile read is made with (app/profile.mojo)
+comptime TELEMETRY_READ_FIRST = 118  # game/telemetry_host.mojo CONSENT_READ_ID; CRASH_READ_ID is 119
+comptime TELEMETRY_READ_LAST = 119
 comptime ROUTER_CAP = 4 * 1024 * 1024
 comptime _KIND_CLIPBOARD = 1
 comptime _KIND_FILE = 2
@@ -54,6 +57,7 @@ def service_kind(kind: Int) -> Bool:
 struct _Inbox(Movable):
     var profile: PacketQueue
     var files: PacketQueue
+    var telemetry: PacketQueue
     var clipboard: PacketQueue
     var dialogs: PacketQueue
     var text: PacketQueue
@@ -67,6 +71,7 @@ struct _Inbox(Movable):
     def __init__(out self, cap: Int):
         self.profile = PacketQueue()
         self.files = PacketQueue()
+        self.telemetry = PacketQueue()
         self.clipboard = PacketQueue()
         self.dialogs = PacketQueue()
         self.text = PacketQueue()
@@ -110,6 +115,8 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
                 bytes[i] = self._p[].rx[i]
             if kind == _KIND_FILE and id == Int(PROFILE_READ_ID):
                 _ = self._p[].profile.push(bytes^)
+            elif kind == _KIND_FILE and id >= TELEMETRY_READ_FIRST and id <= TELEMETRY_READ_LAST:
+                _ = self._p[].telemetry.push(bytes^)
             elif kind == _KIND_FILE:
                 _ = self._p[].files.push(bytes^)
             elif kind == _KIND_CLIPBOARD:
@@ -135,6 +142,11 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
     def take_file(self, buf: UInt64, cap: Int) -> Int:
         self.pump()
         return self._p[].files.poll(buf, cap)
+
+    def take_telemetry(self, buf: UInt64, cap: Int) -> Int:
+        """The next file packet of telemetry's reads (ids 118 and 119). Same return values as `take_file`."""
+        self.pump()
+        return self._p[].telemetry.poll(buf, cap)
 
     def take_clipboard(self, buf: UInt64, cap: Int) -> Int:
         self.pump()

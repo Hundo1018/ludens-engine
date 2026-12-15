@@ -7,11 +7,14 @@ calls counts once: the size is read between frames). The asset categories are co
 
 - `font`: the `.lfont` bytes the HUD holds (`app_load_font`).
 - `audio`: the mixer's clips, interleaved stereo f32 (a mono `.lsound` of n samples is 8 n bytes).
+- `mesh`: the packed meshes the shell loaded (`app_load_mesh`, #12), as the module keeps them: the `.lmesh` arrays (4 bytes
+  per float, 8 per index, 1 per active-edge flag) and, per renderer that holds them, the draw arrays (positions, normals,
+  uv, u32 indices).
 - "texture_gpu": the textures on the GPU: the game renderer's (`CTR_TEXTURE_BYTES`: its texture array, shadow and
   environment maps, frame targets, and the sprite atlases a game loads with `GameMode.sprite_atlases`), the photo-mode
   renderer's while it exists, and the HUD's image page (`GameMode.hud_images`). Not in linear memory, listed beside it.
 
-`other` is linear memory minus font and audio: the code's data, the heap and the game's own state."""
+`other` is linear memory minus font, audio and mesh: the code's data, the heap and the game's own state."""
 
 comptime WASM_PAGE = 65536
 
@@ -22,6 +25,7 @@ struct MemoryReport(Copyable, Movable):
     var grows: Int
     var font_bytes: Int
     var audio_bytes: Int
+    var mesh_bytes: Int
     var texture_gpu_bytes: Int
 
     def __init__(out self):
@@ -30,6 +34,7 @@ struct MemoryReport(Copyable, Movable):
         self.grows = 0
         self.font_bytes = 0
         self.audio_bytes = 0
+        self.mesh_bytes = 0
         self.texture_gpu_bytes = 0
 
     def set_pages(mut self, pages: Int, grows: Int):
@@ -41,13 +46,13 @@ struct MemoryReport(Copyable, Movable):
         return self.pages * WASM_PAGE
 
     def other_bytes(self) -> Int:
-        return max(0, self.linear_bytes() - self.font_bytes - self.audio_bytes)
+        return max(0, self.linear_bytes() - self.font_bytes - self.audio_bytes - self.mesh_bytes)
 
     def json(self) -> String:
         return (
             String('{"pages":') + String(self.pages) + ',"peak_pages":' + String(self.peak_pages) + ',"grows":'
             + String(self.grows) + ',"linear_bytes":' + String(self.linear_bytes()) + ',"font":' + String(self.font_bytes)
-            + ',"audio":' + String(self.audio_bytes) + ',"texture_gpu":' + String(self.texture_gpu_bytes) + ',"other":'
+            + ',"audio":' + String(self.audio_bytes) + ',"mesh":' + String(self.mesh_bytes) + ',"texture_gpu":' + String(self.texture_gpu_bytes) + ',"other":'
             + String(self.other_bytes()) + "}"
         )
 
@@ -60,7 +65,7 @@ struct MemoryReport(Copyable, Movable):
             "memory MiB      " + _mib(self.linear_bytes()) + "  peak " + _mib(self.peak_pages * WASM_PAGE) + "  grows "
             + String(self.grows)
         )
-        out.append("  font " + _mib(self.font_bytes) + "  audio " + _mib(self.audio_bytes) + "  gpu tex " + _mib(self.texture_gpu_bytes))
+        out.append("  font " + _mib(self.font_bytes) + "  audio " + _mib(self.audio_bytes) + "  mesh " + _mib(self.mesh_bytes) + "  gpu tex " + _mib(self.texture_gpu_bytes))
         return out^
 
 

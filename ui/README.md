@@ -23,6 +23,7 @@ Shared UI toolkit for the game and the editor (ludens-engine #17).
 | `scale.mojo` | `UiScale` (reference resolution, text scale 0.5 to 2, safe-area insets) and `UiEnv` (what the host tells a game) |
 | `loc.mojo` | `Localizer` / `StringTable`: dot-keys with context and maximum length, fallback chain, plurals, run-time switch, pseudo-localization, validation, glyph coverage check |
 | `licenses.mojo` | The third-party licenses screen (#370): `parse_notices` reads `THIRD_PARTY_NOTICES.txt` (scripts/third_party.py), `LicensesView` draws it as one document, only the lines in view, a column of at most 40 em; drag, wheel, keys, gamepad (docs/third-party.md "Licenses screen") |
+| `consent.mojo` | The telemetry and crash report consent screen (#147): `ConsentView` with "Send", "Don't send" and "Not now", the collector named in the text; keys, gamepad and pointer; `navigate` applies keys on frames that are not drawn (docs/telemetry.md "In the app") |
 | `text.mojo` | UTF-8 decoding and greedy line breaking: spaces, CJK between-character breaks, closing / opening marks (kinsoku), over-long words, newlines; glyph widths come from a `GlyphMetrics` the caller supplies |
 
 Tests: `pixi run -e wasm test-ui` builds `tests/ui_*.mojo` with the standard library only on the include path, which is

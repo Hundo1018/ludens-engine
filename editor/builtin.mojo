@@ -1,7 +1,7 @@
 """Built-in commands. They are plugins like any other: they conform to `editor.ext.Command` and nothing else
 reaches them (ludens-engine #18)."""
 from editor.ext import Command
-from editor.state import Editor
+from editor.state import Editor, KeptValue
 from embed.scene_io import BODY_BOX, BODY_SPHERE, SceneBody, add_body_record, body_record, refresh_flags, restore_body, same_shape, write_body_record
 from embed.world import EmbedWorld, unpack_body
 from geometry.quat import Quat
@@ -506,13 +506,21 @@ def _edit_bodies(mut ed: Editor, what: String, args: List[String], relative: Boo
             hs.append(_handle(args[i], what))
     if len(hs) == 0:
         raise Error(what + ": no body named and nothing selected")
+    if ed.playing and (field == "mass" or field == "static"):
+        raise Error(what + ": " + field + " is set before play, not while playing")
     var recs = List[SceneBody]()
+    var values = List[Float64]()
     for h in hs:
         if not ed.world.is_alive(h):
             raise Error(what + ": " + String(h) + " is not a live body")
         var rec = body_record(ed.world, h)
         var value = Real(body_value(ed.world, h, field) + Float64(v)) if relative else v
         recs.append(_with_field(rec, field, value, what))
+        values.append(Float64(value))
+    if ed.playing:  # the running world changes; no undo step: stop puts the world back and offers to keep the values
+        for i in range(len(hs)):
+            ed.play_tune(hs[i], field, values[i], recs[i])
+        return
     ed.begin(what)
     try:
         var woken = List[Int]()  # one refresh and one wake pass for the batch (each walks every body)
@@ -535,6 +543,57 @@ def _edit_bodies(mut ed: Editor, what: String, args: List[String], relative: Boo
         ed.abort()
         raise Error(what + ": " + String(e))
     ed.commit()
+
+
+struct KeepTuned(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "keep_tuned"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """keep_tuned: after `stop`, set every field play changed to the last value play gave it (`set_body` each), one
+        undo step. Positions are kept like any other field. Refused while playing or when play changed nothing."""
+        if len(args) != 0:
+            raise Error("keep_tuned: takes no arguments")
+        if ed.playing:
+            raise Error("keep_tuned: stop first")
+        if len(ed.kept) == 0:
+            raise Error("keep_tuned: play changed no field")
+        var hs = List[Int64]()
+        var recs = List[SceneBody]()
+        for kv in ed.kept:
+            if not ed.world.is_alive(kv.handle):
+                raise Error("keep_tuned: " + String(kv.handle) + " is not a live body")
+            var at = -1
+            for j in range(len(hs)):
+                if hs[j] == kv.handle:
+                    at = j
+            if at < 0:
+                hs.append(kv.handle)
+                recs.append(body_record(ed.world, kv.handle))
+                at = len(hs) - 1
+            recs[at] = _with_field(recs[at], kv.field, Real(kv.value), "keep_tuned")
+        ed.begin("keep_tuned")
+        try:
+            var woken = List[Int]()
+            for i in range(len(hs)):
+                ed.touch(hs[i])
+                write_body_record(ed.world, hs[i], recs[i], refresh=False, wake=False)
+                woken.append(unpack_body(hs[i]).index())
+            refresh_flags(ed.world)
+            wake_islands(ed.world.scene.bset, woken)
+        except e:
+            ed.abort()
+            raise Error("keep_tuned: " + String(e))
+        ed.commit()
+        ed.kept = List[KeptValue]()
 
 
 struct SetBody(Command):

@@ -20,7 +20,8 @@ again and nothing else; `ludens bake` is that import followed by a report of eac
 A scene names the assets it uses with rows `asset.<name> = <path under the project>`. `pack` copies exactly those
 artifacts, named by their hash, and writes `assets/index.txt` (`<name> <file> <bytes>` per line, in scene order); an
 asset the scene does not name is not packed. `ludens build --target web` packs into build/web when it is run inside a
-project.
+project. Every target loads the pack at start (#12): `.lmesh` through `app_load_mesh` (`GameMode.on_mesh`), `.lsound`, `.mp3`
+and `.flac` through `app_load_audio` (shell/web/app.ts, shell/native/w2c_host.c `load_pack`, shell/native/w2c_android.c).
 
 A store build (`ludens build --target android`) also needs the license of every asset it ships: the project lists them
 in `assets/shipped.toml`, in the format of the engine's own list (scripts/third_party.py, #219) with `built` naming the

@@ -9,8 +9,10 @@ from game.game_input import GameInput
 from game.intent import Intent
 from game.services import ServiceRequest, ServiceResult, ServiceStatus
 from game.draw_item import DrawItem
+from game.lmesh import LMesh
 from game.scene2d import Scene2D
 from game.sprite_atlas import SpriteAtlas
+from game.telemetry_out import TelemetryOut
 from procedural.camera_math import CameraPose
 from ui.draw import DrawList
 from ui.scale import UiEnv
@@ -169,6 +171,14 @@ trait GameMode(Movable, Deinitable):
         game without 2D, is empty."""
         return List[SpriteAtlas]()
 
+    def on_mesh(mut self, name: String, mesh_id: Int, mesh: LMesh) raises:
+        """A packed mesh arrived (#12): `name` is its asset name in the scene (`asset.<name> = ...`, `assets/index.txt`),
+        `mesh_id` what a `DrawItem` draws it with (`DrawItem(..., mesh_id=id)`), and `mesh` the `.lmesh` as read
+        (game/lmesh.mojo): its `col_pos` / `col_idx` are the baked collision mesh for the game's physics world. The shell
+        calls it once per mesh, in `assets/index.txt` order, after the game exists (a mesh handed over earlier is replayed
+        when the game is made). The default ignores it, so the mesh is registered but not drawn."""
+        pass
+
     def hud_images(self) raises -> List[SpriteAtlas]:
         """The atlas whose frames the HUD's `DrawList.image` / `nine_slice` and `Ui.image` / `image_button` /
         `progress_bar` draw (#210): image id = frame index, `atlas.frame_index("icon_coin")`. At most one atlas; the
@@ -220,6 +230,12 @@ trait GameMode(Movable, Deinitable):
         `licenses` gets the same without code: its press opens and closes the screen. While the screen is open the game is
         not stepped (it stands still, as in photo mode) and is drawn as it was."""
         return False
+
+    def telemetry(mut self, mut out: TelemetryOut):
+        """Gameplay events and crash log lines of the last step (game/telemetry_out.mojo, docs/telemetry.md, #147): level
+        start and end, deaths, purchases, a setting changed, or the game's own kinds. Asked after each `step`; the shell
+        stamps the tick and time and sends them only when the player has opted in. The default adds nothing."""
+        pass
 
     def take_export(mut self) -> String:
         """A file the game wants the host to save, once: the file name, a newline, then its text; empty when there is none

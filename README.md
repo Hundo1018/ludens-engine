@@ -131,7 +131,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/terrain_pass.mojo`, `app/decal_pass.mojo`, `app/trail_pass.mojo`, `game/terrain.mojo`, `game/decals.mojo`, `game/trails.mojo` | Terrain with chunked LOD and a splat map from the collider's heights, projected decals with a per-frame budget, trails and ribbons (#140): `docs/rendering-tier2.md`. Tests: `test-tier2`, `test-tier2-native`, `tier2-same`. |
 | `ui/` | Shared UI toolkit (#17). Depends on the standard library and wgpu-mojo only. Text, font, layout, focus, gesture, immediate-mode widgets, batching; tests are `tests/ui_*.mojo` (`pixi run -e wasm test-ui`). |
 | `platform/` | Host-side seams (`docs/platform.md`). Standard library only. The Transport trait and its backends (WebSocket on the web, UDP and TCP natively through libc, an in-memory pipe), and the Identity, Achievements, CloudSave and Lobby traits with local implementations; the device seams (haptics, motion, screen, pointer lock, camera, microphone; in memory, and on the web through `app/os_device.mojo` and `shell/web/device_host.mjs`, #135); test `pixi run -e wasm test-transport`, `test-device`, `device-web`. |
-| `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`) and tap picking (`pick.mojo`) (#10). Mojo only. |
+| `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`), tap picking (`pick.mojo`) and hotspots (`hotspot.mojo`) (#10). Mojo only. |
 | `tests/editor_journal.mojo` | Command lines and the journal: every new command, undo and redo to each step, a drag as one line, seeking, 1000 adds, 3000 corrupted lines, the module through its console. |
 | `tests/editor_layout.mojo` | The A2 layout at many window sizes and densities, picking along the view ray, taps through the module, a 10000-body entity list. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
@@ -139,6 +139,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `game/action_map.mojo`, `game/controls.mojo`, `game/data/demo.actions`, `game/input_strings.mojo`, `app/profile.mojo` | Input actions by intent, analog sticks, rebinding with conflicts, the saved profile, the input buffer, prompts: `docs/input.md` (#117). Test: `pixi run -e wasm test-game`, `test-input`. |
 | `game/access.mojo`, `game/captions.mojo`, `game/camera_shake.mojo`, `game/access_filters.mojo`, `app/access_host.mojo`, `app/access_post.mojo` | Accessibility: captions, text scale, camera shake and reduce motion, flash limiter, colour-blind stages, volume per bus, mono, one profile file: `docs/accessibility.md` (#118). Test: `pixi run -e wasm test-access`, `test-access-gpu`, `test-access-app`. |
 | `game/table.mojo`, `game/tuning.mojo`, `game/tuning_panel.mojo`, `game/data/` | Data tables with a schema, live tuning and its panel (F2 in the demo game), `ludens check` / `ludens tune` on tables: `docs/data-tables.md` (#119). Test: `pixi run -e wasm test-tables`, `tuning-web`. |
+| `scripts/scene_merge.py` | `ludens merge`: the key-wise three-way merge of scenes, tables and schemas, the git merge driver `ludens new` installs (#125, `docs/scene-format.md` §5). Test: `pixi run -e wasm test-merge`. |
 | `scripts/ludens.py`, `scripts/build_core.py` | The `ludens` command line and the build of the native core. |
 | `tests/test_cli.py` | The command line end to end, across processes. |
 | `scripts/check_layout.py` | The directory rules below, as a check with a selftest. |
@@ -268,8 +269,20 @@ collision bake) imports again only the assets whose bytes or settings changed. A
 
 `ludens build --target native` compiles the same `build/app.wasm` through wasm2c and clang (`scripts/w2c_host.py`,
 [docs/native-shell.md](docs/native-shell.md)) into `build/native/app_native`, with the scene's packed assets and
-`MANIFEST.sha256`. It is headless (no window, no GPU, no sound device yet) and the module does not read the packed
-assets yet, on the web either: `assets/index.txt` is where a loader will start. `ludens build --target android` builds the player app and
+`MANIFEST.sha256`. It is headless (no window, no GPU, no sound device yet). Every target loads the packed assets at start
+(#12): the web shell (`shell/web/app.ts`), the native probe (`shell/native/w2c_host.c` `load_pack`, from `assets/` beside the
+executable or `LUDENS_ASSETS`), Android (`assets/pack/`) and node (`scripts/game_node.mjs` with `LUDENS_ASSETS`) read
+`assets/index.txt` and hand each `.lmesh` to `app_load_mesh` and each `.lsound` / `.mp3` / `.flac` to `app_load_audio` as
+`<name>.<kind>`. `app_load_mesh` reads and checks the file (`game/lmesh.mojo`), registers the draw mesh with the game's
+renderers as mesh_id 2 + n, and calls `GameMode.on_mesh(name, mesh_id, mesh)`: the game draws it with a `DrawItem`'s
+`mesh_id` and gives `mesh.col_pos` / `col_idx` (the baked collision mesh) to its physics world; the demo game stands each
+mesh behind the crates as a static triangle mesh. `app_mesh_scene_hash` hashes the meshes and their draw items, and
+`tests/test_build_native.py` compares it and the world hash between native and node, with a pack, without one, with a
+changed mesh and with seven broken files (refused and counted, no crash). `pixi run -e wasm test-lmesh` checks the reader on its own (27 checks:
+every malformed header and array, computed normals, a 2,000,000-triangle grid read in about 100 ms), and
+`pixi run -e wasm pack-frame` packs a project, draws a frame natively on wgpu-native (lavapipe) with the pack and without
+it, and requires the two to differ and two runs with the pack to give the same frame (measured: 574 of 307,200 pixels
+differ, the terrain patch between the crates and the pillars). `ludens build --target android` builds the player app and
 its signed bundle with the same packed assets as `assets/pack/`; `target-parity` checks that the packed game gives the
 same world hash after 240 and 300 frames in Chrome, Firefox, native and node, and CI adds the Android emulator.
 
@@ -404,12 +417,43 @@ velocities, static 0 gives mass 1). Search in the entity list waits for typed te
 the console gets it.
 
 Measured (2026-12-14): `tests/editor_layout.mojo` 218 checks, `tests/editor_journal.mojo` 57. A box over 10007 bodies
-seen from above selects 9922 in 13 lines (longest 4000 bytes), in 7.7 ms over its 33 frames; a frame with 屬性 over
-them takes 10.8 ms and the scene's draw list 4.3 ms. `set_body friction` on 10000 bodies takes 90 ms, `nudge_body y`
+seen from above selects 9922 in 13 lines (longest 4000 bytes) and opens 屬性 over them, in 81 ms over its 33 frames
+(measured with step 5a's one pass over the selection; with one pass per field it took 286 ms); a frame with 屬性 over
+them takes 4.2 ms and the scene's draw list 4.4 ms. `set_body friction` on 10000 bodies takes 90 ms, `nudge_body y`
 95 ms, `set_body mass` (each body built again) 81 ms, its undo 3.8 ms; the batch writes refresh and wake once (one pass
 each per body before: 850 ms). `editor-web-check` in Chrome with real touches: 框選, a drag over the scene selects 8
 bodies and opens 屬性, + on x is one `nudge_body x 0.50` line, 復原 gives the hash before; the page's journal replayed
 natively gives the page's hash `2ad8c302dd5120a4`.
+
+Step 5a, play. While playing, -/+ change only the fields pinned beforehand (tap a field's name in 屬性: x, y, z and the
+material fields; mass and 種類 are refused while playing). A change is kept with the frame it was made at: seeking back
+re-applies it at that frame, and a change made after seeking back drops the recording past that frame. 停止 restores
+the world as it was before play and, if a pinned field was changed, offers 保留試玩中改的 N 個值 (`keep_tuned`, one undo
+step setting each body's last value at the stop frame) or 捨棄. 從這裡試玩, the last row of a body's long-press menu
+and of empty space's, moves the camera there and plays; 停止 puts back the camera and the selection. While playing, a
+timeline along the bottom of the scene shows the frame and yellow marks at changes; a finger on it holds play and drags
+`seek f` (one journal line per drag).
+
+Measured (2026-12-15): `tests/editor_layout.mojo` 241 checks, `tests/editor_journal.mojo` 75. 201 changes over 300
+frames, one at frame 0: every seek gives the hash a fresh run of the same lines gives; 300 frames then 停止 gives the
+hash before play. `editor-web-check` in Chrome with real touches: pin x, play, + on x (`nudge_body x 0.50`), 停止 offers
+the value, 保留 then 復原 gives the hash before; a timeline drag held play at frame 79 of 145 with one `seek` line, and
+停止 gives the hash before play; the page's journal (48 lines) replayed natively gives the page's hash.
+
+Step 5b, hotspots. The status chip shows the frame's time (the mean of the last 30 frames) and, tapped, opens 熱點 in
+the panel: the measured ms of the command lines, physics (`tick 1`), the scene's draw list and the controls, then the
+groups of touching dynamic bodies (`editor/hotspot.mojo`: joined over the last tick's contact pairs as islands are; a
+static body joins none) ranked by contact points. A group's ms is the physics time split by contact points: an
+estimate, and marked so (the solver has no per-group timer). While frozen or scrubbing, the estimate uses the last
+30 frames that ran physics. A tap on a group selects its bodies (`select_many`) and turns the camera to their center.
+The ranking is a count, the same on every build; the times are display only and never reach the journal.
+
+Measured (2026-12-15): `tests/editor_hotspot.mojo` 16 checks (a tower of 10 above a tower of 3 above a lone box, the
+floor in no group, the same ranking after save, load and a tick; empty, floor-only and untouching worlds give none);
+over 10007 bodies `heat_report` takes 0.36 ms, and a frame with 熱點 open over 10000 boxes on the floor (9988 groups)
+takes 0.62 ms against 0.06 ms with the tabs. `tests/editor_layout.mojo` 253 checks. `editor-web-check` in Chrome:
+熱點 from the status chip while playing shows 5 groups, a tap on the first selects its 2 bodies with the world hash
+unchanged, and 停止 gives the hash before play.
 
 ## Build and run
 

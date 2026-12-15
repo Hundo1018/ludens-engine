@@ -1,11 +1,14 @@
-/* The Android clipboard and network imports, included by w2c_android.c (which defines W2C_HOST_CLIPBOARD and
- * W2C_HOST_NET before w2c_host.c, so these replace its no-clipboard and no-socket versions).
+/* The Android clipboard, network and telemetry imports, included by w2c_android.c (which defines W2C_HOST_CLIPBOARD,
+ * W2C_HOST_NET and W2C_HOST_TELEMETRY before w2c_host.c, so these replace its no-clipboard, no-socket and
+ * collector-directory versions).
  *
  *   os_clipboard_write(ptr, len)   -> 0, the text goes to the system clipboard on the UI thread; -1 over 1 MiB
  *   os_clipboard_read_request()    -> 0; the text arrives as a KIND_CLIPBOARD packet (id 0) at a later os_poll:
  *                                     status 0 with the UTF-8 text, 2 when the clipboard is empty or not readable
  *   net_send(ptr, len)             -> 0 queued or sent; -1 with no socket or a closed one (net_host.mjs)
  *   net_poll(buf, cap)             -> bytes of the next received packet, 0 when none, -1 when it does not fit (dropped)
+ *   os_tel_collector(buf, cap)     -> bytes of the collector URL, 0 with none (#147)
+ *   os_tel_send(ptr, len)          -> 0 posted; -4 with 16 posts in flight; -3 empty or over 8 MiB; -1 no collector
  *   os_svc_available(svc)          -> AVAIL_* of the store (1, Play Billing), ads (2, AdMob), Play Games (3) or review (4)
  *                                     service (Services.java)
  *   os_svc_request(svc, op, id, ptr, len) -> 0; the result comes back as a packet of the service's kinds
@@ -21,6 +24,7 @@ enum { MAX_CLIPBOARD_BYTES = 1 << 20, NET_INBOX = 1024 };
 
 static jmethodID m_clip_write, m_clip_read, m_net_send, m_svc_avail, m_svc_request;
 static jmethodID m_open_doc, m_create_doc, m_ti_start, m_ti_rect, m_ti_end;
+static jmethodID m_tel_collector, m_tel_send;
 static const OsDialogs ANDROID_DIALOGS;
 static const OsTextInput ANDROID_TEXT_INPUT;
 enum { SVC_QUEUE = 256 };
@@ -47,6 +51,8 @@ static void os_jni_init(jclass c) {
   m_ti_start = (*jenv)->GetMethodID(jenv, c, "textInputStart", "(FFFF)V");
   m_ti_rect = (*jenv)->GetMethodID(jenv, c, "textInputRect", "(FFFF)V");
   m_ti_end = (*jenv)->GetMethodID(jenv, c, "textInputEnd", "()V");
+  m_tel_collector = (*jenv)->GetMethodID(jenv, c, "telCollector", "()[B");
+  m_tel_send = (*jenv)->GetMethodID(jenv, c, "telSend", "([B)I");
   if (m_open_doc && m_create_doc) g_dialogs = &ANDROID_DIALOGS;
   if (m_ti_start && m_ti_rect && m_ti_end) g_text_input = &ANDROID_TEXT_INPUT;
 }
@@ -281,6 +287,47 @@ static void android_ti_rect(float x, float y, float w, float h) {
 static void android_ti_end(void) {
   (*jenv)->CallVoidMethod(jenv, jactivity, m_ti_end);
   jexception();
+}
+
+/* ---- os_tel_* (#147, app/os_telemetry.mojo): the collector is a URL MainActivity holds (launch extra ludens_collector,
+ * or the manifest's meta-data dev.ludens.collector); each message is POSTed by MainActivity.telSend on its own thread.
+ * No URL: os_tel_collector 0, so the module never asks for consent. */
+static int tel_collector_set(void) {
+  static int known = -1;
+  if (known < 0) {
+    known = 0;
+    if (m_tel_collector) {
+      jbyteArray a = (jbyteArray)(*jenv)->CallObjectMethod(jenv, jactivity, m_tel_collector);
+      if (!jexception() && a) {
+        known = (*jenv)->GetArrayLength(jenv, a) > 0;
+        (*jenv)->DeleteLocalRef(jenv, a);
+      }
+    }
+  }
+  return known;
+}
+
+u32 w2c_env_os_tel_collector(struct w2c_env* env, u64 buf, u64 cap) {
+  (void)env;
+  if (!m_tel_collector) return 0;
+  jbyteArray a = (jbyteArray)(*jenv)->CallObjectMethod(jenv, jactivity, m_tel_collector);
+  if (jexception() || !a) return 0;
+  jsize n = (*jenv)->GetArrayLength(jenv, a);
+  u32 r = (u32)n;
+  if ((u64)n > cap || !in_bounds(buf, (u64)n)) r = (u32)-1;
+  else (*jenv)->GetByteArrayRegion(jenv, a, 0, n, (jbyte*)at(buf));
+  (*jenv)->DeleteLocalRef(jenv, a);
+  return r;
+}
+
+u32 w2c_env_os_tel_send(struct w2c_env* env, u64 ptr, u64 len) {
+  (void)env;
+  if (!m_tel_send || !tel_collector_set()) return (u32)-1;
+  if (len == 0 || len > TEL_MAX_MESSAGE || !in_bounds(ptr, len)) return (u32)-3;
+  jbyteArray a = jbytes(at(ptr), len);
+  int r = (int)(*jenv)->CallIntMethod(jenv, jactivity, m_tel_send, a);
+  (*jenv)->DeleteLocalRef(jenv, a);
+  return jexception() ? (u32)-1 : (u32)r;
 }
 
 static const OsDialogs ANDROID_DIALOGS = {android_open, android_save};

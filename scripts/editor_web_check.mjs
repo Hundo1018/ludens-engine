@@ -265,6 +265,66 @@ if (touchScript) {
   c = await tap(...mid(c.ui.rects.close));
   if (c.ui.tool !== 0 || c.ui.panel) problems.push(`controls: after 框選: tool ${c.ui.tool}, panel ${c.ui.panel}`);
   console.log(`marquee: ${c.selection.length} selected by ${boxLine.split(' ').length - 1} handles`);
+  // step 5a: a tap selects a box and opens 屬性, a tap on x pins it, 試玩, + on x changes the running box, 停止 offers
+  // to keep it, 保留 is one keep_tuned line, 復原 takes it back; then 120 frames and a drag on the timeline to its middle
+  // (one seek line, play holds under the finger), 停止 gives the world from before play
+  const hashPlay0 = c.hash;
+  c = await tap(422, 195);
+  if (!c.ui.panel || c.selection.length !== 1) problems.push(`play: a tap on the scene: panel ${c.ui.panel}, selection ${JSON.stringify(c.selection)}`);
+  c = await tap(...mid(c.ui.rects.pins[0]));
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  if (!c.playing || !(c.ui.rects.timeline[2] > 0)) problems.push(`play: 試玩: playing ${c.playing}, timeline ${JSON.stringify(c.ui.rects.timeline)}`);
+  c = await tap(...mid(c.ui.rects.fields[1]));
+  if (!c.journal.includes('nudge_body x 0.50')) problems.push(`play: + on the pinned x: journal ends ${JSON.stringify(c.journal.slice(-3))}`);
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  if (c.playing || c.ui.pop !== 5 || c.hash !== hashPlay0) problems.push(`play: 停止: playing ${c.playing}, menu ${c.ui.pop}, hash back ${c.hash === hashPlay0}`);
+  c = await tap(...row(c.ui.rects.popup, 0));
+  if (c.journal[c.journal.length - 1] !== 'keep_tuned' || c.hash === hashPlay0) problems.push(`play: 保留: last line ${c.journal[c.journal.length - 1]}`);
+  await shot('kept');
+  c = await tap(...mid(c.ui.rects.rail[3]));
+  if (c.hash !== hashPlay0) problems.push('play: 復原 after 保留: not the hash from before play');
+  c = await tap(...mid(c.ui.rects.close));
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  await step(120);
+  c = await state();
+  const tl = c.ui.rects.timeline, framesPlayed = c.play_frame, linesBefore = c.journal.length;
+  const bar = [tl[0] + 96, tl[2] - 104], ty = tl[1] + tl[3] / 2;
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bar[0] + bar[1] - 1, y: ty, id: 42, radiusX: 1, radiusY: 1, force: 1 }] });
+  await step();
+  for (let i = 1; i <= 10; i++) {
+    await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: bar[0] + bar[1] - 1 - i * bar[1] / 20, y: ty, id: 42, radiusX: 1, radiusY: 1, force: 1 }] });
+    await step();
+  }
+  const held = (await state()).play_frame;
+  await step(10);
+  c = await state();
+  if (c.play_frame !== held) problems.push(`timeline: play moved under the finger: ${held} -> ${c.play_frame}`);
+  await shot('timeline');
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await step();
+  c = await state();
+  const seeks = c.journal.slice(linesBefore - 1).filter((l) => l.startsWith('seek ')).length;
+  if (seeks !== 1 || Math.abs(held - framesPlayed / 2) > 8) problems.push(`timeline: ${seeks} seek lines, held at ${held} of ${framesPlayed}`);
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  if (c.playing || c.hash !== hashPlay0) problems.push(`timeline: 停止: playing ${c.playing}, hash back ${c.hash === hashPlay0}`);
+  console.log(`play: pinned x changed while playing, kept and undone; timeline held at frame ${held} of ${framesPlayed}`);
+  // step 5b: 熱點 from the status chip while playing, a group picked
+  c = await tap(...mid(c.ui.rects.status));
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  await step(60);
+  c = await tap(...mid(c.ui.rects.top[1])); // 凍結: the groups stay where they are
+  if (!c.ui.heat_open || c.ui.heat_groups < 1 || !c.ui.rects.heat.length) problems.push(`heat: open ${c.ui.heat_open}, ${c.ui.heat_groups} groups, ${c.ui.rects.heat.length} rows`);
+  else {
+    const hashHeat = c.hash;
+    c = await tap(...mid(c.ui.rects.heat[0]));
+    if (!c.selection.length || c.hash !== hashHeat || !c.ui.clicks.includes('heat_pick 0')) problems.push(`heat: group 1 picked: ${c.selection.length} selected, hash kept ${c.hash === hashHeat}`);
+    await shot('heat');
+  }
+  const heatGroups = c.ui.heat_groups, heatSel = c.selection.length;
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  c = await tap(...mid(c.ui.rects.status));
+  if (c.playing || c.ui.heat_open || c.hash !== hashPlay0) problems.push(`heat: 停止 and close: playing ${c.playing}, open ${c.ui.heat_open}, hash back ${c.hash === hashPlay0}`);
+  console.log(`heat: ${heatGroups} groups while playing, group 1 picked (${heatSel} bodies)`);
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');

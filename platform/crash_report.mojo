@@ -128,6 +128,10 @@ struct CrashReporter(Movable):
         self._session_ms = 0
         self._context = List[UInt8]()
 
+    def set_build_id(mut self, build_id: String):
+        """The build id of the next `arm` (ASCII, cut to MAX_BUILD_ID)."""
+        self._build_id = clip_ascii(build_id, MAX_BUILD_ID)
+
     def enabled(self) -> Bool:
         return len(self._install_id) == INSTALL_ID_BYTES
 

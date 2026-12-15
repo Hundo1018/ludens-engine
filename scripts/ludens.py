@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """ludens: the command line of the editor core (ludens-engine #11).
 
-    ludens new <dir>                    create a project: ludens.toml + a demo scene
+    ludens new <dir>                    create a project: ludens.toml + a demo scene, .gitattributes and .gitignore for
+                                        the merge driver (set in git config when <dir> is in a git work tree)
     ludens hash | list | check          the world hash, the bodies (index, handle, position), validate the scene
     ludens run <ticks> [-o OUT]         step the scene and print the world hash
     ludens cmd [-o OUT] <name> <args>   run one editor command on the scene, in place
@@ -24,6 +25,8 @@
     ludens trace <ticks> -o OUT.json    step the scene with profiling spans on and write a Chrome trace (Perfetto) file
     ludens sheet <file>                 validate an event sheet (errors name the line and the event)
     ludens tune <table> <entry>.<field> <value> [...]   edit rows of a data table in place, checked by its schema
+    ludens merge BASE OURS THEIRS [PATH]   three-way merge of a scene, table or schema key by key (the git merge driver
+                                        `ludens new` installs; conflicts to PATH.conflicts); --install sets the driver
     ludens overlay <ticks> -o OUT.json  step the scene with the physics debug-draw on; prints the arrow count, writes the last frame as JSON
     ludens sim <mode> --seeds 1..1000 --ticks N --report FIELDS   run a game headless over many seeds and print a table
     ludens session <file>               run a file of session lines (tick, cmd, cvar, reload, ...) on one world
@@ -86,7 +89,31 @@ def cmd_new(a) -> int:
         sys.exit(f"ludens: {d} already has a ludens.toml")
     d.mkdir(parents=True, exist_ok=True)
     (d / "ludens.toml").write_text(f'name = "{d.resolve().name}"\nscene = "world.scene"\n', encoding="utf-8")
-    return run_core("demo", str(d / "world.scene"))
+    rc = run_core("demo", str(d / "world.scene"))
+    # the key-wise merge driver for scenes, tables and schemas (#125; docs/scene-format.md §5), and the files that are
+    # not shared: editor state, the journal, a merge's conflict list
+    import scene_merge
+    add_lines(d / ".gitattributes", scene_merge.gitattributes_lines())
+    add_lines(d / ".gitignore", ["*.user", "*.journal", "*.conflicts"])
+    if subprocess.run(["git", "-C", str(d), "rev-parse", "--is-inside-work-tree"], capture_output=True, check=False).returncode == 0:
+        scene_merge.install(d)
+    else:
+        print("ludens new: not a git work tree yet; after `git init` run `ludens merge --install` to set the merge driver")
+    return rc
+
+
+def add_lines(path: Path, lines: list[str]) -> None:
+    """Append the lines `path` does not have yet."""
+    old = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    new = [ln for ln in lines if ln not in old]
+    if new:
+        path.write_text("\n".join([*old, *new]) + "\n", encoding="utf-8")
+
+
+def cmd_merge(a) -> int:
+    """Three-way merge of a scene, table or schema, key by key (scripts/scene_merge.py)."""
+    import scene_merge
+    return scene_merge.command(a)
 
 
 def cmd_run(a) -> int:
@@ -339,6 +366,12 @@ def cmd_check(a) -> int:
     """The scene, then the project's data tables (docs/data-tables.md): kind, range, required fields and references."""
     project = find_project(a.project)
     rc = run_core("check", scene_of(project))
+    # a merge left conflicts (#125): the file holds ours' value of each until the person resolves it
+    for c in sorted(project.rglob("*.conflicts")):
+        if "build" in c.relative_to(project).parts[:1]:
+            continue
+        print(f"ludens: {c.relative_to(project)}: unresolved merge conflicts; fix the file it names, then delete it", file=sys.stderr)
+        rc = 1
     import asset_pack
     for e in asset_pack.check_assets(core_path(), project, scene_of(project)):
         print(f"ludens: {e}", file=sys.stderr)
@@ -441,6 +474,10 @@ def main() -> int:
         p.set_defaults(f=simple(name))
     p = sp.add_parser("check", help="validate the project's scene and data tables")
     p.set_defaults(f=cmd_check)
+    p = sp.add_parser("merge", help="three-way merge of a scene, data table or schema key by key (the git merge driver: ludens merge %%O %%A %%B %%P; --install sets it)")
+    import scene_merge
+    scene_merge.add_arguments(p)
+    p.set_defaults(f=cmd_merge)
     p = sp.add_parser("tune", help="edit rows of a data table, checked by its schema")
     p.add_argument("table")
     p.add_argument("rest", nargs="+", metavar="entry.field value")
