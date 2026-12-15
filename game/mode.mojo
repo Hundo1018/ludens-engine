@@ -153,10 +153,16 @@ trait GameMode(Movable, Deinitable):
         nobody asked for right now). The default ignores them."""
         pass
 
+    def cue_names(self) -> List[String]:
+        """The audio event each cue plays, by cue number - 1 (cue 1 plays `cue_names()[0]`): for a game whose events have
+        names of their own (`step`, `hit`) and whose clips are files the host loads (app_load_audio, the pack) rather
+        than `sounds()`. An empty name, or a cue past the list, plays the event `cueN`. The default is empty."""
+        return List[String]()
+
     def audio_events(self) -> String:
         """The game's audio events as text (app/audio_event.mojo: clips, pitch and volume ranges, priority, limit). Clip names
-        are `cue1`, `cue2`, ... for the clips of `sounds()`; an event named `cueN` is what cue N plays. The default is
-        empty: the host then makes one spatial event per cue."""
+        are `cue1`, `cue2`, ... for the clips of `sounds()`; an event named `cueN` is what cue N plays, unless `cue_names()`
+        names another. The default is empty: the host then makes one spatial event per cue."""
         return String()
 
     def transition(mut self, reduce_motion: Bool) -> SIMD[DType.float32, 8]:

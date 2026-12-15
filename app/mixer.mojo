@@ -703,6 +703,27 @@ struct Mixer(Movable):
         self.meter.feed(out, frames)
 
 
+def map_cue_events(mut mixer: Mixer, names: List[String], count: Int) raises -> List[Int]:
+    """The mixer event each game cue plays, by cue number (index 0 is unused: cues start at 1), for cues 1 .. `count`.
+
+    Cue N plays the event `names[N - 1]` when the game names it (`GameMode.cue_names`), else the event `cueN`. A missing
+    `cueN` gets a default spatial event on the clip `cueN` (a game that gives only `sounds()`); a missing named event gets
+    none. -1: no event, or the event still waits for its clips (#390); run again when clips arrive."""
+    var ids = List[Int]()
+    ids.append(-1)
+    for i in range(count):
+        var named = i < len(names) and names[i].byte_length() > 0
+        var name = names[i] if named else "cue" + String(i + 1)
+        if not named and mixer.event_id(name) < 0 and not mixer.is_waiting(name) and mixer.clip_id(name) >= 0:
+            var ev = AudioEvent(name)
+            ev.clip_names.append(name)
+            ev.spatial = True
+            ev.min_distance = 8.0
+            _ = mixer.add_event(ev^)
+        ids.append(mixer.event_id(name))
+    return ids^
+
+
 def _gain_db(g: Float32) -> Float32:
     if g >= 1.0:
         return 0.0

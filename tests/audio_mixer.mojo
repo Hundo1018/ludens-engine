@@ -8,7 +8,7 @@ from audio_assets import load_music, lsound_to_mono, parse_music
 from audio_event import AudioEvent, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_UI, BUS_VOICE, parse_events
 from audio_math import Rng, db_to_gain
 from loudness import LUFS_FLOOR, LoudnessMeter
-from mixer import MAX_VOICES, Mixer
+from mixer import MAX_VOICES, Mixer, map_cue_events
 from music import MusicTrack
 
 comptime RATE = 48000
@@ -822,6 +822,73 @@ def two_clip_event(name: String, a: String, b: String) -> AudioEvent:
     return e^
 
 
+def ids_text(ids: List[Int]) -> String:
+    var t = String()
+    for i in ids:
+        t += String(i) + " "
+    return t^
+
+
+def test_cue_names(mut c: Check) raises:
+    """#390: a game names the event of each cue (GameMode.cue_names), for events whose clips are files (Ember)."""
+    # no names: cue N plays `cueN`, a default spatial event made on clip `cueN`
+    var m = Mixer(RATE, 7)
+    for i in range(3):
+        _ = m.add_clip("cue" + String(i + 1), constant_clip(100, 0.1))
+    var ids = map_cue_events(m, List[String](), 3)
+    c.ok(ids_text(ids) == "-1 0 1 2 " and m.event_id("cue3") == 2 and m.events[2].spatial, "cue names: none given: cue1..cue3 default events: " + ids_text(ids))
+    c.ok(ids_text(map_cue_events(m, List[String](), 3)) == "-1 0 1 2 " and len(m.events) == 3, "cue names: mapping again adds nothing")
+    var none = Mixer(RATE, 7)
+    c.ok(ids_text(map_cue_events(none, List[String](), 0)) == "-1 ", "cue names: no cues: only the unused 0")
+
+    # named events: waiting, registered, an empty name, an unknown name, one cue past the list
+    var n = Mixer(RATE, 7)
+    _ = n.add_clip("cue2", constant_clip(100, 0.1))
+    _ = n.add_clip("cue5", constant_clip(100, 0.1))
+    _ = n.add_event_later(event("jump", "jump"))
+    _ = n.add_clip("s", constant_clip(100, 0.2))
+    _ = n.add_event_later(event("step", "s"))
+    var names = List[String]()
+    for s in ["jump", "", "step", "nope"]:
+        names.append(s)
+    ids = map_cue_events(n, names, 5)
+    c.ok(ids_text(ids) == "-1 -1 1 0 -1 2 ", "cue names: jump waits (-1), cue2 default, step, unknown -1, cue5 default: " + ids_text(ids))
+    var before = len(n.events)
+    var unnamed = map_cue_events(n, List[String](), 7)
+    c.ok(unnamed[6] == -1 and unnamed[4] == -1 and len(n.events) == before, "cue names: a cue with no name and no clip `cueN` maps to -1, no event made")
+    c.ok(n.event_id("nope") == -1 and n.event_id("cue4") == -1, "cue names: an unknown name gets no event and no `cueN` stand-in")
+    _ = n.add_clip("jump", constant_clip(100, 0.3))
+    ids = map_cue_events(n, names, 5)
+    c.ok(ids[1] == n.event_id("jump") and ids[1] >= 0, "cue names: the clip arrives, mapping again gives jump its event: " + ids_text(ids))
+    var out = List[Float32]()
+    _ = n.play_event(ids[1], flat=True)
+    n.render(out, 256)
+    var loud = 0.0
+    for v in out:
+        loud = max(loud, Float64(abs(v)))
+    c.ok(loud > 0.0, "cue names: cue 1 now plays its named event")
+
+    # a name that is another cue's default name, two cues on one event, and many cues
+    var p = Mixer(RATE, 7)
+    var swap_names = List[String]()
+    for s in ["cue2", "cue2"]:
+        swap_names.append(s)
+    _ = p.add_clip("cue2", constant_clip(100, 0.1))
+    _ = p.add_event_later(event("cue2", "cue2"))
+    ids = map_cue_events(p, swap_names, 2)
+    c.ok(ids[1] == ids[2] and ids[1] == p.event_id("cue2") and p.event_id("cue1") == -1, "cue names: two cues on one event, no stand-in for cue1")
+    var q = Mixer(RATE, 7)
+    var many = List[String]()
+    for i in range(2000):
+        many.append("e" + String(i))
+        _ = q.add_event_later(event("e" + String(i), "shared"))
+    ids = map_cue_events(q, many, 2000)
+    c.ok(len(ids) == 2001 and ids[2000] == -1 and len(q.waiting) == 2000, "cue names: 2000 named cues, all waiting on one clip")
+    _ = q.add_clip("shared", constant_clip(50, 0.1))
+    ids = map_cue_events(q, many, 2000)
+    c.ok(ids[1] == 0 and ids[2000] == 1999, "cue names: one clip registers all 2000, in order")
+
+
 def test_waiting(mut c: Check) raises:
     """#390: events that name clips not registered yet wait for them (add_event_later) instead of failing."""
     # events before clips: a two-clip event waits after the first clip and is registered by the second
@@ -930,6 +997,7 @@ def main() raises:
     test_assets(c)
     test_limiter(c)
     test_waiting(c)
+    test_cue_names(c)
     print("audio_mixer:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:
         raise Error("audio_mixer: failed checks")

@@ -44,6 +44,12 @@ when its last clip arrives (#390). A cue mapped to a waiting event plays nothing
 event and its missing clips, and the shell prints them when the game starts. `Mixer.add_event` (and an `.audio` file
 through `app_load_audio`) still refuses an unknown clip.
 
+Cue N plays the event `cueN` unless the game names its events: `GameMode.cue_names()` lists the event of each cue (cue 1
+plays `cue_names()[0]`), for a game whose events are named for what they are (`step`, `hit`) and whose clips come as files
+rather than from `sounds()` (ludens-playground's Ember). The shell maps the cues once the game starts and again whenever a
+clip arrives (`map_cue_events` in `app/mixer.mojo`); a named event that does not exist, or a `cueN` with no clip of that
+name, maps to nothing.
+
 ## Buses and ducking
 
 Six buses (Master, Music, Sfx, Ambience, Ui, Voice) have a volume in dB and a mute (`app_set_bus`; `stats.setBus` in the
