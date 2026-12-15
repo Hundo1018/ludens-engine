@@ -139,6 +139,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `game/action_map.mojo`, `game/controls.mojo`, `game/data/demo.actions`, `game/input_strings.mojo`, `app/profile.mojo` | Input actions by intent, analog sticks, rebinding with conflicts, the saved profile, the input buffer, prompts: `docs/input.md` (#117). Test: `pixi run -e wasm test-game`, `test-input`. |
 | `game/access.mojo`, `game/captions.mojo`, `game/camera_shake.mojo`, `game/access_filters.mojo`, `app/access_host.mojo`, `app/access_post.mojo` | Accessibility: captions, text scale, camera shake and reduce motion, flash limiter, colour-blind stages, volume per bus, mono, one profile file: `docs/accessibility.md` (#118). Test: `pixi run -e wasm test-access`, `test-access-gpu`, `test-access-app`. |
 | `game/table.mojo`, `game/tuning.mojo`, `game/tuning_panel.mojo`, `game/data/` | Data tables with a schema, live tuning and its panel (F2 in the demo game), `ludens check` / `ludens tune` on tables: `docs/data-tables.md` (#119). Test: `pixi run -e wasm test-tables`, `tuning-web`. |
+| `scripts/scene_merge.py` | `ludens merge`: the key-wise three-way merge of scenes, tables and schemas, the git merge driver `ludens new` installs (#125, `docs/scene-format.md` §5). Test: `pixi run -e wasm test-merge`. |
 | `scripts/ludens.py`, `scripts/build_core.py` | The `ludens` command line and the build of the native core. |
 | `tests/test_cli.py` | The command line end to end, across processes. |
 | `scripts/check_layout.py` | The directory rules below, as a check with a selftest. |
@@ -268,8 +269,20 @@ collision bake) imports again only the assets whose bytes or settings changed. A
 
 `ludens build --target native` compiles the same `build/app.wasm` through wasm2c and clang (`scripts/w2c_host.py`,
 [docs/native-shell.md](docs/native-shell.md)) into `build/native/app_native`, with the scene's packed assets and
-`MANIFEST.sha256`. It is headless (no window, no GPU, no sound device yet) and the module does not read the packed
-assets yet, on the web either: `assets/index.txt` is where a loader will start. `ludens build --target android` builds the player app and
+`MANIFEST.sha256`. It is headless (no window, no GPU, no sound device yet). Every target loads the packed assets at start
+(#12): the web shell (`shell/web/app.ts`), the native probe (`shell/native/w2c_host.c` `load_pack`, from `assets/` beside the
+executable or `LUDENS_ASSETS`), Android (`assets/pack/`) and node (`scripts/game_node.mjs` with `LUDENS_ASSETS`) read
+`assets/index.txt` and hand each `.lmesh` to `app_load_mesh` and each `.lsound` / `.mp3` / `.flac` to `app_load_audio` as
+`<name>.<kind>`. `app_load_mesh` reads and checks the file (`game/lmesh.mojo`), registers the draw mesh with the game's
+renderers as mesh_id 2 + n, and calls `GameMode.on_mesh(name, mesh_id, mesh)`: the game draws it with a `DrawItem`'s
+`mesh_id` and gives `mesh.col_pos` / `col_idx` (the baked collision mesh) to its physics world; the demo game stands each
+mesh behind the crates as a static triangle mesh. `app_mesh_scene_hash` hashes the meshes and their draw items, and
+`tests/test_build_native.py` compares it and the world hash between native and node, with a pack, without one, with a
+changed mesh and with seven broken files (refused and counted, no crash). `pixi run -e wasm test-lmesh` checks the reader on its own (27 checks:
+every malformed header and array, computed normals, a 2,000,000-triangle grid read in about 100 ms), and
+`pixi run -e wasm pack-frame` packs a project, draws a frame natively on wgpu-native (lavapipe) with the pack and without
+it, and requires the two to differ and two runs with the pack to give the same frame (measured: 574 of 307,200 pixels
+differ, the terrain patch between the crates and the pillars). `ludens build --target android` builds the player app and
 its signed bundle with the same packed assets as `assets/pack/`; `target-parity` checks that the packed game gives the
 same world hash after 240 and 300 frames in Chrome, Firefox, native and node, and CI adds the Android emulator.
 

@@ -80,6 +80,9 @@ const wsUrl = params.get("ws") ?? (/^net.*:(\d+)$/.exec(params.get("selftest") ?
 // ?services=fake answers the store, ad, Play Games and review requests with shell/web/services_fake.mjs (docs/store-ads.md);
 // its controls (answerNext, completePending, cancel, expire, failNextLoad, state) are window.ludensServices.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+// #147: ?collector=<url> is where telemetry batches and crash reports are POSTed (docs/telemetry.md). A page without one sends
+// nothing and never shows the consent screen; a game's own page sets its collector here.
+const collectorUrl = params.get("collector") ?? "";
 const fakeServices = params.get("services") === "fake" ? (push: any) => ((window as any).ludensServices = createFakeServices(push, { overlay: domAdOverlay() })) : null;
 
 async function boot(canvas: HTMLCanvasElement) {
@@ -91,14 +94,26 @@ async function boot(canvas: HTMLCanvasElement) {
   ]);
   const wrt = new Runtime(layout, enums);
   // #147: a throw out of app_frame is written as a crash report (shell/web/crash_host.mjs) when the module has armed one.
-  let osHost = undefined as { crash: { capture(e: unknown): Promise<Uint8Array | null> } } | undefined;
+  let osHost = undefined as { crash: { capture(e: unknown): Promise<Uint8Array | null> }; telemetry: object } | undefined;
   // wgpu's createImports returns the flat env table; the shared host wants {namespace: table}.
-  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }), services: fakeServices }))] });
+  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }), services: fakeServices, collector: collectorUrl || null }))] });
   wrt.attach(rt);
   const x = rt.exports as unknown as AppExports;
   const [sel, len] = rt.str_in("#" + canvas.id);
   const app = x.app_init(sel, len, canvas.width, canvas.height);
   if (app === 0n) throw new Error("app_init failed");
+  // #147: the build id telemetry and crash reports carry: the first 16 hex digits of app.wasm's SHA-256, the key its source map
+  // is kept under (scripts/wasm_sourcemap.py). No crypto.subtle (a plain-http page that is not localhost): "unknown".
+  try {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const id = new TextEncoder().encode(Array.from(digest.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join(""));
+    const ip = rt.alloc(id.length);
+    rt.put(ip, id);
+    x.app_set_build_id(app, ip, BigInt(id.length));
+    rt.free(ip);
+  } catch (e) {
+    console.warn("build id not set: " + String(e));
+  }
   // #116: the HUD's SDF font (assets/fonts, copied to ./font.lfont by build_web.py), loaded only for the game: ?selftest and
   // ?demo pages draw no text and do not fetch it (except ?selftest=uicount-N, which counts the text pass too). A failed load is
   // logged and the game runs without text.
@@ -145,6 +160,44 @@ async function boot(canvas: HTMLCanvasElement) {
       console.warn("music not loaded: " + String(e));
     }
   }
+  // #12: the scene's packed assets (`ludens pack`, or `ludens build --target web` in a project): assets/index.txt has one
+  // `<name> <file> <bytes>` line per asset. A .lmesh goes through app_load_mesh (its mesh_id is 2 + its place among the
+  // meshes; GameMode.on_mesh hears it), a .lsound / .mp3 / .flac through app_load_audio as `<name>.<kind>`; other kinds are
+  // skipped. No index (a build outside a project) is not an error; ?nopack skips it (to compare a frame without the pack).
+  // shell/native/w2c_host.c load_pack does the same.
+  const packed = { meshes: 0, sounds: 0, skipped: 0, failed: 0 };
+  if (!location.search.includes("selftest") && !location.search.includes("demo") && !params.has("nopack")) {
+    const res = await fetch("./assets/index.txt").catch(() => null);
+    if (res && res.ok) {
+      for (const line of (await res.text()).split("\n").filter(Boolean)) {
+        const [name, file, bytes] = line.split(" ");
+        const kind = file.slice(file.lastIndexOf(".") + 1);
+        const mesh = kind === "lmesh", sound = kind === "lsound" || kind === "mp3" || kind === "flac";
+        if (!mesh && !sound) { packed.skipped++; continue; }
+        try {
+          const r = await fetch("./assets/" + file);
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          const data = new Uint8Array(await r.arrayBuffer());
+          if (data.length !== Number(bytes)) throw new Error(data.length + " bytes, the index says " + bytes);
+          if (mesh) {
+            const n = new TextEncoder().encode(name), np = toWasm(n), dp = toWasm(data);
+            const id = x.app_load_mesh(app, np, BigInt(n.length), dp, BigInt(data.length));
+            rt.free(np); rt.free(dp);
+            if (id < 0) throw new Error("app_load_mesh returned " + id);
+            packed.meshes++;
+          } else {
+            sendAudio(name + "." + kind, data);
+            packed.sounds++;
+          }
+        } catch (e) {
+          packed.failed++;
+          console.warn("packed asset " + name + " (" + file + ") not loaded: " + String(e));
+        }
+      }
+    }
+  }
+  Object.defineProperty(stats, "packed", { value: packed, enumerable: false, configurable: true });
+  Object.defineProperty(stats, "meshSceneHash", { value: () => BigInt.asUintN(64, x.app_mesh_scene_hash(app)).toString(), enumerable: false, configurable: true });
   // #370: the licenses screen (ui/licenses.mojo) shows what build_web.py writes beside the page: THIRD_PARTY_NOTICES.txt, then the
   // font's and the music's own license files. The demo opens it with L, Select or the pad's (c) button (game/data/demo.actions
   // `licenses`); a game opens it with GameMode.licenses_request. A file that is missing is skipped and logged.
@@ -244,6 +297,8 @@ async function boot(canvas: HTMLCanvasElement) {
     });
     Object.defineProperty(stats, "attach", { value: attach(attachUrl, session, { log: (m: string) => console.log(m) }).stats, enumerable: false });
   }
+  // #147: what the collector import has sent (shell/web/telemetry_host.mjs status), for the checks (scripts/telemetry_web.py)
+  if (osHost) Object.defineProperty(stats, "telemetry", { value: osHost.telemetry, enumerable: false });
   if (location.search.includes("offscreen") && !location.search.includes("selftest")) x.app_offscreen(app, 1); // headless Chrome: never draw to the canvas
   // Non-enumerable: bigint is not JSON-serialisable and the automated checks stringify window.shell.
   // Read one frame back through wgpu's FrameCapture (rendered into an app-owned target; see app/main.mojo).
@@ -283,6 +338,7 @@ const DEFAULT_PAD: PadLayout = {
     { id: "pause", key: vpadButton(9), label: "II", size: 44, at: { right: 12, top: 12 } },
     { id: "restart", key: vpadButton(3), label: "R", size: 44, at: { right: 68, top: 12 } },
     { id: "licenses", key: vpadButton(8), label: "\u00a9", size: 44, at: { right: 124, top: 12 } },
+    { id: "privacy", key: vpadButton(10), label: "i", size: 44, at: { right: 180, top: 12 } },
   ],
   look: {},
 };
@@ -329,6 +385,16 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     axis: (axis, value) => { logged(`a${axis}=${value}`); sink.axis!(VPAD_DEVICE, axis, value); },
     look: (dx, dy) => { logged("look"); sink.look(dx, dy); },
     lookEnd: () => { logged("end"); sink.lookEnd(); },
+    // #147: a tap on open screen is a left click at the finger (pressed now, let go 50 ms later so a frame sees it held)
+    tap: (clientX, clientY) => {
+      logged("tap");
+      const r = canvas.getBoundingClientRect();
+      vx = ((clientX - r.left) * canvas.width) / (r.width || canvas.width);
+      vy = ((clientY - r.top) * canvas.height) / (r.height || canvas.height);
+      send(EV.CURSOR_POS, 0, 0, 0, vx, vy, inputMs());
+      send(EV.MOUSE_BUTTON, 0, ACTION.DOWN, 0, vx, vy, inputMs());
+      setTimeout(() => send(EV.MOUSE_BUTTON, 0, ACTION.UP, 0, vx, vy, inputMs()), 50);
+    },
   }, location.search.includes("touch"));
   const pads = new Map<number, PadInput>();
   canvas.style.touchAction = "none"; // a drag on the canvas is input, not a page scroll

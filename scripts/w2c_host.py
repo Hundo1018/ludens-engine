@@ -43,6 +43,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "w2c"
 HOST_C = ROOT / "shell" / "native" / "w2c_host.c"
+# wasm2c's runtime calls w2c_host.c's trap handler, which takes the native stack for the crash report (#147); every unit that
+# links w2c_host.c and wasm-rt-impl.c is compiled with it, the bench (its own host) without.
+TRAP_DEF = "-DWASM_RT_TRAP_HANDLER=ludens_trap_handler"
 DEPS = ROOT / "build" / "deps"
 WABT_VERSION = "1.0.41"
 WGPU_NATIVE_VERSION = "29.0.1.1"  # same pin as wgpu-mojo pixi.toml
@@ -153,7 +156,7 @@ def build(wasm: Path, range_check: bool, host_c: Path = HOST_C, out: Path = OUT,
     clang = shutil.which("clang", path=str(Path(sys.executable).parent)) or "clang"
     base = [clang, *CFLAGS, f"-I{out}", f"-I{wabt / 'include'}", f"-I{wabt / 'share/wabt/wasm2c'}",
             f"-I{DEPS / 'wgpu-mojo/ffi/include'}",
-            f"-I{ROOT / 'shell/native'}", *(["-DW2C_GPU"] if gpu else [])]
+            f"-I{ROOT / 'shell/native'}", *(["-DW2C_GPU"] if gpu else []), *([TRAP_DEF] if host_c == HOST_C else [])]
     t0 = time.perf_counter()
     sh([*base, "-c", str(c), "-o", str(out / "app.o")])
     cc_s = time.perf_counter() - t0
@@ -164,7 +167,7 @@ def build(wasm: Path, range_check: bool, host_c: Path = HOST_C, out: Path = OUT,
         sh([*base, "-c", str(src), "-o", str(objs[-1])])
     exe = out / "app_native"
     libs = [f"-L{wabt / 'lib'}", "-lwgpu_native", f"-Wl,-rpath,{wabt / 'lib'}"] if gpu else []
-    sh([clang, *map(str, objs), *libs, "-lm", "-o", str(exe)])
+    sh([clang, *map(str, objs), *libs, "-lm", "-ldl", "-o", str(exe)])
     return {"wasm_bytes": wasm.stat().st_size, "c_bytes": c.stat().st_size, "c_lines": c.read_text().count("\n"),
             "wasm2c_s": w2c_s, "clang_module_s": cc_s, "object_bytes": (out / "app.o").stat().st_size,
             "exe_bytes": exe.stat().st_size, "fixed_decls": fixed, "stubbed_imports": stubbed,
@@ -200,13 +203,13 @@ def android_build(range_check: bool) -> dict:
     for abi, triple in ANDROID_ABIS.items():
         d = OUT / "android" / abi
         d.mkdir(parents=True, exist_ok=True)
-        cc = [str(bin_ / f"{triple}{ANDROID_API}-clang"), "-O3", "-ffp-contract=off", "-w", f"-I{OUT}", f"-I{wabt / 'include'}", f"-I{rt}"]
+        cc = [str(bin_ / f"{triple}{ANDROID_API}-clang"), "-O3", "-ffp-contract=off", "-w", TRAP_DEF, f"-I{OUT}", f"-I{wabt / 'include'}", f"-I{rt}"]
         objs, t0 = [], time.perf_counter()
         for src in (OUT / "app.c", rt / "wasm-rt-impl.c", rt / "wasm-rt-mem-impl.c", HOST_C, OUT / "stubs.c"):
             objs.append(d / (src.stem + ".o"))
             sh([*cc, "-c", str(src), "-o", str(objs[-1])])
         exe = d / "app_native"
-        sh([*cc, *map(str, objs), "-lm", "-llog", "-o", str(exe)])  # -llog: host_write goes to logcat
+        sh([*cc, *map(str, objs), "-lm", "-ldl", "-llog", "-o", str(exe)])  # -llog: host_write goes to logcat
         aligns = re.findall(r"^\s*LOAD\s.*\s(0x[0-9a-f]+)$", sh([str(bin_ / "llvm-readelf"), "-lW", str(exe)]), re.M)
         res[abi] = {"exe_bytes": exe.stat().st_size, "compile_s": time.perf_counter() - t0,
                     "load_align": sorted({int(x, 16) for x in aligns})}
@@ -321,7 +324,8 @@ def os_probe_c(out: Path, gpu: bool = False) -> Path:
 
 def check_crash_report(data: bytes, context: bytes) -> list[str]:
     """Problems with a crash report file (platform/crash_report.mojo, encodeCrash in shell/web/crash_host.mjs): magic,
-    format, the context bytes as armed, a reason, the frame count, and the trailing FNV-1a 64 checksum."""
+    format, the context bytes as armed, a reason, at least 3 native frames each naming its object file, and the trailing
+    FNV-1a 64 checksum."""
     import struct
     bad = []
     if len(data) < 8 + len(context) + 4 + 8:
@@ -336,8 +340,23 @@ def check_crash_report(data: bytes, context: bytes) -> list[str]:
     reason = data[at + 2:at + 2 + rl].decode("utf-8", "replace")
     at += 2 + rl
     (frames,) = struct.unpack_from("<H", data, at)
-    if not reason.startswith("wasm trap: ") or frames != 0 or at + 2 + 8 != len(data):
-        bad.append(f"crash report reason {reason!r}, {frames} frames, {len(data) - at - 2} bytes after them")
+    at += 2
+    # the native stack (ludens_trap_handler, #147): func_index 0xffffffff, offset, line 0, column 0, file, symbol
+    files = []
+    for _ in range(frames):
+        if at + 16 + 2 > len(data) - 8:
+            break
+        fi, _off, line, col = struct.unpack_from("<IIII", data, at)
+        at += 16
+        (fl,) = struct.unpack_from("<H", data, at)
+        files.append((fi, line, col, data[at + 2:at + 2 + fl].decode("utf-8", "replace")))
+        at += 2 + fl
+        (nl,) = struct.unpack_from("<H", data, at)
+        at += 2 + nl
+    native_ok = len(files) == frames and all(fi == 0xFFFFFFFF and line == 0 and col == 0 and f for fi, line, col, f in files)
+    if not reason.startswith("wasm trap: ") or frames < 3 or not native_ok or at + 8 != len(data):
+        bad.append(f"crash report reason {reason!r}, {frames} frames ({len(files)} read, native {native_ok}), "
+                   f"{len(data) - at - 8} bytes after them")
     h = 0xCBF29CE484222325
     for b in data[:-8]:
         h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
@@ -357,14 +376,14 @@ def os_probe() -> dict:
     wabt = wabt_prefix()
     rt = wabt / "share/wabt/wasm2c"
     clang = shutil.which("clang", path=str(Path(sys.executable).parent)) or "clang"
-    cc = [clang, *CFLAGS, f"-I{OUT}", f"-I{out}", f"-I{wabt / 'include'}", f"-I{rt}", f"-I{ROOT / 'shell/native'}"]
+    cc = [clang, *CFLAGS, TRAP_DEF, f"-I{OUT}", f"-I{out}", f"-I{wabt / 'include'}", f"-I{rt}", f"-I{ROOT / 'shell/native'}"]
     need = [OUT / n for n in ("app.o", "stubs.o", "wasm-rt-impl.o", "wasm-rt-mem-impl.o")]
     if not all(p.is_file() for p in need):
         sys.exit("--os-probe links build/w2c/app.o: run `pixi run -e wasm w2c-host` first")
     sh([*cc, "-c", str(osp), "-o", str(out / "osp.o")])
     sh([*cc, "-c", str(ROOT / "shell/native/w2c_os_probe_main.c"), "-o", str(out / "main.o")])
     exe = out / "os_probe"
-    sh([*cc, str(out / "osp.o"), str(out / "main.o"), *map(str, need), "-lm", "-o", str(exe)])
+    sh([*cc, str(out / "osp.o"), str(out / "main.o"), *map(str, need), "-lm", "-ldl", "-o", str(exe)])
     files = out / "files"
     shutil.rmtree(files, ignore_errors=True)
     files.mkdir()
@@ -402,14 +421,14 @@ def os_input() -> dict:
     fix_w2c_decls(out / "oip.c")
     rt = wabt / "share/wabt/wasm2c"
     clang = shutil.which("clang", path=str(Path(sys.executable).parent)) or "clang"
-    cc = [clang, *CFLAGS, f"-I{OUT}", f"-I{out}", f"-I{wabt / 'include'}", f"-I{rt}", f"-I{ROOT / 'shell/native'}"]
+    cc = [clang, *CFLAGS, TRAP_DEF, f"-I{OUT}", f"-I{out}", f"-I{wabt / 'include'}", f"-I{rt}", f"-I{ROOT / 'shell/native'}"]
     need = [OUT / n for n in ("app.o", "stubs.o", "wasm-rt-impl.o", "wasm-rt-mem-impl.o")]
     if not all(p.is_file() for p in need):
         sys.exit("--os-input links build/w2c/app.o: run `pixi run -e wasm w2c-host` first")
     sh([*cc, "-c", str(out / "oip.c"), "-o", str(out / "oip.o")])
     sh([*cc, "-c", str(ROOT / "shell/native/w2c_os_input_main.c"), "-o", str(out / "main.o")])
     exe = out / "os_input"
-    sh([*cc, str(out / "oip.o"), str(out / "main.o"), *map(str, need), "-lm", "-o", str(exe)])
+    sh([*cc, str(out / "oip.o"), str(out / "main.o"), *map(str, need), "-lm", "-ldl", "-o", str(exe)])
     files = out / "files"
     shutil.rmtree(files, ignore_errors=True)
     files.mkdir()
@@ -418,6 +437,99 @@ def os_input() -> dict:
     line = next((ln for ln in p.stdout.splitlines() if ln.startswith("LUDENS_OS_INPUT ")), None)
     res = json.loads(line[16:]) if line else {}
     res["problems"] = [] if p.returncode == 0 and line else [f"os_input failed (exit {p.returncode})"]
+    return res
+
+
+TEL_PHASES = (("crash", 70, "signal SIGSEGV at 0x"), ("launch", 0, None), ("fault", -11, "signal SIGSEGV at "), ("launch", 0, None),
+              ("abort", -6, "signal SIGABRT at "), ("launch", 0, None))
+
+
+def telemetry(wasm: Path) -> dict:
+    """#147 on the native shell: shell/native/w2c_host.c's LUDENS_TEL_PHASE launches over one files directory and one
+    collector directory. The console's `crash` (a load at wasm address 2^36: a SIGSEGV inside app_frame, since this build
+    has no bounds checks, then a trap), a SIGSEGV in the host's C and an abort() each leave the armed report on disk with
+    the native stack; the next launch sends exactly those bytes and empties the slot. Each report is
+    read with scripts/telemetry_read.py and its frames named with scripts/native_stack.py from the executable."""
+    import native_stack
+    import telemetry_read
+    out = OUT / "telemetry"
+    b = build(wasm, False, out=out)
+    exe = out / "app_native"
+    files, coll = out / "files", out / "collector"
+    for d in (files, coll):
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+    env = {**os.environ, "LUDENS_FILES_ROOT": str(files), "LUDENS_COLLECTOR_DIR": str(coll)}
+    slot = files / "saves/crash/pending"
+    res: dict = {"exe_bytes": b["exe_bytes"], "phases": [], "problems": []}
+    bad = res["problems"]
+    pending = None
+
+    def on_disk() -> bool:  # the module empties the slot after sending (a zero-byte file)
+        return slot.is_file() and slot.stat().st_size > 0
+
+    for phase, want_exit, reason in TEL_PHASES:
+        before = set(coll.glob("*.bin"))
+        p = subprocess.run([str(exe)], env={**env, "LUDENS_TEL_PHASE": phase}, capture_output=True, text=True, check=False)
+        info = next((json.loads(ln[11:]) for ln in p.stdout.splitlines() if ln.startswith("LUDENS_TEL ")), None)
+        new = sorted(set(coll.glob("*.bin")) - before)
+        msgs = [telemetry_read.decode(f.read_bytes()) for f in new]
+        sent = [f for f, m in zip(new, msgs, strict=True) if m["type"] == "crash"]
+        row = {"phase": phase, "exit": p.returncode, "batches": sum(m["type"] == "batch" for m in msgs),
+               "events": sum(len(m["events"]) for m in msgs if m["type"] == "batch"), "reports_sent": len(sent),
+               "slot_after": on_disk(), "upload": info and info.get("upload")}
+        print(f"{phase}: exit {p.returncode}, {row['batches']} batches ({row['events']} events), {len(sent)} reports sent, "
+              f"report on disk after: {row['slot_after']}")
+        if p.returncode != want_exit:
+            bad.append(f"{phase}: exit {p.returncode}, want {want_exit}; {p.stderr.strip()[-300:]}")
+        trap = next((ln for ln in p.stderr.splitlines() if ln.startswith("trap in app_frame: ")), None)
+        row["trap"] = trap
+        # the console's crash is a SIGSEGV inside app_frame: the host names the signal, not wasm2c's trap for it
+        if phase == "crash" and (not trap or not trap.startswith("trap in app_frame: SIGSEGV;")):
+            bad.append(f"crash: the trap line does not name the signal: {trap}")
+        if reason:
+            if not on_disk():
+                bad.append(f"{phase}: no report on disk")
+                pending = None
+            else:
+                pending = slot.read_bytes()
+                rep = telemetry_read.decode(pending)
+                rep_path = out / f"report_{phase}.bin"
+                rep_path.write_bytes(pending)
+                named = native_stack.name_frames(rep, exe)
+                # Mojo's mangled names run to kilobytes: the first 60 characters say which function
+                names = [f"{f['file']}:{f['name'][:60]}" for f in rep["frames"]]
+                row.update(reason=rep["reason"], frames=len(rep["frames"]), named=named, names=names[:12],
+                           log=rep["log"][-3:], report_bytes=len(pending))
+                print(f"  reason {rep['reason']!r}, {len(rep['frames'])} native frames, {named} named in the executable:")
+                for n_ in names[:10]:
+                    print("   ", n_)
+                if not rep["reason"].startswith(reason) or (phase == "crash" and "(wasm address 0x1000000000" not in rep["reason"]):
+                    bad.append(f"{phase}: reason {rep['reason']!r}")
+                # the innermost frame is the faulting instruction (the handler's own frames are dropped)
+                first = {"crash": "app_native:w2c_app_", "fault": "app_native:telemetry_main", "abort": "libc"}[phase]
+                if not names or not names[0].startswith(first):
+                    bad.append(f"{phase}: innermost frame {names[:1]}, want {first}*")
+                if named < 3 or not any("telemetry_main" in n_ for n_ in names):
+                    bad.append(f"{phase}: {named} named frames, telemetry_main not among them")
+                if phase == "crash" and not any("console: crash" in ln for ln in rep["log"]):
+                    bad.append(f"crash: last log lines {rep['log'][-3:]}")
+                if not rep["blackbox"]:
+                    bad.append(f"{phase}: empty black box")
+        else:
+            if pending is None:
+                bad.append("launch without a report before it")
+            elif len(sent) != 1 or sent[0].read_bytes() != pending:
+                bad.append(f"launch: {len(sent)} reports sent, same bytes as on disk: {bool(sent) and sent[0].read_bytes() == pending}")
+            if on_disk():
+                bad.append("launch: the report is still on disk after sending")
+            pending = None
+        res["phases"].append(row)
+    ids = {m["install_id"] for f in coll.glob("*.bin") for m in [telemetry_read.decode(f.read_bytes())]}
+    res["install_ids"] = len(ids)
+    if len(ids) != 1:
+        bad.append(f"{len(ids)} install ids over the launches")
+    print("telemetry:", "ok" if not bad else "; ".join(bad))
     return res
 
 
@@ -464,6 +576,8 @@ def main() -> int:
                     "two processes over one files directory); links the app objects of an earlier run")
     ap.add_argument("--os-input", action="store_true", help="only the directory list, dialog and text input imports "
                     "(app/os_input_probe.mojo, tests/test_os_input.mjs's checks); links the app objects of an earlier run")
+    ap.add_argument("--telemetry", action="store_true", help="only the #147 crash and telemetry launches (a wasm trap, a "
+                    "SIGSEGV and an abort, each sent by the next launch)")
     ap.add_argument("--adb", choices=sorted(ANDROID_ABIS), help="with --expect: run that ABI's executable through adb")
     ap.add_argument("--touch", type=Path, help="only the touch script (tests/data/touch/*.txt) through app_touch: the module "
                     "(--wasm, default build/editor.wasm) under wasm2c and under node must make the same touch report")
@@ -474,6 +588,10 @@ def main() -> int:
     if a.os_probe:
         r = os_probe()
         (OUT / "os_probe" / "report.json").write_text(json.dumps(r, indent=1))
+        return 1 if r["problems"] else 0
+    if a.telemetry:
+        r = telemetry(a.wasm)
+        (OUT / "telemetry" / "report.json").write_text(json.dumps(r, indent=1))
         return 1 if r["problems"] else 0
     if a.os_input:
         r = os_input()

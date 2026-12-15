@@ -23,7 +23,14 @@ if [ "${LUDENS_CONFIG:-debug}" = "release" ]; then
   CONFIG_LIB=(--lib build/config-release)
 fi
 
+# LUDENS_WASM_DEBUG=line-tables: DWARF line tables in the module, for a source map of crash stacks (scripts/wasm_sourcemap.py,
+# docs/telemetry.md; scripts/telemetry_web.py --map).
+DEBUG_ARGS=()
+if [ -n "${LUDENS_WASM_DEBUG:-}" ]; then
+  DEBUG_ARGS=(--debug "$LUDENS_WASM_DEBUG")
+fi
+
 python3 -m ludens_wasm_rt.build_wasm \
   --lib "$ENGINE" --lib "$WGPU" --lib "$MA" --lib . "${CONFIG_LIB[@]}" \
   -I "$ENGINE" -I "$WGPU" -I "$MA" -I "$MA/examples/web" -I . -I "$SHELL_GAME" \
-  app/main.mojo -o "$OUT" --export 'app_*'
+  app/main.mojo -o "$OUT" --export 'app_*' "${DEBUG_ARGS[@]}"

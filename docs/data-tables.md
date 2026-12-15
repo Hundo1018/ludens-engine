@@ -31,9 +31,8 @@ weapons.sword.tint = 0.5 0.5 0.75
   ordered by its numeric value (`2` before `10`; `2.5` between `2` and `3`), so an element can be inserted without
   renumbering. Two indexes with the same value are an error.
 - The file name is the table name: `weapons.table` holds table `weapons` and sits beside `weapons.schema`.
-- Because each value is one row with its whole key, a diff or a merge works on rows exactly as for a scene. The
-  key-wise merge driver (`ludens merge`, scene format §5) is #125 and is not in this repository yet; until then git's
-  line merge applies, which conflicts when two people insert rows at the same place.
+- Because each value is one row with its whole key, a diff or a merge works on rows exactly as for a scene, through
+  the same key-wise merge driver (`ludens merge`, `scripts/scene_merge.py`, scene format §5). See "Merging" below.
 
 Values use the lexical forms of the scene format (§3a): `true` / `false`, numbers, `"strings"` with `\"`, `\\` and `\n`
 as the only escapes, words, `@<16 hex digits>[:name]` for an asset, `none`, and `?` (a value still to be filled, always an
@@ -146,9 +145,30 @@ runs on a shared machine, so the range is the spread between them:
 The time per row stays within 30 % across a 100-fold size range inside one run. Not measured: the wasm64 build, and
 tables with list or vector fields.
 
+## Merging
+
+`*.table` and `*.schema` files merge key by key through `ludens merge`, the driver scenes use (#125; `docs/scene-format.md`
+§5). `ludens new` writes `.gitattributes` (`*.table merge=ludens-scene`, and `*.scene`, `*.rows`, `*.schema`), ignores
+`*.conflicts` in `.gitignore`, and sets the driver in git config when the project is in a git work tree; in a repository
+made later, `ludens merge --install` sets it.
+
+- An edit on one side is taken; the same edit on both sides once; a value changed two ways is a conflict on that key.
+- Rows the two sides insert at one place (a new entry each, list elements between the same two indexes) all merge;
+  git's line merge conflicts on these.
+- An entry is the rows `<table>.<entry>.*`. Deleting it on one side while the other changes or adds any row of it is a
+  conflict on the entry, not a fragment left behind.
+- Comments merge with the row after them; the header (`ludens-table 1 schema <n>`) is one more key.
+- On a conflict the table keeps ours' value, so it still loads, and `<file>.conflicts` lists each key with its base,
+  ours and theirs values. git marks the file as conflicted, and `ludens check` fails while the `.conflicts` file exists.
+
+Two list elements given the same index value in different spellings (`2.5` and `2.50`) are different keys to the
+merge; the table check then reports the duplicate index. Test: `pixi run -e wasm test-merge` (a `ludens new` project in
+git, `data/weapons.table` edited on two branches: git's line merge conflicts, `git merge` through the driver keeps every
+edit and the result passes `ludens check`; a real conflict leaves the `.conflicts` file and `ludens check` fails until it
+is resolved).
+
 ## Not done here
 
-- A merge driver for table files (#125); git's line merge applies.
 - Upgrade functions between schema versions; a version mismatch is an error.
 - Undo for table edits: `ludens tune` and the panel are not commands in `editor/command` (rule 2 in the README) because
   the editor's command layer edits a world, not a table; this waits for the editor panels (#10).

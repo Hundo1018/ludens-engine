@@ -60,6 +60,7 @@ or commit them.
 | Input: actions, rebinding, gamepad, touch, input buffer; raw fingers and gestures for a game that wants them | `docs/input.md` | `game/action_map.mojo`, `game/controls.mojo`, `shell/web/vpad.ts`; `GameMode.touch_input`, `game/touch.mojo`, `ui/gesture.mojo` (`GestureRecognizer.touch`) |
 | Character movement: walk, jump, coyote time, double jump, swim, ladders | core `gameplay/movement.mojo` docstring | core `gameplay/movement.mojo` (`Mover`), `gameplay/character.mojo` (`CharacterController`) |
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md`, `docs/audio-streaming.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound`; MP3 / FLAC music: `Mixer.add_stream`, `app_stream` |
+| Meshes from glTF at run time: import with a baked collision mesh, pack with the scene, load on every target, draw and collide | README "Assets" | `ludens import` / `pack` (`scripts/asset_pack.py`, `editor/importers.mojo`), `game/lmesh.mojo` (`LMesh`, `read_lmesh`), `GameMode.on_mesh`, `app_load_mesh`; the demo's use: `game/demo_mode.mojo` `on_mesh` |
 | Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`) |
 | Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
 | Rhythm games: audio clock, beat events, latency offsets and calibration, charts | `docs/rhythm.md` | `game/rhythm.mojo` (`BeatGrid`, `SongClock`, `TapCalibration`, `Chart`), `GameInput.audio` |
@@ -97,7 +98,7 @@ or commit them.
 | Live operations: signed remote config, A/B buckets, content packs, server check of a submitted run | `docs/live-ops.md` | `platform/live_ops.mojo`, `game/remote_config.mojo`, `game/score_check.mojo`, `shell/web/live_host.mjs`, `scripts/live_ops.py` |
 | Asset import rules (triangles, bones, texture size, names) and per-platform variants | `docs/asset-rules.md` | `scripts/assets/validate.py`, `asset_rules.toml` in the game |
 | Licenses of what a build ships (THIRD_PARTY_NOTICES.txt), the in-game licenses screen, Spine / DragonBones data | `docs/third-party.md` | `scripts/third_party.py`, `ui/licenses.mojo` (`LicensesView`), `GameMode.licenses_request`, `app_load_notices` |
-| Telemetry, crash reports | `docs/telemetry.md` | `platform/telemetry.mojo`, `platform/crash_report.mojo` |
+| Telemetry, crash reports, the consent screen | `docs/telemetry.md` | `GameMode.telemetry` (`game/telemetry_out.mojo`), `game/telemetry_host.mojo`, `ui/consent.mojo`, `platform/telemetry.mojo`, `platform/crash_report.mojo`, `scripts/telemetry_read.py` |
 | Fixed step, interpolation between ticks, pause states, slow motion | `docs/game-loop.md` | `game/game_loop.mojo` (`GameLoop`, `IntentLatch`, `InputLatch`, `History2D`); the shell runs it as `game/loop.mojo` (`FrameLoop`) over `GameMode.tick_dt` / `fixed_tick` / `fixed_tick_input` |
 | Bug reports that replay, playtest heatmaps, feedback prompts | `docs/playtest.md` | `game/bug_report.mojo`, `game/feedback.mojo`, `scripts/heatmap.py`; the editor's play: `editor/report.mojo` |
 | Store and privacy compliance: checklists per target, privacy inventory | `docs/compliance.md` | `compliance/*.toml`, `scripts/compliance.py` |
@@ -110,7 +111,7 @@ or commit them.
 | Screen transitions: fade, cross-fade, wipe | `docs/transitions.md` | `game/transition.mojo`, `app/transition_post.mojo` (`TransitionPost`), `GameMode.transition` |
 | Memory: wasm linear memory, peak, growth, bytes per asset kind; Aseprite import | `docs/memory.md` | `app/memory_report.mojo`, `app_memory_report`, `scripts/assets/convert_aseprite.py` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
-| Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |
+| Scene files; merging scenes and data tables key by key (the git merge driver) | `docs/scene-format.md` (the next format; only its merge driver is implemented, §5) | core `embed/scene_io.mojo`; `scripts/scene_merge.py` (`ludens merge`) |
 
 Save games have two layers. ludens-core's `gameplay/save.mojo` turns game state into bytes (`SaveWriter` sections
 matched by field name, `save_bodies` / `load_bodies` for body poses). This repo's `platform/save_store.mojo` stores

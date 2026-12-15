@@ -79,7 +79,7 @@ export function mountVirtualPad(canvas: HTMLCanvasElement, layout: PadLayout, si
     redraw.push(draw);
     draw();
     zone.addEventListener("pointerdown", (e) => {
-      if (!pad.stickDown(spec.id, e.pointerId, e.clientX, e.clientY)) return;
+      if (!pad.stickDown(spec.id, e.pointerId, e.clientX, e.clientY, e.timeStamp)) return;
       zone.setPointerCapture(e.pointerId);
       e.preventDefault();
       draw();

@@ -2,6 +2,8 @@
 // the game's numbers and whether the sound effects came out. usage: node game_node.mjs app.wasm host.mjs wgpu-dir ma-dir [stats-frames]
 // With stats-frames (scripts/frame_budget.py), that many more frames run after the scripted ones and the JSON also
 // carries app_frame_stats: per segment [avg, p50, p95, p99, max ns, frames it ran in] (app/frame_stats.mojo).
+// LUDENS_ASSETS=<dir with index.txt> (a `ludens pack` output's assets/) hands the packed assets over before the frames, as
+// shell/web/app.ts and shell/native/w2c_host.c load_pack do, and the JSON carries `packed` and `meshSceneHash` (#12).
 
 const [wasm, hostMjs, wgpuDir, maDir, statsFrames] = process.argv.slice(2);
 const { bootApp } = await import(new URL("./node_app.mjs", import.meta.url));
@@ -12,6 +14,28 @@ const app = rt.call("app_init", ptr, len, 640, 480);
 if (app === 0n) throw new Error("app_init returned 0");
 if (rt.call("app_game_hash", app) !== 0n) throw new Error("a game before app_set_mode");
 if (rt.call("app_set_mode", app, 1) !== 0) throw new Error("app_set_mode failed");
+let packed = null;
+if (process.env.LUDENS_ASSETS) {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const dir = process.env.LUDENS_ASSETS;
+  if (existsSync(`${dir}/index.txt`)) {
+    packed = { meshes: 0, sounds: 0, skipped: 0, failed: 0 };
+    const put = (b) => { const p = rt.alloc(Math.max(1, b.length)); rt.put(p, b); return p; };
+    for (const line of readFileSync(`${dir}/index.txt`, "utf8").split("\n").filter(Boolean)) {
+      const [name, file, bytes] = line.split(" ");
+      const kind = file.slice(file.lastIndexOf(".") + 1);
+      const mesh = kind === "lmesh", sound = kind === "lsound" || kind === "mp3" || kind === "flac";
+      if (!mesh && !sound) { packed.skipped++; continue; }
+      let data = null;
+      try { data = new Uint8Array(readFileSync(`${dir}/${file}`)); } catch { /* missing: failed below */ }
+      if (!data || data.length !== Number(bytes)) { packed.failed++; continue; }
+      const label = new TextEncoder().encode(mesh ? name : `${name}.${kind}`), np = put(label), dp = put(data);
+      const rc = rt.call(mesh ? "app_load_mesh" : "app_load_audio", app, np, BigInt(label.length), dp, BigInt(data.length));
+      if (mesh ? rc < 0 : rc !== 0) packed.failed++;
+      else packed[mesh ? "meshes" : "sounds"]++;
+    }
+  }
+}
 
 const KEY = 1, DOWN = 1, UP = 0;
 const key = (k, a) => rt.call("app_input", app, KEY, k, a, 0, 0, 0);
@@ -33,6 +57,7 @@ const out = {
   meshHash: BigInt.asUintN(64, rt.call("app_mesh_hash")).toString(),
   hash: BigInt.asUintN(64, g("app_game_hash")).toString(), rmsAfterJump,
 };
+if (packed) Object.assign(out, { packed, meshSceneHash: BigInt.asUintN(64, g("app_mesh_scene_hash")).toString() });
 if (statsFrames) {
   for (let f = 0; f < Number(statsFrames); f++) rt.call("app_frame", app, 1 / 60);
   out.hashAfterStats = BigInt.asUintN(64, g("app_game_hash")).toString(); // shell/native/w2c_host.c prints the same
