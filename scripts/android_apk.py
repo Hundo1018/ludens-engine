@@ -1165,7 +1165,12 @@ def run_devices_probe(adb: str, problems: list[str]) -> dict | None:
     t1 = time.time()
     posted = ""
     while time.time() - t1 < 30:
-        posted = sh([adb, "shell", "dumpsys", "notification", "--noredact"])
+        # dumpsys can exit 255 with the whole dump printed (run 49481312509, 2026-12-15): what it printed decides
+        p = subprocess.run([adb, "shell", "dumpsys", "notification", "--noredact"], capture_output=True, text=True,
+                           errors="replace", check=False)
+        posted = p.stdout
+        if p.returncode and "NotificationRecord" not in posted:
+            posted = sh([adb, "shell", "dumpsys", "notification", "--noredact"])
         if re.search(r"tag=ludens-probe(?![-\w])", posted):
             break
         time.sleep(1)
