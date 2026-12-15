@@ -122,11 +122,11 @@ def bracket_problem(path, result, ours, base, theirs):
     function unclosed; that resolution is refused here and the PR is skipped."""
     if not path.endswith(CODE_EXT):
         return None
-    want = tuple(o + t - b for o, b, t in zip(bracket_balance(ours), bracket_balance(base), bracket_balance(theirs)))
+    want = tuple(o + t - b for o, b, t in zip(bracket_balance(ours), bracket_balance(base), bracket_balance(theirs), strict=True))
     got = bracket_balance(result)
     if got == want:
         return None
-    return "brackets " + ", ".join(f"{p} {g - w:+d}" for p, g, w in zip(PAIRS, got, want) if g != w)
+    return "brackets " + ", ".join(f"{p} {g - w:+d}" for p, g, w in zip(PAIRS, got, want, strict=True) if g != w)
 
 
 def _row_key(line):
