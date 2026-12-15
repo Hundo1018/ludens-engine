@@ -12,7 +12,8 @@ only its last line and its edits merge into one undo step; consecutive `tick` li
 nothing (the registry aborts its transaction) and is counted and reported in `ed.messages`, not journaled.
 
 `save` is the module's own line: it puts the scene's text (editor/scene_file.mojo) in `export` for the host to hand
-to the shell as a file, and is not journaled (it changes nothing)."""
+to the shell as a file, and is not journaled (it changes nothing). While a loaded report plays (`ed.replaying`,
+editor/report.mojo) nothing is journaled: the report is not part of the scene, and `stop` puts the scene back."""
 from editor.ext import CommandSet
 from editor.scene_file import scene_text_of
 from editor.state import Editor
@@ -90,6 +91,7 @@ struct Journal(Movable):
                 self._message(ed, "save: " + String(e))
                 return False
         ed.merge_key = drag
+        var replaying = ed.replaying  # a loaded report is looked at, not edited: its lines (seek, select, stop) are not journaled
         try:
             run_line[R](ed, line)
         except e:
@@ -98,7 +100,8 @@ struct Journal(Movable):
             self._message(ed, line + ": " + String(e))
             return False
         ed.merge_key = 0
-        self._journal(line, drag)
+        if not replaying:
+            self._journal(line, drag)
         return True
 
     def _message(mut self, mut ed: Editor, text: String):

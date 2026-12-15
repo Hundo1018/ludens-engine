@@ -325,6 +325,71 @@ if (touchScript) {
   c = await tap(...mid(c.ui.rects.status));
   if (c.playing || c.ui.heat_open || c.hash !== hashPlay0) problems.push(`heat: 停止 and close: playing ${c.playing}, open ${c.ui.heat_open}, hash back ${c.hash === hashPlay0}`);
   console.log(`heat: ${heatGroups} groups while playing, group 1 picked (${heatSel} bodies)`);
+  // step 5c: a play saved as a bug report through the save picker, loaded again through the open picker, its error marks
+  // and 下一個錯誤. The pickers are stand-ins (headless Chrome shows no dialog): the save one keeps the bytes, the open one
+  // hands back what the check put in `__open` ('cancel': the user closed it).
+  const nativePickers = await js(`typeof showOpenFilePicker === 'function' && typeof showSaveFilePicker === 'function'`);
+  if (!nativePickers) problems.push('report: this Chrome has no showOpenFilePicker / showSaveFilePicker: the shell would use <input type=file>');
+  await js(`(() => {
+    window.__saved = null; window.__savedName = ''; window.__open = 'cancel';
+    window.showSaveFilePicker = async ({ suggestedName }) => ({ name: suggestedName, createWritable: async () => {
+      const parts = [];
+      return { write: async (b) => { parts.push(new Uint8Array(b instanceof Blob ? await b.arrayBuffer() : b)); },
+        close: async () => { const n = parts.reduce((a, q) => a + q.length, 0), all = new Uint8Array(n); let o = 0;
+          for (const q of parts) { all.set(q, o); o += q.length; } window.__saved = all; window.__savedName = suggestedName; } };
+    } });
+    window.showOpenFilePicker = async () => {
+      if (window.__open === 'cancel') throw new DOMException('closed', 'AbortError');
+      return [{ getFile: async () => new File([window.__open], 'replay.ludensbug') }];
+    };
+    return 1; })()`);
+  const settle = async (cond) => { for (let i = 0; i < 60; i++) { await step(); if (await js(cond)) return true; await sleep(50); } return false; };
+  c = await state();
+  const hashReport0 = c.hash;
+  const rb = c.bodies.filter((h) => h !== c.bodies[0]); // the first is the floor
+  c = await tap(...mid(c.ui.rects.rail[5])); // 試玩
+  c = await tap(...mid(c.ui.rects.top[1])); // 凍結: only the lines below tick
+  await want('tick 30', 'report');
+  for (const [h, x] of [[rb[0], 6], [rb[1], 6.3]]) // two bodies put into each other 3 m up, away from the rest
+    for (const [f, v] of [['x', x], ['y', 3], ['z', 6]]) await want(`set_body ${f} ${v} ${h}`, 'report');
+  c = await want('tick 30', 'report');
+  const hashSaved = c.hash, frameSaved = c.play_frame;
+  c = await tap(...mid(c.ui.rects.top[4])); // 更多
+  c = await tap(...row(c.ui.rects.popup, 3)); // 存成 bug 回報
+  if (!(await settle('window.__saved !== null'))) problems.push('report: 存成 bug 回報 never reached the save picker');
+  const savedLen = await js('window.__saved ? window.__saved.length : 0'), savedName = await js('window.__savedName');
+  c = await state();
+  if (savedName !== `editor-play-${frameSaved}.ludensbug` || c.messages[c.messages.length - 1] !== `已存成 ${savedName}`) problems.push(`report: saved as ${savedName}, log ${JSON.stringify(c.messages.slice(-1))}`);
+  c = await tap(...mid(c.ui.rects.rail[5])); // 停止
+  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...row(c.ui.rects.popup, 4)); // 載入 bug 回報, closed
+  await settle(`window.game.state().messages.slice(-1)[0] === '載入 bug 回報：取消'`);
+  c = await state();
+  if (c.playing || c.messages[c.messages.length - 1] !== '載入 bug 回報：取消') problems.push(`report: a closed picker: playing ${c.playing}, log ${JSON.stringify(c.messages.slice(-1))}`);
+  await js('window.__open = window.__saved');
+  const linesReport = c.journal.length, selLoad = c.selection;
+  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...row(c.ui.rects.popup, 4));
+  await settle('window.game.state().ui.replaying');
+  c = await state();
+  const marks = c.ui.marks ?? [];
+  const m0 = marks[0] ?? [];
+  const pairOk = c.selection.length >= 1 && c.selection.every((h) => h === m0[2] || h === m0[3]);
+  if (!c.ui.replaying || c.ui.report_same !== 1 || !marks.length || c.ui.mark_at !== 0 || c.play_frame !== m0[0] || !pairOk || !(c.ui.rects.next_error[2] > 0))
+    problems.push(`report: loaded: replaying ${c.ui.replaying}, same hash ${c.ui.report_same}, marks ${JSON.stringify(marks)}, at ${c.ui.mark_at}, frame ${c.play_frame}, selection ${JSON.stringify(c.selection)}`);
+  if (!marks.some((m) => (m[2] === rb[0] && m[3] === rb[1]) || (m[2] === rb[1] && m[3] === rb[0]))) problems.push(`report: no mark names the two bodies put into each other (${rb[0]}, ${rb[1]}): ${JSON.stringify(marks)}`);
+  await shot('report');
+  c = await tap(...mid(c.ui.rects.next_error));
+  if (c.ui.mark_at !== 1 % Math.max(marks.length, 1) || !c.ui.clicks.includes('next_error')) problems.push(`report: 下一個錯誤: mark ${c.ui.mark_at}`);
+  c = await want(`seek ${frameSaved}`, 'report');
+  if (c.hash !== hashSaved) problems.push(`report: seek ${frameSaved}: hash ${c.hash}, the play had ${hashSaved}`);
+  const reportLines = c.journal.slice(linesReport);
+  const selBefore = JSON.stringify(c.ui && (await state()).selection);
+  c = await tap(...mid(c.ui.rects.rail[5])); // 停止: the selection from before the load comes back (a journaled line, as after a play)
+  if (c.playing || c.ui.replaying || c.hash !== hashReport0) problems.push(`report: 停止: playing ${c.playing}, replaying ${c.ui.replaying}, hash back ${c.hash === hashReport0}`);
+  if (JSON.stringify(c.selection) !== JSON.stringify(selLoad)) problems.push(`report: 停止: selection ${JSON.stringify(c.selection)}, before the load ${JSON.stringify(selLoad)} (at the error ${selBefore})`);
+  if (reportLines.length) problems.push(`report: lines journaled while the report played: ${JSON.stringify(reportLines)}`);
+  console.log(`report: ${savedLen} bytes saved as ${savedName}, loaded: ${marks.length} marks (first at frame ${m0[0]}, bodies ${m0[2]} ${m0[3]})`);
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');

@@ -38,7 +38,13 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   out (`select <h> add`, `deselect <h>`); two fingers still zoom and pan. The 屬性 tab shows the selection's fields in
   groups (變換, 剛體, 物理材質), each with - and + (`nudge_body`: every body keeps its own value plus the step) and the
   value, or 不一 and the range when the bodies differ; 靜態 / 動態 is `set_body static`. Every edit is one line and one
-  undo step for the whole selection."""
+  undo step for the whole selection.
+- Step 5c, bug reports of a play (editor/report.mojo): 更多 has 存成 bug 回報 (while playing: the play so far as a
+  `.ludensbug` file, through the host's save dialog, `file_requests`) and 載入 bug 回報 (the host's open dialog; the
+  file comes back in `file_result`). A loaded report plays to its end, frozen, with its error frames as red marks on the
+  timeline (overlap deeper than 0.1 m; the solver's NaN quarantine, darker) and 下一個錯誤 at the timeline's right end,
+  which seeks to the next one, selects its bodies and turns the camera to them. The status chip says 重播; nothing a
+  report replays is journaled, and 停止 puts the edited scene back."""
 from std.collections import Set
 from editor.a2_layout import (
     A2Layout, HIT_NONE, HIT_TIMELINE, RAIL_COUNT, RAIL_MARQUEE, RAIL_BRUSH, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
@@ -50,13 +56,15 @@ from editor.command import Standard
 from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
 from editor.hotspot import heat_report
-from editor.journal import Journal
-from editor.state import Editor, KeptValue
+from editor.journal import Journal, MAX_MESSAGES
+from editor.report import REPORT_SUFFIX, make_report, replay_load
+from editor.state import Editor, KeptValue, MARK_NAN
 from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
 from game.console import CommandSpec, ConsoleLine
 from std.time import perf_counter_ns
 from game.camera_view import View
 from game.draw_item import DrawItem
+from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileRequest, FileResult
 from game.game_input import GameInput
 from game.mode import GameMode
 from geometry.trig import cos, sin
@@ -97,6 +105,7 @@ comptime VIS_PICK = 0
 comptime VIS_LOCK = 1  # shown, not picked
 comptime VIS_HIDE = 2  # neither
 comptime MENU_W_DP = Float32(300)
+comptime NEXT_W_DP = Float32(150)  # 下一個錯誤 at the timeline's right end, while a report plays
 comptime LINE_MAX = 4000  # bytes of one select_many line (the journal takes 4096)
 comptime FIELD_COUNT = 10
 
@@ -429,6 +438,12 @@ struct EditorMode(GameMode):
     var phys_frames: Int
     var heat_rects: List[Rect]  # the hotspot groups' rows as last drawn
     var heat_groups: Int  # groups the hotspots last showed (rows may be fewer)
+    var file_out: List[FileRequest]  # dialogs to ask the host for (file_requests hands them over)
+    var file_id: Int  # the last request's id
+    var open_id: Int  # the 載入 bug 回報 request waiting for its file, -1 none
+    var mark_at: Int  # the error mark 下一個錯誤 went to last, -1 none
+    var focus_pending: Bool  # turn the camera to the selection once the frame's lines ran (after 下一個錯誤)
+    var next_rect: Rect  # 下一個錯誤 as last drawn
 
     def __init__(out self, var ed: Editor):
         self.ed = ed^
@@ -503,6 +518,12 @@ struct EditorMode(GameMode):
         self.phys_frames = 0
         self.heat_rects = List[Rect]()
         self.heat_groups = 0
+        self.file_out = List[FileRequest]()
+        self.file_id = 0
+        self.open_id = -1
+        self.mark_at = -1
+        self.focus_pending = False
+        self.next_rect = Rect(0, 0, 0, 0)
 
     @staticmethod
     def create() raises -> Self:
@@ -642,6 +663,64 @@ struct EditorMode(GameMode):
             line += part
         self.ed.request(line)
 
+    def say(mut self, text: String):
+        """A notice in the editor's log (`ed.messages`, the newest MAX_MESSAGES)."""
+        self.ed.messages.append(text)
+        if len(self.ed.messages) > MAX_MESSAGES:
+            _ = self.ed.messages.pop(0)
+
+    def save_report(mut self) raises:
+        """存成 bug 回報: the play so far as a file; the host asks where it goes."""
+        var data = make_report(self.ed)
+        self.file_id += 1
+        var name = String("editor-play-") + String(self.ed.play_frame) + REPORT_SUFFIX
+        self.file_out.append(FileRequest.save(self.file_id, name, data^))
+
+    def open_report(mut self):
+        """載入 bug 回報: ask the host for a file; `file_result` plays it."""
+        self.file_id += 1
+        self.open_id = self.file_id
+        self.file_out.append(FileRequest.open(self.file_id, REPORT_SUFFIX))
+
+    def load_report(mut self, name: String, data: List[UInt8]):
+        """Play a report file: freeze at its end, then go to its first error (if any). A refused file leaves the editor as
+        it was and says why in the log."""
+        var saved = self.view_saved
+        if not saved:
+            self.save_view()  # 停止 returns to the camera and selection from before the load, as after a play
+        try:
+            replay_load(self.ed, data)
+        except e:
+            self.view_saved = saved
+            self.say(name + ": " + String(e))
+            return
+        self.frozen = True
+        self.mark_at = -1
+        var same = "雜湊相同" if self.ed.report_same == 1 else "雜湊不同"
+        self.say(name + "：" + String(self.ed.report_frames) + " 幀，" + String(len(self.ed.marks)) + " 個錯誤，" + same)
+        if len(self.ed.marks) > 0:
+            self.next_mark()
+
+    def next_mark(mut self):
+        """下一個錯誤: seek to the next error frame, select its bodies and turn the camera to them."""
+        if len(self.ed.marks) == 0 or not self.ed.playing:
+            return
+        self.mark_at = (self.mark_at + 1) % len(self.ed.marks)
+        var m = self.ed.marks[self.mark_at].copy()
+        self.ed.request("seek " + String(m.frame))
+        var hs = List[Int64]()
+        if m.a >= 0:
+            hs.append(m.a)
+        if m.b >= 0:
+            hs.append(m.b)
+        self.request_selection(hs)
+        self.focus_pending = len(hs) > 0
+        self.frozen = True
+        self.panel_open = True
+        self.filter_open = False
+        self.heat_open = False
+        self.tab = TAB_PROPS
+
     def save_view(mut self):
         """Keep the camera and the selection as they are before play; `stop` puts them back."""
         self.saved_yaw = self.cam_yaw
@@ -667,6 +746,7 @@ struct EditorMode(GameMode):
             if not self.view_saved:
                 self.save_view()
         elif not self.ed.playing and self.was_playing:
+            self.mark_at = -1
             if self.view_saved:
                 self.cam_yaw = self.saved_yaw
                 self.cam_pitch = self.saved_pitch
@@ -824,6 +904,12 @@ struct EditorMode(GameMode):
         var t1 = perf_counter_ns()
         self.journal.run_requests[Standard](self.ed)
         self._play_changed()
+        if self.focus_pending:
+            self.focus_pending = False
+            for h in self.ed.selection:
+                if self.ed.world.is_alive(h):
+                    self.cam_target = body_record(self.ed.world, h).pos
+                    break
         var t2 = perf_counter_ns()
         var ticked = False
         if not self.ed.playing:
@@ -875,6 +961,7 @@ struct EditorMode(GameMode):
         self.field_rects = List[Rect]()
         self.pin_rects = List[Rect]()
         self.heat_rects = List[Rect]()
+        self.next_rect = Rect(0, 0, 0, 0)
         var lay = self.layout.copy()
         var k = lay.k
         self.ui.theme.font_size = TEXT_DP * k * max(self.env.text_scale, Float32(0.5))
@@ -907,7 +994,7 @@ struct EditorMode(GameMode):
         var status = String(len(self.ed.world.bodies())) + " 個 · 選 " + String(len(self.ed.selection))
         var second = _fixed(self.frame_ms()) + " ms"
         if self.ed.playing:
-            second = ("凍結 " if self.frozen else "試玩 ") + second
+            second = ("重播 " if self.ed.replaying else ("凍結 " if self.frozen else "試玩 ")) + second
         if lay.status.w > 0:
             var half = lay.status.h / 2
             if self.ui.button(lay.status, ""):
@@ -984,7 +1071,7 @@ struct EditorMode(GameMode):
                         var w = min(MENU_W_DP * k, lay.width)
                         var x = r.x + r.w - w if not lay.mirror else r.x
                         x = min(max(x, Float32(0)), lay.width - w)
-                        self.popup = Rect(x, r.y + r.h + 4 * k, w, min(Float32(4) * ROW_DP * k + 16 * k, lay.height - r.y - r.h - 4 * k))
+                        self.popup = Rect(x, r.y + r.h + 4 * k, w, min(Float32(5) * ROW_DP * k + 16 * k, lay.height - r.y - r.h - 4 * k))
                 self._log_click("top " + top_label(i))
 
     def _strip(mut self, lay: A2Layout) raises:
@@ -1007,18 +1094,32 @@ struct EditorMode(GameMode):
 
     def _timeline(mut self, lay: A2Layout) raises:
         """While playing: the frames played so far along the scene's bottom; a drag on it seeks (one `seek` line per
-        drag, play holds while the finger is on it); marks where play changed a field."""
+        drag, play holds while the finger is on it); marks where play changed a field (yellow) and, for a report, its error
+        frames (red) with 下一個錯誤 at the right end."""
         var k = lay.k
         var tl = lay.timeline
         self.ui.list.fill(tl, Color(0.0, 0.0, 0.0, 0.55))
         var lw = 96 * k
         self.ui.label(Rect(tl.x + 8 * k, tl.y, lw - 8 * k, tl.h), "幀 " + String(self.ed.play_frame))
-        var bar = Rect(tl.x + lw, tl.y + 8 * k, max(tl.w - lw - 8 * k, Float32(0)), tl.h - 16 * k)
+        var nw = Float32(0)
+        self.next_rect = Rect(0, 0, 0, 0)
+        if self.ed.replaying and len(self.ed.marks) > 0:
+            nw = NEXT_W_DP * k
+            self.next_rect = Rect(tl.x + tl.w - nw, tl.y, nw - 4 * k, tl.h)  # the full timeline height: 56 dp, like every target
+            var at = String(self.mark_at + 1) if self.mark_at >= 0 else "-"
+            if self.ui.button(self.next_rect, "下一個錯誤 " + at + "/" + String(len(self.ed.marks))):
+                self._log_click("next_error")
+                self.next_mark()
+        var bar = Rect(tl.x + lw, tl.y + 8 * k, max(tl.w - lw - nw - 8 * k, Float32(0)), tl.h - 16 * k)
         var hi = Float32(max(self.ed.play_len, 1))
         var v = self.ui.slider(bar, Float32(self.ed.play_frame), 0, hi)
         for t in self.ed.play_tunes:
             var tx = bar.x + bar.w * Float32(t.frame) / hi
             self.ui.list.fill(Rect(tx - 1 * k, bar.y, 2 * k, bar.h), Color(1.0, 0.85, 0.2, 1.0))
+        for m in self.ed.marks:  # error frames of a report: red, a quarantine darker
+            var mx = bar.x + bar.w * Float32(m.frame) / hi
+            var c = Color(0.65, 0.0, 0.0, 1.0) if m.kind == MARK_NAN else Color(1.0, 0.2, 0.2, 1.0)
+            self.ui.list.fill(Rect(mx - 1.5 * k, bar.y - 4 * k, 3 * k, bar.h + 8 * k), c)
         if self.scrubbing:
             var f = Int(v + 0.5)
             if f != self.ed.play_frame:
@@ -1070,8 +1171,10 @@ struct EditorMode(GameMode):
             enabled.append(True)
             labels.append("快捷鍵")
             enabled.append(False)  # step 9
+            labels.append("存成 bug 回報")
+            enabled.append(self.ed.playing)
             labels.append("載入 bug 回報")
-            enabled.append(False)  # step 17
+            enabled.append(not self.ed.playing and self.open_id < 0)
         for i in range(min(n, len(labels))):
             var rr = Rect(r.x + 8 * k, r.y + 8 * k + Float32(i) * row, r.w - 16 * k, row - 2 * k)
             if self.pop == POP_BODY and i == 0:
@@ -1112,6 +1215,13 @@ struct EditorMode(GameMode):
             self.strip_hidden = not self.strip_hidden
         elif label == "工具列放右邊" or label == "工具列放左邊":
             self.mirror = not self.mirror
+        elif label == "存成 bug 回報":
+            try:
+                self.save_report()
+            except e:
+                self.say("存成 bug 回報: " + String(e))
+        elif label == "載入 bug 回報":
+            self.open_report()
 
     def _panel(mut self, lay: A2Layout) raises:
         var k = lay.k
@@ -1435,6 +1545,29 @@ struct EditorMode(GameMode):
     def sounds(self, rate: Int) -> List[List[Float32]]:
         return List[List[Float32]]()
 
+    def file_requests(mut self) -> List[FileRequest]:
+        var out = self.file_out^
+        self.file_out = List[FileRequest]()
+        return out^
+
+    def file_result(mut self, result: FileResult) raises:
+        """The host's answer: an opened report plays; a save or a cancel is noted in the log."""
+        if result.kind == FILE_OPEN and result.id == self.open_id:
+            self.open_id = -1
+            if result.status == FILE_OK:
+                self.load_report(result.name, result.bytes)
+            elif result.status == FILE_CANCELLED:
+                self.say("載入 bug 回報：取消")
+            else:
+                self.say("載入 bug 回報：沒有開啟（" + String(result.status) + "）")
+        elif result.kind == FILE_SAVE:
+            if result.status == FILE_OK:
+                self.say("已存成 " + result.name)
+            elif result.status == FILE_CANCELLED:
+                self.say("存成 bug 回報：取消")
+            else:
+                self.say("存成 bug 回報：沒有存（" + String(result.status) + "）")
+
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
         var out = DrawList()  # the controls as the last frame's `Ui` drew them (`_controls`)
         out.extend(self.drawn)
@@ -1513,6 +1646,12 @@ struct EditorMode(GameMode):
             out += ("," if i > 0 else "") + String(self.filter[i])
         out += String('],"step":') + String(self.nudge_step) + String(',"box":') + ("true" if self.box_on else "false")
         out += String(',"clipboard":') + String(self.clipboard) + String(',"pop":') + String(self.pop)
+        out += String(',"replaying":') + ("true" if self.ed.replaying else "false") + String(',"marks":[')
+        for i in range(len(self.ed.marks)):
+            ref m = self.ed.marks[i]
+            out += ("," if i > 0 else "") + "[" + String(m.frame) + "," + String(m.kind) + "," + String(m.a) + "," + String(m.b) + "]"
+        out += String('],"mark_at":') + String(self.mark_at) + String(',"report_same":') + String(self.ed.report_same)
+        out += String(',"open_id":') + String(self.open_id)
         out += String(',"popup":[')
         if self.popup.w > 0 and self.pop == POP_HITS:
             for i in range(len(self.popup_hits)):
@@ -1523,7 +1662,8 @@ struct EditorMode(GameMode):
         out += String(',"scene":') + _rect(lay.scene) + String(',"popup":') + _rect(self.popup)
         out += String(',"step":') + _rects(self.step_rects) + String(',"fields":') + _rects(self.field_rects)
         out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
-        out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects) + String('}')
+        out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
+        out += String(',"next_error":') + _rect(self.next_rect) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])

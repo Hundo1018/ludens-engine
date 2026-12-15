@@ -442,6 +442,28 @@ takes 0.62 ms against 0.06 ms with the tabs. `tests/editor_layout.mojo` 253 chec
 熱點 from the status chip while playing shows 5 groups, a tap on the first selects its 2 bodies with the world hash
 unchanged, and 停止 gives the hash before play.
 
+Step 5c, bug reports of the editor's play (`editor/report.mojo`). 更多 > 存成 bug 回報 (while playing) writes the play so
+far as a `.ludensbug` file: a `game/bug_report.mojo` report with scene `editor-play`, the world at frame 0 as its
+snapshot, the field changes made while playing (frame, body, field, value) as its settings and the last frame's hash.
+更多 > 載入 bug 回報 opens one: the editor plays it to its end once (frozen there, status chip 重播), marks the frames where
+an error starts on the timeline (two bodies overlapping deeper than 0.1 m, red; the solver's NaN quarantine, dark red,
+naming the body it parked at the origin) and goes to the first; 下一個錯誤 at the timeline's right end seeks to the next,
+selects its bodies and turns the camera to them. Nothing a report replays is journaled; 停止 gives back the scene, the
+camera and the selection from before the load. A report from a game is refused: the editor's play runs only the
+physics, so a game's reports wait for step 13 (the editor running game modules). The dialogs are a new game seam:
+`GameMode.file_requests` / `file_result` (`game/files.mojo`), carried by `app/game_files.mojo` over the existing
+`os_file_open_dialog` / `os_file_save_dialog` imports.
+
+Measured (2026-12-15): `tests/editor_report.mojo` 24 checks: a 120-frame report (1646 bytes) loaded on another scene in
+14 ms replays to its hash, its frame-50 change runs again, seeks give the original hashes; two boxes pushed together at
+frame 30 are marked at frame 31 with both bodies; gravity scale 3e38 is marked as quarantined at frame 11 naming that
+body (and the two bodies it then hit, at frames 12 and 21); 8 kinds of bad file and all 412 single-byte flips are
+refused with the scene unchanged; 10006 bodies for 60 frames: a 1.8 MB report, saved in 21 ms, loaded and run in about
+11.5 s (every frame runs once at load). `tests/editor_layout.mojo` 272 checks (the menu rows, a cancelled and a damaged
+file, a stale answer ignored, the first error's frame, bodies and camera, 下一個錯誤, 停止). `editor-web-check` in
+Chrome with stand-in pickers: 2371 bytes saved, a cancel, the file loaded again with 1 mark naming the two bodies put
+into each other, 下一個錯誤, the saved frame's hash, and 停止 gives the hash before.
+
 ## Build and run
 
 ```
