@@ -65,6 +65,7 @@ comptime HIT_NONE = -1  # the scene
 comptime HIT_STATUS = 1
 comptime HIT_CLOSE = 2
 comptime HIT_PANEL = 3  # the panel's content area
+comptime HIT_TIMELINE = 5  # the play timeline along the scene's bottom (while playing)
 comptime HIT_POPUP = 4  # an open popup (the hit list): editor_mode places it, `hit` is told with `popup`
 comptime HIT_RAIL = 10  # + the button's index
 comptime HIT_TAB = 20  # + the tab's index
@@ -124,9 +125,10 @@ struct A2Layout(Copyable, Movable):
     var content: Rect
     var scene: Rect
     var notice: Rect  # portrait only
+    var timeline: Rect  # while playing: the play frames along the scene's bottom edge; w = 0 otherwise
 
     def __init__(out self, width: Float32, height: Float32, px_per_dp: Float32, insets: Insets, panel_open: Bool,
-                 strip_open: Bool = False, mirror: Bool = False):
+                 strip_open: Bool = False, mirror: Bool = False, playing: Bool = False):
         self.width = max(width, Float32(0))
         self.height = max(height, Float32(0))
         self.k = px_per_dp if px_per_dp > 0 else Float32(1)
@@ -151,6 +153,7 @@ struct A2Layout(Copyable, Movable):
         self.content = Rect(0, 0, 0, 0)
         self.scene = Rect(0, 0, self.width, self.height)
         self.notice = Rect(0, 0, 0, 0)
+        self.timeline = Rect(0, 0, 0, 0)
         if self.portrait or self.width == 0:
             var nw = min(NOTICE_W_DP * self.k, self.width)
             var nh = TARGET_DP * 2 * self.k
@@ -213,6 +216,11 @@ struct A2Layout(Copyable, Movable):
             else:
                 self.top.append(Rect(tx, ty, 0, 0))
         self.status = self.top[TOP_STATUS]
+        if playing:
+            var tl = x0
+            var tr = scene_right - GAP_DP * k
+            var th = TARGET_DP * k
+            self.timeline = Rect(tl, self.safe.y + self.safe.h - th - EDGE_DP * k, max(tr - tl, Float32(0)), th)
         if mirror:
             var w = self.width
             self.safe = _flip(self.safe, w)
@@ -231,6 +239,7 @@ struct A2Layout(Copyable, Movable):
             for i in range(len(self.strip_buttons)):
                 self.strip_buttons[i] = _flip(self.strip_buttons[i], w)
             self.scene = _flip(self.scene, w)
+            self.timeline = _flip(self.timeline, w)
 
     def dp(self, v: Float32) -> Float32:
         """`v` dp in window pixels."""
@@ -258,6 +267,8 @@ struct A2Layout(Copyable, Movable):
                 return HIT_STRIP + i
         if _in(self.strip, x, y):
             return HIT_PANEL  # the strip's background
+        if _in(self.timeline, x, y):
+            return HIT_TIMELINE
         for i in range(len(self.tabs)):
             if _in(self.tabs[i], x, y):
                 return HIT_TAB + i
