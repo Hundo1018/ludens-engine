@@ -404,12 +404,28 @@ velocities, static 0 gives mass 1). Search in the entity list waits for typed te
 the console gets it.
 
 Measured (2026-12-14): `tests/editor_layout.mojo` 218 checks, `tests/editor_journal.mojo` 57. A box over 10007 bodies
-seen from above selects 9922 in 13 lines (longest 4000 bytes), in 7.7 ms over its 33 frames; a frame with 屬性 over
-them takes 10.8 ms and the scene's draw list 4.3 ms. `set_body friction` on 10000 bodies takes 90 ms, `nudge_body y`
+seen from above selects 9922 in 13 lines (longest 4000 bytes) and opens 屬性 over them, in 81 ms over its 33 frames
+(measured with step 5a's one pass over the selection; with one pass per field it took 286 ms); a frame with 屬性 over
+them takes 4.2 ms and the scene's draw list 4.4 ms. `set_body friction` on 10000 bodies takes 90 ms, `nudge_body y`
 95 ms, `set_body mass` (each body built again) 81 ms, its undo 3.8 ms; the batch writes refresh and wake once (one pass
 each per body before: 850 ms). `editor-web-check` in Chrome with real touches: 框選, a drag over the scene selects 8
 bodies and opens 屬性, + on x is one `nudge_body x 0.50` line, 復原 gives the hash before; the page's journal replayed
 natively gives the page's hash `2ad8c302dd5120a4`.
+
+Step 5a, play. While playing, -/+ change only the fields pinned beforehand (tap a field's name in 屬性: x, y, z and the
+material fields; mass and 種類 are refused while playing). A change is kept with the frame it was made at: seeking back
+re-applies it at that frame, and a change made after seeking back drops the recording past that frame. 停止 restores
+the world as it was before play and, if a pinned field was changed, offers 保留試玩中改的 N 個值 (`keep_tuned`, one undo
+step setting each body's last value at the stop frame) or 捨棄. 從這裡試玩, the last row of a body's long-press menu
+and of empty space's, moves the camera there and plays; 停止 puts back the camera and the selection. While playing, a
+timeline along the bottom of the scene shows the frame and yellow marks at changes; a finger on it holds play and drags
+`seek f` (one journal line per drag).
+
+Measured (2026-12-15): `tests/editor_layout.mojo` 241 checks, `tests/editor_journal.mojo` 75. 201 changes over 300
+frames, one at frame 0: every seek gives the hash a fresh run of the same lines gives; 300 frames then 停止 gives the
+hash before play. `editor-web-check` in Chrome with real touches: pin x, play, + on x (`nudge_body x 0.50`), 停止 offers
+the value, 保留 then 復原 gives the hash before; a timeline drag held play at frame 79 of 145 with one `seek` line, and
+停止 gives the hash before play; the page's journal (48 lines) replayed natively gives the page's hash.
 
 ## Build and run
 

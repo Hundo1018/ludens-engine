@@ -14,9 +14,29 @@ comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
 comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
+from embed.scene_io import SceneBody, write_body_record
 from embed.undo import UndoLog
 from embed.world import EmbedWorld
 from geometry.vec import Vec3
+
+
+@fieldwise_init
+struct PlayTune(Copyable, Movable):
+    """A field changed while playing (`set_body` / `nudge_body` on a running world): at play frame `frame`, body
+    `handle` was written with `rec` (its whole record then, `field` = `value`). A seek runs it again at its frame."""
+    var frame: Int
+    var handle: Int64
+    var field: String
+    var value: Float64
+    var rec: SceneBody
+
+
+@fieldwise_init
+struct KeptValue(Copyable, Movable):
+    """The last value play gave one field of one body, offered for keeping after `stop` (`keep_tuned`)."""
+    var handle: Int64
+    var field: String
+    var value: Float64
 
 
 struct Editor(Movable):
@@ -27,6 +47,8 @@ struct Editor(Movable):
     var play_frame: Int  # play frames (`tick` units) since play started: where a seek or the next tick starts
     var play_len: Int  # the furthest play frame reached
     var play_snaps: List[List[UInt8]]  # the world at play frames 0, SNAP_EVERY, 2 SNAP_EVERY, ... (taken as they pass)
+    var play_tunes: List[PlayTune]  # fields changed while playing, in frame order
+    var kept: List[KeptValue]  # after `stop`: the last value play gave each changed field (`keep_tuned` applies them)
     var selection: List[Int64]  # selected body handles, in selection order
     var messages: List[String]  # errors and notices for the log panel, oldest first
     var curve: List[Vec3]  # the curve being edited (#19)
@@ -51,6 +73,8 @@ struct Editor(Movable):
         self.play_frame = 0
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
+        self.play_tunes = List[PlayTune]()
+        self.kept = List[KeptValue]()
         self.selection = List[Int64]()
         self.messages = List[String]()
         self.curve = List[Vec3]()
@@ -75,6 +99,8 @@ struct Editor(Movable):
         self.play_frame = move.play_frame
         self.play_len = move.play_len
         self.play_snaps = move.play_snaps^
+        self.play_tunes = move.play_tunes^
+        self.kept = move.kept^
         self.selection = move.selection^
         self.messages = move.messages^
         self.curve = move.curve^
@@ -104,6 +130,8 @@ struct Editor(Movable):
         self.play_frame = 0
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
+        self.play_tunes = List[PlayTune]()
+        self.kept = List[KeptValue]()
 
     def _play_frame(mut self) raises:
         """One play frame (one `tick`): 1/60 s through the world's fixed-step accumulator. The world at every
@@ -115,6 +143,28 @@ struct Editor(Movable):
         self.play_frame += 1
         if self.play_frame > self.play_len:
             self.play_len = self.play_frame
+        for t in self.play_tunes:  # a seek runs the frames again: the changes made at this frame too
+            if t.frame == self.play_frame:
+                write_body_record(self.world, t.handle, t.rec)
+
+    def play_tune(mut self, h: Int64, field: String, value: Float64, rec: SceneBody) raises:
+        """Write `rec` (same shape and mass) to the running body `h` at the current play frame and keep it, so a seek
+        through this frame runs it again. The play after this frame is a new one: what was run past it (frames,
+        snapshots, later changes) is dropped, as an edit drops a redo chain."""
+        if not self.playing:
+            raise Error("play_tune: not playing")
+        write_body_record(self.world, h, rec)
+        var f = self.play_frame
+        var kept = List[PlayTune]()
+        for t in self.play_tunes:
+            if t.frame <= f:
+                kept.append(t.copy())
+        kept.append(PlayTune(f, h, field, value, rec.copy()))
+        self.play_tunes = kept^
+        var snaps = (f + SNAP_EVERY - 1) // SNAP_EVERY  # snapshots at frames < f stay: they were taken before this
+        while len(self.play_snaps) > snaps:
+            _ = self.play_snaps.pop()
+        self.play_len = f
 
     def play_ticks(mut self, n: Int) raises:
         if not self.playing:
@@ -142,12 +192,25 @@ struct Editor(Movable):
         """Restore the snapshot taken by `play_begin`; the world hash is the one it had before play."""
         if not self.playing:
             raise Error("play: not playing")
+        self.kept = List[KeptValue]()
+        for t in self.play_tunes:  # the values the world has now: changes up to this frame, the last of each field
+            if t.frame > self.play_frame:
+                continue
+            var at = -1
+            for j in range(len(self.kept)):
+                if self.kept[j].handle == t.handle and self.kept[j].field == t.field:
+                    at = j
+            if at >= 0:
+                self.kept[at].value = t.value
+            else:
+                self.kept.append(KeptValue(t.handle, t.field, t.value))
         self.world.load(self.play_blob)
         self.play_blob = List[UInt8]()
         self.playing = False
         self.play_frame = 0
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
+        self.play_tunes = List[PlayTune]()
 
     # ---- the interface (#10) asks for command lines; it does not run them
 

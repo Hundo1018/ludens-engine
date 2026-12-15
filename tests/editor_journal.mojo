@@ -466,6 +466,95 @@ def multi(mut c: Check) raises:
     c.ok(len(big.selection) == 10000 and scene_hash(big) == sb, "10000 bodies: three undo steps put back mass, y and friction (scene hash)")
 
 
+def run_lines(lines: List[String]) raises -> UInt64:
+    """The lines on a fresh demo scene: the world hash after them (a journal replayed)."""
+    var ed = demo()
+    for l in lines:
+        line(ed, l)
+    return ed.world.hash()
+
+
+def play_tunes(mut c: Check) raises:
+    """Step 5: fields changed while playing. A change at frame f is run again by a seek through f; a change after a seek
+    back drops what was played past it; stop offers the last values up to the frame play stopped at, and keep_tuned sets
+    them in one undo step. Mass and kind are refused while playing."""
+    var ed = demo()
+    var hs = ed.world.bodies()
+    var box = hs[2]
+    var s0 = scene_hash(ed)
+    var w0 = ed.world.hash()
+    line(ed, "play")
+    line(ed, "tick 300")
+    line(ed, "stop")
+    c.ok(ed.world.hash() == w0 and scene_hash(ed) == s0, "play 300 ticks and stop: the world hash and the scene as before")
+    var lines = List[String]()
+    for l in ["play", "tick 50", "nudge_body friction 0.1 " + String(box), "tick 50"]:
+        lines.append(l)
+    for l in lines:
+        line(ed, l)
+    var h100 = ed.world.hash()
+    c.ok(len(ed.play_tunes) == 1 and ed.play_tunes[0].frame == 50 and abs(field_of(ed, box, "friction") - 0.6) < 1e-6, "nudge_body while playing: the running body's friction 0.5 -> 0.6, kept at frame 50")
+    c.ok(not ed.can_undo(), "a change while playing is no undo step")
+    c.ok(run_lines(lines) == h100, "the same lines on a fresh scene: the same hash at frame 100 (" + String(h100) + ")")
+    line(ed, "seek 30")
+    c.ok(abs(field_of(ed, box, "friction") - 0.5) < 1e-6, "seek 30 (before the change): friction 0.5")
+    line(ed, "seek 100")
+    c.ok(ed.world.hash() == h100 and abs(field_of(ed, box, "friction") - 0.6) < 1e-6, "seek 100 from the frame-30 snapshot: the change runs again at 50, the hash of frame 100")
+    line(ed, "seek 50")
+    var h50 = ed.world.hash()
+    line(ed, "seek 0")
+    line(ed, "seek 50")
+    c.ok(ed.world.hash() == h50 and abs(field_of(ed, box, "friction") - 0.6) < 1e-6, "seek 50 twice (the change's own frame): the same hash, the change in it")
+    # a change after a seek back: what was played past it is dropped
+    line(ed, "seek 40")
+    line(ed, "nudge_body x 0.5 " + String(hs[3]))
+    c.ok(ed.play_len == 40 and len(ed.play_tunes) == 1 and ed.play_tunes[0].frame == 40, "a change at frame 40 after a seek back: play is 40 frames long, the change at 50 is dropped")
+    c.ok(refused(ed, "seek 41") and refused(ed, "seek 100"), "seek past 40 is refused")
+    line(ed, "tick 60")
+    c.ok(ed.world.hash() != h100 and abs(field_of(ed, box, "friction") - 0.5) < 1e-6, "on to frame 100: another world (friction 0.5, the other box moved)")
+    var x_kept = field_of(ed, hs[3], "x")
+    _ = x_kept
+    var x_at40 = ed.play_tunes[0].value
+    # mass and kind are set before play; keep_tuned waits for stop
+    c.ok(refused(ed, "set_body mass 2 " + String(box)) and refused(ed, "set_body static 1 " + String(box)) and refused(ed, "keep_tuned"), "while playing: mass, static and keep_tuned are refused")
+    line(ed, "stop")
+    c.ok(ed.world.hash() == w0 and len(ed.kept) == 1 and ed.kept[0].handle == hs[3] and ed.kept[0].field == "x" and ed.kept[0].value == x_at40,
+         "stop: the world as before play; one value offered (x of body " + String(hs[3]) + " = " + String(x_at40) + ")")
+    line(ed, "keep_tuned")
+    c.ok(abs(field_of(ed, hs[3], "x") - x_at40) < 1e-6 and ed.can_undo() and len(ed.kept) == 0, "keep_tuned: x set, one undo step, nothing left to keep")
+    c.ok(refused(ed, "keep_tuned"), "keep_tuned again: refused")
+    line(ed, "undo")
+    c.ok(scene_hash(ed) == s0, "undo: the scene as before play")
+    # a change past the frame play stopped at is not offered
+    line(ed, "play")
+    line(ed, "tick 10")
+    line(ed, "nudge_body y 1 " + String(box))
+    line(ed, "tick 10")
+    line(ed, "seek 5")
+    line(ed, "stop")
+    c.ok(len(ed.kept) == 0 and refused(ed, "keep_tuned"), "stopped at frame 5, the change at 10 not reached: nothing offered")
+    # a change at frame 0, and 200 changes at different frames, against one straight run
+    var a = List[String]()
+    a.append("play")
+    a.append("nudge_body gravity_scale -0.5 " + String(box))
+    for i in range(200):
+        a.append("tick 1")
+        a.append("nudge_body x 0.01 " + String(hs[1 + i % 4]))
+    a.append("tick 30")
+    var ea = demo()
+    for l in a:
+        line(ea, l)
+    var h_end = ea.world.hash()
+    var end = ea.play_frame
+    var t0 = perf_counter_ns()
+    line(ea, "seek 0")
+    var g0 = field_of(ea, box, "gravity_scale")
+    line(ea, "seek " + String(end))
+    var ms = Float64(perf_counter_ns() - t0) / 1e6
+    c.ok(abs(g0 - 0.5) < 1e-6 and ea.world.hash() == h_end, "201 changes (one at frame 0): seek 0 keeps the frame-0 change, seek to the end gives the run's hash (" + String(ms) + " ms for both seeks)")
+    c.ok(run_lines(a) == h_end, "the " + String(len(a)) + " lines on a fresh scene: the same hash")
+
+
 def main() raises:
     var c = Check()
     print("editor_journal: commands")
@@ -482,6 +571,8 @@ def main() raises:
     module(c)
     print("editor_journal: multi")
     multi(c)
+    print("editor_journal: play_tunes")
+    play_tunes(c)
     print("editor_journal:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_journal: " + String(c.failed) + " checks failed")

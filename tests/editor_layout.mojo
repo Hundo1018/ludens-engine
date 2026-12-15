@@ -19,7 +19,7 @@ from editor.a2_layout import (
     PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_COUNT, TAB_ENTITIES,
     TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE, TOP_STATUS,
 )
-from editor.editor_mode import EditorMode, POP_BODY, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
+from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash
 from editor.builtin import body_field, body_value
@@ -806,6 +806,124 @@ def multi_select(mut c: Check) raises:
     c.ok(len(r.mode.ed.selection) == 0 and has(r.mode.clicks[len(r.mode.clicks) - 1], "box 0"), "a box with no body center inside: an empty selection")
 
 
+def play_module(mut c: Check) raises:
+    print("module, step 5a")
+    var r = Run()
+    r.frames(2)
+    var hs = r.mode.ed.world.bodies()
+    var s0 = scene_hash(r.mode.ed)
+    var w0 = r.mode.ed.world.hash()
+    # T18: pin x of the top box, play, + on x, stop, keep
+    var tp = r.screen_of(hs[4])
+    r.tap(tp[0], tp[1])
+    var picked = r.mode.ed.selection[0]
+    c.ok(r.mode.panel_open and len(r.mode.ed.selection) == 1, "a tap on a box: selected, 屬性 open")
+    c.ok(r.mode.pin_rects[3].w == 0 and r.mode.pin_rects[4].w == 0 and r.mode.pin_rects[0].w > 0, "種類 and mass cannot be pinned; x can")
+    var pin = center(r.mode.pin_rects[0])
+    r.tap(pin[0], pin[1])
+    c.ok(r.mode.pinned[0] and drawn_has(r, "釘 x"), "a tap on x: pinned (釘 x)")
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    c.ok(r.mode.ed.playing and r.mode.layout.timeline.w > 0 and shown(r, r.mode.field_rects[1]), "試玩: playing, the timeline along the scene's bottom")
+    var lines0 = len(r.mode.journal.lines)
+    var yplus = center(r.mode.field_rects[3])
+    r.tap(yplus[0], yplus[1])
+    var y_line = False
+    for i in range(lines0, len(r.mode.journal.lines)):
+        y_line = y_line or has(r.mode.journal.lines[i], "nudge_body y")
+    c.ok(not y_line and len(r.mode.ed.play_tunes) == 0, "while playing, + on y (not pinned) does nothing")
+    var x_before = body_value(r.mode.ed.world, picked, "x")
+    var xplus = center(r.mode.field_rects[1])
+    r.tap(xplus[0], xplus[1])
+    var tuned = False
+    for l in r.mode.journal.lines:
+        tuned = tuned or l == "nudge_body x 0.50"
+    c.ok(tuned and len(r.mode.ed.play_tunes) == 1, "+ on the pinned x while playing: one nudge_body x 0.50, kept as a play change")
+    c.ok(abs(r.mode.ed.play_tunes[0].value - x_before - 0.5) < 0.05, "the running box moved 0.5 in x (" + String(x_before) + " -> " + String(r.mode.ed.play_tunes[0].value) + ")")
+    r.tap(play[0], play[1])
+    c.ok(not r.mode.ed.playing and r.mode.pop == POP_KEEP and drawn_has(r, "保留試玩中改的 1 個值"), "停止: the world back, 保留試玩中改的 1 個值 offered")
+    c.ok(r.mode.ed.world.hash() == w0, "停止: the world hash from before play")
+    var offered = r.mode.ed.kept[0].value
+    var keep = row_at(r, 0)
+    r.tap(keep[0], keep[1])
+    c.ok(body_value(r.mode.ed.world, picked, "x") == offered and has(r.mode.journal.lines[len(r.mode.journal.lines) - 1], "keep_tuned"), "保留: keep_tuned, the box at the x play gave it")
+    var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
+    r.tap(undo[0], undo[1])
+    c.ok(scene_hash(r.mode.ed) == s0, "復原: the scene from before play")
+    # 捨棄
+    r.tap(play[0], play[1])
+    r.tap(xplus[0], xplus[1])
+    r.tap(play[0], play[1])
+    var drop = row_at(r, 1)
+    r.tap(drop[0], drop[1])
+    c.ok(r.mode.pop == POP_NONE and len(r.mode.ed.kept) == 0 and scene_hash(r.mode.ed) == s0, "捨棄: nothing kept, the scene as before")
+    # T19: 從這裡試玩 on a box, orbit and select another while playing, stop: camera and selection back
+    r.mode.panel_open = False
+    r.frames(2)
+    var yaw0 = r.mode.cam_yaw
+    var tgt0 = r.mode.cam_target
+    var sel0 = r.mode.ed.selection.copy()
+    var bp = r.screen_of(hs[3])
+    r.press(bp[0], bp[1], 700)
+    c.ok(r.mode.pop == POP_BODY, "long press on a box: its menu")
+    var rows = 5 if len(r.mode.popup_hits) >= 2 else 4
+    var from_here = row_at(r, rows)
+    r.tap(from_here[0], from_here[1])
+    var at = body_record(r.mode.ed.world, hs[3]).pos
+    c.ok(r.mode.ed.playing and abs(Float64(r.mode.cam_target[0] - at[0])) < 1e-6 and abs(Float64(r.mode.cam_target[2] - at[2])) < 1e-6, "從這裡試玩: playing, the camera turned to the box")
+    var sc = r.mode.layout.scene
+    drag(r, sc.x + 100, sc.y + 150, sc.x + 220, sc.y + 170)
+    var other = r.screen_of(hs[1])
+    r.tap(other[0], other[1])
+    c.ok(r.mode.cam_yaw != yaw0, "orbit while playing")
+    r.tap(play[0], play[1])
+    var same_sel = len(r.mode.ed.selection) == len(sel0)
+    for i in range(len(sel0)):
+        same_sel = same_sel and r.mode.ed.selection[i] == sel0[i]
+    c.ok(r.mode.cam_yaw == yaw0 and r.mode.cam_target[0] == tgt0[0] and r.mode.cam_target[2] == tgt0[2] and same_sel, "停止: the camera and the selection from before play")
+    # long press on open ground: 從這裡試玩 there
+    var e = empty_pixel(r)
+    r.press(e[0], e[1], 700)
+    c.ok(r.mode.pop == POP_SPACE and drawn_has(r, "從這裡試玩"), "long press on open ground: 從這裡試玩 in the menu")
+    var fh = row_at(r, 2)
+    r.tap(fh[0], fh[1])
+    c.ok(r.mode.ed.playing, "從這裡試玩 on the ground: playing")
+    r.tap(play[0], play[1])
+    # the timeline: 120 frames, then a drag back to the middle; play holds while the finger is on it
+    r.tap(play[0], play[1])
+    var f0 = r.mode.ed.play_frame
+    var seen = List[UInt64]()  # seen[i]: the world at play frame f0 + i
+    seen.append(r.mode.ed.world.hash())
+    for _ in range(120):
+        r.frame()
+        seen.append(r.mode.ed.world.hash())
+    var pf = r.mode.ed.play_frame
+    var tl = r.mode.layout.timeline
+    c.ok(tl.w > 200 and tl.y + tl.h <= 390.01 and tl.x >= r.mode.layout.scene.x, "the timeline is inside the scene (" + String(tl.x) + ", " + String(tl.y) + ", " + String(tl.w) + " x " + String(tl.h) + ")")
+    var bar_x = tl.x + 96
+    var bar_w = tl.w - 96 - 8
+    var n_lines = len(r.mode.journal.lines)
+    r.queue.record(7, TOUCH_DOWN, Float64(bar_x + bar_w - 1), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
+    r.frame()
+    for i in range(1, 11):
+        r.queue.record(7, TOUCH_MOVE, Float64(bar_x + bar_w - 1 - Float32(i) * bar_w / 20), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
+        r.frame()
+    var held = r.mode.ed.play_frame
+    r.frames(10)
+    c.ok(r.mode.ed.play_frame == held and r.mode.scrubbing, "finger on the timeline: play holds (frame " + String(held) + ")")
+    r.queue.record(7, TOUCH_UP, Float64(bar_x + bar_w / 2), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
+    r.frame()
+    var after = r.mode.ed.play_frame
+    var seeks = 0
+    for i in range(n_lines, len(r.mode.journal.lines)):
+        if has(r.mode.journal.lines[i], "seek "):
+            seeks += 1
+    c.ok(seeks == 1 and abs(held - pf // 2) <= 8, "the drag to the middle: one seek line, frame " + String(held) + " of " + String(pf))
+    c.ok(after >= f0 and r.mode.ed.world.hash() == seen[after - f0], "after the drag the world is frame " + String(after) + " of the run, bit for bit")
+    r.tap(play[0], play[1])
+    c.ok(r.mode.ed.world.hash() == w0, "停止: the world from before play")
+
+
 def big_box(mut c: Check) raises:
     print("10000 bodies, box selection")
     var r = Run()
@@ -845,6 +963,7 @@ def main() raises:
     var ui = module(c)
     chrome_module(c)
     multi_select(c)
+    play_module(c)
     big_list(c)
     big_box(c)
     with open("build/editor_layout_native.json", "w") as f:

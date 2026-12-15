@@ -41,16 +41,16 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   undo step for the whole selection."""
 from std.collections import Set
 from editor.a2_layout import (
-    A2Layout, HIT_NONE, RAIL_COUNT, RAIL_MARQUEE, RAIL_BRUSH, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
+    A2Layout, HIT_NONE, HIT_TIMELINE, RAIL_COUNT, RAIL_MARQUEE, RAIL_BRUSH, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
     STRIP_COUNT, TAB_COUNT, TAB_ENTITIES, TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE,
     TOP_STATUS,
 )
-from editor.builtin import body_field, body_value
+from editor.builtin import body_field
 from editor.command import Standard
 from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
 from editor.journal import Journal
-from editor.state import Editor
+from editor.state import Editor, KeptValue
 from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
 from game.console import CommandSpec, ConsoleLine
 from game.camera_view import View
@@ -89,6 +89,7 @@ comptime POP_HITS = 1  # the bodies under a long press
 comptime POP_BODY = 2  # a body's menu
 comptime POP_SPACE = 3  # empty space's menu
 comptime POP_MORE = 4  # 更多
+comptime POP_KEEP = 5  # after stop: keep the values play changed, or not
 comptime FILTER_COUNT = 5  # 靜態, 動態, 方塊, 球, 膠囊
 comptime VIS_PICK = 0
 comptime VIS_LOCK = 1  # shown, not picked
@@ -385,8 +386,20 @@ struct EditorMode(GameMode):
     var props_scroll: ScrollState
     var step_rects: List[Rect]  # the three 步距 buttons as last drawn (window pixels)
     var field_rects: List[Rect]  # per field two: − and + (種類: 靜態 and 動態); an empty rect when not drawn
+    var pin_rects: List[Rect]  # per field: its name, a tap pins it (種類 and mass cannot be: they are set before play)
     var drawn: DrawList  # the controls as the last `Ui` frame drew them
     var clicks: List[String]  # what the controls did, for state() (the last GESTURE_LOG)
+    var pinned: List[Bool]  # FIELD_COUNT: fields pinned in 屬性 (the ones - and + change while playing)
+    var scrubbing: Bool  # a finger (or the mouse) holds the timeline: no `tick` while it does
+    var scrub_key: Int  # the drag key of the current scrub: its `seek` lines are one journal line
+    var mouse_was_down: Bool
+    var was_playing: Bool  # playing at the end of the last frame (play start and stop are seen as they happen)
+    var view_saved: Bool  # the camera and selection from before play are kept (restored on stop)
+    var saved_yaw: Float64
+    var saved_pitch: Float64
+    var saved_dist: Float64
+    var saved_target: Vec3
+    var saved_sel: List[Int64]
 
     def __init__(out self, var ed: Editor):
         self.ed = ed^
@@ -436,8 +449,22 @@ struct EditorMode(GameMode):
         self.props_scroll = ScrollState()
         self.step_rects = List[Rect]()
         self.field_rects = List[Rect]()
+        self.pin_rects = List[Rect]()
         self.drawn = DrawList()
         self.clicks = List[String]()
+        self.pinned = List[Bool]()
+        for _ in range(FIELD_COUNT):
+            self.pinned.append(False)
+        self.scrubbing = False
+        self.scrub_key = 0
+        self.mouse_was_down = False
+        self.was_playing = False
+        self.view_saved = False
+        self.saved_yaw = 0
+        self.saved_pitch = 0
+        self.saved_dist = 0
+        self.saved_target = Vec3(0.0, 0.0, 0.0, 0.0)
+        self.saved_sel = List[Int64]()
 
     @staticmethod
     def create() raises -> Self:
@@ -539,10 +566,10 @@ struct EditorMode(GameMode):
                 self.menu_body = hits[0].handle
                 var n = len(hits)
                 self.popup_hits = hits^
-                self.open_menu(POP_BODY, x, y, 5 if n >= 2 else 4)
+                self.open_menu(POP_BODY, x, y, 6 if n >= 2 else 5)
                 self._log_click("menu " + String(self.menu_body))
             else:
-                self.open_menu(POP_SPACE, x, y, 2)
+                self.open_menu(POP_SPACE, x, y, 3)
                 self._log_click("menu space")
             return
         if self.tool == RAIL_BRUSH:
@@ -561,6 +588,65 @@ struct EditorMode(GameMode):
         self.panel_open = True
         self.filter_open = False
         self.tab = TAB_PROPS
+
+    def request_selection(mut self, hs: List[Int64]):
+        """Ask for exactly `hs` selected: `deselect` for none, else `select_many` lines of at most `LINE_MAX` bytes."""
+        if len(hs) == 0:
+            self.ed.request("deselect")
+            return
+        var line = String("select_many")
+        for h in hs:
+            var part = " " + String(h)
+            if line.byte_length() + part.byte_length() > LINE_MAX:
+                self.ed.request(line)
+                line = String("select_many add")
+            line += part
+        self.ed.request(line)
+
+    def save_view(mut self):
+        """Keep the camera and the selection as they are before play; `stop` puts them back."""
+        self.saved_yaw = self.cam_yaw
+        self.saved_pitch = self.cam_pitch
+        self.saved_dist = self.cam_dist
+        self.saved_target = self.cam_target
+        self.saved_sel = self.ed.selection.copy()
+        self.view_saved = True
+
+    def play_from(mut self, at: Vec3):
+        """從這裡試玩: the camera turns to `at` (the body or the ground under the finger) and play starts; stop returns to
+        the camera and selection from before."""
+        self.save_view()
+        self.cam_target = at
+        self.ed.request("play")
+
+    def _play_changed(mut self) raises:
+        """After the frame's lines ran: at a play start the view is kept (if 從這裡試玩 did not keep it already); at a
+        stop the camera and selection come back, and 保留 / 捨棄 opens when play changed fields."""
+        if self.ed.playing and not self.was_playing:
+            if not self.view_saved:
+                self.save_view()
+        elif not self.ed.playing and self.was_playing:
+            if self.view_saved:
+                self.cam_yaw = self.saved_yaw
+                self.cam_pitch = self.saved_pitch
+                self.cam_dist = self.saved_dist
+                self.cam_target = self.saved_target
+                var alive = List[Int64]()
+                for h in self.saved_sel:
+                    if self.ed.world.is_alive(h):
+                        alive.append(h)
+                var same = len(alive) == len(self.ed.selection)
+                if same:
+                    for i in range(len(alive)):
+                        same = same and alive[i] == self.ed.selection[i]
+                if not same:
+                    self.request_selection(alive)
+                self.view_saved = False
+            if len(self.ed.kept) > 0:
+                var pr = self.layout.rail_buttons[RAIL_PLAY]
+                self.open_menu(POP_KEEP, pr.x + pr.w / 2, pr.y + pr.h / 2, 2)
+                self._log_click("keep " + String(len(self.ed.kept)))
+        self.was_playing = self.ed.playing
 
     def box_select(mut self, x: Float32, y: Float32, w: Float32, h: Float32) raises:
         """Select every pickable body whose center lands inside the window rect (x, y, w, h) and in front of the camera:
@@ -644,7 +730,7 @@ struct EditorMode(GameMode):
             self.view_w = Float32(p.width)
             self.view_h = Float32(p.height)
         var strip = not self.panel_open and self.popup.w <= 0 and not self.strip_hidden
-        self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open, strip, self.mirror)
+        self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open, strip, self.mirror, self.ed.playing)
         var samples = List[PointerSample]()
         if self.layout.portrait:  # only "請轉成橫向": fingers do nothing, and none is held when the phone turns back
             self.gestures = GestureRecognizer()
@@ -660,11 +746,16 @@ struct EditorMode(GameMode):
                 self.ui_y = e.y
                 if up:
                     self.ui_finger = -1
+                    self.scrubbing = False
                 continue
             if e.phase == TOUCH_DOWN:
                 if self.popup.w > 0 and not self.popup.contains(e.x, e.y):
                     self.close_popup()  # a finger anywhere else closes the list or menu
-                if self.ui_finger < 0 and self.layout.hit(e.x, e.y, self.popup) != HIT_NONE:
+                var on = self.layout.hit(e.x, e.y, self.popup)
+                if self.ui_finger < 0 and on != HIT_NONE:
+                    if on == HIT_TIMELINE:
+                        self.scrubbing = True
+                        self.scrub_key += 1
                     self.ui_finger = e.id
                     self.ui_x = e.x
                     self.ui_y = e.y
@@ -679,18 +770,27 @@ struct EditorMode(GameMode):
                 samples.append(PointerSample(self.ui_x, self.ui_y, True, False))
             else:
                 samples.append(PointerSample(Float32(p.x), Float32(p.y), p.down, False))
+                if p.down and not self.mouse_was_down and self.layout.hit(Float32(p.x), Float32(p.y), self.popup) == HIT_TIMELINE:
+                    self.scrubbing = True
+                    self.scrub_key += 1
+                elif not p.down and self.mouse_was_down and self.ui_finger < 0:
+                    self.scrubbing = False
+                self.mouse_was_down = p.down
         for s in samples:
             self._controls(s)
         self.journal.run_requests[Standard](self.ed)
+        self._play_changed()
         if not self.ed.playing:
             self.frozen = False
-        elif not self.frozen:
+            self.scrubbing = False
+        elif not self.frozen and not self.scrubbing:
             _ = self.line("tick 1")
 
     def _controls(mut self, s: PointerSample) raises:
         """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
         self.step_rects = List[Rect]()  # drawn again below when the 屬性 tab shows
         self.field_rects = List[Rect]()
+        self.pin_rects = List[Rect]()
         var lay = self.layout.copy()
         var k = lay.k
         self.ui.theme.font_size = TEXT_DP * k * max(self.env.text_scale, Float32(0.5))
@@ -735,6 +835,8 @@ struct EditorMode(GameMode):
             var bx = Rect(min(self.box_x0, self.box_x1), min(self.box_y0, self.box_y1), abs(self.box_x1 - self.box_x0), abs(self.box_y1 - self.box_y0))
             self.ui.list.fill(bx, Color(1.0, 0.58, 0.12, 0.15))
             self.ui.list.stroke(bx, Color(1.0, 0.58, 0.12, 1.0), 2 * k)
+        if lay.timeline.w > 0 and self.ed.playing:
+            self._timeline(lay)
         if self.popup.w > 0:
             if self.pop == POP_HITS:
                 self._hit_list(k)
@@ -811,6 +913,25 @@ struct EditorMode(GameMode):
                     self.tool = RAIL_BRUSH
                 self._log_click("asset " + asset_label(i))
 
+    def _timeline(mut self, lay: A2Layout) raises:
+        """While playing: the frames played so far along the scene's bottom; a drag on it seeks (one `seek` line per
+        drag, play holds while the finger is on it); marks where play changed a field."""
+        var k = lay.k
+        var tl = lay.timeline
+        self.ui.list.fill(tl, Color(0.0, 0.0, 0.0, 0.55))
+        var lw = 96 * k
+        self.ui.label(Rect(tl.x + 8 * k, tl.y, lw - 8 * k, tl.h), "幀 " + String(self.ed.play_frame))
+        var bar = Rect(tl.x + lw, tl.y + 8 * k, max(tl.w - lw - 8 * k, Float32(0)), tl.h - 16 * k)
+        var hi = Float32(max(self.ed.play_len, 1))
+        var v = self.ui.slider(bar, Float32(self.ed.play_frame), 0, hi)
+        for t in self.ed.play_tunes:
+            var tx = bar.x + bar.w * Float32(t.frame) / hi
+            self.ui.list.fill(Rect(tx - 1 * k, bar.y, 2 * k, bar.h), Color(1.0, 0.85, 0.2, 1.0))
+        if self.scrubbing:
+            var f = Int(v + 0.5)
+            if f != self.ed.play_frame:
+                self.ed.request("seek " + String(f), self.scrub_key)
+
     def _menu(mut self, k: Float32) raises:
         """A body's menu, empty space's menu or 更多: one row per item."""
         var r = self.popup
@@ -836,11 +957,20 @@ struct EditorMode(GameMode):
             if len(self.popup_hits) >= 2:
                 labels.append("手指下 " + String(len(self.popup_hits)) + " 個")
                 enabled.append(True)
+            labels.append("從這裡試玩")
+            enabled.append(not self.ed.playing)
         elif self.pop == POP_SPACE:
             labels.append("貼上")
             enabled.append(can_paste)
             labels.append("放" + asset_label(self.asset))
             enabled.append(not self.ed.playing)
+            labels.append("從這裡試玩")
+            enabled.append(not self.ed.playing and self.place_point(self.menu_x, self.menu_y)[0])
+        elif self.pop == POP_KEEP:
+            labels.append("保留試玩中改的 " + String(len(self.ed.kept)) + " 個值")
+            enabled.append(len(self.ed.kept) > 0)
+            labels.append("捨棄")
+            enabled.append(True)
         else:
             labels.append("顯示素材條" if self.strip_hidden else "隱藏素材條")
             enabled.append(True)
@@ -869,6 +999,17 @@ struct EditorMode(GameMode):
             self.paste(self.menu_x, self.menu_y)
         elif label == "刪除":
             self.ed.request("delete_body " + String(self.menu_body))
+        elif label == "從這裡試玩":
+            if kind == POP_BODY and self.ed.world.is_alive(self.menu_body):
+                self.play_from(body_record(self.ed.world, self.menu_body).pos)
+            else:
+                var pp = self.place_point(self.menu_x, self.menu_y)
+                if pp[0]:
+                    self.play_from(pp[1])
+        elif label.startswith("保留試玩中改的"):
+            self.ed.request("keep_tuned")
+        elif label == "捨棄":
+            self.ed.kept = List[KeptValue]()
         elif label.startswith("手指下"):
             self.pop = POP_HITS
             self.popup = self.layout.popup_at(self.menu_x, self.menu_y, len(self.popup_hits))
@@ -921,44 +1062,49 @@ struct EditorMode(GameMode):
                     self.ed.request("select " + String(hs[picked]))
                 self._log_click("list " + String(hs[picked]))
 
-    def field_range(self, i: Int) raises -> Tuple[Float64, Float64]:
-        """The smallest and largest value of field `i` over the selection."""
-        var lo = Float64(1e300)
-        var hi = Float64(-1e300)
-        for h in self.ed.selection:
-            if not self.ed.world.is_alive(h):
-                continue
-            var v = body_value(self.ed.world, h, field_key(i))
-            lo = min(lo, v)
-            hi = max(hi, v)
-        return (lo, hi)
-
-    def unset_friction(self) raises -> Bool:
-        """Every selected body uses the world's default friction (none was set)."""
-        for h in self.ed.selection:
-            if self.ed.world.is_alive(h) and body_field(body_record(self.ed.world, h), "friction") >= 0:
-                return False
-        return True
-
     def _props(mut self, lay: A2Layout) raises:
         """The selection's fields in groups, in a scroll area: a field is its value, or 不一 and the range."""
         var k = lay.k
         var c = lay.content
         var row = ROW_DP * k
         var n_sel = len(self.ed.selection)
+        # one pass over the selection: every field's range, whether a body is static, whether friction is unset
+        var lo = List[Float64]()
+        var hi = List[Float64]()
+        for _ in range(FIELD_COUNT):
+            lo.append(1e300)
+            hi.append(-1e300)
         var any_static = False
+        var unset_mu = True
+        var mu0 = Float64(self.ed.world.cfg.default_friction)
         for h in self.ed.selection:
-            if self.ed.world.is_alive(h) and body_record(self.ed.world, h).is_static:
-                any_static = True
+            if not self.ed.world.is_alive(h):
+                continue
+            var rec = body_record(self.ed.world, h)
+            any_static = any_static or rec.is_static
+            for i in range(FIELD_COUNT):
+                var v = body_field(rec, field_key(i))
+                if i == 5:
+                    if v >= 0:
+                        unset_mu = False
+                    else:
+                        v = mu0
+                lo[i] = min(lo[i], v)
+                hi[i] = max(hi[i], v)
         self.step_rects = List[Rect]()
         self.field_rects = List[Rect]()
+        self.pin_rects = List[Rect]()
         for _ in range(2 * FIELD_COUNT):
             self.field_rects.append(Rect(0, 0, 0, 0))
+        for _ in range(FIELD_COUNT):
+            self.pin_rects.append(Rect(0, 0, 0, 0))
         var rows = 2 + FIELD_COUNT + 3
         var top = self.ui.begin_scroll(c, self.props_scroll, Float32(rows) * row)
         var y = top
         var last = self.ed.selection[n_sel - 1]
         var title = body_name(body_record(self.ed.world, last).kind, last) if n_sel == 1 else "已選 " + String(n_sel) + " 個"
+        if self.ed.playing:
+            title += " · 試玩中改釘選的欄位"
         self.ui.label(Rect(c.x, y, c.w, row), title)
         y += row
         # the step of x, y, z and mass
@@ -980,9 +1126,20 @@ struct EditorMode(GameMode):
             if g.byte_length() > 0:
                 self.ui.label(Rect(c.x, y, c.w, row), "— " + g)
                 y += row
-            var rng = self.field_range(i)
+            var rng = (lo[i], hi[i])
             var same = rng[0] == rng[1]
-            self.ui.label(Rect(c.x, y, label_w, row - 4 * k), field_label(i))
+            var tunable = i != 3 and i != 4
+            if tunable:  # a tap on the name pins the field: while playing, only pinned fields change
+                var pr = Rect(c.x, y, label_w - 4 * k, row - 4 * k)
+                self.pin_rects[i] = pr
+                if self.pinned[i]:
+                    self.ui.list.fill(Rect(pr.x - 2 * k, pr.y - 2 * k, pr.w + 4 * k, pr.h + 4 * k), self.ui.theme.accent)
+                if self.ui.button(pr, ("釘 " if self.pinned[i] else "") + field_label(i)):
+                    self.pinned[i] = not self.pinned[i]
+                    self._log_click(("pin " if self.pinned[i] else "unpin ") + field_key(i))
+            else:
+                self.ui.label(Rect(c.x, y, label_w, row - 4 * k), field_label(i))
+            var can = not self.ed.playing or (tunable and self.pinned[i])
             var vx = c.x + label_w
             if i == 3:  # 種類: 靜態 / 動態, neither marked when mixed
                 var hw = (c.w - label_w) / 2
@@ -1007,14 +1164,14 @@ struct EditorMode(GameMode):
             var vw = c.w - label_w - 2 * bw - 8 * k
             self.field_rects[2 * i] = Rect(vx, y, bw, bw)
             self.field_rects[2 * i + 1] = Rect(vx + bw + 8 * k + vw, y, bw, bw)
-            if self.ui.button(Rect(vx, y, bw, bw), "-", low_ok and not self.ed.playing):
+            if self.ui.button(Rect(vx, y, bw, bw), "-", low_ok and can):
                 self.ed.request("nudge_body " + field_key(i) + " " + _fixed(-d))
                 self._log_click("nudge " + field_key(i) + " -")
             var text = _fixed(rng[0]) if same else "不一 " + _fixed(rng[0]) + "–" + _fixed(rng[1])
-            if i == 5 and self.unset_friction():
+            if i == 5 and unset_mu:
                 text += " 預設"
             self.ui.label(Rect(vx + bw + 4 * k, y, vw, row - 4 * k), text)
-            if self.ui.button(Rect(vx + bw + 8 * k + vw, y, bw, bw), "+", high_ok and not self.ed.playing):
+            if self.ui.button(Rect(vx + bw + 8 * k + vw, y, bw, bw), "+", high_ok and can):
                 self.ed.request("nudge_body " + field_key(i) + " " + _fixed(d))
                 self._log_click("nudge " + field_key(i) + " +")
             y += row
@@ -1210,7 +1367,8 @@ struct EditorMode(GameMode):
         out += String(',"strip":') + _rects(lay.strip_buttons) + String(',"tabs":') + _rects(lay.tabs)
         out += String(',"close":') + _rect(lay.close) + String(',"panel":') + _rect(lay.panel)
         out += String(',"scene":') + _rect(lay.scene) + String(',"popup":') + _rect(self.popup)
-        out += String(',"step":') + _rects(self.step_rects) + String(',"fields":') + _rects(self.field_rects) + String('}')
+        out += String(',"step":') + _rects(self.step_rects) + String(',"fields":') + _rects(self.field_rects)
+        out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])
