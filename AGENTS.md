@@ -109,7 +109,7 @@ or commit them.
 | Screen transitions: fade, cross-fade, wipe | `docs/transitions.md` | `game/transition.mojo`, `app/transition_post.mojo` (`TransitionPost`), `GameMode.transition` |
 | Memory: wasm linear memory, peak, growth, bytes per asset kind; Aseprite import | `docs/memory.md` | `app/memory_report.mojo`, `app_memory_report`, `scripts/assets/convert_aseprite.py` |
 | Automated play: seeds, scripted input, headless runs | `docs/automation.md` | `game/batch.mojo`, `scripts/game_run.mjs` |
-| Scene files | `docs/scene-format.md` (the next format; not implemented) | core `embed/scene_io.mojo` |
+| Scene files; merging scenes and data tables key by key (the git merge driver) | `docs/scene-format.md` (the next format; only its merge driver is implemented, §5) | core `embed/scene_io.mojo`; `scripts/scene_merge.py` (`ludens merge`) |
 
 Save games have two layers. ludens-core's `gameplay/save.mojo` turns game state into bytes (`SaveWriter` sections
 matched by field name, `save_bodies` / `load_bodies` for body poses). This repo's `platform/save_store.mojo` stores

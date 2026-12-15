@@ -202,6 +202,9 @@ jobs:
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
         if: matrix.group == '3'
         run: pixi run -e wasm test-tables
+      - name: "`ludens merge`, the key-wise merge driver (#125): rules, git merge of data tables (#119), 1e5 rows"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-merge
       - name: "Asset import rules and per-platform variants (#153): self-test"
         if: matrix.group == '3'
         run: pixi run -e wasm test-asset-rules
