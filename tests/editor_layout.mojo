@@ -26,6 +26,8 @@ from editor.scene_file import scene_hash
 from editor.builtin import body_field, body_value
 from editor.pick import NO_HIT, pixel_hits, ray_box, ray_sphere
 from game.camera_view import View
+from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileResult
+from editor.report import REPORT_SUFFIX
 from game.game_input import GameInput
 from game.touch import TouchQueue
 from geometry.vec import Real, Vec3
@@ -1016,6 +1018,104 @@ def big_heat(mut c: Check) raises:
     c.ok(with_heat - without < 20.0, "熱點 adds under 20 ms a frame over 10000 bodies")
 
 
+def report_module(mut c: Check) raises:
+    print("module, step 5c: bug reports")
+    var r = Run()
+    r.frames(2)
+    var b = r.mode.ed.world.bodies()
+    var s0 = scene_hash(r.mode.ed)
+    var more = center(r.mode.layout.top[TOP_MORE])
+    # a play with two boxes pushed together at frame 30, saved at frame 60
+    _ = r.mode.line("play")
+    _ = r.mode.line("tick 30")
+    var other = r.mode.ed.world.state(b[1]).pos
+    _ = r.mode.line("set_body x " + String(Float64(other[0]) + 0.3) + " " + String(b[2]))
+    _ = r.mode.line("set_body y " + String(Float64(other[1])) + " " + String(b[2]))
+    _ = r.mode.line("set_body z " + String(Float64(other[2])) + " " + String(b[2]))
+    _ = r.mode.line("tick 30")
+    r.mode.frozen = True
+    var h60 = r.mode.ed.world.hash()
+    r.tap(more[0], more[1])
+    var row = row_at(r, 4)
+    r.tap(row[0], row[1])
+    c.ok(len(r.mode.file_requests()) == 0, "playing: 載入 bug 回報 is off (no dialog asked for)")
+    r.tap(more[0], more[1])
+    row = row_at(r, 3)
+    r.tap(row[0], row[1])
+    var reqs = r.mode.file_requests()
+    var name = reqs[0].name if len(reqs) == 1 else String()
+    var data = reqs[0].bytes.copy() if len(reqs) == 1 else List[UInt8]()
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and name == "editor-play-60" + REPORT_SUFFIX and len(data) > 0,
+        "更多 > 存成 bug 回報 while playing: one save dialog, " + name + ", " + String(len(data)) + " bytes")
+    c.ok(len(r.mode.file_requests()) == 0, "the request is handed over once")
+    r.mode.file_result(FileResult(FILE_SAVE, reqs[0].id, FILE_OK, name, List[UInt8]()))
+    c.ok(r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "已存成 " + name, "the host saved it: 已存成 in the log")
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    c.ok(not r.mode.ed.playing and scene_hash(r.mode.ed) == s0, "停止: the scene as before")
+    # load: cancelled, a damaged file, then the file
+    r.tap(more[0], more[1])
+    row = row_at(r, 4)
+    r.tap(row[0], row[1])
+    reqs = r.mode.file_requests()
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == REPORT_SUFFIX and r.mode.open_id == reqs[0].id, "更多 > 載入 bug 回報: one open dialog for " + REPORT_SUFFIX)
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_CANCELLED, String(), List[UInt8]()))
+    c.ok(r.mode.open_id == -1 and not r.mode.ed.playing and r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "載入 bug 回報：取消", "cancelled: 取消 in the log, nothing plays")
+    var cut = List[UInt8]()
+    for i in range(len(data) // 2):
+        cut.append(data[i])
+    r.tap(more[0], more[1])
+    row = row_at(r, 4)
+    r.tap(row[0], row[1])
+    reqs = r.mode.file_requests()
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "half" + REPORT_SUFFIX, cut^))
+    c.ok(not r.mode.ed.playing and scene_hash(r.mode.ed) == s0 and r.mode.ed.messages[len(r.mode.ed.messages) - 1].startswith("half" + REPORT_SUFFIX + ": "),
+        "half a file: refused, the reason in the log, the scene as before")
+    var stale = FileResult(FILE_OPEN, reqs[0].id, FILE_OK, name, data.copy())
+    r.mode.file_result(stale^)
+    c.ok(not r.mode.ed.playing, "a second answer to a request already answered: ignored")
+    r.tap(more[0], more[1])
+    row = row_at(r, 4)
+    r.tap(row[0], row[1])
+    reqs = r.mode.file_requests()
+    var lines0 = len(r.mode.journal.lines)
+    var sel_before = r.mode.ed.selection.copy()
+    var cam_before = r.mode.cam_target
+    var t0 = perf_counter_ns()
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, name, data.copy()))
+    var load_ms = Float64(perf_counter_ns() - t0) / 1e6
+    r.frames(1)
+    var marks = len(r.mode.ed.marks)
+    if marks == 0:
+        raise Error("report_module: no marks")
+    var m0 = r.mode.ed.marks[0].copy()
+    c.ok(r.mode.ed.replaying and r.mode.frozen and r.mode.ed.report_same == 1 and marks >= 1,
+        "loaded in " + String(load_ms) + " ms: replaying, frozen, hash as saved, " + String(marks) + " error marks")
+    var pair = len(r.mode.ed.selection) == 2 and ((r.mode.ed.selection[0] == b[1] and r.mode.ed.selection[1] == b[2]) or (r.mode.ed.selection[0] == b[2] and r.mode.ed.selection[1] == b[1]))
+    c.ok(r.mode.mark_at == 0 and r.mode.ed.play_frame == m0.frame and pair, "it goes to the first error: frame " + String(m0.frame) + ", both boxes selected")
+    var tg = r.mode.cam_target
+    var sel0 = body_record(r.mode.ed.world, r.mode.ed.selection[0]).pos
+    c.ok(abs(tg[0] - sel0[0]) < 1e-6 and abs(tg[1] - sel0[1]) < 1e-6 and abs(tg[2] - sel0[2]) < 1e-6, "the camera turns to the first selected box")
+    c.ok(r.mode.next_rect.w > 0 and inside(r.mode.next_rect, r.mode.layout.timeline) and drawn_has(r, "下一個錯誤 1/" + String(marks)) and drawn_has(r, "重播"),
+        "the timeline: 下一個錯誤 1/" + String(marks) + " at its right end; the status chip says 重播")
+    c.ok(r.mode.next_rect.h >= 56, "下一個錯誤 is " + String(r.mode.next_rect.h) + " px tall (56 or more, like every target)")
+    var nx = center(r.mode.next_rect)
+    r.tap(nx[0], nx[1])
+    c.ok(r.mode.mark_at == (1 % marks) and r.mode.ed.play_frame == r.mode.ed.marks[r.mode.mark_at].frame, "下一個錯誤: mark " + String(r.mode.mark_at + 1) + ", frame " + String(r.mode.ed.play_frame))
+    c.ok(len(r.mode.journal.lines) == lines0, "loading and going through the errors journal nothing")
+    _ = r.mode.line("seek 60")
+    c.ok(r.mode.ed.world.hash() == h60, "seek 60: the hash the play had when it was saved")
+    r.tap(play[0], play[1])
+    c.ok(not r.mode.ed.playing and not r.mode.ed.replaying and r.mode.mark_at == -1 and scene_hash(r.mode.ed) == s0 and r.mode.next_rect.w == 0,
+        "停止: the report is gone, the scene as before")
+    var back = len(r.mode.ed.selection) == len(sel_before)
+    for i in range(min(len(sel_before), len(r.mode.ed.selection))):
+        back = back and r.mode.ed.selection[i] == sel_before[i]
+    var ct = r.mode.cam_target
+    c.ok(back and ct[0] == cam_before[0] and ct[1] == cam_before[1] and ct[2] == cam_before[2],
+        "停止: the selection (" + String(len(sel_before)) + ") and the camera from before the load")
+
+
 def main() raises:
     var c = Check()
     layouts(c)
@@ -1025,6 +1125,7 @@ def main() raises:
     multi_select(c)
     play_module(c)
     heat_module(c)
+    report_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)

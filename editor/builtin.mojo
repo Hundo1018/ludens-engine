@@ -1,7 +1,7 @@
 """Built-in commands. They are plugins like any other: they conform to `editor.ext.Command` and nothing else
 reaches them (ludens-engine #18)."""
 from editor.ext import Command
-from editor.state import Editor, KeptValue
+from editor.state import BODY_FIELDS, Editor, KeptValue, with_field
 from embed.scene_io import BODY_BOX, BODY_SPHERE, SceneBody, add_body_record, body_record, refresh_flags, restore_body, same_shape, write_body_record
 from embed.world import EmbedWorld, unpack_body
 from geometry.quat import Quat
@@ -408,7 +408,6 @@ struct DeleteBody(Command):
         ed.prune_selection()
 
 
-comptime _BODY_FIELDS = "x y z mass static friction restitution gravity_scale lin_damping ang_damping"
 
 
 def body_field(rec: SceneBody, field: String) raises -> Float64:
@@ -433,7 +432,7 @@ def body_field(rec: SceneBody, field: String) raises -> Float64:
         return Float64(rec.props.lin_damping)
     if field == "ang_damping":
         return Float64(rec.props.ang_damping)
-    raise Error("no field `" + field + "` (fields: " + _BODY_FIELDS + ")")
+    raise Error("no field `" + field + "` (fields: " + BODY_FIELDS + ")")
 
 
 def body_value(world: EmbedWorld, h: Int64, field: String) raises -> Float64:
@@ -442,50 +441,6 @@ def body_value(world: EmbedWorld, h: Int64, field: String) raises -> Float64:
     if field == "friction" and v < 0:
         return Float64(world.cfg.default_friction)
     return v
-
-
-def _with_field(rec: SceneBody, field: String, v: Real, what: String) raises -> SceneBody:
-    var out = rec.copy()
-    if field == "x":
-        out.pos = Vec3(v, rec.pos[1], rec.pos[2], 0.0)
-    elif field == "y":
-        out.pos = Vec3(rec.pos[0], v, rec.pos[2], 0.0)
-    elif field == "z":
-        out.pos = Vec3(rec.pos[0], rec.pos[1], v, 0.0)
-    elif field == "mass":
-        if rec.is_static:
-            raise Error(what + ": a static body has no mass (set static 0 first)")
-        if not (v > 0):
-            raise Error(what + ": mass must be > 0")
-        out.mass = v
-    elif field == "static":
-        if v != 0 and v != 1:
-            raise Error(what + ": static is 0 or 1")
-        out.is_static = v == 1
-        if out.is_static:
-            out.mass = 0
-            out.vel = Vec3(0.0, 0.0, 0.0, 0.0)
-            out.omega = Vec3(0.0, 0.0, 0.0, 0.0)
-        elif rec.is_static:
-            out.mass = 1  # a static body made dynamic gets mass 1
-    elif field == "gravity_scale":
-        out.props.gravity_scale = v
-    elif field == "friction" or field == "restitution" or field == "lin_damping" or field == "ang_damping":
-        if v < 0:
-            raise Error(what + ": " + field + " must be >= 0 (got " + String(v) + ")")
-        if field == "friction":
-            out.props.friction = v
-        elif field == "restitution":
-            if v > 1:
-                raise Error(what + ": restitution must be <= 1 (got " + String(v) + ")")
-            out.props.restitution = v
-        elif field == "lin_damping":
-            out.props.lin_damping = v
-        else:
-            out.props.ang_damping = v
-    else:
-        raise Error(what + ": no field `" + field + "` (fields: " + _BODY_FIELDS + ")")
-    return out^
 
 
 def _edit_bodies(mut ed: Editor, what: String, args: List[String], relative: Bool) raises:
@@ -515,7 +470,7 @@ def _edit_bodies(mut ed: Editor, what: String, args: List[String], relative: Boo
             raise Error(what + ": " + String(h) + " is not a live body")
         var rec = body_record(ed.world, h)
         var value = Real(body_value(ed.world, h, field) + Float64(v)) if relative else v
-        recs.append(_with_field(rec, field, value, what))
+        recs.append(with_field(rec, field, value, what))
         values.append(Float64(value))
     if ed.playing:  # the running world changes; no undo step: stop puts the world back and offers to keep the values
         for i in range(len(hs)):
@@ -579,7 +534,7 @@ struct KeepTuned(Command):
                 hs.append(kv.handle)
                 recs.append(body_record(ed.world, kv.handle))
                 at = len(hs) - 1
-            recs[at] = _with_field(recs[at], kv.field, Real(kv.value), "keep_tuned")
+            recs[at] = with_field(recs[at], kv.field, Real(kv.value), "keep_tuned")
         ed.begin("keep_tuned")
         try:
             var woken = List[Int]()

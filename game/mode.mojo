@@ -5,6 +5,7 @@ program is built and nothing is looked up at run time. A game conforms by wrappi
 these methods; see `game/demo_mode.mojo`. The game's own rules never import this file."""
 from game.console import CommandSpec, ConsoleLine
 from game.cue import SoundCue
+from game.files import FileRequest, FileResult
 from game.game_input import GameInput
 from game.intent import Intent
 from game.services import ServiceRequest, ServiceResult, ServiceStatus
@@ -247,6 +248,16 @@ trait GameMode(Movable, Deinitable):
         """A file the game wants the host to save, once: the file name, a newline, then its text; empty when there is none
         (the tuning panel's Export button, `game/tuning.mojo`)."""
         return String()
+
+    def file_requests(mut self) -> List[FileRequest]:
+        """Open and save dialogs the game wants shown (game/files.mojo), made since the last call; asked after each `step`.
+        The host answers each with `file_result`, in a later frame. The default asks for none."""
+        return List[FileRequest]()
+
+    def file_result(mut self, result: FileResult) raises:
+        """The answer to one `file_requests` dialog: the picked file's bytes, the name it was saved as, a cancel, or
+        FILE_REFUSED at once when the host has no dialog. Called before `step`. The default ignores it."""
+        pass
 
     def physics_ns(self) -> Int64:
         """Nanoseconds the last `step` spent in fixed physics ticks, for the frame breakdown (app/frame_stats.mojo).
