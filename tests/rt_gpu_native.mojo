@@ -9,6 +9,7 @@ from geometry.aabb import AABB
 from app.ao_bake import ao_bake, ao_bvh, ao_rays, ao_from_gpu_hits
 from app.rt_gpu import RtTracer, flatten_bvh, rays_to_gpu
 from wgpu import Instance
+from std.time import perf_counter_ns
 
 
 def main() raises:
@@ -26,11 +27,15 @@ def main() raises:
     var device = Instance().request_adapter().request_device()
     var tracer = RtTracer(device)
     var job = tracer.submit(device, nodes, rays)
-    # ready() pumps the device's callbacks without blocking; count the calls until the map is there
+    # ready() pumps the device's callbacks without blocking; count the calls until the map is there. The bound is time,
+    # not a call count: on a busy runner lavapipe took longer than 1,000,000 calls once (engine PR #384, 2026-12-14).
     var polls = 0
-    while not job.ready() and polls < 1000000:
+    var t0 = perf_counter_ns()
+    var limit_ns = 60_000_000_000
+    while not job.ready() and perf_counter_ns() - t0 < limit_ns:
         polls += 1
-    s.check(job.ready(), "RtJob.ready() turns true without a blocking poll (" + String(polls) + " calls before it did)")
+    var ms = Float64(perf_counter_ns() - t0) / 1e6
+    s.check(job.ready(), "RtJob.ready() turns true without a blocking poll (" + String(polls) + " calls, " + String(ms) + " ms; limit 60 s)")
     var hits = job.collect()
     s.check(len(hits) == len(rays) // 2, "4 floats per ray come back")
     var gpu = ao_from_gpu_hits(hits, 40, 16)
@@ -42,7 +47,7 @@ def main() raises:
         if cpu[i] < Float32(1.0):
             occluded += 1
     s.check(differ == 0, "the GPU grid equals ao_bake's CPU grid cell for cell (" + String(differ) + " of 1600 differ)")
-    print("rt_gpu_native: rays", len(rays) // 8, "ready after", polls, "calls; occluded cells", occluded, "of 1600; cells that differ", differ)
+    print("rt_gpu_native: rays", len(rays) // 8, "ready after", polls, "calls,", ms, "ms; occluded cells", occluded, "of 1600; cells that differ", differ)
     s.check(occluded > 0 and occluded < 1600, "the grid has occluded and open cells (" + String(occluded) + " occluded)")
 
     var blocking = tracer.trace(device, nodes, rays)
