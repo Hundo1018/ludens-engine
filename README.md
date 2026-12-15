@@ -268,8 +268,20 @@ collision bake) imports again only the assets whose bytes or settings changed. A
 
 `ludens build --target native` compiles the same `build/app.wasm` through wasm2c and clang (`scripts/w2c_host.py`,
 [docs/native-shell.md](docs/native-shell.md)) into `build/native/app_native`, with the scene's packed assets and
-`MANIFEST.sha256`. It is headless (no window, no GPU, no sound device yet) and the module does not read the packed
-assets yet, on the web either: `assets/index.txt` is where a loader will start. `ludens build --target android` builds the player app and
+`MANIFEST.sha256`. It is headless (no window, no GPU, no sound device yet). Every target loads the packed assets at start
+(#12): the web shell (`shell/web/app.ts`), the native probe (`shell/native/w2c_host.c` `load_pack`, from `assets/` beside the
+executable or `LUDENS_ASSETS`), Android (`assets/pack/`) and node (`scripts/game_node.mjs` with `LUDENS_ASSETS`) read
+`assets/index.txt` and hand each `.lmesh` to `app_load_mesh` and each `.lsound` / `.mp3` / `.flac` to `app_load_audio` as
+`<name>.<kind>`. `app_load_mesh` reads and checks the file (`game/lmesh.mojo`), registers the draw mesh with the game's
+renderers as mesh_id 2 + n, and calls `GameMode.on_mesh(name, mesh_id, mesh)`: the game draws it with a `DrawItem`'s
+`mesh_id` and gives `mesh.col_pos` / `col_idx` (the baked collision mesh) to its physics world; the demo game stands each
+mesh behind the crates as a static triangle mesh. `app_mesh_scene_hash` hashes the meshes and their draw items, and
+`tests/test_build_native.py` compares it and the world hash between native and node, with a pack, without one, with a
+changed mesh and with seven broken files (refused and counted, no crash). `pixi run -e wasm test-lmesh` checks the reader on its own (27 checks:
+every malformed header and array, computed normals, a 2,000,000-triangle grid read in about 100 ms), and
+`pixi run -e wasm pack-frame` packs a project, draws a frame natively on wgpu-native (lavapipe) with the pack and without
+it, and requires the two to differ and two runs with the pack to give the same frame (measured: 574 of 307,200 pixels
+differ, the terrain patch between the crates and the pillars). `ludens build --target android` builds the player app and
 its signed bundle with the same packed assets as `assets/pack/`; `target-parity` checks that the packed game gives the
 same world hash after 240 and 300 frames in Chrome, Firefox, native and node, and CI adds the Android emulator.
 

@@ -50,6 +50,8 @@ frame-budget = "python3 scripts/frame_budget.py"
 # #123: the frame ring (percentiles, 300 frames, counters, overlay text), no GPU; the renderer's draw / triangle / texture counters and the
 # GPU timestamp timer on lavapipe; the budget gate (budgets.toml) on the scripted scene, native and wasm64; the gate's own test
 test-frame-stats = "python3 scripts/test_native.py frame_stats"
+test-lmesh = "python3 scripts/test_native.py lmesh"
+pack-frame = "python3 scripts/pack_frame.py"
 test-frame-counters = "python3 scripts/test_native.py frame_counters_native gpu_timer_native"
 perf-gate = { cmd = "python3 scripts/perf_gate.py", depends-on = ["build-wasm"] }
 test-perf-gate = { cmd = "python3 tests/test_perf_gate.py", depends-on = ["build-wasm"] }

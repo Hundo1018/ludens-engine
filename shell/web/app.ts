@@ -145,6 +145,44 @@ async function boot(canvas: HTMLCanvasElement) {
       console.warn("music not loaded: " + String(e));
     }
   }
+  // #12: the scene's packed assets (`ludens pack`, or `ludens build --target web` in a project): assets/index.txt has one
+  // `<name> <file> <bytes>` line per asset. A .lmesh goes through app_load_mesh (its mesh_id is 2 + its place among the
+  // meshes; GameMode.on_mesh hears it), a .lsound / .mp3 / .flac through app_load_audio as `<name>.<kind>`; other kinds are
+  // skipped. No index (a build outside a project) is not an error; ?nopack skips it (to compare a frame without the pack).
+  // shell/native/w2c_host.c load_pack does the same.
+  const packed = { meshes: 0, sounds: 0, skipped: 0, failed: 0 };
+  if (!location.search.includes("selftest") && !location.search.includes("demo") && !params.has("nopack")) {
+    const res = await fetch("./assets/index.txt").catch(() => null);
+    if (res && res.ok) {
+      for (const line of (await res.text()).split("\n").filter(Boolean)) {
+        const [name, file, bytes] = line.split(" ");
+        const kind = file.slice(file.lastIndexOf(".") + 1);
+        const mesh = kind === "lmesh", sound = kind === "lsound" || kind === "mp3" || kind === "flac";
+        if (!mesh && !sound) { packed.skipped++; continue; }
+        try {
+          const r = await fetch("./assets/" + file);
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          const data = new Uint8Array(await r.arrayBuffer());
+          if (data.length !== Number(bytes)) throw new Error(data.length + " bytes, the index says " + bytes);
+          if (mesh) {
+            const n = new TextEncoder().encode(name), np = toWasm(n), dp = toWasm(data);
+            const id = x.app_load_mesh(app, np, BigInt(n.length), dp, BigInt(data.length));
+            rt.free(np); rt.free(dp);
+            if (id < 0) throw new Error("app_load_mesh returned " + id);
+            packed.meshes++;
+          } else {
+            sendAudio(name + "." + kind, data);
+            packed.sounds++;
+          }
+        } catch (e) {
+          packed.failed++;
+          console.warn("packed asset " + name + " (" + file + ") not loaded: " + String(e));
+        }
+      }
+    }
+  }
+  Object.defineProperty(stats, "packed", { value: packed, enumerable: false, configurable: true });
+  Object.defineProperty(stats, "meshSceneHash", { value: () => BigInt.asUintN(64, x.app_mesh_scene_hash(app)).toString(), enumerable: false, configurable: true });
   // #370: the licenses screen (ui/licenses.mojo) shows what build_web.py writes beside the page: THIRD_PARTY_NOTICES.txt, then the
   // font's and the music's own license files. The demo opens it with L, Select or the pad's (c) button (game/data/demo.actions
   // `licenses`); a game opens it with GameMode.licenses_request. A file that is missing is skipped and logged.

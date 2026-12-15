@@ -7,6 +7,7 @@ from game.cheats import CheatMark, cheat_commands
 from game.console import CommandSpec, ConsoleLine
 from game.cue import SoundCue
 from game.draw_item import DrawItem
+from game.lmesh import LMesh
 from game.demo_table import DemoRow, demo_default_table, demo_row, DEMO_TABLE_TEXT
 from game.table import table_load
 from game.action_map import InputBuffer
@@ -39,6 +40,18 @@ comptime MAX_PLACED_CUES = 32  # cues kept for a host that does not take them; i
 comptime IMPACT_SETTLE_TICKS = 30  # bodies placed overlapping the floor settle in the first ticks; that is not an impact
 comptime DEMO_SAVE_VERSION = 3  # 2: the pending jump press (`jump_buffer`) after `paused`; 3: the cheat mark and the spawned crates after it (#146)
 comptime MAX_SPAWNED = 64  # crates `spawn` may add
+comptime MESH_SIZE = 2.0  # a packed mesh is scaled so its largest extent is this many metres (on_mesh)
+comptime MESH_ROW = 4  # packed meshes stand in rows of this many, 3 m apart, the first between the crates and the pillars
+
+
+@fieldwise_init
+struct PlacedMesh(Copyable, Movable):
+    """A packed mesh the shell handed over (GameMode.on_mesh), where the demo stands it and its collision mesh."""
+    var mesh_id: Int
+    var pos: Vec3
+    var scale: Real
+    var verts: List[Vec3]  # collision vertices, scaled, in the body frame at `pos`
+    var tris: List[Int]
 comptime BALL: Real = 0.4
 comptime TAU: Float64 = 6.283185307179586
 
@@ -96,6 +109,7 @@ struct DemoMode(GameMode):
     var cheats: CheatMark  # god / noclip and whether any cheat ran (game/cheats.mojo); saved, hashed when not all clear
     var spawned: Int  # crates added by `spawn`, after the scene's own bodies
     var cam_back: Real  # the `cam.distance` cvar: metres the camera sits behind the ball (a setting: not saved, not hashed)
+    var meshes: List[PlacedMesh]  # packed meshes, drawn and collided with; the world gets them again on a restart
     var snap: Bool  # the scene jumped (restart, load) since the loop last asked (GameMode.snapped; not game state)
 
     def __init__(out self) raises:
@@ -131,6 +145,7 @@ struct DemoMode(GameMode):
         self.spawned = 0
         self.cam_back = 7.0
         self.snap = False
+        self.meshes = List[PlacedMesh]()
         self._build()
         self._refresh_texts()
 
@@ -187,6 +202,7 @@ struct DemoMode(GameMode):
         self.spawned = move.spawned
         self.cam_back = move.cam_back
         self.snap = move.snap
+        self.meshes = move.meshes^
 
     def _refresh_texts(mut self):
         var key = (UInt64(self.jumps) << 20) ^ UInt64(self.loc.version) ^ (self.env.key() << 1)
@@ -237,6 +253,34 @@ struct DemoMode(GameMode):
         if self.seed != 0:
             bx = Real(rng.next_f32()) - 0.5
         self.ball = self.world.add_sphere(Vec3(bx, BALL, 3.0, 0.0), BALL, 70.0, False)
+        for m in self.meshes:  # after the scene's own bodies and before spawned crates, as on_mesh first added them
+            if len(m.tris) >= 3:
+                _ = self.world.add_trimesh(m.pos, m.verts, m.tris)
+
+    def on_mesh(mut self, name: String, mesh_id: Int, mesh: LMesh) raises:
+        """Stand a packed mesh between the crates and the pillars (#12): scaled so its largest extent is MESH_SIZE m, resting on the floor,
+        in rows of MESH_ROW, its baked collision mesh a static body the ball and crates hit. The shells hand meshes over
+        before the first frame, so its body sits before any spawned crate, where a restart puts it again."""
+        var lo = Vec3(1e30, 1e30, 1e30, 0.0)
+        var hi = Vec3(-1e30, -1e30, -1e30, 0.0)
+        for v in range(mesh.vertices()):
+            for a in range(3):
+                var x = Real(mesh.pos[3 * v + a])
+                lo[a] = min(lo[a], x)
+                hi[a] = max(hi[a], x)
+        var ext = max(hi[0] - lo[0], max(hi[1] - lo[1], hi[2] - lo[2]))
+        var scale = Real(MESH_SIZE) / ext if ext > 0.0 else Real(1)
+        var k = len(self.meshes)
+        var cx = (lo[0] + hi[0]) * 0.5
+        var cz = (lo[2] + hi[2]) * 0.5
+        var pos = Vec3(Real(-4.5) + 3.0 * Real(k % MESH_ROW) - cx * scale, -lo[1] * scale, Real(-4.2) - 3.0 * Real(k // MESH_ROW) - cz * scale, 0.0)
+        var verts = List[Vec3](capacity=len(mesh.col_pos) // 3)
+        for v in range(len(mesh.col_pos) // 3):
+            verts.append(Vec3(Real(mesh.col_pos[3 * v]) * scale, Real(mesh.col_pos[3 * v + 1]) * scale, Real(mesh.col_pos[3 * v + 2]) * scale, 0.0))
+        var placed = PlacedMesh(mesh_id, pos, scale, verts^, mesh.col_idx.copy())
+        if len(placed.tris) >= 3:
+            _ = self.world.add_trimesh(placed.pos, placed.verts, placed.tris)
+        self.meshes.append(placed^)
 
     def reset(mut self, seed: UInt64, scene: String) raises -> Bool:
         """Scenes: "arena" (the default, also for ""), "bare". The seed is kept by R (restart)."""
@@ -520,6 +564,8 @@ struct DemoMode(GameMode):
             out.append(DrawItem(0, s.pos, Float64(s.rot.x), Float64(s.rot.y), Float64(s.rot.z), Float64(s.rot.w), p.half, p.color))
         var b = self.world.state(self.ball)
         out.append(DrawItem(1, b.pos, 0.0, 0.0, 0.0, 1.0, Vec3(BALL, 0.0, 0.0, 0.0), Vec3(0.2, 0.55, 0.95, 0.0)))
+        for m in self.meshes:
+            out.append(DrawItem(0, m.pos, 0.0, 0.0, 0.0, 1.0, Vec3(m.scale, m.scale, m.scale, 0.0), Vec3(0.78, 0.7, 0.52, 0.0), mesh_id=m.mesh_id))
         return out^
 
     def camera(self) -> CameraPose:
