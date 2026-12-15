@@ -350,6 +350,11 @@ checks against `shell/native/w2c_host.c` on Linux (38 checks: the directory list
 recording text input). The Android side (`Pickers.java`, `TextInputView.java`) is built by the android workflow but not driven
 on the emulator yet. Not done: `app/main.mojo` does not open text input for a game.
 
+A game asks for the two dialogs through `GameMode.file_requests` (a `game/files.mojo` `FileRequest` with an id it chooses)
+and gets the answer as a `FileResult` in `GameMode.file_result` a later frame; `app/game_files.mojo` carries them over the
+imports above (a host without dialogs answers FILE_REFUSED). An accept list is suffixes of a dot and 1-16 letters or
+digits: `.ludensbug` passes, `.ludens-bug` is refused. The editor's bug reports use it (README "Editor module", step 5c).
+
 The on-screen keyboard (#17): the web shell reports the canvas pixels below `visualViewport`, the Android shell the IME's
 window inset, both through `app_set_keyboard`; a game gets it as `UiEnv.keyboard` and passes it to its `Ui` with
 `set_keyboard(height, keyboard)`, which draws the frame higher while a focused text field would be under the keyboard
