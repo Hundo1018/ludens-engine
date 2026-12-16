@@ -16,7 +16,7 @@ mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time 
 build/editor_layout_native.json for the browser check."""
 from editor.a2_layout import (
     A2Layout, HIT_CLOSE, HIT_NONE, HIT_PANEL, HIT_POPUP, HIT_RAIL, HIT_STATUS, HIT_STRIP, HIT_TAB, HIT_TOP, MIN_TARGET_DP,
-    PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_COUNT, TAB_ENTITIES,
+    PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_ASSETS, TAB_COUNT, TAB_ENTITIES,
     TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE, TOP_STATUS,
 )
 from editor.hotspot import heat_report
@@ -1116,6 +1116,164 @@ def report_module(mut c: Check) raises:
         "停止: the selection (" + String(len(sel_before)) + ") and the camera from before the load")
 
 
+def read_file_bytes(path: String) raises -> List[UInt8]:
+    with open(path, "r") as f:
+        return f.read_bytes()
+
+
+def last_line(r: Run) -> String:
+    var j = r.mode.journal.lines.copy()
+    return j[len(j) - 1] if len(j) > 0 else String()
+
+
+def pick_file(mut r: Run, name: String, var data: List[UInt8]) raises -> Bool:
+    """Tap 匯入 on the strip (closing the panel first: the strip shows when it is closed) and answer the open dialog with
+    this file. False when no dialog was asked for."""
+    if r.mode.panel_open:
+        var close = center(r.mode.layout.close)
+        r.tap(close[0], close[1])
+    if r.mode.layout.strip.w <= 0:
+        return False
+    var imp = center(r.mode.layout.strip_buttons[5])
+    r.tap(imp[0], imp[1])
+    var reqs = r.mode.file_requests()
+    if len(reqs) != 1:
+        return False
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, name, data^))
+    r.frames(2)
+    return True
+
+
+def assets_module(mut c: Check) raises:
+    print("module, step 6a: imported assets")
+    var r = Run()
+    r.frames(2)
+    var s0 = scene_hash(r.mode.ed)
+    var imp = center(r.mode.layout.strip_buttons[5])
+    r.tap(imp[0], imp[1])
+    var reqs = r.mode.file_requests()
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == ".glb,.gltf,.wav,.mp3,.flac,.cap,.ldpc,.vdb,.abc" and r.mode.import_id == reqs[0].id,
+         "匯入 on the strip: one open dialog for what ludens import takes (" + (reqs[0].accept if len(reqs) == 1 else String()) + ")")
+    r.tap(imp[0], imp[1])
+    c.ok(len(r.mode.file_requests()) == 0, "while the dialog is open 匯入 is off")
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_CANCELLED, String(), List[UInt8]()))
+    c.ok(r.mode.import_id == -1 and r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "匯入：取消" and scene_hash(r.mode.ed) == s0, "cancelled: 取消 in the log, nothing imported")
+    # a mesh
+    var hum = read_file_bytes("assets/starter/src/humanoid.glb")
+    var lines0 = len(r.mode.journal.lines)
+    c.ok(pick_file(r, "My Hero (1).glb", hum.copy()), "匯入 again: a dialog")
+    var l = last_line(r)
+    c.ok(len(r.mode.journal.lines) == lines0 + 1 and l.startswith("asset_import assets/My_Hero__1_.glb "), "the picked file is one journal line: " + l)
+    c.ok(r.mode.panel_open and r.mode.tab == TAB_ASSETS and r.mode.asset_open == "assets/My_Hero__1_.glb", "the panel opens on 素材 at the new asset")
+    var view = String()
+    for x in r.mode.aview.lines:
+        view += x + " | "
+    c.ok(view.find("碰撞 180 三角形") >= 0 and len(r.mode.aview.dots) > 0 and drawn_has(r, "碰撞三角形") and drawn_has(r, "上視"),
+         "its page: the bake report and a top and front view (" + view + String(len(r.mode.aview.dots) // 3) + " dots)")
+    var all_big = True
+    for b in r.mode.asset_buttons:
+        all_big = all_big and b.w >= MIN_TARGET_DP * r.mode.layout.k and b.h >= MIN_TARGET_DP * r.mode.layout.k
+    c.ok(len(r.mode.asset_buttons) == 7 and all_big, String(len(r.mode.asset_buttons)) + " buttons on the page (返回 移除, - + twice, 預設), each at least " + String(MIN_TARGET_DP) + " dp")
+    # the collision budget: - halves it (one asset_settings line, a re-import), 預設 drops it
+    var minus = center(r.mode.asset_buttons[2])
+    r.tap(minus[0], minus[1])
+    l = last_line(r)
+    var ek = r.mode.ed.shelf.entry("assets/My_Hero__1_.glb")
+    var art = r.mode.ed.shelf.db.entries[ek].artifact.copy()
+    var col = Int(art[24]) | (Int(art[25]) << 8)
+    c.ok(l == "asset_settings assets/My_Hero__1_.glb simplify_tris=90" and col <= 90, "- on 碰撞三角形: " + l + ", collision triangles now " + String(col))
+    var ap = center(r.mode.asset_buttons[5])
+    r.tap(ap[0], ap[1])
+    l = last_line(r)
+    c.ok(l == "asset_settings assets/My_Hero__1_.glb simplify_tris=90 active_angle_deg=10", "+ on 活動邊角度 keeps the budget: " + l)
+    var ok_def = scroll_to_button(r, 6)
+    var dflt = center(r.mode.asset_buttons[6])
+    r.tap(dflt[0], dflt[1])
+    l = last_line(r)
+    c.ok(ok_def and l == "asset_settings assets/My_Hero__1_.glb" and r.mode.ed.shelf.sources[r.mode.ed.shelf.find("assets/My_Hero__1_.glb")].settings == "", "預設: " + l)
+    # back to the list; a damaged file and a file no importer takes
+    var back = center(r.mode.asset_buttons[0])
+    r.tap(back[0], back[1])
+    c.ok(r.mode.asset_open == "" and len(r.mode.asset_rects) == 1, "返回: the list, one row")
+    var junk = List[UInt8]()
+    for i in range(64):
+        junk.append(UInt8(i * 3))
+    _ = pick_file(r, "crate.glb", junk^)
+    back = center(r.mode.asset_buttons[0])
+    r.tap(back[0], back[1])
+    c.ok(drawn_has(r, "crate · 網格 · 失敗") and drawn_has(r, "失敗 1"), "a damaged mesh is listed as failed, and counted")
+    var steps = len(r.mode.ed.order)
+    var txt = List[UInt8]()
+    txt.append(65)
+    _ = pick_file(r, "notes.txt", txt^)
+    c.ok(len(r.mode.ed.order) == steps and r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("no importer") >= 0, "a .txt is refused with the reason: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    # the 素材 tab lists them; a row opens the page; 移除 removes; the rail's undo brings it back
+    r.mode.panel_open = True
+    r.frames(2)
+    var tab = center(r.mode.layout.tabs[TAB_ASSETS])
+    r.tap(tab[0], tab[1])
+    c.ok(r.mode.tab == TAB_ASSETS and len(r.mode.asset_rects) == 2, "a tap on the 素材 tab: " + String(len(r.mode.asset_rects)) + " rows")
+    var row = center(r.mode.asset_rects[1])  # rows in the scene's order: the hero, then the crate
+    r.tap(row[0], row[1])
+    c.ok(r.mode.asset_open == "assets/crate.glb" and drawn_has(r, "匯入失敗"), "a row opens its page (the reason shown): " + r.mode.asset_open)
+    var rm = center(r.mode.asset_buttons[1])
+    r.tap(rm[0], rm[1])
+    c.ok(last_line(r) == "asset_remove assets/crate.glb" and r.mode.ed.shelf.find("assets/crate.glb") < 0 and r.mode.asset_open == "", "移除: " + last_line(r))
+    var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
+    r.tap(undo[0], undo[1])
+    c.ok(r.mode.ed.shelf.find("assets/crate.glb") >= 0 and r.mode.ed.asset_text.find("asset.crate") >= 0, "復原 brings it back")
+    # playing: 匯入 is off
+    _ = r.mode.line("play")
+    r.frames(2)
+    if r.mode.layout.strip.w > 0:
+        imp = center(r.mode.layout.strip_buttons[5])
+        r.tap(imp[0], imp[1])
+    c.ok(len(r.mode.file_requests()) == 0, "while playing 匯入 asks for no dialog")
+    _ = r.mode.line("stop")
+    # 300 sounds: the list scrolls, the frame stays short
+    var t0 = perf_counter_ns()
+    for i in range(300):
+        var w = List[UInt8]()
+        for ch in "RIFF".as_bytes():
+            w.append(ch)
+        for v in [44, 0, 0, 0]:
+            w.append(UInt8(v))
+        for ch in "WAVEfmt ".as_bytes():
+            w.append(ch)
+        for v in [16, 0, 0, 0, 1, 0, 1, 0, 0x44, 0xAC, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0]:
+            w.append(UInt8(v))
+        for ch in "data".as_bytes():
+            w.append(ch)
+        for v in [8, 0, 0, 0, i % 256, 0, 1, 0, 2, 0, 3, 0]:
+            w.append(UInt8(v))
+        var sha = r.mode.ed.shelf.put_blob(w^)
+        _ = r.mode.line("asset_import sfx/s" + String(i) + ".wav " + sha)
+    var import_ms = Float64(perf_counter_ns() - t0) / 1e6
+    r.mode.asset_open = String()
+    r.frames(2)
+    var t1 = perf_counter_ns()
+    r.frames(30)
+    var frame_ms = Float64(perf_counter_ns() - t1) / 1e6 / 30.0
+    var visible = len(r.mode.asset_rects)
+    var c2 = r.mode.layout.content
+    drag(r, c2.x + c2.w / 2, c2.y + c2.h - 20, c2.x + c2.w / 2, c2.y + 30)
+    r.frames(60)
+    var moved = r.mode.asset_scroll.pos
+    c.ok(len(r.mode.ed.shelf.sources) == 302 and visible < 302 and moved > 0,
+         "302 assets: " + String(visible) + " rows drawn, a drag scrolls " + String(moved) + " px; 300 imports " + String(import_ms) + " ms, a frame " + String(frame_ms) + " ms")
+
+
+def scroll_to_button(mut r: Run, i: Int) raises -> Bool:
+    """Drag the asset page up until button `i` is whole inside the content."""
+    for _ in range(8):
+        if i < len(r.mode.asset_buttons) and shown(r, r.mode.asset_buttons[i]):
+            return True
+        var c = r.mode.layout.content
+        drag(r, c.x + c.w / 2, c.y + c.h - 20, c.x + c.w / 2, c.y + 60)
+        r.frames(60)
+    return i < len(r.mode.asset_buttons) and shown(r, r.mode.asset_buttons[i])
+
+
 def main() raises:
     var c = Check()
     layouts(c)
@@ -1126,6 +1284,7 @@ def main() raises:
     play_module(c)
     heat_module(c)
     report_module(c)
+    assets_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)
