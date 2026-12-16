@@ -505,6 +505,24 @@ import` of the same file and settings, and the page's journal replayed natively 
 first stopped in `bake_collision_mesh`: ludens-core's simplify keeps a `SIMD[DType.float64, 16]` per vertex (alignment
 128) and ludens-wasm-rt's allocator trapped above 64; fixed there (ludens-wasm-rt #36), pinned here.
 
+Step 6b, draw materials (#16; `editor/materials.mojo`, `editor/builtin_material.mojo`, `docs/materials.md`). The
+屬性 tab's 材質 group gives the selection a material (`<` / `>` through none and every material, 新增材質) and, when the
+selection shares one, edits its kind, colour, roughness, metallic and texture layer; the scene keeps them as
+`draw_material.<name>.*` rows (old PR #340 used `material.`, which ludens-core already writes for its surface table).
+Commands: `material_new`, `material_set`, `material_delete`, `body_material`; a handle list may be `selection`. Placing
+imported meshes and sounds waits: scene v1 holds only boxes, spheres and capsules (`docs/scene-format.md` puts meshes
+and sound sources in v2's entities, after ludens-core 17.97).
+
+Measured (2026-12-16): `tests/editor_material.mojo` 18 checks: 10 lines are 10 undo steps and undo / redo give back
+each scene text; 19 bad lines and a line while playing are refused with scene and history unchanged; a deleted body's
+material comes back with undo, a duplicate gets the original's; saved text loads to the same table, next to ludens-core's
+`material.<k>` rows; 7 damaged rows are refused naming their line; 256 materials in 2.6 ms, the 257th refused; 10000
+bodies: 300 handles in one line in 0.06 ms, the scene text in 81 to 92 ms. `tests/editor_layout.mojo` 307 checks (the
+group's buttons at least 48 dp, 新增, 種類, 紅 +, 粗糙度 -, 貼圖層 +, a second box by `>`, 2 個物體共用, 刪除材質 and undo,
+nothing sent while playing; a frame of the 屬性 tab over 9922 selected bodies 2.7 ms). `editor-web-check` in Chrome:
+新增 and 紅 + from the panel, and the scene the page saves at the end (8332 bytes, 6 draw material rows) is
+byte-identical to the one `ludens-core script` writes after the page's journal.
+
 ## Build and run
 
 ```

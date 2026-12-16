@@ -242,7 +242,8 @@ def main() -> int:
         r = core_run("commands")
         names = r.stdout.split()
         want = ["move_body", "play", "tick", "stop", "seek", "select", "deselect", "select_many", "rotate_body", "add_box", "add_sphere", "add_capsule", "duplicate_body", "delete_body", "resize_body", "set_body", "nudge_body", "keep_tuned", "curve_add", "curve_move", "curve_delete",
-                "graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove", "graph_type", "asset_import", "asset_settings", "asset_remove"]
+                "graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove", "graph_type", "asset_import", "asset_settings", "asset_remove",
+                "material_new", "material_set", "material_delete", "body_material"]
         check(r.returncode == 0 and names == want, f"commands: the {len(want)} built-ins, in registry order ({names})")
         want_names = want
         pl = root / "play.scene"
