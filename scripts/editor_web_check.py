@@ -136,10 +136,11 @@ def main(argv: list[str]) -> int:
     # The file `save` wrote is the scene text ludens-core writes after the same lines, byte for byte. (Its world hash
     # once loaded is not the page's: a deleted body's slot and an undone add's slot are kept with their generations in
     # the page's world and are not in a scene file.)
-    saved = Path(f"{prefix}_saved.scene").read_text()
+    saved = Path(f"{prefix}_saved_end.scene").read_text()
     same_text = saved == cli_text
-    print(f"editor_web_check: the scene `save` wrote in the page, {len(saved)} bytes, and the one ludens-core wrote after "
-          f"the journal: {'byte-identical' if same_text else 'DIFFERENT'}")
+    n_mat = sum(1 for ln in saved.splitlines() if ln.startswith("draw_material."))
+    print(f"editor_web_check: the scene `save` wrote in the page at the end, {len(saved)} bytes ({n_mat} draw material rows), "
+          f"and the one ludens-core wrote after the journal: {'byte-identical' if same_text else 'DIFFERENT'}")
     # Step 6a: the artifacts the page's importers made are the ones `ludens import` / `ludens bake` write.
     pa = json.loads(Path(f"{prefix}_assets.json").read_text())
     cli0, cli1 = cli_artifact(""), cli_artifact(pa["tuned"]["settings"])

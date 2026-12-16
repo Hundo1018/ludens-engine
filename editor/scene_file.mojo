@@ -14,6 +14,8 @@ def scene_text_of(ed: Editor) raises -> String:
         rows.append(r.copy())
     for r in scene_asset_rows(ed.asset_text):  # and the assets it names
         rows.append(r.copy())
+    for r in ed.materials.rows(ed.world.bodies()):  # draw materials (step 6b)
+        rows.append(r.copy())
     for r in curve_to_rows(ed.curve):
         rows.append(r.copy())
     if len(ed.graph.nodes) > 0 or ed.graph.type_name.byte_length() > 0:

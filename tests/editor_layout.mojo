@@ -20,12 +20,16 @@ from editor.a2_layout import (
     TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE, TOP_STATUS,
 )
 from editor.hotspot import heat_report
+from editor.editor_mode import (
+    MAT_BUTTONS, MAT_COLOR_MINUS, MAT_DELETE, MAT_KIND, MAT_LAYER_MINUS, MAT_NEW, MAT_NEXT, MAT_PREV, MAT_ROUGH_MINUS,
+)
 from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash
 from editor.builtin import body_field, body_value
 from editor.pick import NO_HIT, pixel_hits, ray_box, ray_sphere
 from game.camera_view import View
+from game.draw_item import MAT_COLOR, MAT_PBR
 from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileResult
 from editor.report import REPORT_SUFFIX
 from game.game_input import GameInput
@@ -1274,6 +1278,110 @@ def scroll_to_button(mut r: Run, i: Int) raises -> Bool:
     return i < len(r.mode.asset_buttons) and shown(r, r.mode.asset_buttons[i])
 
 
+
+def scroll_to_mat(mut r: Run, i: Int) raises -> Bool:
+    """Drag the 屬性 list up until the 材質 group's button `i` is whole inside the content."""
+    for _ in range(10):
+        if i < len(r.mode.mat_rects) and shown(r, r.mode.mat_rects[i]):
+            return True
+        var c = r.mode.layout.content
+        var b = r.mode.mat_rects[i] if i < len(r.mode.mat_rects) else Rect(0, 0, 0, 0)
+        if b.w > 0 and b.y < c.y:  # scrolled past: drag the list down
+            drag(r, c.x + c.w / 2, c.y + 60, c.x + c.w / 2, c.y + c.h - 20)
+        else:
+            drag(r, c.x + c.w / 2, c.y + c.h - 20, c.x + c.w / 2, c.y + 60)
+        r.frames(60)
+    return i < len(r.mode.mat_rects) and shown(r, r.mode.mat_rects[i])
+
+
+def item_of(mut r: Run, h: Int64) raises -> Int:
+    """Index of body `h`'s item in the scene's draw list (bodies in `world.bodies()` order, none hidden here)."""
+    var hs = r.mode.ed.world.bodies()
+    for i in range(len(hs)):
+        if hs[i] == h:
+            return i
+    return -1
+
+
+def material_module(mut c: Check) raises:
+    print("module, step 6b")
+    var r = Run()
+    r.frames(2)
+    var hs = r.mode.ed.world.bodies()
+    var s0 = scene_hash(r.mode.ed)
+    var tp = r.screen_of(hs[4])
+    r.tap(tp[0], tp[1])
+    var a = r.mode.ed.selection[0]
+    c.ok(scroll_to_mat(r, MAT_NEW), "屬性 of a box scrolls to the 材質 group's 新增")
+    c.ok(drawn_has(r, "無") and r.mode.mat_rects[MAT_KIND].w == 0, "a body with no material: 無, no kind or colour rows")
+    var nw = center(r.mode.mat_rects[MAT_NEW])
+    r.tap(nw[0], nw[1])
+    c.ok(last_line(r) == "material_new mat1 pbr selection", "新增: " + last_line(r))
+    var items = r.mode.scene()
+    var ia = item_of(r, a)
+    c.ok(items[ia].material == MAT_PBR, "the box is drawn pbr")
+    _ = scroll_to_mat(r, MAT_DELETE)
+    var k = r.mode.layout.k
+    var big_enough = True
+    for i in range(MAT_BUTTONS):
+        var b = r.mode.mat_rects[i]
+        if b.w > 0 and (b.w < MIN_TARGET_DP * k - 0.01 or b.h < MIN_TARGET_DP * k - 0.01):
+            big_enough = False
+    c.ok(big_enough, "every 材質 button at least 48 dp")
+    _ = scroll_to_mat(r, MAT_KIND)
+    var kd = center(r.mode.mat_rects[MAT_KIND])
+    r.tap(kd[0], kd[1])
+    c.ok(last_line(r) == "material_set mat1 kind color" and r.mode.scene()[ia].material == MAT_COLOR, "種類 pbr -> color: " + last_line(r))
+    _ = scroll_to_mat(r, MAT_COLOR_MINUS + 1)
+    var rp = center(r.mode.mat_rects[MAT_COLOR_MINUS + 1])
+    r.tap(rp[0], rp[1])
+    c.ok(last_line(r) == "material_set mat1 color 0.90 0.80 0.80", "紅 +: " + last_line(r))
+    _ = scroll_to_mat(r, MAT_ROUGH_MINUS)
+    var rm = center(r.mode.mat_rects[MAT_ROUGH_MINUS])
+    r.tap(rm[0], rm[1])
+    c.ok(last_line(r) == "material_set mat1 roughness 0.40", "粗糙度 -: " + last_line(r))
+    _ = scroll_to_mat(r, MAT_LAYER_MINUS + 1)
+    var lp = center(r.mode.mat_rects[MAT_LAYER_MINUS + 1])
+    r.tap(lp[0], lp[1])
+    c.ok(last_line(r) == "material_set mat1 layer 2" and r.mode.scene()[ia].layer == 2, "貼圖層 +: " + last_line(r))
+    # a second box takes mat1 with >
+    r.mode.panel_open = False
+    r.frames(2)
+    var tq = r.screen_of(hs[3])
+    r.tap(tq[0], tq[1])
+    _ = scroll_to_mat(r, MAT_NEXT)
+    var nx = center(r.mode.mat_rects[MAT_NEXT])
+    r.tap(nx[0], nx[1])
+    c.ok(last_line(r) == "body_material mat1 selection" and r.mode.ed.materials.of_body(r.mode.ed.selection[0]) >= 0, "> on another box: " + last_line(r))
+    _ = scroll_to_mat(r, MAT_DELETE)
+    c.ok(drawn_has(r, "2 個物體共用"), "2 個物體共用")
+    var pv = center(r.mode.mat_rects[MAT_PREV]) if shown(r, r.mode.mat_rects[MAT_PREV]) else center(r.mode.mat_rects[MAT_DELETE])
+    _ = pv
+    var dl = center(r.mode.mat_rects[MAT_DELETE])
+    r.tap(dl[0], dl[1])
+    c.ok(last_line(r) == "material_delete mat1" and len(r.mode.ed.materials.defs) == 0, "刪除材質: " + last_line(r))
+    var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
+    r.tap(undo[0], undo[1])
+    c.ok(len(r.mode.ed.materials.defs) == 1 and r.mode.ed.materials.of_body(a) >= 0, "復原: mat1 back on both boxes")
+    # while playing the group is shown but does nothing
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    var n_lines = len(r.mode.journal.lines)
+    _ = scroll_to_mat(r, MAT_KIND)
+    if r.mode.mat_rects[MAT_KIND].w > 0:
+        var kp = center(r.mode.mat_rects[MAT_KIND])
+        r.tap(kp[0], kp[1])
+    var none_while = True
+    for i in range(n_lines, len(r.mode.journal.lines)):
+        none_while = none_while and not has(r.mode.journal.lines[i], "material")
+    r.tap(play[0], play[1])
+    c.ok(none_while, "while playing, 種類 sends nothing")
+    var undone = 0
+    while r.mode.ed.undo():
+        undone += 1
+    c.ok(undone == 6 and scene_hash(r.mode.ed) == s0, String(undone) + " more undos (6 material steps): the scene from before")
+
+
 def main() raises:
     var c = Check()
     layouts(c)
@@ -1285,6 +1393,7 @@ def main() raises:
     heat_module(c)
     report_module(c)
     assets_module(c)
+    material_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)
