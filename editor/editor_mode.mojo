@@ -70,6 +70,7 @@ from editor.demo_scene import demo
 from editor.hotspot import heat_report
 from editor.journal import Journal, MAX_MESSAGES
 from editor.report import REPORT_SUFFIX, make_report, replay_load
+from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
 from editor.state import Editor, KeptValue, MARK_NAN
 from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
 from game.console import CommandSpec, ConsoleLine
@@ -369,6 +370,20 @@ def _fixed(v: Float64) -> String:
     return out + ("0" if f < 10 else "") + String(f)
 
 
+# the 材質 group's buttons, in `mat_rects` and `state().ui.rects.material` (step 6b)
+comptime MAT_PREV = 0  # the previous material (none first)
+comptime MAT_NEXT = 1
+comptime MAT_NEW = 2  # a new pbr material for the selection
+comptime MAT_KIND = 3  # color -> uv -> triplanar -> pbr
+comptime MAT_COLOR_MINUS = 4  # r-, r+, g-, g+, b-, b+ at 4..9
+comptime MAT_ROUGH_MINUS = 10
+comptime MAT_METAL_MINUS = 12
+comptime MAT_LAYER_MINUS = 14
+comptime MAT_DELETE = 16
+comptime MAT_BUTTONS = 17
+comptime MAT_STEP = 0.1  # a tap on - or + changes a colour channel, roughness or metallic by this much
+
+
 def _rect(r: Rect) -> String:
     return "[" + String(r.x) + "," + String(r.y) + "," + String(r.w) + "," + String(r.h) + "]"
 
@@ -499,6 +514,7 @@ struct EditorMode(GameMode):
     var aview: AssetView  # the open asset's lines and dots, made when its artifact or settings change
     var asset_rects: List[Rect]  # the list's rows as last drawn
     var asset_buttons: List[Rect]  # 匯入 (list) or 返回, 移除, 預設 and the settings' - and + (page), as last drawn
+    var mat_rects: List[Rect]  # the 材質 group's MAT_BUTTONS buttons (MAT_PREV ... MAT_DELETE), zero when not drawn
 
     def __init__(out self, var ed: Editor):
         self.ed = ed^
@@ -586,6 +602,7 @@ struct EditorMode(GameMode):
         self.aview = AssetView()
         self.asset_rects = List[Rect]()
         self.asset_buttons = List[Rect]()
+        self.mat_rects = List[Rect]()
 
     @staticmethod
     def create() raises -> Self:
@@ -1056,6 +1073,7 @@ struct EditorMode(GameMode):
     def _controls(mut self, s: PointerSample) raises:
         """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
         self.step_rects = List[Rect]()  # drawn again below when the 屬性 tab shows
+        self.mat_rects = List[Rect]()
         self.field_rects = List[Rect]()
         self.pin_rects = List[Rect]()
         self.heat_rects = List[Rect]()
@@ -1407,7 +1425,7 @@ struct EditorMode(GameMode):
             self.field_rects.append(Rect(0, 0, 0, 0))
         for _ in range(FIELD_COUNT):
             self.pin_rects.append(Rect(0, 0, 0, 0))
-        var rows = 2 + FIELD_COUNT + 3
+        var rows = 2 + FIELD_COUNT + 3 + 11  # 11: the 材質 group
         var top = self.ui.begin_scroll(c, self.props_scroll, Float32(rows) * row)
         var y = top
         var last = self.ed.selection[n_sel - 1]
@@ -1484,7 +1502,118 @@ struct EditorMode(GameMode):
                 self.ed.request("nudge_body " + field_key(i) + " " + _fixed(d))
                 self._log_click("nudge " + field_key(i) + " +")
             y += row
+        y = self._material_group(lay, y)
         self.ui.end_scroll()
+
+    def _mat_button(mut self, r: Rect, idx: Int, label: String, enabled: Bool) raises -> Bool:
+        self.mat_rects[idx] = r
+        return self.ui.button(r, label, enabled)
+
+    def _material_group(mut self, lay: A2Layout, y0: Float32) raises -> Float32:
+        """The selection's draw material (step 6b): < name > steps through none and every material for all of the
+        selection (one `body_material` line), 新增 makes a pbr material for it, and when the selection shares one
+        material its kind, colour, roughness, metallic and texture layer, which every body using it shows."""
+        var k = lay.k
+        var c = lay.content
+        var row = ROW_DP * k
+        var bw = TARGET_DP * k
+        var label_w = 88 * k
+        var y = y0
+        for _ in range(MAT_BUTTONS):
+            self.mat_rects.append(Rect(0, 0, 0, 0))
+        var can = not self.ed.playing
+        # which material the selection has: one index, -1 none, -2 mixed
+        var at = -3
+        var handles = String(" selection")  # the journaled selection: a box selection does not fit one line of handles
+        for h in self.ed.selection:
+            if not self.ed.world.is_alive(h):
+                continue
+            var m = self.ed.materials.of_body(h)
+            at = m if at == -3 or at == m else -2
+        if at == -3:
+            return y
+        self.ui.label(Rect(c.x, y, c.w, row), "— 材質")
+        y += row
+        var n = len(self.ed.materials.defs)
+        var name = "不一" if at == -2 else ("無" if at < 0 else self.ed.materials.defs[at].name)
+        self.ui.label(Rect(c.x, y, label_w, row - 4 * k), "材質")
+        var vx = c.x + label_w
+        var vw = c.w - label_w - 2 * bw - 8 * k
+        var cur = at if at >= -1 else -1
+        if self._mat_button(Rect(vx, y, bw, bw), MAT_PREV, "<", can and (n > 0)):
+            var to = cur - 1 if cur > -1 else n - 1
+            self.ed.request("body_material " + ("none" if to < 0 else self.ed.materials.defs[to].name) + handles)
+            self._log_click("material <")
+        self.ui.label(Rect(vx + bw + 4 * k, y, vw, row - 4 * k), name)
+        if self._mat_button(Rect(vx + bw + 8 * k + vw, y, bw, bw), MAT_NEXT, ">", can and (n > 0)):
+            var to = cur + 1 if cur + 1 < n else -1
+            self.ed.request("body_material " + ("none" if to < 0 else self.ed.materials.defs[to].name) + handles)
+            self._log_click("material >")
+        y += row
+        var free = String("mat1")
+        for j in range(1, MAX_MATERIALS + 2):
+            free = "mat" + String(j)
+            if self.ed.materials.find(free) < 0:
+                break
+        if self._mat_button(Rect(c.x, y, c.w - 4 * k, row - 4 * k), MAT_NEW, "新增材質 " + free, can and n < MAX_MATERIALS):
+            self.ed.request("material_new " + free + " pbr" + handles)
+            self._log_click("material new")
+        y += row
+        if at < 0:
+            return y
+        var d = self.ed.materials.defs[at].copy()
+        var users = 0
+        for e in self.ed.materials.uses.items():
+            if e.value == d.name and self.ed.world.is_alive(e.key):
+                users += 1
+        self.ui.label(Rect(c.x, y, label_w, row - 4 * k), "種類")
+        if self._mat_button(Rect(vx, y, c.w - label_w - 4 * k, row - 4 * k), MAT_KIND, kind_name(d.kind), can):
+            self.ed.request("material_set " + d.name + " kind " + kind_name(next_kind(d.kind)))
+            self._log_click("material kind")
+        y += row
+        var rgb = [d.r, d.g, d.b]
+        var names = ["紅", "綠", "藍"]
+        for ch in range(3):
+            self.ui.label(Rect(c.x, y, label_w, row - 4 * k), names[ch])
+            var v = rgb[ch]
+            if self._mat_button(Rect(vx, y, bw, bw), MAT_COLOR_MINUS + 2 * ch, "-", can and v > 0.0):
+                var w = rgb.copy()
+                w[ch] = max(v - MAT_STEP, 0.0)
+                self.ed.request("material_set " + d.name + " color " + _fixed(w[0]) + " " + _fixed(w[1]) + " " + _fixed(w[2]))
+                self._log_click("material color -")
+            self.ui.label(Rect(vx + bw + 4 * k, y, vw, row - 4 * k), _fixed(v))
+            if self._mat_button(Rect(vx + bw + 8 * k + vw, y, bw, bw), MAT_COLOR_MINUS + 2 * ch + 1, "+", can and v < 1.0):
+                var w = rgb.copy()
+                w[ch] = min(v + MAT_STEP, 1.0)
+                self.ed.request("material_set " + d.name + " color " + _fixed(w[0]) + " " + _fixed(w[1]) + " " + _fixed(w[2]))
+                self._log_click("material color +")
+            y += row
+        var unit_fields = [("粗糙度", "roughness", d.roughness, MAT_ROUGH_MINUS), ("金屬", "metallic", d.metallic, MAT_METAL_MINUS)]
+        for f in unit_fields:
+            self.ui.label(Rect(c.x, y, label_w, row - 4 * k), f[0])
+            if self._mat_button(Rect(vx, y, bw, bw), f[3], "-", can and f[2] > 0.0):
+                self.ed.request("material_set " + d.name + " " + f[1] + " " + _fixed(max(f[2] - MAT_STEP, 0.0)))
+                self._log_click("material " + f[1] + " -")
+            self.ui.label(Rect(vx + bw + 4 * k, y, vw, row - 4 * k), _fixed(f[2]))
+            if self._mat_button(Rect(vx + bw + 8 * k + vw, y, bw, bw), f[3] + 1, "+", can and f[2] < 1.0):
+                self.ed.request("material_set " + d.name + " " + f[1] + " " + _fixed(min(f[2] + MAT_STEP, 1.0)))
+                self._log_click("material " + f[1] + " +")
+            y += row
+        self.ui.label(Rect(c.x, y, label_w, row - 4 * k), "貼圖層")
+        if self._mat_button(Rect(vx, y, bw, bw), MAT_LAYER_MINUS, "-", can and d.layer > 0):
+            self.ed.request("material_set " + d.name + " layer " + String(d.layer - 1))
+            self._log_click("material layer -")
+        self.ui.label(Rect(vx + bw + 4 * k, y, vw, row - 4 * k), String(d.layer))
+        if self._mat_button(Rect(vx + bw + 8 * k + vw, y, bw, bw), MAT_LAYER_MINUS + 1, "+", can and d.layer < MAX_LAYER):
+            self.ed.request("material_set " + d.name + " layer " + String(d.layer + 1))
+            self._log_click("material layer +")
+        y += row
+        self.ui.label(Rect(c.x, y, c.w / 2, row - 4 * k), String(users) + " 個物體共用")
+        if self._mat_button(Rect(c.x + c.w / 2, y, c.w / 2 - 4 * k, row - 4 * k), MAT_DELETE, "刪除材質", can):
+            self.ed.request("material_delete " + d.name)
+            self._log_click("material delete")
+        y += row
+        return y
 
     def _filter(mut self, lay: A2Layout) raises:
         """The filter in the panel: per kind 可選, 鎖住 or 隱藏 (view state, not journaled)."""
@@ -1805,7 +1934,18 @@ struct EditorMode(GameMode):
             var size = rec.size
             if rec.kind == BODY_CAPSULE:  # drawn as its bounding box until the renderer has capsules
                 size = Vec3(rec.size[0], rec.size[1] + rec.size[0], rec.size[0], 0.0)
-            out.append(DrawItem(kind, rec.pos, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w), size, color))
+            var m = self.ed.materials.of_body(hb)
+            if m < 0:
+                out.append(DrawItem(kind, rec.pos, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w), size, color))
+                continue
+            ref d = self.ed.materials.defs[m]  # step 6b: its draw material; a selected body keeps it, tinted
+            var mc = Vec3(Real(d.r), Real(d.g), Real(d.b), 0.0)
+            if hb in picked:
+                mc = mc * 0.5 + SELECTED_COLOR * 0.5
+            out.append(DrawItem(
+                kind, rec.pos, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w), size, mc,
+                material=d.kind, layer=d.layer, roughness=Float32(d.roughness), metallic=Float32(d.metallic),
+            ))
         return out^
 
     def camera(self) -> CameraPose:
@@ -1971,7 +2111,7 @@ struct EditorMode(GameMode):
         out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
         out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
         out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
-        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String('}')
+        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"material":') + _rects(self.mat_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])

@@ -62,6 +62,7 @@ from editor.importers import BuiltinImporters, CaptureImporter, FlacImporter, Gl
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter, sim_preview
 from platform.png import encode_png
 from editor.cvar import CVarSet
+from editor.materials import materials_from_text
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
 from platform.transport_tcp import TcpListener, TcpTransport
@@ -112,6 +113,7 @@ def load(path: String) raises -> Editor:
         var ed = Editor(w^)
         ed.sheet_text = scene_sheet_from_text(text)
         ed.asset_text = scene_asset_text(text)
+        ed.materials = materials_from_text(text, ed.world.bodies())
         var dir = scene_dir(path)
         ed.shelf.root = dir if dir.byte_length() > 0 else String("./")  # `asset_import` reads sources from here
         ed.curve = curve_from_text(text)
@@ -392,6 +394,7 @@ struct Session(Movable):
             reload_scene(self.ed, text)
             self.ed.sheet_text = scene_sheet_from_text(text)
             self.ed.asset_text = scene_asset_text(text)
+            self.ed.materials = materials_from_text(text, self.ed.world.bodies())
             self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()
             self.path = w[1]
             self._settings(text)

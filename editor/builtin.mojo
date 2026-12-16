@@ -372,6 +372,7 @@ struct DuplicateBody(Command):
         var h = add_body_record(ed.world, rec)
         ed.created(h)
         ed.commit()
+        ed.materials.copy_use(handle, h)  # the copy looks like the original (step 6b)
         ed.select(h)
 
 

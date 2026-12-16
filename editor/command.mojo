@@ -10,6 +10,7 @@ Commands are registered through `editor.ext`; `Standard` is the registry of this
 links plugins declares its own `Registry[...]` listing them after the built-ins."""
 from editor.builtin import MoveBody, Play, Tick, Stop, Seek, Select, Deselect, SelectMany, RotateBody, AddBox, AddSphere, AddCapsule, DuplicateBody, DeleteBody, ResizeBody, SetBody, NudgeBody, KeepTuned
 from editor.builtin_assets import AssetImport, AssetRemove, AssetSettings
+from editor.builtin_material import BodyMaterial, MaterialDelete, MaterialNew, MaterialSet
 from editor.builtin_curve import CurveAdd, CurveMove, CurveDelete
 from editor.builtin_anim_graph import AnimationGraph
 from editor.builtin_graph import GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd
@@ -22,6 +23,7 @@ comptime Standard = Registry[
     CurveAdd, CurveMove, CurveDelete,
     GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd,
     AssetImport, AssetSettings, AssetRemove,
+    MaterialNew, MaterialSet, MaterialDelete, BodyMaterial,
 ]
 """Every built-in command (editor/builtin*.mojo), the set `ludens cmd` / `script` / `gui-move` dispatch into."""
 

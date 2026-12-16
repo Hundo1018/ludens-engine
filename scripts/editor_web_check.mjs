@@ -420,6 +420,43 @@ if (touchScript) {
   c = await state();
   if (c.ui.assets.length || c.journal[c.journal.length - 1] !== 'asset_remove assets/hero.glb') problems.push(`assets: 移除: ${JSON.stringify(c.ui.assets)}, last line ${c.journal.slice(-1)}`);
   console.log(`assets: hero.glb imported (${imported.bytes} bytes), collision budget 90 (${tuned.bytes} bytes), removed; page: ${JSON.stringify(pageView)}`);
+  // step 6b: a draw material for the selected box from the 屬性 tab's 材質 group (新增, then 紅 +), kept: the scene text the
+  // page saves at the end has its `draw_material.mat1.*` rows, and editor_web_check.py compares that text with the one
+  // `ludens-core script` writes after the same journal.
+  const drag = async (x0, y0, x1, y1, id = 41) => {
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0, id, radiusX: 1, radiusY: 1, force: 1 }] });
+    await step();
+    for (let q = 1; q <= 12; q++) {
+      await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * q / 12, y: y0 + (y1 - y0) * q / 12, id, radiusX: 1, radiusY: 1, force: 1 }] });
+      await step();
+    }
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await step(60); // the fling settles
+    return state();
+  };
+  const matShown = (st, i) => { const r = st.ui.rects.material?.[i]; return r && r[2] > 0 && r[1] >= 64 && r[1] + r[3] <= 390; };
+  const scrollToMat = async (i) => {
+    let st = await state();
+    for (let q = 0; q < 10 && !matShown(st, i); q++) {
+      const pnl = st.ui.rects.panel, mx = pnl[0] + pnl[2] / 2, r = st.ui.rects.material?.[i];
+      st = (r && r[2] > 0 && r[1] < 64) ? await drag(mx, 120, mx, 360) : await drag(mx, 360, mx, 120);
+    }
+    return st;
+  };
+  c = await state();
+  if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
+  c = await tap(422, 195);
+  if (c.selection.length !== 1 || !c.ui.panel) problems.push(`material: a tap on the scene selected ${JSON.stringify(c.selection)}, panel ${c.ui.panel}`);
+  c = await scrollToMat(2);
+  if (!matShown(c, 2)) problems.push(`material: 新增 never scrolled into view: ${JSON.stringify(c.ui.rects.material)}`);
+  else c = await tap(...mid(c.ui.rects.material[2]));
+  if (c.journal[c.journal.length - 1] !== 'material_new mat1 pbr selection') problems.push(`material: 新增 sent ${c.journal.slice(-1)}`);
+  c = await scrollToMat(5);
+  if (!matShown(c, 5)) problems.push('material: 紅 + never scrolled into view');
+  else c = await tap(...mid(c.ui.rects.material[5]));
+  if (c.journal[c.journal.length - 1] !== 'material_set mat1 color 0.90 0.80 0.80') problems.push(`material: 紅 + sent ${c.journal.slice(-1)}`);
+  await shot('material');
+  console.log(`material: ${JSON.stringify(c.journal.slice(-2))}`);
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');
@@ -475,6 +512,12 @@ if (touchScript) {
     if (n < 200) problems.push(`touch: turning, zooming and panning the camera changed only ${n} pixels`);
   }
 }
+// the scene as it ends (step 6b keeps a material): saved again and compared with ludens-core's text after the journal
+await want('save', 'save at the end');
+const savedEnd = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.rt.alloc(cap); const n = s.x.app_take_export(s.app, buf, BigInt(cap)); return n > 0 ? new TextDecoder().decode(s.rt.bytes(buf, n).slice()) : String(n); })()`);
+if (!savedEnd.startsWith('world.scene\n')) problems.push(`save at the end: export is ${JSON.stringify(savedEnd.slice(0, 40))}`);
+else writeFileSync(`${prefix}_saved_end.scene`, savedEnd.slice(savedEnd.indexOf('\n') + 1));
+if (touchScript && !savedEnd.includes('draw_material.mat1.color = 0.9 0.8 0.8')) problems.push('save at the end: no draw_material.mat1 rows');
 const sEnd = await state();
 if (shots.start && shots.edited) {
   const n = differ(shots.start.rgba, shots.edited.rgba);
