@@ -3,6 +3,10 @@
 adapter.
 
     pixi run -e wasm telemetry-web [-- --no-build] [-- --map]
+    pixi run -e wasm telemetry-web -- --no-build --tap-rounds 300 [--tap-wait 40] [--tap-after 0]
+
+--tap-rounds N runs only scripts/consent_tap_probe.mjs: N clicks on the consent screen's "Send" with the down and up
+inside one frame (the step 3 of telemetry_shot.mjs), and prints how many did not opt in.
 
 Serves build/web and a collector at /collect (each POST body kept as build/telemetry_web/NNN.bin), runs
 scripts/telemetry_shot.mjs (consent screen, opt in, batches, the console's `crash`, the report sent on the next launch,
@@ -122,6 +126,16 @@ def main() -> int:
     shots.mkdir(parents=True, exist_ok=True)
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), partial(Collector, directory=str(ROOT / "build/web")))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if "--tap-rounds" in sys.argv:
+        rounds = sys.argv[sys.argv.index("--tap-rounds") + 1]
+        wait = sys.argv[sys.argv.index("--tap-wait") + 1] if "--tap-wait" in sys.argv else "40"
+        after = sys.argv[sys.argv.index("--tap-after") + 1] if "--tap-after" in sys.argv else "0"
+        try:
+            r = subprocess.run(["node", "scripts/consent_tap_probe.mjs", chrome, f"http://127.0.0.1:{PORT}", rounds, wait, "10", after],
+                               cwd=ROOT, check=False)
+        finally:
+            srv.shutdown()
+        return r.returncode
     try:
         r = subprocess.run(["node", "scripts/telemetry_shot.mjs", chrome, f"http://127.0.0.1:{PORT}", str(shots / "telemetry"), "900"], cwd=ROOT, check=False)
     finally:

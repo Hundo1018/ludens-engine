@@ -258,6 +258,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var lic_nav: Int  # the NAV_* of this frame's keys and buttons, taken in the step and used when the screen is drawn
     var lic_dt_ms: Float32
     var lic_wheel: Float32  # wheel notches since the screen was last drawn, positive = down
+    var ui_press: Bool  # a left press since the licenses or consent screen was last drawn (see `_pointer_down`)
     var telem: TelemetryHost[OsCloudSave, CollectorTransport]  # events, crash context, next-launch upload (#147, docs/telemetry.md)
     var consent: ConsentView  # the opt-in / withdraw screen (ui/consent.mojo): first launch with a collector, then the `privacy` action
     var tel_ms: Float64  # session time: frames' dt since start-up, also while the game stands still
@@ -392,6 +393,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.lic_nav = NAV_NONE
         self.lic_dt_ms = 1000.0 / 60.0
         self.lic_wheel = 0
+        self.ui_press = False
         var sid = random_bytes(8)
         var session = UInt64(0)
         for i in range(len(sid)):
@@ -533,6 +535,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.lic_nav = move.lic_nav
         self.lic_dt_ms = move.lic_dt_ms
         self.lic_wheel = move.lic_wheel
+        self.ui_press = move.ui_press
         self.telem = move.telem^
         self.consent = move.consent^
         self.tel_ms = move.tel_ms
@@ -901,6 +904,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             input = GameInput()
         elif priv_key:
             self.consent.open(self._consent_state())
+        # A press waits for the screen's next drawing, as the keys and the wheel do: a host that draws only some frames
+        # (?offscreen draws when a capture is asked for; a frame whose surface is not ready draws nothing) would
+        # otherwise lose a click whose down and up both fell between two drawn frames (#147, scripts/consent_tap_probe.mjs)
+        if (self.consent.is_open or self.licenses.is_open) and self.input.is_mouse_button_just_pressed(MOUSE_LEFT):
+            self.ui_press = True
         if self.consent.is_open:
             # keys and buttons act in the step (a frame that is not drawn still takes them); the pointer acts when drawn
             self.apply_consent_choice(self.consent.navigate(self._consent_nav()))
@@ -1089,8 +1097,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _pointer_down(self) -> Bool:
         """The left button for a screen drawn this frame: held, or pressed since the last frame even if already up. A
         finger's tap reaches the module as a down and an up 50 ms apart (the Android pad, shell/web/app.ts), which a frame
-        slower than that (80 ms on the CI emulator) holds both of; the screen still sees the press, then the release."""
-        return self.input.is_mouse_button_pressed(MOUSE_LEFT) or self.input.is_mouse_button_just_pressed(MOUSE_LEFT)
+        slower than that (80 ms on the CI emulator) holds both of; the screen still sees the press, then the release.
+        `ui_press` keeps a press from frames that were not drawn until the next drawn one."""
+        return (
+            self.input.is_mouse_button_pressed(MOUSE_LEFT) or self.input.is_mouse_button_just_pressed(MOUSE_LEFT)
+            or self.ui_press
+        )
 
     def apply_consent_choice(mut self, choice: Int):
         """Send: a new random install id, the record written, the crash context armed on the next frame (already
@@ -1287,6 +1299,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var cl = self._consent_list(env, cancel)
             for i in range(cl.count()):
                 over.cmds.append(cl.cmds[i].copy())
+        self.ui_press = False  # the screens drawn this frame have seen it
         if self.ui_stress > 0:
             var sl = ui_stress_list(self.ui_stress, Float32(self.width))
             for i in range(sl.count()):
