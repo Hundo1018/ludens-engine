@@ -44,14 +44,26 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   file comes back in `file_result`). A loaded report plays to its end, frozen, with its error frames as red marks on the
   timeline (overlap deeper than 0.1 m; the solver's NaN quarantine, darker) and 下一個錯誤 at the timeline's right end,
   which seeks to the next one, selects its bodies and turns the camera to them. The status chip says 重播; nothing a
-  report replays is journaled, and 停止 puts the edited scene back."""
+  report replays is journaled, and 停止 puts the edited scene back.
+- Step 6a, imported assets (ludens-engine #12; editor/shelf.mojo, editor/asset_view.mojo): 匯入 on the strip and in the
+  素材 tab opens the host's file picker for the extensions `ludens import` takes; the picked file becomes
+  `assets/<name>` and one line, `asset_import <path> <sha256>`, imports it with the same importers and bytes as `ludens
+  import`. The 素材 tab lists the scene's assets (meshes, sounds, simulation caches) with size and state, a failed import
+  with its reason; a row opens the asset: what `ludens bake` / `ludens preview` print for it, its collision vertices or
+  cache points as a top and a front view, for a mesh the collision triangle budget and the active-edge angle (each
+  change is `asset_settings`, a re-import like `ludens bake`), 預設 and 移除 (`asset_remove`)."""
 from std.collections import Set
+from std.math import ceil
 from editor.a2_layout import (
     A2Layout, HIT_NONE, HIT_TIMELINE, RAIL_COUNT, RAIL_MARQUEE, RAIL_BRUSH, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
-    STRIP_COUNT, TAB_COUNT, TAB_ENTITIES, TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE,
+    STRIP_COUNT, TAB_ASSETS, TAB_COUNT, TAB_ENTITIES, TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE,
     TOP_STATUS,
 )
+from editor.asset_view import AssetView, asset_view, size_text, view_key
+from editor.assets import STATUS_OK
 from editor.builtin import body_field
+from editor.scene_text import SceneField, scene_asset_rows
+from editor.shelf import KIND_MESH, asset_kind, asset_kind_label, check_asset_path, import_extensions
 from editor.command import Standard
 from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
@@ -282,6 +294,42 @@ def tab_label(i: Int) -> String:
     return "圖層"
 
 
+def _lmesh_u32(b: List[UInt8], o: Int) -> Int:
+    if o + 4 > len(b):
+        return 0
+    return Int(b[o]) | (Int(b[o + 1]) << 8) | (Int(b[o + 2]) << 16) | (Int(b[o + 3]) << 24)
+
+
+def _setting_int(settings: String, key: String, default: Int) -> Int:
+    """A whole-number setting from `key = value` lines (the ones the 素材 page itself writes), or `default`."""
+    for l in settings.split("\n"):
+        var eq = l.find("=")
+        if eq > 0 and String(l[byte=:eq].strip()) == key:
+            try:
+                return Int(Float64(String(l[byte = eq + 1 :].strip())))
+            except:
+                return default
+    return default
+
+
+def _settings_line(path: String, settings: String, tris: Int, angle: Int) -> String:
+    """`asset_settings` for a mesh: the collision triangle budget (-1: none) and the active-edge angle (5: the default);
+    other keys of `settings` (weld_tol, simplify_error, set from a script) are kept."""
+    var out = "asset_settings " + path
+    for l in settings.split("\n"):
+        var eq = l.find("=")
+        if eq <= 0:
+            continue
+        var key = String(l[byte=:eq].strip())
+        if key != "simplify_tris" and key != "active_angle_deg":
+            out += " " + key + "=" + String(l[byte = eq + 1 :].strip())
+    if tris > 0:
+        out += " simplify_tris=" + String(tris)
+    if angle != 5:
+        out += " active_angle_deg=" + String(angle)
+    return out^
+
+
 def body_name(kind: Int, h: Int64) -> String:
     """The name a list shows for a body until entities have names (step 4): its kind and handle."""
     if kind == BODY_SPHERE:
@@ -444,6 +492,13 @@ struct EditorMode(GameMode):
     var mark_at: Int  # the error mark 下一個錯誤 went to last, -1 none
     var focus_pending: Bool  # turn the camera to the selection once the frame's lines ran (after 下一個錯誤)
     var next_rect: Rect  # 下一個錯誤 as last drawn
+    var import_id: Int  # the 匯入 request waiting for its file, -1 none
+    var asset_open: String  # the 素材 tab shows this asset's page (its path); empty: the list
+    var asset_top: Int  # the asset list's first visible row
+    var asset_scroll: ScrollState
+    var aview: AssetView  # the open asset's lines and dots, made when its artifact or settings change
+    var asset_rects: List[Rect]  # the list's rows as last drawn
+    var asset_buttons: List[Rect]  # 匯入 (list) or 返回, 移除, 預設 and the settings' - and + (page), as last drawn
 
     def __init__(out self, var ed: Editor):
         self.ed = ed^
@@ -524,6 +579,13 @@ struct EditorMode(GameMode):
         self.mark_at = -1
         self.focus_pending = False
         self.next_rect = Rect(0, 0, 0, 0)
+        self.import_id = -1
+        self.asset_open = String()
+        self.asset_top = 0
+        self.asset_scroll = ScrollState()
+        self.aview = AssetView()
+        self.asset_rects = List[Rect]()
+        self.asset_buttons = List[Rect]()
 
     @staticmethod
     def create() raises -> Self:
@@ -668,6 +730,42 @@ struct EditorMode(GameMode):
         self.ed.messages.append(text)
         if len(self.ed.messages) > MAX_MESSAGES:
             _ = self.ed.messages.pop(0)
+
+    def pick_asset(mut self):
+        """匯入: ask the host for one file of a kind `ludens import` takes; `file_result` imports it."""
+        var accept = String()
+        for e in import_extensions():
+            accept += ("," if accept.byte_length() > 0 else "") + "." + e
+        self.file_id += 1
+        self.import_id = self.file_id
+        self.file_out.append(FileRequest.open(self.file_id, accept))
+
+    def import_picked(mut self, name: String, var data: List[UInt8]):
+        """A picked file becomes `assets/<name>` (bytes other than letters, digits, `_`, `-` and `.` become `_`) and one
+        `asset_import` line; the 素材 tab opens on it. A file the importers do not take is refused with the reason."""
+        var clean = String()
+        for c in name.as_bytes():
+            if (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c == 45 or c == 46:
+                clean += chr(Int(c))
+            else:
+                clean += "_"
+        while clean.startswith("."):
+            var rest = String(clean[byte = 1 :])
+            clean = rest^
+        var path = "assets/" + clean
+        try:
+            check_asset_path(path, "匯入")
+            var sha = self.ed.shelf.put_blob(data^)
+            self.ed.request("asset_import " + path + " " + sha)
+        except e:
+            self.say(name + "：" + String(e))
+            return
+        self.panel_open = True
+        self.filter_open = False
+        self.heat_open = False
+        self.tab = TAB_ASSETS
+        self.asset_open = path
+        self.asset_scroll = ScrollState()
 
     def save_report(mut self) raises:
         """存成 bug 回報: the play so far as a file; the host asks where it goes."""
@@ -1084,7 +1182,11 @@ struct EditorMode(GameMode):
                 continue
             if self.tool == RAIL_BRUSH and i == self.asset:
                 self.ui.list.fill(Rect(r.x - 2 * k, r.y - 2 * k, r.w + 4 * k, r.h + 4 * k), self.ui.theme.accent)
-            if self.ui.button(r, asset_label(i), i != ASSET_IMPORT):  # 匯入: assets come with step 6
+            if self.ui.button(r, asset_label(i), i != ASSET_IMPORT or (self.import_id < 0 and not self.ed.playing)):
+                if i == ASSET_IMPORT:
+                    self.pick_asset()
+                    self._log_click("asset 匯入")
+                    continue
                 if self.tool == RAIL_BRUSH and i == self.asset:
                     self.tool = RAIL_SELECT
                 else:
@@ -1236,7 +1338,7 @@ struct EditorMode(GameMode):
             var on = i == self.tab
             if on:
                 self.ui.list.fill(Rect(lay.tabs[i].x, lay.tabs[i].y + lay.tabs[i].h - 3 * k, lay.tabs[i].w, 3 * k), self.ui.theme.accent)
-            if self.ui.button(lay.tabs[i], tab_label(i), i == TAB_PROPS or i == TAB_ENTITIES):
+            if self.ui.button(lay.tabs[i], tab_label(i), i == TAB_PROPS or i == TAB_ENTITIES or i == TAB_ASSETS):
                 self.tab = i
                 self._log_click("tab " + tab_label(i))
         if self.ui.button(lay.close, "關"):
@@ -1249,6 +1351,8 @@ struct EditorMode(GameMode):
                 self.ui.label(Rect(c.x, c.y, c.w, row), "點場景裡的物體來選取；框選可一次選很多")
                 return
             self._props(lay)
+        elif self.tab == TAB_ASSETS:
+            self._assets(lay)
         elif self.tab == TAB_ENTITIES:
             var hs = self.ed.world.bodies()
             var items = List[String]()
@@ -1421,6 +1525,178 @@ struct EditorMode(GameMode):
             if dropped > 0:
                 self.ed.request(kept if dropped < len(self.ed.selection) else "deselect")
 
+    def _assets(mut self, lay: A2Layout) raises:
+        """素材: the scene's assets, or one asset's page (`asset_open`)."""
+        self.asset_rects = List[Rect]()
+        self.asset_buttons = List[Rect]()
+        if self.asset_open.byte_length() > 0:
+            self._asset_page(lay)
+            return
+        var k = lay.k
+        var c = lay.content
+        var row = ROW_DP * k
+        var rows = scene_asset_rows(self.ed.asset_text)
+        var counts = List[Int](length=4, fill=0)
+        var failed = 0
+        for r in rows:
+            counts[asset_kind(r.text)] += 1
+            var ek = self.ed.shelf.entry(r.text)
+            if ek < 0 or self.ed.shelf.db.entries[ek].status != STATUS_OK:
+                failed += 1
+        var ib = Rect(c.x, c.y, 2 * TARGET_DP * k, row - 4 * k)
+        self.asset_buttons.append(ib)
+        if self.ui.button(ib, "匯入", self.import_id < 0 and not self.ed.playing):
+            self.pick_asset()
+            self._log_click("assets 匯入")
+        var summary = String(len(rows)) + " 個：網格 " + String(counts[0]) + "、音效 " + String(counts[1]) + "、快取 " + String(counts[2])
+        if failed > 0:
+            summary += "、失敗 " + String(failed)
+        self.ui.label(Rect(ib.x + ib.w + 8 * k, c.y, c.w - ib.w - 8 * k, row - 4 * k), summary)
+        var area = Rect(c.x, c.y + row, c.w, c.h - row)
+        if len(rows) == 0:
+            self.ui.label(Rect(area.x, area.y, area.w, row), "還沒有素材：匯入 glTF、WAV、MP3、FLAC 或模擬快取")
+            return
+        var top = self.ui.begin_scroll(area, self.asset_scroll, Float32(len(rows)) * row)
+        for i in range(len(rows)):
+            var y = top + Float32(i) * row
+            if y + row < area.y or y > area.y + area.h:
+                continue
+            var path = rows[i].text
+            var ek = self.ed.shelf.entry(path)
+            var state = String("來源不在這台裝置")
+            if ek >= 0:
+                ref e = self.ed.shelf.db.entries[ek]
+                state = size_text(len(e.artifact)) if e.status == STATUS_OK else String("失敗")
+            var r = Rect(area.x, y, area.w, row - 4 * k)
+            self.asset_rects.append(r)
+            if self.ui.button(r, String(rows[i].path[byte = 6 :]) + " · " + asset_kind_label(path) + " · " + state):
+                self.asset_open = path
+                self.asset_scroll = ScrollState()
+                self._log_click("asset_open " + path)
+        self.ui.end_scroll()
+
+    def _asset_page(mut self, lay: A2Layout) raises:
+        """One asset: 返回, 移除; what bake / preview say about it; a mesh's settings; its points from above and the front."""
+        var k = lay.k
+        var c = lay.content
+        var row = ROW_DP * k
+        var path = self.asset_open
+        var ek = self.ed.shelf.entry(path)
+        var si = self.ed.shelf.find(path)
+        var bw = 2 * TARGET_DP * k
+        var back = Rect(c.x, c.y, bw, row - 4 * k)
+        self.asset_buttons.append(back)
+        if self.ui.button(back, "返回"):
+            self.asset_open = String()
+            self.asset_scroll = ScrollState()
+            self._log_click("asset_back")
+            return
+        var rm = Rect(c.x + c.w - bw, c.y, bw, row - 4 * k)
+        self.asset_buttons.append(rm)
+        if self.ui.button(rm, "移除", not self.ed.playing):
+            self.ed.request("asset_remove " + path)
+            self.asset_open = String()
+            self.asset_scroll = ScrollState()
+            self._log_click("asset_remove " + path)
+            return
+        self.ui.label(Rect(back.x + bw + 8 * k, c.y, c.w - 2 * bw - 16 * k, row - 4 * k), path)
+        if ek < 0 or si < 0:
+            self.ui.label(Rect(c.x, c.y + row, c.w, row), "來源不在這台裝置：用 匯入 再選一次這個檔案")
+            return
+        var settings = self.ed.shelf.sources[si].settings
+        if self.aview.key != view_key(self.ed.shelf.db.entries[ek], settings):  # made once per artifact and settings
+            var b = self.ed.shelf.blob_index(self.ed.shelf.sources[si].sha)
+            self.aview = asset_view(self.ed.shelf.db.entries[ek], self.ed.shelf.blobs[b].data, settings)
+        var line_h = row * 0.5
+        var mesh = asset_kind(path) == KIND_MESH and self.ed.shelf.db.entries[ek].status == STATUS_OK
+        var n_set = 3 if mesh else (1 if settings.byte_length() > 0 else 0)
+        var dots_h = min(c.w * 0.5, Float32(160) * k)
+        var wraps = List[Int]()  # a long line (an importer's error, a cache's summary) wraps: give it the lines it takes
+        var text_lines = 0
+        for l in self.aview.lines:
+            var n = max(1, Int(ceil(self.ui.text_width(l) * 1.1 / max(c.w - 4 * k, Float32(1)))))
+            wraps.append(n)
+            text_lines += n
+        var content_h = Float32(text_lines) * line_h + Float32(n_set) * row + (dots_h + 8 * k if len(self.aview.dots) > 0 else Float32(0))
+        var area = Rect(c.x, c.y + row, c.w, c.h - row)
+        var y = self.ui.begin_scroll(area, self.asset_scroll, content_h)
+        for i in range(len(self.aview.lines)):
+            self.ui.label(Rect(c.x, y, c.w, line_h * Float32(wraps[i])), self.aview.lines[i])
+            y += line_h * Float32(wraps[i])
+        if mesh:
+            var col = _lmesh_u32(self.ed.shelf.db.entries[ek].artifact, 24)
+            var tris = _lmesh_u32(self.ed.shelf.db.entries[ek].artifact, 12)
+            var budget = _setting_int(settings, "simplify_tris", -1)
+            var angle = _setting_int(settings, "active_angle_deg", 5)
+            var tb = TARGET_DP * k
+            var lw = 104 * k
+            var vw = c.w - lw - 2 * tb - 8 * k
+            # the collision triangle budget: halve or double what the mesh has now; doubling past the draw mesh drops it
+            self.ui.label(Rect(c.x, y, lw, row - 4 * k), "碰撞三角形")
+            var minus = Rect(c.x + lw, y, tb, tb)
+            var plus = Rect(c.x + lw + tb + 8 * k + vw, y, tb, tb)
+            self.asset_buttons.append(minus)
+            self.asset_buttons.append(plus)
+            if self.ui.button(minus, "-", col > 4 and not self.ed.playing):
+                self.ed.request(_settings_line(path, settings, max(4, col // 2), angle))
+                self._log_click("asset_tris -")
+            self.ui.label(Rect(c.x + lw + tb + 4 * k, y, vw, row - 4 * k), String(col) + ("（上限 " + String(budget) + "）" if budget > 0 else "（不簡化）"))
+            if self.ui.button(plus, "+", budget > 0 and not self.ed.playing):
+                self.ed.request(_settings_line(path, settings, -1 if col * 2 >= tris else col * 2, angle))
+                self._log_click("asset_tris +")
+            y += row
+            self.ui.label(Rect(c.x, y, lw, row - 4 * k), "活動邊角度")
+            var am = Rect(c.x + lw, y, tb, tb)
+            var ap = Rect(c.x + lw + tb + 8 * k + vw, y, tb, tb)
+            self.asset_buttons.append(am)
+            self.asset_buttons.append(ap)
+            if self.ui.button(am, "-", angle > 0 and not self.ed.playing):
+                self.ed.request(_settings_line(path, settings, budget, max(0, angle - 5)))
+                self._log_click("asset_angle -")
+            self.ui.label(Rect(c.x + lw + tb + 4 * k, y, vw, row - 4 * k), String(angle) + " 度")
+            if self.ui.button(ap, "+", angle < 180 and not self.ed.playing):
+                self.ed.request(_settings_line(path, settings, budget, min(180, angle + 5)))
+                self._log_click("asset_angle +")
+            y += row
+        if n_set > 0:
+            var dr = Rect(c.x, y, 2 * TARGET_DP * k, row - 4 * k)
+            self.asset_buttons.append(dr)
+            if self.ui.button(dr, "預設", settings.byte_length() > 0 and not self.ed.playing):
+                self.ed.request("asset_settings " + path)
+                self._log_click("asset_defaults")
+            if settings.byte_length() > 0:
+                self.ui.label(Rect(dr.x + dr.w + 8 * k, y, c.w - dr.w - 8 * k, row - 4 * k), settings.replace("\n", "；"))
+            y += row
+        if len(self.aview.dots) > 0:
+            self._dots(Rect(c.x, y + 8 * k, c.w, dots_h), k)
+        self.ui.end_scroll()
+
+    def _dots(mut self, r: Rect, k: Float32):
+        """The view's points from above (x, z) on the left and from the front (x, y) on the right, each fitted to its square."""
+        var d = self.aview.dots.copy()
+        var n = len(d) // 3
+        var lo = List[Float64](length=3, fill=1e300)
+        var hi = List[Float64](length=3, fill=-1e300)
+        for i in range(n):
+            for a in range(3):
+                lo[a] = min(lo[a], d[3 * i + a])
+                hi[a] = max(hi[a], d[3 * i + a])
+        var side = min(r.h, r.w / 2 - 8 * k)
+        var dot = 2 * k
+        for v in range(2):
+            var box = Rect(r.x + Float32(v) * (r.w / 2), r.y, side, side)
+            self.ui.list.fill(box, Color(0.08, 0.09, 0.11, 1.0))
+            var ax = 0
+            var ay = 2 if v == 0 else 1
+            var span = max(max(hi[ax] - lo[ax], hi[ay] - lo[ay]), 1e-9)
+            for i in range(n):
+                var fx = (d[3 * i + ax] - lo[ax]) / span
+                var fy = (d[3 * i + ay] - lo[ay]) / span
+                var px = box.x + Float32(fx) * (side - dot)
+                var py = box.y + (side - dot) - Float32(fy) * (side - dot)
+                self.ui.list.fill(Rect(px, py, dot, dot), Color(0.45, 0.78, 1.0, 1.0))
+            self.ui.label(Rect(box.x, box.y, side, 20 * k), "上視" if v == 0 else "前視")
+
     def _heat(mut self, lay: A2Layout) raises:
         """熱點: each segment's measured ms (mean of the last HEAT_FRAMES frames), then the groups of touching bodies
         with the most contact points; a group's ms is the physics ms split by contact points (an estimate). A tap on a
@@ -1551,8 +1827,16 @@ struct EditorMode(GameMode):
         return out^
 
     def file_result(mut self, result: FileResult) raises:
-        """The host's answer: an opened report plays; a save or a cancel is noted in the log."""
-        if result.kind == FILE_OPEN and result.id == self.open_id:
+        """The host's answer: an opened report plays, a picked asset is imported; a save or a cancel is noted in the log."""
+        if result.kind == FILE_OPEN and result.id == self.import_id:
+            self.import_id = -1
+            if result.status == FILE_OK:
+                self.import_picked(result.name, result.bytes.copy())
+            elif result.status == FILE_CANCELLED:
+                self.say("匯入：取消")
+            else:
+                self.say("匯入：沒有開啟（" + String(result.status) + "，檔案上限 64 MB）")
+        elif result.kind == FILE_OPEN and result.id == self.open_id:
             self.open_id = -1
             if result.status == FILE_OK:
                 self.load_report(result.name, result.bytes)
@@ -1651,7 +1935,30 @@ struct EditorMode(GameMode):
             ref m = self.ed.marks[i]
             out += ("," if i > 0 else "") + "[" + String(m.frame) + "," + String(m.kind) + "," + String(m.a) + "," + String(m.b) + "]"
         out += String('],"mark_at":') + String(self.mark_at) + String(',"report_same":') + String(self.ed.report_same)
-        out += String(',"open_id":') + String(self.open_id)
+        out += String(',"open_id":') + String(self.open_id) + String(',"import_id":') + String(self.import_id)
+        out += String(',"asset_open":') + _json(self.asset_open) + String(',"assets":[')
+        var arows = List[SceneField]()
+        try:
+            arows = scene_asset_rows(self.ed.asset_text)
+        except:
+            pass
+        for i in range(len(arows)):
+            var path = arows[i].text
+            var ek = self.ed.shelf.entry(path)
+            var si = self.ed.shelf.find(path)
+            out += ("," if i > 0 else "") + String('{"name":') + _json(String(arows[i].path[byte = 6 :])) + String(',"path":') + _json(path)
+            out += String(',"kind":') + String(asset_kind(path))
+            if ek >= 0:
+                ref e = self.ed.shelf.db.entries[ek]
+                out += String(',"ok":') + ("true" if e.status == STATUS_OK else "false") + String(',"artifact":') + _json(e.artifact_hash)
+                out += String(',"bytes":') + String(len(e.artifact)) + String(',"error":') + _json(e.error)
+            if si >= 0:
+                out += String(',"sha":') + _json(self.ed.shelf.sources[si].sha) + String(',"settings":') + _json(self.ed.shelf.sources[si].settings)
+            out += "}"
+        out += String('],"view":[')
+        for i in range(len(self.aview.lines)):
+            out += ("," if i > 0 else "") + _json(self.aview.lines[i])
+        out += String('],"view_dots":') + String(len(self.aview.dots) // 3)
         out += String(',"popup":[')
         if self.popup.w > 0 and self.pop == POP_HITS:
             for i in range(len(self.popup_hits)):
@@ -1663,7 +1970,8 @@ struct EditorMode(GameMode):
         out += String(',"step":') + _rects(self.step_rects) + String(',"fields":') + _rects(self.field_rects)
         out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
         out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
-        out += String(',"next_error":') + _rect(self.next_rect) + String('}')
+        out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
+        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])

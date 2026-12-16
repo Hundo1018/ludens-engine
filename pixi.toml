@@ -24,7 +24,7 @@ ruff = ">=0.17.6,<0.18"
 shellcheck = ">=0.11.0,<0.12"
 
 [feature.wasm.pypi-dependencies]
-ludens-wasm-rt = { git = "https://github.com/Hundo1018/ludens-wasm-rt", rev = "72f934eff9a121dc526d04f15d7a4058bb2f54ff" }
+ludens-wasm-rt = { git = "https://github.com/Hundo1018/ludens-wasm-rt", rev = "2e6f8828c0522ffa1f333d81e4cf9728c3dbc200" }
 
 [feature.wasm.tasks]
 parity = "python3 scripts/parity.py"

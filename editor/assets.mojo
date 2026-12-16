@@ -167,6 +167,14 @@ def sha256_text(s: String) -> String:
 
 # --------------------------------------------------------------------- db
 
+def source_key(data: List[UInt8], settings: String) -> String:
+    """An asset's key: the SHA-256 of its bytes, a zero byte and its settings text."""
+    var blob = data.copy()
+    for c in ("\0" + settings).as_bytes():
+        blob.append(c)
+    return sha256(blob)
+
+
 comptime MAX_SOURCE_BYTES = 256 * 1024 * 1024
 
 comptime STATUS_OK = 0
@@ -221,10 +229,16 @@ struct AssetDb(Movable):
             out += e.path + " " + e.key + " " + (e.artifact_hash if e.status == STATUS_OK else String("FAILED")) + "\n"
         return out^
 
-    def build[*Is: Importer](mut self, var sources: List[SourceFile], keep_on_failure: Bool = False) raises -> List[String]:
+    def build[*Is: Importer](
+        mut self, var sources: List[SourceFile], keep_on_failure: Bool = False, keys: List[String] = List[String]()
+    ) raises -> List[String]:
         """Import what changed and drop what is gone. Returns the paths imported this time, in order. With
         `keep_on_failure` (hot reload, ludens-engine #14) an asset whose import fails keeps its previous good artifact
-        and the reason goes to `errors`, so the running game never loses an asset to a bad edit."""
+        and the reason goes to `errors`, so the running game never loses an asset to a bad edit. `keys`, when given, is
+        each source's key (`source_key`) as the caller already knows it, parallel to `sources`: the editor keeps them so
+        an edit does not hash every source's bytes again (a 48 MB source takes about 280 ms)."""
+        if len(keys) > 0 and len(keys) != len(sources):
+            raise Error("assets: " + String(len(keys)) + " keys for " + String(len(sources)) + " sources")
         self.errors = List[String]()
         # sort sources by path (insertion sort: deterministic, the lists are small)
         var order = List[Int]()
@@ -264,7 +278,7 @@ struct AssetDb(Movable):
                         raise Error("assets: `" + src.path + "` depends on `" + d + "`, which is not a source")
                 if not ready:
                     continue
-                self._build_one[*Is](src, next, log, keep_on_failure)
+                self._build_one[*Is](src, next, log, keep_on_failure, keys[order[oi]] if len(keys) > 0 else String())
                 done[oi] = True
                 remaining -= 1
                 progressed = True
@@ -280,11 +294,10 @@ struct AssetDb(Movable):
         self.entries = sorted_entries^
         return log^
 
-    def _build_one[*Is: Importer](mut self, src: SourceFile, mut built: List[AssetEntry], mut log: List[String], keep: Bool) raises:
-        var blob = src.data.copy()
-        for c in ("\0" + src.settings).as_bytes():
-            blob.append(c)
-        var key = sha256(blob)
+    def _build_one[*Is: Importer](
+        mut self, src: SourceFile, mut built: List[AssetEntry], mut log: List[String], keep: Bool, known_key: String
+    ) raises:
+        var key = known_key if known_key.byte_length() > 0 else source_key(src.data, src.settings)
         var dep_hashes = String()
         for d in src.deps:
             var h = String()

@@ -11,9 +11,24 @@ from editor.curve import CurveStep, CURVE_INSERT, CURVE_MOVE, CURVE_REMOVE  # th
 comptime STEP_WORLD = 0  # an undo transaction on the world (UndoLog)
 comptime STEP_CURVE = 1  # a curve edit (CurveStep)
 comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
+comptime STEP_ASSET = 3  # an imported-asset change (editor.shelf.ShelfStep)
 comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
+from editor.scene_text import scene_asset_rows
+from editor.shelf import (
+    MAX_SHELF_SOURCES,
+    Shelf,
+    ShelfSource,
+    ShelfState,
+    ShelfStep,
+    asset_free_name,
+    asset_rows_without,
+    asset_settings_failure,
+    asset_settings_text,
+    check_asset_path,
+    check_sha,
+)
 from embed.scene_io import SceneBody, body_record, write_body_record
 from embed.undo import UndoLog
 from embed.world import EmbedWorld
@@ -131,6 +146,7 @@ struct Editor(Movable):
     var steps_at_begin: Int
     var sheet_text: String  # the scene's event sheet as authored (bodies as `@<i>`); empty = none
     var asset_text: String  # the scene's `asset.<name> = <path>` rows as authored (editor.scene_text); empty = none
+    var shelf: Shelf  # the imported sources and their artifacts (editor/shelf.mojo, step 6a)
     var requests: List[String]  # command lines the interface asked for; editor.journal.Journal runs them (#10)
     var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
     var merge_key: Int  # != 0 while a drag's line runs: `begin` merges the drag's transactions into one undo step
@@ -161,6 +177,7 @@ struct Editor(Movable):
         self.steps_at_begin = 0
         self.sheet_text = String()
         self.asset_text = String()
+        self.shelf = Shelf()
         self.requests = List[String]()
         self.request_keys = List[Int]()
         self.merge_key = 0
@@ -191,6 +208,7 @@ struct Editor(Movable):
         self.steps_at_begin = move.steps_at_begin
         self.sheet_text = move.sheet_text^
         self.asset_text = move.asset_text^
+        self.shelf = move.shelf^
         self.requests = move.requests^
         self.request_keys = move.request_keys^
         self.merge_key = move.merge_key
@@ -371,6 +389,7 @@ struct Editor(Movable):
         self.order.append(kind)
         self.redo_order = List[Int]()
         self.curve_future = List[CurveStep]()
+        self.shelf.future = List[ShelfStep]()
         if kind != STEP_GRAPH:
             self.graph_hist.future = List[String]()
             self.graph_hist.last_key = String()  # a drag does not merge across an unrelated step
@@ -381,8 +400,109 @@ struct Editor(Movable):
         self.curve_past = List[CurveStep]()
         self.curve_future = List[CurveStep]()
         self.graph_hist = GraphHistory()
+        self.shelf.past = List[ShelfStep]()
+        self.shelf.future = List[ShelfStep]()
         self.order = List[Int]()
         self.redo_order = List[Int]()
+
+    # ---- imported assets (step 6a): a change is a ShelfStep in the same history as the world's
+
+    def asset_apply(mut self, st: ShelfState) raises:
+        """Make the asset rows and sources `st` and rebuild (only what changed is imported again)."""
+        self.asset_text = st.asset_text
+        self.shelf.set_sources(st.sources.copy())
+
+    def asset_commit(mut self, before: ShelfState) raises:
+        """Record the change from `before` to the current rows and sources as one undo step."""
+        self.shelf.past.append(ShelfStep(before.copy(), self.shelf.state(self.asset_text)))
+        self._new_step(STEP_ASSET)
+
+    def asset_import(mut self, args: List[String]) raises:
+        """asset_import <path> <sha256>: import the source with these bytes (new bytes for a path already imported
+        replace the old ones, its settings stay). A failed import stays in the list with its reason, as in `ludens
+        import`; the line is refused only when the path, the SHA-256 or the bytes are wrong."""
+        if len(args) != 2:
+            raise Error("asset_import: usage: asset_import <path> <sha256>")
+        if self.playing:
+            raise Error("asset_import refused while playing; stop first")
+        var path = args[0]
+        check_asset_path(path, "asset_import")
+        check_sha(args[1], "asset_import")
+        if self.shelf.blob_index(args[1]) < 0:
+            raise Error("asset_import: the bytes of " + args[1] + " are not loaded (pick the file again)")
+        var before = self.shelf.state(self.asset_text)
+        var sources = self.shelf.sources.copy()
+        var at = self.shelf.find(path)
+        if at >= 0:
+            if sources[at].sha == args[1]:
+                raise Error("asset_import: `" + path + "` already has these bytes")
+            sources[at].sha = args[1]
+        else:
+            if len(sources) >= MAX_SHELF_SOURCES:
+                raise Error("asset_import: a scene imports at most " + String(MAX_SHELF_SOURCES) + " sources")
+            var settings = self.shelf.sidecar(path)  # natively the `<path>.import` sidecar comes with it, as in `ludens import`
+            var j = len(sources)
+            while j > 0 and sources[j - 1].path > path:
+                j -= 1
+            sources.insert(j, ShelfSource(path, args[1], settings))
+        var text = self.asset_text
+        var named = False
+        for r in scene_asset_rows(text):
+            if r.text == path:
+                named = True
+        if not named:
+            # a new string, not `text += ...`: growing this copy of self.asset_text in place asked tcmalloc for 24 GiB once
+            # the text passed 580 bytes (Mojo 1.2.0, tests/editor_shelf.mojo)
+            text = text + "asset." + asset_free_name(text, path) + " = " + path + "\n"
+        try:
+            self.asset_apply(ShelfState(text, sources^))
+        except e:
+            self.asset_apply(before)
+            raise Error("asset_import: " + String(e))
+        self.asset_commit(before)
+
+    def asset_settings(mut self, args: List[String]) raises:
+        """asset_settings <path> [<key>=<value>...]: replace the source's import settings and import it again (`ludens
+        bake`). Settings the importer refuses (an unknown key, a value out of range) refuse the line and change nothing."""
+        if len(args) < 1:
+            raise Error("asset_settings: usage: asset_settings <path> [<key>=<value>...]")
+        if self.playing:
+            raise Error("asset_settings refused while playing; stop first")
+        var at = self.shelf.find(args[0])
+        if at < 0:
+            raise Error("asset_settings: `" + args[0] + "` is not imported")
+        var text = asset_settings_text(args, "asset_settings")
+        if self.shelf.sources[at].settings == text:
+            raise Error("asset_settings: `" + args[0] + "` already has these settings")
+        var before = self.shelf.state(self.asset_text)
+        var sources = self.shelf.sources.copy()
+        sources[at].settings = text
+        self.asset_apply(ShelfState(self.asset_text, sources^))
+        var bad = asset_settings_failure(self.shelf, args[0])
+        if bad.byte_length() > 0:
+            self.asset_apply(before)
+            raise Error("asset_settings: " + args[0] + ": " + bad)
+        self.asset_commit(before)
+
+    def asset_remove(mut self, args: List[String]) raises:
+        """asset_remove <path>: remove the source and every `asset.<name>` row naming it (undo brings both back)."""
+        if len(args) != 1:
+            raise Error("asset_remove: usage: asset_remove <path>")
+        if self.playing:
+            raise Error("asset_remove refused while playing; stop first")
+        var at = self.shelf.find(args[0])
+        var named = False
+        for r in scene_asset_rows(self.asset_text):
+            if r.text == args[0]:
+                named = True
+        if at < 0 and not named:
+            raise Error("asset_remove: `" + args[0] + "` is not an asset of this scene")
+        var before = self.shelf.state(self.asset_text)
+        var sources = self.shelf.sources.copy()
+        if at >= 0:
+            _ = sources.pop(at)
+        self.asset_apply(ShelfState(asset_rows_without(self.asset_text, args[0]), sources^))
+        self.asset_commit(before)
 
     # ---- the curve (#19): every edit is one step in the same history as the world's
 
@@ -434,6 +554,7 @@ struct Editor(Movable):
             self.order.append(STEP_GRAPH)
             self.redo_order = List[Int]()
             self.curve_future = List[CurveStep]()
+            self.shelf.future = List[ShelfStep]()
 
     def _curve_apply(mut self, st: CurveStep, forward: Bool) raises:
         if st.op == CURVE_MOVE:
@@ -454,6 +575,10 @@ struct Editor(Movable):
         elif kind == STEP_GRAPH:
             if not self.graph_hist.undo(self.graph):
                 return False
+        elif kind == STEP_ASSET:
+            var st = self.shelf.past.pop()
+            self.asset_apply(st.before)
+            self.shelf.future.append(st^)
         else:
             var st = self.curve_past.pop()
             self._curve_apply(st, False)
@@ -472,6 +597,10 @@ struct Editor(Movable):
         elif kind == STEP_GRAPH:
             if not self.graph_hist.redo(self.graph):
                 return False
+        elif kind == STEP_ASSET:
+            var st = self.shelf.future.pop()
+            self.asset_apply(st.after)
+            self.shelf.past.append(st^)
         else:
             var st = self.curve_future.pop()
             self._curve_apply(st, True)
@@ -492,4 +621,6 @@ struct Editor(Movable):
         var k = self.order[len(self.order) - 1]
         if k == 0:
             return self.log.undo_name()
+        if k == STEP_ASSET:
+            return String("asset")
         return String("graph") if k == 2 else String("curve")

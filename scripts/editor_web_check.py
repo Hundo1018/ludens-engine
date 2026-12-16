@@ -51,6 +51,8 @@ def replay(journal: Path, scene_file: Path | None = None) -> tuple[str, str]:
             subprocess.run([str(core), "demo", str(scene)], check=True, capture_output=True, text=True)
         else:
             shutil.copyfile(scene_file, scene)
+        (Path(d) / "assets").mkdir()
+        shutil.copyfile(HERO, Path(d) / "assets/hero.glb")  # the file the page picked (`asset_import` reads it from here)
         r = subprocess.run([str(core), "script", str(scene), str(journal), "-o", str(Path(d) / "out.scene")],
                            capture_output=True, text=True, check=False)
         if r.returncode:
@@ -60,6 +62,23 @@ def replay(journal: Path, scene_file: Path | None = None) -> tuple[str, str]:
 
 
 TOUCH_SCRIPT = ROOT / "tests/data/touch/editor_gestures.txt"
+HERO = ROOT / "assets/starter/src/humanoid.glb"  # scripts/editor_web_check.mjs picks it as assets/hero.glb
+
+
+def cli_artifact(settings: str) -> str:
+    """The artifact SHA-256 `ludens-core import` writes for HERO as assets/hero.glb with this .import text."""
+    core = build_core.core()
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "assets").mkdir()
+        shutil.copyfile(HERO, Path(d) / "assets/hero.glb")
+        if settings:
+            (Path(d) / "assets/hero.glb.import").write_text(settings)
+        out = Path(d) / "out"
+        out.mkdir()
+        r = subprocess.run([str(core), "import", str(out), d, "assets/hero.glb"], capture_output=True, text=True, check=False)
+        if r.returncode:
+            sys.exit(f"editor_web_check: ludens-core import failed: {r.stderr.strip()}")
+        return (out / "assets.manifest").read_text().split()[2]
 NATIVE_TOUCH = ROOT / "build/editor_touch_native.json"
 
 
@@ -121,7 +140,13 @@ def main(argv: list[str]) -> int:
     same_text = saved == cli_text
     print(f"editor_web_check: the scene `save` wrote in the page, {len(saved)} bytes, and the one ludens-core wrote after "
           f"the journal: {'byte-identical' if same_text else 'DIFFERENT'}")
-    return 0 if same and same_text and same_touch else 1
+    # Step 6a: the artifacts the page's importers made are the ones `ludens import` / `ludens bake` write.
+    pa = json.loads(Path(f"{prefix}_assets.json").read_text())
+    cli0, cli1 = cli_artifact(""), cli_artifact(pa["tuned"]["settings"])
+    same_assets = pa["imported"]["artifact"] == cli0 and pa["tuned"]["artifact"] == cli1
+    print(f"editor_web_check: hero.glb imported in the page {pa['imported']['artifact'][:16]}, by ludens-core import {cli0[:16]}; "
+          f"with simplify_tris = 90 {pa['tuned']['artifact'][:16]} and {cli1[:16]}: {'same' if same_assets else 'DIFFERENT'}")
+    return 0 if same and same_text and same_touch and same_assets else 1
 
 
 if __name__ == "__main__":

@@ -19,6 +19,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
+const HERO = 'assets/starter/src/humanoid.glb'; // picked as hero.glb by the step 6a block
+
 const [chrome, url, prefix, timeoutS = '180', touchScript = '', touchExpect = ''] = process.argv.slice(2);
 const profile = mkdtempSync(join(tmpdir(), 'editor-web-'));
 const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-sandbox', `--user-data-dir=${profile}`,
@@ -340,7 +342,7 @@ if (touchScript) {
     } });
     window.showOpenFilePicker = async () => {
       if (window.__open === 'cancel') throw new DOMException('closed', 'AbortError');
-      return [{ getFile: async () => new File([window.__open], 'replay.ludensbug') }];
+      return [{ getFile: async () => new File([window.__open], window.__openName || 'replay.ludensbug') }];
     };
     return 1; })()`);
   const settle = async (cond) => { for (let i = 0; i < 60; i++) { await step(); if (await js(cond)) return true; await sleep(50); } return false; };
@@ -390,6 +392,34 @@ if (touchScript) {
   if (JSON.stringify(c.selection) !== JSON.stringify(selLoad)) problems.push(`report: 停止: selection ${JSON.stringify(c.selection)}, before the load ${JSON.stringify(selLoad)} (at the error ${selBefore})`);
   if (reportLines.length) problems.push(`report: lines journaled while the report played: ${JSON.stringify(reportLines)}`);
   console.log(`report: ${savedLen} bytes saved as ${savedName}, loaded: ${marks.length} marks (first at frame ${m0[0]}, bodies ${m0[2]} ${m0[3]})`);
+  // step 6a: a glTF picked through 匯入 on the strip is imported (one asset_import line), its collision budget halved on
+  // its page (asset_settings), then removed (asset_remove, so the scene text still equals the one `save` wrote). The
+  // artifact the page made goes to <prefix>_assets.json; editor_web_check.py imports the same file with `ludens-core
+  // import` (and the same .import text) and compares, and replays the three lines natively from the file on disk.
+  const heroB64 = readFileSync(HERO).toString('base64');
+  await js(`(() => { window.__open = Uint8Array.from(atob('${heroB64}'), (ch) => ch.charCodeAt(0)); window.__openName = 'hero.glb'; return 1; })()`);
+  c = await state();
+  if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
+  if (!c.ui.strip) problems.push('assets: the strip is not shown');
+  else c = await tap(...mid(c.ui.rects.strip[5])); // 匯入
+  if (!(await settle(`window.game.state().ui.assets.length === 1 && window.game.state().ui.rects.asset_buttons.length >= 7`))) problems.push('assets: 匯入 imported nothing or its page is not drawn');
+  c = await state();
+  const imported = c.ui.assets[0] ?? {};
+  if (imported.path !== 'assets/hero.glb' || !imported.ok || c.ui.asset_open !== 'assets/hero.glb' || !c.journal.some((l) => l.startsWith('asset_import assets/hero.glb ')))
+    problems.push(`assets: after 匯入: ${JSON.stringify(c.ui.assets)}, open ${c.ui.asset_open}, last line ${c.journal.slice(-1)}`);
+  await shot('assets');
+  c = await tap(...mid(c.ui.rects.asset_buttons[2])); // - on 碰撞三角形
+  await settle(`window.game.state().ui.assets[0]?.settings !== '' && window.game.state().ui.rects.asset_buttons.length >= 7`);
+  c = await state();
+  const tuned = c.ui.assets[0] ?? {};
+  if (tuned.settings !== 'simplify_tris = 90\n' || !tuned.ok || tuned.artifact === imported.artifact) problems.push(`assets: - on 碰撞三角形: ${JSON.stringify(tuned)}`);
+  const pageView = c.ui.view;
+  writeFileSync(`${prefix}_assets.json`, JSON.stringify({ imported, tuned, view: pageView }, null, 1));
+  c = await tap(...mid(c.ui.rects.asset_buttons[1])); // 移除
+  await settle(`window.game.state().ui.assets.length === 0`);
+  c = await state();
+  if (c.ui.assets.length || c.journal[c.journal.length - 1] !== 'asset_remove assets/hero.glb') problems.push(`assets: 移除: ${JSON.stringify(c.ui.assets)}, last line ${c.journal.slice(-1)}`);
+  console.log(`assets: hero.glb imported (${imported.bytes} bytes), collision budget 90 (${tuned.bytes} bytes), removed; page: ${JSON.stringify(pageView)}`);
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');

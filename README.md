@@ -477,6 +477,34 @@ file, a stale answer ignored, the first error's frame, bodies and camera, 下一
 Chrome with stand-in pickers: 2371 bytes saved, a cancel, the file loaded again with 1 mark naming the two bodies put
 into each other, 下一個錯誤, the saved frame's hash, and 停止 gives the hash before.
 
+Step 6a, imported assets in the editor (ludens-engine #12's asset browser; `editor/shelf.mojo`,
+`editor/builtin_assets.mojo`, `editor/asset_view.mojo`). The strip's 匯入 opens the file dialog (`.glb .gltf .wav .mp3
+.flac .cap .ldpc .vdb .abc`, at most 64 MB, the host's limit); the file goes to `assets/<name>` (other bytes in the name
+become `_`) and the panel's 素材 tab lists every source with its kind (網格, 音效, 模擬快取), size and a failure's reason. A
+row opens the asset's page: what the importer made (triangles and vertices drawn and for collision, welded / degenerate
+/ duplicate / flipped triangles, open and non-manifold edges; a sound's rate, channels and length; a cache's frames),
+the collision mesh's vertices from the top and the front, and for a mesh 碰撞三角形 -/+ (halve, double), 活動邊角度 -/+
+(5° steps), 預設 and 移除. Every change is one journal line and one undo step: `asset_import <path> <sha256>`,
+`asset_settings <path> [<key>=<value>...]`, `asset_remove <path>`. The import runs the same importers and writes the same
+artifact as `ludens import` / `ludens bake` (`AssetDb.build` with `BuiltinImporters`); settings the importer refuses
+refuse the line. The page keeps the bytes by SHA-256 (the module links no file system); `ludens-core script` / `cmd`
+read `<scene directory>/<path>` and refuse it when its SHA-256 differs from the line (`editor/asset_disk.mojo`).
+Placing an imported mesh or sound from the strip is step 6b.
+
+Measured (2026-12-16): `tests/editor_shelf.mojo` 41 checks: the manifest equals a direct `AssetDb` build for two glTF
+files, a VDB, an Alembic archive and a WAV; a broken glTF stays listed with its reason; `simplify_tris=100` takes the
+collision mesh from 180 to 100 triangles and imports only that asset again; 16 bad lines leave the scene unchanged; 11
+undos and redos give back each state; the journal replayed from disk and in a fresh editor gives the same manifest;
+1024 sources take about 3.9 s to import one by one, the 1025th is refused, an undo takes 11 ms; a 48 MB source: SHA-256
+272 ms, the import line 319 ms, the next edit 35 ms (keys are not hashed again). `tests/editor_layout.mojo` 292 checks
+(a name with spaces and brackets, the page's 7 buttons at 48 dp or more, -/+/預設, a failed import listed, a `.txt`
+refused, 移除 and undo, 匯入 off while playing; 302 assets: 0.22 ms a frame, a drag scrolls 270 px). `editor-web-check` in
+Chrome with a stand-in picker: `assets/starter/src/humanoid.glb` imported (artifact 14632 bytes, hash
+0105038250f60949), 碰撞三角形 - (90 triangles, 12922 bytes, 361bad932b91a1a6), 移除; both artifacts equal `ludens-core
+import` of the same file and settings, and the page's journal replayed natively gives the page's world hash. The page
+first stopped in `bake_collision_mesh`: ludens-core's simplify keeps a `SIMD[DType.float64, 16]` per vertex (alignment
+128) and ludens-wasm-rt's allocator trapped above 64; fixed there (ludens-wasm-rt #36), pinned here.
+
 ## Build and run
 
 ```

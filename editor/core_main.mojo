@@ -44,6 +44,7 @@ from game.table import Table, check_refs, schema_from_text, table_from_text, tab
 from game.tuning import Tuner
 from editor.state import Editor
 from editor.demo_scene import demo
+from editor.asset_disk import load_source
 from editor.journal import run_line
 from editor.scene_file import scene_text_of
 from editor.entry import cli_run_in, gui_move_body_in
@@ -111,6 +112,8 @@ def load(path: String) raises -> Editor:
         var ed = Editor(w^)
         ed.sheet_text = scene_sheet_from_text(text)
         ed.asset_text = scene_asset_text(text)
+        var dir = scene_dir(path)
+        ed.shelf.root = dir if dir.byte_length() > 0 else String("./")  # `asset_import` reads sources from here
         ed.curve = curve_from_text(text)
         var graph_rows = numbered_rows(text, GRAPH_PREFIX)
         if len(graph_rows) > 0:
@@ -358,6 +361,7 @@ struct Session(Movable):
             var argv_ = List[String]()
             for i in range(1, len(w)):
                 argv_.append(w[i])
+            load_source(self.ed, argv_)
             cli_run_in[Standard](self.ed, argv_)
             return self.status()
         elif op == "undo":
@@ -648,6 +652,7 @@ def run_command(args: List[String]) raises:
         var argv_ = List[String]()
         for i in range(dash + 1, len(args)):
             argv_.append(args[i])
+        load_source(ed, argv_)
         cli_run_in[Standard](ed, argv_)
         report(ed)
         save(ed, out_path(args, dash, args[1]))
@@ -661,6 +666,8 @@ def run_command(args: List[String]) raises:
             if line.byte_length() == 0 or line.startswith("#"):
                 continue
             try:
+                var w = words(line)
+                load_source(ed, w)  # `asset_import`: the source from disk (editor/asset_disk.mojo)
                 run_line[Standard](ed, line)  # the line the editor module's journal holds (editor/journal.mojo)
             except e:
                 raise Error(args[2] + ":" + String(i + 1) + ": " + String(e))
