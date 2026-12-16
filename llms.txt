@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENTS.md](AGENTS.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (303 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (305 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -39,6 +39,7 @@ Read first:
 - [docs/interaction-notes.md](docs/interaction-notes.md): Interaction design notes
 - [docs/live-ops.md](docs/live-ops.md): Live operations
 - [docs/localization-workflow.md](docs/localization-workflow.md): Localization workflow: PO files, translators, CI checks
+- [docs/materials.md](docs/materials.md): Draw materials in the editor and the scene file (#16, editor step 6b)
 - [docs/memory.md](docs/memory.md): Memory report
 - [docs/merging.md](docs/merging.md): Merging many PRs in one evening
 - [docs/mods.md](docs/mods.md): Mods
