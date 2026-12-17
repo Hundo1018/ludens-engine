@@ -155,6 +155,9 @@ struct Editor(Movable):
     var requests: List[String]  # command lines the interface asked for; editor.journal.Journal runs them (#10)
     var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
     var merge_key: Int  # != 0 while a drag's line runs: `begin` merges the drag's transactions into one undo step
+    var edits: Int  # counts the lines that changed the authored scene (editor/journal.mojo); the autosave looks at it
+    var base_text: String  # the scene as last shared with a draft (exported, or merged in): the start of the next merge
+    var lineage: List[UInt64]  # hashes of the scenes this one descends from, shared or loaded, newest last (editor/draft.mojo)
 
     def __init__(out self, var world: EmbedWorld):
         self.world = world^
@@ -189,6 +192,9 @@ struct Editor(Movable):
         self.requests = List[String]()
         self.request_keys = List[Int]()
         self.merge_key = 0
+        self.edits = 0
+        self.base_text = String()
+        self.lineage = List[UInt64]()
 
     def __init__(out self, *, deinit move: Self):
         self.world = move.world^
@@ -223,6 +229,9 @@ struct Editor(Movable):
         self.requests = move.requests^
         self.request_keys = move.request_keys^
         self.merge_key = move.merge_key
+        self.edits = move.edits
+        self.base_text = move.base_text^
+        self.lineage = move.lineage^
 
     # ---- play in editor: run the world, then put it back exactly as it was
 

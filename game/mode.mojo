@@ -315,6 +315,18 @@ trait GameMode(Movable, Deinitable):
         """What a save keeps: the data that rebuilds the run (seed, scene, counters, body poses), not objects. Empty by default."""
         return List[UInt8]()
 
+    def autosave_due(mut self) -> Bool:
+        """True: the host writes `save_state` to the autosave slot after this frame (only when `save_version` > 0), the way
+        `on_suspend` does when the page is hidden. The host asks once per game frame, so the game decides how often (an
+        editor waits for a pause in the edits). The default is False."""
+        return False
+
+    def autosave_on_start(self) -> Bool:
+        """True: when the host has read the autosave slot at the start, it calls `load_state` with that save at once, without
+        the page asking (`app_load_autosave`). A slot that is missing, damaged or of an older version is skipped. The default
+        is False."""
+        return False
+
     def save_summary(self) -> String:
         """A line a load screen shows for this save (chapter, place), written into the slot's metadata with every autosave
         (platform/save_meta.mojo, issue #214). "" by default."""

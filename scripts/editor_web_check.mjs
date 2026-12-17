@@ -528,6 +528,22 @@ console.log('journal:', JSON.stringify(sEnd.journal));
 console.log('refused:', sEnd.refused, JSON.stringify(sEnd.messages));
 writeFileSync(`${prefix}_state.json`, JSON.stringify({ ...sEnd, trail }, null, 1));
 writeFileSync(`${prefix}_journal.txt`, sEnd.journal.join('\n') + '\n');
+// step 7: the autosave. The edits are over: the host writes the scene after 30 quiet frames (to OPFS), a reload of the page
+// reads it back, and the scene taken out of the reloaded page is the one taken out before (same text, byte for byte).
+await step(70);
+await sleep(1500);
+const before = savedEnd;
+await send('Page.navigate', { url });
+await sleep(1000);
+for (let i = 0; i < 200; i++) { if (await js('!!(window.game && window.shell && window.shell.app)')) break; await sleep(250); }
+await step(4);
+const reloaded = JSON.parse(await js('JSON.stringify(window.game.state())'));
+await js(`window.game.console('save')`);
+await step(1);
+const after = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.rt.alloc(cap); const n = s.x.app_take_export(s.app, buf, BigInt(cap)); return n > 0 ? new TextDecoder().decode(s.rt.bytes(buf, n).slice()) : String(n); })()`);
+const restored = after === before;
+console.log(`reload: ${restored ? 'the scene is back, ' + after.length + ' bytes, the same text' : 'the scene differs: ' + after.length + ' bytes against ' + before.length}; messages ${JSON.stringify((reloaded.messages || []).slice(-2))}`);
+if (!restored) problems.push('reload: the scene read back from the autosave is not the scene that was saved');
 for (const p of problems) console.log('PROBLEM:', p);
 console.log(problems.length ? `editor_web_check: FAIL (${problems.length})` : 'editor_web_check: PASS');
 done(problems.length ? 1 : 0);

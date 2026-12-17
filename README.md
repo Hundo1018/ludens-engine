@@ -523,6 +523,11 @@ nothing sent while playing; a frame of the 屬性 tab over 9922 selected bodies 
 新增 and 紅 + from the panel, and the scene the page saves at the end (8332 bytes, 6 draw material rows) is
 byte-identical to the one `ludens-core script` writes after the page's journal.
 
+Step 7, drafts and the autosave (#10; `editor/draft.mojo`, `editor/scene_apply.mojo`, `docs/drafts.md`). Every change is kept in the
+browser after 30 quiet frames and read back at the next start; 更多 > 草稿… saves the scene as a `.ludensdraft` file and merges one
+from someone else, row by row, with a panel for the rows both changed. Measured: 10000 bodies merge in 1.76 s; 800 random cases
+against `ludens merge` give the same verdict and rows; in Chrome a reload gives back the same scene text byte for byte.
+
 ## Build and run
 
 ```
