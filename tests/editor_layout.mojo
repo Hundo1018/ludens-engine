@@ -33,6 +33,7 @@ from game.draw_item import MAT_COLOR, MAT_PBR
 from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileResult
 from editor.report import REPORT_SUFFIX
 from editor.draft import DRAFT_SUFFIX
+from editor.curve_view import PlotView, fit_view, to_plot
 from game.action_map import InputFrame, key_code
 from game.controls import Controls
 from game.game_input import GameInput, PointerState
@@ -659,6 +660,106 @@ def chrome_module(mut c: Check) raises:
     r.w = 844
     r.h = 390
     r.frames(2)
+
+
+def curve_module(mut c: Check) raises:
+    print("module, step 10a: the curve page")
+    var r = Run()
+    r.frames(2)
+    _more_row(r, 2)
+    var at = row_at(r, 4)
+    r.tap(at[0], at[1])
+    c.ok(r.mode.curve_open and r.mode.panel_open and not r.mode.help_open, "更多 > 草稿與說明… > 曲線 opens the curve page")
+    r.frames(2)
+    c.ok(len(r.mode.curve_rects) == 9, "the page drew its 8 buttons and the plot")
+    var k = r.mode.layout.k
+    var small = 0
+    for i in range(8):
+        var b = r.mode.curve_rects[i]
+        if b.w < 55 * k or b.h < 55 * k:
+            small += 1
+    c.ok(small == 0, "every button of the page is at least 55 x 55 dp (" + String(small) + " smaller)")
+    _ = r.mode.line("curve_add 0 0 0")
+    _ = r.mode.line("curve_add 4 0 0")
+    _ = r.mode.line("curve_add 4 1 4")
+    r.frames(2)
+    c.ok(len(r.mode.ed.curve) == 3, "three points from the command line show on the page")
+    # 加點: after the chosen point (the first), at the midpoint of it and the next
+    var add = center(r.mode.curve_rects[2])
+    r.tap(add[0], add[1])
+    c.ok(len(r.mode.ed.curve) == 4 and r.mode.curve_sel == 1, "加點: a point at index 1, chosen")
+    c.ok(r.mode.ed.curve[1][0] == Real(2) and r.mode.ed.curve[1][2] == Real(0), "加點: halfway between its neighbours")
+    # a finger on a point drags it: one undo step, the height stays
+    var plot = r.mode.curve_rects[8]
+    var s = to_plot(r.mode.curve_view, plot, r.mode.ed.curve[2])
+    var before = r.mode.ed.curve[2]
+    drag(r, s[0], s[1], s[0] + 30, s[1] + 20)
+    var after = r.mode.ed.curve[2]
+    var ppm = Float32(r.mode.curve_view.px_per_m)
+    c.ok(abs(Float32(after[0] - before[0]) - 30 / ppm) < 0.02 and abs(Float32(after[2] - before[2]) - 20 / ppm) < 0.02, "dragging a point moves it by the finger's distance in metres")
+    c.ok(after[1] == before[1], "the drag keeps the point's height")
+    c.ok(r.mode.curve_sel == 2, "the dragged point is the chosen one")
+    var s2 = to_plot(r.mode.curve_view, plot, after)
+    drag(r, s2[0], s2[1], s2[0] - 10, s2[1] - 10)
+    r.key("KeyZ", ctrl=True)
+    c.ok(r.mode.ed.curve[2] == after, "two drags of one point are two undo steps: one Ctrl+Z undoes only the second")
+    r.key("KeyZ", ctrl=True)
+    c.ok(r.mode.ed.curve[2] == before, "the next Ctrl+Z undoes the first drag")
+    # nudging without a drag: axis x, step 0.5, then +
+    var plus = center(r.mode.curve_rects[6])
+    r.tap(plus[0], plus[1])
+    c.ok(r.mode.ed.curve[2][0] == before[0] + Real(0.5), "+ moves the chosen point 0.5 m along x")
+    var axis = center(r.mode.curve_rects[4])
+    r.tap(axis[0], axis[1])
+    r.tap(axis[0], axis[1])
+    var minus = center(r.mode.curve_rects[5])
+    r.tap(minus[0], minus[1])
+    c.ok(r.mode.ed.curve[2][2] == before[2] - Real(0.5), "axis twice is z; - moves it -0.5 m")
+    # 前一點 / 後一點 wrap around
+    var next = center(r.mode.curve_rects[1])
+    r.tap(next[0], next[1])
+    r.tap(next[0], next[1])
+    c.ok(r.mode.curve_sel == 0, "後一點 from the last point goes to the first")
+    # 刪除
+    var rem = center(r.mode.curve_rects[3])
+    r.tap(rem[0], rem[1])
+    c.ok(len(r.mode.ed.curve) == 3 and r.mode.curve_sel == 0, "刪除: the chosen point is gone")
+    # while playing nothing edits
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    r.frames(2)
+    c.ok(r.mode.ed.playing, "play")
+    add = center(r.mode.curve_rects[2])
+    r.tap(add[0], add[1])
+    c.ok(len(r.mode.ed.curve) == 3, "while playing, 加點 does nothing")
+    r.tap(play[0], play[1])
+    r.frames(2)
+    # a point a million kilometres away: the page still draws and the other points stay pickable
+    _ = r.mode.line("curve_add 1000000000000 0 5")
+    r.frames(2)
+    c.ok(len(r.mode.ed.curve) == 4 and r.mode.curve_open, "a point at 1e12 m: the page stays open")
+    var v = fit_view(r.mode.ed.curve, plot)
+    c.ok(v.px_per_m > 0 and v.px_per_m < 1e9, "the view ignores the far point (" + String(v.px_per_m) + " px/m)")
+    var p0 = to_plot(v, plot, r.mode.ed.curve[3])
+    c.ok(p0[0] >= plot.x and p0[0] <= plot.x + plot.w and p0[1] >= plot.y and p0[1] <= plot.y + plot.h, "the far point is drawn on the plot's edge")
+    # Esc and the 關 button close it; a second open from the menu toggles
+    r.key("Escape")
+    c.ok(not r.mode.curve_open and not r.mode.panel_open, "Esc closes the page")
+    # a storm of taps over the page: nothing raises, every undo still works
+    var m = Run()
+    m.frames(2)
+    m.mode.open_curve()
+    m.frames(2)
+    var seed = 777
+    for i in range(300):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        var x = Float32(m.mode.layout.panel.x) + Float32(seed % 347)
+        var y = Float32(60 + (seed // 400) % 320)
+        m.tap(x, y)
+    c.ok(len(m.mode.ed.curve) >= 0, "300 random taps over the panel: no error, " + String(len(m.mode.ed.curve)) + " points made")
+    for i in range(400):
+        m.key("KeyZ", ctrl=True)
+    c.ok(len(m.mode.ed.curve) == 0, "400 undos: the curve is empty again (" + String(len(m.mode.ed.curve)) + " points)")
 
 
 def big_list(mut c: Check) raises:
@@ -1721,6 +1822,7 @@ def main() raises:
     key_module(c)
     assets_module(c)
     material_module(c)
+    curve_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)

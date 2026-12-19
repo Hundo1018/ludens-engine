@@ -95,6 +95,19 @@ def main() raises:
     c.ok(len(ed.curve) == 2 and ed.curve[1][0] == 5, "a drag of another point does not merge with the first")
     _ = pt
 
+    # a drag key: two drags of one point are two steps when their keys differ, one when they are equal
+    var k0 = len(ed.order)
+    cmd(ed, "curve_move", "0", "1", "1", "1", "drag", "7")
+    cmd(ed, "curve_move", "0", "1.5", "1", "1", "drag", "7")
+    cmd(ed, "curve_move", "0", "2", "1", "1", "drag", "8")
+    cmd(ed, "curve_move", "0", "2.5", "1", "1", "drag", "8")
+    c.ok(len(ed.order) == k0 + 2, "drag keys 7 and 8: two undo steps for four moves")
+    c.ok(fails(ed, "curve_move", "0", "1", "1", "1", "drag", "0"), "drag key 0 is refused")
+    c.ok(fails(ed, "curve_move", "0", "1", "1", "1", "drag", "-3"), "a negative drag key is refused")
+    c.ok(fails(ed, "curve_move", "0", "1", "1", "1", "drag", "x"), "a drag key that is no number is refused")
+    c.ok(fails(ed, "curve_move", "0", "1", "1", "1", "drag", "1", "2"), "a seventh word is refused")
+    c.ok(fails(ed, "curve_move", "0", "1", "1", "1", "slide"), "a fifth word other than drag is refused")
+
     # one history with the world's
     var h0 = ed.world.hash()
     cmd(ed, "move_body", String(body), "0", "6", "0")
