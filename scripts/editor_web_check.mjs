@@ -459,6 +459,39 @@ if (touchScript) {
   if (c.journal[c.journal.length - 1] !== 'material_set mat1 color 0.90 0.80 0.80') problems.push(`material: 紅 + sent ${c.journal.slice(-1)}`);
   await shot('material');
   console.log(`material: ${JSON.stringify(c.journal.slice(-2))}`);
+  // step 10a: the curve page from 更多 > 草稿與說明… > 曲線: three 加點 taps, a + nudge, then a real finger drag of one
+  // point. The journal's curve lines replay natively (the same final scene text), so editor_web_check.py's comparison
+  // of the saved text with `ludens script` covers them.
+  c = await state();
+  if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
+  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...row(c.ui.rects.popup, 2));
+  c = await tap(...row(c.ui.rects.popup, 4));
+  if (!(await settle(`window.game.state().ui.curve_open === true && window.game.state().ui.rects.curve.length === 9`))) problems.push('curve: 曲線 did not open the page');
+  c = await state();
+  const curveButtonsOk = c.ui.rects.curve.slice(0, 8).every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k);
+  if (!curveButtonsOk) problems.push(`curve: a button is smaller than 55 dp: ${JSON.stringify(c.ui.rects.curve)}`);
+  for (let i = 0; i < 3; i++) c = await tap(...mid(c.ui.rects.curve[2])); // 加點
+  await settle(`window.game.state().ui.curve_points === 3`);
+  c = await state();
+  if (c.ui.curve_points !== 3 || c.ui.curve_sel !== 2) problems.push(`curve: after three 加點: ${c.ui.curve_points} points, chosen ${c.ui.curve_sel}`);
+  c = await tap(...mid(c.ui.rects.curve[6])); // + on x
+  if (!c.journal[c.journal.length - 1].startsWith('curve_move 2 ')) problems.push(`curve: + sent ${c.journal.slice(-1)}`);
+  const dot = mid(c.ui.rects.curve_dots[0]);
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: dot[0], y: dot[1], id: 41 }] });
+  await step();
+  for (let i = 1; i <= 8; i++) {
+    await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: dot[0] + 5 * i, y: dot[1] + 3 * i, id: 41 }] });
+    await step();
+  }
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await step(); await step();
+  c = await state();
+  const dragLines = c.journal.filter((l) => l.startsWith('curve_move 0 '));
+  if (dragLines.length !== 1 || !dragLines[0].includes(' drag ')) problems.push(`curve: a finger drag of point 1 journaled ${JSON.stringify(dragLines)}`);
+  await shot('curve');
+  console.log(`curve: ${c.ui.curve_points} points, drag line ${dragLines[0]}`);
+  c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');

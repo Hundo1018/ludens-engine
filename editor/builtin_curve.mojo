@@ -51,11 +51,17 @@ struct CurveMove(Command):
         return "editor.builtin_curve"
 
     def run(self, mut ed: Editor, args: List[String]) raises:
-        """curve_move <index> <x> <y> <z> [drag]: move a control point; consecutive `drag` moves of one point are one
-        undo step."""
-        if len(args) < 4 or len(args) > 5 or (len(args) == 5 and args[4] != "drag"):
-            raise Error("curve_move: expected <index> <x> <y> <z> [drag]")
-        ed.curve_edit(CURVE_MOVE, _int(args[0], "index"), Vec3(_num(args[1], "x"), _num(args[2], "y"), _num(args[3], "z"), 0), 1 if len(args) == 5 else 0)
+        """curve_move <index> <x> <y> <z> [drag [key]]: move a control point; consecutive `drag` moves of one point with
+        the same key (1 when none is given) are one undo step, so two drags of one point are two steps when their keys
+        differ (the editor page gives each drag its own)."""
+        if len(args) < 4 or len(args) > 6 or (len(args) >= 5 and args[4] != "drag") or len(args) == 6 and _int(args[5], "key") <= 0:
+            raise Error("curve_move: expected <index> <x> <y> <z> [drag [key]]")
+        var key = 0
+        if len(args) == 5:
+            key = 1
+        elif len(args) == 6:
+            key = _int(args[5], "key")
+        ed.curve_edit(CURVE_MOVE, _int(args[0], "index"), Vec3(_num(args[1], "x"), _num(args[2], "y"), _num(args[3], "z"), 0), key)
 
 
 struct CurveDelete(Command):

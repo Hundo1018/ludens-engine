@@ -537,6 +537,14 @@ frames, no error), `tests/test_unsupported.mjs` 10, `editor-web-check` in Chrome
 hash, and an iPhone user agent without WebGPU shows the page on the first screen with 48 px buttons. Not done: search in the entity list
 (typed text reaches only the console), mouse wheel and right-drag, right-hand modifier keys.
 
+Step 10a, the curve page (#10, #19; `editor/curve_view.mojo`): 更多 > 草稿與說明… > 曲線 opens a whole-panel page for the control points of
+`ed.curve` (the `curve.*` rows of the scene file). A top-down plot (x right, z down, y shown as a number) draws the Catmull-Rom curve through the
+points (`sample_curve`, the engine's own evaluation); a finger on a point drags it (`curve_move ... drag <key>`, one undo step per drag, the key
+is new for each drag). Every move also has a button that needs no drag: 前一點 / 後一點 choose a point, 軸 chooses x, y or z, 步 chooses 0.1, 0.5
+or 2 m, - and + nudge, 加點 inserts after the chosen point (halfway to the next, or 1 m further along the last segment), 刪除 removes it. All
+eight buttons are at least 56 x 56 dp at every density; nothing edits while playing. Not done: tangent handles (the spline has none), the
+other graph editors (node graph, material graph, dialogue graph, event sheet: step 10b onwards), the curve as an asset of its own.
+
 ## Build and run
 
 ```
