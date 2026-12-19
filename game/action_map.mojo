@@ -140,12 +140,18 @@ def key_code(name: String) -> Int:
         return 265
     if name == "F2":
         return 291
+    if name == "F5":
+        return 294
+    if name == "Delete":
+        return 261
     if name == "ShiftLeft":
         return 340
     if name == "ControlLeft":
         return 341
     if name == "AltLeft":
         return 342
+    if name == "MetaLeft":
+        return 343
     var b = name.as_bytes()
     if len(b) == 4 and name.startswith("Key") and Int(b[3]) >= 65 and Int(b[3]) <= 90:
         return Int(b[3])
@@ -176,12 +182,18 @@ def key_name(code: Int) -> String:
         return "ArrowUp"
     if code == 291:
         return "F2"
+    if code == 294:
+        return "F5"
+    if code == 261:
+        return "Delete"
     if code == 340:
         return "ShiftLeft"
     if code == 341:
         return "ControlLeft"
     if code == 342:
         return "AltLeft"
+    if code == 343:
+        return "MetaLeft"
     if code >= 65 and code <= 90:
         return "Key" + chr(code)
     if code >= 48 and code <= 57:

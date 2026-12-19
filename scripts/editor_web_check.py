@@ -121,7 +121,7 @@ def main(argv: list[str]) -> int:
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         time.sleep(2)
-        r = subprocess.run(["node", "scripts/editor_web_check.mjs", chrome, f"http://127.0.0.1:{PORT}/index.html?offscreen%26manual%26nomusic",
+        r = subprocess.run(["node", "scripts/editor_web_check.mjs", chrome, f"http://127.0.0.1:{PORT}/index.html?offscreen&manual&nomusic",
                             str(prefix), "300", str(TOUCH_SCRIPT), f"{prefix}_touch_node.json"], cwd=ROOT, check=False)
     finally:
         server.kill()

@@ -307,6 +307,9 @@ jobs:
       - name: TextureView reference counts for the web host (#139), node
         if: matrix.group == '1'
         run: pixi run -e wasm test-view-refs
+      - name: The page for a device that cannot run Ludens, node
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-unsupported
       - name: Asset converters and readers on synthetic inputs (#12)
         if: matrix.group == '1'
         run: pixi run -e wasm test-asset-formats

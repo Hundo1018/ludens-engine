@@ -67,6 +67,10 @@ from editor.shelf import KIND_MESH, asset_kind, asset_kind_label, check_asset_pa
 from editor.command import Standard
 from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
+from editor.shortcuts import (
+    EDITOR_ACTIONS, SC_BRUSH, SC_COPY, SC_DELETE, SC_ESCAPE, SC_HELP, SC_MARQUEE, SC_PASTE, SC_PLAY, SC_REDO, SC_SELECT, SC_UNDO, shortcut_table,
+    shortcuts_of,
+)
 from editor.draft import DRAFT_SUFFIX, Merged, draft_file, draft_payload, lineage_add, lineage_has, merge_scenes, read_draft, read_payload, resolve, text_hash
 from editor.scene_apply import apply_scene_text
 from editor.scene_file import scene_text_of
@@ -525,6 +529,7 @@ struct EditorMode(GameMode):
     var asset_buttons: List[Rect]  # 匯入 (list) or 返回, 移除, 預設 and the settings' - and + (page), as last drawn
     var mat_rects: List[Rect]  # the 材質 group's MAT_BUTTONS buttons (MAT_PREV ... MAT_DELETE), zero when not drawn
     var merge_open: Bool  # the panel lists the conflicts of a draft being merged (step 7)
+    var help_open: Bool  # the panel is the 說明 page: touch, desktop shortcuts, which devices run the editor (step 9)
     var merge: Merged
     var merge_take: List[Bool]  # per conflict: True = the draft's rows, False = ours
     var merge_theirs: String  # the draft's scene text
@@ -611,6 +616,7 @@ struct EditorMode(GameMode):
         self.saved_sel = List[Int64]()
         self.heat_open = False
         self.merge_open = False
+        self.help_open = False
         self.seg_ms = List[Float64](length=HEAT_FRAMES * SEG_COUNT, fill=0.0)
         self.seg_at = 0
         self.seg_frames = 0
@@ -753,6 +759,72 @@ struct EditorMode(GameMode):
         self.say("已還原上次的場景（" + String(len(self.ed.world.bodies())) + " 個物體）")
         return True
 
+    def actions_text(self) -> String:
+        return String(EDITOR_ACTIONS)
+
+    def run_shortcuts(mut self, input: GameInput):
+        """The keys of this frame (editor/shortcuts.mojo): each asks for what a button of the A2 screen asks for, so the journal
+        of a key and of a tap is the same. Nothing edits while a play runs, as with the buttons."""
+        for sc in shortcuts_of(input):
+            if sc == SC_SELECT:
+                self._rail(RAIL_SELECT)
+            elif sc == SC_BRUSH:
+                self._rail(RAIL_BRUSH)
+            elif sc == SC_MARQUEE:
+                self._rail(RAIL_MARQUEE)
+            elif sc == SC_UNDO:
+                if self.ed.can_undo() and not self.ed.playing:
+                    self._rail(RAIL_UNDO)
+            elif sc == SC_REDO:
+                if self.ed.can_redo() and not self.ed.playing:
+                    self._rail(RAIL_REDO)
+            elif sc == SC_PLAY:
+                self._rail(RAIL_PLAY)
+            elif sc == SC_DELETE:
+                if not self.ed.playing and len(self.ed.selection) > 0:
+                    self.ed.request("delete_body selection")
+                    self._log_click("key delete " + String(len(self.ed.selection)))
+            elif sc == SC_COPY:
+                for h in self.ed.selection:
+                    if self.ed.world.is_alive(h):
+                        self.clipboard = h
+                        self._log_click("key copy " + String(h))
+                        break
+            elif sc == SC_PASTE:
+                if not self.ed.playing:
+                    try:
+                        self.paste(self.layout.scene.x + self.layout.scene.w / 2, self.layout.scene.y + self.layout.scene.h / 2)
+                    except e:
+                        self.say("貼上：" + String(e))
+            elif sc == SC_ESCAPE:
+                if self.pop != POP_NONE:
+                    self.close_popup()
+                elif self.panel_open:
+                    self.panel_open = False
+                    self.filter_open = False
+                    self.heat_open = False
+                    self.merge_open = False
+                    self.help_open = False
+                else:
+                    self.ed.request("deselect")
+                self._log_click("key escape")
+            elif sc == SC_HELP:
+                self.open_help()
+
+    def open_help(mut self):
+        """說明: touch, the keys, and which devices run the editor. A second call closes it."""
+        if self.help_open and self.panel_open:
+            self.help_open = False
+            self.panel_open = False
+            return
+        self.panel_open = True
+        self.filter_open = False
+        self.heat_open = False
+        self.merge_open = False
+        self.help_open = True
+        self.close_popup()
+        self._log_click("help")
+
     def fills_window(self) -> Bool:
         return True
 
@@ -866,6 +938,7 @@ struct EditorMode(GameMode):
         self.tab = TAB_PROPS
         self.heat_open = False
         self.merge_open = False
+        self.help_open = False
 
     def request_selection(mut self, hs: List[Int64]):
         """Ask for exactly `hs` selected: `deselect` for none, else `select_many` lines of at most `LINE_MAX` bytes."""
@@ -938,6 +1011,7 @@ struct EditorMode(GameMode):
                 self.filter_open = False
                 self.heat_open = False
                 self.merge_open = True
+                self.help_open = False
                 self.say(name + "：" + String(len(self.merge.conflicts)) + " 個衝突，選好再按套用")
         except e:
             self.say(name + "：" + String(e))
@@ -963,6 +1037,7 @@ struct EditorMode(GameMode):
                 theirs_n += 1
         self.say("合併完成：對方的 " + String(self.merge.from_theirs) + " 列、自己的 " + String(self.merge.kept_ours) + " 列，" + String(len(self.merge.conflicts)) + " 個衝突（" + String(theirs_n) + " 個用對方的）；復原紀錄已清空")
         self.merge_open = False
+        self.help_open = False
         self.merge_theirs = String()
         self.merge = Merged()
         self.merge_take = List[Bool]()
@@ -1020,6 +1095,7 @@ struct EditorMode(GameMode):
         self.filter_open = False
         self.heat_open = False
         self.merge_open = False
+        self.help_open = False
         self.tab = TAB_ASSETS
         self.asset_open = path
         self.asset_scroll = ScrollState()
@@ -1076,6 +1152,7 @@ struct EditorMode(GameMode):
         self.filter_open = False
         self.heat_open = False
         self.merge_open = False
+        self.help_open = False
         self.tab = TAB_PROPS
 
     def save_view(mut self):
@@ -1160,6 +1237,7 @@ struct EditorMode(GameMode):
             self.tab = TAB_PROPS
             self.heat_open = False
             self.merge_open = False
+            self.help_open = False
 
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
@@ -1218,6 +1296,7 @@ struct EditorMode(GameMode):
             self.close_popup()
             self._controls(PointerSample(-1, -1, False, False))
             return
+        self.run_shortcuts(input)
         for e in input.touches:
             if e.id == self.ui_finger:
                 var up = e.phase == TOUCH_UP or e.phase == TOUCH_CANCEL
@@ -1422,6 +1501,7 @@ struct EditorMode(GameMode):
                         self.filter_open = True
                         self.heat_open = False
                         self.merge_open = False
+                        self.help_open = False
                 elif i == TOP_FREEZE:
                     self.frozen = not self.frozen
                 elif i == TOP_MORE:
@@ -1536,12 +1616,14 @@ struct EditorMode(GameMode):
             enabled.append(not self.ed.playing and self.draft_open_id < 0)
             labels.append(self.autosave_status())
             enabled.append(False)
+            labels.append("說明")
+            enabled.append(True)
         else:
             labels.append("顯示素材條" if self.strip_hidden else "隱藏素材條")
             enabled.append(True)
             labels.append("工具列放右邊" if not self.mirror else "工具列放左邊")
             enabled.append(True)
-            labels.append("草稿…")
+            labels.append("草稿與說明…")
             enabled.append(True)
             labels.append("存成 bug 回報")
             enabled.append(self.ed.playing)
@@ -1588,9 +1670,11 @@ struct EditorMode(GameMode):
             self.strip_hidden = not self.strip_hidden
         elif label == "工具列放右邊" or label == "工具列放左邊":
             self.mirror = not self.mirror
-        elif label == "草稿…":
+        elif label == "草稿與說明…":
             self.pop = POP_DRAFT
-            self.popup = Rect(was.x, was.y, was.w, 3 * ROW_DP * self.layout.k + 16 * self.layout.k)
+            self.popup = Rect(was.x, was.y, was.w, 4 * ROW_DP * self.layout.k + 16 * self.layout.k)
+        elif label == "說明":
+            self.open_help()
         elif label == "存成草稿":
             self.save_draft()
         elif label == "合併草稿":
@@ -1606,6 +1690,9 @@ struct EditorMode(GameMode):
     def _panel(mut self, lay: A2Layout) raises:
         var k = lay.k
         self.ui.list.fill(lay.panel, PANEL_COLOR)
+        if self.help_open:
+            self._help(lay)
+            return
         if self.filter_open:
             self._filter(lay)
             return
@@ -2102,6 +2189,7 @@ struct EditorMode(GameMode):
             self.panel_open = False
             self.heat_open = False
             self.merge_open = False
+            self.help_open = False
             self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
@@ -2139,6 +2227,36 @@ struct EditorMode(GameMode):
                 self.cam_target = g.center
                 self._log_click("heat_pick " + String(i))
             y += row
+
+    def _help(mut self, lay: A2Layout) raises:
+        """說明: what a finger does, what a key does, and which devices run the editor. Text only."""
+        var k = lay.k
+        var t0 = lay.tabs[0]
+        var last = lay.tabs[TAB_COUNT - 1]
+        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "說明")
+        if self.ui.button(lay.close, "關"):
+            self.help_open = False
+            self.panel_open = False
+            self._log_click("close")
+            return
+        var c = lay.content
+        var line = 22 * k
+        var y = c.y
+        var rows = List[String]()
+        rows.append("手指：單指點選或拖曳；雙指轉視角、縮放、平移；")
+        rows.append("長按物體或空處開選單。")
+        rows.append("鍵盤（電腦）：")
+        for sc in shortcut_table():
+            rows.append(sc.keys + "　" + sc.what)
+        rows.append("裝置：要 WebGPU 與 wasm memory64。")
+        rows.append("iPhone、iPad 的 Safari 沒有 memory64；")
+        rows.append("Samsung Exynos 機型的 Chrome 沒有 WebGPU。")
+        rows.append("這些請用電腦；草稿用 更多 > 草稿… 存成檔搬過去。")
+        for t in rows:
+            if y + line > c.y + c.h:
+                break
+            self.ui.label(Rect(c.x, y, c.w, line), t)
+            y += line
 
     def _merge(mut self, lay: A2Layout) raises:
         """合併: one row per conflict, a tap swaps whose rows win; 套用 puts the merge in."""
@@ -2215,6 +2333,7 @@ struct EditorMode(GameMode):
                 self.tab = TAB_PROPS
                 self.heat_open = False
                 self.merge_open = False
+                self.help_open = False
                 self.close_popup()
                 self._log_click("hit_list_pick " + String(hit.handle))
                 return
@@ -2407,7 +2526,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.filter_open else "false")
         out += String(',"heat_open":') + ("true" if self.heat_open else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')

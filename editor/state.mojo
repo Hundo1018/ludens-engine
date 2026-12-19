@@ -363,6 +363,26 @@ struct Editor(Movable):
     def clear_selection(mut self):
         self.selection = List[Int64]()
 
+    def bodies_of(self, args: List[String], start: Int, what: String) raises -> List[Int64]:
+        """The bodies named by `args[start:]`: handles, or the word `selection` for the editor's selection (journaled by
+        `select` / `select_many`, so a replay has the same one; a box selection of 10000 bodies does not fit one line)."""
+        var out = List[Int64]()
+        for k in range(start, len(args)):
+            if args[k] == "selection":
+                for h in self.selection:
+                    if self.world.is_alive(h):
+                        out.append(h)
+                continue
+            var h: Int64
+            try:
+                h = Int64(Int(args[k]))
+            except:
+                raise Error(what + ": `" + args[k] + "` is not a handle")
+            if not self.world.is_alive(h):
+                raise Error(what + ": " + args[k] + " is not a live body")
+            out.append(h)
+        return out^
+
     def prune_selection(mut self):
         """Drop handles whose bodies are gone (after a delete or an undo of an add)."""
         var kept = List[Int64]()

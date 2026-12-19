@@ -12,6 +12,7 @@ import { createFakeServices, domAdOverlay } from "./services_fake.mjs";
 import { withViewRefs } from "./view_refs.mjs";
 import { record } from "./record.js";
 import { ACTION, BUTTONS, EV, keyCode } from "./keys.js";
+import { explain, type Explained } from "./unsupported.js";
 import { PadInput, VPAD_DEVICE, padButtonKey, type Sink } from "./pad.js";
 import type { PadLayout } from "./vpad.js";
 import { mountVirtualPad } from "./vpad_view.js";
@@ -352,6 +353,7 @@ const inputMs = (t: number = performance.now()) => Math.max(0, t - inputWindowSt
 // (app_input_at, GameInput.press_ms). Returns the per-frame gamepad poll.
 // With `touch` (the game wants raw touches: app_touch_input, GameMode.touch_input) every finger goes there as
 // (pointerId, 0 up / 1 down / 2 move / 3 cancel, canvas x, y, ms) and no on-screen pad is shown.
+let captureBrowserKeys = false; // set once the program says it fills the window (app_fills_window)
 function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number, action: number, mods: number, x: number, y: number, ms: number) => void,
                      releaseHeld: () => void,
                      touchSend: ((id: number, action: number, x: number, y: number, ms: number) => void) | null = null): (dtMs: number) => void {
@@ -362,6 +364,8 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     const k = keyCode(e.code);
     if (k < 0) return;
     if (GAME_CODES.has(e.code)) e.preventDefault();
+    // A program that fills the window (the editor) owns its shortcuts: F5, Delete and Ctrl/Cmd+D, Z, Y, F, C, V are not the browser's.
+    else if (captureBrowserKeys && (e.code === "F5" || e.code === "Delete" || e.code === "Backspace" || ((e.ctrlKey || e.metaKey) && /^Key[DZYFCV]$/.test(e.code)))) e.preventDefault();
     send(EV.KEY, k, e.repeat ? ACTION.REPEAT : ACTION.DOWN, mods(e), 0, 0, inputMs(e.timeStamp));
   });
   addEventListener("keyup", (e) => { const k = keyCode(e.code); if (k >= 0) send(EV.KEY, k, ACTION.UP, mods(e), 0, 0, inputMs(e.timeStamp)); });
@@ -518,22 +522,47 @@ async function startAudio(rt: any, x: AppExports, app: bigint) {
 }
 
 // What the page needs from the browser, checked before anything is loaded so a visitor gets a sentence, not a blank canvas.
-function unsupported(): string {
-  if (!("gpu" in navigator)) return "This page needs WebGPU, which this browser does not offer.";
-  // A module with one 64-bit memory: (module (memory i64 1)). Browsers without memory64 reject it.
-  const memory64 = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1]);
-  if (!WebAssembly.validate(memory64)) return "This page needs 64-bit WebAssembly memory (memory64), which this browser does not offer.";
-  return "";
+// A module with one 64-bit memory: (module (memory i64 1)). Browsers without memory64 reject it.
+const MEMORY64_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1]);
+function whyUnsupported(): Explained {
+  return explain({ userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints ?? 0,
+                   hasGpu: "gpu" in navigator, hasMemory64: WebAssembly.validate(MEMORY64_PROBE) });
+}
+
+// The page for a device that cannot run it (editor/unsupported.ts has the text): the reason, the devices that work, and
+// two ways to take the link to a computer.
+function showUnsupported(w: Explained) {
+  const box = document.createElement("div");
+  box.id = "unsupported";
+  document.documentElement.classList.add("sorry"); // the canvas and the key help would push this box below the fold
+  const english = document.createElement("p");
+  english.textContent = w.english + " Chrome 133 or later, or Firefox 134 or later, on a desktop.";
+  box.append(english);
+  w.lines.forEach((t, i) => { const p = document.createElement("p"); p.textContent = t; if (i === 0) p.className = "head"; box.append(p); });
+  const row = document.createElement("div");
+  const copy = document.createElement("button");
+  copy.textContent = "複製連結";
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(location.href); copy.textContent = "已複製"; } catch { copy.textContent = "這個瀏覽器不能複製"; } };
+  row.append(copy);
+  if (typeof navigator.share === "function") {
+    const share = document.createElement("button");
+    share.textContent = "把連結傳到電腦";
+    share.onclick = () => { navigator.share({ title: document.title, url: location.href }).catch(() => {}); };
+    row.append(share);
+  }
+  box.append(row);
+  document.body.append(box);
 }
 
 async function main() {
   const canvas = document.getElementById("canvas") as HTMLCanvasElement;
-  const why = unsupported();
-  if (why) {
-    stats.error = why;
+  const why = whyUnsupported();
+  if (why.english) {
+    stats.error = why.english;
     const note = document.getElementById("log");
-    if (note) note.textContent = why + " Chrome 133 or later, or Firefox 134 or later, on a desktop.";
+    if (note) note.textContent = why.english + " Chrome 133 or later, or Firefox 134 or later, on a desktop.";
     document.getElementById("splash")?.classList.add("gone");
+    showUnsupported(why);
     return;
   }
   const { rt, x, app, crash } = await boot(canvas);
@@ -542,6 +571,7 @@ async function main() {
   x.app_display_caps(app, (document.fullscreenEnabled ? 1 : 0) | 4 | 16);
   const baseW = canvas.width, baseH = canvas.height;
   const fill = x.app_fills_window(app) === 1; // GameMode.fills_window: the editor
+  captureBrowserKeys = fill;
   let displayGen = -1, wantFullscreen = false;
   const applyDisplay = () => {
     const g = x.app_display_gen(app);

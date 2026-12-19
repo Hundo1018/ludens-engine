@@ -5,7 +5,7 @@ merged. Nothing leaves the device: the cloud and turning a draft into a git PR a
 local-only on 2026-12-13, so moving to another device means moving the file).
 
 Code: `editor/draft.mojo` (file format, merge), `editor/scene_apply.mojo` (a scene text into the editor),
-`editor/editor_mode.mojo` (更多 > 草稿…, the merge panel, `autosave_due` / `save_state` / `load_state`),
+`editor/editor_mode.mojo` (更多 > 草稿與說明…, the merge panel, `autosave_due` / `save_state` / `load_state`),
 `app/main.mojo` (the host side of the autosave), tests `tests/editor_draft.mojo` and the `step 7` module of
 `tests/editor_layout.mojo`, cross-check `scripts/check_draft_merge.py`.
 
@@ -26,7 +26,7 @@ A cut-off, flipped or foreign file is refused with the reason in the log, and th
 
 ## Merge
 
-`更多 > 草稿… > 合併草稿` asks the host for a file. The base is the scene last shared (`ed.base_text`), used only when
+`更多 > 草稿與說明… > 合併草稿` asks the host for a file. The base is the scene last shared (`ed.base_text`), used only when
 the draft's lineage holds it; otherwise nothing is known of a common start and every differing row is a conflict.
 
 Rules, the same as `ludens merge` (`scripts/scene_merge.py`, `docs/scene-format.md` §5) for the rows both handle: a row

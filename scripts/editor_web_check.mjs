@@ -29,7 +29,7 @@ const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-san
 const done = (c) => { proc.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} process.exit(c); };
 setTimeout(() => { console.log('editor_web_check: timed out'); done(1); }, Number(timeoutS) * 1000);
 const port = await new Promise((res) => { let b = ''; proc.stderr.on('data', (d) => { b += d; const m = b.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//); if (m) res(m[1]); }); });
-const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${url}`, { method: 'PUT' })).json();
+const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${url.replaceAll('&', '%26')}`, { method: 'PUT' })).json();
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((r) => ws.addEventListener('open', r));
 let id = 0; const pending = new Map();
@@ -114,6 +114,8 @@ const line = async (text) => {
   return err;
 };
 const want = async (text, label) => { const err = await line(text); if (err) problems.push(`${label}: \`${text}\` refused: ${err}`); return state(); };
+const needManual = async (when) => { if (!(await js("new URLSearchParams(location.search).has('manual')"))) problems.push(`the page is not in ?manual ${when}: its own animation frames run, and the shell takes a save's export before this script can (the URL needs a real &, scripts/editor_web_check.py)`); };
+await needManual('at the start');
 const vp = await js('[innerWidth, innerHeight]');
 if (!vp || vp[0] !== 844 || vp[1] !== 390) problems.push(`viewport ${JSON.stringify(vp)}, want 844 x 390`);
 await shot('start');
@@ -512,6 +514,35 @@ if (touchScript) {
     if (n < 200) problems.push(`touch: turning, zooming and panning the camera changed only ${n} pixels`);
   }
 }
+// step 9: the keyboard. Real key events (CDP Input.dispatchKeyEvent) through the shell's key listeners: Ctrl+Z undoes the last
+// edit, Ctrl+Shift+Z redoes it, F5 plays and stops; the journal gets the same lines a tap on the rail's buttons gives.
+const VK = { ControlLeft: 17, ShiftLeft: 16, KeyZ: 90, KeyB: 66, F5: 116 };
+const KEYNAME = { ControlLeft: 'Control', ShiftLeft: 'Shift', KeyZ: 'z', KeyB: 'b', F5: 'F5' };
+const keyEvent = (type, code, modifiers) => send('Input.dispatchKeyEvent', { type, code, key: KEYNAME[code], windowsVirtualKeyCode: VK[code], modifiers });
+const chord = async (codes, modifiers) => { // hold every key but the last, press and release the last in the same frame order
+  for (const c of codes) await keyEvent('keyDown', c, modifiers);
+  await step(2);
+  for (const c of [...codes].reverse()) await keyEvent('keyUp', c, 0);
+  await step(2);
+};
+await want('add_box 8 1 8 0.3 0.3 0.3 1', 'keys: setup');
+const hKeys0 = (await state()).hash;
+const nJournal = (await state()).journal.length;
+await chord(['ControlLeft', 'KeyZ'], 2);
+const hUndone = (await state()).hash;
+await chord(['ControlLeft', 'ShiftLeft', 'KeyZ'], 2 | 8);
+const hRedone = (await state()).hash;
+const jKeys = (await state()).journal.slice(nJournal);
+console.log(`keys: Ctrl+Z ${hKeys0 === hUndone ? 'did nothing' : 'changed the world'}, Ctrl+Shift+Z ${hRedone === hKeys0 ? 'put it back' : 'did not put it back'}; journal ${JSON.stringify(jKeys)}`);
+if (hUndone === hKeys0) problems.push('keys: Ctrl+Z did not change the world');
+if (hRedone !== hKeys0) problems.push('keys: Ctrl+Shift+Z did not give back the world from before Ctrl+Z');
+if (jKeys[0] !== 'undo' || jKeys[1] !== 'redo') problems.push(`keys: the journal lines are ${JSON.stringify(jKeys)}, want undo then redo (the rail's buttons write the same)`);
+await chord(['KeyB'], 0);
+if ((await js('window.game.state().ui.tool')) !== 1) problems.push('keys: B did not choose the brush');
+await chord(['F5'], 0);
+if (!(await state()).playing) problems.push('keys: F5 did not start the play');
+await chord(['F5'], 0);
+if ((await state()).playing) problems.push('keys: F5 again did not stop it');
 // the scene as it ends (step 6b keeps a material): saved again and compared with ludens-core's text after the journal
 await want('save', 'save at the end');
 const savedEnd = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.rt.alloc(cap); const n = s.x.app_take_export(s.app, buf, BigInt(cap)); return n > 0 ? new TextDecoder().decode(s.rt.bytes(buf, n).slice()) : String(n); })()`);
@@ -536,6 +567,7 @@ const before = savedEnd;
 await send('Page.navigate', { url });
 await sleep(1000);
 for (let i = 0; i < 200; i++) { if (await js('!!(window.game && window.shell && window.shell.app)')) break; await sleep(250); }
+await needManual('after the reload');
 await step(4);
 const reloaded = JSON.parse(await js('JSON.stringify(window.game.state())'));
 await js(`window.game.console('save')`);
@@ -544,6 +576,24 @@ const after = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.
 const restored = after === before;
 console.log(`reload: ${restored ? 'the scene is back, ' + after.length + ' bytes, the same text' : 'the scene differs: ' + after.length + ' bytes against ' + before.length}; messages ${JSON.stringify((reloaded.messages || []).slice(-2))}`);
 if (!restored) problems.push('reload: the scene read back from the autosave is not the scene that was saved');
+// step 9: a phone that cannot run the page (an iPhone: no memory64, no WebGPU) is told why and given a way to take the link away.
+await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1', platform: 'iPhone' });
+await send('Page.enable');
+const added = await send('Page.addScriptToEvaluateOnNewDocument', { source: 'delete Navigator.prototype.gpu; const v = WebAssembly.validate.bind(WebAssembly); WebAssembly.validate = (b) => (b.length === 13 ? false : v(b));' });
+console.log('unsupported: script', JSON.stringify(added));
+await send('Page.navigate', { url });
+await sleep(2500);
+const sorry = await js(`(() => { const b = document.getElementById('unsupported'); return b ? { text: b.innerText, buttons: [...b.querySelectorAll('button')].map((x) => x.textContent), h: [...b.querySelectorAll('button')].map((x) => x.getBoundingClientRect().height), top: b.getBoundingClientRect().top, vh: innerHeight, shown: getComputedStyle(document.getElementById('canvas')).display } : null; })()`);
+if (!sorry) problems.push('unsupported: no #unsupported box on a page without WebGPU: ' + JSON.stringify(await js('document.body.innerText.slice(0, 300) + " | " + (window.shell ? "shell" : "no shell")')));
+else {
+  console.log(`unsupported: ${JSON.stringify(sorry.text.split('\n').filter(Boolean).slice(0, 4))} buttons ${JSON.stringify(sorry.buttons)} heights ${JSON.stringify(sorry.h)}`);
+  if (!sorry.text.includes('memory64') || !sorry.text.includes('iPhone')) problems.push('unsupported: the text does not say iPhone and memory64');
+  if (!sorry.buttons.includes('複製連結')) problems.push('unsupported: no 複製連結 button');
+  if (sorry.top > 40 || sorry.shown !== 'none') problems.push(`unsupported: the box starts ${sorry.top} px down (canvas display ${sorry.shown}), not on the first screen`);
+  if (sorry.h.some((x) => x < 48)) problems.push(`unsupported: a button under 48 px (${sorry.h})`);
+}
+const sorryPng = await send('Page.captureScreenshot', { format: 'png' });
+if (sorryPng?.data) writeFileSync(`${prefix}_unsupported.png`, Buffer.from(sorryPng.data, 'base64'));
 for (const p of problems) console.log('PROBLEM:', p);
 console.log(problems.length ? `editor_web_check: FAIL (${problems.length})` : 'editor_web_check: PASS');
 done(problems.length ? 1 : 0);
