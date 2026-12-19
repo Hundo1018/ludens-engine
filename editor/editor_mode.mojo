@@ -67,6 +67,9 @@ from editor.shelf import KIND_MESH, asset_kind, asset_kind_label, check_asset_pa
 from editor.command import Standard
 from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
+from editor.draft import DRAFT_SUFFIX, Merged, draft_file, draft_payload, lineage_add, lineage_has, merge_scenes, read_draft, read_payload, resolve, text_hash
+from editor.scene_apply import apply_scene_text
+from editor.scene_file import scene_text_of
 from editor.hotspot import heat_report
 from editor.journal import Journal, MAX_MESSAGES
 from editor.report import REPORT_SUFFIX, make_report, replay_load
@@ -113,6 +116,12 @@ comptime POP_BODY = 2  # a body's menu
 comptime POP_SPACE = 3  # empty space's menu
 comptime POP_MORE = 4  # 更多
 comptime POP_KEEP = 5  # after stop: keep the values play changed, or not
+comptime POP_DRAFT = 6  # 更多 > 草稿…: save a draft, merge one, the autosave's state
+
+# step 7: the autosave waits for a pause in the edits (frames of 1/60 s), but at most this long while they go on
+comptime AUTOSAVE_IDLE = 30
+comptime AUTOSAVE_MAX = 600
+comptime AUTOSAVE_BYTES = 4 * 1024 * 1024 - 64  # the save store's limit for one payload (platform/save_store.mojo DEFAULT_MAX_PAYLOAD)
 comptime FILTER_COUNT = 5  # 靜態, 動態, 方塊, 球, 膠囊
 comptime VIS_PICK = 0
 comptime VIS_LOCK = 1  # shown, not picked
@@ -515,6 +524,26 @@ struct EditorMode(GameMode):
     var asset_rects: List[Rect]  # the list's rows as last drawn
     var asset_buttons: List[Rect]  # 匯入 (list) or 返回, 移除, 預設 and the settings' - and + (page), as last drawn
     var mat_rects: List[Rect]  # the 材質 group's MAT_BUTTONS buttons (MAT_PREV ... MAT_DELETE), zero when not drawn
+    var merge_open: Bool  # the panel lists the conflicts of a draft being merged (step 7)
+    var merge: Merged
+    var merge_take: List[Bool]  # per conflict: True = the draft's rows, False = ours
+    var merge_theirs: String  # the draft's scene text
+    var merge_lineage: List[UInt64]  # the draft's lineage
+    var merge_name: String
+    var merge_top: Int  # the first conflict row shown
+    var merge_rects: List[Rect]  # the conflict rows, then 套用, 全部用我的, 全部用對方的, 下一頁, as last drawn
+    var draft_open_id: Int  # the 合併草稿 request waiting for its file, -1 none
+    var draft_save_id: Int  # the 存成草稿 request waiting for its answer, -1 none
+    var draft_sent: String  # the scene text that request carries: the base once the file is saved
+    var report_save_id: Int
+    var saved_edits: Int  # `ed.edits` when the autosave last took the scene
+    var seen_edits: Int
+    var idle_frames: Int
+    var wait_frames: Int
+    var pending: List[UInt8]  # the payload autosave_due made, for save_state to hand over
+    var pending_edits: Int
+    var autosaves: Int  # payloads made for the host's autosave
+    var autosave_big: Bool  # the scene is over the save store's limit: said once, not saved
 
     def __init__(out self, var ed: Editor):
         self.ed = ed^
@@ -581,6 +610,7 @@ struct EditorMode(GameMode):
         self.saved_target = Vec3(0.0, 0.0, 0.0, 0.0)
         self.saved_sel = List[Int64]()
         self.heat_open = False
+        self.merge_open = False
         self.seg_ms = List[Float64](length=HEAT_FRAMES * SEG_COUNT, fill=0.0)
         self.seg_at = 0
         self.seg_frames = 0
@@ -596,6 +626,26 @@ struct EditorMode(GameMode):
         self.focus_pending = False
         self.next_rect = Rect(0, 0, 0, 0)
         self.import_id = -1
+        self.merge_open = False
+        self.merge = Merged()
+        self.merge_take = List[Bool]()
+        self.merge_theirs = String()
+        self.merge_lineage = List[UInt64]()
+        self.merge_name = String()
+        self.merge_top = 0
+        self.merge_rects = List[Rect]()
+        self.draft_open_id = -1
+        self.draft_save_id = -1
+        self.draft_sent = String()
+        self.report_save_id = -1
+        self.saved_edits = 0
+        self.seen_edits = 0
+        self.idle_frames = 0
+        self.wait_frames = 0
+        self.pending = List[UInt8]()
+        self.pending_edits = -1
+        self.autosaves = 0
+        self.autosave_big = False
         self.asset_open = String()
         self.asset_top = 0
         self.asset_scroll = ScrollState()
@@ -603,16 +653,104 @@ struct EditorMode(GameMode):
         self.asset_rects = List[Rect]()
         self.asset_buttons = List[Rect]()
         self.mat_rects = List[Rect]()
+        if self.ed.base_text.byte_length() == 0:  # the scene the editor starts from is the first thing a draft can be merged against
+            try:
+                var t = scene_text_of(self.ed)
+                lineage_add(self.ed.lineage, text_hash(t))
+                self.ed.base_text = t^
+            except e:
+                pass
 
     @staticmethod
     def create() raises -> Self:
-        return Self(demo())
+        return Self(demo())  # `__init__` makes the demo scene its own first base
 
     def line(mut self, line: String, drag: Int = 0) raises -> Bool:
         """Run one line through the journal now (what a queued request does at the end of the frame)."""
         return self.journal.run[Standard](self.ed, line, drag)
 
     def touch_input(self) -> Bool:
+        return True
+
+    def save_version(self) -> Int:
+        return 1
+
+    def save_summary(self) -> String:
+        return String(len(self.ed.world.bodies())) + " 個物體"
+
+    def autosave_on_start(self) -> Bool:
+        return True
+
+    def on_suspend(mut self, reason: Int) -> Bool:
+        """The page is hidden or going away: write what has not been written (not while a play runs: the world is then not
+        the authored scene)."""
+        if self.ed.playing or self.ed.replaying or self.ed.edits == self.saved_edits:
+            return False
+        self.saved_edits = self.ed.edits
+        self.pending = List[UInt8]()
+        self.pending_edits = -1
+        return True
+
+    def autosave_due(mut self) -> Bool:
+        """After a pause in the edits (AUTOSAVE_IDLE frames), or AUTOSAVE_MAX frames into a run of them: the scene as a draft
+        payload, for `save_state`. A scene over the store's limit is not saved and the log says so once."""
+        if self.ed.playing or self.ed.replaying:
+            return False
+        if self.ed.edits == self.saved_edits:
+            self.idle_frames = 0
+            self.wait_frames = 0
+            return False
+        if self.ed.edits != self.seen_edits:
+            self.seen_edits = self.ed.edits
+            self.idle_frames = 0
+        else:
+            self.idle_frames += 1
+        self.wait_frames += 1
+        if self.idle_frames < AUTOSAVE_IDLE and self.wait_frames < AUTOSAVE_MAX:
+            return False
+        self.idle_frames = 0
+        self.wait_frames = 0
+        self.saved_edits = self.ed.edits
+        try:
+            self.pending = self._payload()
+        except e:
+            self.pending = List[UInt8]()
+            self.say("自動存：" + String(e))
+            return False
+        self.pending_edits = self.ed.edits
+        if len(self.pending) > AUTOSAVE_BYTES:
+            if not self.autosave_big:
+                self.say("場景有 " + String(len(self.pending) // 1024) + " KiB，超過自動存的 " + String(AUTOSAVE_BYTES // 1024) + " KiB；請用 更多 > 草稿… > 存成草稿")
+            self.autosave_big = True
+            self.pending = List[UInt8]()
+            self.pending_edits = -1
+            return False
+        self.autosave_big = False
+        self.autosaves += 1
+        return True
+
+    def save_state(self) raises -> List[UInt8]:
+        """The scene, its base and its lineage (editor/draft.mojo). Empty while a play runs: the world is not the scene."""
+        if self.ed.playing or self.ed.replaying:
+            return List[UInt8]()
+        if len(self.pending) > 0 and self.pending_edits == self.ed.edits:
+            return self.pending.copy()
+        var out = self._payload()
+        if len(out) > AUTOSAVE_BYTES:
+            raise Error("the scene is " + String(len(out) // 1024) + " KiB, over the autosave's " + String(AUTOSAVE_BYTES // 1024) + " KiB")
+        return out^
+
+    def load_state(mut self, data: List[UInt8]) raises -> Bool:
+        """The autosave read at the start: the scene it kept replaces the demo scene, unless an edit was already made."""
+        if self.ed.edits > 0 or self.ed.playing:
+            return False
+        var d = read_payload(data)
+        apply_scene_text(self.ed, d.scene)
+        self.ed.base_text = d.base.copy()
+        self.ed.lineage = d.lineage.copy()
+        self.saved_edits = self.ed.edits
+        self.seen_edits = self.ed.edits
+        self.say("已還原上次的場景（" + String(len(self.ed.world.bodies())) + " 個物體）")
         return True
 
     def fills_window(self) -> Bool:
@@ -727,6 +865,7 @@ struct EditorMode(GameMode):
         self.filter_open = False
         self.tab = TAB_PROPS
         self.heat_open = False
+        self.merge_open = False
 
     def request_selection(mut self, hs: List[Int64]):
         """Ask for exactly `hs` selected: `deselect` for none, else `select_many` lines of at most `LINE_MAX` bytes."""
@@ -741,6 +880,106 @@ struct EditorMode(GameMode):
                 line = String("select_many add")
             line += part
         self.ed.request(line)
+
+    # ---- step 7: the autosave, drafts and merging
+
+    def share_base(mut self, text: String):
+        """`text` is the scene as last shared with a draft: the start of the next merge."""
+        self.ed.base_text = text
+        lineage_add(self.ed.lineage, text_hash(text))
+
+    def save_draft(mut self):
+        """存成草稿: the scene, the scene it was last shared at and the lineage, as a file; the host asks where it goes. The
+        scene text becomes the base once the host says the file is saved."""
+        try:
+            var t = scene_text_of(self.ed)
+            var lin = self.ed.lineage.copy()
+            lineage_add(lin, text_hash(t))
+            var data = draft_file(t, self.ed.base_text, lin)
+            self.file_id += 1
+            self.draft_save_id = self.file_id
+            self.draft_sent = t^
+            self.file_out.append(FileRequest.save(self.file_id, "ludens-scene" + DRAFT_SUFFIX, data^))
+        except e:
+            self.say("存成草稿：" + String(e))
+
+    def open_draft(mut self):
+        """合併草稿: ask the host for a file; `file_result` merges it."""
+        self.file_id += 1
+        self.draft_open_id = self.file_id
+        self.file_out.append(FileRequest.open(self.file_id, DRAFT_SUFFIX))
+
+    def merge_draft(mut self, name: String, data: List[UInt8]):
+        """Merge the draft in `data` into the scene: against the scene last shared (`ed.base_text`) when the draft descends
+        from it, else against nothing. No conflict: the merged scene is in at once. Conflicts: the panel lists them and 套用
+        puts the merge in. A refused file leaves the scene as it was and says why."""
+        if self.ed.playing:
+            self.say("合併草稿：先停止試玩")
+            return
+        try:
+            var d = read_draft(data)
+            var ours = scene_text_of(self.ed)
+            var theirs = d.scene.copy()
+            var known = lineage_has(d.lineage, text_hash(self.ed.base_text)) and self.ed.base_text.byte_length() > 0
+            if not known:
+                self.say(name + "：和這個場景找不到共同的起點，兩邊不同的列都算衝突")
+            self.merge = merge_scenes(self.ed.base_text if known else String(), ours, theirs)
+            self.merge_name = name
+            self.merge_theirs = theirs^
+            self.merge_lineage = d.lineage.copy()
+            self.merge_take = List[Bool]()
+            for _ in range(len(self.merge.conflicts)):
+                self.merge_take.append(False)
+            self.merge_top = 0
+            if len(self.merge.conflicts) == 0:
+                self.apply_merge()
+            else:
+                self.panel_open = True
+                self.filter_open = False
+                self.heat_open = False
+                self.merge_open = True
+                self.say(name + "：" + String(len(self.merge.conflicts)) + " 個衝突，選好再按套用")
+        except e:
+            self.say(name + "：" + String(e))
+
+    def apply_merge(mut self):
+        """Put the merge in, each conflict taken as `merge_take` says; the draft's scene becomes the base. The undo history
+        is cleared (the bodies' numbers may have moved)."""
+        try:
+            var text = resolve(self.merge, self.merge_take)
+            apply_scene_text(self.ed, text)
+        except e:
+            self.say("合併：" + String(e))
+            return
+        var theirs_text = self.merge_theirs.copy()
+        self.share_base(theirs_text)
+        for h in self.merge_lineage:
+            lineage_add(self.ed.lineage, h)
+        lineage_add(self.ed.lineage, text_hash(self.merge_theirs))
+        self.ed.edits += 1
+        var theirs_n = 0
+        for t in self.merge_take:
+            if t:
+                theirs_n += 1
+        self.say("合併完成：對方的 " + String(self.merge.from_theirs) + " 列、自己的 " + String(self.merge.kept_ours) + " 列，" + String(len(self.merge.conflicts)) + " 個衝突（" + String(theirs_n) + " 個用對方的）；復原紀錄已清空")
+        self.merge_open = False
+        self.merge_theirs = String()
+        self.merge = Merged()
+        self.merge_take = List[Bool]()
+        self.prune_selection_now()
+
+    def prune_selection_now(mut self):
+        self.ed.prune_selection()
+
+    def autosave_status(self) -> String:
+        if self.autosave_big:
+            return "場景太大，不自動存"
+        if self.ed.edits == self.saved_edits:
+            return "自動存：已是最新"
+        return "自動存：" + String(self.ed.edits - self.saved_edits) + " 個改動等一下存"
+
+    def _payload(self) raises -> List[UInt8]:
+        return draft_payload(scene_text_of(self.ed), self.ed.base_text, self.ed.lineage)
 
     def say(mut self, text: String):
         """A notice in the editor's log (`ed.messages`, the newest MAX_MESSAGES)."""
@@ -780,6 +1019,7 @@ struct EditorMode(GameMode):
         self.panel_open = True
         self.filter_open = False
         self.heat_open = False
+        self.merge_open = False
         self.tab = TAB_ASSETS
         self.asset_open = path
         self.asset_scroll = ScrollState()
@@ -789,6 +1029,7 @@ struct EditorMode(GameMode):
         var data = make_report(self.ed)
         self.file_id += 1
         var name = String("editor-play-") + String(self.ed.play_frame) + REPORT_SUFFIX
+        self.report_save_id = self.file_id
         self.file_out.append(FileRequest.save(self.file_id, name, data^))
 
     def open_report(mut self):
@@ -834,6 +1075,7 @@ struct EditorMode(GameMode):
         self.panel_open = True
         self.filter_open = False
         self.heat_open = False
+        self.merge_open = False
         self.tab = TAB_PROPS
 
     def save_view(mut self):
@@ -917,6 +1159,7 @@ struct EditorMode(GameMode):
             self.filter_open = False
             self.tab = TAB_PROPS
             self.heat_open = False
+            self.merge_open = False
 
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
@@ -1077,6 +1320,7 @@ struct EditorMode(GameMode):
         self.field_rects = List[Rect]()
         self.pin_rects = List[Rect]()
         self.heat_rects = List[Rect]()
+        self.merge_rects = List[Rect]()
         self.next_rect = Rect(0, 0, 0, 0)
         var lay = self.layout.copy()
         var k = lay.k
@@ -1177,6 +1421,7 @@ struct EditorMode(GameMode):
                         self.panel_open = True
                         self.filter_open = True
                         self.heat_open = False
+                        self.merge_open = False
                 elif i == TOP_FREEZE:
                     self.frozen = not self.frozen
                 elif i == TOP_MORE:
@@ -1284,13 +1529,20 @@ struct EditorMode(GameMode):
             enabled.append(len(self.ed.kept) > 0)
             labels.append("捨棄")
             enabled.append(True)
+        elif self.pop == POP_DRAFT:
+            labels.append("存成草稿")
+            enabled.append(not self.ed.playing and self.draft_save_id < 0)
+            labels.append("合併草稿")
+            enabled.append(not self.ed.playing and self.draft_open_id < 0)
+            labels.append(self.autosave_status())
+            enabled.append(False)
         else:
             labels.append("顯示素材條" if self.strip_hidden else "隱藏素材條")
             enabled.append(True)
             labels.append("工具列放右邊" if not self.mirror else "工具列放左邊")
             enabled.append(True)
-            labels.append("快捷鍵")
-            enabled.append(False)  # step 9
+            labels.append("草稿…")
+            enabled.append(True)
             labels.append("存成 bug 回報")
             enabled.append(self.ed.playing)
             labels.append("載入 bug 回報")
@@ -1306,6 +1558,7 @@ struct EditorMode(GameMode):
 
     def _menu_pick(mut self, label: String) raises:
         var kind = self.pop
+        var was = self.popup
         self.close_popup()
         self._log_click("menu " + label)
         if label == "複製":
@@ -1335,6 +1588,13 @@ struct EditorMode(GameMode):
             self.strip_hidden = not self.strip_hidden
         elif label == "工具列放右邊" or label == "工具列放左邊":
             self.mirror = not self.mirror
+        elif label == "草稿…":
+            self.pop = POP_DRAFT
+            self.popup = Rect(was.x, was.y, was.w, 3 * ROW_DP * self.layout.k + 16 * self.layout.k)
+        elif label == "存成草稿":
+            self.save_draft()
+        elif label == "合併草稿":
+            self.open_draft()
         elif label == "存成 bug 回報":
             try:
                 self.save_report()
@@ -1351,6 +1611,9 @@ struct EditorMode(GameMode):
             return
         if self.heat_open:
             self._heat(lay)
+            return
+        if self.merge_open:
+            self._merge(lay)
             return
         for i in range(TAB_COUNT):
             var on = i == self.tab
@@ -1838,6 +2101,7 @@ struct EditorMode(GameMode):
         if self.ui.button(lay.close, "關"):
             self.panel_open = False
             self.heat_open = False
+            self.merge_open = False
             self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
@@ -1876,6 +2140,64 @@ struct EditorMode(GameMode):
                 self._log_click("heat_pick " + String(i))
             y += row
 
+    def _merge(mut self, lay: A2Layout) raises:
+        """合併: one row per conflict, a tap swaps whose rows win; 套用 puts the merge in."""
+        var k = lay.k
+        var t0 = lay.tabs[0]
+        var last = lay.tabs[TAB_COUNT - 1]
+        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "合併 " + self.merge_name + "：" + String(len(self.merge.conflicts)) + " 個衝突")
+        if self.ui.button(lay.close, "關"):
+            self.merge_open = False
+            self.panel_open = False
+            self.merge = Merged()
+            self.merge_take = List[Bool]()
+            self._log_click("close")
+            return
+        var c = lay.content
+        var row = ROW_DP * k
+        self.ui.label(Rect(c.x, c.y, c.w, row * 0.6), "點一列換邊：我的＝這裡的列，對方的＝草稿的列")
+        var y = c.y + row * 0.7
+        var room = max(Int((c.h - row * 0.7 - row) / row), 1)
+        var n = len(self.merge.conflicts)
+        var shown = 0
+        var i = self.merge_top
+        while i < n and shown < room:
+            ref cf = self.merge.conflicts[i]
+            var rr = Rect(c.x, y, c.w, row - 4 * k)
+            self.merge_rects.append(rr)
+            var side = "對方的" if self.merge_take[i] else "我的"
+            if self.ui.button(rr, cf.label + " · " + String(len(cf.paths)) + " 列 · 用" + side):
+                self.merge_take[i] = not self.merge_take[i]
+                self._log_click("merge_swap " + String(i))
+            y += row
+            shown += 1
+            i += 1
+        var by = c.y + c.h - row
+        var bw = c.w / 4
+        var apply_r = Rect(c.x, by, bw - 4 * k, row - 4 * k)
+        var ours_r = Rect(c.x + bw, by, bw - 4 * k, row - 4 * k)
+        var theirs_r = Rect(c.x + 2 * bw, by, bw - 4 * k, row - 4 * k)
+        var next_r = Rect(c.x + 3 * bw, by, bw - 4 * k, row - 4 * k)
+        self.merge_rects.append(apply_r)
+        self.merge_rects.append(ours_r)
+        self.merge_rects.append(theirs_r)
+        self.merge_rects.append(next_r)
+        if self.ui.button(apply_r, "套用"):
+            self._log_click("merge_apply")
+            self.apply_merge()
+            return
+        if self.ui.button(ours_r, "全用我的"):
+            for j in range(n):
+                self.merge_take[j] = False
+            self._log_click("merge_all_ours")
+        if self.ui.button(theirs_r, "全用對方的"):
+            for j in range(n):
+                self.merge_take[j] = True
+            self._log_click("merge_all_theirs")
+        if self.ui.button(next_r, "下一頁 " + String(self.merge_top // max(room, 1) + 1) + "/" + String((n + room - 1) // max(room, 1)), n > room):
+            self.merge_top = self.merge_top + room if self.merge_top + room < n else 0
+            self._log_click("merge_next")
+
     def _hit_list(mut self, k: Float32) raises:
         var r = self.popup
         self.ui.list.fill(r, PANEL_COLOR)
@@ -1892,6 +2214,7 @@ struct EditorMode(GameMode):
                 self.filter_open = False
                 self.tab = TAB_PROPS
                 self.heat_open = False
+                self.merge_open = False
                 self.close_popup()
                 self._log_click("hit_list_pick " + String(hit.handle))
                 return
@@ -1984,6 +2307,25 @@ struct EditorMode(GameMode):
                 self.say("載入 bug 回報：取消")
             else:
                 self.say("載入 bug 回報：沒有開啟（" + String(result.status) + "）")
+        elif result.kind == FILE_OPEN and result.id == self.draft_open_id:
+            self.draft_open_id = -1
+            if result.status == FILE_OK:
+                self.merge_draft(result.name, result.bytes)
+            elif result.status == FILE_CANCELLED:
+                self.say("合併草稿：取消")
+            else:
+                self.say("合併草稿：沒有開啟（" + String(result.status) + "，檔案上限 64 MB）")
+        elif result.kind == FILE_SAVE and result.id == self.draft_save_id:
+            self.draft_save_id = -1
+            if result.status == FILE_OK:
+                self.say("已存成草稿 " + result.name)
+                var sent = self.draft_sent.copy()
+                self.share_base(sent)
+            elif result.status == FILE_CANCELLED:
+                self.say("存成草稿：取消")
+            else:
+                self.say("存成草稿：沒有存（" + String(result.status) + "）")
+            self.draft_sent = String()
         elif result.kind == FILE_SAVE:
             if result.status == FILE_OK:
                 self.say("已存成 " + result.name)
@@ -2065,6 +2407,9 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.filter_open else "false")
         out += String(',"heat_open":') + ("true" if self.heat_open else "false") + String(',"heat_groups":') + String(self.heat_groups)
+        out += String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
+        out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
         for i in range(FILTER_COUNT):
             out += ("," if i > 0 else "") + String(self.filter[i])
@@ -2111,7 +2456,7 @@ struct EditorMode(GameMode):
         out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
         out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
         out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
-        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"material":') + _rects(self.mat_rects) + String('}')
+        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])

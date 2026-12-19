@@ -667,6 +667,22 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 except e:
                     print("autosave load:", e)
 
+    def _write_autosave(mut self, mut m: Self.M) -> Bool:
+        """Queue the game's `save_state` as the autosave, with the slot metadata and the latest thumbnail. False when the store
+        refused it or the game's state did not encode."""
+        try:
+            var meta = SlotMeta(Int(self.wall_ms), Int(self.play_ms), m.save_summary())
+            var has_thumb = len(self.thumb) == THUMB_W * THUMB_H * 4
+            var op = self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta, self.thumb, THUMB_W, THUMB_H) if has_thumb else self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta)
+            if op >= 0:
+                self.autosave_meta = meta^
+                self.autosave_meta.thumb_w = THUMB_W if has_thumb else 0
+                self.autosave_meta.thumb_h = THUMB_H if has_thumb else 0
+                return True
+        except e:
+            print("autosave:", e)
+        return False
+
     def suspend(mut self, reason: Int) -> Int32:
         """The page is going to the background: let go of input, tell the game, write its autosave if it asks. 1 = an autosave was
         queued, 0 = none. A hidden page (reason 1) also stops the loop until `app_resume` (FrameLoop.background_pause, #126); an
@@ -678,18 +694,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             return 0
         var m = self.game.take()
         var wrote: Int32 = 0
-        if m.on_suspend(reason) and m.save_version() > 0:
-            try:
-                var meta = SlotMeta(Int(self.wall_ms), Int(self.play_ms), m.save_summary())
-                var has_thumb = len(self.thumb) == THUMB_W * THUMB_H * 4
-                var op = self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta, self.thumb, THUMB_W, THUMB_H) if has_thumb else self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta)
-                if op >= 0:
-                    wrote = 1
-                    self.autosave_meta = meta^
-                    self.autosave_meta.thumb_w = THUMB_W if has_thumb else 0
-                    self.autosave_meta.thumb_h = THUMB_H if has_thumb else 0
-            except e:
-                print("autosave:", e)
+        if m.on_suspend(reason) and m.save_version() > 0 and self._write_autosave(m):
+            wrote = 1
         self.game = m^
         return wrote
 
@@ -719,6 +725,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 # at. The payload is not applied (load_state stays 0); app_load_autosave asks for it again.
                 _ = self.saves.begin_load(String(AUTOSAVE_SLOT), sv)
                 _ = self.saves.begin_load_meta(String(AUTOSAVE_SLOT))
+                if self.game.value().autosave_on_start():
+                    self.load_state = 1  # the read above goes into the game when it arrives (_poll_saves)
             self.scene2d = Scene2D()
             var own = self.game.value().actions_text()
             if own.byte_length() > 0:
@@ -765,6 +773,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 self._step_mode(m, dt)
                 self.play_ms += dt * 1000.0
                 self._telemetry_frame(m, dt)
+                if m.autosave_due() and m.save_version() > 0:
+                    _ = self._write_autosave(m)
             except e:
                 failed = String(e)
             self.game = m^

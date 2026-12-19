@@ -32,6 +32,7 @@ from game.camera_view import View
 from game.draw_item import MAT_COLOR, MAT_PBR
 from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileResult
 from editor.report import REPORT_SUFFIX
+from editor.draft import DRAFT_SUFFIX
 from game.game_input import GameInput
 from game.touch import TouchQueue
 from geometry.vec import Real, Vec3
@@ -1382,6 +1383,145 @@ def material_module(mut c: Check) raises:
     c.ok(undone == 6 and scene_hash(r.mode.ed) == s0, String(undone) + " more undos (6 material steps): the scene from before")
 
 
+def _x_of(r: Run, i: Int) raises -> Float64:
+    return Float64(r.mode.ed.world.state(r.mode.ed.world.bodies()[i]).pos[0])
+
+
+def _more_row(mut r: Run, row: Int) raises:
+    var more = center(r.mode.layout.top[TOP_MORE])
+    r.tap(more[0], more[1])
+    var at = row_at(r, row)
+    r.tap(at[0], at[1])
+
+
+def _draft_row(mut r: Run, row: Int) raises:
+    """更多 > 草稿… > row (0 存成草稿, 1 合併草稿)."""
+    _more_row(r, 2)
+    var at = row_at(r, row)
+    r.tap(at[0], at[1])
+
+
+def draft_module(mut c: Check) raises:
+    print("module, step 7: drafts, merge, autosave")
+    var a = Run()
+    var b = Run()
+    a.frames(2)
+    b.frames(2)
+    var s_start = scene_hash(a.mode.ed)
+    c.ok(scene_hash(b.mode.ed) == s_start, "two editors start from the same scene")
+    # B moves box 1 and saves a draft; A moves box 0
+    _ = b.mode.line("set_body x 7.0 " + String(b.mode.ed.world.bodies()[1]))
+    _ = a.mode.line("set_body x -7.0 " + String(a.mode.ed.world.bodies()[0]))
+    _draft_row(b, 0)
+    var reqs = b.mode.file_requests()
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and reqs[0].name == "ludens-scene" + DRAFT_SUFFIX and len(reqs[0].bytes) > 0,
+        "更多 > 草稿… > 存成草稿: one save dialog, " + (reqs[0].name if len(reqs) == 1 else String()) + ", " + String(len(reqs[0].bytes) if len(reqs) == 1 else 0) + " bytes")
+    var name = reqs[0].name if len(reqs) == 1 else String()
+    var data = reqs[0].bytes.copy() if len(reqs) == 1 else List[UInt8]()
+    b.mode.file_result(FileResult(FILE_SAVE, reqs[0].id, FILE_OK, name, List[UInt8]()))
+    c.ok(b.mode.ed.base_text.byte_length() > 0 and b.mode.ed.messages[len(b.mode.ed.messages) - 1] == "已存成草稿 " + name, "the host saved it: 已存成 in the log, the base moved")
+    # A: cancelled, half a file, a file that is not a draft
+    _draft_row(a, 1)
+    reqs = a.mode.file_requests()
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == DRAFT_SUFFIX, "合併草稿: one open dialog for " + DRAFT_SUFFIX)
+    a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_CANCELLED, String(), List[UInt8]()))
+    var sa = scene_hash(a.mode.ed)
+    _draft_row(a, 1)
+    reqs = a.mode.file_requests()
+    var cut = List[UInt8]()
+    for i in range(len(data) // 2):
+        cut.append(data[i])
+    a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "half" + DRAFT_SUFFIX, cut^))
+    c.ok(scene_hash(a.mode.ed) == sa and a.mode.ed.messages[len(a.mode.ed.messages) - 1].startswith("half" + DRAFT_SUFFIX + "："), "half a file: refused, the reason in the log, the scene as before")
+    _draft_row(a, 1)
+    reqs = a.mode.file_requests()
+    var junk = List[UInt8]()
+    for i in range(300):
+        junk.append(UInt8(i % 251))
+    a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "junk" + DRAFT_SUFFIX, junk^))
+    c.ok(scene_hash(a.mode.ed) == sa and not a.mode.merge_open, "not a draft: refused, the scene as before")
+    # A merges B's draft: different boxes, no conflict, both moves in
+    _draft_row(a, 1)
+    reqs = a.mode.file_requests()
+    var t0 = perf_counter_ns()
+    a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, name, data.copy()))
+    var ms = Float64(perf_counter_ns() - t0) / 1e6
+    a.frames(2)
+    c.ok(not a.mode.merge_open and abs(_x_of(a, 0) + 7.0) < 1e-6 and abs(_x_of(a, 1) - 7.0) < 1e-6,
+        "merged in " + String(ms) + " ms with no conflict: box 0 at " + String(_x_of(a, 0)) + " (A), box 1 at " + String(_x_of(a, 1)) + " (B)")
+    c.ok(a.mode.ed.edits >= 2, "the merge counts as an edit: the autosave will take it (edits " + String(a.mode.ed.edits) + ")")
+    # the same box moved on both sides: one conflict, the panel, swap, 套用
+    var a2 = Run()
+    var b2 = Run()
+    a2.frames(2)
+    b2.frames(2)
+    _ = a2.mode.line("set_body x 3.0 " + String(a2.mode.ed.world.bodies()[0]))
+    _ = b2.mode.line("set_body x 9.0 " + String(b2.mode.ed.world.bodies()[0]))
+    _draft_row(b2, 0)
+    reqs = b2.mode.file_requests()
+    var d2 = reqs[0].bytes.copy()
+    b2.mode.file_result(FileResult(FILE_SAVE, reqs[0].id, FILE_OK, "x" + DRAFT_SUFFIX, List[UInt8]()))
+    _draft_row(a2, 1)
+    reqs = a2.mode.file_requests()
+    a2.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "x" + DRAFT_SUFFIX, d2^))
+    a2.frames(2)
+    c.ok(a2.mode.merge_open and len(a2.mode.merge.conflicts) == 1 and abs(_x_of(a2, 0) - 3.0) < 1e-6, "same box moved on both sides: the panel lists 1 conflict, the scene is still A's")
+    var row = center(a2.mode.merge_rects[0])
+    a2.tap(row[0], row[1])
+    c.ok(a2.mode.merge_take[0], "tap a conflict: it takes the other side's rows")
+    a2.tap(row[0], row[1])
+    c.ok(not a2.mode.merge_take[0], "tap again: back to mine")
+    var n = len(a2.mode.merge_rects)
+    var theirs_r = center(a2.mode.merge_rects[n - 2])
+    a2.tap(theirs_r[0], theirs_r[1])
+    c.ok(a2.mode.merge_take[0], "全用對方的: every conflict takes theirs")
+    var apply_r = center(a2.mode.merge_rects[n - 4])
+    a2.tap(apply_r[0], apply_r[1])
+    a2.frames(2)
+    c.ok(not a2.mode.merge_open and abs(_x_of(a2, 0) - 9.0) < 1e-6, "套用: box 0 at " + String(_x_of(a2, 0)) + " (theirs)")
+    # refused while playing
+    var pl = center(a2.mode.layout.rail_buttons[RAIL_PLAY])
+    a2.tap(pl[0], pl[1])
+    c.ok(a2.mode.ed.playing, "play on")
+    _more_row(a2, 2)
+    var at = row_at(a2, 0)
+    a2.tap(at[0], at[1])
+    c.ok(len(a2.mode.file_requests()) == 0, "playing: 存成草稿 is off (no dialog asked for)")
+    a2.tap(pl[0], pl[1])
+    # autosave: an edit, the debounce, the bytes, a fresh editor restores them
+    var e = Run()
+    e.frames(2)
+    c.ok(not e.mode.autosave_due(), "no edit: nothing to autosave")
+    _ = e.mode.line("set_body x 4.5 " + String(e.mode.ed.world.bodies()[0]))
+    var due_at = -1
+    for f in range(100):
+        e.frame()
+        if e.mode.autosave_due():
+            due_at = f
+            break
+    c.ok(due_at >= 29 and due_at < 40, "autosave due after the edit goes quiet: frame " + String(due_at) + " (30 idle frames)")
+    var bytes = e.mode.save_state()
+    var f2 = Run()
+    f2.frames(2)
+    var ok = f2.mode.load_state(bytes)
+    c.ok(ok and abs(_x_of(f2, 0) - 4.5) < 1e-6 and scene_hash(f2.mode.ed) == scene_hash(e.mode.ed), "reload: the scene is back, " + String(len(bytes)) + " bytes, same hash")
+    var g = Run()
+    g.frames(2)
+    _ = g.mode.line("set_body x 1.0 " + String(g.mode.ed.world.bodies()[0]))
+    c.ok(not g.mode.load_state(bytes) and abs(_x_of(g, 0) - 1.0) < 1e-6, "an edit already made: the autosave is not put over it")
+    var cutb = List[UInt8]()
+    for i in range(len(bytes) // 2):
+        cutb.append(bytes[i])
+    var h = Run()
+    h.frames(2)
+    var raised = False
+    try:
+        _ = h.mode.load_state(cutb)
+    except:
+        raised = True
+    c.ok(raised and scene_hash(h.mode.ed) == s_start, "half an autosave: refused, the scene as before")
+
+
 def main() raises:
     var c = Check()
     layouts(c)
@@ -1392,6 +1532,7 @@ def main() raises:
     play_module(c)
     heat_module(c)
     report_module(c)
+    draft_module(c)
     assets_module(c)
     material_module(c)
     big_list(c)

@@ -92,6 +92,8 @@ struct Journal(Movable):
                 return False
         ed.merge_key = drag
         var replaying = ed.replaying  # a loaded report is looked at, not edited: its lines (seek, select, stop) are not journaled
+        var was_playing = ed.playing
+        var steps = len(ed.order)
         try:
             run_line[R](ed, line)
         except e:
@@ -100,6 +102,8 @@ struct Journal(Movable):
             self._message(ed, line + ": " + String(e))
             return False
         ed.merge_key = 0
+        if not replaying and not was_playing and not ed.playing and (drag != 0 or len(ed.order) != steps or w[0] == "undo" or w[0] == "redo"):
+            ed.edits += 1  # the authored scene changed (a drag keeps one step, so its line counts on its own)
         if not replaying:
             self._journal(line, drag)
         return True
