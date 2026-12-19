@@ -63,7 +63,7 @@ def build(OUT: Path, module: Path, *, music: bool, offline: bool) -> None:  # no
         check_audio_asset.copy_to_build(OUT)  # the music (#120) and audio-LICENSE.txt
     shutil.copy(WGPU / "scripts/webgpu_enum_strings.json", OUT / "webgpu_enum_strings.json")
     shutil.copy(MA / "web/miniaudio_host.mjs", OUT / "miniaudio_host.mjs")
-    for ts, js in (("app.ts", "app.js"), ("keys.ts", "keys.js"), ("record.ts", "record.js"), ("pad.ts", "pad.js"),
+    for ts, js in (("app.ts", "app.js"), ("keys.ts", "keys.js"), ("unsupported.ts", "unsupported.js"), ("record.ts", "record.js"), ("pad.ts", "pad.js"),
                    ("vpad.ts", "vpad.js"), ("vpad_view.ts", "vpad_view.js")):
         subprocess.run(["node", "--input-type=module", "-e", STRIP, str(ROOT / "shell/web" / ts), str(OUT / js)], check=True)
     import third_party

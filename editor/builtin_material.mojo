@@ -14,24 +14,7 @@ from game.draw_item import MAT_COLOR
 
 
 def _bodies(ed: Editor, args: List[String], start: Int, what: String) raises -> List[Int64]:
-    """The bodies named by `args[start:]`: handles, or the word `selection` for the editor's selection (journaled by
-    `select` / `select_many`, so a replay has the same one; a box selection of 10000 bodies does not fit one line)."""
-    var out = List[Int64]()
-    for k in range(start, len(args)):
-        if args[k] == "selection":
-            for h in ed.selection:
-                if ed.world.is_alive(h):
-                    out.append(h)
-            continue
-        var h: Int64
-        try:
-            h = Int64(Int(args[k]))
-        except:
-            raise Error(what + ": `" + args[k] + "` is not a handle")
-        if not ed.world.is_alive(h):
-            raise Error(what + ": " + args[k] + " is not a live body")
-        out.append(h)
-    return out^
+    return ed.bodies_of(args, start, what)
 
 
 struct MaterialNew(Command):

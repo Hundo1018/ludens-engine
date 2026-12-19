@@ -25,7 +25,7 @@ from editor.editor_mode import (
 )
 from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
 from embed.scene_io import BODY_BOX, body_record
-from editor.scene_file import scene_hash
+from editor.scene_file import scene_hash, scene_text_of
 from editor.builtin import body_field, body_value
 from editor.pick import NO_HIT, pixel_hits, ray_box, ray_sphere
 from game.camera_view import View
@@ -33,7 +33,10 @@ from game.draw_item import MAT_COLOR, MAT_PBR
 from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileResult
 from editor.report import REPORT_SUFFIX
 from editor.draft import DRAFT_SUFFIX
-from game.game_input import GameInput
+from editor.curve_view import PlotView, fit_view, to_plot
+from game.action_map import InputFrame, key_code
+from game.controls import Controls
+from game.game_input import GameInput, PointerState
 from game.touch import TouchQueue
 from geometry.vec import Real, Vec3
 from std.time import perf_counter_ns
@@ -253,24 +256,54 @@ def picking(mut c: Check) raises:
 struct Run(Movable):
     var mode: EditorMode
     var queue: TouchQueue
+    var ctl: Controls
     var w: Float64
     var h: Float64
 
     def __init__(out self) raises:
         self.mode = EditorMode.create()
+        self.ctl = Controls.for_game(self.mode.actions_text())
         self.queue = TouchQueue()
         self.w = 844
         self.h = 390
 
     def frame(mut self) raises:
-        var input = GameInput()
-        input.pointer.width = self.w
-        input.pointer.height = self.h
-        input.pointer.x = -1
-        input.pointer.y = -1
+        self.frame_keys(InputFrame())
+
+    def keys(mut self, held: List[String], pressed: List[String]) raises:
+        """One frame with the keys `held` since an earlier frame and the keys `pressed` going down in it (DOM key names)."""
+        var f = InputFrame()
+        for k in held:
+            f.hold(key_code(k))
+        for k in pressed:
+            f.press(key_code(k))
+        self.frame_keys(f)
+
+    def key(mut self, name: String, ctrl: Bool = False, shift: Bool = False, meta: Bool = False) raises:
+        """A key pressed with the modifiers held, then a quiet frame."""
+        var held = List[String]()
+        if ctrl:
+            held.append("ControlLeft")
+        if shift:
+            held.append("ShiftLeft")
+        if meta:
+            held.append("MetaLeft")
+        var pressed = List[String]()
+        pressed.append(name)
+        self.keys(held, pressed)
+        self.frame()
+
+    def frame_keys(mut self, f: InputFrame) raises:
+        var ptr = PointerState()
+        ptr.width = self.w
+        ptr.height = self.h
+        ptr.x = -1
+        ptr.y = -1
+        var input = self.ctl.poll_input(f, ptr)
         input.touches = self.queue.frame(FRAME_MS)
         input.touch_ms = self.queue.now_ms()
         self.mode.step_input(input, FRAME_MS / 1000.0)
+        self.ctl.apply(input)
 
     def frames(mut self, n: Int) raises:
         for _ in range(n):
@@ -627,6 +660,106 @@ def chrome_module(mut c: Check) raises:
     r.w = 844
     r.h = 390
     r.frames(2)
+
+
+def curve_module(mut c: Check) raises:
+    print("module, step 10a: the curve page")
+    var r = Run()
+    r.frames(2)
+    _more_row(r, 2)
+    var at = row_at(r, 4)
+    r.tap(at[0], at[1])
+    c.ok(r.mode.curve_open and r.mode.panel_open and not r.mode.help_open, "更多 > 草稿與說明… > 曲線 opens the curve page")
+    r.frames(2)
+    c.ok(len(r.mode.curve_rects) == 9, "the page drew its 8 buttons and the plot")
+    var k = r.mode.layout.k
+    var small = 0
+    for i in range(8):
+        var b = r.mode.curve_rects[i]
+        if b.w < 55 * k or b.h < 55 * k:
+            small += 1
+    c.ok(small == 0, "every button of the page is at least 55 x 55 dp (" + String(small) + " smaller)")
+    _ = r.mode.line("curve_add 0 0 0")
+    _ = r.mode.line("curve_add 4 0 0")
+    _ = r.mode.line("curve_add 4 1 4")
+    r.frames(2)
+    c.ok(len(r.mode.ed.curve) == 3, "three points from the command line show on the page")
+    # 加點: after the chosen point (the first), at the midpoint of it and the next
+    var add = center(r.mode.curve_rects[2])
+    r.tap(add[0], add[1])
+    c.ok(len(r.mode.ed.curve) == 4 and r.mode.curve_sel == 1, "加點: a point at index 1, chosen")
+    c.ok(r.mode.ed.curve[1][0] == Real(2) and r.mode.ed.curve[1][2] == Real(0), "加點: halfway between its neighbours")
+    # a finger on a point drags it: one undo step, the height stays
+    var plot = r.mode.curve_rects[8]
+    var s = to_plot(r.mode.curve_view, plot, r.mode.ed.curve[2])
+    var before = r.mode.ed.curve[2]
+    drag(r, s[0], s[1], s[0] + 30, s[1] + 20)
+    var after = r.mode.ed.curve[2]
+    var ppm = Float32(r.mode.curve_view.px_per_m)
+    c.ok(abs(Float32(after[0] - before[0]) - 30 / ppm) < 0.02 and abs(Float32(after[2] - before[2]) - 20 / ppm) < 0.02, "dragging a point moves it by the finger's distance in metres")
+    c.ok(after[1] == before[1], "the drag keeps the point's height")
+    c.ok(r.mode.curve_sel == 2, "the dragged point is the chosen one")
+    var s2 = to_plot(r.mode.curve_view, plot, after)
+    drag(r, s2[0], s2[1], s2[0] - 10, s2[1] - 10)
+    r.key("KeyZ", ctrl=True)
+    c.ok(r.mode.ed.curve[2] == after, "two drags of one point are two undo steps: one Ctrl+Z undoes only the second")
+    r.key("KeyZ", ctrl=True)
+    c.ok(r.mode.ed.curve[2] == before, "the next Ctrl+Z undoes the first drag")
+    # nudging without a drag: axis x, step 0.5, then +
+    var plus = center(r.mode.curve_rects[6])
+    r.tap(plus[0], plus[1])
+    c.ok(r.mode.ed.curve[2][0] == before[0] + Real(0.5), "+ moves the chosen point 0.5 m along x")
+    var axis = center(r.mode.curve_rects[4])
+    r.tap(axis[0], axis[1])
+    r.tap(axis[0], axis[1])
+    var minus = center(r.mode.curve_rects[5])
+    r.tap(minus[0], minus[1])
+    c.ok(r.mode.ed.curve[2][2] == before[2] - Real(0.5), "axis twice is z; - moves it -0.5 m")
+    # 前一點 / 後一點 wrap around
+    var next = center(r.mode.curve_rects[1])
+    r.tap(next[0], next[1])
+    r.tap(next[0], next[1])
+    c.ok(r.mode.curve_sel == 0, "後一點 from the last point goes to the first")
+    # 刪除
+    var rem = center(r.mode.curve_rects[3])
+    r.tap(rem[0], rem[1])
+    c.ok(len(r.mode.ed.curve) == 3 and r.mode.curve_sel == 0, "刪除: the chosen point is gone")
+    # while playing nothing edits
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    r.frames(2)
+    c.ok(r.mode.ed.playing, "play")
+    add = center(r.mode.curve_rects[2])
+    r.tap(add[0], add[1])
+    c.ok(len(r.mode.ed.curve) == 3, "while playing, 加點 does nothing")
+    r.tap(play[0], play[1])
+    r.frames(2)
+    # a point a million kilometres away: the page still draws and the other points stay pickable
+    _ = r.mode.line("curve_add 1000000000000 0 5")
+    r.frames(2)
+    c.ok(len(r.mode.ed.curve) == 4 and r.mode.curve_open, "a point at 1e12 m: the page stays open")
+    var v = fit_view(r.mode.ed.curve, plot)
+    c.ok(v.px_per_m > 0 and v.px_per_m < 1e9, "the view ignores the far point (" + String(v.px_per_m) + " px/m)")
+    var p0 = to_plot(v, plot, r.mode.ed.curve[3])
+    c.ok(p0[0] >= plot.x and p0[0] <= plot.x + plot.w and p0[1] >= plot.y and p0[1] <= plot.y + plot.h, "the far point is drawn on the plot's edge")
+    # Esc and the 關 button close it; a second open from the menu toggles
+    r.key("Escape")
+    c.ok(not r.mode.curve_open and not r.mode.panel_open, "Esc closes the page")
+    # a storm of taps over the page: nothing raises, every undo still works
+    var m = Run()
+    m.frames(2)
+    m.mode.open_curve()
+    m.frames(2)
+    var seed = 777
+    for i in range(300):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        var x = Float32(m.mode.layout.panel.x) + Float32(seed % 347)
+        var y = Float32(60 + (seed // 400) % 320)
+        m.tap(x, y)
+    c.ok(len(m.mode.ed.curve) >= 0, "300 random taps over the panel: no error, " + String(len(m.mode.ed.curve)) + " points made")
+    for i in range(400):
+        m.key("KeyZ", ctrl=True)
+    c.ok(len(m.mode.ed.curve) == 0, "400 undos: the curve is empty again (" + String(len(m.mode.ed.curve)) + " points)")
 
 
 def big_list(mut c: Check) raises:
@@ -1522,6 +1655,159 @@ def draft_module(mut c: Check) raises:
     c.ok(raised and scene_hash(h.mode.ed) == s_start, "half an autosave: refused, the scene as before")
 
 
+def key_module(mut c: Check) raises:
+    print("module, step 9: desktop shortcuts")
+    var r = Run()
+    r.frames(2)
+    var hs = r.mode.ed.world.bodies()
+    var s0 = scene_hash(r.mode.ed)
+    # tools
+    r.key("KeyB")
+    c.ok(r.mode.tool == RAIL_BRUSH, "B: the brush")
+    r.key("KeyM")
+    c.ok(r.mode.tool == RAIL_MARQUEE, "M: the marquee")
+    r.key("KeyM")
+    c.ok(r.mode.tool == RAIL_SELECT, "M again: back to select (as the rail's button)")
+    r.key("KeyB")
+    r.key("KeyV")
+    c.ok(r.mode.tool == RAIL_SELECT, "V: select")
+    # undo and redo: bare keys do nothing, Ctrl / Cmd do, Shift turns Z into a redo
+    _ = r.mode.line("move_body " + String(hs[0]) + " 5 5 5")
+    r.frames(1)
+    var s1 = scene_hash(r.mode.ed)
+    c.ok(s1 != s0, "a move changes the scene")
+    r.key("KeyZ")
+    r.key("KeyY")
+    r.key("ControlLeft")
+    c.ok(scene_hash(r.mode.ed) == s1, "bare Z, bare Y, Ctrl alone: nothing")
+    r.key("KeyZ", ctrl=True)
+    c.ok(scene_hash(r.mode.ed) == s0, "Ctrl+Z: undone")
+    r.key("KeyZ", ctrl=True, shift=True)
+    c.ok(scene_hash(r.mode.ed) == s1, "Ctrl+Shift+Z: redone")
+    r.key("KeyZ", meta=True)
+    c.ok(scene_hash(r.mode.ed) == s0, "Cmd+Z: undone")
+    r.key("KeyY", ctrl=True)
+    c.ok(scene_hash(r.mode.ed) == s1, "Ctrl+Y: redone")
+    r.key("KeyZ", ctrl=True)
+    r.key("KeyZ", ctrl=True)
+    c.ok(scene_hash(r.mode.ed) == s0 and not r.mode.ed.can_undo(), "Ctrl+Z with nothing to undo: nothing happens, no error")
+    c.ok(r.mode.journal.lines[len(r.mode.journal.lines) - 1] == "undo", "the key's journal line is the button's: " + r.mode.journal.lines[len(r.mode.journal.lines) - 1])
+    # F5 plays and stops; no edit key works while it plays
+    r.key("F5")
+    c.ok(r.mode.ed.playing, "F5: play")
+    r.frames(5)
+    r.key("KeyZ", ctrl=True)
+    var sp = len(r.mode.ed.world.bodies())
+    r.key("Delete")
+    c.ok(len(r.mode.ed.world.bodies()) == sp and r.mode.ed.playing, "while playing: Ctrl+Z and Delete do nothing")
+    r.key("F5")
+    c.ok(not r.mode.ed.playing and scene_hash(r.mode.ed) == s0, "F5 again: stop, the scene as before")
+    # Delete: a selection of 3 goes in one undo step, and comes back
+    var n0 = len(r.mode.ed.world.bodies())
+    _ = r.mode.line("select_many " + String(hs[1]) + " " + String(hs[2]) + " " + String(hs[3]))
+    r.frames(1)
+    r.key("Delete")
+    c.ok(len(r.mode.ed.world.bodies()) == n0 - 3 and len(r.mode.ed.selection) == 0, "Delete: 3 selected bodies gone, selection empty")
+    r.key("KeyZ", ctrl=True)
+    c.ok(len(r.mode.ed.world.bodies()) == n0 and scene_hash(r.mode.ed) == s0, "one Ctrl+Z brings all 3 back (the scene as before)")
+    r.key("Backspace")
+    c.ok(len(r.mode.ed.world.bodies()) == n0, "Delete with nothing selected: nothing")
+    # copy and paste
+    r.key("KeyV", ctrl=True)
+    c.ok(len(r.mode.ed.world.bodies()) == n0, "Ctrl+V with nothing copied: nothing")
+    _ = r.mode.line("select " + String(hs[4]))
+    r.frames(1)
+    r.key("KeyC", ctrl=True)
+    c.ok(r.mode.clipboard == hs[4], "Ctrl+C: the first selected body is copied")
+    r.key("KeyV", ctrl=True)
+    c.ok(len(r.mode.ed.world.bodies()) == n0 + 1, "Ctrl+V: one copy in the middle of the scene")
+    r.key("KeyZ", ctrl=True)
+    c.ok(len(r.mode.ed.world.bodies()) == n0, "and one Ctrl+Z takes it away")
+    # Escape: popup, then panel, then selection
+    _ = r.mode.line("select " + String(hs[4]))
+    r.frames(1)
+    var more = center(r.mode.layout.top[TOP_MORE])
+    r.tap(more[0], more[1])
+    c.ok(r.mode.pop == POP_MORE, "更多 open")
+    r.key("Escape")
+    c.ok(r.mode.pop == POP_NONE and len(r.mode.ed.selection) == 1, "Esc: the menu closes, the selection stays")
+    r.mode.panel_open = True
+    r.key("Escape")
+    c.ok(not r.mode.panel_open and len(r.mode.ed.selection) == 1, "Esc: the panel closes, the selection stays")
+    r.key("Escape")
+    c.ok(len(r.mode.ed.selection) == 0, "Esc: then the selection goes")
+    # help: H, again, and 更多 > 草稿與說明… > 說明
+    r.key("KeyH")
+    c.ok(r.mode.help_open and r.mode.panel_open, "H: the 說明 panel")
+    r.frames(2)
+    var drawn = r.mode.drawn.count()
+    c.ok(drawn > 0, "the 說明 panel draws (" + String(drawn) + " items)")
+    r.key("KeyH")
+    c.ok(not r.mode.help_open and not r.mode.panel_open, "H again: closed")
+    _more_row(r, 2)
+    var at = row_at(r, 3)
+    r.tap(at[0], at[1])
+    c.ok(r.mode.help_open, "更多 > 草稿與說明… > 說明: the same panel")
+    r.key("Escape")
+    c.ok(not r.mode.help_open, "Esc closes it")
+    # a key is ignored in portrait (the screen only asks to turn the phone)
+    var q = Run()
+    q.w = 390
+    q.h = 844
+    q.frames(2)
+    q.key("KeyB")
+    c.ok(q.mode.tool == RAIL_SELECT, "portrait: keys do nothing")
+    # 10000 selected bodies deleted by one key, one undo step
+    var big = Run()
+    big.frames(2)
+    var nb = 10000
+    for i in range(nb):
+        _ = big.mode.line("add_box " + String(Float64(i % 100) * 1.5 - 70.0) + " " + String(Float64(i // 100) * 0.2 + 2.0) + " " + String(Float64(i % 7)) + " 0.4 0.1 0.4 1")
+    var all = big.mode.ed.world.bodies()
+    var total = len(all)
+    var head = String("select_many")
+    var line = head
+    for i in range(total):
+        if line.byte_length() > 3900:
+            _ = big.mode.line(line)
+            head = String("select_many add")
+            line = head
+        line += " " + String(all[i])
+    _ = big.mode.line(line)
+    big.frames(1)
+    var sel = len(big.mode.ed.selection)
+    var t0 = perf_counter_ns()
+    big.key("Delete")
+    var ms = Float64(perf_counter_ns() - t0) / 1e6
+    c.ok(sel == total and len(big.mode.ed.world.bodies()) == 0, "Delete over " + String(total) + " selected bodies: all gone, " + String(ms) + " ms with 2 frames")
+    big.key("KeyZ", ctrl=True)
+    c.ok(len(big.mode.ed.world.bodies()) == total, "one Ctrl+Z: all " + String(total) + " back")
+    # a storm of keys: the scene stays a scene
+    var m = Run()
+    m.frames(2)
+    var names = List[String]()
+    for nm in ["KeyV", "KeyB", "KeyM", "KeyZ", "KeyY", "KeyC", "KeyH", "F5", "Delete", "Backspace", "Escape", "Space", "KeyW"]:
+        names.append(nm)
+    var seed = 12345
+    for i in range(2000):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        var held = List[String]()
+        if (seed // 7) % 3 == 0:
+            held.append("ControlLeft")
+        if (seed // 21) % 4 == 0:
+            held.append("ShiftLeft")
+        var pr = List[String]()
+        pr.append(names[(seed // 97) % len(names)])
+        if (seed // 1013) % 5 == 0:
+            pr.append(names[(seed // 331) % len(names)])
+        m.keys(held, pr)
+    if m.mode.ed.playing:
+        _ = m.mode.line("stop")
+    m.frames(2)
+    var text = scene_text_of(m.mode.ed)
+    c.ok(text.byte_length() > 0 and len(m.mode.ed.world.bodies()) >= 0, "2000 random key frames: no error, the scene still writes as text (" + String(text.byte_length()) + " bytes)")
+
+
 def main() raises:
     var c = Check()
     layouts(c)
@@ -1533,8 +1819,10 @@ def main() raises:
     heat_module(c)
     report_module(c)
     draft_module(c)
+    key_module(c)
     assets_module(c)
     material_module(c)
+    curve_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)

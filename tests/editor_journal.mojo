@@ -555,12 +555,45 @@ def play_tunes(mut c: Check) raises:
     c.ok(run_lines(a) == h_end, "the " + String(len(a)) + " lines on a fresh scene: the same hash")
 
 
+def delete_many(mut c: Check) raises:
+    """delete_body takes several handles or `selection` as one undo step; a hinge between two deleted bodies goes once."""
+    var w = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    _ = w.add_box(Vec3(0.0, -1.0, 0.0, 0.0), Vec3(20.0, 1.0, 20.0, 0.0), 0.0, True)
+    var a = w.add_box(Vec3(0.0, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 0.0, True)
+    var b = w.add_box(Vec3(1.5, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
+    var d = w.add_box(Vec3(5.0, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
+    _ = w.add_hinge_joint(a, b, Vec3(0.75, 0.0, 0.0, 0.0), Vec3(-0.75, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 1.0, 0.0))
+    var ed = Editor(w^)
+    var h0 = ed.world.hash()
+    var n0 = len(ed.world.bodies())
+    c.ok(refused(ed, "delete_body") and refused(ed, "delete_body selection") and ed.world.hash() == h0, "delete_body with no handle, or `selection` with nothing selected: refused, world unchanged")
+    c.ok(refused(ed, "delete_body " + String(a) + " 999999") and ed.world.hash() == h0, "one bad handle among good ones refuses the whole line")
+    line(ed, "delete_body " + String(a) + " " + String(b) + " " + String(a))
+    var live = 0
+    for j in range(ed.world.joint_count()):
+        if ed.world.joint_record(j).kind != 3:
+            live += 1
+    c.ok(not ed.world.is_alive(a) and not ed.world.is_alive(b) and ed.world.is_alive(d) and live == 0 and len(ed.world.bodies()) == n0 - 2,
+        "two bodies (one named twice) and the hinge between them: gone")
+    line(ed, "undo")
+    c.ok(ed.world.hash() == h0, "one undo puts back both bodies and the hinge: same hash")
+    line(ed, "select_many " + String(b) + " " + String(d))
+    line(ed, "delete_body selection")
+    c.ok(not ed.world.is_alive(b) and not ed.world.is_alive(d) and len(ed.selection) == 0, "`selection`: the selected bodies are gone and the selection is empty")
+    line(ed, "undo")
+    line(ed, "redo")
+    line(ed, "undo")
+    c.ok(ed.world.hash() == h0, "undo, redo, undo: the same world")
+
+
 def main() raises:
     var c = Check()
     print("editor_journal: commands")
     commands(c)
     print("editor_journal: joints")
     joints(c)
+    print("editor_journal: delete_body of many")
+    delete_many(c)
     print("editor_journal: journal")
     journal(c)
     print("editor_journal: seeking")

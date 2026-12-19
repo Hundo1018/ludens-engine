@@ -65,8 +65,17 @@ from editor.builtin import body_field
 from editor.scene_text import SceneField, scene_asset_rows
 from editor.shelf import KIND_MESH, asset_kind, asset_kind_label, check_asset_path, import_extensions
 from editor.command import Standard
+from editor.curve import sample_curve
+from editor.curve_view import (
+    AXIS_X, AXIS_Y, AXIS_Z, PICK_DP, POINT_DP, PlotView, STEP_COUNT, axis_name, fit_view, nearest, new_point, nudged, page_layout,
+    step_metres, to_plot, to_world,
+)
 from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
+from editor.shortcuts import (
+    EDITOR_ACTIONS, SC_BRUSH, SC_COPY, SC_DELETE, SC_ESCAPE, SC_HELP, SC_MARQUEE, SC_PASTE, SC_PLAY, SC_REDO, SC_SELECT, SC_UNDO, shortcut_table,
+    shortcuts_of,
+)
 from editor.draft import DRAFT_SUFFIX, Merged, draft_file, draft_payload, lineage_add, lineage_has, merge_scenes, read_draft, read_payload, resolve, text_hash
 from editor.scene_apply import apply_scene_text
 from editor.scene_file import scene_text_of
@@ -525,6 +534,16 @@ struct EditorMode(GameMode):
     var asset_buttons: List[Rect]  # 匯入 (list) or 返回, 移除, 預設 and the settings' - and + (page), as last drawn
     var mat_rects: List[Rect]  # the 材質 group's MAT_BUTTONS buttons (MAT_PREV ... MAT_DELETE), zero when not drawn
     var merge_open: Bool  # the panel lists the conflicts of a draft being merged (step 7)
+    var help_open: Bool  # the panel is the 說明 page: touch, desktop shortcuts, which devices run the editor (step 9)
+    var curve_open: Bool  # the panel is the curve page (step 10a, editor/curve_view.mojo)
+    var curve_sel: Int  # the chosen control point, -1 none
+    var curve_drag: Int  # the point a finger is dragging, -1 none
+    var curve_drag_key: Int  # names the drag so two drags of one point are two undo steps
+    var curve_axis: Int  # the axis - and + move along (AXIS_X ...)
+    var curve_step: Int  # index into the nudge sizes
+    var curve_view: PlotView  # fixed while a finger drags, so the plot does not slide under it
+    var curve_dots: List[Rect]  # the control points as drawn, one square each
+    var curve_rects: List[Rect]  # the page's buttons as last drawn: prev, next, add, remove, axis, minus, plus, step; then the plot
     var merge: Merged
     var merge_take: List[Bool]  # per conflict: True = the draft's rows, False = ours
     var merge_theirs: String  # the draft's scene text
@@ -611,6 +630,16 @@ struct EditorMode(GameMode):
         self.saved_sel = List[Int64]()
         self.heat_open = False
         self.merge_open = False
+        self.help_open = False
+        self.curve_open = False
+        self.curve_sel = -1
+        self.curve_drag = -1
+        self.curve_drag_key = 0
+        self.curve_axis = AXIS_X
+        self.curve_step = 1
+        self.curve_view = PlotView(0, 0, 1)
+        self.curve_rects = List[Rect]()
+        self.curve_dots = List[Rect]()
         self.seg_ms = List[Float64](length=HEAT_FRAMES * SEG_COUNT, fill=0.0)
         self.seg_at = 0
         self.seg_frames = 0
@@ -653,6 +682,8 @@ struct EditorMode(GameMode):
         self.asset_rects = List[Rect]()
         self.asset_buttons = List[Rect]()
         self.mat_rects = List[Rect]()
+        self.curve_rects = List[Rect]()
+        self.curve_dots = List[Rect]()
         if self.ed.base_text.byte_length() == 0:  # the scene the editor starts from is the first thing a draft can be merged against
             try:
                 var t = scene_text_of(self.ed)
@@ -752,6 +783,92 @@ struct EditorMode(GameMode):
         self.seen_edits = self.ed.edits
         self.say("已還原上次的場景（" + String(len(self.ed.world.bodies())) + " 個物體）")
         return True
+
+    def actions_text(self) -> String:
+        return String(EDITOR_ACTIONS)
+
+    def run_shortcuts(mut self, input: GameInput):
+        """The keys of this frame (editor/shortcuts.mojo): each asks for what a button of the A2 screen asks for, so the journal
+        of a key and of a tap is the same. Nothing edits while a play runs, as with the buttons."""
+        for sc in shortcuts_of(input):
+            if sc == SC_SELECT:
+                self._rail(RAIL_SELECT)
+            elif sc == SC_BRUSH:
+                self._rail(RAIL_BRUSH)
+            elif sc == SC_MARQUEE:
+                self._rail(RAIL_MARQUEE)
+            elif sc == SC_UNDO:
+                if self.ed.can_undo() and not self.ed.playing:
+                    self._rail(RAIL_UNDO)
+            elif sc == SC_REDO:
+                if self.ed.can_redo() and not self.ed.playing:
+                    self._rail(RAIL_REDO)
+            elif sc == SC_PLAY:
+                self._rail(RAIL_PLAY)
+            elif sc == SC_DELETE:
+                if not self.ed.playing and len(self.ed.selection) > 0:
+                    self.ed.request("delete_body selection")
+                    self._log_click("key delete " + String(len(self.ed.selection)))
+            elif sc == SC_COPY:
+                for h in self.ed.selection:
+                    if self.ed.world.is_alive(h):
+                        self.clipboard = h
+                        self._log_click("key copy " + String(h))
+                        break
+            elif sc == SC_PASTE:
+                if not self.ed.playing:
+                    try:
+                        self.paste(self.layout.scene.x + self.layout.scene.w / 2, self.layout.scene.y + self.layout.scene.h / 2)
+                    except e:
+                        self.say("貼上：" + String(e))
+            elif sc == SC_ESCAPE:
+                if self.pop != POP_NONE:
+                    self.close_popup()
+                elif self.panel_open:
+                    self.panel_open = False
+                    self.filter_open = False
+                    self.heat_open = False
+                    self.merge_open = False
+                    self.help_open = False
+                    self.curve_open = False
+                else:
+                    self.ed.request("deselect")
+                self._log_click("key escape")
+            elif sc == SC_HELP:
+                self.open_help()
+
+    def open_help(mut self):
+        """說明: touch, the keys, and which devices run the editor. A second call closes it."""
+        if self.help_open and self.panel_open:
+            self.help_open = False
+            self.curve_open = False
+            self.panel_open = False
+            return
+        self.panel_open = True
+        self.filter_open = False
+        self.heat_open = False
+        self.merge_open = False
+        self.help_open = True
+        self.curve_open = False
+        self.close_popup()
+        self._log_click("help")
+
+    def open_curve(mut self):
+        """曲線: the curve page (step 10a). A second call closes it."""
+        if self.curve_open and self.panel_open:
+            self.curve_open = False
+            self.panel_open = False
+            self.curve_drag = -1
+            return
+        self.panel_open = True
+        self.filter_open = False
+        self.heat_open = False
+        self.merge_open = False
+        self.help_open = False
+        self.curve_open = True
+        self.curve_drag = -1
+        self.close_popup()
+        self._log_click("curve")
 
     def fills_window(self) -> Bool:
         return True
@@ -866,6 +983,8 @@ struct EditorMode(GameMode):
         self.tab = TAB_PROPS
         self.heat_open = False
         self.merge_open = False
+        self.help_open = False
+        self.curve_open = False
 
     def request_selection(mut self, hs: List[Int64]):
         """Ask for exactly `hs` selected: `deselect` for none, else `select_many` lines of at most `LINE_MAX` bytes."""
@@ -938,6 +1057,8 @@ struct EditorMode(GameMode):
                 self.filter_open = False
                 self.heat_open = False
                 self.merge_open = True
+                self.help_open = False
+                self.curve_open = False
                 self.say(name + "：" + String(len(self.merge.conflicts)) + " 個衝突，選好再按套用")
         except e:
             self.say(name + "：" + String(e))
@@ -963,6 +1084,8 @@ struct EditorMode(GameMode):
                 theirs_n += 1
         self.say("合併完成：對方的 " + String(self.merge.from_theirs) + " 列、自己的 " + String(self.merge.kept_ours) + " 列，" + String(len(self.merge.conflicts)) + " 個衝突（" + String(theirs_n) + " 個用對方的）；復原紀錄已清空")
         self.merge_open = False
+        self.help_open = False
+        self.curve_open = False
         self.merge_theirs = String()
         self.merge = Merged()
         self.merge_take = List[Bool]()
@@ -1020,6 +1143,8 @@ struct EditorMode(GameMode):
         self.filter_open = False
         self.heat_open = False
         self.merge_open = False
+        self.help_open = False
+        self.curve_open = False
         self.tab = TAB_ASSETS
         self.asset_open = path
         self.asset_scroll = ScrollState()
@@ -1076,6 +1201,8 @@ struct EditorMode(GameMode):
         self.filter_open = False
         self.heat_open = False
         self.merge_open = False
+        self.help_open = False
+        self.curve_open = False
         self.tab = TAB_PROPS
 
     def save_view(mut self):
@@ -1160,6 +1287,8 @@ struct EditorMode(GameMode):
             self.tab = TAB_PROPS
             self.heat_open = False
             self.merge_open = False
+            self.help_open = False
+            self.curve_open = False
 
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
@@ -1218,6 +1347,7 @@ struct EditorMode(GameMode):
             self.close_popup()
             self._controls(PointerSample(-1, -1, False, False))
             return
+        self.run_shortcuts(input)
         for e in input.touches:
             if e.id == self.ui_finger:
                 var up = e.phase == TOUCH_UP or e.phase == TOUCH_CANCEL
@@ -1317,6 +1447,8 @@ struct EditorMode(GameMode):
         """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
         self.step_rects = List[Rect]()  # drawn again below when the 屬性 tab shows
         self.mat_rects = List[Rect]()
+        self.curve_rects = List[Rect]()
+        self.curve_dots = List[Rect]()
         self.field_rects = List[Rect]()
         self.pin_rects = List[Rect]()
         self.heat_rects = List[Rect]()
@@ -1422,6 +1554,8 @@ struct EditorMode(GameMode):
                         self.filter_open = True
                         self.heat_open = False
                         self.merge_open = False
+                        self.help_open = False
+                        self.curve_open = False
                 elif i == TOP_FREEZE:
                     self.frozen = not self.frozen
                 elif i == TOP_MORE:
@@ -1536,12 +1670,16 @@ struct EditorMode(GameMode):
             enabled.append(not self.ed.playing and self.draft_open_id < 0)
             labels.append(self.autosave_status())
             enabled.append(False)
+            labels.append("說明")
+            enabled.append(True)
+            labels.append("曲線")
+            enabled.append(True)
         else:
             labels.append("顯示素材條" if self.strip_hidden else "隱藏素材條")
             enabled.append(True)
             labels.append("工具列放右邊" if not self.mirror else "工具列放左邊")
             enabled.append(True)
-            labels.append("草稿…")
+            labels.append("草稿與說明…")
             enabled.append(True)
             labels.append("存成 bug 回報")
             enabled.append(self.ed.playing)
@@ -1588,9 +1726,13 @@ struct EditorMode(GameMode):
             self.strip_hidden = not self.strip_hidden
         elif label == "工具列放右邊" or label == "工具列放左邊":
             self.mirror = not self.mirror
-        elif label == "草稿…":
+        elif label == "草稿與說明…":
             self.pop = POP_DRAFT
-            self.popup = Rect(was.x, was.y, was.w, 3 * ROW_DP * self.layout.k + 16 * self.layout.k)
+            self.popup = Rect(was.x, was.y, was.w, 5 * ROW_DP * self.layout.k + 16 * self.layout.k)
+        elif label == "說明":
+            self.open_help()
+        elif label == "曲線":
+            self.open_curve()
         elif label == "存成草稿":
             self.save_draft()
         elif label == "合併草稿":
@@ -1606,6 +1748,12 @@ struct EditorMode(GameMode):
     def _panel(mut self, lay: A2Layout) raises:
         var k = lay.k
         self.ui.list.fill(lay.panel, PANEL_COLOR)
+        if self.help_open:
+            self._help(lay)
+            return
+        if self.curve_open:
+            self._curve(lay)
+            return
         if self.filter_open:
             self._filter(lay)
             return
@@ -2102,6 +2250,8 @@ struct EditorMode(GameMode):
             self.panel_open = False
             self.heat_open = False
             self.merge_open = False
+            self.help_open = False
+            self.curve_open = False
             self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
@@ -2139,6 +2289,150 @@ struct EditorMode(GameMode):
                 self.cam_target = g.center
                 self._log_click("heat_pick " + String(i))
             y += row
+
+    def _curve(mut self, lay: A2Layout) raises:
+        """曲線: the control points as a top-down plot (x right, z down) with the spline through them. A finger on a point
+        drags it (one undo step per drag); every move also has buttons: 前一點 / 後一點 choose, 軸 and 步 choose the axis
+        and size, - and + nudge, 加點 puts a point after the chosen one, 刪除 removes it. Geometry: editor/curve_view.mojo."""
+        var k = lay.k
+        var t0 = lay.tabs[0]
+        var last = lay.tabs[TAB_COUNT - 1]
+        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "曲線")
+        if self.ui.button(lay.close, "關"):
+            self.curve_open = False
+            self.panel_open = False
+            self.curve_drag = -1
+            self._log_click("close")
+            return
+        var pg = page_layout(lay.content, k)
+        var n = len(self.ed.curve)
+        if self.curve_sel >= n:
+            self.curve_sel = n - 1
+        if n > 0 and self.curve_sel < 0:
+            self.curve_sel = 0
+        var sel = self.curve_sel
+        var busy = self.ed.playing
+        var head = String(n) + " 點" if sel < 0 else "點 " + String(sel + 1) + "/" + String(n)
+        if sel >= 0:
+            var p = self.ed.curve[sel]
+            head += "  x " + _fixed(Float64(p[0])) + " y " + _fixed(Float64(p[1])) + " z " + _fixed(Float64(p[2]))
+        if busy:
+            head = "試玩中不能改曲線"
+        self.ui.label(pg.label, head)
+        if pg.fits:
+            var plot = pg.plot
+            self.ui.list.fill(plot, Color(0.09, 0.10, 0.13, 1.0))
+            self.ui.list.stroke(plot, self.ui.theme.border, 1)
+            if self.curve_drag < 0:
+                self.curve_view = fit_view(self.ed.curve, plot)
+            if n >= 2:
+                var line = sample_curve(self.ed.curve, 48)
+                for q in line:
+                    var s = to_plot(self.curve_view, plot, q)
+                    self.ui.list.fill(Rect(s[0] - 1.5 * k, s[1] - 1.5 * k, 3 * k, 3 * k), Color(0.55, 0.75, 1.0, 1.0))
+            for i in range(n):
+                var s = to_plot(self.curve_view, plot, self.ed.curve[i])
+                var h = POINT_DP * k / 2
+                var on = i == sel
+                self.ui.list.fill(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h), self.ui.theme.accent if on else Color(0.30, 0.34, 0.44, 1.0))
+                self.curve_dots.append(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h))
+                self.ui.label(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h), String(i + 1))
+            var mx = min(max(self.ui.mx, plot.x), plot.x + plot.w)
+            var my = min(max(self.ui.my, plot.y), plot.y + plot.h)
+            if not busy and self.ui.pressed() and plot.contains(self.ui.mx, self.ui.my):
+                var hit = nearest(self.ed.curve, self.curve_view, plot, self.ui.mx, self.ui.my, PICK_DP * k)
+                if hit >= 0:
+                    self.curve_sel = hit
+                    sel = hit
+                    self.curve_drag = hit
+                    self.curve_drag_key += 1
+                    self._log_click("curve_pick " + String(hit))
+            if self.curve_drag >= 0 and self.curve_drag < n and self.ui.down and not busy:
+                var w = to_world(self.curve_view, plot, mx, my)
+                var y = self.ed.curve[self.curve_drag][1]
+                self.ed.request(
+                    "curve_move " + String(self.curve_drag) + " " + String(Float64(w[0])) + " " + String(Float64(y)) + " " + String(Float64(w[1]))
+                    + " drag " + String(self.curve_drag_key),
+                    self.curve_drag_key,
+                )
+            elif not self.ui.down:
+                self.curve_drag = -1
+        var rects = List[Rect]()
+        if n > 1 and self.ui.button(pg.prev, "前一點"):
+            self.curve_sel = (sel + n - 1) % n
+            self._log_click("curve prev")
+        if n > 1 and self.ui.button(pg.next, "後一點"):
+            self.curve_sel = (sel + 1) % n
+            self._log_click("curve next")
+        if n < 2:  # draw the two disabled so the page keeps its shape
+            _ = self.ui.button(pg.prev, "前一點", False)
+            _ = self.ui.button(pg.next, "後一點", False)
+        if self.ui.button(pg.add, "加點", not busy):
+            var np = new_point(self.ed.curve, sel)
+            self.ed.request("curve_add " + String(Float64(np[1][0])) + " " + String(Float64(np[1][1])) + " " + String(Float64(np[1][2])) + " " + String(np[0]))
+            self.curve_sel = np[0]
+            self._log_click("curve add")
+        if self.ui.button(pg.remove, "刪除", not busy and sel >= 0):
+            self.ed.request("curve_delete " + String(sel))
+            self.curve_sel = min(sel, n - 2)
+            self._log_click("curve delete")
+        if self.ui.button(pg.axis, "軸 " + axis_name(self.curve_axis)):
+            self.curve_axis = (self.curve_axis + 1) % 3
+            self._log_click("curve axis")
+        var can = not busy and sel >= 0
+        var d = step_metres(self.curve_step)
+        if self.ui.button(pg.minus, "-", can):
+            var q = nudged(self.ed.curve[sel], self.curve_axis, -d)
+            self.ed.request("curve_move " + String(sel) + " " + String(Float64(q[0])) + " " + String(Float64(q[1])) + " " + String(Float64(q[2])))
+            self._log_click("curve minus")
+        if self.ui.button(pg.plus, "+", can):
+            var q = nudged(self.ed.curve[sel], self.curve_axis, d)
+            self.ed.request("curve_move " + String(sel) + " " + String(Float64(q[0])) + " " + String(Float64(q[1])) + " " + String(Float64(q[2])))
+            self._log_click("curve plus")
+        if self.ui.button(pg.step, "步 " + _fixed(Float64(d))):
+            self.curve_step = (self.curve_step + 1) % STEP_COUNT
+            self._log_click("curve step")
+        rects.append(pg.prev)
+        rects.append(pg.next)
+        rects.append(pg.add)
+        rects.append(pg.remove)
+        rects.append(pg.axis)
+        rects.append(pg.minus)
+        rects.append(pg.plus)
+        rects.append(pg.step)
+        rects.append(pg.plot)
+        self.curve_rects = rects^
+
+    def _help(mut self, lay: A2Layout) raises:
+        """說明: what a finger does, what a key does, and which devices run the editor. Text only."""
+        var k = lay.k
+        var t0 = lay.tabs[0]
+        var last = lay.tabs[TAB_COUNT - 1]
+        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "說明")
+        if self.ui.button(lay.close, "關"):
+            self.help_open = False
+            self.curve_open = False
+            self.panel_open = False
+            self._log_click("close")
+            return
+        var c = lay.content
+        var line = 22 * k
+        var y = c.y
+        var rows = List[String]()
+        rows.append("手指：單指點選或拖曳；雙指轉視角、縮放、平移；")
+        rows.append("長按物體或空處開選單。")
+        rows.append("鍵盤（電腦）：")
+        for sc in shortcut_table():
+            rows.append(sc.keys + "　" + sc.what)
+        rows.append("裝置：要 WebGPU 與 wasm memory64。")
+        rows.append("iPhone、iPad 的 Safari 沒有 memory64；")
+        rows.append("Samsung Exynos 機型的 Chrome 沒有 WebGPU。")
+        rows.append("這些請用電腦；草稿用 更多 > 草稿… 存成檔搬過去。")
+        for t in rows:
+            if y + line > c.y + c.h:
+                break
+            self.ui.label(Rect(c.x, y, c.w, line), t)
+            y += line
 
     def _merge(mut self, lay: A2Layout) raises:
         """合併: one row per conflict, a tap swaps whose rows win; 套用 puts the merge in."""
@@ -2215,6 +2509,8 @@ struct EditorMode(GameMode):
                 self.tab = TAB_PROPS
                 self.heat_open = False
                 self.merge_open = False
+                self.help_open = False
+                self.curve_open = False
                 self.close_popup()
                 self._log_click("hit_list_pick " + String(hit.handle))
                 return
@@ -2407,7 +2703,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.filter_open else "false")
         out += String(',"heat_open":') + ("true" if self.heat_open else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"curve_open":') + ("true" if self.curve_open else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -2456,7 +2752,7 @@ struct EditorMode(GameMode):
         out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
         out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
         out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
-        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
+        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])

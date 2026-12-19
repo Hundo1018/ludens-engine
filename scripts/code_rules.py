@@ -1,4 +1,4 @@
-"""Mojo rules that a script can check reliably, adapted from ludens-core's scripts/code_rules.py.
+"""Mojo rules (and one for the browser scripts) that a script can check reliably, adapted from ludens-core's scripts/code_rules.py.
 
     pixi run -e wasm code-rules                 # exit 1 on a violation
     pixi run -e wasm code-rules -- --selftest
@@ -9,6 +9,11 @@ Checked (on the code with comments and docstrings removed, scripts/stale_refs.py
                 compared with `case == NAME:`. Any `case` followed by an upper-case name is reported. This is a fact
                 of the language, not a style: it holds in every Mojo repo. 0 hits today (the repo has no `match`
                 yet), so it guards the first one.
+
+  json-new-raw-url  (scripts/*.mjs) `fetch(.../json/new?${url})` ends the page's URL at its first `&`: Chrome measured
+                `x?a=1&b=2` opened as `x?a=1` (`%26` and encodeURIComponent keep it whole). A script that opens a page this
+                way silently loses every parameter after the first (scripts/pack_frame_check.mjs lost `nopack`, and
+                `offscreen` after `manual`). Write `${url.replaceAll('&', '%26')}` or `${encodeURIComponent(url)}`.
 
 Measured and not checked (hit counts on 2026-11-23, 138 .mojo files):
 
@@ -31,6 +36,7 @@ from stale_refs import strip_mojo  # noqa: E402  -- the one comment/docstring sp
 ROOT = Path(__file__).resolve().parent.parent
 SKIP = {".git", ".pixi", "build", "build64", "node_modules"}
 BARE_CASE = re.compile(r"^\s*case\s+([A-Z][A-Za-z0-9_]*)\b(?!\s*\()")
+JSON_NEW = re.compile(r"/json/new\?\$\{([^}]*)\}")
 STRING = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 
 
@@ -49,6 +55,12 @@ def check(root: Path) -> list[str]:
             m = BARE_CASE.match(STRING.sub('""', line))
             if m:
                 out.append(f"{rel}:{i}: bare-case `case {m.group(1)}:` binds a new name; write `case == {m.group(1)}:`")
+    for p in sorted((root / "scripts").glob("*.mjs")):
+        for i, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").split("\n"), 1):
+            for m in JSON_NEW.finditer(line):
+                if "replaceAll" not in m.group(1) and "encodeURIComponent" not in m.group(1):
+                    out.append(f"{p.relative_to(root)}:{i}: json-new-raw-url `/json/new?${{{m.group(1)}}}` cuts the URL at its first &; "
+                               "use url.replaceAll('&', '%26') or encodeURIComponent(url)")
     return out
 
 
@@ -70,11 +82,18 @@ def selftest() -> int:
             "            pass\n"
             "    # case IN_COMMENT:\n"
         )
-        got = [x.split(":")[1] for x in check(r)]
-        if got != ["6"]:
-            print(f"code_rules selftest FAIL: got lines {got} want ['6']")
+        (r / "scripts").mkdir()
+        (r / "scripts/a.mjs").write_text(
+            "const a = await fetch(`http://h/json/new?${url}`);\n"
+            "const b = await fetch(`http://h/json/new?${url.replaceAll('&', '%26')}`);\n"
+            "const c = await fetch(`http://h/json/new?${encodeURIComponent(url)}`);\n"
+            "const d = await fetch(`http://h/json/new?about:blank`);\n"
+        )
+        got = [x.split(":")[0] + ":" + x.split(":")[1] for x in check(r)]
+        if got != ["app/a.mojo:6", "scripts/a.mjs:1"]:
+            print(f"code_rules selftest FAIL: got {got} want ['app/a.mojo:6', 'scripts/a.mjs:1']")
             return 1
-    print("code_rules selftest: 1 case ok")
+    print("code_rules selftest: 2 cases ok")
     return 0
 
 

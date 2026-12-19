@@ -524,9 +524,26 @@ nothing sent while playing; a frame of the 屬性 tab over 9922 selected bodies 
 byte-identical to the one `ludens-core script` writes after the page's journal.
 
 Step 7, drafts and the autosave (#10; `editor/draft.mojo`, `editor/scene_apply.mojo`, `docs/drafts.md`). Every change is kept in the
-browser after 30 quiet frames and read back at the next start; 更多 > 草稿… saves the scene as a `.ludensdraft` file and merges one
+browser after 30 quiet frames and read back at the next start; 更多 > 草稿與說明… saves the scene as a `.ludensdraft` file and merges one
 from someone else, row by row, with a panel for the rows both changed. Measured: 10000 bodies merge in 1.76 s; 800 random cases
 against `ludens merge` give the same verdict and rows; in Chrome a reload gives back the same scene text byte for byte.
+
+Step 9, desktop keys and the page for a device that cannot run Ludens (#10; `editor/shortcuts.mojo`, `docs/shortcuts.md`). Keys go through the
+action map, so each one runs the same journal line as its button: V, B, M tools; Ctrl or Cmd with Z, Shift+Z or Y, C, V; F5 play; Delete;
+Esc; H opens 說明 (also 更多 > 草稿與說明… > 說明). `delete_body` takes several handles or `selection`. iPhone, iPad and a Samsung
+Exynos phone get `shell/web/unsupported.ts`: the reason (no wasm memory64, no WebGPU), the devices that work and a copy-link button.
+Measured: `tests/editor_layout.mojo` 362 checks (10007 bodies deleted by one key in 18.4 ms and restored by one undo; 2000 random key
+frames, no error), `tests/test_unsupported.mjs` 10, `editor-web-check` in Chrome: Ctrl+Z and Ctrl+Shift+Z change and restore the world
+hash, and an iPhone user agent without WebGPU shows the page on the first screen with 48 px buttons. Not done: search in the entity list
+(typed text reaches only the console), mouse wheel and right-drag, right-hand modifier keys.
+
+Step 10a, the curve page (#10, #19; `editor/curve_view.mojo`): 更多 > 草稿與說明… > 曲線 opens a whole-panel page for the control points of
+`ed.curve` (the `curve.*` rows of the scene file). A top-down plot (x right, z down, y shown as a number) draws the Catmull-Rom curve through the
+points (`sample_curve`, the engine's own evaluation); a finger on a point drags it (`curve_move ... drag <key>`, one undo step per drag, the key
+is new for each drag). Every move also has a button that needs no drag: 前一點 / 後一點 choose a point, 軸 chooses x, y or z, 步 chooses 0.1, 0.5
+or 2 m, - and + nudge, 加點 inserts after the chosen point (halfway to the next, or 1 m further along the last segment), 刪除 removes it. All
+eight buttons are at least 56 x 56 dp at every density; nothing edits while playing. Not done: tangent handles (the spline has none), the
+other graph editors (node graph, material graph, dialogue graph, event sheet: step 10b onwards), the curve as an asset of its own.
 
 ## Build and run
 

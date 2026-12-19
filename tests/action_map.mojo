@@ -4,7 +4,7 @@ radial dead zone and a response curve, physical key codes, rebinding with confli
 and restored by a fresh map, the input buffer window, and prompt keys. Standard library plus the game's own files; native only:
 `pixi run -e wasm test-game`."""
 from game.action_map import (
-    ActionMap, DEV_KEY, DEV_PAD, DEV_VPAD, InputBuffer, InputFrame, SLOT_MAIN, SLOT_UP, SLOT_X, VPAD_DEVICE, key_code, pad_button_key, parse_source, shape_stick, label_key,
+    ActionMap, DEV_KEY, DEV_PAD, DEV_VPAD, InputBuffer, InputFrame, SLOT_MAIN, SLOT_UP, SLOT_X, VPAD_DEVICE, key_code, key_name, pad_button_key, parse_source, shape_stick, label_key,
 )
 from game.controls import Controls
 from game.demo_actions import DEMO_ACTIONS_TEXT
@@ -47,6 +47,10 @@ def demo() raises -> ActionMap:
 
 def main() raises:
     var c = Check()
+
+    # --- the editor's keys (step 9): the web table (shell/web/keys.ts) has the same codes
+    c.ok(key_code("Delete") == 261 and key_code("F5") == 294 and key_code("MetaLeft") == 343, "Delete 261, F5 294, MetaLeft 343 (GLFW codes)")
+    c.ok(key_name(261) == "Delete" and key_name(294) == "F5" and key_name(343) == "MetaLeft", "and back to their names")
 
     # --- the asset: the file on disk is the text the game embeds, and it parses
     var m = demo()
