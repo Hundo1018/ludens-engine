@@ -68,7 +68,7 @@ def main(argv: list[str]) -> int:
     try:
         time.sleep(2)
         for name, query in RUNS.items():
-            r = subprocess.run(["node", "scripts/game_screenshot.mjs", chrome, "http://127.0.0.1:8143/index.html?offscreen%26" + query.replace("&", "%26"),
+            r = subprocess.run(["node", "scripts/game_screenshot.mjs", chrome, "http://127.0.0.1:8143/index.html?offscreen&" + query,
                                 str(out / f"text_{name}"), "150"], cwd=ROOT, check=False, capture_output=True, text=True)
             ok = r.returncode == 0
             rc |= 0 if ok else 1

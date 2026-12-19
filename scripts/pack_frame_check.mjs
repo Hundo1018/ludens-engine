@@ -49,7 +49,7 @@ async function run(pageUrl) {
     "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   try {
     const port = await new Promise((res) => { let b = ""; proc.stderr.on("data", (d) => { b += d; const m = b.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//); if (m) res(m[1]); }); });
-    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${pageUrl}`, { method: "PUT" })).json();
+    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${pageUrl.replaceAll('&', '%26')}`, { method: "PUT" })).json();
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((r) => ws.addEventListener("open", r));
     let id = 0;
