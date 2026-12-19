@@ -567,9 +567,14 @@ await sleep(1000);
 for (let i = 0; i < 200; i++) { if (await js('!!(window.game && window.shell && window.shell.app)')) break; await sleep(250); }
 await step(4);
 const reloaded = JSON.parse(await js('JSON.stringify(window.game.state())'));
-await js(`window.game.console('save')`);
-await step(1);
-const after = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.rt.alloc(cap); const n = s.x.app_take_export(s.app, buf, BigInt(cap)); return n > 0 ? new TextDecoder().decode(s.rt.bytes(buf, n).slice()) : String(n); })()`);
+// the restore of the autosave can land in the same frame as the first `save` and empty its export (CI run 50508649274 read "0"; 1 run in 3 here):
+// ask again each frame until the export arrives
+let after = '0';
+for (let i = 0; i < 20 && !after.startsWith('world.scene\n'); i++) {
+  await js(`window.game.console('save')`);
+  await step(1);
+  after = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.rt.alloc(cap); const n = s.x.app_take_export(s.app, buf, BigInt(cap)); return n > 0 ? new TextDecoder().decode(s.rt.bytes(buf, n).slice()) : String(n); })()`);
+}
 const restored = after === before;
 console.log(`reload: ${restored ? 'the scene is back, ' + after.length + ' bytes, the same text' : 'the scene differs: ' + after.length + ' bytes against ' + before.length}; messages ${JSON.stringify((reloaded.messages || []).slice(-2))}`);
 if (!restored) problems.push('reload: the scene read back from the autosave is not the scene that was saved');
