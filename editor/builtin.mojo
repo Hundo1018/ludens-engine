@@ -389,22 +389,25 @@ struct DeleteBody(Command):
         return "editor.builtin"
 
     def run(self, mut ed: Editor, args: List[String]) raises:
-        """delete_body <handle>: remove a body and every joint that holds it, as one undo step (undo puts back the body
-        with the same handle and its joints)."""
-        if len(args) != 1:
-            raise Error("delete_body: expected <handle>")
-        var handle = _handle(args[0], "delete_body")
-        if not ed.world.is_alive(handle):
-            raise Error("delete_body: the handle is not a live body")
-        var slot = unpack_body(handle).index()
+        """delete_body <handle|selection>...: remove the bodies and every joint that holds one, as one undo step (undo puts
+        back each body with the same handle and its joints). The word `selection` is the editor's selection."""
+        if len(args) < 1:
+            raise Error("delete_body: expected <handle>... or selection")
+        var hs = ed.bodies_of(args, 0, "delete_body")
+        if len(hs) == 0:
+            raise Error("delete_body: nothing is selected")
         ed.begin("delete_body")
-        for j in range(ed.world.joint_count()):
-            var rec = ed.world.joint_record(j)
-            if rec.kind != JOINT_BROKEN and (rec.a == slot or rec.b == slot):
-                ed.touch_joint(j)
-                ed.world.remove_joint(j)
-        ed.touch(handle)
-        ed.world.remove(handle)
+        for handle in hs:
+            if not ed.world.is_alive(handle):
+                continue  # named twice
+            var slot = unpack_body(handle).index()
+            for j in range(ed.world.joint_count()):
+                var rec = ed.world.joint_record(j)
+                if rec.kind != JOINT_BROKEN and (rec.a == slot or rec.b == slot):
+                    ed.touch_joint(j)
+                    ed.world.remove_joint(j)
+            ed.touch(handle)
+            ed.world.remove(handle)
         ed.commit()
         ed.prune_selection()
 
