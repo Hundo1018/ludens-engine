@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENTS.md](AGENTS.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (307 engine, 322 ludens-core at `f7ef15f7889c`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (309 engine, 322 ludens-core at `f7ef15f7889c`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -61,6 +61,7 @@ Read first:
 - [docs/rich-text.md](docs/rich-text.md): Lines with markup, variables and a typewriter reveal
 - [docs/save-games.md](docs/save-games.md): Save games (issue #122)
 - [docs/scene-format.md](docs/scene-format.md): Scene format v2 (design)
+- [docs/shortcuts.md](docs/shortcuts.md): Editor shortcuts and the unsupported-device page
 - [docs/spatial-audio.md](docs/spatial-audio.md): Spatial audio (issue #137, a sub-issue of #120)
 - [docs/spawning.md](docs/spawning.md): Object pools and spawning prefabs
 - [docs/staging.md](docs/staging.md): Staging cues and skipping
