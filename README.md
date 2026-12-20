@@ -413,8 +413,7 @@ one body would leave the field's range or while playing. An unset friction (-1 i
 world's default (0.5) and marked 預設. Commands: `select_many [add] h...`, `deselect [h]`, `set_body <field> <value>
 [h...]` and `nudge_body <field> <delta> [h...]` (on the selection when no handle is named; every value checked before
 the first body changes, one undo step; mass or static on a body a joint holds is refused; static 1 zeroes mass and
-velocities, static 0 gives mass 1). Search in the entity list waits for typed text to reach a `GameMode`: today only
-the console gets it.
+velocities, static 0 gives mass 1). Search in the entity list is not built: typed text reaches a `GameMode` since step 10c-0 (below), but no field of the entity list takes it yet.
 
 Measured (2026-12-14): `tests/editor_layout.mojo` 218 checks, `tests/editor_journal.mojo` 57. A box over 10007 bodies
 seen from above selects 9922 in 13 lines (longest 4000 bytes) and opens 屬性 over them, in 81 ms over its 33 frames
@@ -535,7 +534,7 @@ Exynos phone get `shell/web/unsupported.ts`: the reason (no wasm memory64, no We
 Measured: `tests/editor_layout.mojo` 362 checks (10007 bodies deleted by one key in 18.4 ms and restored by one undo; 2000 random key
 frames, no error), `tests/test_unsupported.mjs` 10, `editor-web-check` in Chrome: Ctrl+Z and Ctrl+Shift+Z change and restore the world
 hash, and an iPhone user agent without WebGPU shows the page on the first screen with 48 px buttons. Not done: search in the entity list
-(typed text reaches only the console), mouse wheel and right-drag, right-hand modifier keys.
+(a field for it is not built; see step 10c-0), mouse wheel and right-drag, right-hand modifier keys.
 
 Step 10a, the curve page (#10, #19; `editor/curve_view.mojo`): 更多 > 草稿與說明… > 曲線 opens a whole-panel page for the control points of
 `ed.curve` (the `curve.*` rows of the scene file). A top-down plot (x right, z down, y shown as a number) draws the Catmull-Rom curve through the
@@ -553,8 +552,17 @@ the sources that are allowed: the same signal, never a node downstream of this o
 (`graph_add`, `graph_wire`, `graph_set`, `graph_remove`), so it is a journal line and one undo step. `graph_wire <src>.<port> <dst>.<port>` is
 new: it replaces the edge into that input as one step and changes nothing if it fails. Every row and button is at least 56 dp tall, the list
 scrolls by a drag, and nothing edits while playing. Not done: a drawing of the nodes and edges (the page is a list, as a phone has no room for
-a wire diagram that a finger can hit), and typed values: the editor passes no typed text to panel pages, so a text parameter (the `name` of a
-`clip`) can only be set with `graph_set` from the console.
+a wire diagram that a finger can hit), and typed values, which step 10c-0 added: a text parameter (the `name` of a
+`clip`) has a text field now.
+
+Step 10c-0, typed text for the panel (#10, #8; `game/text.mojo`, `app/game_text.mojo`): `GameMode.text_input(typed, preedit, cursor)` gives a game the code
+points the system keyboard or an IME committed and the composition since the last frame, and `GameMode.text_want()` says whether a text field has focus and
+where its caret is; the shell opens, moves and closes its text input to match (`OsTextInput`, the hidden `<textarea>` on the web), and calls the
+imports only when the answer changed. The editor feeds both to `Ui.begin_frame_typed`, and while a field has focus the shortcuts stand still and
+Backspace, Delete, the arrows, Home, End and Enter edit it (`text_key_of`; `Home` and `End` joined the key names of `game/action_map.mojo`). A text
+parameter keeps what is typed as a draft and sends one `graph_set` when Enter is pressed, another place is tapped or the page is left, so a name is one
+journal line and one undo step, not one per letter; a space becomes `_`, as a value is one word of a line. Not done: search in the entity list (the
+first place that wants a field of its own), and an on-screen keyboard that pushes the page up (`Ui.set_keyboard` exists; the editor does not call it).
 
 ## Build and run
 

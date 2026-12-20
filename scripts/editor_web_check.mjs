@@ -520,6 +520,24 @@ if (touchScript) {
   if (!graphButtonsOk) problems.push(`graph: a row or button is shorter than 55 dp`);
   await shot('graph');
   console.log(`graph: ${JSON.stringify(gl)}`);
+  // step 10c: a clip's name typed with the system keyboard. The shell opens a hidden <textarea> where the field's caret is
+  // (os_text_input_start); the check inserts text into it as the IME would (CDP Input.insertText) and taps outside the field,
+  // which sends one graph_set.
+  c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 返回 from the blend's page (its weight is unset: no - and +)
+  c = await tap(...mid(c.ui.rects.graph_rows[0])); // clip 0's page
+  if (c.ui.rects.text.length !== 1) problems.push(`text: ${c.ui.rects.text.length} text fields on a clip's page`);
+  c = await tap(...mid(c.ui.rects.text[0]));
+  if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('text: a tap on the field did not ask for the keyboard');
+  const focused = await js(`document.activeElement ? document.activeElement.tagName : ''`);
+  if (focused !== 'TEXTAREA') problems.push(`text: the host's text input is ${JSON.stringify(focused)}, not a TEXTAREA`);
+  await send('Input.insertText', { text: 'run' });
+  await step();
+  c = await tap(...mid([c.ui.rects.graph_rows[0][0], c.ui.rects.graph_rows[0][1] + 150, 10, 10])); // elsewhere: the edit ends
+  if (!(await settle(`window.game.state().ui.text_wants === false`))) problems.push('text: leaving the field did not close the keyboard');
+  c = await state();
+  const nameSet = c.journal.filter((l) => l.startsWith('graph_set'));
+  if (JSON.stringify(nameSet) !== JSON.stringify(['graph_set 0 name run'])) problems.push(`text: journal ${JSON.stringify(nameSet)}`);
+  console.log(`text: ${JSON.stringify(nameSet)}`);
   c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);

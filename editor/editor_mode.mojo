@@ -76,7 +76,7 @@ from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
 from editor.shortcuts import (
     EDITOR_ACTIONS, SC_BRUSH, SC_COPY, SC_DELETE, SC_ESCAPE, SC_HELP, SC_MARQUEE, SC_PASTE, SC_PLAY, SC_REDO, SC_SELECT, SC_UNDO, shortcut_table,
-    shortcuts_of,
+    shortcuts_of, text_key_of,
 )
 from editor.draft import DRAFT_SUFFIX, Merged, draft_file, draft_payload, lineage_add, lineage_has, merge_scenes, read_draft, read_payload, resolve, text_hash
 from editor.scene_apply import apply_scene_text
@@ -94,6 +94,7 @@ from game.draw_item import DrawItem
 from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileRequest, FileResult
 from game.game_input import GameInput
 from game.mode import GameMode
+from game.text import TextWant
 from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
@@ -103,7 +104,7 @@ from ui.gesture import (
     DOUBLE_TAP, DRAG, DRAG_END, DRAG_START, GestureEvent, GestureRecognizer, LONG_PRESS, PINCH, PINCH_END, PINCH_START, TAP,
     TOUCH_CANCEL, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP,
 )
-from ui.immediate import KEY_NONE, Theme, Ui
+from ui.immediate import KEY_ENTER, KEY_NONE, Theme, Ui
 from ui.scroll import ScrollState
 from ui.scale import UiEnv
 
@@ -562,6 +563,15 @@ struct EditorMode(GameMode):
     var graph_scroll: ScrollState
     var graph_rows: List[Rect]  # the rows as last drawn (some may be scrolled out of view)
     var graph_buttons: List[Rect]  # the bottom buttons and a row's - and + as last drawn
+    var text_typed: List[Int]  # code points committed since the last frame (`text_input`), given to the first `Ui` frame
+    var text_preedit: String  # the IME's composition
+    var text_cursor: Int
+    var text_key: Int  # the editing key (KEY_BACKSPACE ...) of this frame, given to the first `Ui` frame
+    var text_want_now: TextWant  # what the last frame's focused text field asked of the host
+    var text_draft: String  # a text parameter being typed: nothing is sent to the journal until Enter or the field loses focus
+    var text_draft_key: String  # which one: "<node id> <key>", empty when none
+    var text_rects: List[Rect]  # the text fields as last drawn (a test taps them)
+    var text_row_drawn: Bool  # a text parameter row was drawn this frame: when none was, a draft is sent
     var curve_dots: List[Rect]  # the control points as drawn, one square each
     var curve_rects: List[Rect]  # the page's buttons as last drawn: prev, next, add, remove, axis, minus, plus, step; then the plot
     var merge: Merged
@@ -667,6 +677,15 @@ struct EditorMode(GameMode):
         self.graph_scroll = ScrollState()
         self.graph_rows = List[Rect]()
         self.graph_buttons = List[Rect]()
+        self.text_typed = List[Int]()
+        self.text_preedit = String()
+        self.text_cursor = 0
+        self.text_key = KEY_NONE
+        self.text_want_now = TextWant()
+        self.text_draft = String()
+        self.text_draft_key = String()
+        self.text_rects = List[Rect]()
+        self.text_row_drawn = False
         self.seg_ms = List[Float64](length=HEAT_FRAMES * SEG_COUNT, fill=0.0)
         self.seg_at = 0
         self.seg_frames = 0
@@ -1388,6 +1407,16 @@ struct EditorMode(GameMode):
             _ = self.gesture_log.pop(0)
         self.gesture_log.append(text^)
 
+    def text_input(mut self, typed: List[Int], preedit: String, cursor: Int):
+        """Typed text for the panel's text fields (game/text.mojo): kept for the next `Ui` frame."""
+        for cp in typed:
+            self.text_typed.append(cp)
+        self.text_preedit = preedit
+        self.text_cursor = cursor
+
+    def text_want(self) -> TextWant:
+        return self.text_want_now.copy()
+
     def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         var p = input.pointer
         if p.width > 0 and p.height > 0:
@@ -1403,7 +1432,10 @@ struct EditorMode(GameMode):
             self.close_popup()
             self._controls(PointerSample(-1, -1, False, False))
             return
-        self.run_shortcuts(input)
+        if self.text_want_now.wants:
+            self.text_key = text_key_of(input)  # a text field has focus: keys edit it, the shortcuts stand still
+        else:
+            self.run_shortcuts(input)
         for e in input.touches:
             if e.id == self.ui_finger:
                 var up = e.phase == TOUCH_UP or e.phase == TOUCH_CANCEL
@@ -1505,6 +1537,8 @@ struct EditorMode(GameMode):
         self.mat_rects = List[Rect]()
         self.graph_rows = List[Rect]()
         self.graph_buttons = List[Rect]()
+        self.text_rects = List[Rect]()
+        self.text_row_drawn = False
         self.curve_rects = List[Rect]()
         self.curve_dots = List[Rect]()
         self.field_rects = List[Rect]()
@@ -1515,7 +1549,10 @@ struct EditorMode(GameMode):
         var lay = self.layout.copy()
         var k = lay.k
         self.ui.theme.font_size = TEXT_DP * k * max(self.env.text_scale, Float32(0.5))
-        self.ui.begin_frame(s.x, s.y, s.down, KEY_NONE)
+        self.ui.compose(self.text_preedit, self.text_cursor)
+        self.ui.begin_frame_typed(s.x, s.y, s.down, self.text_key, self.text_typed)
+        self.text_typed = List[Int]()  # a second `_controls` in the same step must not type it again
+        self.text_key = KEY_NONE
         if s.cancel:
             self.ui.cancel_pointer()
         if lay.portrait or lay.width <= 0:
@@ -1570,7 +1607,11 @@ struct EditorMode(GameMode):
                 self._hit_list(k)
             else:
                 self._menu(k)
+        if not self.text_row_drawn and self.text_draft_key.byte_length() > 0:
+            self._commit_text_draft()  # the page was left with a name half typed
         self.ui.end_frame()
+        var tr = self.ui.text_input_rect()
+        self.text_want_now = TextWant(self.ui.wants_text(), tr.x, tr.y, tr.w, tr.h)
         self._keep_overlay()
 
     def _keep_overlay(mut self):
@@ -2455,6 +2496,11 @@ struct EditorMode(GameMode):
             var numeric = False
             var cur = Float64(0)
             if self.graph_mode == GM_NODE and keys[i].startswith("param "):
+                var tk = String(keys[i][byte=6:])
+                var nk = g.nodes[g.node_index(self.graph_sel)].kind
+                if gt.is_text_param(nk, tk):
+                    self._graph_text_row(g, r, tk, busy, k)
+                    continue
                 var pv = param_value(g, self.graph_sel, String(keys[i][byte=6:]))
                 try:
                     cur = Float64(pv)
@@ -2561,6 +2607,42 @@ struct EditorMode(GameMode):
             self.graph_mode = GM_NODE
             self.graph_scroll = ScrollState()
             self._log_click("graph wire " + key)
+
+    def _graph_text_row(mut self, g: Graph, r: Rect, key: String, busy: Bool, k: Float32) raises:
+        """A text parameter (the `name` of a clip): the key, then a text field. What is typed stays a draft; Enter, or leaving
+        the field, sends one `graph_set`, so a name is one journal line and one undo step, not one per letter. A space
+        becomes `_`: a value is one word in a `graph_set` line."""
+        var id = String(self.graph_sel) + " " + key
+        var cur = param_value(g, self.graph_sel, key)
+        var shown = self.text_draft if self.text_draft_key == id else cur
+        var half = (r.w - 6 * k) * 0.35
+        self.graph_rows.append(Rect(r.x, r.y, half, r.h))
+        self.ui.label(Rect(r.x, r.y, half, r.h), key)
+        var field = Rect(r.x + half + 6 * k, r.y, r.w - half - 6 * k, r.h)
+        self.text_rects.append(field)
+        var next = self.ui.text_field(field, shown, not busy)
+        self.text_row_drawn = True
+        var at = next.replace(" ", "_")
+        if at != shown:
+            self.text_draft = at
+            self.text_draft_key = id
+        if self.text_draft_key == id:
+            var elsewhere = self.ui.pressed() and not field.contains(self.ui.mx, self.ui.my)
+            if self.ui.key == KEY_ENTER or elsewhere or not self.ui.wants_text():
+                self._commit_text_draft()
+                self.ui.focus = -1  # the field is done: the host's keyboard closes
+
+    def _commit_text_draft(mut self) raises:
+        """Send the text parameter being typed as one `graph_set`, when it changed and is not empty, and drop the draft."""
+        if self.text_draft_key.byte_length() > 0:
+            var parts = self.text_draft_key.split(" ")
+            if len(parts) == 2 and self.text_draft.byte_length() > 0:
+                var cur = param_value(self.ed.graph, Int(parts[0]), String(parts[1]))
+                if self.text_draft != cur:
+                    self.ed.request("graph_set " + String(parts[0]) + " " + String(parts[1]) + " " + self.text_draft)
+                    self._log_click("graph text " + String(parts[1]))
+        self.text_draft = String()
+        self.text_draft_key = String()
 
     def _curve(mut self, lay: A2Layout) raises:
         """曲線: the control points as a top-down plot (x right, z down) with the spline through them. A finger on a point
@@ -2978,7 +3060,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.filter_open else "false")
         out += String(',"heat_open":') + ("true" if self.heat_open else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"graph_open":') + ("true" if self.graph_open else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.curve_open else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"graph_open":') + ("true" if self.graph_open else "false") + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.curve_open else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -3027,7 +3109,7 @@ struct EditorMode(GameMode):
         out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
         out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
         out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
-        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"graph_rows":') + _rects(self.graph_rows) + String(',"graph_buttons":') + _rects(self.graph_buttons) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
+        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"graph_rows":') + _rects(self.graph_rows) + String(',"graph_buttons":') + _rects(self.graph_buttons) + String(',"text":') + _rects(self.text_rects) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])

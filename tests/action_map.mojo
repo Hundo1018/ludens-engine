@@ -51,6 +51,7 @@ def main() raises:
     # --- the editor's keys (step 9): the web table (shell/web/keys.ts) has the same codes
     c.ok(key_code("Delete") == 261 and key_code("F5") == 294 and key_code("MetaLeft") == 343, "Delete 261, F5 294, MetaLeft 343 (GLFW codes)")
     c.ok(key_name(261) == "Delete" and key_name(294) == "F5" and key_name(343) == "MetaLeft", "and back to their names")
+    c.ok(key_code("Home") == 268 and key_code("End") == 269 and key_name(268) == "Home" and key_name(269) == "End", "Home 268 and End 269, as in shell/web/keys.ts")
 
     # --- the asset: the file on disk is the text the game embeds, and it parses
     var m = demo()
