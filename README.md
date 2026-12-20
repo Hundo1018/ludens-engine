@@ -543,7 +543,18 @@ points (`sample_curve`, the engine's own evaluation); a finger on a point drags 
 is new for each drag). Every move also has a button that needs no drag: 前一點 / 後一點 choose a point, 軸 chooses x, y or z, 步 chooses 0.1, 0.5
 or 2 m, - and + nudge, 加點 inserts after the chosen point (halfway to the next, or 1 m further along the last segment), 刪除 removes it. All
 eight buttons are at least 56 x 56 dp at every density; nothing edits while playing. Not done: tangent handles (the spline has none), the
-other graph editors (node graph, material graph, dialogue graph, event sheet: step 10b onwards), the curve as an asset of its own.
+other graph editors (material graph, dialogue graph, event sheet: step 10c), the curve as an asset of its own.
+
+Step 10b, the node graph page (#10, #19; `editor/graph_view.mojo`): 更多 > 草稿與說明… > 編輯頁… > 節點圖 opens a whole-panel page for the graph
+of the chosen type (`graph_type`; the animation graph declares `clip`, `blend2`, `param` and `output`). The list shows one row per node, the
+number of problems (`validate`) with up to six lines, 加節點 and 類型. A node page lists each input as `a ← 0.out` and each parameter; a
+number is changed with - and + (0.1 a step, rounded to 2 decimals), and an unset one is set to 0 by a tap. Choosing an input opens a list of
+the sources that are allowed: the same signal, never a node downstream of this one (`source_choices`), plus 不接. Every change is a command
+(`graph_add`, `graph_wire`, `graph_set`, `graph_remove`), so it is a journal line and one undo step. `graph_wire <src>.<port> <dst>.<port>` is
+new: it replaces the edge into that input as one step and changes nothing if it fails. Every row and button is at least 56 dp tall, the list
+scrolls by a drag, and nothing edits while playing. Not done: a drawing of the nodes and edges (the page is a list, as a phone has no room for
+a wire diagram that a finger can hit), and typed values: the editor passes no typed text to panel pages, so a text parameter (the `name` of a
+`clip`) can only be set with `graph_set` from the console.
 
 ## Build and run
 

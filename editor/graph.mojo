@@ -40,10 +40,31 @@ struct KindDef(Copyable, Movable):
 struct GraphType(Copyable, Movable):
     var name: String
     var kinds: List[KindDef]
+    var param_kinds: List[String]  # `add_param`: the kind of each declared parameter, parallel to `param_keys`
+    var param_keys: List[String]
 
     def __init__(out self, name: String):
         self.name = name
         self.kinds = List[KindDef]()
+        self.param_kinds = List[String]()
+        self.param_keys = List[String]()
+
+    def add_param(mut self, kind: String, key: String) raises:
+        """Declare that nodes of `kind` take the parameter `key` (the editor's node page offers it before it is set)."""
+        if self.find(kind) < 0:
+            raise Error("graph type `" + self.name + "`: parameter `" + key + "` for unregistered kind `" + kind + "`")
+        for i in range(len(self.param_kinds)):
+            if self.param_kinds[i] == kind and self.param_keys[i] == key:
+                raise Error("graph type `" + self.name + "`: kind `" + kind + "` declares parameter `" + key + "` twice")
+        self.param_kinds.append(kind)
+        self.param_keys.append(key)
+
+    def params_of(self, kind: String) -> List[String]:
+        var out = List[String]()
+        for i in range(len(self.param_kinds)):
+            if self.param_kinds[i] == kind:
+                out.append(self.param_keys[i])
+        return out^
 
     def add_kind(mut self, name: String, ins: List[PortDef], outs: List[PortDef]) raises:
         if self.find(name) >= 0:

@@ -86,6 +86,34 @@ struct GraphConnect(Command):
         ed.graph_commit(g^)
 
 
+struct GraphWire(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "graph_wire"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_graph"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """graph_wire <node>.<port> <node>.<port>: connect an output to an input, replacing the edge that fed that input
+        (what a tap on an input's source does); one undo step, and a failing command leaves the graph as it was."""
+        if len(args) != 2:
+            raise Error("graph_wire: expected <node>.<port> <node>.<port>")
+        var a = _port(args[0], "source")
+        var b = _port(args[1], "target")
+        var g = ed.graph.copy()
+        for e in g.edges:
+            if e.dst == b[0] and e.dst_port == b[1]:
+                g.disconnect(b[0], b[1])
+                break
+        g.connect(a[0], a[1], b[0], b[1])
+        ed.graph_commit(g^)
+
+
 struct GraphDisconnect(Command):
     def __init__(out self):
         pass

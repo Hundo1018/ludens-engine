@@ -23,7 +23,7 @@ from editor.hotspot import heat_report
 from editor.editor_mode import (
     MAT_BUTTONS, MAT_COLOR_MINUS, MAT_DELETE, MAT_KIND, MAT_LAYER_MINUS, MAT_NEW, MAT_NEXT, MAT_PREV, MAT_ROUGH_MINUS,
 )
-from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
+from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_PAGES, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash, scene_text_of
 from editor.builtin import body_field, body_value
@@ -34,6 +34,8 @@ from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileResult
 from editor.report import REPORT_SUFFIX
 from editor.draft import DRAFT_SUFFIX
 from editor.curve_view import PlotView, fit_view, to_plot
+from editor.command import StandardGraphs
+from editor.graph_view import param_value, source_text
 from game.action_map import InputFrame, key_code
 from game.controls import Controls
 from game.game_input import GameInput, PointerState
@@ -669,7 +671,10 @@ def curve_module(mut c: Check) raises:
     _more_row(r, 2)
     var at = row_at(r, 4)
     r.tap(at[0], at[1])
-    c.ok(r.mode.curve_open and r.mode.panel_open and not r.mode.help_open, "更多 > 草稿與說明… > 曲線 opens the curve page")
+    c.ok(r.mode.pop == POP_PAGES, "更多 > 草稿與說明… > 編輯頁… lists the pages")
+    at = row_at(r, 0)
+    r.tap(at[0], at[1])
+    c.ok(r.mode.curve_open and r.mode.panel_open and not r.mode.help_open, "…> 曲線 opens the curve page")
     r.frames(2)
     c.ok(len(r.mode.curve_rects) == 9, "the page drew its 8 buttons and the plot")
     var k = r.mode.layout.k
@@ -760,6 +765,204 @@ def curve_module(mut c: Check) raises:
     for i in range(400):
         m.key("KeyZ", ctrl=True)
     c.ok(len(m.mode.ed.curve) == 0, "400 undos: the curve is empty again (" + String(len(m.mode.ed.curve)) + " points)")
+
+
+def bring(mut r: Run, i: Int) raises -> Tuple[Float32, Float32]:
+    """The middle of graph row `i`, after dragging the list until the whole row is inside the scrolling area."""
+    var k = r.mode.layout.k
+    var content = r.mode.layout.content
+    var bottom = content.y + content.h - 62 * k  # above the bottom button row
+    var top = content.y + 32 * k
+    for _ in range(12):
+        var row = r.mode.graph_rows[i]
+        if row.y + row.h <= bottom and row.y >= top:
+            break
+        var x = content.x + content.w / 2
+        if row.y + row.h > bottom:
+            drag(r, x, bottom - 10 * k, x, bottom - 90 * k, steps=8)
+        else:
+            drag(r, x, top + 10 * k, x, top + 90 * k, steps=8)
+    return center(r.mode.graph_rows[i])
+
+
+def graph_module(mut c: Check) raises:
+    print("module, step 10b: the node graph page")
+    var r = Run()
+    r.frames(2)
+    _more_row(r, 2)
+    var at = row_at(r, 4)
+    r.tap(at[0], at[1])
+    at = row_at(r, 1)
+    r.tap(at[0], at[1])
+    c.ok(r.mode.graph_open and r.mode.panel_open and not r.mode.curve_open and r.mode.graph_mode == 0, "…> 節點圖 opens the graph page on its list")
+    r.frames(2)
+    var k = r.mode.layout.k
+    # no type yet: 加節點 is off, 選類型 lists the types
+    var btn = r.mode.graph_buttons.copy()
+    c.ok(len(btn) == 2, "the list has two buttons: 加節點 and 選類型")
+    var ty = center(btn[1])
+    r.tap(ty[0], ty[1])
+    c.ok(r.mode.graph_mode == 4 and len(r.mode.graph_rows) >= 1, "選類型 lists the registered types")
+    var row0 = center(r.mode.graph_rows[0])
+    r.tap(row0[0], row0[1])
+    c.ok(r.mode.ed.graph.type_name == "animation" and r.mode.graph_mode == 0, "the first type, animation, is set (graph_type) and the list is back")
+    # add: clip, clip, blend2, output
+    var kinds = List[Int]()
+    kinds.append(0)
+    kinds.append(0)
+    kinds.append(1)
+    kinds.append(4)
+    for ki in kinds:
+        btn = r.mode.graph_buttons.copy()
+        var add = center(btn[0])
+        r.tap(add[0], add[1])
+        c.ok(r.mode.graph_mode == 2, "加節點 lists the kinds")
+        var kr = bring(r, ki)
+        r.tap(kr[0], kr[1])
+        c.ok(r.mode.graph_mode == 1, "a kind adds the node and opens its page")
+        var back = center(r.mode.graph_buttons[0])
+        r.tap(back[0], back[1])
+    c.ok(len(r.mode.ed.graph.nodes) == 4 and r.mode.ed.graph.nodes[2].kind == "blend2" and r.mode.ed.graph.nodes[3].id == 3, "four nodes: 2 clips, a blend, the output (ids 0..3)")
+    # wire the blend (node 2): a <- 0.out, b <- 1.out
+    var n2 = center(r.mode.graph_rows[2])
+    r.tap(n2[0], n2[1])
+    c.ok(r.mode.graph_mode == 1 and r.mode.graph_sel == 2, "a row opens that node")
+    var in_a = center(r.mode.graph_rows[0])
+    r.tap(in_a[0], in_a[1])
+    c.ok(r.mode.graph_mode == 3 and len(r.mode.graph_rows) == 3, "an input lists 不接 and the two clips (" + String(len(r.mode.graph_rows)) + " rows)")
+    var pick = center(r.mode.graph_rows[1])
+    r.tap(pick[0], pick[1])
+    c.ok(source_text(r.mode.ed.graph, 2, "a") == "0.out" and r.mode.graph_mode == 1, "a source row wires it (graph_wire) and returns to the node")
+    in_a = center(r.mode.graph_rows[1])
+    r.tap(in_a[0], in_a[1])
+    pick = center(r.mode.graph_rows[2])
+    r.tap(pick[0], pick[1])
+    c.ok(source_text(r.mode.ed.graph, 2, "b") == "1.out", "b is fed by 1.out")
+    # rewiring a is one undo step
+    var steps = len(r.mode.ed.order)
+    in_a = center(r.mode.graph_rows[0])
+    r.tap(in_a[0], in_a[1])
+    pick = center(r.mode.graph_rows[2])
+    r.tap(pick[0], pick[1])
+    c.ok(source_text(r.mode.ed.graph, 2, "a") == "1.out" and len(r.mode.ed.order) == steps + 1, "rewiring a to 1.out: one step")
+    r.key("KeyZ", ctrl=True)
+    c.ok(source_text(r.mode.ed.graph, 2, "a") == "0.out", "one Ctrl+Z puts 0.out back")
+    # 不接
+    in_a = center(r.mode.graph_rows[0])
+    r.tap(in_a[0], in_a[1])
+    pick = center(r.mode.graph_rows[0])
+    r.tap(pick[0], pick[1])
+    c.ok(source_text(r.mode.ed.graph, 2, "a") == "—", "不接 disconnects")
+    r.key("KeyZ", ctrl=True)
+    # a parameter: unset, a tap sets 0, then - and + nudge by 0.1
+    var wrow = r.mode.graph_rows[2]
+    var wc = center(wrow)
+    r.tap(wc[0], wc[1])
+    c.ok(param_value(r.mode.ed.graph, 2, "weight") == "0", "an unset parameter: a tap sets 0")
+    r.frames(2)
+    var plus = center(r.mode.graph_buttons[1])
+    r.tap(plus[0], plus[1])
+    r.tap(plus[0], plus[1])
+    c.ok(param_value(r.mode.ed.graph, 2, "weight") == "0.2", "+ twice: 0.2 without float noise (" + param_value(r.mode.ed.graph, 2, "weight") + ")")
+    var minus = center(r.mode.graph_buttons[0])
+    r.tap(minus[0], minus[1])
+    c.ok(param_value(r.mode.ed.graph, 2, "weight") == "0.1", "- once: 0.1 (" + param_value(r.mode.ed.graph, 2, "weight") + ")")
+    # the output, and the graph is valid
+    var back = center(r.mode.graph_buttons[2])
+    r.tap(back[0], back[1])
+    var n3 = center(r.mode.graph_rows[3])
+    r.tap(n3[0], n3[1])
+    var pose = center(r.mode.graph_rows[0])
+    r.tap(pose[0], pose[1])
+    var from_blend = r.mode.graph_rows[3]
+    c.ok(len(r.mode.graph_rows) == 4, "the output's pose takes 2 clips and the blend, and 不接 (" + String(len(r.mode.graph_rows)) + " rows)")
+    pick = center(r.mode.graph_rows[3])
+    r.tap(pick[0], pick[1])
+    c.ok(len(StandardGraphs.problems(r.mode.ed.graph)) == 0, "the graph built by taps has no problems")
+    # every button and row the page drew is at least 55 dp tall
+    var small = 0
+    for rr in r.mode.graph_buttons:
+        if rr.h < 55 * k:
+            small += 1
+    for rr in r.mode.graph_rows:
+        if rr.h < 55 * k:
+            small += 1
+    c.ok(small == 0, "rows and buttons at least 55 dp tall (" + String(small) + " smaller)")
+    # a node deleted from its page
+    back = center(r.mode.graph_buttons[0])
+    r.tap(back[0], back[1])
+    var n0 = center(r.mode.graph_rows[0])
+    r.tap(n0[0], n0[1])
+    var rm = center(r.mode.graph_buttons[1])
+    r.tap(rm[0], rm[1])
+    c.ok(r.mode.ed.graph.node_index(0) < 0 and r.mode.graph_mode == 0 and len(r.mode.ed.graph.nodes) == 3, "刪除節點 removes node 0 and its edges, and the list is back")
+    r.key("KeyZ", ctrl=True)
+    c.ok(r.mode.ed.graph.node_index(0) >= 0, "one undo brings it back")
+    # undo while a node's page is open: the page falls back to the list
+    var nn = center(r.mode.graph_rows[3])
+    r.tap(nn[0], nn[1])
+    c.ok(r.mode.graph_mode == 1, "node page open")
+    for _ in range(40):
+        r.key("KeyZ", ctrl=True)
+    r.frames(2)
+    c.ok(r.mode.graph_mode == 0 and len(r.mode.ed.graph.nodes) == 0, "after undoing every step the node is gone and the page shows the list")
+    # play blocks edits
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    r.frames(2)
+    var before = len(r.mode.ed.graph.nodes)
+    var ab = center(r.mode.graph_buttons[0])
+    r.tap(ab[0], ab[1])
+    c.ok(len(r.mode.ed.graph.nodes) == before and r.mode.graph_mode == 0, "while playing, 加節點 does nothing")
+    r.tap(play[0], play[1])
+    r.frames(2)
+    # a long graph: 80 nodes in a chain, the list scrolls, a row far down opens that node
+    var big = Run()
+    big.frames(2)
+    _ = big.mode.line("graph_type animation")
+    for i in range(80):
+        _ = big.mode.line("graph_add " + String(i) + " blend2")
+    for i in range(79):
+        _ = big.mode.line("graph_wire " + String(i) + ".out " + String(i + 1) + ".a")
+    big.mode.open_graph()
+    big.frames(3)
+    var seen = len(big.mode.graph_rows)
+    c.ok(seen == 80, "80 rows are laid out (" + String(seen) + ")")
+    var panel = big.mode.layout.content
+    var first = big.mode.graph_rows[0]
+    drag(big, panel.x + panel.w / 2, panel.y + panel.h * 0.8, panel.x + panel.w / 2, panel.y + 30)
+    c.ok(big.mode.graph_rows[0].y < first.y - 20, "a vertical drag scrolls the list (" + String(first.y - big.mode.graph_rows[0].y) + " px)")
+    var vis = 0
+    for rr in big.mode.graph_rows:
+        if rr.y >= panel.y + 30 and rr.y + rr.h <= panel.y + panel.h - 56 * k:
+            vis += 1
+    c.ok(vis >= 2, "rows are visible after scrolling (" + String(vis) + ")")
+    # a storm of taps and drags over the page, then undo everything: no error, an empty graph
+    var m = Run()
+    m.frames(2)
+    m.mode.open_graph()
+    _ = m.mode.line("graph_type animation")
+    m.frames(2)
+    var seed = 4242
+    for i in range(1500):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        var x = Float32(m.mode.layout.panel.x) + Float32(seed % 347)
+        var y = Float32(60 + (seed // 400) % 320)
+        var targets = len(m.mode.graph_rows) + len(m.mode.graph_buttons)
+        if (seed // 4096) % 4 != 0 and targets > 0:  # three taps in four go to a row or a button the page drew
+            var pick = (seed // 65536) % targets
+            var rc = m.mode.graph_rows[pick] if pick < len(m.mode.graph_rows) else m.mode.graph_buttons[pick - len(m.mode.graph_rows)]
+            x = rc.x + rc.w / 2
+            y = rc.y + rc.h / 2
+        if i % 11 == 0:
+            drag(m, x, y, x, y - Float32(seed % 120))
+        else:
+            m.tap(x, y)
+    var made = len(m.mode.ed.graph.nodes)
+    c.ok(made >= 1, "1500 taps on the page's own rows and buttons, some drags: no error, " + String(made) + " nodes, " + String(len(m.mode.ed.graph.edges)) + " edges made")
+    for i in range(900):
+        m.key("KeyZ", ctrl=True)
+    c.ok(len(m.mode.ed.graph.nodes) == 0, "900 undos: the graph is empty again (" + String(len(m.mode.ed.graph.nodes)) + " nodes)")
 
 
 def big_list(mut c: Check) raises:
@@ -1823,6 +2026,7 @@ def main() raises:
     assets_module(c)
     material_module(c)
     curve_module(c)
+    graph_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)
