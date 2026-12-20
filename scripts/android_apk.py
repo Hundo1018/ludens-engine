@@ -247,14 +247,17 @@ def make_anr(adb: str, secs: int = 40) -> str | None:
     if not pid:
         return None
     sh([adb, "shell", "su", "0", "kill", "-STOP", pid[0]])
-    t0 = time.time()
-    while time.time() - t0 < secs:
-        subprocess.run([adb, "shell", "input", "keyevent", "KEYCODE_A"], capture_output=True, check=False, timeout=30)
-        if any(p == pkg for _, p in error_dialogs(adb)):
-            return pkg
+    # `input keyevent` waits until the frozen window takes the key, which it never does: not waited for here
+    key = subprocess.Popen([adb, "shell", "input", "keyevent", "KEYCODE_A"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+    t0, made = time.time(), None
+    while time.time() - t0 < secs and not made:
         time.sleep(2)
-    subprocess.run([adb, "shell", "su", "0", "kill", "-CONT", pid[0]], capture_output=True, check=False)
-    return None
+        made = pkg if any(p == pkg for _, p in error_dialogs(adb)) else None
+    key.kill()
+    if not made:
+        subprocess.run([adb, "shell", "su", "0", "kill", "-CONT", pid[0]], capture_output=True, check=False)
+    return made
 
 
 def fetch(url: str, dest: Path, algo: str, digest: str) -> Path:
