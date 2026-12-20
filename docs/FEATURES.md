@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (72 modules)
+### game (73 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -78,6 +78,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/telemetry_host.mojo` | Telemetry and crash reports run by the shell (ludens-engine #147, docs/telemetry.md): what `app/main.mojo` does each frame with `platform/telemetry.mojo` and `platform/crash_report.mojo`, in one place a native test ca... | TelemetryHost, put_input | AGENTS.md, docs/telemetry.md | tests/telemetry_host.mojo |
 | `game/telemetry_out.mojo` | What a game hands the shell's telemetry each step (ludens-engine #147, docs/telemetry.md): gameplay events and crash log lines, through `GameMode.telemetry` (game/mode.mojo). | TelemetryOut | AGENTS.md, docs/telemetry.md |  |
 | `game/terrain.mojo` | Terrain on the CPU side (#140): the height grid the renderer draws, its chunks, their level of detail and the stitched vertex of every chunk at every level. | ChunkRecord, TerrainField, log2_exact | README.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/terrain.mojo, tests/terrain_native.mojo |
+| `game/text.mojo` | Typed text for a game (ludens-engine #10, #8; step 10c of the editor plan): what the user types or composes with the system keyboard or an IME reaches a text field of the game's UI, and the game says where its caret i... | TextWant | README.md, AGENTS.md, docs/platform.md |  |
 | `game/tilemap.mojo` | Tilemaps (#191): grids of atlas frames drawn by the sprite pass, autotiling, and collision rectangles for ludens-core. | Tile, TileLayer, TileMap, TileRect, TileSet, add_to_world (+6) | AGENTS.md, docs/2d.md | tests/scene2d_native.mojo, tests/sprites_native.mojo, tests/tilemap.mojo |
 | `game/touch.mojo` | Raw touches from the shell to the game, one event per finger change (step 2 of the A2 editor plan, #10). | ScriptedTouch, TouchQueue, parse_touch_script | AGENTS.md, docs/input.md | tests/editor_layout.mojo, tests/editor_touch.mojo |
 | `game/trails.mojo` | Trails and ribbons on the CPU (#140): a strip of points left behind a moving thing (a weapon swing, a tyre mark, a missile), each point with a width and a colour that follow its age. | Trail, TrailStyle, TrailSystem | README.md, AGENTS.md, docs/rendering-tier2.md | tests/decals_trails.mojo, tests/tier2_native.mojo |
@@ -149,7 +150,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (148 modules)
+### app (149 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -191,6 +192,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/game_loop_parity.mojo` | Native / wasm64 parity probe for the game loop (#126, game/game_loop.mojo): 5000 frames of uneven frame times (about 1/240 .. | game_loop_parity_run, main, run |  |  |
 | `app/game_parity.mojo` | The scripted run `scripts/game_same.py` compares: native prints the numbers, the wasm64 app produces the same ones through its `app_*` exports (D held for 240 frames, Space pressed on frame 10). | main | README.md |  |
 | `app/game_services.mojo` | The host side of `GameMode.service_requests` / `service_results` (game/services.mojo, docs/store-ads.md "From a game"): sends the game's requests through `os_svc_request` and gives it the answers the router (app/os_ro... | GameServiceHost | AGENTS.md, docs/store-ads.md |  |
+| `app/game_text.mojo` | The host side of `GameMode.text_input` / `text_want` (game/text.mojo): opens the system text input where the game's focused text field has its caret and gives the game what the user commits or composes, over `app/os_t... | GameTextHost | README.md, AGENTS.md, docs/platform.md |  |
 | `app/gbuffer.mojo` | Pass lists and materials that draw surface data instead of a lit colour: what `Aux[...]` (app/render_pass.mojo) puts in the aux target for the post stages, and the outline hull. | MatAlbedoOut, MatHull, MatNormalOut, MatNothing | docs/PIPELINES.md | tests/custom_pipeline_native.mojo |
 | `app/gpu_blend.mojo` | Blend and cull modes for the passes that build their own pipeline descriptor (mesh, wire, strokes). | blend_state, cull_mode, pulled_pipeline |  |  |
 | `app/gpu_bytes.mojo` | Bytes a GPU texture occupies, for the frame counters (app/frame_stats.mojo `CTR_TEXTURE_BYTES`). | bytes_per_texel, mip_chain_texels, texture_bytes | docs/frame-budgets.md |  |
@@ -342,7 +344,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `editor/scene_file.mojo` | A scene as the text `ludens` reads and writes: the world's rows (`embed.scene_io`), then the editor's own rows (event sheet, assets, curve, node graph; editor/scene_text.mojo). | scene_hash, scene_text_of | README.md | tests/editor_draft.mojo, tests/editor_journal.mojo, tests/editor_layout.mojo |
 | `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines, scene_asset_rows (+7) | README.md, docs/scene-format.md | tests/editor_material.mojo, tests/editor_reload.mojo, tests/editor_scene_rows.mojo |
 | `editor/shelf.mojo` | The open scene's imported assets (ludens-engine #12, editor step 6a): the sources, their import settings and their artifacts, built by the same `editor.assets.AssetDb` and importers (`editor.importers.BuiltinImporters... | Blob, KnownKey, Shelf, ShelfSource, ShelfState, ShelfStep (+10) | README.md, AGENTS.md | tests/editor_shelf.mojo |
-| `editor/shortcuts.mojo` | Desktop shortcuts of the editor module (#10 step 9): the keys are actions of the module's own map (`docs/input.md`), and each action is one line a button of the A2 screen sends too, so the journal of a key and of a ta... | Shortcut, shortcut_table, shortcuts_of | README.md, AGENTS.md, docs/shortcuts.md |  |
+| `editor/shortcuts.mojo` | Desktop shortcuts of the editor module (#10 step 9): the keys are actions of the module's own map (`docs/input.md`), and each action is one line a button of the A2 screen sends too, so the journal of a key and of a ta... | Shortcut, shortcut_table, shortcuts_of, text_key_of | README.md, AGENTS.md, docs/shortcuts.md |  |
 | `editor/state.mojo` | The editor's state: the world being edited and its undo history (ludens-engine #6, #10). | Editor, KeptValue, PlayTune, ReplayMark, with_field | README.md | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_draft.mojo |
 
 ## ludens-core
