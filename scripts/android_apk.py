@@ -179,6 +179,87 @@ def dump_logcat(adb: str, *filters: str) -> str:
     return r.stdout
 
 
+# An "isn't responding" or "has stopped" dialog of another app covers the game and takes its taps and keys (#425:
+# PR #422's run 50565928612, "Pixel Launcher isn't responding" already up when the app started, 0 inputs reached it).
+# hide_error_dialogs=1 only keeps new dialogs from opening (ActivityTaskManagerService.updateShouldShowDialogsLocked);
+# one that a fresh emulator opened while booting stays. own_focus closes it by stopping the app it names, and waits
+# until the game's window has the focus. FOCUS_FIX False (--no-focus-fix) leaves this out, for the --anr-probe count.
+FOCUS_FIX = True
+ERROR_DIALOG = re.compile(r"Window\{\w+ u\d+ (Application Not Responding|Application Error): ([\w.]+)\}")
+FOCUS = re.compile(r"mCurrentFocus=(?:Window\{\w+ u\d+ ([^}]*)\}|null)")
+
+
+def error_dialogs(adb: str) -> list[tuple[str, str]]:
+    """The error dialogs on screen now: (kind, package) from the window list."""
+    out = subprocess.run([adb, "shell", "dumpsys", "window", "windows"], capture_output=True, text=True,
+                         errors="replace", check=False).stdout
+    return sorted(set(ERROR_DIALOG.findall(out)))
+
+
+def current_focus(adb: str) -> str:
+    out = subprocess.run([adb, "shell", "dumpsys", "window"], capture_output=True, text=True, errors="replace",
+                         check=False).stdout
+    m = FOCUS.search(out)
+    return (m.group(1) or "null") if m else "?"
+
+
+def own_focus(adb: str, why: str, notes: list[str], secs: int = 20) -> bool:
+    """Before a tap or key: no other app's error dialog on screen and the game's window focused. An error dialog of
+    this app is the app's own failure: noted, left on screen. Each dialog closed and each wait is a line in notes."""
+    if not FOCUS_FIX:
+        return True
+    t0 = time.time()
+    while True:
+        for kind, pkg in error_dialogs(adb):
+            if pkg == APP_ID:
+                notes.append(f"{why}: this app's own '{kind}' dialog")
+                return False
+            # stopping the process closes its dialogs (AppErrors); the home app restarts by itself when needed
+            subprocess.run([adb, "shell", "am", "force-stop", pkg], capture_output=True, check=False)
+            notes.append(f"{why}: '{kind}: {pkg}' covered the app; stopped {pkg}")
+            print(f"  focus: {notes[-1]}", flush=True)
+        focus = current_focus(adb)
+        if APP_ID in focus:
+            return True
+        if time.time() - t0 > secs:
+            notes.append(f"{why}: the focus stayed on {focus!r} for {secs} s")
+            print(f"  focus: {notes[-1]}", flush=True)
+            return False
+        time.sleep(1)
+
+
+def home_package(adb: str) -> str:
+    out = sh([adb, "shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
+              "-c", "android.intent.category.HOME"])
+    return out.strip().splitlines()[-1].split("/")[0]
+
+
+def make_anr(adb: str, secs: int = 40) -> str | None:
+    """The #425 failure on demand: the home app frozen (SIGSTOP), focused, given a key: after the 5 s input timeout
+    Android opens "<home> isn't responding" over the screen, as a booting emulator's load did on its own. Dialogs are
+    allowed while it opens; the caller sets hide_error_dialogs=1 after, as the checks do, which leaves it up.
+    Returns the frozen package (the caller resumes or stops it), None when no dialog opened within secs."""
+    sh([adb, "shell", "settings", "put", "global", "hide_error_dialogs", "0"])
+    pkg = home_package(adb)
+    sh([adb, "shell", "input", "keyevent", "KEYCODE_HOME"])
+    time.sleep(2)
+    pid = sh([adb, "shell", "pidof", pkg]).split()
+    if not pid:
+        return None
+    sh([adb, "shell", "su", "0", "kill", "-STOP", pid[0]])
+    # `input keyevent` waits until the frozen window takes the key, which it never does: not waited for here
+    key = subprocess.Popen([adb, "shell", "input", "keyevent", "KEYCODE_A"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+    t0, made = time.time(), None
+    while time.time() - t0 < secs and not made:
+        time.sleep(2)
+        made = pkg if any(p == pkg for _, p in error_dialogs(adb)) else None
+    key.kill()
+    if not made:
+        subprocess.run([adb, "shell", "su", "0", "kill", "-CONT", pid[0]], capture_output=True, check=False)
+    return made
+
+
 def fetch(url: str, dest: Path, algo: str, digest: str) -> Path:
     if not dest.is_file():
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -380,8 +461,8 @@ def run_on_device(expect: Path | None, timeout_s: int) -> dict:
         w, h = h, w  # the activity is landscape
     dp = int(re.findall(r"(\d+)", sh([adb, "shell", "wm", "density"]))[-1]) / 160
     # a system dialog that opened before hide_error_dialogs took effect (the ANR above came 1 s after the app started)
-    subprocess.run([adb, "shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS"],
-                   capture_output=True, check=False)
+    r["focusNotes"] = []
+    own_focus(adb, "pad input", r["focusNotes"])
     mark = len(logcat())
     jump = (w - (32 + 42) * dp, h - (40 + 42) * dp)
     stick = (36 * dp + 56 * dp, h - 36 * dp - 56 * dp)
@@ -539,6 +620,8 @@ def check_licenses(adb: str, logcat, w: int, h: int, dp: float) -> dict:
     if not out["notices"] or out["notices"]["sections"] < 20 or out["notices"]["bytes"] < 100_000:
         bad.append(f"the APK's notices were not loaded for the licenses screen: {out['notices']}")
     steps = []
+    out["focusNotes"] = []
+    own_focus(adb, "L", out["focusNotes"])
     mark = len(logcat())
     sh([adb, "shell", "input", "keyevent", "KEYCODE_L"])
     opened = info(mark, True)
@@ -564,6 +647,7 @@ def check_licenses(adb: str, logcat, w: int, h: int, dp: float) -> dict:
             bad.append("Back did not close the licenses screen")
         # the pad's (c) button: 44 dp, 124 dp from the right edge and 12 dp from the top (MainActivity's pad layout)
         bx, by = int(w - (124 + 22) * dp), int((12 + 22) * dp)
+        own_focus(adb, "(c)", out["focusNotes"])
         mark4 = len(logcat())
         sh([adb, "shell", "input", "tap", str(bx), str(by)])
         again = info(mark4, True)
@@ -634,8 +718,9 @@ def check_telemetry(adb: str, logcat, w: int, dp: float) -> dict:
       3. the pad's (i) button opens the screen on "Don't send", Enter withdraws; nothing more reaches the collector."""
     import native_stack
     import telemetry_read
-    out: dict = {"problems": []}
+    out: dict = {"problems": [], "focusNotes": []}
     bad = out["problems"]
+    notes = out["focusNotes"]
     coll = BUILD / "telemetry"
     srv = collector_server(coll)
     url = f"http://127.0.0.1:{TEL_PORT}/collect"
@@ -670,12 +755,15 @@ def check_telemetry(adb: str, logcat, w: int, dp: float) -> dict:
         time.sleep(1)
         png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
         (BUILD / "consent.png").write_bytes(png)
+        if not own_focus(adb, "Send", notes):
+            bad.append(f"the app did not get the focus for the Send tap: {notes}")
         sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
         on = tel(mark, lambda d: d["state"] == 1, 30)
         out["optedIn"] = on
         if not on or on["consentOpen"]:
             bad.append(f"a tap on Send did not opt in and close the screen: {on}")
             return out
+        own_focus(adb, "R", notes)
         sh([adb, "shell", "input", "keyevent", "KEYCODE_R"])
         t0, crash = time.time(), None
         while time.time() - t0 < 120 and not crash:
@@ -738,8 +826,10 @@ def check_telemetry(adb: str, logcat, w: int, dp: float) -> dict:
         # 3. the pad's (i) button and Enter withdraw; nothing more is sent
         mark = len(logcat())
         bx, by = int(w - (180 + 22) * dp), int((12 + 22) * dp)
+        own_focus(adb, "(i)", notes)
         sh([adb, "shell", "input", "tap", str(bx), str(by)])
         opened = tel(mark, lambda d: d["consentOpen"], 30)
+        own_focus(adb, "Enter", notes)
         sh([adb, "shell", "input", "keyevent", "KEYCODE_ENTER"])
         off = tel(mark, lambda d: d["state"] == 2, 30)
         n_off = len(received())
@@ -754,6 +844,63 @@ def check_telemetry(adb: str, logcat, w: int, dp: float) -> dict:
         srv.shutdown()
         # the whole log of the three launches (native crash lines included) for the artifacts
         (BUILD / "logcat_telemetry.txt").write_text(dump_logcat(adb))
+    return out
+
+
+def anr_probe(rounds: int) -> dict:
+    """--anr-probe N: N first launches of check_telemetry, each with another app's "isn't responding" dialog opened
+    before the app starts (make_anr) and hide_error_dialogs=1 set after it, then the tap on Send. A round passes when
+    the tap opts in (LUDENS_TEL state 1 within 20 s). With --no-focus-fix the taps go out as before #425."""
+    adb = str(SDK / "platform-tools/adb") if (SDK / "platform-tools/adb").is_file() else "adb"
+    subprocess.run([adb, "uninstall", APP_ID], capture_output=True, check=False)
+    sh([adb, "install", "-r", str(BUILD / "ludens-debug.apk")])
+    sh([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+    srv = collector_server(BUILD / "telemetry_probe")
+    url = f"http://127.0.0.1:{TEL_PORT}/collect"
+    sh([adb, "reverse", f"tcp:{TEL_PORT}", f"tcp:{TEL_PORT}"])
+    rows = []
+
+    def tel(pred, secs: int) -> dict | None:
+        t0 = time.time()
+        while time.time() - t0 < secs:
+            for m in re.finditer(r"LUDENS_TEL (\{.*\})", dump_logcat(adb, "-s", "ludens:*")):
+                d = json.loads(m.group(1))
+                if pred(d):
+                    return d
+            time.sleep(1)
+        return None
+
+    try:
+        for i in range(rounds):
+            sh([adb, "shell", "am", "force-stop", APP_ID])
+            sh([adb, "shell", "run-as", APP_ID, "rm", "-rf", "files/ludens/saves/telemetry", "files/ludens/saves/crash"])
+            frozen = make_anr(adb)
+            sh([adb, "shell", "settings", "put", "global", "hide_error_dialogs", "1"])
+            covered = [p for _, p in error_dialogs(adb)]
+            sh([adb, "logcat", "-c"])
+            sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "ludens_collector", url])
+            asked = tel(lambda d: d["consentOpen"] and d["consentSend"][2] > 0, 90)
+            notes: list[str] = []
+            on = None
+            if asked:
+                x, y, bw, bh = asked["consentSend"]
+                own_focus(adb, "Send", notes)
+                sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
+                on = tel(lambda d: d["state"] == 1, 20)
+            row = {"round": i, "frozen": frozen, "dialogAtStart": covered, "asked": bool(asked),
+                   "optedIn": bool(on), "focusNotes": notes}
+            rows.append(row)
+            print(f"  anr probe {i}: {row}", flush=True)
+            if frozen:  # the stopped home app: killed (a new one starts) unless own_focus already did
+                subprocess.run([adb, "shell", "am", "force-stop", frozen], capture_output=True, check=False)
+            time.sleep(2)
+    finally:
+        srv.shutdown()
+    made = [r for r in rows if r["dialogAtStart"]]
+    out = {"focusFix": FOCUS_FIX, "rounds": rounds, "dialogMade": len(made),
+           "failed": sum(1 for r in made if not r["optedIn"]), "rows": rows}
+    print(f"anr probe: focus fix {FOCUS_FIX}, dialog made in {len(made)}/{rounds} rounds, "
+          f"Send failed in {out['failed']}/{len(made)}")
     return out
 
 
@@ -1227,6 +1374,10 @@ def main() -> int:
                     "module has no console, so its crash line does nothing; run --telemetry-only with a debug module)")
     ap.add_argument("--telemetry-only", action="store_true", help="with --run: only the telemetry and crash report check "
                     "(#147) on the APK built from --wasm, which must be a debug module")
+    ap.add_argument("--anr-probe", type=int, default=0, metavar="N", help="with --run: only N rounds of another app's "
+                    "'isn't responding' dialog over the consent screen and a tap on Send (#425); build/android/report_anr.json")
+    ap.add_argument("--no-focus-fix", action="store_true", help="tap without closing other apps' error dialogs first "
+                    "(the behaviour before #425), for --anr-probe")
     ap.add_argument("--version-code", type=int, default=1)
     ap.add_argument("--version-name", default="0.1")
     ap.add_argument("--pack", type=Path, help="a game's packed assets (`ludens pack`), shipped as assets/pack/")
@@ -1257,6 +1408,17 @@ def main() -> int:
         rep["touch"] = run_touch(a.touch, a.wasm, a.timeout)
         (BUILD / "report.json").write_text(json.dumps(rep, indent=1))
         return 0 if rep["touch"]["equal"] else 1
+    if a.no_focus_fix:
+        global FOCUS_FIX
+        FOCUS_FIX = False
+    if a.run and a.anr_probe:
+        if a.no_build:
+            fetch_sdk()
+        rep["anr"] = anr_probe(a.anr_probe)
+        (BUILD / f"report_anr{'_nofix' if a.no_focus_fix else ''}.json").write_text(json.dumps(rep, indent=1, default=str))
+        if a.no_focus_fix:
+            return 0  # the count before the fix: failures expected
+        return 1 if rep["anr"]["failed"] or not rep["anr"]["dialogMade"] else 0
     if a.run and a.telemetry_only:
         if a.no_build:
             fetch_sdk()
