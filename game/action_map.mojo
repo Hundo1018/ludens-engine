@@ -144,6 +144,10 @@ def key_code(name: String) -> Int:
         return 294
     if name == "Delete":
         return 261
+    if name == "Home":
+        return 268
+    if name == "End":
+        return 269
     if name == "ShiftLeft":
         return 340
     if name == "ControlLeft":
@@ -186,6 +190,10 @@ def key_name(code: Int) -> String:
         return "F5"
     if code == 261:
         return "Delete"
+    if code == 268:
+        return "Home"
+    if code == 269:
+        return "End"
     if code == 340:
         return "ShiftLeft"
     if code == 341:

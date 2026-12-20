@@ -6,6 +6,7 @@ these methods; see `game/demo_mode.mojo`. The game's own rules never import this
 from game.console import CommandSpec, ConsoleLine
 from game.cue import SoundCue
 from game.files import FileRequest, FileResult
+from game.text import TextWant
 from game.game_input import GameInput
 from game.intent import Intent
 from game.services import ServiceRequest, ServiceResult, ServiceStatus
@@ -258,6 +259,17 @@ trait GameMode(Movable, Deinitable):
         """The answer to one `file_requests` dialog: the picked file's bytes, the name it was saved as, a cancel, or
         FILE_REFUSED at once when the host has no dialog. Called before `step`. The default ignores it."""
         pass
+
+    def text_input(mut self, typed: List[Int], preedit: String, cursor: Int):
+        """Text the user typed since the last frame (game/text.mojo): `typed` are committed code points, `preedit` the IME's
+        composition (empty when none) with its caret `cursor` in code points. Called before `step`, only when the host has
+        a text input. The default ignores it."""
+        pass
+
+    def text_want(self) -> TextWant:
+        """Whether a text field has focus and where its caret is, asked after each `step`; the host opens the system keyboard
+        or IME there, and closes it when the answer turns to no. The default wants none."""
+        return TextWant()
 
     def physics_ns(self) -> Int64:
         """Nanoseconds the last `step` spent in fixed physics ticks, for the frame breakdown (app/frame_stats.mojo).
