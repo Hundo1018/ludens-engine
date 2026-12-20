@@ -236,10 +236,12 @@ export function createOsImports(rt, {
   // Storage calls run one after another in the order the game made them: a read or list queued after a write sees that
   // write. OPFS writes take as long as the disk does (#427: with Chrome's file renames slowed, a read 200 ms after a
   // write found nothing).
-  let storageTail = Promise.resolve();
+  // A call with none pending starts at once (memoryStorage's write lands before os_file_write returns, as before).
+  let storageTail = null, storagePending = 0;
   const inOrder = (f) => {
-    const p = storageTail.then(f);
-    storageTail = p.catch(() => {});
+    const p = storagePending === 0 ? (async () => f())() : storageTail.then(f);
+    storagePending++;
+    storageTail = p.catch(() => {}).finally(() => { storagePending--; });
     return p;
   };
   const status = { clipboardWrites: 0, fileWrites: 0, fileReads: 0, dirLists: 0, dialogs: 0, textEvents: 0, textActive: false, refused: 0, dropped: 0 };

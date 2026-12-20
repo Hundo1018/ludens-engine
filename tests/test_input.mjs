@@ -131,11 +131,13 @@ check(new TextDecoder().decode(storage.files.get("profile/actions.txt")) === "lu
 
 // player settings (#197): written to the profile after the bindings, read back by a second instance (which rewrites them unchanged)
 check(game.rebind("look.invert_y on").ok && game.rebind("look.sensitivity 1.5").ok, "rebind() takes settings: look.invert_y on, look.sensitivity 1.5");
+await tick(); // the second write waits for the first: os_host runs storage calls in order (#427)
 const withSettings = new TextDecoder().decode(storage.files.get("profile/actions.txt"));
 check(withSettings === "ludens-profile 1\nset look.invert_y on\nset look.sensitivity 1.5\n", `the profile has the two setting rows: ${JSON.stringify(withSettings)}`);
 game = await boot();
 await run(game, 5);
 check(game.rebind("jump key:KeyJ").ok, "a second instance rebinds jump");
+await tick();
 const reread = new TextDecoder().decode(storage.files.get("profile/actions.txt"));
 check(reread === "ludens-profile 1\nset jump.main key:KeyJ pad:b0 vpad:b0\nset look.invert_y on\nset look.sensitivity 1.5\n", `the second instance read the settings back and keeps them: ${JSON.stringify(reread)}`);
 let refused = false;
