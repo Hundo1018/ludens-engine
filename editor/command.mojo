@@ -14,6 +14,7 @@ from editor.builtin_material import BodyMaterial, MaterialDelete, MaterialNew, M
 from editor.builtin_curve import CurveAdd, CurveMove, CurveDelete
 from editor.builtin_anim_graph import AnimationGraph
 from editor.builtin_graph import GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd, GraphWire
+from editor.builtin_sheet import SheetDelete, SheetInsert, SheetReplace
 from editor.ext import GraphTypeRegistry, Registry
 from editor.state import Editor
 
@@ -21,7 +22,7 @@ comptime Standard = Registry[
     MoveBody, Play, Tick, Stop, Seek, Select, Deselect, SelectMany, RotateBody, AddBox, AddSphere, AddCapsule, DuplicateBody,
     DeleteBody, ResizeBody, SetBody, NudgeBody, KeepTuned,
     CurveAdd, CurveMove, CurveDelete,
-    GraphAdd, GraphSet, GraphConnect, GraphWire, GraphDisconnect, GraphRemove, GraphTypeCmd,
+    GraphAdd, GraphSet, GraphConnect, GraphWire, GraphDisconnect, GraphRemove, GraphTypeCmd, SheetInsert, SheetReplace, SheetDelete,
     AssetImport, AssetSettings, AssetRemove,
     MaterialNew, MaterialSet, MaterialDelete, BodyMaterial,
 ]

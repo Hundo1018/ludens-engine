@@ -16,6 +16,10 @@ package = "editor.builtin_graph"
 commands = ["graph_add", "graph_set", "graph_connect", "graph_wire", "graph_disconnect", "graph_remove", "graph_type"]
 
 [[plugin]]
+package = "editor.builtin_sheet"
+commands = ["sheet_insert", "sheet_replace", "sheet_delete"]
+
+[[plugin]]
 package = "editor.builtin_assets"
 commands = ["asset_import", "asset_settings", "asset_remove"]
 
