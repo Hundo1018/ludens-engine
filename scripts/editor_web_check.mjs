@@ -466,7 +466,8 @@ if (touchScript) {
   if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
   c = await tap(...mid(c.ui.rects.top[4]));
   c = await tap(...row(c.ui.rects.popup, 2));
-  c = await tap(...row(c.ui.rects.popup, 4));
+  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
+  c = await tap(...row(c.ui.rects.popup, 0)); // 曲線
   if (!(await settle(`window.game.state().ui.curve_open === true && window.game.state().ui.rects.curve.length === 9`))) problems.push('curve: 曲線 did not open the page');
   c = await state();
   const curveButtonsOk = c.ui.rects.curve.slice(0, 8).every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k);
@@ -491,6 +492,34 @@ if (touchScript) {
   if (dragLines.length !== 1 || !dragLines[0].includes(' drag ')) problems.push(`curve: a finger drag of point 1 journaled ${JSON.stringify(dragLines)}`);
   await shot('curve');
   console.log(`curve: ${c.ui.curve_points} points, drag line ${dragLines[0]}`);
+  c = await tap(...mid(c.ui.rects.close));
+  // step 10b: the node graph page from 更多 > 草稿與說明… > 編輯頁… > 節點圖: a type, two nodes, one wire, all by taps. The
+  // journal lines (graph_type, graph_add, graph_wire) replay natively like the rest.
+  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...row(c.ui.rects.popup, 2));
+  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
+  c = await tap(...row(c.ui.rects.popup, 1)); // 節點圖
+  if (!(await settle(`window.game.state().ui.graph_open === true`))) problems.push('graph: 節點圖 did not open the page');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.graph_buttons[1])); // 選類型
+  c = await tap(...mid(c.ui.rects.graph_rows[0])); // animation
+  for (const kind of [0, 1]) { // clip, blend2
+    c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 加節點
+    c = await tap(...mid(c.ui.rects.graph_rows[kind]));
+    c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 返回 (the node page's first button)
+  }
+  c = await tap(...mid(c.ui.rects.graph_rows[1])); // the blend's page
+  c = await tap(...mid(c.ui.rects.graph_rows[0])); // its input a
+  c = await tap(...mid(c.ui.rects.graph_rows[1])); // 0 clip.out
+  c = await state();
+  const gl = c.journal.filter((l) => l.startsWith('graph_'));
+  if (JSON.stringify(gl) !== JSON.stringify(['graph_type animation', 'graph_add 0 clip', 'graph_add 1 blend2', 'graph_wire 0.out 1.a']))
+    problems.push(`graph: journal ${JSON.stringify(gl)}`);
+  if (c.ui.graph_nodes !== 2 || c.ui.graph_edges !== 1) problems.push(`graph: ${c.ui.graph_nodes} nodes, ${c.ui.graph_edges} edges`);
+  const graphButtonsOk = [...c.ui.rects.graph_rows, ...c.ui.rects.graph_buttons].every((r) => r[3] >= 55 * c.ui.k);
+  if (!graphButtonsOk) problems.push(`graph: a row or button is shorter than 55 dp`);
+  await shot('graph');
+  console.log(`graph: ${JSON.stringify(gl)}`);
   c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
