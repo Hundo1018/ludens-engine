@@ -539,6 +539,36 @@ if (touchScript) {
   if (JSON.stringify(nameSet) !== JSON.stringify(['graph_set 0 name run'])) problems.push(`text: journal ${JSON.stringify(nameSet)}`);
   console.log(`text: ${JSON.stringify(nameSet)}`);
   c = await tap(...mid(c.ui.rects.close));
+  // step 10c-1: the event sheet page from 更多 > 草稿與說明… > 編輯頁… > 事件表: an event, a condition picked from the list, the
+  // condition's line edited with the system keyboard. Three journal lines, replayed natively like the rest.
+  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...row(c.ui.rects.popup, 2));
+  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
+  c = await tap(...row(c.ui.rects.popup, 2)); // 事件表
+  if (!(await settle(`window.game.state().ui.sheet_open === true`))) problems.push('sheet: 事件表 did not open the page');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加事件
+  if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('sheet: 加事件 did not open the event');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加條件 (no line has an x yet)
+  c = await tap(...mid(c.ui.rects.sheet_rows[0])); // tick_mod 30
+  if (!(await settle(`window.game.state().ui.sheet_lines === 2`))) problems.push('sheet: the condition was not added');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.text[1]));
+  if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('sheet: a tap on the line did not ask for the keyboard');
+  await send('Input.insertText', { text: '0' });
+  await step();
+  c = await tap(...mid([c.ui.rects.text[0][0], c.ui.rects.text[0][1] + 150, 10, 10])); // elsewhere: the edit ends
+  if (!(await settle(`window.game.state().ui.text_wants === false`))) problems.push('sheet: leaving the line did not close the keyboard');
+  c = await state();
+  const sheetLines = c.journal.filter((l) => l.startsWith('sheet_'));
+  if (JSON.stringify(sheetLines) !== JSON.stringify(['sheet_insert 0 event 0', 'sheet_insert 1 when tick_mod 30', 'sheet_replace 1 when tick_mod 300']))
+    problems.push(`sheet: journal ${JSON.stringify(sheetLines)}`);
+  if (!c.ui.rects.sheet_buttons.every((r) => r[3] >= 55 * c.ui.k) || !c.ui.rects.sheet_rows.every((r) => r[3] >= 55 * c.ui.k))
+    problems.push('sheet: a row or button is shorter than 55 dp');
+  await shot('sheet');
+  console.log(`sheet: ${JSON.stringify(sheetLines)}`);
+  c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');

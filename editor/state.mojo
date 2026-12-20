@@ -13,11 +13,14 @@ comptime STEP_CURVE = 1  # a curve edit (CurveStep)
 comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
 comptime STEP_ASSET = 3  # an imported-asset change (editor.shelf.ShelfStep)
 comptime STEP_MATERIAL = 4  # a draw material change (editor.materials.MaterialStep)
+comptime STEP_SHEET = 5  # an event sheet edit (SheetStep: the text before and after)
 comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
 from editor.materials import MaterialDef, MaterialStep, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
-from editor.scene_text import scene_asset_rows
+from editor.scene_text import scene_asset_rows, sheet_with_handles
+from editor.sheet_edit import delete_lines, insert_line, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
+from game.eventsheet import Sheet
 from editor.shelf import (
     MAX_SHELF_SOURCES,
     Shelf,
@@ -122,6 +125,16 @@ struct KeptValue(Copyable, Movable):
     var value: Float64
 
 
+struct SheetStep(Copyable, Movable):
+    """One undo step of the event sheet: its text before and after."""
+    var before: String
+    var after: String
+
+    def __init__(out self, var before: String, var after: String):
+        self.before = before^
+        self.after = after^
+
+
 struct Editor(Movable):
     var world: EmbedWorld
     var log: UndoLog
@@ -152,6 +165,8 @@ struct Editor(Movable):
     var materials: MaterialTable  # the scene's draw materials and which body uses which (editor/materials.mojo, step 6b)
     var mat_past: List[MaterialStep]
     var mat_future: List[MaterialStep]
+    var sheet_past: List[SheetStep]
+    var sheet_future: List[SheetStep]
     var requests: List[String]  # command lines the interface asked for; editor.journal.Journal runs them (#10)
     var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
     var merge_key: Int  # != 0 while a drag's line runs: `begin` merges the drag's transactions into one undo step
@@ -189,6 +204,8 @@ struct Editor(Movable):
         self.materials = MaterialTable()
         self.mat_past = List[MaterialStep]()
         self.mat_future = List[MaterialStep]()
+        self.sheet_past = List[SheetStep]()
+        self.sheet_future = List[SheetStep]()
         self.requests = List[String]()
         self.request_keys = List[Int]()
         self.merge_key = 0
@@ -226,6 +243,8 @@ struct Editor(Movable):
         self.materials = move.materials^
         self.mat_past = move.mat_past^
         self.mat_future = move.mat_future^
+        self.sheet_past = move.sheet_past^
+        self.sheet_future = move.sheet_future^
         self.requests = move.requests^
         self.request_keys = move.request_keys^
         self.merge_key = move.merge_key
@@ -431,6 +450,8 @@ struct Editor(Movable):
         self.curve_future = List[CurveStep]()
         self.shelf.future = List[ShelfStep]()
         self.mat_future = List[MaterialStep]()
+        if kind != STEP_SHEET:
+            self.sheet_future = List[SheetStep]()
         if kind != STEP_GRAPH:
             self.graph_hist.future = List[String]()
             self.graph_hist.last_key = String()  # a drag does not merge across an unrelated step
@@ -445,6 +466,8 @@ struct Editor(Movable):
         self.shelf.future = List[ShelfStep]()
         self.mat_past = List[MaterialStep]()
         self.mat_future = List[MaterialStep]()
+        self.sheet_past = List[SheetStep]()
+        self.sheet_future = List[SheetStep]()
         self.order = List[Int]()
         self.redo_order = List[Int]()
 
@@ -560,6 +583,25 @@ struct Editor(Movable):
         self.mat_past.append(MaterialStep(before^, self.materials.copy()))
         self._new_step(STEP_MATERIAL)
 
+    # ---- the event sheet (#24): a command rewrites the sheet's lines and hands the text here
+
+    def sheet_commit(mut self, var edited: String, what: String) raises:
+        """Make `edited` the scene's event sheet, as one undo step. Refused while playing, when nothing changes, and when the sheet's
+        own parser (with `@<i>` bodies replaced by handles) rejects it: its message names the line and the event."""
+        if self.playing:
+            raise Error(what + " refused while playing; stop first")
+        var before = sheet_join(sheet_lines(self.sheet_text))
+        if edited == before:
+            raise Error(what + ": nothing changes")
+        if edited.byte_length() > 0:
+            try:
+                _ = Sheet.parse(sheet_with_handles(edited, self.world.bodies()))
+            except e:
+                raise Error(what + ": " + String(e))
+        self.sheet_past.append(SheetStep(before.copy(), edited.copy()))
+        self.sheet_text = edited^
+        self._new_step(STEP_SHEET)
+
     # ---- the curve (#19): every edit is one step in the same history as the world's
 
     def curve_edit(mut self, op: Int, idx: Int, point: Vec3, key: Int = 0) raises:
@@ -612,6 +654,7 @@ struct Editor(Movable):
             self.curve_future = List[CurveStep]()
             self.shelf.future = List[ShelfStep]()
             self.mat_future = List[MaterialStep]()
+            self.sheet_future = List[SheetStep]()
 
     def _curve_apply(mut self, st: CurveStep, forward: Bool) raises:
         if st.op == CURVE_MOVE:
@@ -640,6 +683,10 @@ struct Editor(Movable):
             var st = self.mat_past.pop()
             self.materials = st.before.copy()
             self.mat_future.append(st^)
+        elif kind == STEP_SHEET:
+            var st = self.sheet_past.pop()
+            self.sheet_text = st.before.copy()
+            self.sheet_future.append(st^)
         else:
             var st = self.curve_past.pop()
             self._curve_apply(st, False)
@@ -666,6 +713,10 @@ struct Editor(Movable):
             var st = self.mat_future.pop()
             self.materials = st.after.copy()
             self.mat_past.append(st^)
+        elif kind == STEP_SHEET:
+            var st = self.sheet_future.pop()
+            self.sheet_text = st.after.copy()
+            self.sheet_past.append(st^)
         else:
             var st = self.curve_future.pop()
             self._curve_apply(st, True)
@@ -690,4 +741,6 @@ struct Editor(Movable):
             return String("asset")
         if k == STEP_MATERIAL:
             return String("material")
+        if k == STEP_SHEET:
+            return String("sheet")
         return String("graph") if k == 2 else String("curve")

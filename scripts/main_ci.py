@@ -86,18 +86,39 @@ def issue_title(workflow):
 
 
 def named_failures(texts):
-    """Job names an issue recorded as failed ("failed: a, b" lines in its body and comments)."""
-    names = set()
+    """The "failed: a, b" lines an issue recorded in its body and comments, as written. A job name can hold a
+    comma ("app.wasm, node results, NDK executables"), so the line is split by the run's own job names
+    (split_names), not here."""
+    lines = []
     for t in texts:
-        for m in re.finditer(r"failed: ([^\n`]+)", t or ""):
-            names |= {n.strip() for n in m.group(1).split(", ") if n.strip()}
-    return names
+        lines += [m.group(1).strip() for m in re.finditer(r"failed: ([^\n`]+)", t or "")]
+    return lines
 
 
-def unverified(names, jobs):
+def split_names(line, known):
+    """Split a "failed: ..." line into job names: the longest known name that starts the rest of the line
+    wins; a part no known name covers is cut at the next ", "."""
+    items, rest = [], line.strip()
+    by_len = sorted(set(known), key=len, reverse=True)
+    while rest:
+        for k in by_len:
+            if rest == k or rest.startswith(k + ", "):
+                items.append(k)
+                rest = rest[len(k) + 2:] if rest != k else ""
+                break
+        else:
+            head, _, rest = rest.partition(", ")
+            items.append(head.strip())
+    return [i for i in items if i]
+
+
+def unverified(lines, jobs):
     """Failed job names that did not pass in this run (skipped, missing or not a success): a green
     run that skipped them (a push that does not run the macOS job, say) does not show they are fixed."""
     passed = {j["name"] for j in jobs if j.get("conclusion") == "success"}
+    names = set()
+    for line in lines:
+        names |= set(split_names(line, [j["name"] for j in jobs]))
     return sorted(n for n in names if n not in passed)
 
 
@@ -130,12 +151,19 @@ def selftest():
     check("cancelled" not in BAD, "a cancelled run (superseded) is not red")
     names = named_failures(["```\nci failure at 5beb526 ...\n      failed: portability (macos-15)\n```",
                             "x\n      failed: gate, checks\n      deploy skipped: d"])
-    check(names == {"portability (macos-15)", "gate", "checks"}, "failed job names are read from issue texts")
+    check(names == ["portability (macos-15)", "gate, checks"], "failed job lines are read from issue texts")
     push = [{"name": "gate", "conclusion": "success"}, {"name": "checks", "conclusion": "success"},
             {"name": "portability (macos-15)", "conclusion": "skipped"}]
     check(unverified(names, push) == ["portability (macos-15)"], "a green run that skipped the failed job keeps the issue open")
     check(unverified(names, push[:2] + [{"name": "portability (macos-15)", "conclusion": "success"}]) == [],
           "the issue closes once every failed job passed")
+    comma = [{"name": "app.wasm, node results, NDK executables", "conclusion": "success"},
+             {"name": "APK on an Android emulator", "conclusion": "success"}]
+    lines = named_failures(["x\n      failed: app.wasm, node results, NDK executables\n"])
+    check(unverified(lines, comma) == [], "a job name with commas in it passes as one name (engine #421)")
+    check(unverified(lines, comma[1:]) == ["NDK executables", "app.wasm", "node results"],
+          "the same line stays open when the run did not have that job")
+    check(split_names("gate, checks", ["gate", "checks"]) == ["gate", "checks"], "plain names still split at commas")
     print("main_ci selftest:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 
