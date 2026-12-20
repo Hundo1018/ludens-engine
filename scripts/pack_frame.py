@@ -5,6 +5,8 @@
                                                                   # 1000-triangle glTF mesh and a FLAC), then native
     pixi run -e wasm pack-frame -- build/native/assets            # native, drawn on wgpu-native (lavapipe without a GPU)
     pixi run -e wasm pack-frame -- build/web/assets --chrome URL  # also headless Chrome on the served web build
+    pixi run -e wasm pack-frame -- --web                          # the temporary project's pack in headless Chrome on
+                                                                  # build/web (built first), no native run: the nightly's check
 
 Native: build/app.wasm through wasm2c with the wgpu-native imports (scripts/w2c_host.py `--gpu`, built once into
 build/w2c/gpu/), run three times with no input (LUDENS_NO_INPUT: the camera stays where the game starts, so the arena is
@@ -23,6 +25,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,6 +118,8 @@ def main() -> int:
     ap.add_argument("--frames", type=int, default=60, help="frames before the capture (default 60)")
     ap.add_argument("--chrome", metavar="URL", help="also the served web build of the same pack in headless Chrome")
     ap.add_argument("--no-native", action="store_true", help="skip the native run")
+    ap.add_argument("--web", action="store_true", help="pack the temporary project into build/web/assets, serve build/web and "
+                    "check it in headless Chrome (implies --no-native; needs build/web, as `web-check` builds it)")
     ap.add_argument("--reuse", action="store_true", help="keep build/w2c/gpu/app_native if it exists")
     a = ap.parse_args()
     tmp = None
@@ -136,13 +141,30 @@ def main() -> int:
             subprocess.run(["bash", str(ROOT / "scripts/build_wasm.sh")], cwd=ROOT, check=True)
     if not (a.assets / "index.txt").is_file():
         sys.exit(f"pack_frame: {a.assets}/index.txt not found")
+    server = None
+    if a.web:
+        web = ROOT / "build/web"
+        if not (web / "index.html").is_file():
+            sys.exit("pack_frame: build/web/index.html not found; build the web target first")
+        shutil.rmtree(web / "assets", ignore_errors=True)
+        shutil.copytree(a.assets, web / "assets")
+        a.no_native = True
+        port = "8161"
+        server = subprocess.Popen([sys.executable, "shell/web/serve.py", port, "build/web"], cwd=ROOT,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        a.chrome = f"http://127.0.0.1:{port}/index.html?manual&offscreen"
+        time.sleep(2)
     rep, bad = {}, []
     if not a.no_native:
         rep["native"] = native(a.assets.resolve(), a.frames, a.reuse)
         bad += verdict("native", rep["native"])
-    if a.chrome:
-        rep["chrome"] = chrome(a.chrome, a.frames)
-        bad += verdict("chrome", rep["chrome"])
+    try:
+        if a.chrome:
+            rep["chrome"] = chrome(a.chrome, a.frames)
+            bad += verdict("chrome", rep["chrome"])
+    finally:
+        if server is not None:
+            server.terminate()
     print(json.dumps(rep, indent=1))
     for k, r in rep.items():
         d = r.get("differing") or {}
