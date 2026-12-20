@@ -184,6 +184,11 @@ jobs:
           export GECKODRIVER="${GECKOWEBDRIVER:+$GECKOWEBDRIVER/geckodriver}"
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm web-check
+      - name: "Packed mesh in headless Chrome (#12): the frame with the pack, again, and without it; nightly only (2026-12-20)"
+        if: matrix.group == 'c' && github.event_name != 'pull_request'
+        run: |
+          export CHROME="$(command -v google-chrome)"
+          pixi run -e wasm pack-frame --web
       - name: "Tier 3 frames (#141): native against each browser, per scene, edge and flat pixels"
         if: matrix.group == 'c'
         run: pixi run -e wasm tier3-web
