@@ -229,6 +229,10 @@ jobs:
 
       - name: os_* imports in headless Chrome (clipboard, OPFS files and directory lists, open / save dialogs, IME composition) (#8)
         if: matrix.group == 'b'
+        # DOWNLOAD_ROUNDS (#427): more saves, each read as before the fix (when the name shows up) and after it (when
+        # Browser.downloadProgress says completed); the second must be right every time
+        env:
+          DOWNLOAD_ROUNDS: 200
         run: |
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm os-web

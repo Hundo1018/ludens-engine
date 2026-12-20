@@ -9,7 +9,7 @@ const [chrome, url, work, timeoutS = '90'] = process.argv.slice(2);
 const profile = mkdtempSync(join(tmpdir(), 'os-web-'));
 const proc = spawn(chrome, ['--headless=new', '--no-sandbox', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const done = (c) => { proc.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} process.exit(c); };
-setTimeout(() => { console.error('os_web: timed out'); done(1); }, Number(timeoutS) * 1000);
+setTimeout(() => { console.error('os_web: timed out'); done(1); }, (Number(timeoutS) + 4 * Number(process.env.DOWNLOAD_ROUNDS || 0)) * 1000);
 const port = await new Promise((res) => { let b = ''; proc.stderr.on('data', (d) => { b += d; const m = b.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//); if (m) res(m[1]); }); });
 const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
 const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
@@ -31,6 +31,20 @@ const page = await connect(target.webSocketDebuggerUrl);
 const origin = new URL(url).origin;
 await browser.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
 await browser.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: work, eventsEnabled: true });
+// Chrome makes the file under its final name, empty, when the download starts and renames the written .crdownload over
+// it at the end (#427: parity (b) run 50578618249 read export.bin at 0 bytes). A download is read once its
+// Browser.downloadProgress says completed, never when its name first shows up in the directory.
+const downloads = new Map(); // suggested file name -> { guid, state }
+browser.on('Browser.downloadWillBegin', (p) => downloads.set(p.suggestedFilename, { guid: p.guid, state: 'inProgress' }));
+browser.on('Browser.downloadProgress', (p) => { for (const d of downloads.values()) if (d.guid === p.guid) d.state = p.state; });
+const downloaded = async (name, ms = 10000) => {
+  for (let t = 0; t < ms; t += 25) {
+    const d = downloads.get(name);
+    if (d && d.state !== 'inProgress') return d.state === 'completed' ? readFileSync(join(work, name)) : null;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return null;
+};
 await page.send('Runtime.enable');
 await page.send('Page.enable');
 await page.send('DOM.enable');
@@ -85,11 +99,37 @@ const until = async (expr, ms = 3000) => { for (let t = 0; t < ms; t += 25) { co
   await js(`(() => { const d = Uint8Array.from({ length: 500 }, (_, i) => (i * 11) & 255); const p = os.rb.alloc(500); os.rb.put(p, d);
     const [a, l] = os.rb.str_in("export.bin"); return os.rb.call("p_save", 20, a, l, p, 500n); })()`, true);
   const pk = await until('os.pkt(os.rb, os.b)');
-  let file = null;
-  for (let t = 0; t < 3000 && !file; t += 50) { file = readdirSync(work).find((f) => f === 'export.bin') ?? null; if (!file) await sleep(50); }
-  const bytes = file ? readFileSync(join(work, file)) : null;
+  const bytes = await downloaded('export.bin');
   check('save dialog (download path): KIND_SAVE_AS status 0 and export.bin downloaded with the same 500 bytes',
     pk?.kind === 5 && pk?.status === 0 && bytes && bytes.length === 500 && bytes.every((v, i) => v === ((i * 11) & 255)), `packet ${JSON.stringify(pk && { k: pk.kind, s: pk.status })}, file ${bytes?.length}`);
+}
+// ---- DOWNLOAD_ROUNDS=N (#427): N more saves; each read twice, as the check did before (the name polled every 50 ms
+// and read when it shows up) and as it does now (after downloadProgress completed); how often each read was not 500 bytes
+const rounds = Number(process.env.DOWNLOAD_ROUNDS || 0);
+if (rounds) {
+  const want = (b) => b && b.length === 500 && b.every((v, i) => v === ((i * 11) & 255));
+  let oldBad = 0, newBad = 0, early = 0;
+  const sizes = {};
+  for (let i = 0; i < rounds; i++) {
+    const name = `round${i}.bin`;
+    await js(`(() => { const d = Uint8Array.from({ length: 500 }, (_, i) => (i * 11) & 255); const p = os.rb.alloc(500); os.rb.put(p, d);
+      const [a, l] = os.rb.str_in(${JSON.stringify(name)}); return os.rb.call("p_save", 20, a, l, p, 500n); })()`, true);
+    await until('os.pkt(os.rb, os.b)');
+    let file = null;
+    // the old read, polled every 5 ms instead of 50 so that a short-lived state is seen more often
+    for (let t = 0; t < 3000 && !file; t += 5) { file = readdirSync(work).find((f) => f === name) ?? null; if (!file) await sleep(5); }
+    const first = file ? readFileSync(join(work, file)) : null;
+    if (downloads.get(name)?.state === 'inProgress') early++;
+    sizes[first?.length ?? 'none'] = (sizes[first?.length ?? 'none'] ?? 0) + 1;
+    oldBad += want(first) ? 0 : 1;
+    const after = await downloaded(name);
+    newBad += want(after) ? 0 : 1;
+    await sleep(Number(process.env.DOWNLOAD_GAP_MS ?? 1100)); // Chrome drops a page's 11th download in a row without a pause
+    if (!want(first) || !want(after)) console.error(`download probe round ${i}: first ${first?.length ?? 'none'}, after ${after?.length ?? 'none'}, event ${JSON.stringify(downloads.get(name) ?? null)}, dir ${JSON.stringify(readdirSync(work).filter((f) => !f.startsWith('round') || f.startsWith(`round${i}`)))}`);
+  }
+  console.error(`download probe: ${rounds} saves; read when the name shows up: ${oldBad} not 500 bytes (sizes ${JSON.stringify(sizes)}, ${early} still in progress); read after completed: ${newBad}`);
+  check(`download probe: ${rounds} saves read after Browser.downloadProgress completed, all 500 bytes`, newBad === 0,
+    `before the fix's read: ${oldBad} / ${rounds} wrong, sizes ${JSON.stringify(sizes)}`);
 }
 // ---- open dialog, <input type=file> path: the chooser is intercepted and answered with a file
 {

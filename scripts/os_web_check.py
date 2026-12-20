@@ -6,7 +6,8 @@ events, over build/os_probe.wasm and build/os_input_probe.wasm. Chrome supplies 
 the events an IME sends). Not covered: the File System Access pickers (they need a person), a real IME's candidate window, Firefox.
 
     pixi run -e wasm os-web
-    CHROME=/path/to/chrome pixi run -e wasm os-web"""
+    CHROME=/path/to/chrome pixi run -e wasm os-web
+    DOWNLOAD_ROUNDS=200 pixi run -e wasm os-web    # also 200 saves, each read as before #427 and after (counts)"""
 import json
 import os
 import shutil
@@ -76,6 +77,7 @@ def main() -> int:
             server.kill()
     if r.returncode:
         sys.exit(r.stdout + r.stderr)
+    print("".join(ln + "\n" for ln in r.stderr.splitlines() if ln.startswith("download probe")), end="")
     result = json.loads(r.stdout.strip().splitlines()[-1])
     failed = 0
     for label, ok, detail in result["checks"]:
