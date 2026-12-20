@@ -49,6 +49,7 @@ from platform.transport import NET_DROPPED, NET_NONE
 from os_router import OsRouter
 from game_services import GameServiceHost
 from game_files import GameFileHost
+from game_text import GameTextHost
 from os_device import WebHaptics
 from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
@@ -202,6 +203,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var haptics_played: Int  # vibrations the backend accepted
     var services: GameServiceHost  # the game's store, ad, Play Games and review requests (GameMode.service_requests)
     var files: GameFileHost  # the game's open and save dialogs (GameMode.file_requests)
+    var texts: GameTextHost  # the system keyboard and IME for the game's text fields (GameMode.text_input / text_want)
     var profile: ProfileStore  # the saved bindings and accessibility settings (app/profile.mojo)
     var saves: SaveStore[OsCloudSave]  # run saves through the host's files (platform/save_store.mojo): the autosave on suspend
     var load_state: Int  # app_load_autosave: 0 idle, 1 waiting for the file, 2 loaded, -1 failed
@@ -337,6 +339,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics_played = 0
         self.services = GameServiceHost(self.os_router)
         self.files = GameFileHost(self.os_router)
+        self.texts = GameTextHost(self.os_router)
         self.profile = ProfileStore(self.os_router)
         self.saves = SaveStore[OsCloudSave](OsCloudSave(self.os_router))
         self.load_state = 0
@@ -479,6 +482,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics_played = move.haptics_played
         self.services = move.services^
         self.files = move.files^
+        self.texts = move.texts^
         self.profile = move.profile^
         self.saves = move.saves^
         self.load_state = move.load_state
@@ -946,6 +950,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.service_results(self.services.status(), self.services.collect())
         for r in self.files.collect():
             m.file_result(r)
+        self.texts.deliver(m)
         # the screen and the player's settings before the step too, not only before drawing: a game that lays out its
         # controls in step_input (the editor) gets them in a shell that does not draw (node, the touch checks)
         var env = self.acc.ui_env(self.ui_env)
@@ -954,6 +959,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         _ = self.loop.advance_input(m, input, min(dt, 0.1))
         self.services.send_all(m.service_requests())
         self.files.send_all(m.file_requests())
+        self.texts.sync(m)
         if m.licenses_request():
             self.licenses.open()
             self.lic_nav = NAV_NONE

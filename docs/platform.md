@@ -341,6 +341,7 @@ the game the bytes of the one file the user picked, never a path; a save dialog'
 opens a picker only shortly after a user gesture. `app/os_text.mojo` (`OsTextInput`) connects text input to a `ui/` text field:
 committed text becomes typed code points, the composition is drawn at the caret, and the host's `<textarea>` follows the caret so
 the IME's candidate window opens next to it.
+A game gets the same through `GameMode.text_input` / `text_want` (`game/text.mojo`, `app/game_text.mojo`): the host opens the text input where the game's focused field has its caret, and nothing is made until a game first wants text.
 
 Checks: `pixi run -e wasm test-os` (node, injected backends: directory list, both dialogs with cancel and failure, refused paths,
 zhuyin and pinyin compositions through a text field) and `pixi run -e wasm os-web` (Chrome: clipboard with the permission granted,

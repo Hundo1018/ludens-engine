@@ -281,6 +281,14 @@ struct Run(Movable):
             f.press(key_code(k))
         self.frame_keys(f)
 
+    def typed(mut self, text: String, preedit: String = "", cursor: Int = 0) raises:
+        """What the system keyboard or an IME hands the game (`GameMode.text_input`), then a quiet frame."""
+        var cps = List[Int]()
+        for cp in text.codepoints():
+            cps.append(Int(cp))
+        self.mode.text_input(cps, preedit, cursor)
+        self.frame()
+
     def key(mut self, name: String, ctrl: Bool = False, shift: Bool = False, meta: Bool = False) raises:
         """A key pressed with the modifiers held, then a quiet frame."""
         var held = List[String]()
@@ -1858,6 +1866,72 @@ def draft_module(mut c: Check) raises:
     c.ok(raised and scene_hash(h.mode.ed) == s_start, "half an autosave: refused, the scene as before")
 
 
+def graph_text_module(mut c: Check) raises:
+    print("module, step 10c: typed text in a node's text parameter")
+    var r = Run()
+    r.frames(2)
+    _more_row(r, 2)
+    var at = row_at(r, 4)
+    r.tap(at[0], at[1])
+    at = row_at(r, 1)
+    r.tap(at[0], at[1])
+    r.frames(2)
+    var ty = center(r.mode.graph_buttons[1])
+    r.tap(ty[0], ty[1])
+    var row0 = center(r.mode.graph_rows[0])
+    r.tap(row0[0], row0[1])  # animation
+    var add = center(r.mode.graph_buttons[0])
+    r.tap(add[0], add[1])
+    var kr = bring(r, 0)
+    r.tap(kr[0], kr[1])  # a clip: its page opens
+    c.ok(r.mode.graph_mode == 1 and len(r.mode.text_rects) == 1, "a clip's page has one text field (its name)")
+    c.ok(not r.mode.text_want().wants, "no text field has focus yet: the host's keyboard stays closed")
+    var steps = len(r.mode.ed.order)
+    var f = center(r.mode.text_rects[0])
+    r.tap(f[0], f[1])
+    r.frames(2)
+    var w = r.mode.text_want()
+    c.ok(w.wants and w.w > 0 and w.h > 0, "a tap on the field asks the host for the keyboard at its caret (" + String(w.x) + "," + String(w.y) + " " + String(w.w) + "x" + String(w.h) + ")")
+    var tool = r.mode.tool
+    r.typed("run")
+    r.key("KeyB")  # a letter key while typing: not the brush
+    c.ok(r.mode.tool == tool, "a key while a field has focus does not switch the tool")
+    c.ok(r.mode.text_draft == "run" and len(r.mode.ed.order) == steps and param_value(r.mode.ed.graph, 0, "name") == "", "typing 'run' is a draft: nothing in the journal yet")
+    r.typed("", "ni", 2)  # an IME composition shows at the caret and changes nothing
+    c.ok(r.mode.text_draft == "run" and len(r.mode.ed.order) == steps, "a composition alone changes no value")
+    r.typed("x y")
+    c.ok(r.mode.text_draft == "runx_y", "a space becomes _ (" + r.mode.text_draft + ")")
+    r.key("Backspace")
+    r.key("Backspace")
+    r.key("Backspace")
+    c.ok(r.mode.text_draft == "run", "Backspace removes the last letter (" + r.mode.text_draft + ")")
+    r.key("Enter")
+    c.ok(param_value(r.mode.ed.graph, 0, "name") == "run" and len(r.mode.ed.order) == steps + 1 and r.mode.text_draft == "", "Enter sends one graph_set (" + param_value(r.mode.ed.graph, 0, "name") + ")")
+    c.ok(not r.mode.text_want().wants, "Enter ends the edit: the host's keyboard closes")
+    f = center(r.mode.text_rects[0])
+    r.tap(f[0], f[1])
+    r.frames(2)
+    r.typed("!")
+    r.key("Home")
+    r.typed("a")
+    c.ok(r.mode.text_draft == "arun!", "Home moves the caret to the start (" + r.mode.text_draft + ")")
+    var away = center(r.mode.graph_rows[0])
+    r.tap(away[0], away[1] + 130)  # a tap elsewhere than the field ends the edit
+    r.frames(2)
+    c.ok(param_value(r.mode.ed.graph, 0, "name") == "arun!" and len(r.mode.ed.order) == steps + 2, "leaving the field sends the draft: a second step (" + param_value(r.mode.ed.graph, 0, "name") + ")")
+    # leaving the page with a name half typed sends it too
+    f = center(r.mode.text_rects[0])
+    r.tap(f[0], f[1])
+    r.frames(2)
+    r.typed("z")
+    var back = center(r.mode.graph_buttons[0])
+    r.tap(back[0], back[1])
+    c.ok(param_value(r.mode.ed.graph, 0, "name") == "arun!z" and r.mode.graph_mode == 0 and not r.mode.text_want().wants, "返回 with a draft sends it (" + param_value(r.mode.ed.graph, 0, "name") + ")")
+    r.key("KeyZ", ctrl=True)
+    c.ok(param_value(r.mode.ed.graph, 0, "name") == "arun!", "one Ctrl+Z puts the one before back")
+    c.ok(not r.mode.text_want().wants, "no focus: the host's keyboard is closed")
+
+
 def key_module(mut c: Check) raises:
     print("module, step 9: desktop shortcuts")
     var r = Run()
@@ -2027,6 +2101,7 @@ def main() raises:
     material_module(c)
     curve_module(c)
     graph_module(c)
+    graph_text_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)

@@ -5,6 +5,7 @@ each action is one line a button of the A2 screen sends too, so the journal of a
 asked, in the order the keys were listed here; `SHORTCUTS` is what the 說明 panel shows. Left Ctrl or left Cmd is the
 modifier (the web shell's key table has no right-hand modifiers); Shift only changes Ctrl+Z into a redo."""
 from game.game_input import GameInput
+from ui.immediate import KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_ENTER, KEY_HOME, KEY_LEFT, KEY_NONE, KEY_RIGHT
 
 comptime EDITOR_ACTIONS = """ludens-actions 1
 action ctrl button
@@ -20,6 +21,13 @@ action play button
 action delete button
 action escape button
 action help button
+action edit_back button
+action edit_del button
+action edit_left button
+action edit_right button
+action edit_home button
+action edit_end button
+action edit_enter button
 bind ctrl key:ControlLeft
 bind meta key:MetaLeft
 bind shift key:ShiftLeft
@@ -34,6 +42,13 @@ bind delete key:Delete
 bind delete key:Backspace
 bind escape key:Escape
 bind help key:KeyH
+bind edit_back key:Backspace
+bind edit_del key:Delete
+bind edit_left key:ArrowLeft
+bind edit_right key:ArrowRight
+bind edit_home key:Home
+bind edit_end key:End
+bind edit_enter key:Enter
 """
 
 comptime SC_NONE = 0
@@ -102,3 +117,23 @@ def shortcuts_of(input: GameInput) -> List[Int]:
     if input.pressed("escape"):
         out.append(SC_ESCAPE)
     return out^
+
+
+def text_key_of(input: GameInput) -> Int:
+    """The editing key of a text field that went down this frame, as `Ui` names it (KEY_BACKSPACE ...), or KEY_NONE. The
+    shortcuts above stand still while a text field has focus, so a typed `b` is a letter and not the brush."""
+    if input.pressed("edit_back"):
+        return KEY_BACKSPACE
+    if input.pressed("edit_del"):
+        return KEY_DELETE
+    if input.pressed("edit_left"):
+        return KEY_LEFT
+    if input.pressed("edit_right"):
+        return KEY_RIGHT
+    if input.pressed("edit_home"):
+        return KEY_HOME
+    if input.pressed("edit_end"):
+        return KEY_END
+    if input.pressed("edit_enter"):
+        return KEY_ENTER
+    return KEY_NONE
