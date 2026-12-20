@@ -181,7 +181,7 @@ jobs:
     name: Telemetry APK (debug module) on an Android emulator, consent and crash reports (#147)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -212,15 +212,23 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # #425: another app's "isn't responding" dialog (the home app frozen on purpose) over the consent screen; before
+      # the check, ANR_NOFIX rounds without the fix (counted, not failed on) and ANR_ROUNDS with it (any failure fails)
       - uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 25
+        timeout-minutes: 45
+        env:
+          ANR_NOFIX: 10
+          ANR_ROUNDS: 10
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
-          script: pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --telemetry-only
+          script: |
+            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe "$ANR_NOFIX" --no-focus-fix
+            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe "$ANR_ROUNDS"
+            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --telemetry-only
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -230,6 +238,7 @@ jobs:
             build/android/logcat_telemetry.txt
             build/android/telemetry/*.bin
             build/android/report_telemetry.json
+            build/android/report_anr*.json
           if-no-files-found: ignore
 
   apk-editor:
