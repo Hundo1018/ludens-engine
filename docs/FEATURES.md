@@ -39,7 +39,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/difficulty.mojo` | Difficulty profiles, assist options and a log of every choice so replays play back the same way (ludens-engine #145). | Difficulty, DifficultyChange, assist_aim, assist_steer, field_names | AGENTS.md, docs/difficulty-hints.md | tests/assist.mojo |
 | `game/display.mojo` | Display settings the player chooses (issue #215): window mode, render scale, vertical sync and a frame cap. | DisplaySettings, FrameCap, display_rows | AGENTS.md, docs/display.md | tests/game_display.mojo |
 | `game/draw_item.mojo` | What a game hands the renderer each frame: one DrawItem per thing to draw, and the built-in material IDs. | DrawItem | README.md, docs/materials.md | tests/access_native.mojo, tests/bokeh_native.mojo, tests/camera_native.mojo |
-| `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet |  | tests/eventsheet.mojo |
+| `game/eventsheet.mojo` | Event sheets: deterministic, data-driven game logic (ludens-engine #24, first slice). | Act, Cond, Event, Sheet | README.md | tests/editor_layout.mojo, tests/editor_sheet.mojo, tests/eventsheet.mojo |
 | `game/feedback.mojo` | Short in-game feedback prompts for playtests (ludens-engine #156): when to ask, and the answer as a telemetry event. | FeedbackPrompts | AGENTS.md, docs/playtest.md, docs/telemetry.md | tests/bug_report.mojo |
 | `game/feel.mojo` | Game feel on the fixed step (ludens-engine #143): hitstop, time scale and rumble patterns timed to events. | RumblePattern, Rumbler, TimeControl | AGENTS.md, docs/game-feel.md | tests/game_feel.mojo |
 | `game/files.mojo` | Open and save dialogs for a game (ludens-engine #10, step 5c of the editor plan): the user picks one file, the game gets its bytes; or the game hands over bytes and the user picks where they go. | FileRequest, FileResult, parse_dialog_packet | README.md, AGENTS.md, docs/platform.md | tests/editor_layout.mojo |
@@ -304,7 +304,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/xfer_b.mojo` | Module B of the hand-over test: the same program plus code A does not have (a different build, as after a code reload), called from the load path so it is not dropped. | unrelated, xfer_extra, xfer_load, xfer_save |  |  |
 | `app/zone_main.mojo` | A zone of the world as its own wasm module: one simulation, stepped in a Web Worker beside the app. | Zone, app_zone_create, app_zone_hash, app_zone_items_len, app_zone_items_ptr, app_zone_tick (+2) | README.md |  |
 
-### editor (38 modules)
+### editor (40 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -318,6 +318,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `editor/builtin_curve.mojo` | Curve editing commands (ludens-engine #19): registered through `editor.ext` like any plugin's commands. | CurveAdd, CurveDelete, CurveMove |  | tests/editor_curve.mojo, tests/editor_graph_cmd.mojo |
 | `editor/builtin_graph.mojo` | Node graph editing commands (ludens-engine #20): registered through `editor.ext` like any plugin's commands. | GraphAdd, GraphConnect, GraphDisconnect, GraphRemove, GraphSet, GraphTypeCmd (+1) |  | tests/editor_graph_cmd.mojo |
 | `editor/builtin_material.mojo` | Draw material commands (#16, editor step 6b): make, change and delete the scene's materials, and say which material bodies are drawn with. | BodyMaterial, MaterialDelete, MaterialNew, MaterialSet | README.md, docs/materials.md |  |
+| `editor/builtin_sheet.mojo` | Event sheet commands (ludens-engine #24, #10): each line is one undo step and the whole sheet is checked by the sheet's own parser first, so a line that would not parse changes nothing. | SheetDelete, SheetInsert, SheetReplace | README.md | tests/editor_sheet.mojo |
 | `editor/command.mojo` | Editor command layer (ludens-engine #6, E1; registration #18). |  |  | tests/editor_journal.mojo, tests/editor_layout.mojo, tests/editor_material.mojo |
 | `editor/core_main.mojo` | The native entry of the editor core (`ludens-core`), the process `scripts/ludens.py` drives (ludens-engine #11). | Session, hex16, import_assets, load, main, out_path (+17) | README.md |  |
 | `editor/curve.mojo` | A curve asset: Catmull-Rom control points (ludens-engine #19, engine 17.36). | CurveStep, curve_from_bytes, curve_to_bytes, sample_curve |  | tests/editor_curve.mojo, tests/editor_scene_rows.mojo |
@@ -342,10 +343,11 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `editor/report.mojo` | Reports of a play in the editor (ludens-engine #10, step 5c): save the play so far as a bug report file, load one, run it and mark the frames where something went wrong. | frame_errors, make_report, replay_load | README.md, AGENTS.md | tests/editor_layout.mojo, tests/editor_report.mojo |
 | `editor/scene_apply.mojo` | Put a scene's text into a running editor (ludens-engine #10, editor step 7): the autosave coming back, a draft merged in. | apply_scene_text | README.md, docs/drafts.md |  |
 | `editor/scene_file.mojo` | A scene as the text `ludens` reads and writes: the world's rows (`embed.scene_io`), then the editor's own rows (event sheet, assets, curve, node graph; editor/scene_text.mojo). | scene_hash, scene_text_of | README.md | tests/editor_draft.mojo, tests/editor_journal.mojo, tests/editor_layout.mojo |
-| `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines, scene_asset_rows (+7) | README.md, docs/scene-format.md | tests/editor_material.mojo, tests/editor_reload.mojo, tests/editor_scene_rows.mojo |
+| `editor/scene_text.mojo` | The flat text form of a scene (ludens-engine #9, slice 1): one `path = value` row per line. | curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines, scene_asset_rows (+7) | README.md, docs/scene-format.md | tests/editor_layout.mojo, tests/editor_material.mojo, tests/editor_reload.mojo |
+| `editor/sheet_edit.mojo` | Event sheet editing as text (ludens-engine #24, #10; step 10c of the editor plan). | delete_lines, event_id, event_span, insert_line, is_header, next_event_id (+5) | README.md, AGENTS.md | tests/editor_layout.mojo, tests/editor_sheet.mojo |
 | `editor/shelf.mojo` | The open scene's imported assets (ludens-engine #12, editor step 6a): the sources, their import settings and their artifacts, built by the same `editor.assets.AssetDb` and importers (`editor.importers.BuiltinImporters... | Blob, KnownKey, Shelf, ShelfSource, ShelfState, ShelfStep (+10) | README.md, AGENTS.md | tests/editor_shelf.mojo |
 | `editor/shortcuts.mojo` | Desktop shortcuts of the editor module (#10 step 9): the keys are actions of the module's own map (`docs/input.md`), and each action is one line a button of the A2 screen sends too, so the journal of a key and of a ta... | Shortcut, shortcut_table, shortcuts_of, text_key_of | README.md, AGENTS.md, docs/shortcuts.md |  |
-| `editor/state.mojo` | The editor's state: the world being edited and its undo history (ludens-engine #6, #10). | Editor, KeptValue, PlayTune, ReplayMark, with_field | README.md | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_draft.mojo |
+| `editor/state.mojo` | The editor's state: the world being edited and its undo history (ludens-engine #6, #10). | Editor, KeptValue, PlayTune, ReplayMark, SheetStep, with_field | README.md | tests/editor_command.mojo, tests/editor_curve.mojo, tests/editor_draft.mojo |
 
 ## ludens-core
 
