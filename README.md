@@ -564,6 +564,19 @@ parameter keeps what is typed as a draft and sends one `graph_set` when Enter is
 journal line and one undo step, not one per letter; a space becomes `_`, as a value is one word of a line. Not done: search in the entity list (the
 first place that wants a field of its own), and an on-screen keyboard that pushes the page up (`Ui.set_keyboard` exists; the editor does not call it).
 
+Step 10c-1, the event sheet page (#10, #24; `editor/sheet_edit.mojo`, `editor/builtin_sheet.mojo`): 更多 > 草稿與說明… > 編輯頁… > 事件表 opens a
+whole-panel page for the scene's event sheet (`game/eventsheet.mojo`). The list has one row per event with its number of conditions and
+actions, and 加事件 (`event <next id>`). An event's page shows its header and each `when` / `do` line as a text field: Enter, or a tap
+elsewhere, sends one `sheet_replace <line> <text>`, and a 56 dp x sends `sheet_delete <line>`. 加條件 and 加動作 list 8 and 10 lines that
+parse as they stand (`tick_mod 30`, `add score 1`, `touching @0 @1`, ...) and put the chosen one at the end of the event; 刪事件 takes the
+header and its lines (`sheet_delete <line> <count>`). Every edit goes through `Editor.sheet_commit`: the sheet is checked with `Sheet.parse`
+after `@<i>` is turned into handles, and a line that does not parse changes nothing, adds no history and is shown at the top of the page
+(a template that names `@0` needs a scene with a body 0). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
+sheet as `sheet.<n>` rows, and nothing needs a drag. Measured: `editor_sheet` 26 checks (undo and redo byte for byte, a refused line
+leaves text and history, the 18 templates parse), `editor_layout` 453 checks, among them 300 events laid out and scrolled, and 1500 taps and
+drags on the page's own rows and buttons, then every step undone to an empty sheet. Not done: a condition or action picker with a form per
+verb (a line is text), the material and dialogue graphs (10c-2, 10c-3).
+
 ## Build and run
 
 ```

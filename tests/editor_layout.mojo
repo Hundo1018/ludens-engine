@@ -36,6 +36,9 @@ from editor.draft import DRAFT_SUFFIX
 from editor.curve_view import PlotView, fit_view, to_plot
 from editor.command import StandardGraphs
 from editor.graph_view import param_value, source_text
+from editor.sheet_edit import sheet_event_count
+from editor.scene_text import sheet_with_handles
+from game.eventsheet import Sheet
 from game.action_map import InputFrame, key_code
 from game.controls import Controls
 from game.game_input import GameInput, PointerState
@@ -1932,6 +1935,120 @@ def graph_text_module(mut c: Check) raises:
     c.ok(not r.mode.text_want().wants, "no focus: the host's keyboard is closed")
 
 
+def _open_sheet(mut r: Run) raises:
+    """更多 > 草稿與說明… > 編輯頁… > 事件表."""
+    _more_row(r, 2)
+    var at = row_at(r, 4)
+    r.tap(at[0], at[1])
+    at = row_at(r, 2)
+    r.tap(at[0], at[1])
+    r.frames(2)
+
+
+def sheet_module(mut c: Check) raises:
+    print("module, step 10c: the event sheet page")
+    var r = Run()
+    r.frames(2)
+    _open_sheet(r)
+    c.ok(r.mode.sheet_open and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "事件表 opens its list page with one button (加事件)")
+    c.ok(r.mode.sheet_buttons[0].h >= 56 * r.mode.layout.k - 0.5, "加事件 is at least 56 dp tall")
+    var steps = len(r.mode.ed.order)
+    var add = center(r.mode.sheet_buttons[0])
+    r.tap(add[0], add[1])
+    r.frames(2)
+    c.ok(r.mode.ed.sheet_text.strip() == "event 0" and r.mode.sheet_mode == 1 and len(r.mode.ed.order) == steps + 1, "加事件 adds `event 0` as one step and opens it (" + r.mode.ed.sheet_text.strip() + ")")
+    c.ok(len(r.mode.sheet_buttons) == 4, "an event page has four bottom buttons")
+    var cond = center(r.mode.sheet_buttons[0])
+    r.tap(cond[0], cond[1])
+    r.frames(2)
+    c.ok(r.mode.sheet_mode == 2 and len(r.mode.sheet_rows) >= 5, "加條件 lists the conditions to pick from (" + String(len(r.mode.sheet_rows)) + " rows)")
+    var t0 = center(r.mode.sheet_rows[0])
+    r.tap(t0[0], t0[1])  # tick_mod 30
+    r.frames(2)
+    var act = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 3])  # the x buttons of the lines come first
+    r.tap(act[0], act[1])
+    r.frames(2)
+    var a0 = center(r.mode.sheet_rows[0])
+    r.tap(a0[0], a0[1])  # add score 1
+    r.frames(2)
+    c.ok(r.mode.ed.sheet_text.strip() == "event 0\nwhen tick_mod 30\ndo add score 1" and len(r.mode.ed.order) == steps + 3, "a condition and an action: three lines, three steps (" + r.mode.ed.sheet_text.strip() + ")")
+    # edit the action's line: the caret is at the end, so typing appends
+    var f = center(r.mode.text_rects[2])
+    r.tap(f[0], f[1])
+    r.frames(2)
+    r.typed("0")
+    r.key("Enter")
+    c.ok(r.mode.ed.sheet_text.strip().endswith("do add score 10") and len(r.mode.ed.order) == steps + 4, "Enter sends one sheet_replace (" + r.mode.ed.sheet_text.strip() + ")")
+    # a line that does not parse is refused: text and history stay
+    var before = r.mode.ed.sheet_text
+    f = center(r.mode.text_rects[2])
+    r.tap(f[0], f[1])
+    r.frames(2)
+    r.key("Home")
+    r.typed("zz")
+    r.key("Enter")
+    r.frames(2)
+    c.ok(r.mode.ed.sheet_text == before and len(r.mode.ed.order) == steps + 4, "an unparsable line is refused: the sheet and the history are unchanged")
+    # x on the condition deletes that one line
+    var x = center(r.mode.sheet_buttons[0])
+    r.tap(x[0], x[1])
+    r.frames(2)
+    c.ok(r.mode.ed.sheet_text.strip() == "event 0\ndo add score 10" and len(r.mode.ed.order) == steps + 5, "x deletes one line as one step (" + r.mode.ed.sheet_text.strip() + ")")
+    r.key("KeyZ", ctrl=True)
+    c.ok(r.mode.ed.sheet_text.strip() == "event 0\nwhen tick_mod 30\ndo add score 10", "Ctrl+Z puts the line back")
+    # 刪事件 takes the header and its lines
+    var rm = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 2])
+    r.tap(rm[0], rm[1])
+    r.frames(2)
+    c.ok(r.mode.ed.sheet_text.strip() == "" and r.mode.sheet_mode == 0, "刪事件 removes the event and its lines, back to the list")
+    r.key("KeyZ", ctrl=True)
+    c.ok(r.mode.ed.sheet_text.strip() == "event 0\nwhen tick_mod 30\ndo add score 10", "one Ctrl+Z brings the whole event back")
+
+
+def sheet_stress_module(mut c: Check) raises:
+    print("module, step 10c: a long event sheet and a storm of taps")
+    var big = Run()
+    big.frames(2)
+    var text = String()
+    for i in range(300):
+        text += "event " + String(i) + "\nwhen tick_mod " + String(i + 1) + "\ndo add score 1\n"
+    big.mode.ed.sheet_text = text
+    big.mode.open_sheet()
+    big.frames(3)
+    var seen = len(big.mode.sheet_rows)
+    c.ok(seen == 300, "300 events are laid out (" + String(seen) + ")")
+    var panel = big.mode.layout.content
+    var first = big.mode.sheet_rows[0]
+    drag(big, panel.x + panel.w / 2, panel.y + panel.h * 0.8, panel.x + panel.w / 2, panel.y + 30)
+    c.ok(big.mode.sheet_rows[0].y < first.y - 20, "a vertical drag scrolls the list (" + String(first.y - big.mode.sheet_rows[0].y) + " px)")
+    var m = Run()
+    m.frames(2)
+    m.mode.open_sheet()
+    m.frames(2)
+    var seed = 777
+    var steps0 = len(m.mode.ed.order)
+    for i in range(1500):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        var x = Float32(m.mode.layout.panel.x) + Float32(seed % 347)
+        var y = Float32(60 + (seed // 400) % 320)
+        var targets = len(m.mode.sheet_rows) + len(m.mode.sheet_buttons)
+        if (seed // 4096) % 4 != 0 and targets > 0:
+            var pick = (seed // 65536) % targets
+            var rc = m.mode.sheet_rows[pick] if pick < len(m.mode.sheet_rows) else m.mode.sheet_buttons[pick - len(m.mode.sheet_rows)]
+            x = rc.x + rc.w / 2
+            y = rc.y + rc.h / 2
+        if i % 11 == 0:
+            drag(m, x, y, x, y - Float32(seed % 120))
+        else:
+            m.tap(x, y)
+    var made = len(m.mode.ed.order) - steps0
+    c.ok(made >= 1, "1500 taps on the page's own rows and buttons: no error, " + String(made) + " steps, " + String(sheet_event_count(m.mode.ed.sheet_text)) + " events")
+    _ = Sheet.parse(sheet_with_handles(m.mode.ed.sheet_text, m.mode.ed.world.bodies()))  # whatever the taps left parses
+    for i in range(made + 5):
+        m.key("KeyZ", ctrl=True)
+    c.ok(m.mode.ed.sheet_text.strip() == "", "every step undone: the sheet is empty again")
+
+
 def key_module(mut c: Check) raises:
     print("module, step 9: desktop shortcuts")
     var r = Run()
@@ -2102,6 +2219,8 @@ def main() raises:
     curve_module(c)
     graph_module(c)
     graph_text_module(c)
+    sheet_module(c)
+    sheet_stress_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)
