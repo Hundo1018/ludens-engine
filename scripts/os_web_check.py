@@ -7,7 +7,13 @@ the events an IME sends). Not covered: the File System Access pickers (they need
 
     pixi run -e wasm os-web
     CHROME=/path/to/chrome pixi run -e wasm os-web
-    DOWNLOAD_ROUNDS=200 pixi run -e wasm os-web    # also 200 saves, each read as before #427 and after (counts)"""
+    DOWNLOAD_ROUNDS=200 pixi run -e wasm os-web    # also 200 saves, each read as before #427 and after (counts)
+    pixi run -e wasm os-web -- --slow-rename-ms 300   # Chrome under strace, every rename(2) 300 ms late (#427)
+
+--slow-rename-ms widens two short windows into ones every run hits: Chrome 158/159 makes an empty file under a
+download's final name, then renames the .crdownload over it (download_file_utils.cc ReplaceFileWithPermissions), and
+OPFS writes finish later than the read the game queued after them."""
+import argparse
 import json
 import os
 import shutil
@@ -52,9 +58,22 @@ try {
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--slow-rename-ms", type=int, default=0, help="run Chrome under strace with every rename this late")
+    a = ap.parse_args()
     chrome = os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome:
         sys.exit("os_web_check: no Chrome found (set CHROME)")
+    if a.slow_rename_ms:
+        if not shutil.which("strace"):
+            sys.exit("os_web_check: --slow-rename-ms needs strace")
+        calls = "rename,renameat,renameat2"
+        wrap = Path(tempfile.mkdtemp(prefix="os-web-strace-")) / "chrome"
+        wrap.write_text(f'#!/bin/sh\nexec strace -f -qq -o /dev/null -e trace={calls} '
+                        f'-e inject={calls}:delay_enter={a.slow_rename_ms * 1000} -- "{chrome}" "$@"\n')
+        wrap.chmod(0o755)
+        print(f"os_web: Chrome under strace, rename(2) {a.slow_rename_ms} ms late")
+        chrome = str(wrap)
     sys.path.insert(0, str(ROOT / "scripts"))
     import test_os
 
@@ -83,7 +102,7 @@ def main() -> int:
     for label, ok, detail in result["checks"]:
         failed += 0 if ok else 1
         print(f"  [{'PASS' if ok else 'FAIL'}] {label}" + ("" if ok or not detail else f"  ({detail})"))
-    version = subprocess.run([chrome, "--version"], capture_output=True, text=True, check=False).stdout.strip()
+    version = subprocess.run([os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium"), "--version"], capture_output=True, text=True, check=False).stdout.strip()
     print(f"os_web: {len(result['checks']) - failed} / {len(result['checks'])} checks, Chrome: {version}")
     return 1 if failed else 0
 

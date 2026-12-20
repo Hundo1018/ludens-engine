@@ -233,6 +233,15 @@ export function createOsImports(rt, {
   services = null, webServices = undefined, collector = null,
 } = {}) {
   const inbox = [];
+  // Storage calls run one after another in the order the game made them: a read or list queued after a write sees that
+  // write. OPFS writes take as long as the disk does (#427: with Chrome's file renames slowed, a read 200 ms after a
+  // write found nothing).
+  let storageTail = Promise.resolve();
+  const inOrder = (f) => {
+    const p = storageTail.then(f);
+    storageTail = p.catch(() => {});
+    return p;
+  };
   const status = { clipboardWrites: 0, fileWrites: 0, fileReads: 0, dirLists: 0, dialogs: 0, textEvents: 0, textActive: false, refused: 0, dropped: 0 };
   const packet = (kind, id, st, payload) => {
     const out = new Uint8Array(6 + payload.length);
@@ -304,7 +313,7 @@ export function createOsImports(rt, {
         if (!validPath(path) || Number(dl) > MAX_FILE_BYTES) { status.refused++; return -1; }
         const data = rt.bytes(dp, dl).slice(); // copy: wasm memory may move
         status.fileWrites++;
-        storage.write(path, data).catch(() => {});
+        inOrder(() => storage.write(path, data)).catch(() => {});
         return 0;
       },
       os_file_read_request(id, pp, pl) {
@@ -312,7 +321,7 @@ export function createOsImports(rt, {
         if (!validPath(path)) { status.refused++; return -1; }
         const rid = Number(id);
         status.fileReads++;
-        storage.read(path).then(
+        inOrder(() => storage.read(path)).then(
           (b) => inbox.push(b ? packet(KIND_FILE, rid, 0, b) : packet(KIND_FILE, rid, 1, new Uint8Array(0))),
           () => inbox.push(packet(KIND_FILE, rid, 2, new Uint8Array(0))),
         );
@@ -323,7 +332,7 @@ export function createOsImports(rt, {
         if (!(path === "" || validPath(path)) || !storage.list) { status.refused++; return -1; }
         const rid = Number(id);
         status.dirLists++;
-        storage.list(path).then(
+        inOrder(() => storage.list(path)).then(
           (names) => inbox.push(names ? packet(KIND_DIR, rid, 0, enc.encode(names.join("\n"))) : packet(KIND_DIR, rid, 1, new Uint8Array(0))),
           () => inbox.push(packet(KIND_DIR, rid, 2, new Uint8Array(0))),
         );

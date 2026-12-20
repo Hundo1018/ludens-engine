@@ -232,10 +232,14 @@ jobs:
         # DOWNLOAD_ROUNDS (#427): more saves, each read as before the fix (when the name shows up) and after it (when
         # Browser.downloadProgress says completed); the second must be right every time
         env:
-          DOWNLOAD_ROUNDS: 200
+          DOWNLOAD_ROUNDS: 50
         run: |
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm os-web
+          # #427 on purpose: every rename(2) of Chrome 300 ms late, so the empty file under a download's final name and
+          # an unfinished OPFS write are seen on every save; the checks must still pass
+          command -v strace || sudo apt-get install -y strace
+          DOWNLOAD_ROUNDS=20 pixi run -e wasm os-web -- --slow-rename-ms 300
 
       - name: Live tuning panel in headless Chrome (F2, a slider drag, Export)
         if: matrix.group == 'c'

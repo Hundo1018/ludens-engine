@@ -82,7 +82,7 @@ const until = async (expr, ms = 3000) => { for (let t = 0; t < ms; t += 25) { co
 {
   const rc = await js(`(() => { const d = Uint8Array.from({ length: 1000 }, (_, i) => (i * 7 + 3) & 255); const p = os.ra.alloc(1000); os.ra.put(p, d);
     const [a, l] = os.ra.str_in("saves/slot1.bin"); return os.ra.call("p_file_write", a, l, p, 1000n); })()`);
-  await sleep(200);
+  // no pause: the read is queued right after the write and must still see it (os_host's storage calls run in order)
   await js('(() => { const [a, l] = os.ra.str_in("saves/slot1.bin"); return os.ra.call("p_file_request", 77, a, l); })()');
   const pk = await until('os.pkt(os.ra, os.a)');
   const same = pk && pk.payload.length === 1000 && pk.payload.every((v, i) => v === ((i * 7 + 3) & 255));
@@ -104,16 +104,17 @@ const until = async (expr, ms = 3000) => { for (let t = 0; t < ms; t += 25) { co
     pk?.kind === 5 && pk?.status === 0 && bytes && bytes.length === 500 && bytes.every((v, i) => v === ((i * 11) & 255)), `packet ${JSON.stringify(pk && { k: pk.kind, s: pk.status })}, file ${bytes?.length}`);
 }
 // ---- DOWNLOAD_ROUNDS=N (#427): N more saves; each read twice, as the check did before (the name polled every 50 ms
-// and read when it shows up) and as it does now (after downloadProgress completed); how often each read was not 500 bytes
+// and read when it shows up) and as it does now (after downloadProgress completed); how often each read was wrong
 const rounds = Number(process.env.DOWNLOAD_ROUNDS || 0);
+const size = Number(process.env.DOWNLOAD_BYTES || 500); // DOWNLOAD_BYTES: a larger save takes Chrome longer to write
 if (rounds) {
-  const want = (b) => b && b.length === 500 && b.every((v, i) => v === ((i * 11) & 255));
+  const want = (b) => b && b.length === size && b.every((v, i) => v === ((i * 11) & 255));
   let oldBad = 0, newBad = 0, early = 0;
   const sizes = {};
   for (let i = 0; i < rounds; i++) {
     const name = `round${i}.bin`;
-    await js(`(() => { const d = Uint8Array.from({ length: 500 }, (_, i) => (i * 11) & 255); const p = os.rb.alloc(500); os.rb.put(p, d);
-      const [a, l] = os.rb.str_in(${JSON.stringify(name)}); return os.rb.call("p_save", 20, a, l, p, 500n); })()`, true);
+    await js(`(() => { const d = Uint8Array.from({ length: ${size} }, (_, i) => (i * 11) & 255); const p = os.rb.alloc(${size}); os.rb.put(p, d);
+      const [a, l] = os.rb.str_in(${JSON.stringify(name)}); return os.rb.call("p_save", 20, a, l, p, ${size}n); })()`, true);
     await until('os.pkt(os.rb, os.b)');
     let file = null;
     // the old read, polled every 5 ms instead of 50 so that a short-lived state is seen more often
@@ -127,8 +128,8 @@ if (rounds) {
     await sleep(Number(process.env.DOWNLOAD_GAP_MS ?? 1100)); // Chrome drops a page's 11th download in a row without a pause
     if (!want(first) || !want(after)) console.error(`download probe round ${i}: first ${first?.length ?? 'none'}, after ${after?.length ?? 'none'}, event ${JSON.stringify(downloads.get(name) ?? null)}, dir ${JSON.stringify(readdirSync(work).filter((f) => !f.startsWith('round') || f.startsWith(`round${i}`)))}`);
   }
-  console.error(`download probe: ${rounds} saves; read when the name shows up: ${oldBad} not 500 bytes (sizes ${JSON.stringify(sizes)}, ${early} still in progress); read after completed: ${newBad}`);
-  check(`download probe: ${rounds} saves read after Browser.downloadProgress completed, all 500 bytes`, newBad === 0,
+  console.error(`download probe: ${rounds} saves; read when the name shows up: ${oldBad} not ${size} bytes (sizes ${JSON.stringify(sizes)}, ${early} still in progress); read after completed: ${newBad}`);
+  check(`download probe: ${rounds} saves read after Browser.downloadProgress completed, all ${size} bytes`, newBad === 0,
     `before the fix's read: ${oldBad} / ${rounds} wrong, sizes ${JSON.stringify(sizes)}`);
 }
 // ---- open dialog, <input type=file> path: the chooser is intercepted and answered with a file
