@@ -64,8 +64,10 @@ from editor.assets import STATUS_OK
 from editor.builtin import body_field
 from editor.scene_text import SceneField, scene_asset_rows
 from editor.shelf import KIND_MESH, asset_kind, asset_kind_label, check_asset_path, import_extensions
-from editor.command import Standard
+from editor.command import Standard, StandardGraphs
+from editor.graph_view import NONE_TEXT, next_node_id, node_label, param_keys, param_value, source_choices, source_text
 from editor.curve import sample_curve
+from editor.graph import Graph, GraphType
 from editor.curve_view import (
     AXIS_X, AXIS_Y, AXIS_Z, PICK_DP, POINT_DP, PlotView, STEP_COUNT, axis_name, fit_view, nearest, new_point, nudged, page_layout,
     step_metres, to_plot, to_world,
@@ -126,6 +128,12 @@ comptime POP_SPACE = 3  # empty space's menu
 comptime POP_MORE = 4  # 更多
 comptime POP_KEEP = 5  # after stop: keep the values play changed, or not
 comptime POP_DRAFT = 6  # 更多 > 草稿…: save a draft, merge one, the autosave's state
+comptime POP_PAGES = 7  # 更多 > 草稿與說明… > 編輯頁…: 曲線, 節點圖 (the editors that are pages of the panel)
+comptime GM_LIST = 0  # the node graph page: every node, one row each
+comptime GM_NODE = 1  # one node: its inputs and parameters
+comptime GM_KIND = 2  # which kind of node to add
+comptime GM_SOURCE = 3  # which output feeds the input being wired
+comptime GM_TYPE = 4  # which graph type the graph is
 
 # step 7: the autosave waits for a pause in the edits (frames of 1/60 s), but at most this long while they go on
 comptime AUTOSAVE_IDLE = 30
@@ -380,6 +388,11 @@ def _gesture_name(kind: Int) -> String:
     return "?"
 
 
+def _round2(v: Float64) -> Float64:
+    """`v` rounded to two decimals, so repeated 0.1 steps do not pile up float noise (0.30000000000000004)."""
+    return Float64(Int(v * 100.0 + (0.5 if v >= 0 else -0.5))) / 100.0
+
+
 def _fixed(v: Float64) -> String:
     """`v` with two decimals (the panel's numbers)."""
     var n = Int(abs(v) * 100.0 + 0.5)
@@ -542,6 +555,13 @@ struct EditorMode(GameMode):
     var curve_axis: Int  # the axis - and + move along (AXIS_X ...)
     var curve_step: Int  # index into the nudge sizes
     var curve_view: PlotView  # fixed while a finger drags, so the plot does not slide under it
+    var graph_open: Bool  # the panel is the node graph page (step 10b, editor/graph_view.mojo)
+    var graph_mode: Int  # GM_LIST ...
+    var graph_sel: Int  # the node the page is on (GM_NODE, GM_SOURCE), -1 none
+    var graph_port: String  # the input being wired (GM_SOURCE)
+    var graph_scroll: ScrollState
+    var graph_rows: List[Rect]  # the rows as last drawn (some may be scrolled out of view)
+    var graph_buttons: List[Rect]  # the bottom buttons and a row's - and + as last drawn
     var curve_dots: List[Rect]  # the control points as drawn, one square each
     var curve_rects: List[Rect]  # the page's buttons as last drawn: prev, next, add, remove, axis, minus, plus, step; then the plot
     var merge: Merged
@@ -632,6 +652,7 @@ struct EditorMode(GameMode):
         self.merge_open = False
         self.help_open = False
         self.curve_open = False
+        self.graph_open = False
         self.curve_sel = -1
         self.curve_drag = -1
         self.curve_drag_key = 0
@@ -640,6 +661,12 @@ struct EditorMode(GameMode):
         self.curve_view = PlotView(0, 0, 1)
         self.curve_rects = List[Rect]()
         self.curve_dots = List[Rect]()
+        self.graph_mode = GM_LIST
+        self.graph_sel = -1
+        self.graph_port = String()
+        self.graph_scroll = ScrollState()
+        self.graph_rows = List[Rect]()
+        self.graph_buttons = List[Rect]()
         self.seg_ms = List[Float64](length=HEAT_FRAMES * SEG_COUNT, fill=0.0)
         self.seg_at = 0
         self.seg_frames = 0
@@ -831,6 +858,7 @@ struct EditorMode(GameMode):
                     self.merge_open = False
                     self.help_open = False
                     self.curve_open = False
+                    self.graph_open = False
                 else:
                     self.ed.request("deselect")
                 self._log_click("key escape")
@@ -842,6 +870,7 @@ struct EditorMode(GameMode):
         if self.help_open and self.panel_open:
             self.help_open = False
             self.curve_open = False
+            self.graph_open = False
             self.panel_open = False
             return
         self.panel_open = True
@@ -850,6 +879,7 @@ struct EditorMode(GameMode):
         self.merge_open = False
         self.help_open = True
         self.curve_open = False
+        self.graph_open = False
         self.close_popup()
         self._log_click("help")
 
@@ -857,6 +887,7 @@ struct EditorMode(GameMode):
         """曲線: the curve page (step 10a). A second call closes it."""
         if self.curve_open and self.panel_open:
             self.curve_open = False
+            self.graph_open = False
             self.panel_open = False
             self.curve_drag = -1
             return
@@ -869,6 +900,25 @@ struct EditorMode(GameMode):
         self.curve_drag = -1
         self.close_popup()
         self._log_click("curve")
+
+    def open_graph(mut self):
+        """節點圖: the node graph page (step 10b). A second call closes it."""
+        if self.graph_open and self.panel_open:
+            self.graph_open = False
+            self.panel_open = False
+            return
+        self.panel_open = True
+        self.filter_open = False
+        self.heat_open = False
+        self.merge_open = False
+        self.help_open = False
+        self.curve_open = False
+        self.graph_open = True
+        self.graph_mode = GM_LIST
+        self.graph_sel = -1
+        self.graph_scroll = ScrollState()
+        self.close_popup()
+        self._log_click("graph")
 
     def fills_window(self) -> Bool:
         return True
@@ -985,6 +1035,7 @@ struct EditorMode(GameMode):
         self.merge_open = False
         self.help_open = False
         self.curve_open = False
+        self.graph_open = False
 
     def request_selection(mut self, hs: List[Int64]):
         """Ask for exactly `hs` selected: `deselect` for none, else `select_many` lines of at most `LINE_MAX` bytes."""
@@ -1059,6 +1110,7 @@ struct EditorMode(GameMode):
                 self.merge_open = True
                 self.help_open = False
                 self.curve_open = False
+                self.graph_open = False
                 self.say(name + "：" + String(len(self.merge.conflicts)) + " 個衝突，選好再按套用")
         except e:
             self.say(name + "：" + String(e))
@@ -1086,6 +1138,7 @@ struct EditorMode(GameMode):
         self.merge_open = False
         self.help_open = False
         self.curve_open = False
+        self.graph_open = False
         self.merge_theirs = String()
         self.merge = Merged()
         self.merge_take = List[Bool]()
@@ -1145,6 +1198,7 @@ struct EditorMode(GameMode):
         self.merge_open = False
         self.help_open = False
         self.curve_open = False
+        self.graph_open = False
         self.tab = TAB_ASSETS
         self.asset_open = path
         self.asset_scroll = ScrollState()
@@ -1203,6 +1257,7 @@ struct EditorMode(GameMode):
         self.merge_open = False
         self.help_open = False
         self.curve_open = False
+        self.graph_open = False
         self.tab = TAB_PROPS
 
     def save_view(mut self):
@@ -1289,6 +1344,7 @@ struct EditorMode(GameMode):
             self.merge_open = False
             self.help_open = False
             self.curve_open = False
+            self.graph_open = False
 
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
@@ -1447,6 +1503,8 @@ struct EditorMode(GameMode):
         """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
         self.step_rects = List[Rect]()  # drawn again below when the 屬性 tab shows
         self.mat_rects = List[Rect]()
+        self.graph_rows = List[Rect]()
+        self.graph_buttons = List[Rect]()
         self.curve_rects = List[Rect]()
         self.curve_dots = List[Rect]()
         self.field_rects = List[Rect]()
@@ -1556,6 +1614,7 @@ struct EditorMode(GameMode):
                         self.merge_open = False
                         self.help_open = False
                         self.curve_open = False
+                        self.graph_open = False
                 elif i == TOP_FREEZE:
                     self.frozen = not self.frozen
                 elif i == TOP_MORE:
@@ -1672,7 +1731,12 @@ struct EditorMode(GameMode):
             enabled.append(False)
             labels.append("說明")
             enabled.append(True)
+            labels.append("編輯頁…")
+            enabled.append(True)
+        elif self.pop == POP_PAGES:
             labels.append("曲線")
+            enabled.append(True)
+            labels.append("節點圖")
             enabled.append(True)
         else:
             labels.append("顯示素材條" if self.strip_hidden else "隱藏素材條")
@@ -1731,8 +1795,13 @@ struct EditorMode(GameMode):
             self.popup = Rect(was.x, was.y, was.w, 5 * ROW_DP * self.layout.k + 16 * self.layout.k)
         elif label == "說明":
             self.open_help()
+        elif label == "編輯頁…":
+            self.pop = POP_PAGES
+            self.popup = Rect(was.x, was.y, was.w, 2 * ROW_DP * self.layout.k + 16 * self.layout.k)
         elif label == "曲線":
             self.open_curve()
+        elif label == "節點圖":
+            self.open_graph()
         elif label == "存成草稿":
             self.save_draft()
         elif label == "合併草稿":
@@ -1753,6 +1822,9 @@ struct EditorMode(GameMode):
             return
         if self.curve_open:
             self._curve(lay)
+            return
+        if self.graph_open:
+            self._graph(lay)
             return
         if self.filter_open:
             self._filter(lay)
@@ -2252,6 +2324,7 @@ struct EditorMode(GameMode):
             self.merge_open = False
             self.help_open = False
             self.curve_open = False
+            self.graph_open = False
             self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
@@ -2290,6 +2363,205 @@ struct EditorMode(GameMode):
                 self._log_click("heat_pick " + String(i))
             y += row
 
+    def _graph(mut self, lay: A2Layout) raises:
+        """節點圖: a graph as lists (editor/graph_view.mojo). 列表: one row per node; a node's page: its inputs (a tap lists
+        the outputs that may feed it) and its parameters (- and + for numbers); 加節點 lists the kinds of the graph's
+        type. Every tap is one command line (graph_add, graph_wire, graph_disconnect, graph_set, graph_remove,
+        graph_type), so the journal replays it and one undo step takes it back. Nothing needs a drag."""
+        var k = lay.k
+        var t0 = lay.tabs[0]
+        var last = lay.tabs[TAB_COUNT - 1]
+        var g = self.ed.graph.copy()
+        var busy = self.ed.playing
+        var gt = GraphType(String("none"))
+        var typed = g.type_name.byte_length() > 0
+        if typed:
+            try:
+                gt = StandardGraphs.find(g.type_name)
+            except:
+                typed = False
+        if self.graph_mode != GM_LIST and self.graph_mode != GM_TYPE and self.graph_mode != GM_KIND and g.node_index(self.graph_sel) < 0:
+            self.graph_mode = GM_LIST  # the node went away (an undo)
+        if (self.graph_mode == GM_KIND or self.graph_mode == GM_SOURCE) and not typed:
+            self.graph_mode = GM_LIST
+        var head = String()
+        var problems = List[String]()
+        if typed:
+            problems = StandardGraphs.problems(g)
+        if self.graph_mode == GM_LIST:
+            head = g.name + " · " + (g.type_name if typed else String("沒有類型")) + " · " + String(len(g.nodes)) + " 節點 · " + String(len(problems)) + " 問題"
+        elif self.graph_mode == GM_NODE:
+            head = "節點 " + node_label(g, gt, self.graph_sel)
+        elif self.graph_mode == GM_KIND:
+            head = "加哪一種節點"
+        elif self.graph_mode == GM_TYPE:
+            head = "圖的類型"
+        else:
+            head = String(self.graph_sel) + "." + self.graph_port + " 接到"
+        if busy:
+            head = "試玩中不能改圖"
+        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "節點圖")
+        if self.ui.button(lay.close, "關"):
+            self.graph_open = False
+            self.panel_open = False
+            self._log_click("close")
+            return
+        var c = lay.content
+        var gap = 6 * k
+        var bh = 56 * k
+        self.ui.label(Rect(c.x, c.y, c.w, 26 * k), head)
+        var area = Rect(c.x, c.y + 26 * k + gap, c.w, max(c.h - 26 * k - bh - 2 * gap, Float32(0)))
+        var row = (ROW_DP + 4) * k  # 56 dp targets, 4 dp apart
+        var labels = List[String]()
+        var keys = List[String]()  # what a tap on the row means: a node id, a kind, a type, `src.port`, or `-`
+        var shown = List[String]()  # the first line of problems after the node rows
+        if self.graph_mode == GM_LIST:
+            for n in g.nodes:
+                labels.append(node_label(g, gt, n.id))
+                keys.append(String(n.id))
+        elif self.graph_mode == GM_NODE:
+            var i = g.node_index(self.graph_sel)
+            var kd = gt.find(g.nodes[i].kind)
+            if kd >= 0:
+                for p in gt.kinds[kd].inputs:
+                    labels.append(p.name + " ← " + source_text(g, self.graph_sel, p.name))
+                    keys.append("in " + p.name)
+            for key in param_keys(g, gt, self.graph_sel):
+                var v = param_value(g, self.graph_sel, key)
+                labels.append(key + " = " + (v if v.byte_length() > 0 else String("未設")))
+                keys.append("param " + key)
+        elif self.graph_mode == GM_KIND:
+            for kd in gt.kinds:
+                labels.append(kd.name)
+                keys.append(kd.name)
+        elif self.graph_mode == GM_TYPE:
+            for tn in StandardGraphs.names():
+                labels.append(tn)
+                keys.append(tn)
+        else:
+            labels.append(String(NONE_TEXT) + " 不接")
+            keys.append(String("-"))
+            for sc in source_choices(g, gt, self.graph_sel, self.graph_port):
+                labels.append(sc.text)
+                keys.append(String(sc.node) + "." + sc.port)
+        if self.graph_mode == GM_LIST:
+            for i in range(min(len(problems), 6)):
+                shown.append(problems[i])
+        var content_h = Float32(len(labels)) * row + Float32(len(shown)) * 24 * k
+        var top = self.ui.begin_scroll(area, self.graph_scroll, content_h)
+        var half = (c.w - gap) / 2
+        for i in range(len(labels)):
+            var r = Rect(c.x, top + Float32(i) * row, c.w, row - 4 * k)
+            var numeric = False
+            var cur = Float64(0)
+            if self.graph_mode == GM_NODE and keys[i].startswith("param "):
+                var pv = param_value(g, self.graph_sel, String(keys[i][byte=6:]))
+                try:
+                    cur = Float64(pv)
+                    numeric = pv.byte_length() > 0
+                except:
+                    numeric = False
+            if numeric:  # a number: the label, then - and +
+                var bw = max(56 * k, Float32(0))
+                self.graph_rows.append(Rect(r.x, r.y, r.w - 2 * bw - 2 * gap, r.h))
+                self.ui.label(Rect(r.x, r.y, r.w - 2 * bw - 2 * gap, r.h), labels[i])
+                var minus = Rect(r.x + r.w - 2 * bw - gap, r.y, bw, r.h)
+                var plus = Rect(r.x + r.w - bw, r.y, bw, r.h)
+                self.graph_buttons.append(minus)
+                self.graph_buttons.append(plus)
+                var pk = String(keys[i][byte=6:])
+                if self.ui.button(minus, "-", not busy):
+                    self.ed.request("graph_set " + String(self.graph_sel) + " " + pk + " " + String(_round2(cur - 0.1)))
+                    self._log_click("graph param minus")
+                if self.ui.button(plus, "+", not busy):
+                    self.ed.request("graph_set " + String(self.graph_sel) + " " + pk + " " + String(_round2(cur + 0.1)))
+                    self._log_click("graph param plus")
+                continue
+            self.graph_rows.append(r)
+            var enabled = not busy
+            if self.graph_mode == GM_NODE and keys[i].startswith("param "):
+                enabled = not busy  # unset: a tap sets 0 so - and + show up
+            if self.ui.button(r, labels[i], enabled):
+                self._graph_tap(keys[i], g)
+        for i in range(len(shown)):
+            self.ui.label(Rect(c.x, top + Float32(len(labels)) * row + Float32(i) * 24 * k, c.w, 24 * k), shown[i])
+        self.ui.end_scroll()
+        # the bottom row
+        var by = c.y + c.h - bh
+        if self.graph_mode == GM_LIST:
+            var add = Rect(c.x, by, half, bh)
+            var ty = Rect(c.x + half + gap, by, half, bh)
+            self.graph_buttons.append(add)
+            self.graph_buttons.append(ty)
+            if self.ui.button(add, "加節點", typed and not busy):
+                self.graph_mode = GM_KIND
+                self.graph_scroll = ScrollState()
+                self._log_click("graph add_open")
+            if self.ui.button(ty, "類型" if typed else "選類型", not busy):
+                self.graph_mode = GM_TYPE
+                self.graph_scroll = ScrollState()
+                self._log_click("graph type_open")
+        elif self.graph_mode == GM_NODE:
+            var back = Rect(c.x, by, half, bh)
+            var rm = Rect(c.x + half + gap, by, half, bh)
+            self.graph_buttons.append(back)
+            self.graph_buttons.append(rm)
+            if self.ui.button(back, "返回"):
+                self.graph_mode = GM_LIST
+                self.graph_scroll = ScrollState()
+                self._log_click("graph back")
+            if self.ui.button(rm, "刪除節點", not busy):
+                self.ed.request("graph_remove " + String(self.graph_sel))
+                self.graph_mode = GM_LIST
+                self.graph_scroll = ScrollState()
+                self._log_click("graph remove")
+        else:
+            var back = Rect(c.x, by, c.w, bh)
+            self.graph_buttons.append(back)
+            if self.ui.button(back, "返回"):
+                self.graph_mode = GM_NODE if self.graph_mode == GM_SOURCE else GM_LIST
+                self.graph_scroll = ScrollState()
+                self._log_click("graph back")
+
+    def _graph_tap(mut self, key: String, g: Graph) raises:
+        """A row of the graph page was tapped: `key` says which (see `_graph`)."""
+        if self.graph_mode == GM_LIST:
+            self.graph_sel = Int(key)
+            self.graph_mode = GM_NODE
+            self.graph_scroll = ScrollState()
+            self._log_click("graph node " + key)
+        elif self.graph_mode == GM_NODE:
+            if key.startswith("in "):
+                self.graph_port = String(key[byte=3:])
+                self.graph_mode = GM_SOURCE
+                self.graph_scroll = ScrollState()
+                self._log_click("graph input " + self.graph_port)
+            else:
+                self.ed.request("graph_set " + String(self.graph_sel) + " " + String(key[byte=6:]) + " 0")
+                self._log_click("graph param set")
+        elif self.graph_mode == GM_KIND:
+            var id = next_node_id(g)
+            self.ed.request("graph_add " + String(id) + " " + key)
+            self.graph_sel = id
+            self.graph_mode = GM_NODE
+            self.graph_scroll = ScrollState()
+            self._log_click("graph add " + key)
+        elif self.graph_mode == GM_TYPE:
+            self.ed.request("graph_type " + key)
+            self.graph_mode = GM_LIST
+            self.graph_scroll = ScrollState()
+            self._log_click("graph type " + key)
+        else:
+            var target = String(self.graph_sel) + "." + self.graph_port
+            if key == "-":
+                if source_text(g, self.graph_sel, self.graph_port) != String(NONE_TEXT):
+                    self.ed.request("graph_disconnect " + target)
+            else:
+                self.ed.request("graph_wire " + key + " " + target)
+            self.graph_mode = GM_NODE
+            self.graph_scroll = ScrollState()
+            self._log_click("graph wire " + key)
+
     def _curve(mut self, lay: A2Layout) raises:
         """曲線: the control points as a top-down plot (x right, z down) with the spline through them. A finger on a point
         drags it (one undo step per drag); every move also has buttons: 前一點 / 後一點 choose, 軸 and 步 choose the axis
@@ -2300,6 +2572,7 @@ struct EditorMode(GameMode):
         self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "曲線")
         if self.ui.button(lay.close, "關"):
             self.curve_open = False
+            self.graph_open = False
             self.panel_open = False
             self.curve_drag = -1
             self._log_click("close")
@@ -2412,6 +2685,7 @@ struct EditorMode(GameMode):
         if self.ui.button(lay.close, "關"):
             self.help_open = False
             self.curve_open = False
+            self.graph_open = False
             self.panel_open = False
             self._log_click("close")
             return
@@ -2511,6 +2785,7 @@ struct EditorMode(GameMode):
                 self.merge_open = False
                 self.help_open = False
                 self.curve_open = False
+                self.graph_open = False
                 self.close_popup()
                 self._log_click("hit_list_pick " + String(hit.handle))
                 return
@@ -2703,7 +2978,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.filter_open else "false")
         out += String(',"heat_open":') + ("true" if self.heat_open else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"curve_open":') + ("true" if self.curve_open else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"graph_open":') + ("true" if self.graph_open else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.curve_open else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -2752,7 +3027,7 @@ struct EditorMode(GameMode):
         out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
         out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
         out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
-        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
+        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"graph_rows":') + _rects(self.graph_rows) + String(',"graph_buttons":') + _rects(self.graph_buttons) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])

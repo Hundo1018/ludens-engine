@@ -13,7 +13,7 @@ commands = ["curve_add", "curve_move", "curve_delete"]
 
 [[plugin]]
 package = "editor.builtin_graph"
-commands = ["graph_add", "graph_set", "graph_connect", "graph_disconnect", "graph_remove", "graph_type"]
+commands = ["graph_add", "graph_set", "graph_connect", "graph_wire", "graph_disconnect", "graph_remove", "graph_type"]
 
 [[plugin]]
 package = "editor.builtin_assets"

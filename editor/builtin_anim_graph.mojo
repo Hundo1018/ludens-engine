@@ -34,4 +34,7 @@ struct AnimationGraph(GraphKind):
         fl.append(PortDef(String("v"), String("float"), True))
         t.add_kind("param", List[PortDef](), fl)
         t.add_kind("output", _pose("pose"), List[PortDef]())
+        t.add_param("clip", "name")
+        t.add_param("blend2", "weight")
+        t.add_param("param", "name")
         return t^
