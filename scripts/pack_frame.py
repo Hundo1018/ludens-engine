@@ -85,6 +85,7 @@ def native(assets: Path, frames: int, reuse: bool) -> dict:
 
 
 def chrome(url: str, frames: int) -> dict:
+    OUT.mkdir(parents=True, exist_ok=True)  # the native run makes it; `--web` skips that run, and node does not create it
     p = subprocess.run(["node", str(ROOT / "scripts/pack_frame_check.mjs"), os.environ.get("CHROME") or shutil.which("google-chrome") or "chromium",
                         url, str(frames), str(OUT / "chrome")], capture_output=True, text=True, check=False, cwd=ROOT)
     try:
