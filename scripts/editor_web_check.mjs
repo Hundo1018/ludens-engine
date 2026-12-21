@@ -569,6 +569,35 @@ if (touchScript) {
   await shot('sheet');
   console.log(`sheet: ${JSON.stringify(sheetLines)}`);
   c = await tap(...mid(c.ui.rects.close));
+  // step 10c-2: the dialogue page (更多 > 草稿與說明… > 編輯頁… > 對話): a section, a line picked from the list, the line edited
+  // with the system keyboard.
+  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...row(c.ui.rects.popup, 2));
+  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
+  c = await tap(...row(c.ui.rects.popup, 3)); // 對話
+  if (!(await settle(`window.game.state().ui.sheet_open === true && window.game.state().ui.sheet_doc === 1`))) problems.push('dialogue: 對話 did not open the page');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加區段
+  if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('dialogue: 加區段 did not open the section');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加台詞 (no line has an x yet)
+  c = await tap(...mid(c.ui.rects.sheet_rows[0])); // narrator: ...
+  if (!(await settle(`window.game.state().ui.dialogue_lines === 2`))) problems.push('dialogue: the line was not added');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.text[1]));
+  if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('dialogue: a tap on the line did not ask for the keyboard');
+  await send('Input.insertText', { text: ' Hello.' });
+  await step();
+  c = await tap(...mid([c.ui.rects.text[0][0], c.ui.rects.text[0][1] + 150, 10, 10])); // elsewhere: the edit ends
+  if (!(await settle(`window.game.state().ui.text_wants === false`))) problems.push('dialogue: leaving the line did not close the keyboard');
+  c = await state();
+  const dialogueLines = c.journal.filter((l) => l.startsWith('dialogue_'));
+  if (JSON.stringify(dialogueLines) !== JSON.stringify(['dialogue_insert 0 === s1', 'dialogue_insert 1 narrator: ...', 'dialogue_replace 1 narrator: ... Hello.']))
+    problems.push(`dialogue: journal ${JSON.stringify(dialogueLines)}`);
+  if (!c.ui.rects.sheet_buttons.every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k)) problems.push('dialogue: a button is smaller than 55 dp');
+  await shot('dialogue');
+  console.log(`dialogue: ${JSON.stringify(dialogueLines)}`);
+  c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');

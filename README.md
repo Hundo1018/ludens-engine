@@ -577,6 +577,20 @@ leaves text and history, the 18 templates parse), `editor_layout` 453 checks, am
 drags on the page's own rows and buttons, then every step undone to an empty sheet. Not done: a condition or action picker with a form per
 verb (a line is text), the material and dialogue graphs (10c-2, 10c-3).
 
+Step 10c-2, the dialogue page (#10, #161; `editor/builtin_dialogue.mojo`, the same page as step 10c-1): 更多 > 草稿與說明… > 編輯頁… >
+對話 edits the scene's dialogue in the text format of `game/dialogue_text.mojo` (`=== section`, `speaker: text`, `* choice ? flag op n ~
+flag += n -> target`, `-> target`, `~ flag = n`). The list has one row per section with its lines and choices, and 加區段 (`=== s<k>`, the
+first free name). A section's page shows each line as a text field with a 56 dp x; 加台詞, 加選項 and 加步驟 list 3, 4 and 2 lines that
+parse after a line, and put the chosen one at the end of the section; 刪區段 takes the section and its lines. The commands
+`dialogue_insert`, `dialogue_replace` and `dialogue_delete` go through `Editor.dialogue_commit`, which runs the dialogue's own parser
+first: a choice with no line above it, a section twice, or a `->` to a section that does not exist changes nothing and adds no history,
+and the page shows the parser's message. Each edit is one undo step of a sixth history (`STEP_DIALOGUE`); the scene file keeps the
+dialogue as `dialogue.<n>` rows (a `#key` inside a line stays), `ludens` loads them and refuses a scene whose dialogue does not parse, and
+a draft or `reload` reads them back. Measured: `editor_dialogue` 28 checks, `editor_layout` 468 checks, among them 1500 taps and drags on
+the dialogue page (308 steps, 64 refused, what is left parses) then every step undone to an empty dialogue. Not done: the material graph
+(no node set or compiler for it in the engine; set aside on 2026-12-21), playing the dialogue from the page, a choice target picked from a
+list of sections (it is typed).
+
 ## Build and run
 
 ```

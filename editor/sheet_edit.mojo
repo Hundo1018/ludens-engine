@@ -121,3 +121,54 @@ def sheet_templates(conditions: Bool) -> List[String]:
         out.append("sound 0")
         out.append("scene level2")
     return out^
+
+
+def is_section(line: String) -> Bool:
+    """A `=== name` line of the dialogue text (game/dialogue_text.mojo)."""
+    return line.startswith("===")
+
+
+def section_name(line: String) -> String:
+    return String(String(line[byte=3:]).strip()) if is_section(line) else String()
+
+
+def section_span(lines: List[String], at: Int) -> Int:
+    """Lines from the `===` line at `at` to the next one (or the end): the section and its lines, choices and steps."""
+    var n = 1
+    while at + n < len(lines) and not is_section(lines[at + n]):
+        n += 1
+    return n
+
+
+def next_section_name(lines: List[String]) -> String:
+    """`s<k>` with the lowest k that no section has: a name the parser accepts and that is new."""
+    var k = 1
+    while True:
+        var name = "s" + String(k)
+        var used = False
+        for l in lines:
+            if section_name(l) == name:
+                used = True
+                break
+        if not used:
+            return name
+        k += 1
+
+
+def dialogue_templates(kind: Int) -> List[String]:
+    """Lines the dialogue page offers (0 a line, 1 a choice, 2 a step). A choice and a step need a line above them in the
+    section, so the page adds them after the section's last line."""
+    var out = List[String]()
+    if kind == 0:
+        out.append("narrator: ...")
+        out.append("merchant: Welcome, traveller.")
+        out.append("hero: Where am I?")
+    elif kind == 1:
+        out.append("* Yes -> END")
+        out.append("* No -> END")
+        out.append("* Pay ? gold >= 10 ~ gold += -10 -> END")
+        out.append("* Ask again ? asked == 0 ~ asked = 1 -> END")
+    else:
+        out.append("-> END")
+        out.append("~ met = 1")
+    return out^
