@@ -181,7 +181,7 @@ jobs:
     name: Telemetry APK (debug module) on an Android emulator, consent and crash reports (#147)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -216,9 +216,10 @@ jobs:
       # tap on Send, ANR_ROUNDS times (any failure fails). Measured on PR #426: without the fix 8/10 taps failed, with
       # it 0/10; `--anr-probe N --no-focus-fix` counts the first again.
       - uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 35
+        timeout-minutes: 50
         env:
-          ANR_ROUNDS: 3
+          ANR_ROUNDS: 20
+          ANR_NOSETTLE: 20
         with:
           api-level: 35
           arch: x86_64
@@ -226,6 +227,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
+            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe "$ANR_NOSETTLE" --focus-settle-ms 0
             pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe "$ANR_ROUNDS"
             pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --telemetry-only
       - uses: actions/upload-artifact@v4
@@ -238,6 +240,7 @@ jobs:
             build/android/telemetry/*.bin
             build/android/report_telemetry.json
             build/android/report_anr*.json
+            build/android/anr_fail_*
           if-no-files-found: ignore
 
   apk-editor:
