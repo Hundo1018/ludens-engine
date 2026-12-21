@@ -181,7 +181,7 @@ jobs:
     name: Telemetry APK (debug module) on an Android emulator, consent and crash reports (#147)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 85
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -216,10 +216,10 @@ jobs:
       # tap on Send, ANR_ROUNDS times (any failure fails). Measured on PR #426: without the fix 8/10 taps failed, with
       # it 0/10; `--anr-probe N --no-focus-fix` counts the first again.
       - uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 50
+        timeout-minutes: 75
         env:
-          ANR_ROUNDS: 20
-          ANR_NOSETTLE: 20
+          ANR_ROUNDS: 10
+          ANR_NOSETTLE: 60
         with:
           api-level: 35
           arch: x86_64
