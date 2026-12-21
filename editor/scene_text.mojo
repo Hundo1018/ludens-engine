@@ -10,9 +10,10 @@ as sheet text. In a scene's sheet a body is written `@<i>`, the i-th body of the
 handle is only known once the scene is loaded; `sheet_with_handles` puts the handles in.
 
 The same way, the curve being edited (#19) is rows `curve.<n> = <x> <y> <z>` (control point n, from 1) and the node
-graph (#20) rows `graph.<n> = <one line of its canonical text>` (`editor.graph.graph_to_text`). A number is written as
+graph (#20) rows `graph.<n> = <one line of its canonical text>` (`editor.graph.graph_to_text`), and the dialogue (#161)
+rows `dialogue.<n> = <one line of its text>` (game/dialogue_text.mojo, comments and blank lines dropped). A number is written as
 the shortest decimal that reads back to the same 64-bit value, so a save and a load give the same control-point bytes.
-All three kinds are this format's rows: `scene_rows_from_text` leaves out every row that starts with one of
+All four kinds are this format's rows: `scene_rows_from_text` leaves out every row that starts with one of
 `EDITOR_PREFIXES`.
 
 A scene names the assets it uses (#12, #15) as rows `asset.<name> = <source path>`, the path relative to the project
@@ -24,13 +25,14 @@ from editor.materials import MATERIAL_PREFIX
 
 comptime SCENE_HEADER = "# ludens scene: one `path = value` row per line\n"
 comptime SHEET_PREFIX = "sheet."
+comptime DIALOGUE_PREFIX = "dialogue."
 comptime CURVE_PREFIX = "curve."
 comptime GRAPH_PREFIX = "graph."
 comptime ASSET_PREFIX = "asset."
 
 
 def _editor_row(key: String) -> Bool:
-    return key.startswith(SHEET_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX) or key.startswith(MATERIAL_PREFIX)
+    return key.startswith(SHEET_PREFIX) or key.startswith(DIALOGUE_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX) or key.startswith(MATERIAL_PREFIX)
 
 
 def scene_rows_to_text(rows: List[SceneField]) -> String:

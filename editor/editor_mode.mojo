@@ -65,7 +65,10 @@ from editor.builtin import body_field
 from editor.scene_text import SceneField, scene_asset_rows
 from editor.shelf import KIND_MESH, asset_kind, asset_kind_label, check_asset_path, import_extensions
 from editor.command import Standard, StandardGraphs
-from editor.sheet_edit import event_span, is_header, next_event_id, sheet_event_count, sheet_lines, sheet_templates
+from editor.sheet_edit import (
+    dialogue_templates, event_span, is_header, is_section, next_event_id, next_section_name, section_span, sheet_event_count, sheet_lines,
+    sheet_templates,
+)
 from editor.graph_view import NONE_TEXT, next_node_id, node_label, param_keys, param_value, source_choices, source_text
 from editor.curve import sample_curve
 from editor.graph import Graph, GraphType
@@ -139,6 +142,8 @@ comptime GM_TYPE = 4  # which graph type the graph is
 comptime SM_LIST = 0  # the event sheet page: every event, one row each
 comptime SM_EVENT = 1  # one event: its lines, each a text field
 comptime SM_ADD = 2  # which condition or action line to add
+comptime DOC_SHEET = 0  # the page edits the event sheet (`sheet_*` commands)
+comptime DOC_DIALOGUE = 1  # the page edits the dialogue (`dialogue_*` commands)
 
 # step 7: the autosave waits for a pause in the edits (frames of 1/60 s), but at most this long while they go on
 comptime AUTOSAVE_IDLE = 30
@@ -569,7 +574,8 @@ struct EditorMode(GameMode):
     var graph_buttons: List[Rect]  # the bottom buttons and a row's - and + as last drawn
     var sheet_open: Bool  # the panel is the event sheet page (step 10c, editor/sheet_edit.mojo)
     var sheet_mode: Int  # SM_LIST ...
-    var sheet_adding_when: Bool  # SM_ADD lists conditions (True) or actions
+    var sheet_doc: Int  # which text the page edits: DOC_SHEET (事件表) or DOC_DIALOGUE (對話)
+    var sheet_add: Int  # what SM_ADD lists: 0 conditions / lines, 1 actions / choices, 2 steps (dialogue)
     var sheet_at: Int  # the header line of the event the page is on (SM_EVENT, SM_ADD)
     var sheet_scroll: ScrollState
     var sheet_rows: List[Rect]
@@ -692,7 +698,8 @@ struct EditorMode(GameMode):
         self.graph_buttons = List[Rect]()
         self.sheet_mode = SM_LIST
         self.sheet_at = -1
-        self.sheet_adding_when = True
+        self.sheet_doc = DOC_SHEET
+        self.sheet_add = 0
         self.sheet_scroll = ScrollState()
         self.sheet_rows = List[Rect]()
         self.sheet_buttons = List[Rect]()
@@ -964,9 +971,9 @@ struct EditorMode(GameMode):
         self.close_popup()
         self._log_click("graph")
 
-    def open_sheet(mut self):
-        """事件表: the event sheet page (step 10c). A second call closes it."""
-        if self.sheet_open and self.panel_open:
+    def open_sheet(mut self, doc: Int = DOC_SHEET):
+        """事件表 (DOC_SHEET) or 對話 (DOC_DIALOGUE): the page of lines (step 10c). A second call for the same text closes it."""
+        if self.sheet_open and self.panel_open and self.sheet_doc == doc:
             self.sheet_open = False
             self.panel_open = False
             return
@@ -978,12 +985,13 @@ struct EditorMode(GameMode):
         self.curve_open = False
         self.graph_open = False
         self.sheet_open = True
+        self.sheet_doc = doc
         self.sheet_mode = SM_LIST
         self.sheet_at = -1
         self.sheet_since = len(self.ed.messages)
         self.sheet_scroll = ScrollState()
         self.close_popup()
-        self._log_click("sheet")
+        self._log_click("sheet" if doc == DOC_SHEET else "dialogue")
 
     def fills_window(self) -> Bool:
         return True
@@ -1836,6 +1844,8 @@ struct EditorMode(GameMode):
             enabled.append(True)
             labels.append("事件表")
             enabled.append(True)
+            labels.append("對話")
+            enabled.append(True)
         else:
             labels.append("顯示素材條" if self.strip_hidden else "隱藏素材條")
             enabled.append(True)
@@ -1895,13 +1905,15 @@ struct EditorMode(GameMode):
             self.open_help()
         elif label == "編輯頁…":
             self.pop = POP_PAGES
-            self.popup = Rect(was.x, was.y, was.w, 3 * ROW_DP * self.layout.k + 24 * self.layout.k)
+            self.popup = Rect(was.x, was.y, was.w, 4 * ROW_DP * self.layout.k + 32 * self.layout.k)
         elif label == "曲線":
             self.open_curve()
         elif label == "節點圖":
             self.open_graph()
         elif label == "事件表":
-            self.open_sheet()
+            self.open_sheet(DOC_SHEET)
+        elif label == "對話":
+            self.open_sheet(DOC_DIALOGUE)
         elif label == "存成草稿":
             self.save_draft()
         elif label == "合併草稿":
@@ -2698,21 +2710,24 @@ struct EditorMode(GameMode):
 
     def _commit_text_draft(mut self) raises:
         """Send the text being typed as one command, when it changed and is not empty, and drop the draft. The draft key is
-        `graph <node> <key>` (a `graph_set`) or `sheet <line>` (a `sheet_replace`; spaces stay: a line has many words)."""
+        `graph <node> <key>` (a `graph_set`), `sheet <line>` or `dialogue <line>` (a `sheet_replace` or `dialogue_replace`;
+        spaces stay: a line has many words)."""
         if self.text_draft_key.byte_length() > 0:
-            var parts = self.text_draft_key.split(" ")
+            var draft_key = self.text_draft_key.copy()  # the parts below point into it while `self` changes
+            var parts = draft_key.split(" ")
             if len(parts) == 3 and String(parts[0]) == "graph" and self.text_draft.byte_length() > 0:
                 var cur = param_value(self.ed.graph, Int(String(parts[1])), String(parts[2]))
                 if self.text_draft != cur:
                     self.ed.request("graph_set " + String(parts[1]) + " " + String(parts[2]) + " " + self.text_draft)
                     self._log_click("graph text " + String(parts[2]))
-            elif len(parts) == 2 and String(parts[0]) == "sheet" and self.text_draft.byte_length() > 0:
-                var lines = sheet_lines(self.ed.sheet_text)
+            elif len(parts) == 2 and (String(parts[0]) == "sheet" or String(parts[0]) == "dialogue") and self.text_draft.byte_length() > 0:
+                var doc = DOC_SHEET if String(parts[0]) == "sheet" else DOC_DIALOGUE
+                var lines = sheet_lines(self.ed.sheet_text if doc == DOC_SHEET else self.ed.dialogue_text)
                 var at = Int(String(parts[1]))
                 var text = String(self.text_draft.strip())
                 if at >= 0 and at < len(lines) and text != lines[at] and text.byte_length() > 0:
-                    self._sheet_ask("sheet_replace " + String(at) + " " + text)
-                    self._log_click("sheet text " + String(at))
+                    self._sheet_ask(String(parts[0]) + "_replace " + String(at) + " " + text)
+                    self._log_click(String(parts[0]) + " text " + String(at))
         self.text_draft = String()
         self.text_draft_key = String()
 
@@ -2720,32 +2735,49 @@ struct EditorMode(GameMode):
         self.sheet_since = len(self.ed.messages)
         self.ed.request(line)
 
+    def _doc_cmd(self) -> String:
+        return String("sheet") if self.sheet_doc == DOC_SHEET else String("dialogue")
+
+    def _doc_head(self, line: String) -> Bool:
+        return is_header(line) if self.sheet_doc == DOC_SHEET else is_section(line)
+
+    def _doc_span(self, lines: List[String], at: Int) -> Int:
+        return event_span(lines, at) if self.sheet_doc == DOC_SHEET else section_span(lines, at)
+
     def _sheet(mut self, lay: A2Layout) raises:
-        """事件表: the scene's event sheet (game/eventsheet.mojo) as lists, no drag anywhere. 列表: one row per event; an
-        event's page: its header and its 條件 / 動作 lines, each a text field (Enter or a tap elsewhere sends one
-        `sheet_replace`) with a 56 dp x that sends `sheet_delete`; 加條件 / 加動作 list the lines worth adding
-        (`sheet_insert`). A refused edit (the sheet no longer parses) leaves the sheet and the history as they were, and the
-        page shows why. Lines: editor/sheet_edit.mojo; commands: editor/builtin_sheet.mojo."""
+        """事件表 and 對話: a text of lines as lists, no drag anywhere. The event sheet (game/eventsheet.mojo) is events of
+        `when` / `do` lines; the dialogue (game/dialogue_text.mojo) is `=== sections` of lines, `*` choices and `->` / `~`
+        steps. 列表: one row per event or section; its page: the head line and each line after it as a text field (Enter or
+        a tap elsewhere sends one `<sheet|dialogue>_replace`) with a 56 dp x (`_delete`); the add buttons list lines that
+        parse (`_insert` at the end of the event or section). A refused edit (the text no longer parses) leaves the text
+        and the history as they were, and the page shows why. Lines: editor/sheet_edit.mojo; commands:
+        editor/builtin_sheet.mojo, editor/builtin_dialogue.mojo."""
         var k = lay.k
         var t0 = lay.tabs[0]
         var last = lay.tabs[TAB_COUNT - 1]
-        var lines = sheet_lines(self.ed.sheet_text)
+        var dlg = self.sheet_doc == DOC_DIALOGUE
+        var cmd = self._doc_cmd()
+        var lines = sheet_lines(self.ed.dialogue_text if dlg else self.ed.sheet_text)
         var busy = self.ed.playing
-        if self.sheet_mode != SM_LIST and (self.sheet_at < 0 or self.sheet_at >= len(lines) or not is_header(lines[self.sheet_at])):
-            self.sheet_mode = SM_LIST  # the event went away (an undo)
+        if self.sheet_mode != SM_LIST and (self.sheet_at < 0 or self.sheet_at >= len(lines) or not self._doc_head(lines[self.sheet_at])):
+            self.sheet_mode = SM_LIST  # the event or section went away (an undo)
         var mode = self.sheet_mode  # a tap changes self.sheet_mode: the rows after it still belong to this frame's page
+        var heads = 0
+        for l in lines:
+            if self._doc_head(l):
+                heads += 1
         var head = String()
         if self.sheet_mode == SM_LIST:
-            head = String(sheet_event_count(self.ed.sheet_text)) + " 個事件 · " + String(len(lines)) + " 行"
+            head = String(heads) + (" 個區段 · " if dlg else " 個事件 · ") + String(len(lines)) + " 行"
         elif self.sheet_mode == SM_EVENT:
             head = lines[self.sheet_at]
         else:
             head = "加哪一行"
         if busy:
-            head = "試玩中不能改事件表"
-        elif len(self.ed.messages) > self.sheet_since and self.ed.messages[len(self.ed.messages) - 1].startswith("sheet_"):
+            head = "試玩中不能改對話" if dlg else "試玩中不能改事件表"
+        elif len(self.ed.messages) > self.sheet_since and self.ed.messages[len(self.ed.messages) - 1].startswith(cmd + "_"):
             head = self.ed.messages[len(self.ed.messages) - 1]
-        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "事件表")
+        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "對話" if dlg else "事件表")
         if self.ui.button(lay.close, "關"):
             self._commit_text_draft()
             self.sheet_open = False
@@ -2759,25 +2791,37 @@ struct EditorMode(GameMode):
         var area = Rect(c.x, c.y + 26 * k + gap, c.w, max(c.h - 26 * k - bh - 2 * gap, Float32(0)))
         var row = (ROW_DP + 4) * k
         var labels = List[String]()
-        var keys = List[String]()  # a line index (SM_LIST: the header, SM_EVENT: the line) or a template text (SM_ADD)
+        var keys = List[String]()  # a line index (SM_LIST: the head, SM_EVENT: the line) or a template text (SM_ADD)
         var span = 0
-        if self.sheet_mode == SM_LIST:
+        if mode == SM_LIST:
             for i in range(len(lines)):
-                if is_header(lines[i]):
-                    var n = event_span(lines, i)
-                    var w = 0
+                if self._doc_head(lines[i]):
+                    var n = self._doc_span(lines, i)
+                    var a = 0  # conditions / choices
+                    var b = 0  # actions / lines
                     for j in range(i + 1, i + n):
-                        if lines[j].startswith("when "):
-                            w += 1
-                    labels.append(lines[i] + " · " + String(w) + " 條件 " + String(n - 1 - w) + " 動作")
+                        if dlg:
+                            if lines[j].startswith("*"):
+                                a += 1
+                            elif not lines[j].startswith("->") and not lines[j].startswith("~"):
+                                b += 1
+                        elif lines[j].startswith("when "):
+                            a += 1
+                        else:
+                            b += 1
+                    if dlg:
+                        labels.append(lines[i] + " · " + String(b) + " 台詞 " + String(a) + " 選項")
+                    else:
+                        labels.append(lines[i] + " · " + String(a) + " 條件 " + String(b) + " 動作")
                     keys.append(String(i))
-        elif self.sheet_mode == SM_EVENT:
-            span = event_span(lines, self.sheet_at)
+        elif mode == SM_EVENT:
+            span = self._doc_span(lines, self.sheet_at)
             for i in range(self.sheet_at, self.sheet_at + span):
                 labels.append(lines[i])
                 keys.append(String(i))
         else:
-            for t in sheet_templates(self.sheet_adding_when):
+            var ts = dialogue_templates(self.sheet_add) if dlg else sheet_templates(self.sheet_add == 0)
+            for t in ts:
                 labels.append(t)
                 keys.append(t)
         var top = self.ui.begin_scroll(area, self.sheet_scroll, Float32(len(labels)) * row)
@@ -2785,7 +2829,7 @@ struct EditorMode(GameMode):
             var r = Rect(c.x, top + Float32(i) * row, c.w, row - 4 * k)
             if mode == SM_EVENT:
                 var at = Int(keys[i])
-                var id = "sheet " + String(at)
+                var id = cmd + " " + String(at)
                 var shown = self.text_draft if self.text_draft_key == id else labels[i]
                 var bw = 56 * k
                 var field = Rect(r.x, r.y, r.w - (bw + gap if at != self.sheet_at else Float32(0)), r.h)
@@ -2805,8 +2849,8 @@ struct EditorMode(GameMode):
                     var x = Rect(r.x + r.w - bw, r.y, bw, r.h)
                     self.sheet_buttons.append(x)
                     if self.ui.button(x, "x", not busy):
-                        self._sheet_ask("sheet_delete " + String(at))
-                        self._log_click("sheet line delete")
+                        self._sheet_ask(cmd + "_delete " + String(at))
+                        self._log_click(cmd + " line delete")
                 continue
             self.sheet_rows.append(r)
             if self.ui.button(r, labels[i], not busy):
@@ -2816,58 +2860,68 @@ struct EditorMode(GameMode):
         if mode == SM_LIST:
             var add = Rect(c.x, by, c.w, bh)
             self.sheet_buttons.append(add)
-            if self.ui.button(add, "加事件", not busy):
-                var id = next_event_id(lines)
-                self._sheet_ask("sheet_insert " + String(len(lines)) + " event " + String(id))
+            if self.ui.button(add, "加區段" if dlg else "加事件", not busy):
+                var line = ("=== " + next_section_name(lines)) if dlg else ("event " + String(next_event_id(lines)))
+                self._sheet_ask(cmd + "_insert " + String(len(lines)) + " " + line)
                 self.sheet_at = len(lines)
                 self.sheet_mode = SM_EVENT
                 self.sheet_scroll = ScrollState()
-                self._log_click("sheet add event")
+                self._log_click(cmd + " add head")
         elif mode == SM_EVENT:
-            var q = (c.w - 3 * gap) / 4
             var names = List[String]()
-            names.append("加條件")
-            names.append("加動作")
-            names.append("刪事件")
+            if dlg:
+                names.append("加台詞")
+                names.append("加選項")
+                names.append("加步驟")
+                names.append("刪區段")
+            else:
+                names.append("加條件")
+                names.append("加動作")
+                names.append("刪事件")
             names.append("返回")
-            for b in range(4):
+            var nb = len(names)
+            var q = (c.w - Float32(nb - 1) * gap) / Float32(nb)
+            for b in range(nb):
                 var r = Rect(c.x + Float32(b) * (q + gap), by, q, bh)
                 self.sheet_buttons.append(r)
-                if self.ui.button(r, names[b], b == 3 or not busy):
+                if self.ui.button(r, names[b], b == nb - 1 or not busy):
                     self._commit_text_draft()
-                    if b == 0 or b == 1:
-                        self.sheet_adding_when = b == 0
+                    if b < nb - 2:
+                        self.sheet_add = b
                         self.sheet_mode = SM_ADD
                         self.sheet_scroll = ScrollState()
-                    elif b == 2:
-                        self._sheet_ask("sheet_delete " + String(self.sheet_at) + " " + String(span))
+                    elif b == nb - 2:
+                        self._sheet_ask(cmd + "_delete " + String(self.sheet_at) + " " + String(span))
                         self.sheet_mode = SM_LIST
                         self.sheet_scroll = ScrollState()
                     else:
                         self.sheet_mode = SM_LIST
                         self.sheet_scroll = ScrollState()
-                    self._log_click("sheet " + names[b])
+                    self._log_click(cmd + " " + names[b])
         else:
             var back = Rect(c.x, by, c.w, bh)
             self.sheet_buttons.append(back)
             if self.ui.button(back, "返回"):
                 self.sheet_mode = SM_EVENT
                 self.sheet_scroll = ScrollState()
-                self._log_click("sheet back")
+                self._log_click(cmd + " back")
 
     def _sheet_tap(mut self, key: String, lines: List[String]) raises:
+        var cmd = self._doc_cmd()
         if self.sheet_mode == SM_LIST:
             self.sheet_at = Int(key)
             self.sheet_mode = SM_EVENT
             self.sheet_scroll = ScrollState()
-            self._log_click("sheet event " + key)
+            self._log_click(cmd + " open " + key)
         elif self.sheet_mode == SM_ADD:
-            var at = self.sheet_at + event_span(lines, self.sheet_at)
-            var text = ("when " if self.sheet_adding_when else "do ") + key
-            self._sheet_ask("sheet_insert " + String(at) + " " + text)
+            var at = self.sheet_at + self._doc_span(lines, self.sheet_at)
+            var text = key.copy()
+            if self.sheet_doc == DOC_SHEET:
+                text = ("when " if self.sheet_add == 0 else "do ") + key
+            self._sheet_ask(cmd + "_insert " + String(at) + " " + text)
             self.sheet_mode = SM_EVENT
             self.sheet_scroll = ScrollState()
-            self._log_click("sheet add " + key)
+            self._log_click(cmd + " add " + key)
 
     def _curve(mut self, lay: A2Layout) raises:
         """曲線: the control points as a top-down plot (x right, z down) with the spline through them. A finger on a point
@@ -3288,7 +3342,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.filter_open else "false")
         out += String(',"heat_open":') + ("true" if self.heat_open else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"graph_open":') + ("true" if self.graph_open else "false") + String(',"sheet_open":') + ("true" if self.sheet_open else "false") + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.curve_open else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"graph_open":') + ("true" if self.graph_open else "false") + String(',"sheet_open":') + ("true" if self.sheet_open else "false") + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.curve_open else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')

@@ -36,7 +36,9 @@ from editor.draft import DRAFT_SUFFIX
 from editor.curve_view import PlotView, fit_view, to_plot
 from editor.command import StandardGraphs
 from editor.graph_view import param_value, source_text
-from editor.sheet_edit import sheet_event_count
+from editor.sheet_edit import sheet_event_count, sheet_lines
+from game.dialogue_text import parse as parse_dialogue
+from gameplay.flow import Flags
 from editor.scene_text import sheet_with_handles
 from game.eventsheet import Sheet
 from game.action_map import InputFrame, key_code
@@ -2005,6 +2007,82 @@ def sheet_module(mut c: Check) raises:
     c.ok(r.mode.ed.sheet_text.strip() == "event 0\nwhen tick_mod 30\ndo add score 10", "one Ctrl+Z brings the whole event back")
 
 
+def dialogue_module(mut c: Check) raises:
+    print("module, step 10c-2: the dialogue page")
+    var r = Run()
+    r.frames(2)
+    _more_row(r, 2)
+    var at = row_at(r, 4)
+    r.tap(at[0], at[1])
+    at = row_at(r, 3)
+    r.tap(at[0], at[1])  # 對話, the fourth row of 編輯頁…
+    r.frames(2)
+    c.ok(r.mode.sheet_open and r.mode.sheet_doc == 1 and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "對話 opens the dialogue's list page with one button (加區段)")
+    var steps = len(r.mode.ed.order)
+    var add = center(r.mode.sheet_buttons[0])
+    r.tap(add[0], add[1])
+    r.frames(2)
+    c.ok(r.mode.ed.dialogue_text == "=== s1\n" and r.mode.sheet_mode == 1 and len(r.mode.ed.order) == steps + 1, "加區段 adds `=== s1` as one step and opens it")
+    c.ok(len(r.mode.sheet_buttons) == 5, "a section's page has five bottom buttons (" + String(len(r.mode.sheet_buttons)) + ")")
+    var k = r.mode.layout.k
+    var small = 0
+    for b in r.mode.sheet_buttons:
+        if b.w < 56 * k - 0.5 or b.h < 56 * k - 0.5:
+            small += 1
+    c.ok(small == 0, "the five buttons are at least 56 x 56 dp (" + String(r.mode.sheet_buttons[0].w / k) + " dp wide)")
+    # a choice first: there is no line above it, so it is refused and the page says why
+    var ch = center(r.mode.sheet_buttons[1])
+    r.tap(ch[0], ch[1])
+    r.frames(2)
+    var c0 = center(r.mode.sheet_rows[0])
+    r.tap(c0[0], c0[1])  # * Yes -> END
+    r.frames(2)
+    c.ok(r.mode.ed.dialogue_text == "=== s1\n" and len(r.mode.ed.order) == steps + 1, "a choice with no line above it is refused: text and history unchanged")
+    c.ok(r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("choice needs a line") >= 0, "the refusal is the page's last message: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    var line = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 5])
+    r.tap(line[0], line[1])
+    r.frames(2)
+    var l1 = center(r.mode.sheet_rows[1])
+    r.tap(l1[0], l1[1])  # merchant: Welcome, traveller.
+    r.frames(2)
+    ch = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 4])
+    r.tap(ch[0], ch[1])
+    r.frames(2)
+    c0 = center(r.mode.sheet_rows[0])
+    r.tap(c0[0], c0[1])  # * Yes -> END
+    r.frames(2)
+    c.ok(r.mode.ed.dialogue_text == "=== s1\nmerchant: Welcome, traveller.\n* Yes -> END\n" and len(r.mode.ed.order) == steps + 3, "a line, then a choice: three lines, three steps (" + r.mode.ed.dialogue_text + ")")
+    # type in the choice: the caret is at the end, " -> END" becomes " -> END2" and is refused (no such section)
+    var f = center(r.mode.text_rects[2])
+    r.tap(f[0], f[1])
+    r.frames(2)
+    r.typed("2")
+    r.key("Enter")
+    r.frames(2)
+    c.ok(r.mode.ed.dialogue_text.endswith("* Yes -> END\n") and len(r.mode.ed.order) == steps + 3, "a choice to a section that does not exist is refused")
+    # rename the line: Home, then a speaker
+    f = center(r.mode.text_rects[1])
+    r.tap(f[0], f[1])
+    r.frames(2)
+    r.key("Home")
+    r.typed("old_")
+    r.key("Enter")
+    r.frames(2)
+    c.ok(r.mode.ed.dialogue_text.find("old_merchant: Welcome, traveller.") >= 0 and len(r.mode.ed.order) == steps + 4, "Home and typing change the speaker: one dialogue_replace, spaces kept (" + r.mode.ed.dialogue_text + ")")
+    # 刪區段 and one undo
+    var rm = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 2])
+    r.tap(rm[0], rm[1])
+    r.frames(2)
+    c.ok(r.mode.ed.dialogue_text == "" and r.mode.sheet_mode == 0, "刪區段 removes the section and its lines")
+    r.key("KeyZ", ctrl=True)
+    c.ok(r.mode.ed.dialogue_text == "=== s1\nold_merchant: Welcome, traveller.\n* Yes -> END\n", "one Ctrl+Z brings it back")
+    c.ok(r.mode.ed.sheet_text == "", "the event sheet was not touched")
+    # 事件表 from the same menu shows the sheet, not the dialogue
+    r.mode.open_sheet(0)
+    r.frames(2)
+    c.ok(r.mode.sheet_doc == 0 and len(r.mode.sheet_rows) == 0, "事件表 shows the (empty) event sheet, not the dialogue")
+
+
 def sheet_stress_module(mut c: Check) raises:
     print("module, step 10c: a long event sheet and a storm of taps")
     var big = Run()
@@ -2047,6 +2125,37 @@ def sheet_stress_module(mut c: Check) raises:
     for i in range(made + 5):
         m.key("KeyZ", ctrl=True)
     c.ok(m.mode.ed.sheet_text.strip() == "", "every step undone: the sheet is empty again")
+    # the same storm on the dialogue page (加區段, 加台詞 / 加選項 / 加步驟, x, 刪區段): every text it leaves parses
+    var d = Run()
+    d.frames(2)
+    d.mode.open_sheet(1)
+    d.frames(2)
+    var dsteps = len(d.mode.ed.order)
+    var refused = 0
+    for i in range(1500):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        var x = Float32(d.mode.layout.panel.x) + Float32(seed % 347)
+        var y = Float32(60 + (seed // 400) % 320)
+        var targets = len(d.mode.sheet_rows) + len(d.mode.sheet_buttons)
+        if (seed // 4096) % 4 != 0 and targets > 0:
+            var pick = (seed // 65536) % targets
+            var rc = d.mode.sheet_rows[pick] if pick < len(d.mode.sheet_rows) else d.mode.sheet_buttons[pick - len(d.mode.sheet_rows)]
+            x = rc.x + rc.w / 2
+            y = rc.y + rc.h / 2
+        var before = len(d.mode.ed.messages)
+        if i % 11 == 0:
+            drag(d, x, y, x, y - Float32(seed % 120))
+        else:
+            d.tap(x, y)
+        if len(d.mode.ed.messages) > before and d.mode.ed.messages[len(d.mode.ed.messages) - 1].startswith("dialogue_"):
+            refused += 1
+    var dmade = len(d.mode.ed.order) - dsteps
+    var flags = Flags()
+    _ = parse_dialogue(d.mode.ed.dialogue_text, "dlg", flags)  # whatever the taps left parses
+    c.ok(dmade >= 1, "1500 taps on the dialogue page: no error, " + String(dmade) + " steps, " + String(refused) + " refused, " + String(len(sheet_lines(d.mode.ed.dialogue_text))) + " lines left, and they parse")
+    for i in range(dmade + 5):
+        d.key("KeyZ", ctrl=True)
+    c.ok(d.mode.ed.dialogue_text == "", "every step undone: the dialogue is empty again")
 
 
 def key_module(mut c: Check) raises:
@@ -2221,6 +2330,7 @@ def main() raises:
     graph_text_module(c)
     sheet_module(c)
     sheet_stress_module(c)
+    dialogue_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)
