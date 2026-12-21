@@ -185,6 +185,7 @@ def dump_logcat(adb: str, *filters: str) -> str:
 # one that a fresh emulator opened while booting stays. own_focus closes it by stopping the app it names, and waits
 # until the game's window has the focus. FOCUS_FIX False (--no-focus-fix) leaves this out, for the --anr-probe count.
 FOCUS_FIX = True
+FOCUS_SETTLE_S = 1.0  # after a dialog closed, the focus must stay on the game this long before a tap (--focus-settle-ms)
 ERROR_DIALOG = re.compile(r"Window\{\w+ u\d+ (Application Not Responding|Application Error): ([\w.]+)\}")
 FOCUS = re.compile(r"mCurrentFocus=(?:Window\{\w+ u\d+ ([^}]*)\}|null)")
 
@@ -208,7 +209,7 @@ def own_focus(adb: str, why: str, notes: list[str], secs: int = 20) -> bool:
     this app is the app's own failure: noted, left on screen. Each dialog closed and each wait is a line in notes."""
     if not FOCUS_FIX:
         return True
-    t0 = time.time()
+    t0, closed, settled = time.time(), False, False
     while True:
         for kind, pkg in error_dialogs(adb):
             if pkg == APP_ID:
@@ -218,9 +219,17 @@ def own_focus(adb: str, why: str, notes: list[str], secs: int = 20) -> bool:
             subprocess.run([adb, "shell", "am", "force-stop", pkg], capture_output=True, check=False)
             notes.append(f"{why}: '{kind}: {pkg}' covered the app; stopped {pkg}")
             print(f"  focus: {notes[-1]}", flush=True)
+            closed, settled = True, False
         focus = current_focus(adb)
-        if APP_ID in focus:
+        if APP_ID in focus and (not closed or settled or not FOCUS_SETTLE_S):
             return True
+        if APP_ID in focus:
+            # the window manager names the game focused before the input side has dropped the closed dialog's window:
+            # wait, then look again (dialogs and focus) before the tap (#439)
+            time.sleep(FOCUS_SETTLE_S)
+            settled = True
+            continue
+        settled = False
         if time.time() - t0 > secs:
             notes.append(f"{why}: the focus stayed on {focus!r} for {secs} s")
             print(f"  focus: {notes[-1]}", flush=True)
@@ -885,10 +894,19 @@ def anr_probe(rounds: int) -> dict:
             if asked:
                 x, y, bw, bh = asked["consentSend"]
                 own_focus(adb, "Send", notes)
+                tap_at = time.strftime("%m-%d %H:%M:%S")
                 sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
                 on = tel(lambda d: d["state"] == 1, 20)
             row = {"round": i, "frozen": frozen, "dialogAtStart": covered, "asked": bool(asked),
                    "optedIn": bool(on), "focusNotes": notes}
+            if asked and not on:
+                # what the tap met: the screen, the rect the module reports now, the focus, the whole log
+                later = tel(lambda d: d["consentOpen"], 40)
+                row.update({"sendBefore": asked["consentSend"], "sendAfter": later and later["consentSend"],
+                            "focusAfter": current_focus(adb), "dialogsAfter": error_dialogs(adb), "tapAt": tap_at})
+                png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
+                (BUILD / f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{FOCUS_SETTLE_S}_{i}.png").write_bytes(png)
+                (BUILD / f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{FOCUS_SETTLE_S}_{i}.txt").write_text(dump_logcat(adb))
             rows.append(row)
             print(f"  anr probe {i}: {row}", flush=True)
             if frozen:  # the stopped home app: killed (a new one starts) unless own_focus already did
@@ -897,9 +915,9 @@ def anr_probe(rounds: int) -> dict:
     finally:
         srv.shutdown()
     made = [r for r in rows if r["dialogAtStart"]]
-    out = {"focusFix": FOCUS_FIX, "rounds": rounds, "dialogMade": len(made),
+    out = {"focusFix": FOCUS_FIX, "settleS": FOCUS_SETTLE_S, "rounds": rounds, "dialogMade": len(made),
            "failed": sum(1 for r in made if not r["optedIn"]), "rows": rows}
-    print(f"anr probe: focus fix {FOCUS_FIX}, dialog made in {len(made)}/{rounds} rounds, "
+    print(f"anr probe: focus fix {FOCUS_FIX}, settle {FOCUS_SETTLE_S} s, dialog made in {len(made)}/{rounds} rounds, "
           f"Send failed in {out['failed']}/{len(made)}")
     return out
 
@@ -1376,6 +1394,8 @@ def main() -> int:
                     "(#147) on the APK built from --wasm, which must be a debug module")
     ap.add_argument("--anr-probe", type=int, default=0, metavar="N", help="with --run: only N rounds of another app's "
                     "'isn't responding' dialog over the consent screen and a tap on Send (#425); build/android/report_anr.json")
+    ap.add_argument("--focus-settle-ms", type=int, default=1000, help="after own_focus closed a dialog, how long the "
+                    "focus must stay on the game before a tap (#439; 0: tap at once, as #425 did)")
     ap.add_argument("--no-focus-fix", action="store_true", help="tap without closing other apps' error dialogs first "
                     "(the behaviour before #425), for --anr-probe")
     ap.add_argument("--version-code", type=int, default=1)
@@ -1408,15 +1428,17 @@ def main() -> int:
         rep["touch"] = run_touch(a.touch, a.wasm, a.timeout)
         (BUILD / "report.json").write_text(json.dumps(rep, indent=1))
         return 0 if rep["touch"]["equal"] else 1
+    global FOCUS_FIX, FOCUS_SETTLE_S
+    FOCUS_SETTLE_S = a.focus_settle_ms / 1000
     if a.no_focus_fix:
-        global FOCUS_FIX
         FOCUS_FIX = False
     if a.run and a.anr_probe:
         if a.no_build:
             fetch_sdk()
         rep["anr"] = anr_probe(a.anr_probe)
-        (BUILD / f"report_anr{'_nofix' if a.no_focus_fix else ''}.json").write_text(json.dumps(rep, indent=1, default=str))
-        if a.no_focus_fix:
+        tag = "_nofix" if a.no_focus_fix else f"_settle{a.focus_settle_ms}"
+        (BUILD / f"report_anr{tag}.json").write_text(json.dumps(rep, indent=1, default=str))
+        if a.no_focus_fix or a.focus_settle_ms == 0:
             return 0  # the count before the fix: failures expected
         return 1 if rep["anr"]["failed"] or not rep["anr"]["dialogMade"] else 0
     if a.run and a.telemetry_only:
