@@ -1159,7 +1159,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.crash_due:
             self.crash_due = False
             # kept in a field: a load whose value is unused may be removed by the optimizer, and with it the trap
-            self.crash_sink = Int(_crash_now((UInt64(1) << 36) + UInt64(self.game_frames & 1)))
+            self.crash_sink = Int(_crash_now(CRASH_ADDRESS + UInt64(self.game_frames & 1)))
 
     def _console_list(self, width: Float32) -> DrawList:
         """The console panel: its last lines and the line being typed, across the top of the frame."""
@@ -1464,10 +1464,17 @@ comptime App = AppOf[ShellGame, DefaultPasses]
 default passes."""
 
 
+comptime CRASH_ADDRESS = UInt64(0) - (UInt64(1) << 36)
+"""The wasm address the console's `crash` loads: 2^64 - 2^36, past any linear memory. A native build without bounds checks
+adds it to the memory's base, which wraps to 64 GiB below the base: an unmapped, canonical host address wherever the base
+is. The address 2^36 used before (#444) landed above 2^47 when the base was high (no ASLR, or a high ASLR draw): a
+non-canonical address, a general protection fault, and a SIGSEGV whose address is 0."""
+
+
 @no_inline
 def _crash_now(address: UInt64) -> UInt8:
-    """A load at wasm address 2^36 (64 GiB), past any linear memory (the console's `crash`, #147): a trap on the web; in
-    a native build without bounds checks, a SIGSEGV at that address inside app_frame, which the shell reports."""
+    """A load at `address` (`CRASH_ADDRESS` for the console's `crash`, #147): a trap on the web; in a native build without
+    bounds checks, a SIGSEGV at the base plus that address (mod 2^64) inside app_frame, which the shell reports."""
     var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(address))
     return p[]  # CRASH-LINE
 
