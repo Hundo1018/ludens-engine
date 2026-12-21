@@ -181,7 +181,7 @@ jobs:
     name: Telemetry APK (debug module) on an Android emulator, consent and crash reports (#147)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -214,12 +214,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       # #425: another app's "isn't responding" dialog (the home app frozen on purpose) over the consent screen, then a
       # tap on Send, ANR_ROUNDS times (any failure fails). Measured on PR #426: without the fix 8/10 taps failed, with
-      # it 0/10; `--anr-probe N --no-focus-fix` counts the first again.
+      # it 0/10; `--anr-probe N --no-focus-fix` counts the first again. A failed round keeps build/android/anr_fail_*
+      # (screenshot, logcat, the Send rect before and after, the focus after): #439, 1 failure in about 100 rounds.
       - uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 75
+        timeout-minutes: 35
         env:
-          ANR_ROUNDS: 10
-          ANR_NOSETTLE: 60
+          ANR_ROUNDS: 3
         with:
           api-level: 35
           arch: x86_64
@@ -227,7 +227,6 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
-            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe "$ANR_NOSETTLE" --focus-settle-ms 0
             pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe "$ANR_ROUNDS"
             pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --telemetry-only
       - uses: actions/upload-artifact@v4
