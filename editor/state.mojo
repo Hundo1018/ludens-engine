@@ -14,6 +14,7 @@ comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
 comptime STEP_ASSET = 3  # an imported-asset change (editor.shelf.ShelfStep)
 comptime STEP_MATERIAL = 4  # a draw material change (editor.materials.MaterialStep)
 comptime STEP_SHEET = 5  # an event sheet edit (SheetStep: the text before and after)
+comptime STEP_DIALOGUE = 6  # a dialogue edit (SheetStep too: the text before and after)
 comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
@@ -21,6 +22,8 @@ from editor.materials import MaterialDef, MaterialStep, MaterialTable, check_nam
 from editor.scene_text import scene_asset_rows, sheet_with_handles
 from editor.sheet_edit import delete_lines, insert_line, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
 from game.eventsheet import Sheet
+from game.dialogue_text import parse as parse_dialogue
+from gameplay.flow import Flags
 from editor.shelf import (
     MAX_SHELF_SOURCES,
     Shelf,
@@ -160,6 +163,7 @@ struct Editor(Movable):
     var redo_order: List[Int]
     var steps_at_begin: Int
     var sheet_text: String  # the scene's event sheet as authored (bodies as `@<i>`); empty = none
+    var dialogue_text: String  # the scene's dialogue in the text format of game/dialogue_text.mojo; empty = none
     var asset_text: String  # the scene's `asset.<name> = <path>` rows as authored (editor.scene_text); empty = none
     var shelf: Shelf  # the imported sources and their artifacts (editor/shelf.mojo, step 6a)
     var materials: MaterialTable  # the scene's draw materials and which body uses which (editor/materials.mojo, step 6b)
@@ -167,6 +171,8 @@ struct Editor(Movable):
     var mat_future: List[MaterialStep]
     var sheet_past: List[SheetStep]
     var sheet_future: List[SheetStep]
+    var dialogue_past: List[SheetStep]
+    var dialogue_future: List[SheetStep]
     var requests: List[String]  # command lines the interface asked for; editor.journal.Journal runs them (#10)
     var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
     var merge_key: Int  # != 0 while a drag's line runs: `begin` merges the drag's transactions into one undo step
@@ -199,6 +205,7 @@ struct Editor(Movable):
         self.redo_order = List[Int]()
         self.steps_at_begin = 0
         self.sheet_text = String()
+        self.dialogue_text = String()
         self.asset_text = String()
         self.shelf = Shelf()
         self.materials = MaterialTable()
@@ -206,6 +213,8 @@ struct Editor(Movable):
         self.mat_future = List[MaterialStep]()
         self.sheet_past = List[SheetStep]()
         self.sheet_future = List[SheetStep]()
+        self.dialogue_past = List[SheetStep]()
+        self.dialogue_future = List[SheetStep]()
         self.requests = List[String]()
         self.request_keys = List[Int]()
         self.merge_key = 0
@@ -238,6 +247,7 @@ struct Editor(Movable):
         self.redo_order = move.redo_order^
         self.steps_at_begin = move.steps_at_begin
         self.sheet_text = move.sheet_text^
+        self.dialogue_text = move.dialogue_text^
         self.asset_text = move.asset_text^
         self.shelf = move.shelf^
         self.materials = move.materials^
@@ -245,6 +255,8 @@ struct Editor(Movable):
         self.mat_future = move.mat_future^
         self.sheet_past = move.sheet_past^
         self.sheet_future = move.sheet_future^
+        self.dialogue_past = move.dialogue_past^
+        self.dialogue_future = move.dialogue_future^
         self.requests = move.requests^
         self.request_keys = move.request_keys^
         self.merge_key = move.merge_key
@@ -452,6 +464,8 @@ struct Editor(Movable):
         self.mat_future = List[MaterialStep]()
         if kind != STEP_SHEET:
             self.sheet_future = List[SheetStep]()
+        if kind != STEP_DIALOGUE:
+            self.dialogue_future = List[SheetStep]()
         if kind != STEP_GRAPH:
             self.graph_hist.future = List[String]()
             self.graph_hist.last_key = String()  # a drag does not merge across an unrelated step
@@ -468,6 +482,8 @@ struct Editor(Movable):
         self.mat_future = List[MaterialStep]()
         self.sheet_past = List[SheetStep]()
         self.sheet_future = List[SheetStep]()
+        self.dialogue_past = List[SheetStep]()
+        self.dialogue_future = List[SheetStep]()
         self.order = List[Int]()
         self.redo_order = List[Int]()
 
@@ -602,6 +618,27 @@ struct Editor(Movable):
         self.sheet_text = edited^
         self._new_step(STEP_SHEET)
 
+    # ---- the dialogue (#161, #10): the same line commands as the sheet, checked by the dialogue's own parser
+
+    def dialogue_commit(mut self, var edited: String, what: String) raises:
+        """Make `edited` the scene's dialogue, as one undo step. Refused while playing, when nothing changes, and when
+        game/dialogue_text.mojo `parse` rejects it (a section twice, a choice with no line above it, a `->` to no section):
+        its message names the line."""
+        if self.playing:
+            raise Error(what + " refused while playing; stop first")
+        var before = sheet_join(sheet_lines(self.dialogue_text))
+        if edited == before:
+            raise Error(what + ": nothing changes")
+        if edited.byte_length() > 0:
+            try:
+                var flags = Flags()
+                _ = parse_dialogue(edited, "dlg", flags)
+            except e:
+                raise Error(what + ": " + String(e))
+        self.dialogue_past.append(SheetStep(before.copy(), edited.copy()))
+        self.dialogue_text = edited^
+        self._new_step(STEP_DIALOGUE)
+
     # ---- the curve (#19): every edit is one step in the same history as the world's
 
     def curve_edit(mut self, op: Int, idx: Int, point: Vec3, key: Int = 0) raises:
@@ -655,6 +692,7 @@ struct Editor(Movable):
             self.shelf.future = List[ShelfStep]()
             self.mat_future = List[MaterialStep]()
             self.sheet_future = List[SheetStep]()
+            self.dialogue_future = List[SheetStep]()
 
     def _curve_apply(mut self, st: CurveStep, forward: Bool) raises:
         if st.op == CURVE_MOVE:
@@ -687,6 +725,10 @@ struct Editor(Movable):
             var st = self.sheet_past.pop()
             self.sheet_text = st.before.copy()
             self.sheet_future.append(st^)
+        elif kind == STEP_DIALOGUE:
+            var st = self.dialogue_past.pop()
+            self.dialogue_text = st.before.copy()
+            self.dialogue_future.append(st^)
         else:
             var st = self.curve_past.pop()
             self._curve_apply(st, False)
@@ -717,6 +759,10 @@ struct Editor(Movable):
             var st = self.sheet_future.pop()
             self.sheet_text = st.after.copy()
             self.sheet_past.append(st^)
+        elif kind == STEP_DIALOGUE:
+            var st = self.dialogue_future.pop()
+            self.dialogue_text = st.after.copy()
+            self.dialogue_past.append(st^)
         else:
             var st = self.curve_future.pop()
             self._curve_apply(st, True)
@@ -743,4 +789,6 @@ struct Editor(Movable):
             return String("material")
         if k == STEP_SHEET:
             return String("sheet")
+        if k == STEP_DIALOGUE:
+            return String("dialogue")
         return String("graph") if k == 2 else String("curve")

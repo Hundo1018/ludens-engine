@@ -40,6 +40,8 @@ from std.sys import argv, exit, stderr
 from editor.command import Standard, StandardGraphs
 from editor.graph import graph_from_text, graph_to_text
 from game.eventsheet import Sheet
+from game.dialogue_text import parse as parse_dialogue
+from gameplay.flow import Flags
 from game.table import Table, check_refs, schema_from_text, table_from_text, table_load
 from game.tuning import Tuner
 from editor.state import Editor
@@ -49,7 +51,7 @@ from editor.journal import run_line
 from editor.scene_file import scene_text_of
 from editor.entry import cli_run_in, gui_move_body_in
 from editor.scene_text import (
-    GRAPH_PREFIX, curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines,
+    DIALOGUE_PREFIX, GRAPH_PREFIX, curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines,
     scene_asset_rows, scene_asset_text, scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows, sheet_to_rows, sheet_with_handles,
 )
 from embed.scene_io import export_scene, import_scene, scene_from_fields, scene_to_fields
@@ -112,6 +114,7 @@ def load(path: String) raises -> Editor:
         import_scene(w, doc)
         var ed = Editor(w^)
         ed.sheet_text = scene_sheet_from_text(text)
+        ed.dialogue_text = rows_to_lines(numbered_rows(text, DIALOGUE_PREFIX))
         ed.asset_text = scene_asset_text(text)
         ed.materials = materials_from_text(text, ed.world.bodies())
         var dir = scene_dir(path)
@@ -128,6 +131,12 @@ def load(path: String) raises -> Editor:
                 _ = scene_sheet(ed)  # a scene with a broken sheet does not load
             except e:
                 raise Error(sheet_error(String(e), text))
+        if ed.dialogue_text.byte_length() > 0:
+            try:  # a scene with a broken dialogue does not load either
+                var flags = Flags()
+                _ = parse_dialogue(ed.dialogue_text, "dlg", flags)
+            except e:
+                raise Error("dialogue rows: " + String(e))
         return ed^
     except e:
         raise Error(path + ": " + String(e))
@@ -393,6 +402,7 @@ struct Session(Movable):
             var text = read_file(w[1])
             reload_scene(self.ed, text)
             self.ed.sheet_text = scene_sheet_from_text(text)
+            self.ed.dialogue_text = rows_to_lines(numbered_rows(text, DIALOGUE_PREFIX))
             self.ed.asset_text = scene_asset_text(text)
             self.ed.materials = materials_from_text(text, self.ed.world.bodies())
             self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()
