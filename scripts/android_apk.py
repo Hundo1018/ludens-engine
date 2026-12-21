@@ -69,6 +69,7 @@ def build_probe(out: Path) -> None:
         str(ROOT / "build/device_probe.wasm"), "-o", str(out / "probe.c")])
     w2c_host.fix_w2c_decls(out / "probe.c")
 ACTIVITY = f"{APP_ID}/.MainActivity"
+CRASH_WASM = w2c_host.CRASH_WASM
 PACK: list[Path | None] = [None]  # --pack: the game's packed assets, copied to the APK's assets/pack/
 PACK_NOTICES: list[Path | None] = [None]  # --pack-notices: their part of THIRD_PARTY_NOTICES.txt
 EXPECT_300: list[Path | None] = [None]  # --expect-300: node's hash after 300 scripted frames (scripts/target_parity.py node)
@@ -719,7 +720,7 @@ def check_telemetry(adb: str, logcat, w: int, dp: float) -> dict:
     """#147 on the device, three launches against a collector on this machine (collector_server, `adb reverse`):
       1. no consent record: the consent screen opens by itself; a tap on its Send button (the rect the module reports;
          the pad turns a short tap on no control into a click there) opts in; R restarts (a level end and start), and
-         300 frames after opting in the console's `crash` loads wasm address 2^36: a SIGSEGV in app_frame, the report
+         300 frames after opting in the console's `crash` loads wasm address 2^64 - 2^36: a SIGSEGV in app_frame, the report
          written with the native stack, the activity closed;
       2. the next launch sends exactly the bytes of the report file and empties it; the batches and the report carry one
          install id and the build id of build/app.wasm; the report's native frames are named from the unstripped
@@ -825,7 +826,7 @@ def check_telemetry(adb: str, logcat, w: int, dp: float) -> dict:
               f"from {lib}")
         for n_ in names[:10]:
             print("   ", n_)
-        if not rep["reason"].startswith("signal SIGSEGV at ") or "(wasm address 0x1000000000" not in rep["reason"]:
+        if not rep["reason"].startswith("signal SIGSEGV at ") or CRASH_WASM not in rep["reason"]:
             bad.append(f"report reason {rep['reason']!r}")
         if named < 3 or not any(":w2c_app_" in n_ for n_ in names):
             bad.append(f"{named} frames named from the unstripped library, none of the module: {names[:6]}")

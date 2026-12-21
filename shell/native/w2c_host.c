@@ -830,9 +830,9 @@ static int crash_capture(wasm_rt_trap_t t) {
  *
  * SIGSEGV / SIGBUS inside a wasm memory's reservation: wasm2c's guard-page trap; it goes to wasm2c's handler, which
  * traps, and frame() writes the report. Any other SIGSEGV, SIGBUS, SIGILL, SIGFPE or SIGABRT writes the armed report
- * with the reason "signal SIGSEGV at 0x..." (plus the wasm address when it lies above the memory's base: a native build
- * without bounds checks, scripts/w2c_host.py drop_range_check, faults there on an out-of-bounds wasm access) and the
- * native stack. Then:
+ * with the reason "signal SIGSEGV at 0x..." (plus the wasm address when it lies above the memory's base or up to 2^40
+ * below it: a native build without bounds checks, scripts/w2c_host.py drop_range_check, faults there on an out-of-bounds
+ * wasm access; "at (nil) (general protection, no address)" for an x86-64 general protection fault) and the native stack. Then:
  *   inside app_frame (g_in_frame), SIGSEGV / SIGBUS: wasm2c's handler traps back to frame(), which keeps this report
  *     and stops the app as for any trap;
  *   otherwise: the system's handler runs (the process ends as it would have, with its usual crash dump).
@@ -894,10 +894,17 @@ static void fault_handler(int sig, siginfo_t* si, void* uctx) {
     g_in_fault = 1;
     char reason[200];
     wasm_rt_memory_t* m = w2c_app_memory(&g_app);
-    uintptr_t a = si ? (uintptr_t)si->si_addr : 0;
-    if (memsig && m && m->data && a >= (uintptr_t)m->data)
+    uintptr_t a = si ? (uintptr_t)si->si_addr : 0, lo = m ? (uintptr_t)m->data : 0;
+    /* a wasm address is the host address less the base mod 2^64: one above the base, or up to 2^40 below it (the
+       console's crash loads 2^64 - 2^36) */
+    if (memsig && lo && a && (a >= lo || lo - a <= ((uintptr_t)1 << 40)))
       snprintf(reason, sizeof reason, "signal %s at %p (wasm address %#llx)", sig_name(sig), (void*)a,
-               (unsigned long long)(a - (uintptr_t)m->data));
+               (unsigned long long)(a - lo));
+#ifdef SI_KERNEL
+    else if (sig == SIGSEGV && si && si->si_code == SI_KERNEL && !a)
+      /* x86-64: a general protection fault (a non-canonical address, #444) gives no address */
+      snprintf(reason, sizeof reason, "signal %s at (nil) (general protection, no address)", sig_name(sig));
+#endif
     else
       snprintf(reason, sizeof reason, "signal %s at %p", sig_name(sig), (void*)a);
     uintptr_t pcs[MAX_STACK];
@@ -1128,8 +1135,8 @@ static u64 read_pack_file(void* ctx, const char* name, u64* len) {
  * LUDENS_FILES_ROOT and the collector LUDENS_COLLECTOR_DIR, so a second process sees what the first wrote.
  * Each phase but launch: 30 frames (the consent record is read), opt in (a granted record keeps its id), 120 frames, R
  * (a level end and start), 70 frames, then
- *   crash   the console's `crash`: a load at wasm address 2^36 in app_frame, a SIGSEGV (no bounds checks), then a trap
- *           back to frame(), which exits 70
+ *   crash   the console's `crash`: a load at wasm address 2^64 - 2^36 (64 GiB below the base) in app_frame, a SIGSEGV
+ *           (no bounds checks), then a trap back to frame(), which exits 70
  *   fault   a write to address 8 in this host's C: SIGSEGV, the system's handler, killed by the signal
  *   abort   abort(): SIGABRT
  *   launch  150 frames: the consent record is read and a report left by the run before is sent

@@ -440,16 +440,31 @@ def os_input() -> dict:
     return res
 
 
+CRASH_WASM = "(wasm address 0xfffffff00000000"  # the console's crash: app/main.mojo CRASH_ADDRESS (+ frame & 1)
 TEL_PHASES = (("crash", 70, "signal SIGSEGV at 0x"), ("launch", 0, None), ("fault", -11, "signal SIGSEGV at "), ("launch", 0, None),
               ("abort", -6, "signal SIGABRT at "), ("launch", 0, None))
+# #444: the crash again with address space randomization off (setarch -R), where the memory's base is near the top of the
+# address space: the base plus the crash address must still be a canonical address the report names
+TEL_NO_ASLR = (("crash", 70, "signal SIGSEGV at 0x"), ("launch", 0, None))
+
+
+def no_aslr() -> list[str]:
+    """`setarch <machine> -R`, or [] where setarch is missing or may not turn randomization off (a container that denies
+    personality(2))."""
+    sa = shutil.which("setarch")
+    if not sa:
+        return []
+    cmd = [sa, os.uname().machine, "-R"]
+    return cmd if subprocess.run([*cmd, "true"], capture_output=True, check=False).returncode == 0 else []
 
 
 def telemetry(wasm: Path) -> dict:
     """#147 on the native shell: shell/native/w2c_host.c's LUDENS_TEL_PHASE launches over one files directory and one
-    collector directory. The console's `crash` (a load at wasm address 2^36: a SIGSEGV inside app_frame, since this build
-    has no bounds checks, then a trap), a SIGSEGV in the host's C and an abort() each leave the armed report on disk with
-    the native stack; the next launch sends exactly those bytes and empties the slot. Each report is
-    read with scripts/telemetry_read.py and its frames named with scripts/native_stack.py from the executable."""
+    collector directory. The console's `crash` (a load at wasm address 2^64 - 2^36: a SIGSEGV inside app_frame, since this
+    build has no bounds checks, then a trap), a SIGSEGV in the host's C and an abort() each leave the armed report on disk
+    with the native stack; the next launch sends exactly those bytes and empties the slot. Each report is read with
+    scripts/telemetry_read.py and its frames named with scripts/native_stack.py from the executable. The crash and the
+    launch after it run once more with address space randomization off (TEL_NO_ASLR, #444)."""
     import native_stack
     import telemetry_read
     out = OUT / "telemetry"
@@ -468,20 +483,26 @@ def telemetry(wasm: Path) -> dict:
     def on_disk() -> bool:  # the module empties the slot after sending (a zero-byte file)
         return slot.is_file() and slot.stat().st_size > 0
 
-    for phase, want_exit, reason in TEL_PHASES:
+    pre = no_aslr()
+    res["no_aslr"] = " ".join(pre)
+    if not pre:
+        bad.append("setarch -R is missing or refused: the crash with randomization off (#444) did not run")
+    runs = [(ph, w, r, []) for ph, w, r in TEL_PHASES] + [(ph, w, r, pre) for ph, w, r in (TEL_NO_ASLR if pre else ())]
+    for phase, want_exit, reason, prefix in runs:
+        label = phase + (" (no ASLR)" if prefix else "")
         before = set(coll.glob("*.bin"))
-        p = subprocess.run([str(exe)], env={**env, "LUDENS_TEL_PHASE": phase}, capture_output=True, text=True, check=False)
+        p = subprocess.run([*prefix, str(exe)], env={**env, "LUDENS_TEL_PHASE": phase}, capture_output=True, text=True, check=False)
         info = next((json.loads(ln[11:]) for ln in p.stdout.splitlines() if ln.startswith("LUDENS_TEL ")), None)
         new = sorted(set(coll.glob("*.bin")) - before)
         msgs = [telemetry_read.decode(f.read_bytes()) for f in new]
         sent = [f for f, m in zip(new, msgs, strict=True) if m["type"] == "crash"]
-        row = {"phase": phase, "exit": p.returncode, "batches": sum(m["type"] == "batch" for m in msgs),
+        row = {"phase": label, "exit": p.returncode, "batches": sum(m["type"] == "batch" for m in msgs),
                "events": sum(len(m["events"]) for m in msgs if m["type"] == "batch"), "reports_sent": len(sent),
                "slot_after": on_disk(), "upload": info and info.get("upload")}
-        print(f"{phase}: exit {p.returncode}, {row['batches']} batches ({row['events']} events), {len(sent)} reports sent, "
+        print(f"{label}: exit {p.returncode}, {row['batches']} batches ({row['events']} events), {len(sent)} reports sent, "
               f"report on disk after: {row['slot_after']}")
         if p.returncode != want_exit:
-            bad.append(f"{phase}: exit {p.returncode}, want {want_exit}; {p.stderr.strip()[-300:]}")
+            bad.append(f"{label}: exit {p.returncode}, want {want_exit}; {p.stderr.strip()[-300:]}")
         trap = next((ln for ln in p.stderr.splitlines() if ln.startswith("trap in app_frame: ")), None)
         row["trap"] = trap
         # the console's crash is a SIGSEGV inside app_frame: the host names the signal, not wasm2c's trap for it
@@ -489,12 +510,12 @@ def telemetry(wasm: Path) -> dict:
             bad.append(f"crash: the trap line does not name the signal: {trap}")
         if reason:
             if not on_disk():
-                bad.append(f"{phase}: no report on disk")
+                bad.append(f"{label}: no report on disk")
                 pending = None
             else:
                 pending = slot.read_bytes()
                 rep = telemetry_read.decode(pending)
-                rep_path = out / f"report_{phase}.bin"
+                rep_path = out / f"report_{phase}{'_no_aslr' if prefix else ''}.bin"
                 rep_path.write_bytes(pending)
                 named = native_stack.name_frames(rep, exe)
                 # Mojo's mangled names run to kilobytes: the first 60 characters say which function
@@ -504,18 +525,18 @@ def telemetry(wasm: Path) -> dict:
                 print(f"  reason {rep['reason']!r}, {len(rep['frames'])} native frames, {named} named in the executable:")
                 for n_ in names[:10]:
                     print("   ", n_)
-                if not rep["reason"].startswith(reason) or (phase == "crash" and "(wasm address 0x1000000000" not in rep["reason"]):
-                    bad.append(f"{phase}: reason {rep['reason']!r}")
+                if not rep["reason"].startswith(reason) or (phase == "crash" and CRASH_WASM not in rep["reason"]):
+                    bad.append(f"{label}: reason {rep['reason']!r}")
                 # the innermost frame is the faulting instruction (the handler's own frames are dropped)
                 first = {"crash": "app_native:w2c_app_", "fault": "app_native:telemetry_main", "abort": "libc"}[phase]
                 if not names or not names[0].startswith(first):
-                    bad.append(f"{phase}: innermost frame {names[:1]}, want {first}*")
+                    bad.append(f"{label}: innermost frame {names[:1]}, want {first}*")
                 if named < 3 or not any("telemetry_main" in n_ for n_ in names):
-                    bad.append(f"{phase}: {named} named frames, telemetry_main not among them")
+                    bad.append(f"{label}: {named} named frames, telemetry_main not among them")
                 if phase == "crash" and not any("console: crash" in ln for ln in rep["log"]):
                     bad.append(f"crash: last log lines {rep['log'][-3:]}")
                 if not rep["blackbox"]:
-                    bad.append(f"{phase}: empty black box")
+                    bad.append(f"{label}: empty black box")
         else:
             if pending is None:
                 bad.append("launch without a report before it")

@@ -72,7 +72,8 @@ Tests:
 4. **Black box and arming.** Once a second: the game's `save_state()` from the previous arm, every frame's input since
    then (49 bytes a frame, at most 1200 frames), 8 counters and the tick are packed (ludens-core `gameplay/blackbox`)
    and the crash context is armed (`os_crash_arm`). The console's `crash` (a cheat) arms on that frame and then loads
-   wasm address 2^36, past any linear memory.
+   wasm address 2^64 - 2^36, past any linear memory. A native build without bounds checks wraps it to 64 GiB below the
+   memory's base, a canonical address whatever the base (2^36 above it was not when the base was high, #444).
 5. **Sending.** The queue is flushed once a second through `os_tel_send`; a full send queue (`-4`) keeps the batch. The
    report found at launch is sent after the record is read (`CrashUpload`).
 
