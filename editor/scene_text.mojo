@@ -19,6 +19,7 @@ All four kinds are this format's rows: `scene_rows_from_text` leaves out every r
 A scene names the assets it uses (#12, #15) as rows `asset.<name> = <source path>`, the path relative to the project
 and imported by `ludens import`. `scene_asset_rows` returns them, and `ludens pack` puts exactly the artifacts of these
 sources in a build."""
+from std.collections import Dict
 from geometry.vec import Real, Vec3
 from embed.scene_io import SceneField
 from editor.materials import MATERIAL_PREFIX
@@ -147,6 +148,49 @@ def sheet_missing_refs(sheet: String, bodies: Int) -> Int:
                 except:
                     n += 1
     return n
+
+
+def sheet_renumber(sheet: String, before: List[Int64], after: List[Int64]) -> String:
+    """The sheet with each word `@<i>` naming body i of `before` rewritten to that body's index in `after` (#451). Bodies
+    are numbered in slot order, so removing a body moves every later one down and a new body that reuses a freed slot moves
+    later ones up. A word naming a body that `after` lacks becomes `@-1`, which names no body: the 檢查 page lists it.
+    Words that named no body before are kept. Returns `sheet` unchanged (same text) when no index moves."""
+    if sheet.byte_length() == 0:
+        return sheet
+    var index = Dict[Int64, Int]()
+    for i in range(len(after)):
+        index[after[i]] = i
+    var moved = False
+    var map = List[Int]()
+    for i in range(len(before)):
+        var j = index.get(before[i], -1)
+        map.append(j)
+        if j != i:
+            moved = True
+    if not moved:
+        return sheet
+    var out = String()
+    var changed = False
+    var lines = sheet.split("\n")
+    for li in range(len(lines)):
+        if li > 0:
+            out += "\n"
+        var line = String(lines[li])
+        if "@" not in line:
+            out += line
+            continue
+        var parts = line.split(" ")
+        for k in range(len(parts)):
+            var w = String(parts[k])
+            if w.startswith("@"):
+                var idx = _whole(String(w[byte=1:]))
+                if idx >= 0 and idx < len(map) and map[idx] != idx:
+                    w = "@" + String(map[idx])
+                    changed = True
+            if k > 0:
+                out += " "
+            out += w
+    return out^ if changed else sheet
 
 
 def sheet_with_handles(sheet: String, handles: List[Int64], missing_ok: Bool = False) raises -> String:
