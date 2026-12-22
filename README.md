@@ -160,7 +160,8 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
      no path into `editor/` or `ui/`, and uses only generic `app_*` exports.
    - `ui/` imports the standard library, `wgpu` and itself. It never imports engine packages, `app/` or `editor/`,
      so it can be split out as a library unchanged.
-   - `editor/` and `ui/` hold Mojo (and Markdown) only: no TS, JS, HTML or CSS.
+   - `editor/` and `ui/` hold Mojo (and Markdown) only: no TS, JS, HTML or CSS. The one exception is `editor/web/`
+     (`.mjs`, `.css`): editor panels drawn by the page, which send the same command lines ([docs/editor-web.md](docs/editor-web.md)).
    - Game-specific UI (HUD, menu flow, gamepad navigation, styling) is written by the game's author in `app/` on top
      of `ui/`. This repo provides `ui/` and the sample game's demo HUD.
 2. **Commands.** Every editing operation is a command in `editor/`: a name, text arguments and an inverse. The GUI and
@@ -666,6 +667,18 @@ event breakpoint stops every 10 frames as the plain run; 1000 events with 100 br
 (停 on the transition, play freezes at frame 21 in phase2 with hp 9, the variable row watches hp), `sheet-same` (a `go` line
 and an `event` header hit at ticks 61 and 129 on native and wasm64). Not done: the node graph lit while it runs: graphs are
 data the editor edits and checks, and nothing runs one during play yet.
+
+The look (#10): every page is drawn after the A2 design at 844×390. `editor/skin.mojo` holds its colours and sizes,
+`editor/icons.mojo` its 82 icons (`assets/icon/editor_icons.json`, drawn by `scripts/assets/make_editor_icons.py`), and
+`ui/` got what it lacked: rounded rectangles, buttons with an icon, a label and a note (`Ui.face`), one line of text cut
+with …, smooth lines at any angle, and layers, so a menu covers the text under it. A page with numbers has one pair of
+− / ＋ at its foot, and its values are cells: a tap on a cell chooses what the pair changes. Event sheet and dialogue
+lines read as sentences (`editor/sheet_words.mojo`), and a line's page edits its parts one by one
+(`editor/line_fields.mojo`), staying open between edits; a line nobody understands is shown as it is. `scripts/editor_look.mjs` walks the pages of
+`scripts/editor_tour.txt` in headless Chrome on the hall of `scripts/editor_hall.py` (413 bodies, 20 materials) and takes
+a picture of each.
+
+`?scenefile=` and `?panel=html` (the 屬性 tab as HTML, for comparison) are in [docs/editor-web.md](docs/editor-web.md).
 
 ## Build and run
 

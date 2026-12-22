@@ -8,7 +8,7 @@ sizes in dp (`px_per_dp` window pixels per dp: the web shell's devicePixelRatio,
   then the buttons, down to `MIN_TARGET_DP` (Android's 48 dp); below that `fits` is False and the last ones fall off;
 - the top row right of the rail (step 3b): 篩選, 凍結, 地圖, the status chip, 更多 (`TOP_*`). Where the row does not fit
   between the rail and the panel or the strip, items are left out in the order 地圖, 凍結, status, 篩選; 更多 goes last;
-- the panel along the right edge when it is open (`PANEL_W_DP` wide, the five tabs and a close button on its top row,
+- the panel along the right edge when it is open (`panel_dp` wide: `PANEL_W_DP` for the tabs, more for the editing pages, the five tabs and a close button on its top row,
   the tab's content under them);
 - the asset strip along the right edge when `strip_open` (step 3b; the editor opens it when no panel, list or menu is
   open and it is not hidden): `STRIP_COUNT` buttons one under the other, sized like the rail's;
@@ -35,6 +35,8 @@ comptime STATUS_W_DP = Float32(128)
 comptime TOP_GAP_DP = Float32(4)
 comptime STRIP_W_DP = Float32(76)
 comptime PANEL_W_DP = Float32(347)
+comptime SHEET_W_DP = Float32(428)  # the event sheet and the dialogue
+comptime BOARD_W_DP = Float32(544)  # a state machine or a node graph
 comptime TAB_PITCH_DP = Float32(57)
 comptime CONTENT_TOP_DP = Float32(70)
 comptime NOTICE_W_DP = Float32(300)
@@ -128,7 +130,7 @@ struct A2Layout(Copyable, Movable):
     var timeline: Rect  # while playing: the play frames along the scene's bottom edge; w = 0 otherwise
 
     def __init__(out self, width: Float32, height: Float32, px_per_dp: Float32, insets: Insets, panel_open: Bool,
-                 strip_open: Bool = False, mirror: Bool = False, playing: Bool = False):
+                 strip_open: Bool = False, mirror: Bool = False, playing: Bool = False, panel_dp: Float32 = PANEL_W_DP):
         self.width = max(width, Float32(0))
         self.height = max(height, Float32(0))
         self.k = px_per_dp if px_per_dp > 0 else Float32(1)
@@ -170,16 +172,18 @@ struct A2Layout(Copyable, Movable):
         var right = self.safe.x + self.safe.w
         var x0 = self.rail.w + GAP_DP * k
         if panel_open:
-            var pw = min(PANEL_W_DP * k + (self.width - right), self.width - x0)
+            var pw = min(panel_dp * k + (self.width - right), self.width - x0)
+            if pw >= self.width - x0:  # a page that takes the whole window leaves no strip of scene beside the rail
+                pw = self.width - self.rail.w
             self.panel = Rect(self.width - pw, 0, pw, self.height)
             var px = self.panel.x + 2 * k
             var ty = self.safe.y + EDGE_DP * k
             for i in range(TAB_COUNT):
                 self.tabs.append(Rect(px + Float32(i) * TAB_PITCH_DP * k, ty, TARGET_DP * k, TARGET_DP * k))
-            self.close = Rect(px + Float32(TAB_COUNT) * TAB_PITCH_DP * k, ty, TARGET_DP * k, TARGET_DP * k)
+            self.close = Rect(max(px + Float32(TAB_COUNT) * TAB_PITCH_DP * k, right - 60 * k), ty, TARGET_DP * k, TARGET_DP * k)
             var cx = self.panel.x + 10 * k
             var cy = self.safe.y + CONTENT_TOP_DP * k
-            self.content = Rect(cx, cy, max(right - cx - 10 * k, Float32(0)), max(self.safe.y + self.safe.h - cy, Float32(0)))
+            self.content = Rect(cx, cy, max(right - cx - 10 * k, Float32(0)), max(min(self.safe.y + self.safe.h, self.height - EDGE_DP * k) - cy, Float32(0)))
         elif strip_open:
             var sw = min(STRIP_W_DP * k + (self.width - right), self.width - x0)
             self.strip = Rect(self.width - sw, 0, sw, self.height)

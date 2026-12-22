@@ -13,8 +13,9 @@ as a storage buffer of packed bytes, bilinear-filtered in the fragment shader (`
 Images (#210): once `set_images` has been given an `ImageAtlas` and its RGBA8 page, `DrawList.image` and `nine_slice`
 draw from it (alpha blended, `IMAGE_WGSL`; nearest or linear sampling as the atlas says). The rectangles and the images are
 then drawn as the batch's ranges in painter order, so a fill after an image covers it; text stays last. A HUD without
-image commands draws exactly as before: one draw of all rectangles. `app/ui_images.mojo` makes the atlas from a sprite atlas."""
-from ui.batch import FLOATS_PER_VERTEX, RANGE_IMAGE, DrawRange, build_batch, build_batch_font
+image commands draws exactly as before: one draw of all rectangles. A list with layers (`DrawList.layer`) is drawn layer by
+layer, each one its ranges and then its text, so a menu covers the text under it. `app/ui_images.mojo` makes the atlas from a sprite atlas."""
+from ui.batch import FLOATS_PER_VERTEX, RANGE_IMAGE, RANGE_SOLID, DrawRange, LayerStart, build_batch, build_batch_font
 from ui.image import IMAGE_VERT_FLOATS, ImageAtlas
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont
 from ui.draw import DrawList
@@ -155,6 +156,7 @@ struct Hud(Movable):
     var image_staging: List[Float32]
     var image_verts: Int
     var image_bytes: Int  # the image page `set_images` uploaded, RGBA8 (the memory report's GPU texture row)
+    var layers: List[LayerStart]  # where each `DrawList.layer()` starts
     var ranges: List[DrawRange]  # painter order of the rectangles and images, when there are images
 
     def __init__(out self, device: Device, color_format: UInt32) raises:
@@ -207,6 +209,7 @@ struct Hud(Movable):
         self.image_verts = 0
         self.image_bytes = 0
         self.ranges = List[DrawRange]()
+        self.layers = List[LayerStart]()
 
     def __init__(out self, *, deinit move: Self):
         self.pipeline = move.pipeline^
@@ -237,6 +240,7 @@ struct Hud(Movable):
         self.image_verts = move.image_verts
         self.image_bytes = move.image_bytes
         self.ranges = move.ranges^
+        self.layers = move.layers^
 
     def set_images(mut self, device: Device, var atlas: ImageAtlas, pixels: List[UInt8]) raises:
         """The images `DrawList.image` / `nine_slice` refer to: the table and its RGBA8 page (page_w * page_h * 4 bytes),
@@ -361,6 +365,7 @@ struct Hud(Movable):
         self.image_staging.clear()
         self.ranges.clear()
         self.image_verts = 0
+        self.layers = b.layers.copy()
         if self.image_pipeline and b.image_vertex_count() > 0:
             self.image_verts = min(b.image_vertex_count(), MAX_IMAGE_VERTS)
             self.image_staging.append(width)
@@ -371,8 +376,12 @@ struct Hud(Movable):
                 self.image_staging.append(b.image_verts[i])
             for r in b.ranges:  # clipped to what was uploaded
                 var cap = self.image_verts if r.kind == RANGE_IMAGE else self.verts
-                if r.first < cap:
-                    self.ranges.append(DrawRange(r.kind, r.first, min(r.count, cap - r.first)))
+                if r.first < cap or len(self.layers) > 0:  # with layers an empty range stays: the layers count ranges
+                    self.ranges.append(DrawRange(r.kind, r.first, max(min(r.count, cap - r.first), 0)))
+        elif len(self.layers) > 0:  # no image was drawn: the solid ranges alone, for the layers
+            for r in b.ranges:
+                var solid = r.kind == RANGE_SOLID
+                self.ranges.append(DrawRange(RANGE_SOLID, r.first if solid else 0, max(min(r.count, self.verts - r.first), 0) if solid else 0))
         self.glyph_staging.clear()
         self.glyph_verts = 0
         if self.font:
@@ -401,7 +410,16 @@ struct Hud(Movable):
     def draws(self) -> Int:
         """Draw calls `record` issues."""
         var shapes = len(self.ranges) if len(self.ranges) > 0 else (1 if self.verts > 0 else 0)
-        return shapes + (1 if self.glyph_verts > 0 and self.glyph_pipeline else 0)
+        var text = self.glyph_verts > 0 and Bool(self.glyph_pipeline)
+        if len(self.layers) == 0:
+            return shapes + (1 if text else 0)
+        shapes = 0
+        for r in self.ranges:
+            shapes += 1 if r.count > 0 else 0
+        for i in range(len(self.layers) + 1):
+            var span = self._layer(i)
+            shapes += 1 if text and span[3] > span[2] else 0
+        return shapes
 
     def triangles(self) -> Int:
         return self.verts // 3 + self.image_verts // 3 + (self.glyph_verts // 3 if self.glyph_pipeline else 0)
@@ -410,7 +428,37 @@ struct Hud(Movable):
         """The host calls this after the frame that uploaded the vertices was drawn."""
         self.dirty = False
 
+    def _layer(self, i: Int) -> Tuple[Int, Int, Int, Int]:
+        """Layer `i`'s first and end range, and its first and end glyph vertex (layer 0 is what comes before the first `layer()`)."""
+        var n = len(self.layers)
+        return (
+            self.layers[i - 1].ranges if i > 0 else 0, self.layers[i].ranges if i < n else len(self.ranges),
+            min(self.layers[i - 1].glyphs, self.glyph_verts) if i > 0 else 0, min(self.layers[i].glyphs, self.glyph_verts) if i < n else self.glyph_verts,
+        )
+
+    def _record_layers(self, rpass: FrameRenderPass):
+        for i in range(len(self.layers) + 1):
+            var span = self._layer(i)
+            for j in range(span[0], span[1]):
+                var r = self.ranges[j]
+                if r.count <= 0:
+                    continue
+                if r.kind == RANGE_IMAGE:
+                    rpass.set_pipeline(self.image_pipeline.value())
+                    rpass.set_bind_group(UInt32(0), self.image_group.value())
+                else:
+                    rpass.set_pipeline(self.pipeline)
+                    rpass.set_bind_group(UInt32(0), self.group)
+                rpass.draw(UInt32(r.count), UInt32(1), UInt32(r.first), UInt32(0))
+            if span[3] > span[2] and self.glyph_pipeline:
+                rpass.set_pipeline(self.glyph_pipeline.value())
+                rpass.set_bind_group(UInt32(0), self.glyph_group.value())
+                rpass.draw(UInt32(span[3] - span[2]), UInt32(1), UInt32(span[2]), UInt32(0))
+
     def record(self, rpass: FrameRenderPass):
+        if len(self.layers) > 0:
+            self._record_layers(rpass)
+            return
         if len(self.ranges) > 0:
             for r in self.ranges:
                 if r.kind == RANGE_IMAGE:

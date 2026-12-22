@@ -144,3 +144,106 @@ def param_keys(g: Graph, t: GraphType, id: Int) -> List[String]:
         if not have:
             out.append(key)
     return out^
+
+
+def kind_label(kind: String) -> String:
+    """A node kind as the page names it; a kind without a name here shows as it is."""
+    if kind == "clip":
+        return "動畫片段"
+    if kind == "blend2":
+        return "混合兩個"
+    if kind == "blend_w":
+        return "依比重混合"
+    if kind == "param":
+        return "參數"
+    if kind == "output":
+        return "輸出"
+    return kind
+
+
+def type_label(name: String) -> String:
+    return "動畫" if name == "animation" else name
+
+
+def port_label(port: String) -> String:
+    if port == "a" or port == "b":
+        return "輸入 " + port
+    if port == "weight":
+        return "比重"
+    if port == "pose":
+        return "姿勢"
+    if port == "name":
+        return "名稱"
+    return port
+
+
+def node_title(g: Graph, id: Int) -> String:
+    """`動畫片段 run`: the kind, and the node's name parameter when it has one."""
+    var i = g.node_index(id)
+    if i < 0:
+        return String()
+    var name = param_value(g, id, "name")
+    return kind_label(g.nodes[i].kind) + ("" if name.byte_length() == 0 else " " + name)
+
+
+def board_cells(g: Graph) -> List[Tuple[Int, Int]]:
+    """Where each node's card goes on the page, (column, row) in the order of `g.nodes`, four columns: a node stands right
+    of everything that feeds it. A chain longer than four goes on in the rows below, so nothing needs a sideways drag."""
+    var n = len(g.nodes)
+    var depth = List[Int](length=n, fill=0)
+    for _ in range(n):  # the longest way from a node without inputs; a graph has tens of nodes, a cycle stops after n rounds
+        var moved = False
+        for e in g.edges:
+            var s = g.node_index(e.src)
+            var d = g.node_index(e.dst)
+            if s >= 0 and d >= 0 and depth[d] < depth[s] + 1 and depth[s] < n:
+                depth[d] = depth[s] + 1
+                moved = True
+        if not moved:
+            break
+    var deepest = 0
+    for d in depth:
+        deepest = max(deepest, d)
+    var out = List[Tuple[Int, Int]](length=n, fill=(0, 0))
+    var base = 0
+    for band in range(deepest // 4 + 1):  # four depths to a band of rows
+        var used = [0, 0, 0, 0]
+        for i in range(n):
+            if depth[i] // 4 == band:
+                var col = depth[i] % 4
+                out[i] = (col, base + used[col])
+                used[col] += 1
+        base += max(max(used[0], used[1]), max(used[2], used[3]))
+    return out^
+
+
+def problem_words(g: Graph, msg: String) -> String:
+    """`node 3: required input `a` has no edge`, as the pages say it: the node by its name. A message this does not know
+    stays as it is."""
+    if not msg.startswith("node ") or msg.find(": ") < 0:
+        return msg
+    var who = String()
+    try:
+        who = node_title(g, Int(String(msg[byte = 5 : msg.find(": ")])))
+    except:
+        return msg
+    var rest = String(msg[byte = msg.find(": ") + 2 :])
+    var port = String()
+    var a = rest.find("`")
+    if a >= 0:
+        var tail = String(rest[byte = a + 1 :])
+        var b = tail.find("`")
+        port = String(tail[byte = : b]) if b >= 0 else String()
+    if rest.endswith("has no edge"):
+        return who + " 的" + port_label(port) + "還沒有接"
+    if rest.startswith("unknown kind"):
+        return who + "：這種圖沒有 " + port + " 節點"
+    if rest.endswith("is fed by two edges"):
+        return who + " 的" + port_label(port) + "接了兩條線"
+    if rest.find(" takes `") >= 0:
+        return who + " 的" + port_label(port) + "接到了種類不合的輸出"
+    if rest.startswith("has no "):
+        return who + " 沒有 " + port + " 這個接點"
+    if rest.endswith("a cycle"):
+        return who + "：接成了一個圈"
+    return who + "：" + rest

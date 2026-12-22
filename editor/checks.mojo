@@ -18,6 +18,7 @@ unreachable lines and missing keys are not reported here; `ludens check` on the 
 
 Standard library, ludens-core and the editor's own modules."""
 from editor.command import StandardGraphs
+from editor.graph_view import problem_words
 from editor.scene_text import scene_asset_rows, sheet_with_handles
 from editor.state import Editor, sheet_lines
 from editor.table_edit import TableView
@@ -120,15 +121,38 @@ def _graph_issues(ed: Editor, mut out: List[SceneIssue]):
         return
     try:
         for msg in StandardGraphs.problems(ed.graph):
-            out.append(SceneIssue.at(CHECK_ERROR, GO_GRAPH, "節點圖 " + ed.graph.name + "：" + msg))
+            out.append(SceneIssue.at(CHECK_ERROR, GO_GRAPH, "節點圖 " + ed.graph.name + "：" + problem_words(ed.graph, msg)))
     except e:
         out.append(SceneIssue.at(CHECK_ERROR, GO_GRAPH, "節點圖 " + ed.graph.name + "：" + String(e)))
 
 
-def _reason(msg: String) -> String:
-    """`ludens check`'s message without its `file:line: table.entry.field: ` prefix: the row already names the cell."""
+def table_reason(msg: String) -> String:
+    """`ludens check`'s message as the pages say it: without its `file:line: table.entry.field: ` prefix (the row already
+    names the cell) and in the pages' language. A message this does not know stays as it is."""
     var at = msg.rfind(": ")
-    return String(msg[byte=at + 2:]) if at >= 0 else msg
+    if msg.find("is not one of: ") >= 0:  # the list of names follows a colon of its own
+        at = String(msg[byte = : msg.find("is not one of: ")]).rfind(": ")
+    var m = String(msg[byte = at + 2 :]) if at >= 0 else msg
+    var ends = [" is above the maximum ", " is below the minimum ", " is not one of: "]
+    var says = [" 超過上限 ", " 低於下限 ", " 不在可選的值裡："]
+    for i in range(3):
+        var k = m.find(ends[i])
+        if k >= 0:
+            return String(m[byte=:k]).replace("`", "") + says[i] + String(m[byte = k + ends[i].byte_length() :])
+    var tails = [" is not a whole number", " is not a number", " is not a boolean (true or false)", " is not a string: it needs double quotes"]
+    var tail_says = [" 不是整數", " 不是數字", " 不是 true 或 false", " 不是文字，要加雙引號"]
+    for i in range(4):
+        var k = m.find(tails[i])
+        if k >= 0:
+            return String(m[byte=:k]).replace("`", "") + tail_says[i]
+    var k = m.find(" is not an entry of table ")
+    if k >= 0:
+        var rest = String(m[byte = k + 26 :])
+        var end = rest.find(" (")
+        return "資料表 " + String(rest[byte = : end if end >= 0 else rest.byte_length()]).replace("`", "") + " 沒有 " + String(m[byte=:k]).replace("`", "")
+    if m.find("not optional") >= 0:
+        return "這一格不能空著"
+    return m
 
 
 def _table_issues(ed: Editor, views: List[TableView], mut out: List[SceneIssue]):
@@ -140,7 +164,7 @@ def _table_issues(ed: Editor, views: List[TableView], mut out: List[SceneIssue])
                 ref c = v.cells[e * nf + f]
                 if c.error.byte_length() == 0:
                     continue
-                var s = SceneIssue.at(CHECK_ERROR, GO_TABLE, "資料表 " + v.name + " " + v.ids[e] + "." + v.schema.fields[f].name + "：" + _reason(c.error))
+                var s = SceneIssue.at(CHECK_ERROR, GO_TABLE, "資料表 " + v.name + " " + v.ids[e] + "." + v.schema.fields[f].name + "：" + table_reason(c.error))
                 s.table = t
                 s.entry = v.ids[e]
                 s.field = v.schema.fields[f].name
@@ -213,3 +237,37 @@ def error_count(issues: List[SceneIssue]) -> Int:
         if s.severity == CHECK_ERROR:
             n += 1
     return n
+
+
+def group_issues(issues: List[SceneIssue]) -> List[SceneIssue]:
+    """The page's rows: the cells of one table column with the same kind of problem are one row with their count, which
+    opens the first of them. `ludens check` lists every cell."""
+    var out = List[SceneIssue]()
+    var counts = List[Int]()
+    for s in issues:
+        var at = -1
+        if s.go == GO_TABLE and s.field.byte_length() > 0:
+            for i in range(len(out)):
+                if out[i].go == GO_TABLE and out[i].table == s.table and out[i].field == s.field and _problem(out[i].text) == _problem(s.text):
+                    at = i
+                    break
+        if at >= 0:
+            counts[at] += 1
+        else:
+            out.append(s.copy())
+            counts.append(1)
+    for i in range(len(out)):
+        if counts[i] > 1:
+            var t = out[i].text
+            var cell = String(t[byte = : t.find("." + out[i].field)])
+            var name = String(cell[byte = : cell.rfind(" ")])
+            var p = _problem(t)
+            out[i].text = String(name) + " 的 " + out[i].field + " 有 " + String(counts[i]) + " 格" + String(p.strip())
+    return out^
+
+
+def _problem(text: String) -> String:
+    """「超過上限 100」 of 「資料表 weapons w001.damage：250 超過上限 100」: the reason without the value."""
+    var r = String(text[byte = text.find("：") + 3 :]) if text.find("：") >= 0 else text
+    var at = r.find(" ")
+    return String(r[byte=at:]) if at >= 0 else r

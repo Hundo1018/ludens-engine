@@ -77,7 +77,7 @@ def shortcut_table() -> List[Shortcut]:
     t.append(Shortcut("V", "選取"))
     t.append(Shortcut("B", "畫筆"))
     t.append(Shortcut("M", "框選"))
-    t.append(Shortcut("Ctrl+Z / ⌘Z", "復原"))
+    t.append(Shortcut("Ctrl+Z / Cmd+Z", "復原"))
     t.append(Shortcut("Ctrl+Shift+Z / Ctrl+Y", "重做"))
     t.append(Shortcut("F5", "試玩 / 停止"))
     t.append(Shortcut("Delete / Backspace", "刪除選取的物體（一步復原）"))

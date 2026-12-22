@@ -1,0 +1,120 @@
+# Every screen of the editor over the busy hall (scripts/editor_hall.py), for scripts/editor_look.mjs.
+clear
+run build/editor_hall.txt
+run build/editor_pages.txt
+frames 230
+shot warm
+frames 20
+shot main
+tap top 0
+shot filter
+tap top 0
+tap strip 0
+shot brush
+tap strip 0
+at 380 260
+shot props
+tap tabs 1
+shot entities
+tap close
+tap rail 2
+drag 100 80 480 380
+shot marquee
+tap rail 0
+at 380 260
+tap tabs 2
+shot assets
+tap close
+pick assets/starter/src/humanoid.glb hero.glb
+tap strip 5
+frames 20
+shot asset_page
+tap close
+tap status
+shot checks
+tap close
+tap rail 5
+frames 60
+shot play
+tap status
+frames 10
+shot heat
+tap close
+tap rail 5
+tap top 4
+shot more
+menu 說明
+shot help
+tap close
+tap top 4
+menu 曲線
+tap curve 0
+tap curve 0
+tap curve 0
+tap curve 0
+tap curve 4
+tap curve 6
+frames 5
+shot curve
+tap close
+tap top 4
+menu 節點圖
+shot graph
+tap graph_rows 2
+shot graph_node
+tap close
+tap top 4
+menu 事件表
+shot sheet
+tap sheet_rows 1
+shot sheet_event
+tap sheet_rows 1
+frames 2
+shot sheet_open
+tap rail 1
+shot sheet_add
+tap rail 0
+tap rail 0
+drag 650 340 650 100
+frames 40
+tap sheet_rows 5
+frames 10
+shot machine
+tap sheet_rows 1
+frames 2
+shot machine_state
+tap close
+tap top 4
+menu 對話
+shot dialogue
+tap sheet_rows 0
+shot dialogue_page
+tap sheet_rows 2
+frames 2
+shot dialogue_open
+tap close
+tap top 4
+menu 資料表
+shot table_empty
+pick build/weapons.table weapons.table
+tap table_buttons 0
+frames 5
+pick build/weapons.schema weapons.schema
+tap table_buttons 0
+frames 30
+shot table
+tap table_rows 3
+shot table_cell
+tap rail 0
+tap table_rows 16
+shot table_weight
+tap table_buttons 3
+frames 3
+tap table_buttons 3
+frames 90
+shot table_sim
+tap table_rows 0
+shot table_seq
+tap close
+tap status
+shot checks

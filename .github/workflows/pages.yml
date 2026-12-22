@@ -1,6 +1,6 @@
 name: pages
 
-# The demo game as a static site: https://hundo1018.github.io/ludens-engine/
+# The demo game as a static site: https://hundo1018.github.io/ludens-engine/ and the editor: .../ludens-engine/editor/
 # Needs, once: repository Settings -> Pages -> Source: GitHub Actions.
 on:
   push:

@@ -2,13 +2,17 @@
 """Build the demo game as a static site for GitHub Pages: build/pages.
 
 `ludens build --target web`, then a copy of build/web without the files only the self-tests read, plus `.nojekyll`
-(Pages must serve every file as it is) and `build.txt` (the commit). The site needs no server-side headers: without
+(Pages must serve every file as it is) and `build.txt` (the commit). `editor/` holds the editor module's own site
+(`build_web.py --editor`); `editor/?scenefile=hall.scene` opens it on a hall of 413 bodies, `&panel=html` with the 屬性
+tab drawn by the page (docs/editor-web.md). The site needs no server-side headers: without
 COOP/COEP the page posts audio blocks to the worklet instead of sharing a buffer with it (shell/web/app.ts).
 
 Run: pixi run -e wasm build-pages [--check]
   --check   also serve build/pages the way Pages does (no COOP/COEP) and play it in headless Chrome on a software
             WebGPU adapter: frames, reaction to keys, and sound through the posted-block path must all work;
-            then again by touch only on an emulated phone, through the virtual pad."""
+            then again by touch only on an emulated phone, through the virtual pad; then the editor's 屬性 tab, module
+            against page, tap by tap (scripts/editor_panel_check.mjs)."""
+import os
 import shutil
 import subprocess
 import sys
@@ -32,10 +36,15 @@ def build() -> None:
                 shutil.copytree(f, OUT / f.name)  # audio/ (#120)
             else:
                 shutil.copy(f, OUT / f.name)
+    # the editor (#10): its own module and site under editor/
+    subprocess.run(["bash", "scripts/build_wasm.sh", "build/editor.wasm"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL,
+                   env={**os.environ, "LUDENS_SHELL_GAME": "editor/shell"})
+    subprocess.run([sys.executable, "scripts/build_web.py", "--editor"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    shutil.copytree(ROOT / "build/editor-web", OUT / "editor", ignore=shutil.ignore_patterns("*_native.rgba", *TEST_ONLY))
     (OUT / ".nojekyll").write_text("")
     rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     (OUT / "build.txt").write_text(f"ludens-engine {rev}\n")
-    files = sorted(p for p in OUT.iterdir() if p.is_file())
+    files = sorted(p for p in OUT.rglob("*") if p.is_file())
     print(f"build-pages: {len(files)} files, {sum(p.stat().st_size for p in files)} bytes in {OUT}")
 
 
@@ -53,9 +62,10 @@ def check() -> int:
         r = subprocess.run(["node", "scripts/game_screenshot.mjs", chrome, base, str(shots / "pages"), "150", "posted"], cwd=ROOT, check=False)
         # the same site played by touch only, on an emulated phone (scripts/touch_check.mjs)
         t = subprocess.run(["node", "scripts/touch_check.mjs", chrome, base, str(shots / "touch"), "150"], cwd=ROOT, check=False)
+        e = subprocess.run(["node", "scripts/editor_panel_check.mjs", chrome, f"http://127.0.0.1:{PORT}/editor"], cwd=ROOT, check=False)
     finally:
         server.kill()
-    return r.returncode or t.returncode
+    return r.returncode or t.returncode or e.returncode
 
 
 def main(argv: list[str]) -> int:

@@ -213,7 +213,14 @@ if (touchScript) {
   // on it, 復原 takes it back, a second tap on 方塊 returns to select; 更多 → left-hand mode, the rail's 試玩 at the right
   // edge plays and stops; 更多 → right-hand mode again
   const mid = (r) => [r[0] + r[2] / 2, r[1] + r[3] / 2];
-  const row = (pop, i) => [pop[0] + pop[2] / 2, pop[1] + 8 + i * 56 + 27];
+  // a menu's item by its label (`state().ui.menu` is [label, rect] per item); 更多 opens in one level
+  const menu = async (label) => {
+    const st = await state(), hit = st.ui.menu.find((m) => m[0].startsWith(label));
+    if (!hit) { problems.push(`menu: no item ${label} in ${JSON.stringify(st.ui.menu.map((m) => m[0]))}`); return st; }
+    return tap(...mid(hit[1]));
+  };
+  const emptyOf = (st) => [st.ui.rects.panel[0] + st.ui.rects.panel[2] / 2, 375]; // below a short page's last row
+  const more = async (label) => { await tap(...mid((await state()).ui.rects.top[4])); return menu(label); };
   c = await tap(...mid(c.ui.rects.strip[0]));
   if (c.ui.tool !== 1 || c.ui.asset !== 0) problems.push(`controls: 方塊 on the strip: tool ${c.ui.tool}, asset ${c.ui.asset}`);
   const nBodies = c.bodies.length;
@@ -226,7 +233,7 @@ if (touchScript) {
   if (c.ui.tool !== 0) problems.push(`controls: a second tap on 方塊: tool ${c.ui.tool}`);
   c = await tap(...mid(c.ui.rects.top[4]));
   if (c.ui.pop !== 4) problems.push(`controls: 更多 opened ${c.ui.pop}`);
-  c = await tap(...row(c.ui.rects.popup, 1));
+  c = await menu('工具列放右邊');
   await step();
   c = await state();
   const mplay = c.ui.rects.rail[5];
@@ -236,8 +243,7 @@ if (touchScript) {
   if (!c.playing) problems.push('controls: the mirrored 試玩 did not play');
   c = await tap(...mid(mplay));
   if (c.playing) problems.push('controls: the mirrored 停止 did not stop');
-  c = await tap(...mid(c.ui.rects.top[4]));
-  c = await tap(...row(c.ui.rects.popup, 1));
+  c = await more('工具列放左邊');
   await step();
   c = await state();
   if (c.ui.mirror) problems.push('controls: 工具列放左邊 left left-hand mode on');
@@ -269,20 +275,20 @@ if (touchScript) {
   c = await tap(...mid(c.ui.rects.close));
   if (c.ui.tool !== 0 || c.ui.panel) problems.push(`controls: after 框選: tool ${c.ui.tool}, panel ${c.ui.panel}`);
   console.log(`marquee: ${c.selection.length} selected by ${boxLine.split(' ').length - 1} handles`);
-  // step 5a: a tap selects a box and opens 屬性, a tap on x pins it, 試玩, + on x changes the running box, 停止 offers
+  // step 5a: a tap selects a box and opens 屬性, 試玩, a tap on x pins it, + on x changes the running box, 停止 offers
   // to keep it, 保留 is one keep_tuned line, 復原 takes it back; then 120 frames and a drag on the timeline to its middle
   // (one seek line, play holds under the finger), 停止 gives the world from before play
   const hashPlay0 = c.hash;
   c = await tap(422, 195);
   if (!c.ui.panel || c.selection.length !== 1) problems.push(`play: a tap on the scene: panel ${c.ui.panel}, selection ${JSON.stringify(c.selection)}`);
-  c = await tap(...mid(c.ui.rects.pins[0]));
   c = await tap(...mid(c.ui.rects.rail[5]));
+  c = await tap(...mid(c.ui.rects.pins[0])); // while playing a tap on a value pins it
   if (!c.playing || !(c.ui.rects.timeline[2] > 0)) problems.push(`play: 試玩: playing ${c.playing}, timeline ${JSON.stringify(c.ui.rects.timeline)}`);
   c = await tap(...mid(c.ui.rects.fields[1]));
   if (!c.journal.includes('nudge_body x 0.50')) problems.push(`play: + on the pinned x: journal ends ${JSON.stringify(c.journal.slice(-3))}`);
   c = await tap(...mid(c.ui.rects.rail[5]));
   if (c.playing || c.ui.pop !== 5 || c.hash !== hashPlay0) problems.push(`play: 停止: playing ${c.playing}, menu ${c.ui.pop}, hash back ${c.hash === hashPlay0}`);
-  c = await tap(...row(c.ui.rects.popup, 0));
+  c = await menu('保留');
   if (c.journal[c.journal.length - 1] !== 'keep_tuned' || c.hash === hashPlay0) problems.push(`play: 保留: last line ${c.journal[c.journal.length - 1]}`);
   await shot('kept');
   c = await tap(...mid(c.ui.rects.rail[3]));
@@ -292,13 +298,15 @@ if (touchScript) {
   await step(120);
   c = await state();
   const tl = c.ui.rects.timeline, framesPlayed = c.play_frame, linesBefore = c.journal.length;
-  const bar = [tl[0] + 96, tl[2] - 104], ty = tl[1] + tl[3] / 2;
+  const bar = [tl[0] + 108, tl[2] - 130], ty = tl[1] + tl[3] / 2;
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bar[0] + bar[1] - 1, y: ty, id: 42, radiusX: 1, radiusY: 1, force: 1 }] });
   await step();
   for (let i = 1; i <= 10; i++) {
     await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: bar[0] + bar[1] - 1 - i * bar[1] / 20, y: ty, id: 42, radiusX: 1, radiusY: 1, force: 1 }] });
     await step();
   }
+  await new Promise((r) => setTimeout(r, 100)); // on a busy machine the last move can arrive a frame late
+  await step();
   const held = (await state()).play_frame;
   await step(10);
   c = await state();
@@ -358,22 +366,19 @@ if (touchScript) {
     for (const [f, v] of [['x', x], ['y', 3], ['z', 6]]) await want(`set_body ${f} ${v} ${h}`, 'report');
   c = await want('tick 30', 'report');
   const hashSaved = c.hash, frameSaved = c.play_frame;
-  c = await tap(...mid(c.ui.rects.top[4])); // 更多
-  c = await tap(...row(c.ui.rects.popup, 3)); // 存成 bug 回報
+  c = await more('存成 bug 回報');
   if (!(await settle('window.__saved !== null'))) problems.push('report: 存成 bug 回報 never reached the save picker');
   const savedLen = await js('window.__saved ? window.__saved.length : 0'), savedName = await js('window.__savedName');
   c = await state();
   if (savedName !== `editor-play-${frameSaved}.ludensbug` || c.messages[c.messages.length - 1] !== `已存成 ${savedName}`) problems.push(`report: saved as ${savedName}, log ${JSON.stringify(c.messages.slice(-1))}`);
   c = await tap(...mid(c.ui.rects.rail[5])); // 停止
-  c = await tap(...mid(c.ui.rects.top[4]));
-  c = await tap(...row(c.ui.rects.popup, 4)); // 載入 bug 回報, closed
+  c = await more('載入 bug 回報'); // the picker is closed
   await settle(`window.game.state().messages.slice(-1)[0] === '載入 bug 回報：取消'`);
   c = await state();
   if (c.playing || c.messages[c.messages.length - 1] !== '載入 bug 回報：取消') problems.push(`report: a closed picker: playing ${c.playing}, log ${JSON.stringify(c.messages.slice(-1))}`);
   await js('window.__open = window.__saved');
   const linesReport = c.journal.length, selLoad = c.selection;
-  c = await tap(...mid(c.ui.rects.top[4]));
-  c = await tap(...row(c.ui.rects.popup, 4));
+  c = await more('載入 bug 回報');
   await settle('window.game.state().ui.replaying');
   c = await state();
   const marks = c.ui.marks ?? [];
@@ -410,7 +415,7 @@ if (touchScript) {
   if (imported.path !== 'assets/hero.glb' || !imported.ok || c.ui.asset_open !== 'assets/hero.glb' || !c.journal.some((l) => l.startsWith('asset_import assets/hero.glb ')))
     problems.push(`assets: after 匯入: ${JSON.stringify(c.ui.assets)}, open ${c.ui.asset_open}, last line ${c.journal.slice(-1)}`);
   await shot('assets');
-  c = await tap(...mid(c.ui.rects.asset_buttons[2])); // - on 碰撞三角形
+  c = await tap(...mid(c.ui.rects.asset_buttons[4])); // -, on the value chosen at first: 碰撞三角形
   await settle(`window.game.state().ui.assets[0]?.settings !== '' && window.game.state().ui.rects.asset_buttons.length >= 7`);
   c = await state();
   const tuned = c.ui.assets[0] ?? {};
@@ -436,12 +441,13 @@ if (touchScript) {
     await step(60); // the fling settles
     return state();
   };
-  const matShown = (st, i) => { const r = st.ui.rects.material?.[i]; return r && r[2] > 0 && r[1] >= 64 && r[1] + r[3] <= 390; };
+  const matShown = (st, i) => { const r = st.ui.rects.material?.[i]; return r && r[2] > 0 && r[1] >= 64 && r[1] + r[3] <= st.ui.rects.step[0][1]; };
+  const redShown = (st) => { const r = st.ui.rects.pins[10], bar = st.ui.rects.step[0]; return r && bar && r[2] > 0 && r[1] >= 64 && r[1] + r[3] <= bar[1]; };
   const scrollToMat = async (i) => {
     let st = await state();
     for (let q = 0; q < 10 && !matShown(st, i); q++) {
       const pnl = st.ui.rects.panel, mx = pnl[0] + pnl[2] / 2, r = st.ui.rects.material?.[i];
-      st = (r && r[2] > 0 && r[1] < 64) ? await drag(mx, 120, mx, 360) : await drag(mx, 360, mx, 120);
+      st = (r && r[2] > 0 && r[1] < 64) ? await drag(mx, 120, mx, 260) : await drag(mx, 260, mx, 120);
     }
     return st;
   };
@@ -453,30 +459,30 @@ if (touchScript) {
   if (!matShown(c, 2)) problems.push(`material: 新增 never scrolled into view: ${JSON.stringify(c.ui.rects.material)}`);
   else c = await tap(...mid(c.ui.rects.material[2]));
   if (c.journal[c.journal.length - 1] !== 'material_new mat1 pbr selection') problems.push(`material: 新增 sent ${c.journal.slice(-1)}`);
-  c = await scrollToMat(5);
-  if (!matShown(c, 5)) problems.push('material: 紅 + never scrolled into view');
-  else c = await tap(...mid(c.ui.rects.material[5]));
-  if (c.journal[c.journal.length - 1] !== 'material_set mat1 color 0.90 0.80 0.80') problems.push(`material: 紅 + sent ${c.journal.slice(-1)}`);
+  for (let q = 0; q < 10 && !redShown(c); q++) c = await drag(c.ui.rects.panel[0] + c.ui.rects.panel[2] / 2, 260, c.ui.rects.panel[0] + c.ui.rects.panel[2] / 2, 120);
+  if (!redShown(c)) problems.push('material: 紅 never scrolled into view');
+  else {
+    c = await tap(...mid(c.ui.rects.pins[10])); // 紅: the - and + at the bottom now change it
+    c = await tap(...mid(c.ui.rects.material[5]));
+  }
+  if (c.journal[c.journal.length - 1] !== 'material_set mat1 color 0.85 0.80 0.80') problems.push(`material: 紅 + sent ${c.journal.slice(-1)}`);
   await shot('material');
   console.log(`material: ${JSON.stringify(c.journal.slice(-2))}`);
-  // step 10a: the curve page from 更多 > 草稿與說明… > 曲線: three 加點 taps, a + nudge, then a real finger drag of one
+  // step 10a: the curve page from 更多 > 曲線: three 加點 taps, a + nudge, then a real finger drag of one
   // point. The journal's curve lines replay natively (the same final scene text), so editor_web_check.py's comparison
   // of the saved text with `ludens script` covers them.
   c = await state();
   if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
-  c = await tap(...mid(c.ui.rects.top[4]));
-  c = await tap(...row(c.ui.rects.popup, 2));
-  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
-  c = await tap(...row(c.ui.rects.popup, 0)); // 曲線
-  if (!(await settle(`window.game.state().ui.curve_open === true && window.game.state().ui.rects.curve.length === 9`))) problems.push('curve: 曲線 did not open the page');
+  c = await more('曲線');
+  if (!(await settle(`window.game.state().ui.curve_open === true && window.game.state().ui.rects.curve.length === 11`))) problems.push('curve: 曲線 did not open the page');
   c = await state();
-  const curveButtonsOk = c.ui.rects.curve.slice(0, 8).every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k);
+  const curveButtonsOk = c.ui.rects.curve.slice(0, 10).every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k);
   if (!curveButtonsOk) problems.push(`curve: a button is smaller than 55 dp: ${JSON.stringify(c.ui.rects.curve)}`);
-  for (let i = 0; i < 3; i++) c = await tap(...mid(c.ui.rects.curve[2])); // 加點
+  for (let i = 0; i < 3; i++) c = await tap(...mid(c.ui.rects.curve[0])); // 加點
   await settle(`window.game.state().ui.curve_points === 3`);
   c = await state();
   if (c.ui.curve_points !== 3 || c.ui.curve_sel !== 2) problems.push(`curve: after three 加點: ${c.ui.curve_points} points, chosen ${c.ui.curve_sel}`);
-  c = await tap(...mid(c.ui.rects.curve[6])); // + on x
+  c = await tap(...mid(c.ui.rects.curve[6])); // +, on x: the value chosen at first
   if (!c.journal[c.journal.length - 1].startsWith('curve_move 2 ')) problems.push(`curve: + sent ${c.journal.slice(-1)}`);
   const dot = mid(c.ui.rects.curve_dots[0]);
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: dot[0], y: dot[1], id: 41 }] });
@@ -493,12 +499,9 @@ if (touchScript) {
   await shot('curve');
   console.log(`curve: ${c.ui.curve_points} points, drag line ${dragLines[0]}`);
   c = await tap(...mid(c.ui.rects.close));
-  // step 10b: the node graph page from 更多 > 草稿與說明… > 編輯頁… > 節點圖: a type, two nodes, one wire, all by taps. The
+  // step 10b: the node graph page from 更多 > 節點圖: a type, two nodes, one wire, all by taps. The
   // journal lines (graph_type, graph_add, graph_wire) replay natively like the rest.
-  c = await tap(...mid(c.ui.rects.top[4]));
-  c = await tap(...row(c.ui.rects.popup, 2));
-  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
-  c = await tap(...row(c.ui.rects.popup, 1)); // 節點圖
+  c = await more('節點圖');
   if (!(await settle(`window.game.state().ui.graph_open === true`))) problems.push('graph: 節點圖 did not open the page');
   c = await state();
   c = await tap(...mid(c.ui.rects.graph_buttons[1])); // 選類型
@@ -539,26 +542,24 @@ if (touchScript) {
   if (JSON.stringify(nameSet) !== JSON.stringify(['graph_set 0 name run'])) problems.push(`text: journal ${JSON.stringify(nameSet)}`);
   console.log(`text: ${JSON.stringify(nameSet)}`);
   c = await tap(...mid(c.ui.rects.close));
-  // step 10c-1: the event sheet page from 更多 > 草稿與說明… > 編輯頁… > 事件表: an event, a condition picked from the list, the
+  // step 10c-1: the event sheet page from 更多 > 事件表: an event, a condition picked from the list, the
   // condition's line edited with the system keyboard. Three journal lines, replayed natively like the rest.
-  c = await tap(...mid(c.ui.rects.top[4]));
-  c = await tap(...row(c.ui.rects.popup, 2));
-  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
-  c = await tap(...row(c.ui.rects.popup, 2)); // 事件表
+  c = await more('事件表');
   if (!(await settle(`window.game.state().ui.sheet_open === true`))) problems.push('sheet: 事件表 did not open the page');
   c = await state();
   c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加事件
   if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('sheet: 加事件 did not open the event');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加條件 (no line has an x yet)
+  c = await tap(...mid(c.ui.rects.sheet_buttons[1])); // 刪除整個, 加條件, 加動作, 返回
   c = await tap(...mid(c.ui.rects.sheet_rows[0])); // tick_mod 30
   if (!(await settle(`window.game.state().ui.sheet_lines === 2`))) problems.push('sheet: the condition was not added');
   c = await state();
-  c = await tap(...mid(c.ui.rects.text[1]));
+  c = await tap(...mid(c.ui.rects.sheet_rows[1])); // the condition (row 0 is the heading): its value and its buttons open under it
+  c = await tap(...mid(c.ui.rects.sheet_fields[0]));
   if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('sheet: a tap on the line did not ask for the keyboard');
   await send('Input.insertText', { text: '0' });
   await step();
-  c = await tap(...mid([c.ui.rects.text[0][0], c.ui.rects.text[0][1] + 150, 10, 10])); // elsewhere: the edit ends
+  c = await tap(...emptyOf(c)); // elsewhere: the edit ends
   if (!(await settle(`window.game.state().ui.text_wants === false`))) problems.push('sheet: leaving the line did not close the keyboard');
   c = await state();
   const sheetLines = c.journal.filter((l) => l.startsWith('sheet_'));
@@ -569,26 +570,24 @@ if (touchScript) {
   await shot('sheet');
   console.log(`sheet: ${JSON.stringify(sheetLines)}`);
   c = await tap(...mid(c.ui.rects.close));
-  // step 10c-2: the dialogue page (更多 > 草稿與說明… > 編輯頁… > 對話): a section, a line picked from the list, the line edited
+  // step 10c-2: the dialogue page (更多 > 對話): a section, a line picked from the list, the line edited
   // with the system keyboard.
-  c = await tap(...mid(c.ui.rects.top[4]));
-  c = await tap(...row(c.ui.rects.popup, 2));
-  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
-  c = await tap(...row(c.ui.rects.popup, 3)); // 對話
+  c = await more('對話');
   if (!(await settle(`window.game.state().ui.sheet_open === true && window.game.state().ui.sheet_doc === 1`))) problems.push('dialogue: 對話 did not open the page');
   c = await state();
   c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加區段
   if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('dialogue: 加區段 did not open the section');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加台詞 (no line has an x yet)
+  c = await tap(...mid(c.ui.rects.sheet_buttons[1])); // 刪除整個, 加台詞, 加選項, 加接續, 返回
   c = await tap(...mid(c.ui.rects.sheet_rows[0])); // narrator: ...
   if (!(await settle(`window.game.state().ui.dialogue_lines === 2`))) problems.push('dialogue: the line was not added');
   c = await state();
-  c = await tap(...mid(c.ui.rects.text[1]));
+  c = await tap(...mid(c.ui.rects.sheet_rows[1])); // the line: who speaks and the words open under it
+  c = await tap(...mid(c.ui.rects.sheet_fields[1]));
   if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('dialogue: a tap on the line did not ask for the keyboard');
   await send('Input.insertText', { text: ' Hello.' });
   await step();
-  c = await tap(...mid([c.ui.rects.text[0][0], c.ui.rects.text[0][1] + 150, 10, 10])); // elsewhere: the edit ends
+  c = await tap(...emptyOf(c)); // elsewhere: the edit ends
   if (!(await settle(`window.game.state().ui.text_wants === false`))) problems.push('dialogue: leaving the line did not close the keyboard');
   c = await state();
   const dialogueLines = c.journal.filter((l) => l.startsWith('dialogue_'));
@@ -598,7 +597,7 @@ if (touchScript) {
   await shot('dialogue');
   console.log(`dialogue: ${JSON.stringify(dialogueLines)}`);
   c = await tap(...mid(c.ui.rects.close));
-  // step 14a: the data table page (更多 > 草稿與說明… > 編輯頁… > 資料表): a .table, then its .schema (one tap each: a
+  // step 14a: the data table page (更多 > 資料表): a .table, then its .schema (one tap each: a
   // browser opens a picker only right after a tap), a search, 只看問題, one cell stepped back into its range, 匯出.
   const kinds = ['sword', 'bow', 'axe', 'spear', 'staff'];
   let weaponsTable = 'ludens-table 1 schema 1\n# 600 weapons\n';
@@ -613,10 +612,7 @@ if (touchScript) {
   writeFileSync(`${prefix}_weapons.table`, weaponsTable); // editor_web_check.py puts both under data/ for `ludens-core script`
   writeFileSync(`${prefix}_weapons.schema`, weaponsSchema);
   await js(`window.__saved = null; window.__open = ${JSON.stringify(weaponsTable)}; window.__openName = 'weapons.table'; 1`);
-  c = await tap(...mid(c.ui.rects.top[4]));
-  c = await tap(...row(c.ui.rects.popup, 2));
-  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
-  c = await tap(...row(c.ui.rects.popup, 4)); // 資料表
+  c = await more('資料表');
   if (!(await settle(`window.game.state().ui.table_open === true && window.game.state().ui.table_mode === 0`))) problems.push('table: 資料表 did not open the page');
   c = await state();
   c = await tap(...mid(c.ui.rects.table_buttons[0])); // 開資料表
@@ -625,6 +621,7 @@ if (touchScript) {
   c = await state();
   c = await tap(...mid(c.ui.rects.table_buttons[0])); // 選 weapons.schema
   if (!(await settle(`window.game.state().ui.tables === 1 && window.game.state().ui.table_mode === 1`))) problems.push('table: the pair did not open the table');
+  await step(3); // the table takes the whole width from the next frame on
   c = await state();
   if (c.ui.table_listed !== 600 || c.ui.table_bad !== 3) problems.push(`table: listed ${c.ui.table_listed}, bad ${c.ui.table_bad}; want 600 and 3`);
   c = await tap(...mid(c.ui.rects.text[0])); // the search field
@@ -640,9 +637,7 @@ if (touchScript) {
   c = await tap(...mid(tb[tb.length - 3])); // 只看問題
   if (!(await settle(`window.game.state().ui.table_listed === 3`))) problems.push(`table: 只看問題 lists ${(await state()).ui.table_listed}, want 3`);
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[c.ui.rects.table_buttons.length - 4])); // 欄 >: damage and weight (4 fields)
-  c = await state();
-  c = await tap(...mid(c.ui.rects.table_rows[1])); // the first row's damage (250)
+  c = await tap(...mid(c.ui.rects.table_rows[3])); // [search, then 4 cells a row]: the first row's damage (250)
   if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table: a tap on a cell did not open it');
   c = await state();
   c = await tap(...mid(c.ui.rects.table_buttons[0])); // -: back into the range (100)
@@ -664,7 +659,7 @@ if (touchScript) {
     problems.push(`table: exported ${await js('window.__savedName')}, ${exported.length} bytes`);
   console.log(`table: ${JSON.stringify(tableLines)}, exported ${exported.length} bytes`);
   // step 14b: w002's weight column as drop weights, 1000 runs from seed 1: the numbers tests/editor_table_sim.mojo gets natively
-  c = await tap(...mid(c.ui.rects.table_rows[4])); // w002's weight (rows are listed by damage, so w002 is second)
+  c = await tap(...mid(c.ui.rects.table_rows[1 + 4 + 3])); // w002's weight (rows are listed by damage, so w002 is second)
   if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table sim: the weight cell did not open');
   c = await state();
   c = await tap(...mid(c.ui.rects.table_buttons[3])); // -, +, 看成 %, 模擬掉落
@@ -790,7 +785,7 @@ await want('save', 'save at the end');
 const savedEnd = await js(`(() => { const s = window.shell, cap = 1 << 20, buf = s.rt.alloc(cap); const n = s.x.app_take_export(s.app, buf, BigInt(cap)); return n > 0 ? new TextDecoder().decode(s.rt.bytes(buf, n).slice()) : String(n); })()`);
 if (!savedEnd.startsWith('world.scene\n')) problems.push(`save at the end: export is ${JSON.stringify(savedEnd.slice(0, 40))}`);
 else writeFileSync(`${prefix}_saved_end.scene`, savedEnd.slice(savedEnd.indexOf('\n') + 1));
-if (touchScript && !savedEnd.includes('draw_material.mat1.color = 0.9 0.8 0.8')) problems.push('save at the end: no draw_material.mat1 rows');
+if (touchScript && !savedEnd.includes('draw_material.mat1.color = 0.85 0.8 0.8')) problems.push('save at the end: no draw_material.mat1 rows');
 const sEnd = await state();
 if (shots.start && shots.edited) {
   const n = differ(shots.start.rgba, shots.edited.rgba);

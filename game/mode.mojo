@@ -296,6 +296,12 @@ trait GameMode(Movable, Deinitable):
         The default is the hash alone; a game overrides it with the fields a script needs, e.g. positions and counters."""
         return String('{"hash":"') + String(self.hash()) + String('"}')
 
+    def page_panel(mut self, on: Bool) raises -> String:
+        """A panel the host page draws itself over the canvas (HTML on the web, `?panel=html`): with `on` the game leaves that
+        panel's area empty and returns what the page needs to draw it, one JSON object, or "" while the panel is not up.
+        The page acts only through console lines. The host asks once a frame. The default has no such panel."""
+        return String()
+
     def reset(mut self, seed: UInt64, scene: String) raises -> Bool:
         """Start over in the named scene ("" = the game's default) with the given seed (0 = the game's fixed layout);
         the host calls it for `?seed=` / `?scene=`, the batch runner once per seed. Raise for an unknown scene. False

@@ -41,14 +41,18 @@ def layout(mut c: Check):
         var chh = 314 * kk
         var pg = page_layout(Rect(500 * kk, 70 * kk, cw, chh), kk)
         var ok = True
-        for b in [pg.prev, pg.next, pg.add, pg.remove, pg.axis, pg.minus, pg.plus, pg.step]:
+        var all = pg.cells.copy()
+        all.append(pg.minus)
+        all.append(pg.plus)
+        all.extend(pg.steps.copy())
+        for b in all:
             if b.w < BUTTON_DP * kk or b.h < BUTTON_DP * kk:
                 ok = False
         c.ok(ok and pg.fits, "k=" + String(kk) + ": 8 buttons of at least 56 dp and a plot of " + String(pg.plot.h / kk) + " dp")
-        c.ok(pg.plot.y + pg.plot.h <= pg.prev.y and pg.prev.y + pg.prev.h <= pg.axis.y + 0.01, "k=" + String(kk) + ": the plot, then two rows of buttons, never overlapping")
+        c.ok(pg.plot.y + pg.plot.h <= pg.cells[0].y and pg.cells[0].y + pg.cells[0].h <= pg.minus.y + 0.01, "k=" + String(kk) + ": the plot, then two rows of buttons, never overlapping")
     # a window too short for a plot: the buttons stay, the plot is dropped
-    var low = page_layout(Rect(0, 0, 337, 200), 1.0)
-    c.ok(not low.fits and low.plot.h >= 0, "a 200 dp content: no plot, buttons kept")
+    var low = page_layout(Rect(0, 0, 337, 170), 1.0)
+    c.ok(not low.fits and low.plot.h >= 0, "a 170 dp content: no plot, buttons kept")
     var zero = page_layout(Rect(0, 0, 0, 0), 1.0)
     c.ok(not zero.fits and zero.plot.h == 0, "an empty content area: nothing fits and nothing is negative")
 
@@ -123,7 +127,7 @@ def adding(mut c: Check):
     c.ok(nz[0] == 1 and nz[1] == 2 and nz[2] == 3.5, "nudged moves one axis only")
     var ny = nudged(Vec3(1, 2, 3, 0), AXIS_Y, Real(-2))
     c.ok(ny[1] == 0 and nudged(Vec3(1, 2, 3, 0), AXIS_X, Real(1))[0] == 2, "nudged y and x")
-    c.ok(step_metres(0) < step_metres(1) and step_metres(1) < step_metres(2), "the three step sizes grow")
+    c.ok(step_metres(0) > step_metres(1) and step_metres(1) > step_metres(2) and step_metres(2) > 0, "the three step sizes shrink, as on the 屬性 page")
 
 
 def main() raises:
