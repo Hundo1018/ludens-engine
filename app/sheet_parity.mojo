@@ -33,10 +33,10 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
         sheet.step(w)
         for _ in range(w.ticks_due(1.0 / 60.0)):
             w.physics_tick()
-    res[0] = w.hash()
-    res[1] = UInt64(sheet.get("kicks"))
-    res[2] = UInt64(sheet.get("fell"))
-    res[3] = UInt64(sheet.cut)
+    res[unsafe_offset=0] = w.hash()
+    res[unsafe_offset=1] = UInt64(sheet.get("kicks"))
+    res[unsafe_offset=2] = UInt64(sheet.get("fell"))
+    res[unsafe_offset=3] = UInt64(sheet.cut)
 
 
 @export

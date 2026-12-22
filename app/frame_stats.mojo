@@ -215,28 +215,28 @@ struct FrameStats(Movable):
     def write(self, out_ptr: UInt64) -> Int32:
         """SEGMENTS x STAT_FIELDS u64 at `out_ptr` (see `summary`), then COUNTERS x CTR_FIELDS u64 (see `counter_summary`);
         returns the frames in the ring."""
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for s in range(SEGMENTS):
             var r = self.summary(s)
             for k in range(STAT_FIELDS):
-                out[s * STAT_FIELDS + k] = r[k]
+                out[unsafe_offset=s * STAT_FIELDS + k] = r[k]
         for c in range(COUNTERS):
             var r = self.counter_summary(c)
             for k in range(CTR_FIELDS):
-                out[SEGMENTS * STAT_FIELDS + c * CTR_FIELDS + k] = r[k]
+                out[unsafe_offset=SEGMENTS * STAT_FIELDS + c * CTR_FIELDS + k] = r[k]
         return Int32(self.filled)
 
     def write_ring(self, out_ptr: UInt64) -> Int32:
         """The frames in the ring, oldest first, as (SEGMENTS + COUNTERS) i64 each: segment ns (-1 = did not run), then the
         counters. `scripts/frame_trace.py` turns them into a Chrome trace. Returns the frame count."""
-        var out = Pointer[Int64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var out = Pointer[Int64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         var w = SEGMENTS + COUNTERS
         for k in range(self.filled):
             var slot = self._slot(k)
             for s in range(SEGMENTS):
-                out[k * w + s] = self.ring[slot * SEGMENTS + s]
+                out[unsafe_offset=k * w + s] = self.ring[slot * SEGMENTS + s]
             for c in range(COUNTERS):
-                out[k * w + SEGMENTS + c] = self.ctr_ring[slot * COUNTERS + c]
+                out[unsafe_offset=k * w + SEGMENTS + c] = self.ctr_ring[slot * COUNTERS + c]
         return Int32(self.filled)
 
     def frame_ns(self, k: Int, seg: Int) -> Int64:

@@ -79,7 +79,7 @@ def check_asset_path(path: String, what: String) raises:
         var ok = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c == 45 or c == 46 or c == 47
         if not ok:
             raise Error(what + ": `" + path + "` has a character other than letters, digits, `_`, `-`, `.` and `/`")
-    if b[0] == 47 or b[n - 1] == 47 or path.find("//") >= 0 or path.find("..") >= 0:
+    if b[0] == 47 or b[n - 1] == 47 or "//" in path or ".." in path:
         raise Error(what + ": `" + path + "` must be a relative path inside the project (no leading `/`, no `..`)")
     var dot = -1
     for i in range(n):
@@ -285,7 +285,7 @@ def asset_settings_text(args: List[String], what: String) raises -> String:
     """`key=value` words as settings lines; the importer checks the keys and values when it runs."""
     var out = String()
     for i in range(1, len(args)):
-        var eq = args[i].find("=")
+        var eq = args[i].find("=").or_else(-1)
         if eq <= 0 or eq == args[i].byte_length() - 1:
             raise Error(what + ": `" + args[i] + "` is not key=value")
         out += String(args[i][byte=:eq]) + " = " + String(args[i][byte = eq + 1 :]) + "\n"
@@ -299,4 +299,4 @@ def asset_settings_failure(shelf: Shelf, path: String) -> String:
     if k < 0 or shelf.db.entries[k].status == STATUS_OK:
         return String()
     var err = shelf.db.entries[k].error
-    return err if err.find("settings line") >= 0 else String()
+    return err if "settings line" in err else String()

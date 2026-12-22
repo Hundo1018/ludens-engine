@@ -94,8 +94,8 @@ def bench_stack(boxes: Int32, ticks: Int32, out_ptr: UInt64) abi("C") -> Int32:
     """Writes [largest horizontal drift in micrometres, position hash] to out_ptr (2 x u64). 0 = ok."""
     try:
         var r = stack(Int(boxes), Int(ticks))
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[0] = r[0]; out[1] = r[1]
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[unsafe_offset=0] = r[0]; out[unsafe_offset=1] = r[1]
         return 0
     except e:
         print("bench_stack:", e)
@@ -107,8 +107,8 @@ def bench_run(n: Int32, frames: Int32, out_ptr: UInt64) abi("C") -> Int32:
     """Writes [median physics ns, median gather ns, pose hash] to out_ptr (3 x u64). 0 = ok."""
     try:
         var r = run(Int(n), Int(frames))
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[0] = r[0]; out[1] = r[1]; out[2] = r[2]
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[unsafe_offset=0] = r[0]; out[unsafe_offset=1] = r[1]; out[unsafe_offset=2] = r[2]
         return 0
     except e:
         print("bench_run:", e)

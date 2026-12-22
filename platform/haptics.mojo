@@ -73,9 +73,9 @@ trait Haptics(Movable):
 def pattern_ok(ptr: UInt64, count: Int) -> Bool:
     if count < 1 or count > MAX_PATTERN:
         return False
-    var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     for i in range(count):
-        if (Int(p[2 * i]) | (Int(p[2 * i + 1]) << 8)) > MAX_VIBRATE_MS:
+        if (Int(p[unsafe_offset=2 * i]) | (Int(p[unsafe_offset=2 * i + 1]) << 8)) > MAX_VIBRATE_MS:
             return False
     return True
 
@@ -83,10 +83,10 @@ def pattern_ok(ptr: UInt64, count: Int) -> Bool:
 def wave_ok(ptr: UInt64, count: Int) -> Bool:
     if count < 1 or count > MAX_PATTERN:
         return False
-    var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     for i in range(count):
         var e = WAVE_ENTRY * i
-        if (Int(p[e]) | (Int(p[e + 1]) << 8)) > MAX_VIBRATE_MS or p[e + 3] != 0:
+        if (Int(p[unsafe_offset=e]) | (Int(p[unsafe_offset=e + 1]) << 8)) > MAX_VIBRATE_MS or p[unsafe_offset=e + 3] != 0:
             return False
     return True
 
@@ -96,14 +96,14 @@ def wave_to_pattern(ptr: UInt64, count: Int) -> List[Int]:
     are "on", 0 steps "off", neighbours in the same state joined. A pattern starts with "on", so a wave that starts off
     gives a first entry of 0; a last "off" entry is dropped (nothing follows it), and past MAX_PATTERN entries the rest
     is cut (only a wave of 32 steps that starts off and alternates gets there)."""
-    var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     var out = List[Int]()
     var on = True
     out.append(0)
     for i in range(count):
         var e = WAVE_ENTRY * i
-        var ms = Int(p[e]) | (Int(p[e + 1]) << 8)
-        var step_on = p[e + 2] != 0
+        var ms = Int(p[unsafe_offset=e]) | (Int(p[unsafe_offset=e + 1]) << 8)
+        var step_on = p[unsafe_offset=e + 2] != 0
         if step_on != on:
             out.append(0)
             on = step_on
@@ -175,10 +175,10 @@ struct MemoryHaptics(Haptics):
             return DEV_UNSUPPORTED
         if not pattern_ok(ptr, count):
             return DEV_INVALID
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         self.pattern = List[Int]()
         for i in range(count):
-            self.pattern.append(Int(p[2 * i]) | (Int(p[2 * i + 1]) << 8))
+            self.pattern.append(Int(p[unsafe_offset=2 * i]) | (Int(p[unsafe_offset=2 * i + 1]) << 8))
         self.vibrations += 1
         return DEV_OK
 
@@ -190,10 +190,10 @@ struct MemoryHaptics(Haptics):
         self.pattern = wave_to_pattern(ptr, count)
         self.wave = List[Int]()
         if self.caps & HAP_AMPLITUDE != 0:
-            var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+            var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
             for i in range(count):
-                self.wave.append(Int(p[WAVE_ENTRY * i]) | (Int(p[WAVE_ENTRY * i + 1]) << 8))
-                self.wave.append(Int(p[WAVE_ENTRY * i + 2]))
+                self.wave.append(Int(p[unsafe_offset=WAVE_ENTRY * i]) | (Int(p[unsafe_offset=WAVE_ENTRY * i + 1]) << 8))
+                self.wave.append(Int(p[unsafe_offset=WAVE_ENTRY * i + 2]))
         self.vibrations += 1
         return DEV_OK
 

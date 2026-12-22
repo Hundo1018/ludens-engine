@@ -35,7 +35,7 @@ def _v(x: Float64, y: Float64, z: Float64) -> Vec3:
 def read(device: Device, mut cap: FrameCapture, tex: WGPUTextureHandle) raises -> List[UInt8]:
     var req = cap.capture(device, tex)
     req.wait()
-    var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
     var out = List[UInt8]()
     for y in range(Int(H)):

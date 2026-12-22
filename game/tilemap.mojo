@@ -178,7 +178,7 @@ def blob_reduce(mask8: Int) -> Int:
 def _neighbour_mask(terrain: List[Int], cols: Int, rows: Int, c: Int, r: Int, rule: Int) -> Int:
     var t = terrain[r * cols + c]
 
-    def same(dc: Int, dr: Int) capturing -> Bool:
+    def same(dc: Int, dr: Int) {imm terrain, imm cols, imm rows, imm c, imm r, imm t} -> Bool:
         var cc = c + dc
         var rr = r + dr
         if cc < 0 or rr < 0 or cc >= cols or rr >= rows:

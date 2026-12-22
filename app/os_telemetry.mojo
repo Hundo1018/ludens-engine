@@ -36,7 +36,7 @@ def collector_name() -> String:
     if n <= 0:
         return String()
     buf.resize(n, 0)
-    return String(StringSlice(unsafe_from_utf8=Span(buf)))
+    return String(StringSpan(unsafe_from_utf8=Span(buf)))
 
 
 def random_bytes(n: Int) -> List[UInt8]:

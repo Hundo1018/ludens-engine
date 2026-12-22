@@ -62,15 +62,15 @@ struct OsCloudSave(CloudSave):
         if self._router:
             var got = self._router.value().take_telemetry(buf, cap) if self._telemetry else self._router.value().take_file(buf, cap)
             if got >= PACKET_HEADER:
-                Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(buf))[0] = UInt8(KIND_SAVE_READ)
+                Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))[unsafe_offset=0] = UInt8(KIND_SAVE_READ)
             return got
         while True:
             var got = Int(os_poll(buf, UInt64(cap)))
             if got <= 0:
                 return got
-            var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(buf))
-            if got >= PACKET_HEADER and Int(p[0]) == KIND_HOST_FILE:
-                p[0] = UInt8(KIND_SAVE_READ)
+            var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
+            if got >= PACKET_HEADER and Int(p[unsafe_offset=0]) == KIND_HOST_FILE:
+                p[unsafe_offset=0] = UInt8(KIND_SAVE_READ)
                 return got
             self._foreign += 1  # another kind of result: not ours, dropped
 

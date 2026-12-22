@@ -114,7 +114,7 @@ def bake_probes[P: RenderPass, F: PostEffect, A: AuxTarget](
             r.draw(device, target.handle().raw, UInt32(BAKE_FACE), UInt32(BAKE_FACE), hud)
             var req = cap.capture(device, target.handle().raw)
             req.wait()
-            var px = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+            var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
             var face = List[UInt8]()
             for y in range(BAKE_FACE):
                 for x in range(BAKE_FACE * 4):

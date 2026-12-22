@@ -125,7 +125,7 @@ def frame[P: RenderPass, F: PostEffect, A: AuxTarget](device: Device, mut cap: F
     r.draw(device, target.handle().raw, W, H, hud)
     var req = cap.capture(device, target.handle().raw)
     req.wait()
-    var px = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+    var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
     var out = List[UInt8]()
     for y in range(Int(H)):

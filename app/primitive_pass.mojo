@@ -12,7 +12,6 @@ from wgpu import (
     WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
 )
-from wgpu import null_opaque
 from wgpu.buffer import Buffer
 from wgpu.device import Device
 from wgpu.pipeline import RenderPipeline
@@ -163,38 +162,38 @@ struct PrimitivePass(RenderPass):
         var shader = device.create_shader_module_wgsl(WGSL, "primitives")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),            WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(3), UInt32(2), UInt32(0)),  # unfilterable float, 2D: the IES table
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(3), UInt32(2), UInt32(0)),  # unfilterable float, 2D: the IES table
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(3), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(3), UInt32(0)),  # float, 2D array: the light cookies
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(3), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(2), UInt32(3), UInt32(0)),  # float, 2D array: the light cookies
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(4), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),  # filtering: the cookies
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(4), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(2)),  # filtering: the cookies
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var bgl = device.create_bind_group_layout(entries)
@@ -203,11 +202,11 @@ struct PrimitivePass(RenderPass):
         var bytes = UInt64((5 + 4 * caps.primitive_instances) * 16)
         self.buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="primitives")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 1, res.lights.handle().raw, 0, UInt64(LIGHTS_BYTES), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), null_opaque(), res.ies_view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 3, null_opaque(), 0, UInt64(0), null_opaque(), res.cookie_view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 4, null_opaque(), 0, UInt64(0), res.light_sampler.handle().raw, null_opaque()),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 1, res.lights.handle().raw, 0, UInt64(LIGHTS_BYTES), None, None),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, res.ies_view.handle().raw),
+            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, res.cookie_view.handle().raw),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), res.light_sampler.handle().raw, None),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "primitives_group")
         self.staging = List[Float32]()

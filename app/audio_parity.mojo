@@ -9,9 +9,9 @@ def audio_parity_run(out_ptr: UInt64) abi("C") -> Int32:
     """Writes PARITY_VALUES u64 to out_ptr. 0 = ok."""
     try:
         var v = parity_values()
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(PARITY_VALUES):
-            out[i] = v[i]
+            out[unsafe_offset=i] = v[i]
         return 0
     except e:
         print("audio_parity_run:", e)

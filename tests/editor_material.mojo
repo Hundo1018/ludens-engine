@@ -86,8 +86,8 @@ def main() raises:
     c.ok(len(ed.order) == len(lines), "10 lines, 10 undo steps (" + String(len(ed.order)) + ")")
     c.ok(ed.materials.of_body(b[3]) >= 0 and ed.materials.of_body(b[1]) < 0, "gold on body 3, body 1 lost brick with its deletion")
     var mid = texts[6]
-    c.ok(mid.find("draw_material.brick.kind = uv") >= 0 and mid.find("draw_material.brick.color = 0.8 0.3 0.2") >= 0
-         and mid.find("draw_material.brick.layer = 7") >= 0 and mid.find("draw_material.brick.bodies = 1 2") >= 0,
+    c.ok("draw_material.brick.kind = uv" in mid and "draw_material.brick.color = 0.8 0.3 0.2" in mid
+         and "draw_material.brick.layer = 7" in mid and "draw_material.brick.bodies = 1 2" in mid,
          "the rows after 6 lines name brick's fields and bodies 1 2")
     var exact = True
     for i in range(len(lines)):
@@ -140,23 +140,23 @@ def main() raises:
     line(ed2, "play")
     var e_play = refused(ed2, "material_set stone kind pbr")
     line(ed2, "stop")
-    c.ok(e_play.find("while playing") >= 0 and scene_text_of(ed2) == t0, "refused while playing: " + e_play)
+    c.ok("while playing" in e_play and scene_text_of(ed2) == t0, "refused while playing: " + e_play)
 
     # delete a body with a material and undo; duplicate copies the material
     var ed3 = demo()
     var b3 = ed3.world.bodies()
     line(ed3, "material_new red color " + String(b3[2]))
     line(ed3, "delete_body " + String(b3[2]))
-    c.ok(scene_text_of(ed3).find("draw_material.red.bodies") < 0, "the deleted body is not in red's rows")
+    c.ok("draw_material.red.bodies" not in scene_text_of(ed3), "the deleted body is not in red's rows")
     _ = ed3.undo()
-    c.ok(ed3.materials.of_body(b3[2]) >= 0 and scene_text_of(ed3).find("draw_material.red.bodies = 2") >= 0, "undo of the delete: body 2 is red again")
+    c.ok(ed3.materials.of_body(b3[2]) >= 0 and "draw_material.red.bodies = 2" in scene_text_of(ed3), "undo of the delete: body 2 is red again")
     line(ed3, "duplicate_body " + String(b3[2]) + " 5 5 5")
     var copy = ed3.selection[0]
     c.ok(copy != b3[2] and ed3.materials.of_body(copy) >= 0, "the duplicate is red too")
     _ = ed3.undo()
     var t_undone = scene_text_of(ed3)
     _ = ed3.redo()
-    c.ok(t_undone.find("draw_material.red.bodies = 2\n") >= 0 and ed3.materials.of_body(ed3.world.bodies()[len(ed3.world.bodies()) - 1]) >= 0,
+    c.ok("draw_material.red.bodies = 2\n" in t_undone and ed3.materials.of_body(ed3.world.bodies()[len(ed3.world.bodies()) - 1]) >= 0,
          "undo of the duplicate drops it from the rows, redo brings it back red")
 
     # save and load
@@ -169,7 +169,7 @@ def main() raises:
     line(ed4, "material_new wood color " + String(ed4.world.bodies()[1]))
     var both = scene_text_of(ed4)
     var back4 = reload(both)
-    c.ok(both.find("material.0.friction = ") >= 0 and both.find("draw_material.wood.kind = color") >= 0 and scene_text_of(back4) == both,
+    c.ok("material.0.friction = " in both and "draw_material.wood.kind = color" in both and scene_text_of(back4) == both,
          "a scene with core surface material rows and draw materials loads and saves both unchanged")
     # damaged rows
     var dmg = List[String]()
@@ -188,7 +188,7 @@ def main() raises:
             named = False
             print("    loaded:", d)
         except e:
-            if String(e).find("line ") < 0:
+            if "line " not in String(e):
                 named = False
                 print("    no line in:", String(e))
     c.ok(named, String(len(dmg)) + " damaged rows refused, each naming its line")
@@ -206,7 +206,7 @@ def main() raises:
         line(ed5, "material_new m" + String(i))
     var ms_lim = Float64(perf_counter_ns() - t_lim) / 1e6
     var e_lim = refused(ed5, "material_new one_more")
-    c.ok(len(ed5.materials.defs) == MAX_MATERIALS and e_lim.find("at most") >= 0,
+    c.ok(len(ed5.materials.defs) == MAX_MATERIALS and "at most" in e_lim,
          String(MAX_MATERIALS) + " materials in " + String(ms_lim) + " ms, the next refused: " + e_lim)
     var w = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
     for i in range(10000):
@@ -223,7 +223,7 @@ def main() raises:
     var t_save = perf_counter_ns()
     var big_text = scene_text_of(big)
     var ms_save = Float64(perf_counter_ns() - t_save) / 1e6
-    c.ok(len(big.materials.uses) == 300 and big_text.find("draw_material.crowd.bodies = 0 1 2") >= 0,
+    c.ok(len(big.materials.uses) == 300 and "draw_material.crowd.bodies = 0 1 2" in big_text,
          "10000 bodies: one line of 300 handles gives them a material in " + String(ms_big) + " ms; the scene text in " + String(ms_save) + " ms")
     var sel = String("select_many")
     for i in range(300, 600):
@@ -233,7 +233,7 @@ def main() raises:
     var e_empty = String()
     line(big, "deselect")
     e_empty = refused(big, "body_material crowd selection")
-    c.ok(len(big.materials.uses) == 600 and e_empty.find("no body") >= 0, "`selection` names the selected bodies (300 more); an empty selection is refused")
+    c.ok(len(big.materials.uses) == 600 and "no body" in e_empty, "`selection` names the selected bodies (300 more); an empty selection is refused")
     print("editor_material:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_material failed")

@@ -106,7 +106,7 @@ def main() raises:
     c.ok(v.bad_cells == 3 and len(v.errors) == 3 and len(v.loose) == 0, "3 out-of-range cells, each named (" + String(v.bad_cells) + ", " + String(len(v.errors)) + " errors)")
     var dmg = v.schema.find("damage")
     var c0 = v.cell(0, dmg)
-    c.ok(c0.text == "250" and c0.error.find("250 is above the maximum 100") >= 0 and c0.error.find("weapons.table:") == 0,
+    c.ok(c0.text == "250" and "250 is above the maximum 100" in c0.error and c0.error.find("weapons.table:").or_else(-1) == 0,
         "the bad cell shows 250 and `ludens check`'s message: " + c0.error)
     c.ok(v.cell(4, v.schema.find("rarity")).text == "common" and v.cell(4, v.schema.find("note")).text == "none", "a missing row shows the default, an optional field `none`")
     c.ok(v.cell(0, v.schema.find("tags")).text == "1 項" and v.cell(1, v.schema.find("tags")).text == "0 項", "a list shows its element count")
@@ -209,7 +209,7 @@ def main() raises:
             refusals += 1
     c.ok(refusals == 9 and len(ed.order) == 3, "out of range, the same value, no such entry or table, a list, a dotted entry, a mismatched name, `..`, a table as schema: all refused, no step (" + String(refusals) + "/9)")
     var text = scene_text_of(ed)
-    c.ok(text.find("table.weapons = data/weapons.schema " + ssha) >= 0 and text.find("table_value.weapons.w000.damage = 99") >= 0 and text.find("table_value.weapons.w005.note = \"two words\"") >= 0,
+    c.ok(("table.weapons = data/weapons.schema " + ssha) in text and "table_value.weapons.w000.damage = 99" in text and "table_value.weapons.w005.note = \"two words\"" in text,
         "the scene file names the table and keeps each edited cell as a row")
     var back = tables_from_text(text)
     c.ok(len(back) == 1 and back[0].keys == ed.tables[0].keys and back[0].values == ed.tables[0].values, "and reads them back")
@@ -234,7 +234,7 @@ def main() raises:
     try:
         _ = ed3.table_view_of(0)
     except e:
-        missing = String(e).find("not loaded") >= 0
+        missing = "not loaded" in String(e)
     c.ok(len(ed3.tables) == 1 and len(ed3.tables[0].keys) == 1 and missing, "without the files' bytes: the table and its edits kept, listed as not loaded")
     run_line[Standard](ed, "table_close weapons")
     c.ok(len(ed.tables) == 0, "table_close")

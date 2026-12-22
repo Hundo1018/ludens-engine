@@ -47,7 +47,7 @@ def text_of(m: Merged) raises -> String:
 
 
 def has(text: String, row: String) -> Bool:
-    return text.find("\n" + row + "\n") >= 0
+    return ("\n" + row + "\n") in text
 
 
 def fails(data: List[UInt8]) -> String:
@@ -71,14 +71,14 @@ def main() raises:
     var d = read_draft(file)
     c.ok(d.scene == ours and d.base == base and len(d.lineage) == 2 and d.lineage[1] == text_hash(ours), "a draft file gives back the scene, the base (from its delta) and the lineage")
     var e1 = fails(List[UInt8](file[: len(file) - 9]))
-    c.ok(e1.find("truncated") >= 0, "a cut-off file is refused: " + e1)
+    c.ok("truncated" in e1, "a cut-off file is refused: " + e1)
     var bad = file.copy()
     bad[len(bad) - 3] = bad[len(bad) - 3] ^ 1
-    c.ok(fails(bad).find("checksum") >= 0, "one changed byte is refused by the checksum")
+    c.ok("checksum" in fails(bad), "one changed byte is refused by the checksum")
     var plain = List[UInt8]()
     for ch in String("not a draft at all, just some text that is longer than a header").as_bytes():
         plain.append(ch)
-    c.ok(fails(plain).find("magic") >= 0, "a file that is not a save container is refused")
+    c.ok("magic" in fails(plain), "a file that is not a save container is refused")
     var l = List[UInt64]()
     for i in range(MAX_LINEAGE + 5):
         lineage_add(l, UInt64(i + 1))
@@ -87,7 +87,7 @@ def main() raises:
     c.ok(l[MAX_LINEAGE - 1] == UInt64(MAX_LINEAGE) and len(l) == MAX_LINEAGE, "adding a hash already there moves it to the end")
     var nobase = draft_file(ours, String(), List[UInt64]())
     var d0 = read_draft(nobase)
-    c.ok(d0.scene == ours and d0.base.find("body.0") < 0, "an empty base is an empty base")
+    c.ok(d0.scene == ours and "body.0" not in d0.base, "an empty base is an empty base")
 
     # --- the merge rules
     var theirs = scene("bodies.count = 3\nbody.0.pos.x = 0\nbody.0.friction = 0.9\nbody.1.pos.x = 1\nbody.2.pos.x = 7\ngravity.y = -9.8\n")
@@ -116,7 +116,7 @@ def main() raises:
     var lone_labels = String()
     for k in lone.conflicts:
         lone_labels += k.label + " "
-    c.ok(len(lone.conflicts) == 1 and lone.conflicts[0].label.find("場景結構") >= 0 and len(lone.conflicts[0].paths) == 4, "no base: both sides have bodies the other lacks, so the rows that differ (4) are one structure conflict (" + lone_labels + ")")
+    c.ok(len(lone.conflicts) == 1 and "場景結構" in lone.conflicts[0].label and len(lone.conflicts[0].paths) == 4, "no base: both sides have bodies the other lacks, so the rows that differ (4) are one structure conflict (" + lone_labels + ")")
 
     # a list both sides changed
     var lbase = scene("sheet.1 = a\nsheet.2 = b\ngravity.y = -9.8\n")
@@ -136,7 +136,7 @@ def main() raises:
     var s_del = scene("bodies.count = 3\nbody.0.pos.x = 0\nbody.1.pos.x = 2\nbody.2.pos.x = 3\n")  # body 1 deleted
     var s_edit = scene("bodies.count = 4\nbody.0.pos.x = 0\nbody.1.pos.x = 1\nbody.2.pos.x = 2\nbody.3.pos.x = 30\n")  # body 3 moved
     var ms = merge_scenes(sb, s_del, s_edit)
-    c.ok(len(ms.conflicts) == 1 and ms.conflicts[0].label.find("場景結構") >= 0, "one side deletes a body, the other edits one: a structure conflict (a row merge would move the edit to another body)")
+    c.ok(len(ms.conflicts) == 1 and "場景結構" in ms.conflicts[0].label, "one side deletes a body, the other edits one: a structure conflict (a row merge would move the edit to another body)")
     var kept = text_of(ms)
     var sp = List[Bool]()
     sp.append(True)
@@ -173,7 +173,7 @@ def main() raises:
         _ = merge_scenes(base, "bodies.count = 3\nbodies.count = 4\n", theirs)
     except e:
         raised = String(e)
-    c.ok(raised.find("ours") >= 0 and raised.find("duplicate") >= 0, "a scene with a row twice is refused naming the side: " + raised)
+    c.ok("ours" in raised and "duplicate" in raised, "a scene with a row twice is refused naming the side: " + raised)
 
     # --- sizes: the real scene text of many bodies
     var big = demo()

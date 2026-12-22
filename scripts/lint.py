@@ -7,6 +7,8 @@
 Each check prints its own findings under its line. The checks (ported from ludens-core's scripts/lint.py):
 
   code-rules   Mojo rules a script can check reliably (scripts/code_rules.py)
+  late-field   constructors that hit the Mojo 1.3.0 uninitialized-field bug (ludens-core's scripts/late_field_init.py, from
+               build/deps/ludens-core)
   stale-refs   comments and docs that name code which does not exist (scripts/stale_refs.py)
   ruff         the repo's Python: the bug-finding rules in ruff.toml
   shellcheck   scripts/*.sh
@@ -41,6 +43,7 @@ def shell_files() -> list[str]:
 
 CHECKS = {
     "code-rules": lambda: [PY, "scripts/code_rules.py"],
+    "late-field": lambda: [PY, "build/deps/ludens-core/scripts/late_field_init.py", "."],
     "stale-refs": lambda: [PY, "scripts/stale_refs.py"],
     "ruff": lambda: ["ruff", "check", "--quiet", "--output-format", "concise", "."],
     "shellcheck": lambda: ["shellcheck", "-f", "gcc", *shell_files()],

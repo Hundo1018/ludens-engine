@@ -14,7 +14,6 @@ from wgpu import (
     WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
 )
-from wgpu import null_opaque
 from wgpu import WGPUColor
 from wgpu import WGPUTextureHandle
 from wgpu.buffer import Buffer
@@ -221,14 +220,11 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.probe = 0
         var c = unit_cube_arrays()
         var nv = len(c[0]) // 3
-        var jt_id = List[UInt16]()
-        var jt_turn = List[UInt16]()
-        var wt = List[Float32]()
-        for _ in range(nv):
-            for j in range(4):
-                jt_id.append(0)
-                jt_turn.append(1)
-                wt.append(Float32(1.0) if j == 0 else Float32(0.0))
+        var jt_id = List[UInt16](length=4 * nv, fill=0)
+        var jt_turn = List[UInt16](length=4 * nv, fill=1)
+        var wt = List[Float32](length=4 * nv, fill=0.0)
+        for i in range(nv):
+            wt[4 * i] = 1.0
         self.skin_ident = self.meshes.add_skinned(c[0].copy(), c[1].copy(), c[2].copy(), jt_id^, wt.copy(), c[3].copy())
         self.skin_turn = self.meshes.add_skinned(c[0].copy(), c[1].copy(), c[2].copy(), jt_turn^, wt^, c[3].copy())
         var pal_locals = List[Mat4]()
@@ -807,7 +803,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
             self.passes.record_color(rpass2, self.meshes, self.gpu)
             rpass2^.end()
             var rcmd = renc^.finish()
-            device.queue_submit(rcmd^)
+            device.queue_submit(rcmd)
         self.res.write_camera(device, v)
         self.res.frame_shadows(device, v)
         self.passes.prepare(device, self.items, self.meshes, self.gpu, self.skin_palette, v, self.res)
@@ -900,4 +896,4 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         if self.gpu_timer:
             self.gpu_timer.value().resolve(enc)
         var cmd = enc^.finish()
-        device.queue_submit(cmd^)
+        device.queue_submit(cmd)

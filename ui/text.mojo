@@ -52,9 +52,9 @@ def decode_utf8(text: String) -> List[Cp]:
     var i = 0
     while i < n:
         var lead = Int(b[i])
-        var need = 0
-        var v = 0
-        var min_v = 0
+        var need: Int
+        var v: Int
+        var min_v: Int
         if lead < 0x80:
             out.append(Cp(lead, i, i + 1))
             i += 1

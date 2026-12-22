@@ -35,9 +35,9 @@ def parity_run(frames: Int32, blocks: Int32, out_ptr: UInt64) abi("C") -> Int32:
     """Writes PARITY_RUN_VALUES u64 (see `run`) to out_ptr. 0 = ok."""
     try:
         var r = run(Int(frames), Int(blocks))
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(PARITY_RUN_VALUES):
-            out[i] = r[i]
+            out[unsafe_offset=i] = r[i]
         return 0
     except e:
         print("parity_run:", e)

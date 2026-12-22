@@ -169,7 +169,7 @@ struct Sheet(Movable):
         var lines = text.split("\n")
         for ln in range(len(lines)):
             var raw = String(lines[ln])
-            var hash_at = raw.find("#")
+            var hash_at = raw.find("#").or_else(-1)
             var w: List[String]
             if hash_at >= 0:
                 var head = String(raw[byte=0:hash_at])

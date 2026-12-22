@@ -185,7 +185,7 @@ def make_thumbnail(ptr: UInt64, width: Int, height: Int, pitch: Int, bgra: Bool,
     var out = List[UInt8](length=tw * th * 4, fill=0)
     if width < 1 or height < 1 or tw < 1 or th < 1 or ptr == 0:
         return out^
-    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
+    var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
     # crop: the largest box with tw:th inside width:height
     var cw = width
     var ch = height
@@ -210,9 +210,9 @@ def make_thumbnail(ptr: UInt64, width: Int, height: Int, pitch: Int, bgra: Bool,
                 var row = sy * pitch
                 for sx in range(sx0, sx1):
                     var o = row + sx * 4
-                    r += Int(p[o + r_off])
-                    g += Int(p[o + 1])
-                    b += Int(p[o + b_off])
+                    r += Int(p[unsafe_offset=o + r_off])
+                    g += Int(p[unsafe_offset=o + 1])
+                    b += Int(p[unsafe_offset=o + b_off])
             var n = (sy1 - sy0) * (sx1 - sx0)
             var d = (ty * tw + tx) * 4
             out[d] = UInt8((r + n // 2) // n)

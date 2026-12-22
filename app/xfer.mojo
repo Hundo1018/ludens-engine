@@ -54,14 +54,14 @@ def xfer_save_impl(before: Int32, after: Int32, buf: UInt64, cap: UInt64, out_pt
     """out[0] = hash of the uninterrupted run, out[1] = blob length; the blob is copied to `buf` (0 = ok)."""
     try:
         var r = save_run(Int(before), Int(after))
-        var o = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        o[0] = r[1]
-        o[1] = UInt64(len(r[0]))
+        var o = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        o[unsafe_offset=0] = r[1]
+        o[unsafe_offset=1] = UInt64(len(r[0]))
         if UInt64(len(r[0])) > cap:
             return -2
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(buf))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         for i in range(len(r[0])):
-            p[i] = r[0][i]
+            p[unsafe_offset=i] = r[0][i]
         return 0
     except e:
         print("xfer_save:", e)
@@ -71,12 +71,12 @@ def xfer_save_impl(before: Int32, after: Int32, buf: UInt64, cap: UInt64, out_pt
 def xfer_load_impl(buf: UInt64, n: UInt64, after: Int32, out_ptr: UInt64) -> Int32:
     """out[0] = hash after loading the blob at `buf` and running `after` ticks (0 = ok)."""
     try:
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(buf))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         var blob = List[UInt8](capacity=Int(n))
         for i in range(Int(n)):
-            blob.append(p[i])
-        var o = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        o[0] = load_run(blob, Int(after))
+            blob.append(p[unsafe_offset=i])
+        var o = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        o[unsafe_offset=0] = load_run(blob, Int(after))
         return 0
     except e:
         print("xfer_load:", e)

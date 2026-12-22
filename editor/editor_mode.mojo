@@ -362,7 +362,7 @@ def _lmesh_u32(b: List[UInt8], o: Int) -> Int:
 def _setting_int(settings: String, key: String, default: Int) -> Int:
     """A whole-number setting from `key = value` lines (the ones the 素材 page itself writes), or `default`."""
     for l in settings.split("\n"):
-        var eq = l.find("=")
+        var eq = l.find("=").or_else(-1)
         if eq > 0 and String(l[byte=:eq].strip()) == key:
             try:
                 return Int(Float64(String(l[byte = eq + 1 :].strip())))
@@ -376,7 +376,7 @@ def _settings_line(path: String, settings: String, tris: Int, angle: Int) -> Str
     other keys of `settings` (weld_tol, simplify_error, set from a script) are kept."""
     var out = "asset_settings " + path
     for l in settings.split("\n"):
-        var eq = l.find("=")
+        var eq = l.find("=").or_else(-1)
         if eq <= 0:
             continue
         var key = String(l[byte=:eq].strip())
@@ -474,7 +474,7 @@ def _json(s: String) -> String:
         else:
             out.append(b)
     out.append(34)
-    return String(StringSlice(unsafe_from_utf8=Span(out)))
+    return String(StringSpan(unsafe_from_utf8=Span(out)))
 
 
 comptime HEAT_FRAMES = 30  # the hotspot times are the mean of this many frames
@@ -1661,7 +1661,7 @@ struct EditorMode(GameMode):
         var status = String(len(self.ed.world.bodies())) + " 個 · 選 " + String(len(self.ed.selection))
         var second = _fixed(self.frame_ms()) + " ms"
         if self.ed.playing:
-            second = ("重播 " if self.ed.replaying else ("凍結 " if self.frozen else "試玩 ")) + second
+            second = String("重播 " if self.ed.replaying else ("凍結 " if self.frozen else "試玩 "), second)
         if lay.status.w > 0:
             var half = lay.status.h / 2
             if self.ui.button(lay.status, ""):
@@ -2810,7 +2810,7 @@ struct EditorMode(GameMode):
 
     def _picked_schema(self) -> String:
         """The `.schema` the picked `.table` needs: `data/weapons.table <sha>` -> `weapons.schema`."""
-        var sp = self.table_picked.find(" ")
+        var sp = self.table_picked.find(" ").or_else(-1)
         var path = String(self.table_picked[byte = 5 : sp]) if sp > 5 else String()
         return String(path[byte = : max(path.byte_length() - 6, 0)]) + ".schema"
 

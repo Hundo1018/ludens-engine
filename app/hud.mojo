@@ -25,7 +25,6 @@ from wgpu import (
     WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
 )
-from wgpu import null_opaque
 from wgpu.buffer import Buffer
 from wgpu.device import Device
 from wgpu.pipeline import RenderPipeline
@@ -161,11 +160,11 @@ struct Hud(Movable):
         var shader = device.create_shader_module_wgsl(WGSL, "hud")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var bgl = device.create_bind_group_layout(entries)
@@ -179,7 +178,7 @@ struct Hud(Movable):
         var bytes = UInt64((4 + MAX_VERTS * FLOATS_PER_VERTEX) * 4)
         self.buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "hud_group")
         self.staging = List[Float32]()
@@ -258,25 +257,25 @@ struct Hud(Movable):
         var samp = device.create_sampler(mag_filter=f, min_filter=f, mipmap_filter=1, label="hud_images")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(2), UInt32(0)),  # float, 2D
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(2), UInt32(2), UInt32(0)),  # float, 2D
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),  # filtering
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(2)),  # filtering
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var bgl = device.create_bind_group_layout(entries)
@@ -289,9 +288,9 @@ struct Hud(Movable):
         var bytes = UInt64((4 + MAX_IMAGE_VERTS * IMAGE_VERT_FLOATS) * 4)
         self.image_buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_image_verts")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.image_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 1, null_opaque(), 0, UInt64(0), null_opaque(), view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), samp.handle().raw, null_opaque()),
+            WGPUBindGroupEntry(None, 0, self.image_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, view.handle().raw),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), samp.handle().raw, None),
         ]
         self.image_group = device.create_bind_group(bgl, bg_entries, "hud_image_group")
         self.image_texture = tex^
@@ -310,18 +309,18 @@ struct Hud(Movable):
             atlas[i] = font.data[font.atlas_off + i]
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value | WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value | WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var bgl = device.create_bind_group_layout(entries)
@@ -336,8 +335,8 @@ struct Hud(Movable):
         self.atlas_buffer = device.create_buffer(UInt64(len(atlas)), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_atlas")
         device.queue_write_data(self.atlas_buffer.value(), UInt64(0), atlas)
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.glyph_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 1, self.atlas_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, 0, self.glyph_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 1, self.atlas_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.glyph_group = device.create_bind_group(bgl, bg_entries, "hud_glyph_group")
         self.font = font^

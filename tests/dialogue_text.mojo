@@ -108,9 +108,9 @@ def _play(s: DialogueScript, mut flags: Flags, start: String, picks: List[Int]) 
     var out = List[String]()
     var st = s.graph.start(s.start_of(start))
     var used = 0
-    var guard = 0
-    while not st.done and guard < 1000:
-        guard += 1
+    var turns = 0
+    while not st.done and turns < 1000:
+        turns += 1
         out.append(s.text_of(s.graph.nodes[st.node].line))
         var av = s.graph.available(st, flags)
         if len(av) == 0:

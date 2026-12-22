@@ -207,12 +207,12 @@ def apply_map_text(mut m: BoneMap, src: Rig, dst: Rig, text: String) raises:
     for raw in text.split("\n"):
         ln += 1
         var whole = String(raw)
-        var hash = whole.find("#")
+        var hash = whole.find("#").or_else(-1)
         var cut = String(whole[byte=0:hash]) if hash >= 0 else whole
         var line = String(cut.strip())
         if line.byte_length() == 0:
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             raise Error("bone map line " + String(ln) + ": want `source = target`, got `" + line + "`")
         var a = String(line[byte=0:eq].strip())

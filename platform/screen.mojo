@@ -131,7 +131,7 @@ struct MemoryScreen(Screen):
         var payload = List[UInt8]()
         payload.append(UInt8(op))
         payload.append(UInt8(self._flags))
-        _ = self._q.push(packet(KIND_DEV_SCREEN, id, STATUS_OK if ok else STATUS_ERROR, payload^))
+        _ = self._q.push(packet(KIND_DEV_SCREEN, id, STATUS_OK if ok else STATUS_ERROR, payload))
         return REQ_QUEUED
 
     def poll(mut self, buf: UInt64, cap: Int) -> Int:

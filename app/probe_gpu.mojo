@@ -22,7 +22,6 @@ from wgpu import (
     WGPUSamplerBindingLayout, WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
     WGPUTextureUsage,
 )
-from wgpu import null_opaque
 from wgpu.buffer import Buffer
 from wgpu.device import Device
 from wgpu.pipeline import ComputePipeline
@@ -129,11 +128,11 @@ comptime JOB_BYTES = 32
 
 def _entry(binding: UInt32, buf_type: UInt32, sample_type: UInt32) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), buf_type, UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), sample_type, UInt32(2) if sample_type != 0 else UInt32(0), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
+        WGPUBufferBindingLayout(None, buf_type, UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, sample_type, UInt32(2) if sample_type != 0 else UInt32(0), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
@@ -196,7 +195,7 @@ struct ProbeProjector(Movable):
     def _group(mut self, device: Device, slot: Int, live: Buffer) raises -> Int:
         """The index in `groups` of slot `slot`'s group writing into `live` (or into scratch when live is scratch).
         Groups for both buffers of a slot are made together, the first time the slot is used."""
-        var lh = Int(live.handle().raw)
+        var lh = Int(live.handle().raw.value())
         if lh != self.group_live:
             self.groups = List[BindGroup]()
             self.group_live = lh
@@ -205,11 +204,11 @@ struct ProbeProjector(Movable):
             for which in range(2):
                 var target = self.scratch.handle().raw if which == 0 else live.handle().raw
                 var g: List[WGPUBindGroupEntry] = [
-                    WGPUBindGroupEntry(null_opaque(), UInt32(0), self.jobs.handle().raw, UInt64(256 * k), UInt64(JOB_BYTES), null_opaque(), null_opaque()),
+                    WGPUBindGroupEntry(None, UInt32(0), self.jobs.handle().raw, UInt64(256 * k), UInt64(JOB_BYTES), None, None),
                 ]
                 for f in range(6):
-                    g.append(WGPUBindGroupEntry(null_opaque(), UInt32(1 + f), null_opaque(), 0, UInt64(0), null_opaque(), self.views[f].handle().raw))
-                g.append(WGPUBindGroupEntry(null_opaque(), UInt32(7), target, UInt64(0), UInt64(PROBE_BYTES), null_opaque(), null_opaque()))
+                    g.append(WGPUBindGroupEntry(None, UInt32(1 + f), None, 0, UInt64(0), None, self.views[f].handle().raw))
+                g.append(WGPUBindGroupEntry(None, UInt32(7), target, UInt64(0), UInt64(PROBE_BYTES), None, None))
                 self.groups.append(device.create_bind_group(self.layout, g, "probe_project"))
         return 2 * slot
 

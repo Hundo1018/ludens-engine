@@ -311,8 +311,8 @@ def parse_glb(data: List[UInt8]) raises -> MeshData:
 def _uri_bytes(uri: String, i: Int) raises -> List[UInt8]:
     if not uri.startswith("data:"):
         raise Error("buffer " + String(i) + " is the external file `" + uri + "`: import a .glb, or embed the buffer as a data: URI")
-    var comma = uri.find(",")
-    if comma < 0 or uri.find(";base64") < 0 or uri.find(";base64") > comma:
+    var comma = uri.find(",").or_else(-1)
+    if comma < 0 or ";base64" not in uri or uri.find(";base64").or_else(-1) > comma:
         raise Error("buffer " + String(i) + ": only base64 data: URIs are read")
     return base64_decode(String(uri[byte = comma + 1 :]))
 
@@ -459,7 +459,7 @@ def _micro_text(x: Float64) -> String:
     var whole = micro // 1000000
     var frac = String(micro % 1000000)
     while frac.byte_length() < 6:
-        frac = "0" + frac
+        frac = String("0", frac)
     while frac.byte_length() > 1 and frac.endswith("0"):
         var cut = String(frac[byte = : frac.byte_length() - 1])
         frac = cut^

@@ -69,7 +69,7 @@ struct MemoryPointerLock(PointerLock):
             self._dy = 0
             var payload = List[UInt8]()
             payload.append(0)
-            _ = self._q.push(packet(KIND_DEV_POINTER, 0, STATUS_OK, payload^))
+            _ = self._q.push(packet(KIND_DEV_POINTER, 0, STATUS_OK, payload))
 
     def availability(self) -> Int:
         return AVAIL_GRANTED if self.supported else AVAIL_UNSUPPORTED
@@ -90,7 +90,7 @@ struct MemoryPointerLock(PointerLock):
             self._dy = 0
         var payload = List[UInt8]()
         payload.append(UInt8(1) if self._locked else UInt8(0))
-        _ = self._q.push(packet(KIND_DEV_POINTER, id, STATUS_OK if ok else STATUS_ERROR, payload^))
+        _ = self._q.push(packet(KIND_DEV_POINTER, id, STATUS_OK if ok else STATUS_ERROR, payload))
         return REQ_QUEUED
 
     def locked(self) -> Bool:

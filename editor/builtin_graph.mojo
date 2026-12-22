@@ -174,7 +174,7 @@ struct GraphTypeCmd(Command):
         validates the graph against that type."""
         if len(args) < 1 or len(args) > 2:
             raise Error("graph_type: expected <type> [<name>]")
-        if args[0].find(" ") >= 0 or args[0].byte_length() == 0:
+        if " " in args[0] or args[0].byte_length() == 0:
             raise Error("graph_type: the type is one word")
         var g = ed.graph.copy()
         g.type_name = args[0]

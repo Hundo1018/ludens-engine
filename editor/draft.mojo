@@ -85,7 +85,7 @@ def parse_rows(text: String) raises -> List[Row]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             raise Error("line " + String(i + 1) + ": expected `path = value`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())
@@ -177,7 +177,7 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
     if not raw.startswith(DRAFT_HEADER):
         raise Error("not a ludens draft")
     var pos = DRAFT_HEADER.byte_length()
-    var nl = raw.find("\n", pos)
+    var nl = raw.find("\n", pos).or_else(-1)
     if nl < 0 or not String(raw[byte=pos:nl]).startswith("lineage"):
         raise Error("the draft has no lineage line")
     var lineage = List[UInt64]()
@@ -196,7 +196,7 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
     if len(lineage) > MAX_LINEAGE:
         raise Error("the draft's lineage has " + String(len(lineage)) + " entries (at most " + String(MAX_LINEAGE) + ")")
     pos = nl + 1
-    nl = raw.find("\n", pos)
+    nl = raw.find("\n", pos).or_else(-1)
     if nl < 0 or not String(raw[byte=pos:nl]).startswith("scene "):
         raise Error("the draft has no scene")
     var n = _num(String(raw[byte = pos + 6 : nl]))
@@ -210,7 +210,7 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
     if raw.as_bytes()[pos] != 10:
         raise Error("the draft's scene is longer than it says")
     pos += 1
-    nl = raw.find("\n", pos)
+    nl = raw.find("\n", pos).or_else(-1)
     if nl < 0 or String(raw[byte=pos:nl]) != "base-delta":
         raise Error("the draft has no base")
     # the base is the scene with the delta put over it
@@ -228,7 +228,7 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
         if line.startswith("-"):
             gone[String(line[byte=1:])] = True
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             raise Error("the draft's base: expected `path = value`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())

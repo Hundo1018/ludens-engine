@@ -128,7 +128,7 @@ struct Location(Copyable, ImplicitlyCopyable, Movable):
     var time_ms: Int64
 
 
-def _f64(s: StringSlice) -> Float64:
+def _f64(s: StringSpan) -> Float64:
     try:
         return Float64(String(s))
     except:
@@ -153,12 +153,12 @@ struct ServiceResult(Copyable, Movable):
     @staticmethod
     def from_packet(buf: UInt64, n: Int) -> ServiceResult:
         """The packet of length `n` at `buf` (`[kind u8][id u32 LE][status u8][payload]`)."""
-        var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
-        var id = Int(p[1]) | (Int(p[2]) << 8) | (Int(p[3]) << 16) | (Int(p[4]) << 24)
+        var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
+        var id = Int(p[unsafe_offset=1]) | (Int(p[unsafe_offset=2]) << 8) | (Int(p[unsafe_offset=3]) << 16) | (Int(p[unsafe_offset=4]) << 24)
         var data = List[UInt8](capacity=max(n - PACKET_HEADER, 0))
         for i in range(PACKET_HEADER, n):
-            data.append(p[i])
-        return ServiceResult(Int(p[0]), id, Int(p[5]), data^)
+            data.append(p[unsafe_offset=i])
+        return ServiceResult(Int(p[unsafe_offset=0]), id, Int(p[unsafe_offset=5]), data^)
 
     def service(self) -> Int:
         return kind_service(self.kind)
@@ -183,7 +183,7 @@ struct ServiceResult(Copyable, Movable):
         if self.kind != KIND_ADS_SHOW or self.status != 0:
             return String("")
         var t = self.text()
-        var tab = t.find("\t")
+        var tab = t.find("\t").or_else(-1)
         return String(t[byte=:tab]) if tab >= 0 else t
 
     def location(self) -> Location:

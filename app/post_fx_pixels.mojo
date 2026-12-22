@@ -17,12 +17,12 @@ def _write[F: PostEffect, S: Int](device: Device, path: String) raises:
         if polls > 100_000_000:
             raise Error("post fx frame capture never completed")
         ptr = frame.poll()
-    var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+    var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     var pitch = Int(frame.pitch())
     var out = List[UInt8](capacity=Int(POST_FX_W) * Int(POST_FX_H) * 4)
     for y in range(Int(POST_FX_H)):
         for x in range(Int(POST_FX_W) * 4):
-            out.append(src[y * pitch + x])
+            out.append(src[unsafe_offset=y * pitch + x])
     frame.release()
     with open(path, "w") as f:
         f.write_bytes(out)

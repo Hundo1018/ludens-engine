@@ -23,7 +23,7 @@ def lsound_to_mono(bytes: List[UInt8]) raises -> List[Float32]:
     if off > len(bytes):
         raise Error(".lsound header is longer than the file")
     var header = String(unsafe_from_utf8=Span(bytes)[12:off])
-    if header.find('"rate":48000') < 0 or header.find('"channels":1') < 0:
+    if '"rate":48000' not in header or '"channels":1' not in header:
         raise Error(".lsound must be 48000 Hz mono: " + header)
     var n = (len(bytes) - off) // 2
     var out = List[Float32](capacity=n)
@@ -53,7 +53,7 @@ def parse_music(text: String) raises -> List[TrackSpec]:
     var lines = text.split("\n")
     for n in range(len(lines)):
         var raw = String(lines[n])
-        var hash = raw.find("#")
+        var hash = raw.find("#").or_else(-1)
         var body = String(raw[byte = 0 : hash]) if hash >= 0 else raw
         var toks = List[String]()
         for t in body.split():

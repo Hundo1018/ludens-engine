@@ -43,9 +43,9 @@ def run() -> List[UInt64]:
 def camera2d_parity_run(out_ptr: UInt64) abi("C") -> Int32:
     """Writes CAMERA2D_VALUES u64 (see `run`) to out_ptr. 0 = ok."""
     var r = run()
-    var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+    var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
     for i in range(CAMERA2D_VALUES):
-        out[i] = r[i]
+        out[unsafe_offset=i] = r[i]
     return 0
 
 

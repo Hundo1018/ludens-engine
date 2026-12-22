@@ -52,7 +52,7 @@ def scene_rows_from_text(text: String) raises -> List[SceneField]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             raise Error("line " + String(i + 1) + ": expected `path = value`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())
@@ -94,7 +94,7 @@ def numbered_rows(text: String, prefix: String) raises -> List[SceneField]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             continue  # scene_rows_from_text reports it
         var key = String(line[byte=:eq].strip())
@@ -208,7 +208,7 @@ def scene_asset_rows(text: String) raises -> List[SceneField]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             continue
         var key = String(line[byte=:eq].strip())
@@ -222,7 +222,7 @@ def scene_asset_rows(text: String) raises -> List[SceneField]:
         if not ok:
             raise Error("line " + String(i + 1) + ": `" + key + "` must be asset.<name> with a name of letters, digits, `_` or `-`")
         var path = String(line[byte = eq + 1 :].strip())
-        if path.byte_length() == 0 or path.startswith("/") or path.find("..") >= 0 or path.find("\\") >= 0:
+        if path.byte_length() == 0 or path.startswith("/") or ".." in path or "\\" in path:
             raise Error("line " + String(i + 1) + ": `" + key + "` must name a relative path inside the project, got `" + path + "`")
         out.append(SceneField(key, path))
     return out^

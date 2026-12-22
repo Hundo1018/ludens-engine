@@ -17,12 +17,12 @@ def main() raises:
         if polls > 100_000_000:
             raise Error("particle frame capture never completed")
         ptr = reference.poll()
-    var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+    var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     var pitch = Int(reference.pitch())
     var out = List[UInt8](capacity=Int(PARTICLE_FRAME_W) * Int(PARTICLE_FRAME_H) * 4)
     for y in range(Int(PARTICLE_FRAME_H)):
         for x in range(Int(PARTICLE_FRAME_W) * 4):
-            out.append(src[y * pitch + x])
+            out.append(src[unsafe_offset=y * pitch + x])
     reference.release()
     with open(path, "w") as f:
         f.write_bytes(out)

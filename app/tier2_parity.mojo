@@ -86,9 +86,9 @@ def tier2_parity_run(out_ptr: UInt64) abi("C") -> Int32:
     """Writes TIER2_VALUES u64 (see `run`) to out_ptr. 0 = ok."""
     try:
         var r = run()
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(TIER2_VALUES):
-            out[i] = r[i]
+            out[unsafe_offset=i] = r[i]
         return 0
     except e:
         print("tier2_parity_run:", e)

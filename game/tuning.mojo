@@ -119,7 +119,7 @@ struct Tuner(Movable):
                 var s = String(lines[i].strip())
                 if s.byte_length() == 0 or s.startswith("#"):
                     continue
-                var eq = s.find("=")
+                var eq = s.find("=").or_else(-1)
                 if eq > 0 and String(s[byte=:eq].strip()) == key:
                     at = i
             if at >= 0:
@@ -135,7 +135,7 @@ struct Tuner(Movable):
                 if not seen_header:
                     seen_header = True
                     continue
-                var eq = s.find("=")
+                var eq = s.find("=").or_else(-1)
                 if eq > 0 and String(s[byte=:eq].strip()) > key:
                     pos = i
                     break

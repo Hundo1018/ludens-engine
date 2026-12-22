@@ -44,7 +44,7 @@ def _v(x: Float64, y: Float64, z: Float64) -> Vec3:
 def read_back(device: Device, mut cap: FrameCapture, target: Texture, w: UInt32, h: UInt32) raises -> List[UInt8]:
     var req = cap.capture(device, target.handle().raw)
     req.wait()
-    var px = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+    var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(w))
     var out = List[UInt8]()
     for y in range(Int(h)):

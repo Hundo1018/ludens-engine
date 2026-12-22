@@ -392,7 +392,7 @@ def background(mut c: Check) raises:
     var t0 = m.ticks
     lp.background_pause()
     var ran = 0
-    var frames = [0.0, 1.0 / 144.0, 3600.0, Float64.MAX, Float64(0.0) / Float64(0.0), -1.0]
+    var frames = [0.0, 1.0 / 144.0, 3600.0, Float64.max, Float64(0.0) / Float64(0.0), -1.0]
     for i in range(1000):
         ran += lp.advance(m, Intent(0, 0, 0, 0, True, False, False), frames[i % len(frames)])
     c.ok(ran == 0 and m.ticks == t0 and m.jumps_seen == 0, "background: 1000 frames (0 s .. 1 h, NaN, -1 s): no tick, no raise, no jump kept")

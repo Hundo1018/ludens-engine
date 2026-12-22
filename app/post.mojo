@@ -33,8 +33,6 @@ from wgpu import (
     WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
 )
-from wgpu import null_opaque
-from wgpu import null_ptr
 from wgpu import (
     WGPUColor, WGPURenderPassColorAttachment, WGPURenderPassDepthStencilAttachment, WGPURenderPassDescriptor,
     WGPUPassTimestampWrites,
@@ -470,16 +468,16 @@ struct NoPost(PostEffect):
 
 def _tex_entry(binding: UInt32, sample_type: UInt32) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, WGPUShaderStage.FRAGMENT.value, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), sample_type, UInt32(2), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, WGPUShaderStage.FRAGMENT.value, UInt32(0),
+        WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, sample_type, UInt32(2), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def _view_entry(binding: UInt32, v: TextureView) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(null_opaque(), binding, null_opaque(), 0, UInt64(0), null_opaque(), v.handle().raw)
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, v.handle().raw)
 
 
 def _target_size(width: UInt32, height: UInt32, div: Int, ow: Int, oh: Int) -> Tuple[UInt32, UInt32]:
@@ -528,21 +526,21 @@ struct Stage[S: Style](PostEffect):
         var shader = device.create_shader_module_wgsl(POST_WGSL + String(Self.S.WGSL) + POST_MAIN_WGSL, String(Self.S.NAME))
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             _tex_entry(UInt32(1), UInt32(2)),  # float, filterable
             _tex_entry(UInt32(2), UInt32(2)),
             _tex_entry(UInt32(3), UInt32(4)),  # depth
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(4), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),  # filtering
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(4), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(2)),  # filtering
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             _tex_entry(UInt32(5), UInt32(2)),
             _tex_entry(UInt32(6), UInt32(2)),
@@ -562,11 +560,11 @@ struct Stage[S: Style](PostEffect):
 
     def bind(mut self, device: Device, color_format: UInt32, width: UInt32, height: UInt32, inp: PostInputs) raises:
         var e: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.ubo.handle().raw, 0, UInt64(FRAME_BYTES), null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(FRAME_BYTES), None, None),
             _view_entry(1, inp.src),
             _view_entry(2, inp.scene),
             _view_entry(3, inp.depth),
-            WGPUBindGroupEntry(null_opaque(), 4, null_opaque(), 0, UInt64(0), self.sampler.handle().raw, null_opaque()),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), self.sampler.handle().raw, None),
             _view_entry(5, inp.src2),
             _view_entry(6, inp.aux),
             _view_entry(7, inp.prev),
@@ -973,18 +971,18 @@ def begin_load_pass(device: Device, enc: CommandEncoder, var view: TextureView, 
     for what is drawn on top of a finished frame, the HUD after the stages."""
     var color_att_p = raw_alloc[WGPURenderPassColorAttachment](1)
     color_att_p[unsafe_offset=0] = WGPURenderPassColorAttachment(
-        null_opaque(), view.handle().raw, UInt32(0xFFFFFFFF), null_opaque(), UInt32(1), UInt32(1),
+        None, view.handle().raw, UInt32(0xFFFFFFFF), None, UInt32(1), UInt32(1),
         WGPUColor(0.0, 0.0, 0.0, 1.0),
     )
     var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
     depth_att_p[unsafe_offset=0] = WGPURenderPassDepthStencilAttachment(
-        null_opaque(), depth_view.handle().raw, UInt32(1), UInt32(1), Float32(1.0), UInt32(0),
+        None, depth_view.handle().raw, UInt32(1), UInt32(1), Float32(1.0), UInt32(0),
         UInt32(0), UInt32(0), UInt32(0), UInt32(0),
     )
     var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)
     rp_desc_p[unsafe_offset=0] = WGPURenderPassDescriptor(
-        null_opaque(), WGPUStringView.null_view(), UInt(1), color_att_p, depth_att_p, null_opaque(),
-        null_ptr[WGPUPassTimestampWrites](),
+        None, WGPUStringView.null_view(), UInt(1), color_att_p, depth_att_p, None,
+        None,
     )
     var result = device.lib()[].command_encoder_begin_render_pass(enc.handle().raw, rp_desc_p)
     color_att_p.unsafe_free()

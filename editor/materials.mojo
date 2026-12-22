@@ -243,12 +243,12 @@ def materials_from_text(text: String, bodies: List[Int64]) raises -> MaterialTab
         var line = String(lines[i].strip())
         if not line.startswith(MATERIAL_PREFIX):
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             continue  # scene_rows_from_text reports it
         var key = String(line[byte = MATERIAL_PREFIX.byte_length() : eq].strip())
         var value = String(line[byte = eq + 1 :].strip())
-        var dot = key.find(".")
+        var dot = key.find(".").or_else(-1)
         if dot <= 0:
             raise Error("line " + String(i + 1) + ": expected `draw_material.<name>.<field>`")
         var name = String(key[byte=:dot])
