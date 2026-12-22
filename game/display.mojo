@@ -77,7 +77,8 @@ struct DisplaySettings(Copyable, Movable):
             self.window = m
             return DEV_OK
         if key == "scale":
-            var v = _whole(value)
+            guard case .some(v) = _whole(value) else:
+                return DEV_INVALID
             if v < SCALE_MIN or v > SCALE_MAX:
                 return DEV_INVALID
             if v != 100 and (self.caps & DISPLAY_CAP_SCALE) == 0:
@@ -92,7 +93,8 @@ struct DisplaySettings(Copyable, Movable):
             self.vsync = value == "on"
             return DEV_OK
         if key == "fps":
-            var v = _whole(value)
+            guard case .some(v) = _whole(value) else:
+                return DEV_INVALID
             if v != 0 and v != 30 and v != 60 and v != 120:
                 return DEV_INVALID
             if v != 0 and (self.caps & DISPLAY_CAP_FPS) == 0:
@@ -154,16 +156,16 @@ struct DisplaySettings(Copyable, Movable):
         )
 
 
-def _whole(text: String) -> Int:
-    """A whole number of up to 4 digits; -1 for anything else."""
+def _whole(text: String) -> Optional[Int]:
+    """A whole number of up to 4 digits; None for anything else."""
     var n = text.byte_length()
     if n == 0 or n > 4:
-        return -1
+        return None
     var v = 0
     for b in text.as_bytes():
         var c = Int(b)
         if c < 48 or c > 57:
-            return -1
+            return None
         v = v * 10 + (c - 48)
     return v
 

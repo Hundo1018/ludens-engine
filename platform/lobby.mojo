@@ -70,11 +70,11 @@ struct _Hub(Movable):
         self.queues = List[PacketQueue]()
         self.where = List[Int]()
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.names)):
             if self.names[i] == name:
                 return i
-        return -1
+        return None
 
     def enter(mut self, slot: Int, lobby: Int, id: Int) -> Int:
         """Put `slot` into `lobby`, tell it who is there and tell them about it."""
@@ -113,7 +113,7 @@ struct MemoryLobby(Lobby):
     def create(mut self, id: Int, name: String, max_members: Int) -> Int:
         if name.byte_length() == 0 or name.byte_length() > MAX_LOBBY_NAME or max_members < 1 or self._hub[].where[self._slot] >= 0:
             return REQ_INVALID
-        if self._hub[].find(name) >= 0:
+        if self._hub[].find(name) is not None:
             return self._hub[].queues[self._slot].push(packet(KIND_LOBBY_ENTERED, id, STATUS_ERROR, List[UInt8]()))
         self._hub[].names.append(name)
         self._hub[].caps.append(max_members)
@@ -123,8 +123,7 @@ struct MemoryLobby(Lobby):
     def join(mut self, id: Int, name: String) -> Int:
         if name.byte_length() == 0 or name.byte_length() > MAX_LOBBY_NAME or self._hub[].where[self._slot] >= 0:
             return REQ_INVALID
-        var lobby = self._hub[].find(name)
-        if lobby < 0:
+        guard case .some(lobby) = self._hub[].find(name) else:
             return self._hub[].queues[self._slot].push(packet(KIND_LOBBY_ENTERED, id, STATUS_NOT_FOUND, List[UInt8]()))
         if len(self._hub[].members[lobby]) >= self._hub[].caps[lobby]:
             return self._hub[].queues[self._slot].push(packet(KIND_LOBBY_ENTERED, id, STATUS_ERROR, List[UInt8]()))

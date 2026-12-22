@@ -161,8 +161,7 @@ def test_hints(mut c: Check) raises:
             flags.set(near_door, 1)
         if t == 4:
             flags.set(low_hp, 1)
-        var h = hb.tick(flags, t)
-        if h >= 0:
+        if case .some(h) = hb.tick(flags, t):
             shown.append(h)
             at.append(t)
     c.ok(len(shown) == 2, "two hints shown, got " + String(len(shown)))
@@ -180,8 +179,7 @@ def test_hints(mut c: Check) raises:
     var got = -1
     for t in range(20):
         f2.set(x, 1 if (t >= 2 and t < 5) or t >= 10 else 0)
-        var h = hb2.tick(f2, t)
-        if h >= 0:
+        if hb2.tick(f2, t) is not None:
             got = t
     c.ok(got == 15, "shown after the conditions held 6 ticks in a row, at " + String(got))
     # save and load: seen hints stay seen
@@ -197,8 +195,7 @@ def test_hints(mut c: Check) raises:
     c.ok(hb3.hints[0].seen and not hb3.hints[1].seen, "seen by key after load; a new hint is not seen")
     var later = -1
     for t in range(5):
-        var h = hb3.tick(flags, t)
-        if h >= 0:
+        if case .some(h) = hb3.tick(flags, t):
             later = h
     c.ok(later == 1, "only the new hint shows after load")
     var hb4 = HintBook(gap=0)
@@ -208,7 +205,7 @@ def test_hints(mut c: Check) raises:
     hb4.disabled = True
     var any = False
     for t in range(5):
-        if hb4.tick(flags, t) >= 0:
+        if hb4.tick(flags, t) is not None:
             any = True
     c.ok(not any, "disabled shows nothing")
 

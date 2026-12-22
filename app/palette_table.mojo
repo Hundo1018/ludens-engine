@@ -42,18 +42,18 @@ struct PaletteTable(Movable):
         """Whether n more matrices fit."""
         return self.matrices() + n <= self.capacity
 
-    def find(mut self, key: Int) -> Int:
-        """The base of the pose stored under `key`, or -1 (key -1 is never found)."""
+    def find(mut self, key: Int) -> Optional[Int]:
+        """The base of the pose stored under `key`, or None (key -1 is never found)."""
         if key < 0:
-            return -1
+            return None
         for i in range(len(self.keys)):
             if self.keys[i] == key:
                 self.shared += 1
                 return self.bases[i]
-        return -1
+        return None
 
-    def add(mut self, key: Int, matrices: List[Float32]) raises -> Int:
-        """Store a pose (16 floats per matrix) under `key` and return its base, or -1 when it does not fit (a drop).
+    def add(mut self, key: Int, matrices: List[Float32]) raises -> Optional[Int]:
+        """Store a pose (16 floats per matrix) under `key` and return its base, or None when it does not fit (a drop).
         A key that is already stored raises: call `find` first."""
         if len(matrices) == 0 or len(matrices) % 16 != 0:
             raise Error("PaletteTable.add: a pose is 16 floats per matrix")
@@ -64,7 +64,7 @@ struct PaletteTable(Movable):
         var n = len(matrices) // 16
         if not self.room(n):
             self.dropped += 1
-            return -1
+            return None
         var base = self.matrices()
         self.palette.extend(matrices.copy())
         self.keys.append(key)

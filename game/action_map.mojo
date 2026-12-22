@@ -305,15 +305,15 @@ def slot_of(kind: ActionKind, name: String) -> Optional[Slot]:
     return None
 
 
-def _parse_int(s: String) -> Int:
-    """A non-negative decimal, or -1."""
+def _parse_int(s: String) -> Optional[Int]:
+    """A non-negative decimal, or None."""
     var b = s.as_bytes()
     if len(b) == 0 or len(b) > 6:
-        return -1
+        return None
     var v = 0
     for i in range(len(b)):
         if Int(b[i]) < 48 or Int(b[i]) > 57:
-            return -1
+            return None
         v = v * 10 + Int(b[i]) - 48
     return v
 
@@ -368,12 +368,12 @@ def parse_source(text: String) raises -> Binding:
         if sign < 0:
             raise Error("`" + text + "`: only an axis can be negated")
         if rest.startswith("drag"):
-            var d = _parse_int(String(rest[byte=4:]))
-            if d < 0 or d >= MAX_MOUSE:
+            var d = _parse_int(String(rest[byte=4:])).or_else(MAX_MOUSE)
+            if d >= MAX_MOUSE:
                 raise Error("`" + text + "`: no such mouse button")
             return Binding(InputDevice.mouse, d, True, 1)
-        var m = _parse_int(rest)
-        if m < 0 or m >= MAX_MOUSE:
+        var m = _parse_int(rest).or_else(MAX_MOUSE)
+        if m >= MAX_MOUSE:
             raise Error("`" + text + "`: no such mouse button")
         return Binding(InputDevice.mouse, m, False, 1)
     if dev == "pad" or dev == "vpad":
@@ -381,15 +381,17 @@ def parse_source(text: String) raises -> Binding:
         if rest.byte_length() < 2:
             raise Error("`" + text + "`: expected b<number> (button) or a<number> (axis)")
         var kind = String(rest[byte=:1])
-        var n = _parse_int(String(rest[byte=1:]))
+        var number = _parse_int(String(rest[byte=1:]))
         if kind == "b":
-            if n < 0 or n >= PAD_BUTTON_STRIDE:
+            var n = number.or_else(PAD_BUTTON_STRIDE)
+            if n >= PAD_BUTTON_STRIDE:
                 raise Error("`" + text + "`: a pad has buttons 0 to " + String(PAD_BUTTON_STRIDE - 1))
             if sign < 0:
                 raise Error("`" + text + "`: only an axis can be negated")
             return Binding(device, n, False, 1)
         if kind == "a":
-            if n < 0 or n >= MAX_AXES:
+            var n = number.or_else(MAX_AXES)
+            if n >= MAX_AXES:
                 raise Error("`" + text + "`: a pad has axes 0 to " + String(MAX_AXES - 1))
             return Binding(device, n, True, sign)
         raise Error("`" + text + "`: expected b<number> (button) or a<number> (axis)")
@@ -656,11 +658,11 @@ struct ActionMap(Copyable, Movable):
         self.stack.append(0)
 
     # ------------------------------------------------------------------ contexts
-    def context_index(self, name: String) -> Int:
+    def context_index(self, name: String) -> Optional[Int]:
         for i in range(len(self.contexts)):
             if self.contexts[i].name == name:
                 return i
-        return -1
+        return None
 
     def context(self) -> String:
         """The name of the context on top of the stack."""
@@ -670,8 +672,7 @@ struct ActionMap(Copyable, Movable):
         """Make `name` live on top of the others. Raises for an unknown context, or when its `over` context is not on the stack.
         A button held at the push is ignored until it is let go, in every action, so the press that opened a menu does not also
         act in it."""
-        var c = self.context_index(name)
-        if c < 0:
+        guard case .some(c) = self.context_index(name) else:
             raise Error("no input context `" + name + "`")
         var over = self.contexts[c].over
         if over.byte_length() > 0:
@@ -720,49 +721,58 @@ struct ActionMap(Copyable, Movable):
     def take(mut self, name: String) -> Bool:
         """True once per press of a button action while its `buffer_ms` window is open (a press in an earlier frame still counts
         until the window ends); consumes it."""
-        var i = self.index(name)
-        return i >= 0 and self.actions[i].buffer.take()
+        guard case .some(i) = self.index(name) else:
+            return False
+        return self.actions[i].buffer.take()
 
     def buffered(self, name: String) -> Bool:
         """A press of the action is pending in its buffer (what `take` would answer, without consuming it)."""
-        var i = self.index(name)
-        return i >= 0 and self.actions[i].buffer.live()
+        guard case .some(i) = self.index(name) else:
+            return False
+        return self.actions[i].buffer.live()
 
     # ------------------------------------------------------------------ lookup
-    def index(self, name: String) -> Int:
+    def index(self, name: String) -> Optional[Int]:
         for i in range(len(self.actions)):
             if self.actions[i].name == name:
                 return i
-        return -1
+        return None
 
     def down(self, name: String) -> Bool:
-        var i = self.index(name)
-        return i >= 0 and self.actions[i].down
+        guard case .some(i) = self.index(name) else:
+            return False
+        return self.actions[i].down
 
     def pressed(self, name: String) -> Bool:
-        var i = self.index(name)
-        return i >= 0 and self.actions[i].pressed
+        guard case .some(i) = self.index(name) else:
+            return False
+        return self.actions[i].pressed
 
     def released(self, name: String) -> Bool:
-        var i = self.index(name)
-        return i >= 0 and self.actions[i].released
+        guard case .some(i) = self.index(name) else:
+            return False
+        return self.actions[i].released
 
     def x(self, name: String) -> Float64:
-        var i = self.index(name)
-        return self.actions[i].x if i >= 0 else 0.0
+        guard case .some(i) = self.index(name) else:
+            return 0.0
+        return self.actions[i].x
 
     def y(self, name: String) -> Float64:
-        var i = self.index(name)
-        return self.actions[i].y if i >= 0 else 0.0
+        guard case .some(i) = self.index(name) else:
+            return 0.0
+        return self.actions[i].y
 
     def buffer_ms(self, name: String) -> Float64:
-        var i = self.index(name)
-        return self.actions[i].buffer_ms if i >= 0 else 0.0
+        guard case .some(i) = self.index(name) else:
+            return 0.0
+        return self.actions[i].buffer_ms
 
     def press_ms(self, name: String) -> Float64:
         """When in this frame's window of input the action went down, in ms; -1 when it did not."""
-        var i = self.index(name)
-        return self.actions[i].press_ms if i >= 0 else -1.0
+        guard case .some(i) = self.index(name) else:
+            return -1.0
+        return self.actions[i].press_ms
 
     # ------------------------------------------------------------------ per frame
     def _held(self, b: Binding, f: InputFrame) -> Bool:
@@ -1016,7 +1026,7 @@ struct ActionMap(Copyable, Movable):
             if w[0] == "action":
                 if len(w) < 3:
                     raise Error(ln + ": expected `action <name> <button|stick|look> [key=value ...]`")
-                if m.index(w[1]) >= 0:
+                if m.index(w[1]) is not None:
                     raise Error(ln + ": action `" + w[1] + "` is defined twice")
                 guard case .some(kind) = kind_of(w[2]) else:
                     raise Error(ln + ": the kind of `" + w[1] + "` is `" + w[2] + "`; use button, stick or look")
@@ -1042,13 +1052,13 @@ struct ActionMap(Copyable, Movable):
                     raise Error(ln + ": expected `context <name> [over=<context>] [block=<action>,...|*]`")
                 if len(m.actions) > 0:
                     raise Error(ln + ": `context` rows come before the actions")
-                if m.context_index(w[1]) >= 1:
+                if m.context_index(w[1]).or_else(0) >= 1:
                     raise Error(ln + ": context `" + w[1] + "` is defined twice")
                 var c = InputContext(w[1], "", List[String](), False)
                 for k in range(2, len(w)):
                     if w[k].startswith("over="):
                         c.over = String(w[k][byte=5:])
-                        if m.context_index(c.over) < 1:
+                        if m.context_index(c.over).or_else(0) < 1:
                             raise Error(ln + ": `" + c.over + "` is not a context defined above")
                     elif w[k].startswith("block="):
                         var list = String(w[k][byte=6:])
@@ -1067,8 +1077,7 @@ struct ActionMap(Copyable, Movable):
                     raise Error(ln + ": expected `bind <action>[.<slot>] <source>`")
                 var dot = w[1].find(".").or_else(-1)
                 var an = w[1] if dot < 0 else String(w[1][byte=:dot])
-                var ai = m.index(an)
-                if ai < 0:
+                guard case .some(ai) = m.index(an) else:
                     raise Error(ln + ": `" + an + "` is not an action; define it with `action` above")
                 var sn = "main" if dot < 0 else String(w[1][byte = dot + 1 :])
                 guard case .some(slot) = slot_of(m.actions[ai].kind, sn) else:
@@ -1086,7 +1095,7 @@ struct ActionMap(Copyable, Movable):
             raise Error("empty: the first row must be `" + MAP_HEADER + "`")
         for c in range(1, len(m.contexts)):
             for b in range(len(m.contexts[c].block)):
-                if m.index(m.contexts[c].block[b]) < 0:
+                if m.index(m.contexts[c].block[b]) is None:
                     raise Error("context `" + m.contexts[c].name + "` blocks `" + m.contexts[c].block[b] + "`, which is not an action")
         for i in range(len(m.actions)):
             m.actions[i].defaults = m.actions[i].bindings.copy()
@@ -1132,8 +1141,7 @@ struct ActionMap(Copyable, Movable):
         """Bind the control `b` to `action.slot`, replacing what that slot had on the same device. Returns the
         slots that already used `b`: with `take` False nothing changes and the list says why; with `take` True the
         control is removed from them and bound here. An empty list means the binding was applied (and nothing else changed)."""
-        var ai = self.index(action)
-        if ai < 0:
+        guard case .some(ai) = self.index(action) else:
             raise Error("no action `" + action + "`")
         self._check_fits(ai, slot, b, "rebind")
         var clash = self.conflicts(action, slot, b)
@@ -1198,8 +1206,7 @@ struct ActionMap(Copyable, Movable):
     def set_option(mut self, action: String, option: String, value: String) raises:
         """A player's setting on one action: `trigger` (press, hold, double, toggle), `toggle` (on = trigger toggle, off = the
         map's trigger), `invert_x` / `invert_y` (on, off), `sensitivity` (above 0, up to 20). Raises for anything else."""
-        var ai = self.index(action)
-        if ai < 0:
+        guard case .some(ai) = self.index(action) else:
             raise Error("no action `" + action + "`")
         var ctxs = self.contexts.copy()
         ref a = self.actions[ai]
@@ -1257,8 +1264,7 @@ struct ActionMap(Copyable, Movable):
                 continue
             var dot = w[1].find(".").or_else(-1)
             var an = w[1] if dot < 0 else String(w[1][byte=:dot])
-            var ai = self.index(an)
-            if ai < 0:
+            guard case .some(ai) = self.index(an) else:
                 problems.append(ln + ": no action `" + an + "`")
                 continue
             var sn = "main" if dot < 0 else String(w[1][byte = dot + 1 :])
@@ -1352,8 +1358,7 @@ struct ActionMap(Copyable, Movable):
         """The text key of the label to show for `action.slot` on `device` , or
         "" when it has no binding there. The label text is in a string table (`game/input_strings.mojo`): `input.key.space`,
         `input.pad.b0`."""
-        var ai = self.index(action)
-        if ai < 0:
+        guard case .some(ai) = self.index(action) else:
             return ""
         for s in range(len(self.actions[ai].bindings)):
             var sb = self.actions[ai].bindings[s]

@@ -2336,8 +2336,7 @@ def app_music(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32
     var bytes = List[UInt8](length=Int(name_len), fill=0)
     for i in range(Int(name_len)):
         bytes[i] = src[unsafe_offset=i]
-    var id = a[].sim.mixer.track_id(String(unsafe_from_utf8=Span(bytes)))
-    if id < 0:
+    guard case .some(id) = a[].sim.mixer.track_id(String(unsafe_from_utf8=Span(bytes))) else:
         return -1
     a[].sim.mixer.music.request_track(id)
     return 0
@@ -2354,8 +2353,7 @@ def app_stream(app: UInt64, name_ptr: UInt64, name_len: UInt64, bus: Int32, gain
         var bytes = List[UInt8](length=Int(name_len), fill=0)
         for i in range(Int(name_len)):
             bytes[i] = src[unsafe_offset=i]
-        var id = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes)))
-        if id < 0:
+        guard case .some(id) = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes))) else:
             return -1
         if bus < 0:
             a[].sim.mixer.stop_stream(id)
@@ -2424,8 +2422,7 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
             raise Error("expected `<action>[.<slot>] <source> [take]`")
         var dot = words[0].find(".").or_else(-1)
         var name = words[0] if dot < 0 else String(words[0][byte=:dot])
-        var ai = a[].controls.actions.index(name)
-        if ai < 0:
+        guard case .some(ai) = a[].controls.actions.index(name) else:
             raise Error("no action `" + name + "`")
         var sn = "main" if dot < 0 else String(words[0][byte = dot + 1 :])
         if len(words) == 2 and (sn == "trigger" or sn == "toggle" or sn == "invert_x" or sn == "invert_y" or sn == "sensitivity"):
@@ -2465,8 +2462,7 @@ def app_prompt(app: UInt64, ptr: UInt64, length: UInt64, device: Int32) abi("C")
     var name = _text_of(ptr, length)
     var dot = name.find(".").or_else(-1)
     var an = name if dot < 0 else String(name[byte=:dot])
-    var ai = a[].controls.actions.index(an)
-    if ai < 0:
+    guard case .some(ai) = a[].controls.actions.index(an) else:
         return -1
     guard case .some(slot) = slot_of(a[].controls.actions.actions[ai].kind, "main" if dot < 0 else String(name[byte = dot + 1 :])) else:
         return -1
@@ -2486,7 +2482,7 @@ def app_action_ms(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Float64:
     (`GameInput.press_ms`): -1 when it did not go down, -2 when there is no such action."""
     var a = _app(app)
     var name = _text_of(ptr, length)
-    if a[].controls.actions.index(name) < 0:
+    if a[].controls.actions.index(name) is None:
         return -2.0
     return a[].controls.actions.press_ms(name)
 

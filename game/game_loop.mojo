@@ -317,12 +317,12 @@ struct InputLatch(Copyable, Movable):
         self.taken = List[String]()
         self.requests = List[String]()
 
-    def _slot(mut self, name: String) -> Int:
-        """The latch's index of action `name`, added (with nothing waiting) when the map grew."""
+    def _slot(mut self, name: String) -> Optional[Int]:
+        """The latch's index of action `name`; None when the map has no such action."""
         for i in range(len(self.latest.actions)):
             if self.latest.actions[i].name == name:
                 return i
-        return -1
+        return None
 
     def frame(mut self, input: GameInput):
         """Once per display frame, before its ticks."""
@@ -334,7 +334,7 @@ struct InputLatch(Copyable, Movable):
         var look_x = List[Float64]()
         var look_y = List[Float64]()
         for a in input.actions:
-            var j = old.index(a.name)  # the same action in the previous frame (maps can change between frames)
+            var j = old.index(a.name).or_else(-1)  # the same action in the previous frame (maps can change between frames)
             var wp = j >= 0 and self.pressed[j]
             var wr = j >= 0 and self.released[j]
             var wms = self.press_ms[j] if j >= 0 else -1.0
@@ -417,8 +417,7 @@ struct InputLatch(Copyable, Movable):
         """Collect what the tick's game did to `input` (`take`, `push_context` / `pop_context`): a taken buffer stays taken
         for the frame's later ticks, and the host gets every tick's list from `taken` / `requests`."""
         for name in input.taken:
-            var i = self._slot(name)
-            if i >= 0:
+            if case .some(i) = self._slot(name):
                 self.latest.actions[i].buffered = False
             self.taken.append(name)
         for r in input.requests:

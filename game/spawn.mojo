@@ -129,11 +129,11 @@ struct Spawner(Movable):
         self.pools.append(_Pool(prefab^, capacity))
         return len(self.pools) - 1
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.pools)):
             if self.pools[i].prefab.name == name:
                 return i
-        return -1
+        return None
 
     def live(self, prefab: Int) -> Int:
         return self.pools[prefab].live

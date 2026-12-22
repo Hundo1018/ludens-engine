@@ -80,9 +80,9 @@ def test_quests(mut c: Check) raises:
     var flags = Flags()
     var alarm = flags.declare("alarm", FlagKind.int)
     var log = _quests(alarm)
-    var hunt = log.find("hunt")
-    var gate = log.find("gate")
-    var esc = log.find("escort")
+    var hunt = log.find("hunt").value()
+    var gate = log.find("gate").value()
+    var esc = log.find("escort").value()
     c.ok(log.status(hunt) == QuestStatus.inactive, "not started")
     log.on_event(EV_KILL)
     c.ok(log.status(hunt) == QuestStatus.inactive, "an inactive quest counts nothing")
@@ -118,7 +118,7 @@ def test_quests(mut c: Check) raises:
 
     # fail by event
     var f = _quests(alarm)
-    _ = f.start(f.find("hunt"))
+    _ = f.start(f.find("hunt").value())
     f.on_event(EV_KILL)
     f.on_event(EV_ALARM)
     c.ok(f.status(hunt) == QuestStatus.failed, "an alarm event fails hunt in stage 0")

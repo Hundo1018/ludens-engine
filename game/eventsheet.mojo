@@ -112,11 +112,11 @@ struct Machine(Copyable, Movable):
     var changed_tick: Int  # the tick of the latest transition or `enter`, -1 = none yet
     var last_go: Int  # the transition taken in the latest tick that took one, -1 = none
 
-    def state_index(self, name: String) -> Int:
+    def state_index(self, name: String) -> Optional[Int]:
         for i in range(len(self.states)):
             if self.states[i] == name:
                 return i
-        return -1
+        return None
 
     def state(self) -> String:
         return self.states[self.current].copy() if self.current >= 0 and self.current < len(self.states) else String()
@@ -262,7 +262,7 @@ struct Sheet(Copyable, Movable):
                         raise Error("`state` outside a `machine`")
                     if len(w) != 2 or not _name_ok(w[1]):
                         raise Error("`state` needs one name")
-                    if s.machines[mcur].state_index(w[1]) >= 0:
+                    if s.machines[mcur].state_index(w[1]) is not None:
                         raise Error("state " + w[1] + " is defined twice")
                     s.machines[mcur].states.append(w[1])
                 elif w[0] == "go":
@@ -270,10 +270,11 @@ struct Sheet(Copyable, Movable):
                         raise Error("`go` outside a `machine`")
                     if len(w) < 5 or w[3] != "when":
                         raise Error("`go` needs <from> <to> when <condition>")
-                    var fi = s.machines[mcur].state_index(w[1])
-                    var ti = s.machines[mcur].state_index(w[2])
-                    if fi < 0 or ti < 0:
-                        raise Error("go: state `" + (w[1] if fi < 0 else w[2]) + "` is not a state of " + s.machines[mcur].name + " (states come before transitions)")
+                    for k in range(1, 3):
+                        if s.machines[mcur].state_index(w[k]) is None:
+                            raise Error("go: state `" + w[k] + "` is not a state of " + s.machines[mcur].name + " (states come before transitions)")
+                    var fi = s.machines[mcur].state_index(w[1]).value()
+                    var ti = s.machines[mcur].state_index(w[2]).value()
                     if fi == ti:
                         raise Error("go: from and to are the same state")
                     var cw = List[String]()
@@ -451,8 +452,7 @@ struct Sheet(Copyable, Movable):
             var m = self.machine(self.refs[r].machine_name)
             if m < 0:
                 raise Error(at + "no machine `" + self.refs[r].machine_name + "` in this sheet")
-            var i = self.machines[m].state_index(self.refs[r].state_name)
-            if i < 0:
+            guard case .some(i) = self.machines[m].state_index(self.refs[r].state_name) else:
                 raise Error(at + "`" + self.refs[r].state_name + "` is not a state of " + self.machines[m].name)
             self.refs[r].machine = m
             self.refs[r].state = i

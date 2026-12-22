@@ -108,7 +108,7 @@ def main() raises:
 
     # ---- the same voice clear, behind the wall, clear again ----
     var m = _mixer()
-    var id = m.play_event(0, 0.0, 0.0, -6.0)
+    var id = m.play_event(0, 0.0, 0.0, -6.0).value()
     var out = _render(m, 375)  # 1 s
     var frames = len(out) // 2
     var rms_clear = _rms(out, 2 * (frames // 2), 2 * frames)
@@ -206,7 +206,7 @@ def main() raises:
         if mode == 2:
             mm.set_reverb(ReverbParams(0.7, 0.4, 0.4))
         for i in range(16):
-            var v = mm.play_event(0, Float32(i % 5) * 3.0 - 6.0, 0.0, Float32(i % 3) * 4.0 - 8.0)
+            var v = mm.play_event(0, Float32(i % 5) * 3.0 - 6.0, 0.0, Float32(i % 3) * 4.0 - 8.0).value()
             if mode >= 1:
                 mm.set_occlusion(v, 0.5)
         var buf = List[Float32]()

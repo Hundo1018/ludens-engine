@@ -57,7 +57,7 @@ def main() raises:
     # --- the asset: the file on disk is the text the game embeds, and it parses
     var m = demo()
     c.ok(len(m.actions) == 7, "the demo map has 7 actions: move, look, jump, pause, restart, licenses, privacy")
-    c.ok(near(m.buffer_ms("jump"), 100.0) and near(m.actions[m.index("move")].deadzone, 0.2), "buffer_ms and deadzone come from the asset (100 and 0.2)")
+    c.ok(near(m.buffer_ms("jump"), 100.0) and near(m.actions[m.index("move").value()].deadzone, 0.2), "buffer_ms and deadzone come from the asset (100 and 0.2)")
     var on_disk = String()
     with open("game/data/demo.actions", "r") as f:
         on_disk = f.read()

@@ -93,8 +93,9 @@ struct GameInput(Copyable, Movable):
     def take(mut self, name: String) -> Bool:
         """True once per buffered press (`buffer_ms`) while its window is open, also in a frame after the press; consumes it.
         Call it where the action can happen (a jump on landing)."""
-        var i = self.index(name)
-        if i < 0 or not self.actions[i].buffered:
+        guard case .some(i) = self.index(name) else:
+            return False
+        if not self.actions[i].buffered:
             return False
         self.actions[i].buffered = False
         self.taken.append(name)
@@ -116,52 +117,60 @@ struct GameInput(Copyable, Movable):
         g.intent = intent
         return g^
 
-    def index(self, name: String) -> Int:
+    def index(self, name: String) -> Optional[Int]:
         for i in range(len(self.actions)):
             if self.actions[i].name == name:
                 return i
-        return -1
+        return None
 
     def has(self, name: String) -> Bool:
-        return self.index(name) >= 0
+        return self.index(name) is not None
 
     def down(self, name: String) -> Bool:
-        var i = self.index(name)
-        return i >= 0 and self.actions[i].down
+        guard case .some(i) = self.index(name) else:
+            return False
+        return self.actions[i].down
 
     def pressed(self, name: String) -> Bool:
-        var i = self.index(name)
-        return i >= 0 and self.actions[i].pressed
+        guard case .some(i) = self.index(name) else:
+            return False
+        return self.actions[i].pressed
 
     def released(self, name: String) -> Bool:
-        var i = self.index(name)
-        return i >= 0 and self.actions[i].released
+        guard case .some(i) = self.index(name) else:
+            return False
+        return self.actions[i].released
 
     def x(self, name: String) -> Float64:
-        var i = self.index(name)
-        return self.actions[i].x if i >= 0 else 0.0
+        guard case .some(i) = self.index(name) else:
+            return 0.0
+        return self.actions[i].x
 
     def y(self, name: String) -> Float64:
-        var i = self.index(name)
-        return self.actions[i].y if i >= 0 else 0.0
+        guard case .some(i) = self.index(name) else:
+            return 0.0
+        return self.actions[i].y
 
     def axis(self, name: String) -> Float64:
         """A one-dimensional reading: a button's 0 / 1, a stick's or a look's x."""
         return self.x(name)
 
     def buffer_ms(self, name: String) -> Float64:
-        var i = self.index(name)
-        return self.actions[i].buffer_ms if i >= 0 else 0.0
+        guard case .some(i) = self.index(name) else:
+            return 0.0
+        return self.actions[i].buffer_ms
 
     def presses(self, name: String) -> Int:
         """How many times `name` went down since the previous tick: more than 1 when presses faster than the tick rate
         waited for one tick (a button mashed at 20 Hz against a 10 Hz step); `pressed` is then true once."""
-        var i = self.index(name)
-        return self.actions[i].presses if i >= 0 else 0
+        guard case .some(i) = self.index(name) else:
+            return 0
+        return self.actions[i].presses
 
     def press_ms(self, name: String) -> Float64:
-        var i = self.index(name)
-        return self.actions[i].press_ms if i >= 0 else -1.0
+        guard case .some(i) = self.index(name) else:
+            return -1.0
+        return self.actions[i].press_ms
 
     # ------------------------------------------------------------------ building one by hand (tests)
     def set_button(mut self, name: String, down: Bool, pressed: Bool, released: Bool = False, press_ms: Float64 = -1.0):
@@ -184,8 +193,7 @@ struct GameInput(Copyable, Movable):
         self.actions[i].down = x != 0.0 or y != 0.0
 
     def _slot(mut self, name: String, kind: ActionKind) -> Int:
-        var i = self.index(name)
-        if i < 0:
-            self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0, False, 0))
-            i = len(self.actions) - 1
-        return i
+        if case .some(i) = self.index(name):
+            return i
+        self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0, False, 0))
+        return len(self.actions) - 1

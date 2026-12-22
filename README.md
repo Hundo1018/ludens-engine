@@ -749,7 +749,7 @@ playground moves onto the loop.
 
 `pixi run -e wasm bench-pool` (`scripts/bench_pool.py`, `app/bench_pool.mojo`): the same scene with `cfg.parallel` and
 `cfg.parallel_collision` on. Native hands islands and contact chunks to `Dispatch.parallel()`. wasm64 is built with
-`--threads` and `-D LUDENS_WASM_POOL=True` and hands them to `Dispatch.from_host(wasm_parallel_for)`, which calls
+`--threads` and `-D LUDENS_WASM_POOL=True` and hands them to `Dispatch.host(wasm_parallel_for)`, which calls
 ludens-wasm-rt's `rt_parallel_for`. host.mjs runs it on N Workers plus the calling thread (ludens-wasm-rt README
 "Worker pool"). Measured 2026-12-08, 4-core container, node 24, median physics ms per frame of 3 runs:
 

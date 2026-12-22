@@ -5,7 +5,7 @@ ludens-wasm-rt #10).
     pixi run -e wasm bench-collide-pool [-- --threads 1,2,4,8 --reps 3 --json out.json]
 
 Builds app/bench_collide_pool.mojo three times: native with parallel dispatch (`Dispatch.parallel()` capped at 1 / 2 / 4
-/ 8 threads), wasm64 `--threads` with `-D LUDENS_WASM_POOL=True` (`Dispatch.from_host` over `rt_parallel_for`) and the
+/ 8 threads), wasm64 `--threads` with `-D LUDENS_WASM_POOL=True` (`Dispatch.host` over `rt_parallel_for`) and the
 same without `--threads` (rt_parallel_for is a loop). Runs the wasm builds under node with host.mjs starting threads - 1
 Workers. Prints the median microseconds per step for core's two bench_collide_par scenes (box piles, bodies on a
 heightfield) at 1024 and 4096 bodies, the wasm / native ratio per thread count, and the machine's core count (a thread

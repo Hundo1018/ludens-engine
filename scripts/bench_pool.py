@@ -4,7 +4,7 @@
     pixi run -e wasm bench-pool [-- --workers 0,1,2,3 --reps 3]
 
 Builds app/bench_pool.mojo three times: native with parallel dispatch (`Dispatch.parallel()`, 1 / 2 / 4 threads),
-wasm64 `--threads` with `-D LUDENS_WASM_POOL=True` (`Dispatch.from_host` over `rt_parallel_for`) and the same without
+wasm64 `--threads` with `-D LUDENS_WASM_POOL=True` (`Dispatch.host` over `rt_parallel_for`) and the same without
 `--threads` (rt_parallel_for is a loop). Runs the wasm builds under node with host.mjs starting 0..N Workers, prints the
 median physics ms per frame per thread count, and fails when any run's pose hash differs from the serial one."""
 import argparse

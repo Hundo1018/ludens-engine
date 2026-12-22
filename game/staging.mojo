@@ -193,11 +193,11 @@ struct Stage(Movable):
                 raise Error("Stage.add_sequence " + name + ": a track out of range")
         self.seqs.append(_Seq(name, seq^, bindings^))
 
-    def find_sequence(self, name: String) -> Int:
+    def find_sequence(self, name: String) -> Optional[Int]:
         for i in range(len(self.seqs)):
             if self.seqs[i].name == name:
                 return i
-        return -1
+        return None
 
     def _pose_at_cursor(mut self, s: Int, cur: SeqCursor):
         for b in self.seqs[s].bindings:
@@ -244,8 +244,7 @@ struct SceneRun(Movable):
         for i in range(n):
             ref c = scene.cues[i]
             if c.kind == .sequence:
-                var s = stage.find_sequence(c.target)
-                if s < 0:
+                guard case .some(s) = stage.find_sequence(c.target) else:
                     raise Error("SceneRun " + scene.name + ": line " + String(c.line) + ": no sequence " + c.target)
                 self.seq_of[i] = s
                 self.cursors.append(SeqCursor(stage.seqs[s].seq))

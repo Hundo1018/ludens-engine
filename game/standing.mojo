@@ -84,16 +84,16 @@ struct Standing(Movable):
     def subject(mut self, name: String, initial: Int = 0, lo: Int = -100 * FX, hi: Int = 100 * FX) raises -> Int:
         if lo > hi or initial < lo or initial > hi:
             raise Error("Standing.subject " + name + ": needs lo <= initial <= hi")
-        if self.find(name) >= 0:
+        if self.find(name) is not None:
             raise Error("Standing.subject " + name + ": already added")
         self.subjects.append(_Subject(name, initial, lo, hi))
         return len(self.subjects) - 1
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.subjects)):
             if self.subjects[i].name == name:
                 return i
-        return -1
+        return None
 
     def tier(mut self, name: String, at_least: Int) raises:
         """Add a tier; tiers must be added in ascending `at_least`."""
@@ -219,8 +219,7 @@ struct Standing(Movable):
             var name = get_str(b, at)
             var v = get_int(b, at)
             var to = get_int(b, at)
-            var i = self.find(name)
-            if i >= 0:
+            if case .some(i) = self.find(name):
                 ref s = self.subjects[i]
                 s.value = s.hi if v > s.hi else (s.lo if v < s.lo else v)
                 s.toward = to
@@ -232,8 +231,7 @@ struct Standing(Movable):
             var v = get_int(b, at)
             var src = get_str(b, at)
             var t = get_int(b, at)
-            var i = self.find(name)
-            if i >= 0:
+            if case .some(i) = self.find(name):
                 self.history.append(HistoryEntry(i, d, v, src, t))
         self.events = List[TierEvent]()
 

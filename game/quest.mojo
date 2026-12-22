@@ -248,11 +248,11 @@ struct QuestLog(Movable):
         self.states.append(_QState())
         return len(self.defs) - 1
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.defs)):
             if self.defs[i].name == name:
                 return i
-        return -1
+        return None
 
     def status(self, q: Int) -> QuestStatus:
         return self.states[q].status
@@ -439,8 +439,7 @@ struct QuestLog(Movable):
             s.progress = lists[0].copy()
             s.passed = lists[1].copy()
             s.closed = lists[2].copy()
-            var q = self.find(name)
-            if q < 0:
+            guard case .some(q) = self.find(name) else:
                 continue
             if s.stage >= len(self.defs[q].stages) or (s.stage >= 0 and len(s.progress) != len(self.defs[q].stages[s.stage].objectives)):
                 raise Error("QuestLog.load: quest " + name + " saved at a stage it does not have")

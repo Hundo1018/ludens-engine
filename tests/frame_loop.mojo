@@ -234,7 +234,7 @@ def frame_input(attack_down: Bool, attack_pressed: Bool, attack_released: Bool, 
     var g = GameInput()
     g.set_button("attack", attack_down, attack_pressed, attack_released, ms)
     g.set_axes("aim", aim, 0.0)
-    g.actions[g.index("aim")].kind = ActionKind.look
+    g.actions[g.index("aim").value()].kind = ActionKind.look
     return g^
 
 

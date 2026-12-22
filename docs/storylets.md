@@ -31,7 +31,7 @@ barkeep: They say the bandits camp by the old mill.
 var flags = Flags()
 var script = parse(text, "dlg.tavern", flags)
 var d = StoryDirector(parse_storylets(text, flags), seed)
-var id = d.pick(flags, tick)          # -1 when nothing is eligible
+var id = d.pick(flags, tick)          # None when nothing is eligible
 if id >= 0:
     start the conversation at script.section_node of the section named d.name(id)
 ```

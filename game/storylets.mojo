@@ -140,12 +140,12 @@ struct StoryDirector(Movable):
                 out.append(i)
         return out^
 
-    def pick(mut self, flags: Flags, tick: Int) -> Int:
-        """The storylet to play now (marked played at `tick`), or -1 when none is eligible. Draws one number from the
+    def pick(mut self, flags: Flags, tick: Int) -> Optional[Int]:
+        """The storylet to play now (marked played at `tick`), or None when none is eligible. Draws one number from the
         stream only when something is eligible."""
         var el = self.eligible(flags, tick)
         if len(el) == 0:
-            return -1
+            return None
         var total = 0
         for i in el:
             total += self.storylets[i].weight

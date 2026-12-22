@@ -74,7 +74,8 @@ def prompt_text(map: ActionMap, mut loc: Localizer, action: String, slot: Slot, 
         return ""
     if device == InputDevice.key:
         # the first binding of the slot on the keyboard names the position; a layout label may rename it
-        var ai = map.index(action)
+        guard case .some(ai) = map.index(action) else:
+            return ""
         for s in range(len(map.actions[ai].bindings)):
             var sb = map.actions[ai].bindings[s]
             if sb.slot == slot and sb.b.device == InputDevice.key:

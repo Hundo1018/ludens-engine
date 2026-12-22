@@ -106,7 +106,7 @@ def _round(mut c: Check, src: String, label: String) raises:
 
 def _play(s: DialogueScript, mut flags: Flags, start: String, picks: List[Int]) raises -> List[String]:
     var out = List[String]()
-    var st = s.graph.start(s.start_of(start))
+    var st = s.graph.start(s.start_of(start).value())
     var used = 0
     var turns = 0
     while not st.done and turns < 1000:

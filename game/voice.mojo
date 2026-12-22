@@ -38,8 +38,8 @@ def viseme_names() -> List[String]:
     return out^
 
 
-def viseme_of(mark: String) -> Int:
-    """A phoneme (ARPAbet, stress digit allowed) or a viseme name to its viseme index; -1 if unknown."""
+def viseme_of(mark: String) -> Optional[Int]:
+    """A phoneme (ARPAbet, stress digit allowed) or a viseme name to its viseme index; None if unknown."""
     var p = mark
     if p.byte_length() > 1:
         var last = p[byte = p.byte_length() - 1]
@@ -81,7 +81,7 @@ def viseme_of(mark: String) -> Int:
         return 13
     if p == "UH" or p == "UW" or p == "W":
         return 14
-    return -1
+    return None
 
 
 @fieldwise_init
@@ -138,7 +138,7 @@ struct VoiceBank(Movable):
                 var d = _int(String(w[4]), line_no)
                 if d <= 0:
                     raise Error("voice:" + String(line_no) + ": the clip length must be > 0")
-                if self.find(String(w[1]), String(w[2])) >= 0:
+                if self.find(String(w[1]), String(w[2])) is not None:
                     raise Error("voice:" + String(line_no) + ": " + String(w[1]) + " " + String(w[2]) + " twice")
                 self.lines.append(VoLine(String(w[1]), String(w[2]), String(w[3]), d))
             elif w[0] == "mark" and len(w) == 4:
@@ -147,8 +147,7 @@ struct VoiceBank(Movable):
                 ref ln = self.lines[len(self.lines) - 1]
                 var a = _int(String(w[1]), line_no)
                 var b = _int(String(w[2]), line_no)
-                var v = viseme_of(String(w[3]))
-                if v < 0:
+                guard case .some(v) = viseme_of(String(w[3])) else:
                     raise Error("voice:" + String(line_no) + ": unknown phoneme or viseme `" + String(w[3]) + "`")
                 var prev_end = ln.marks[len(ln.marks) - 1].end_ms if len(ln.marks) > 0 else 0
                 if a < prev_end or b <= a or b > ln.duration_ms:
@@ -157,11 +156,11 @@ struct VoiceBank(Movable):
             else:
                 raise Error("voice:" + String(line_no) + ": expected `line KEY LANG CLIP MS` or `mark START END PHONEME`")
 
-    def find(self, key: String, lang: String) -> Int:
+    def find(self, key: String, lang: String) -> Optional[Int]:
         for i in range(len(self.lines)):
             if self.lines[i].key == key and self.lines[i].lang == lang:
                 return i
-        return -1
+        return None
 
 
 struct VoicePlayer(Movable):
@@ -170,7 +169,7 @@ struct VoicePlayer(Movable):
     var blend_ms: Int
     var chars_per_s: Int
     var min_ms: Int
-    var line: Int  # in the bank, -1 = none or a fallback
+    var line: Optional[Int]  # in the bank, None = none or a fallback
     var ticks: Int  # since the line started
     var length_ms: Int  # of the line playing (clip or fallback), 0 = nothing
     var missing: List[String]  # "key lang" of each fallback, once
@@ -181,7 +180,7 @@ struct VoicePlayer(Movable):
         self.blend_ms = blend_ms
         self.chars_per_s = chars_per_s
         self.min_ms = min_ms
-        self.line = -1
+        self.line = None
         self.ticks = 0
         self.length_ms = 0
         self.missing = List[String]()
@@ -193,10 +192,10 @@ struct VoicePlayer(Movable):
         """Start a line; returns the clip to play ("" = none: text only). The subtitle shows for the line's length."""
         self.line = self.bank.find(key, lang)
         self.ticks = 0
-        if self.line >= 0:
-            self.length_ms = self.bank.lines[self.line].duration_ms
+        if case .some(i) = self.line:
+            self.length_ms = self.bank.lines[i].duration_ms
             captions.say(speaker, text, self.length_ms + 1000, VO_TAG)  # `tick` takes it down on the exact tick
-            return self.bank.lines[self.line].clip
+            return self.bank.lines[i].clip
         self.length_ms = self.fallback_ms(text)
         var tag = key + " " + lang
         var known = False
@@ -225,14 +224,14 @@ struct VoicePlayer(Movable):
 
     def stop(mut self):
         self.length_ms = 0
-        self.line = -1
+        self.line = None
 
     def viseme(self) -> Int:
         """The mark's viseme at the current time (silence between marks, after the line, or for a fallback)."""
-        if self.line < 0 or not self.playing():
+        if self.line is None or not self.playing():
             return V_SIL
         var t = self.now_ms()
-        for m in self.bank.lines[self.line].marks:
+        for m in self.bank.lines[self.line.value()].marks:
             if t >= m.start_ms and t < m.end_ms:
                 return m.viseme
         return V_SIL
@@ -241,11 +240,11 @@ struct VoicePlayer(Movable):
         """One weight per viseme, summing to 1: the current mark's viseme, cross-faded from the previous one over the
         first `blend_ms` of the mark."""
         var w = List[Float32](length=N_VISEMES, fill=0)
-        if self.line < 0 or not self.playing():
+        if self.line is None or not self.playing():
             w[V_SIL] = 1
             return w^
         var t = self.now_ms()
-        ref marks = self.bank.lines[self.line].marks
+        ref marks = self.bank.lines[self.line.value()].marks
         var cur = V_SIL
         var prev = V_SIL
         var since = self.blend_ms

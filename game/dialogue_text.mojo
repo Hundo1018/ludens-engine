@@ -104,11 +104,11 @@ struct DialogueScript(Movable):
         self.vars = List[String]()
         self.var_values = List[Int]()
 
-    def start_of(self, section: String) -> Int:
+    def start_of(self, section: String) -> Optional[Int]:
         for i in range(len(self.sections)):
             if self.sections[i] == section:
                 return self.section_node[i]
-        return -1
+        return None
 
     def text_of(self, id: Int) -> String:
         """The source text of a key id (a node's `line` or a choice's `text`)."""
@@ -343,9 +343,9 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
             if ch.target.byte_length() == 0:
                 next = i + 1 if (i + 1 < len(s.lines) and s.lines[i + 1].section == ln.section) else -1
             elif ch.target != "END":
-                next = s.start_of(ch.target)
-                if next < 0:
+                guard case .some(start) = s.start_of(ch.target) else:
                     raise Error("dialogue line " + String(ch.line_no) + ": no section '" + ch.target + "'")
+                next = start
             var cf = -1
             var ef = -1
             if ch.cmp != FlagTest.always:

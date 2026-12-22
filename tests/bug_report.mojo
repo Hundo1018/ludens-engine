@@ -107,12 +107,12 @@ def _playtest(mut c: Check) raises:
                     deaths += 1
         fb.on_event(EV_SESSION_END)
         var id = fb.due(1200)
-        c.ok(id == rate and fb.due(1201) == -1, "one prompt at the session end, and only one open")
+        c.ok(id == rate and fb.due(1201) is None, "one prompt at the session end, and only one open")
         var pick = (session * 2) % 5
-        _ = fb.answer(id, pick, 1200, 20000, tel)
+        _ = fb.answer(id.value(), pick, 1200, 20000, tel)
         answers.append(pick)
         fb.on_event(EV_SESSION_END)
-        c.ok(fb.due(1300) == -1, "a prompt is asked once a session")
+        c.ok(fb.due(1300) is None, "a prompt is asked once a session")
         var pipe = MemoryPipe()
         var a = pipe.end(0)
         var rx = pipe.end(1)

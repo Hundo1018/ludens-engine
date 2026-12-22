@@ -9,8 +9,8 @@ and rest, `joint_names` for the names). A clip is 10 numbers per joint per frame
     var map = auto_map(src, dst)                     # canonical names: Mixamo, Unreal, Blender, the starter pack
     apply_map_text(map, src, dst, "LeftHand = -\\n")  # hand edits: `src = dst` or `src = -`; map_text(...) writes them
     var out = retarget(src, dst, map, clip)          # world rotation deltas from rest, root scaled by leg length
-    var left = leg_chain(dst, "l")                   # (upper leg, lower leg, foot) by canonical name
-    var src_track = ankle_track(src, clip, leg_chain(src, "l")[2])
+    var left = leg_chain(dst, "l").value()           # (upper leg, lower leg, foot) by canonical name
+    var src_track = ankle_track(src, clip, leg_chain(src, "l").value()[2])
     var on = contacts(src_track, 0.01)              # planted where the source ankle is within 1 cm of its lowest
     var path = contact_path(src_track, ankle_track(dst, out, left[2]), on, root_scale(src, dst))
     _ = plant_feet(dst, out, left, on, path)        # IK puts the ankle on the path on the planted frames
@@ -37,18 +37,18 @@ struct Rig(Copyable, Movable):
     def joints(self) -> Int:
         return len(self.parents)
 
-    def root(self) -> Int:
+    def root(self) -> Optional[Int]:
         for j in range(len(self.parents)):
             if self.parents[j] < 0:
                 return j
-        return -1
+        return None
 
-    def find(self, canonical: String) -> Int:
-        """The first joint whose canonical name (`canonical_bone`) is this, or -1."""
+    def find(self, canonical: String) -> Optional[Int]:
+        """The first joint whose canonical name (`canonical_bone`) is this, or None."""
         for j in range(len(self.names)):
             if canonical_bone(self.names[j]) == canonical:
                 return j
-        return -1
+        return None
 
 
 @fieldwise_init
@@ -194,11 +194,11 @@ def auto_map(src: Rig, dst: Rig) -> BoneMap:
     return m^
 
 
-def _index(names: List[String], name: String) -> Int:
+def _index(names: List[String], name: String) -> Optional[Int]:
     for i in range(len(names)):
         if names[i] == name:
             return i
-    return -1
+    return None
 
 
 def apply_map_text(mut m: BoneMap, src: Rig, dst: Rig, text: String) raises:
@@ -217,14 +217,12 @@ def apply_map_text(mut m: BoneMap, src: Rig, dst: Rig, text: String) raises:
             raise Error("bone map line " + String(ln) + ": want `source = target`, got `" + line + "`")
         var a = String(line[byte=0:eq].strip())
         var b = String(line[byte = eq + 1 :].strip())
-        var s = _index(src.names, a)
-        if s < 0:
+        guard case .some(s) = _index(src.names, a) else:
             raise Error("bone map line " + String(ln) + ": no source joint `" + a + "`")
         if b == "-":
             m.set(s, -1)
             continue
-        var d = _index(dst.names, b)
-        if d < 0:
+        guard case .some(d) = _index(dst.names, b) else:
             raise Error("bone map line " + String(ln) + ": no target joint `" + b + "`")
         m.set(s, d)
 
@@ -261,17 +259,21 @@ def rest_world(rig: Rig) -> Pose:
     return world_pose(rig, rig.rest, 0)
 
 
-def leg_chain(rig: Rig, side: String) -> List[Int]:
-    """(upper leg, lower leg, foot) of one side (`l` or `r`) by canonical name; -1 where a joint is missing."""
-    return [rig.find("upper_leg." + side), rig.find("lower_leg." + side), rig.find("foot." + side)]
+def leg_chain(rig: Rig, side: String) -> Optional[List[Int]]:
+    """(upper leg, lower leg, foot) of one side (`l` or `r`) by canonical name; None when one of them is missing."""
+    var out = List[Int]()
+    for bone in ["upper_leg.", "lower_leg.", "foot."]:
+        guard case .some(j) = rig.find(bone + side) else:
+            return None
+        out.append(j)
+    return out^
 
 
 def leg_length(rig: Rig) -> Real:
     """Hip to knee plus knee to ankle on the left leg at rest, else the right; 0 when neither chain is complete."""
     var w = rest_world(rig)
     for side in ["l", "r"]:
-        var c = leg_chain(rig, side)
-        if c[0] >= 0 and c[1] >= 0 and c[2] >= 0:
+        if case .some(c) = leg_chain(rig, side):
             return length(w.p(c[1]) - w.p(c[0])) + length(w.p(c[2]) - w.p(c[1]))
     return 0
 
@@ -282,8 +284,12 @@ def root_scale(src: Rig, dst: Rig) -> Real:
     var b = leg_length(dst)
     if a > 1e-9 and b > 1e-9:
         return b / a
-    var ha = rest_world(src).p(src.root())[1]
-    var hb = rest_world(dst).p(dst.root())[1]
+    guard case .some(sr) = src.root() else:
+        return 1
+    guard case .some(dr) = dst.root() else:
+        return 1
+    var ha = rest_world(src).p(sr)[1]
+    var hb = rest_world(dst).p(dr)[1]
     if ha > 1e-9 and hb > 1e-9:
         return hb / ha
     return 1
@@ -295,8 +301,10 @@ def retarget(src: Rig, dst: Rig, m: BoneMap, clip: List[Float32]) raises -> List
     var dj = dst.joints()
     if len(clip) % (10 * sj) != 0:
         raise Error("retarget: clip length " + String(len(clip)) + " is not a whole number of frames of " + String(sj) + " joints")
-    var sr = src.root()
-    var dr = dst.root()
+    guard case .some(sr) = src.root() else:
+        raise Error("retarget: the source rig has no root (every joint has a parent)")
+    guard case .some(dr) = dst.root() else:
+        raise Error("retarget: the target rig has no root (every joint has a parent)")
     if m.dst_of[sr] != dr:
         raise Error("retarget: the source root `" + src.names[sr] + "` must map to the target root `" + dst.names[dr] + "`")
     var frames = len(clip) // (10 * sj)

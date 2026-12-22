@@ -339,11 +339,11 @@ struct MemoryStore(Store):
                 n += 1
         return n
 
-    def _find(self, product: String) -> Int:
+    def _find(self, product: String) -> Optional[Int]:
         for i in range(len(self._catalog)):
             if self._catalog[i].product == product:
                 return i
-        return -1
+        return None
 
     def availability(self) -> Availability:
         return Availability.granted if self.available else Availability.unsupported
@@ -365,8 +365,7 @@ struct MemoryStore(Store):
     def purchase(mut self, id: Int, product: String) -> Int:
         if not product_id_ok(product):
             return REQ_INVALID
-        var i = self._find(product)
-        if i < 0:
+        guard case .some(i) = self._find(product) else:
             return self._q.push(packet(KIND_STORE_PURCHASE, id, STATUS_ERROR, text_bytes("ITEM_UNAVAILABLE")))
         if self._catalog[i].is_subscription():
             return self._q.push(packet(KIND_STORE_PURCHASE, id, STATUS_ERROR, text_bytes("DEVELOPER_ERROR: a subscription needs subscribe")))
@@ -419,7 +418,7 @@ struct MemoryStore(Store):
         for i in range(len(self._owned)):
             if self._owned[i].token == token and self._owned[i].state == PurchaseState.purchased:
                 var j = self._find(self._owned[i].product)
-                if consume and j >= 0 and self._consumable[j]:
+                if consume and j is not None and self._consumable[j.value()]:
                     _ = self._owned.pop(i)
                 elif consume:
                     return self._q.push(packet(KIND_STORE_FINISH, id, STATUS_ERROR, text_bytes("not a consumable")))

@@ -39,7 +39,7 @@ def main() raises:
     var c = Check()
     var bank = _bank()
     c.ok(len(bank.lines) == 3 and len(bank.lines[0].marks) == 12, "three lines, twelve marks on the first")
-    c.ok(viseme_of("EH1") == 11 and viseme_of("M") == 1 and viseme_of("aa") == 10 and viseme_of("QQ") == -1, "phonemes and viseme names map")
+    c.ok(viseme_of("EH1") == 11 and viseme_of("M") == 1 and viseme_of("aa") == 10 and viseme_of("QQ") is None, "phonemes and viseme names map")
     var errs = 0
     for bad in ["line a en c 100\n", "ludens-vo 1\nmark 0 10 sil\n", "ludens-vo 1\nline a en c 100\nmark 50 40 sil\n",
                 "ludens-vo 1\nline a en c 100\nmark 0 200 sil\n", "ludens-vo 1\nline a en c 100\nmark 0 10 XYZ\n",
@@ -55,7 +55,7 @@ def main() raises:
         var p = VoicePlayer(_bank())
         var cap = Captions()
         var clip = p.play("dlg.shop.welcome", lang, "Merchant", "Welcome, traveller.", cap)
-        var li = p.bank.find("dlg.shop.welcome", lang)
+        var li = p.bank.find("dlg.shop.welcome", lang).value()
         var marks = p.bank.lines[li].marks.copy()
         var wrong = 0
         var sum_bad = 0

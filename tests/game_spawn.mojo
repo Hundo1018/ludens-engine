@@ -42,7 +42,7 @@ def test_handles(mut c: Check) raises:
     var s = Spawner()
     var crate = s.add_prefab(Prefab("crate", SpawnShape.box, Vec3(0.5, 0.5, 0.5, 0.0), cue=3), 2)
     var mark = s.add_prefab(Prefab("mark", SpawnShape.none, Vec3(0.2, 0.2, 0.2, 0.0)), 1)
-    c.ok(s.find("mark") == mark and s.find("x") == -1, "find by name")
+    c.ok(s.find("mark") == mark and s.find("x") is None, "find by name")
     var a = s.spawn(w, crate, Vec3(0.0, 2.0, 0.0, 0.0))
     var b = s.spawn(w, crate, Vec3(2.0, 2.0, 0.0, 0.0))
     var full = s.spawn(w, crate, Vec3(4.0, 2.0, 0.0, 0.0))
