@@ -7,7 +7,8 @@ A report is a `game/bug_report.mojo` file with `scene` = REPORT_SCENE:
     end_tick   the frames it covers (start_tick 0); no intents: the editor's play has no input
     hash       the world hash at the last frame
     settings   the changes made while playing, after frame 0: count u32, then per change frame u32, handle u64, the
-               field's name (length u8, ASCII) and its value (Float64 bits, u64), in frame order
+               field's name (length u8, ASCII) and its value (Float64 bits, u64), in frame order; then, when the play ran
+               an event sheet, its text as it was parsed at frame 0 (bodies as handles): length u32 and the UTF-8 bytes
     log        the editor's last messages; note: what the reporter wrote
 
 `replay_load` puts the editor in play on that world (the scene being edited is kept, as `play` keeps it, and `stop` puts
@@ -15,7 +16,7 @@ it back), runs every frame once to find the error frames, and checks that the la
 error frame is one where two bodies overlap deeper than OVERLAP_LIMIT (the deepest point of their contact before the
 solver runs) or where the solver quarantined a body for a non-finite value (`diag` counter NAN_QUARANTINED; the body is
 the one the solver left asleep at the origin, since the counter does not name it). A report
-from a game (another `scene`) is refused: the editor's play runs only the physics, not a game's code.
+from a game (another `scene`) is refused: the editor's play runs the physics and the scene's event sheet, not a game's code.
 
 Standard library, ludens-core and game/bug_report.mojo."""
 from diag.counters import NAN_QUARANTINED
@@ -23,6 +24,7 @@ from editor.state import BODY_FIELDS, Editor, KeptValue, MARK_NAN, MARK_OVERLAP,
 from embed.scene_io import SceneBody
 from embed.world import pack_body
 from game.bug_report import BugReport, decode_report
+from game.eventsheet import Sheet
 from geometry.vec import Real
 from platform.save_store import get_uint, put_uint
 
@@ -70,6 +72,11 @@ def make_report(ed: Editor, note: String = String()) raises -> List[UInt8]:
         for c in name:
             tunes.append(c)
         put_uint(tunes, _bits(t.value), 8)
+    if ed.play_sheet_on:
+        var text = ed.play_sheet_text.as_bytes()
+        put_uint(tunes, UInt64(len(text)), 4)
+        for b in text:
+            tunes.append(b)
     r.settings = tunes^
     var log = String()
     for m in ed.messages:
@@ -86,7 +93,8 @@ def _field_ok(name: String) -> Bool:
     return False
 
 
-def _tunes(data: List[UInt8], frames: Int) raises -> List[PlayTune]:
+def _tunes(data: List[UInt8], frames: Int, mut sheet: String) raises -> List[PlayTune]:
+    """The changes of the settings blob; `sheet` gets the event sheet after them, or stays empty when there is none."""
     if len(data) < 4:
         raise Error("report: its changes are cut short")
     var n = Int(get_uint(data, 0, 4))
@@ -115,6 +123,16 @@ def _tunes(data: List[UInt8], frames: Int) raises -> List[PlayTune]:
             raise Error("report: a change of `" + field + "`, not a body field")
         last = frame
         out.append(PlayTune(frame, h, field, value, SceneBody.empty(), True))
+    if at + 4 <= len(data):
+        var n_sheet = Int(get_uint(data, at, 4))
+        at += 4
+        if at + n_sheet > len(data):
+            raise Error("report: its event sheet is cut short")
+        var bytes = List[UInt8]()
+        for i in range(n_sheet):
+            bytes.append(data[at + i])
+        sheet = String(unsafe_from_utf8=bytes)
+        at += n_sheet
     if at != len(data):
         raise Error("report: " + String(len(data) - at) + " bytes after its changes")
     return out^
@@ -198,7 +216,14 @@ def replay_load(mut ed: Editor, data: List[UInt8]) raises:
     var frames = r.end_tick - r.start_tick
     if r.start_tick != 0 or frames < 0 or frames > MAX_REPORT_FRAMES:
         raise Error("report: frames " + String(r.start_tick) + ".." + String(r.end_tick) + " (0..at most " + String(MAX_REPORT_FRAMES) + ")")
-    var tunes = _tunes(r.settings, frames)
+    var sheet_text = String()
+    var tunes = _tunes(r.settings, frames, sheet_text)
+    var sheet = Sheet()
+    if sheet_text.byte_length() > 0:
+        try:
+            sheet = Sheet.parse(sheet_text)
+        except e:
+            raise Error("report: its event sheet does not parse: " + String(e))
     var blob = ed.world.save()
     try:
         ed.world.load(r.snapshot)
@@ -211,6 +236,10 @@ def replay_load(mut ed: Editor, data: List[UInt8]) raises:
     ed.play_frame = 0
     ed.play_len = 0
     ed.play_snaps = List[List[UInt8]]()
+    ed.play_sheet = sheet^
+    ed.play_sheet_on = sheet_text.byte_length() > 0
+    ed.play_sheet_text = sheet_text^
+    ed.play_sheet_snaps = List[Sheet]()
     ed.play_tunes = tunes^
     ed.kept = List[KeptValue]()
     ed.marks = List[ReplayMark]()

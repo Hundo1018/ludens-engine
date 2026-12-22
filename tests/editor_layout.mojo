@@ -24,7 +24,7 @@ from editor.editor_mode import (
     MAT_BUTTONS, MAT_COLOR_MINUS, MAT_DELETE, MAT_KIND, MAT_LAYER_MINUS, MAT_NEW, MAT_NEXT, MAT_PREV, MAT_ROUGH_MINUS,
 )
 from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_PAGES, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
-from editor.editor_mode import PG_CHECK, PG_CURVE, PG_FILTER, PG_GRAPH, PG_HEAT, PG_HELP, PG_MERGE, PG_SHEET, PG_TABLE, PG_TABS
+from editor.editor_mode import FLASH_FRAMES, PG_CHECK, PG_CURVE, PG_FILTER, PG_GRAPH, PG_HEAT, PG_HELP, PG_MERGE, PG_SHEET, PG_TABLE, PG_TABS
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash, scene_text_of
 from editor.builtin import body_field, body_value
@@ -1961,7 +1961,7 @@ def sheet_module(mut c: Check) raises:
     var r = Run()
     r.frames(2)
     _open_sheet(r)
-    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "事件表 opens its list page with one button (加事件)")
+    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 2, "事件表 opens its list page with two buttons (加事件, 加狀態機)")
     c.ok(r.mode.sheet_buttons[0].h >= 56 * r.mode.layout.k - 0.5, "加事件 is at least 56 dp tall")
     var steps = len(r.mode.ed.order)
     var add = center(r.mode.sheet_buttons[0])
@@ -2014,6 +2014,166 @@ def sheet_module(mut c: Check) raises:
     c.ok(r.mode.ed.sheet_text.strip() == "" and r.mode.sheet_mode == 0, "刪事件 removes the event and its lines, back to the list")
     r.key("KeyZ", ctrl=True)
     c.ok(r.mode.ed.sheet_text.strip() == "event 0\nwhen tick_mod 30\ndo add score 10", "one Ctrl+Z brings the whole event back")
+
+
+def bring_sheet(mut r: Run, i: Int) raises -> Tuple[Float32, Float32]:
+    """The middle of sheet page row `i`, after dragging the list until the whole row is inside the scrolling area."""
+    var k = r.mode.layout.k
+    var content = r.mode.layout.content
+    var bottom = content.y + content.h - 62 * k
+    var top = content.y + 32 * k
+    for _ in range(16):
+        var row = r.mode.sheet_rows[i]
+        if row.y + row.h <= bottom and row.y >= top:
+            break
+        var x = content.x + content.w / 2
+        if row.y + row.h > bottom:
+            drag(r, x, bottom - 10 * k, x, bottom - 120 * k, steps=8)
+        else:
+            drag(r, x, top + 10 * k, x, top + 120 * k, steps=8)
+        r.frames(30)
+    return center(r.mode.sheet_rows[i])
+
+
+def machine_module(mut c: Check) raises:
+    print("module, step 12a: a state machine of 12 states and 30 transitions from nothing, by taps (T30)")
+    var r = Run()
+    r.frames(2)
+    _open_sheet(r)
+    var taps = 0
+    var steps = len(r.mode.ed.order)
+    var add = center(r.mode.sheet_buttons[1])
+    r.tap(add[0], add[1])
+    taps += 1
+    r.frames(2)
+    c.ok(r.mode.ed.sheet_text.strip() == "machine 狀態機1" and r.mode.sheet_mode == 1 and len(r.mode.sheet_buttons) == 4,
+        "加狀態機 adds `machine 狀態機1` and opens it, with 加狀態 加轉換 刪狀態機 返回")
+    for _ in range(12):
+        var b = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 4])
+        r.tap(b[0], b[1])
+        taps += 1
+        r.frames(2)
+    var sheet = Sheet.parse(r.mode.ed.sheet_text)
+    c.ok(len(sheet.machines) == 1 and len(sheet.machines[0].states) == 12 and sheet.machines[0].states[11] == "狀態12",
+        "12 taps on 加狀態: 12 states, 狀態1..狀態12, one undo step each (" + String(len(r.mode.ed.order) - steps) + " steps)")
+    var small = 0
+    var k = r.mode.layout.k
+    for i in range(30):
+        var go = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 3])
+        r.tap(go[0], go[1])
+        taps += 1
+        r.frames(2)
+        if r.mode.sheet_mode != 3:
+            break
+        var frm = i % 12
+        var p = bring_sheet(r, frm)
+        r.tap(p[0], p[1])
+        taps += 1
+        r.frames(2)
+        var to = (i * 7 + 1) % 11  # among the 11 other states
+        p = bring_sheet(r, to)
+        r.tap(p[0], p[1])
+        taps += 1
+        r.frames(2)
+        if r.mode.sheet_mode != 2:
+            break
+        for row in r.mode.sheet_rows:
+            if row.h < 56 * k - 0.5:
+                small += 1
+        p = bring_sheet(r, 1)  # var score >= 1
+        r.tap(p[0], p[1])
+        taps += 1
+        r.frames(2)
+    sheet = Sheet.parse(r.mode.ed.sheet_text)
+    c.ok(len(sheet.machines[0].t_from) == 30 and small == 0,
+        "30 transitions, each 加轉換 + from + to + condition: " + String(taps) + " taps for the whole machine, every row 56 dp or taller")
+    c.ok(len(r.mode.ed.order) - steps == 43, "one undo step per line: 1 + 12 + 30 = " + String(len(r.mode.ed.order) - steps))
+    var froms = 0
+    for t in range(30):
+        if sheet.machines[0].t_from[t] == t % 12:
+            froms += 1
+    c.ok(froms == 30, "each transition leaves the state it was picked from")
+    # rename a state in its field: every transition from and to it follows, one step
+    var lines = sheet_lines(r.mode.ed.sheet_text)
+    var st = -1
+    for i in range(len(lines)):
+        if lines[i] == "state 狀態2":
+            st = i
+    var before = len(r.mode.ed.order)
+    r.mode.ed.request("sheet_state_rename " + String(st) + " 憤怒")
+    r.frames(2)
+    sheet = Sheet.parse(r.mode.ed.sheet_text)
+    var named = 0
+    for l in sheet_lines(r.mode.ed.sheet_text):
+        if l.find("憤怒") >= 0:
+            named += 1
+    c.ok(sheet.machines[0].states[1] == "憤怒" and r.mode.ed.sheet_text.find("狀態2 ") < 0 and len(r.mode.ed.order) == before + 1,
+        "renaming 狀態2 to 憤怒 rewrites the state and its " + String(named - 1) + " transitions in one step")
+    # x on a state line removes it with its transitions
+    lines = sheet_lines(r.mode.ed.sheet_text)
+    var n_go = len(sheet.machines[0].t_from)
+    var touching = 0
+    for t in range(n_go):
+        if sheet.machines[0].t_from[t] == 1 or sheet.machines[0].t_to[t] == 1:
+            touching += 1
+    r.mode.ed.request("sheet_state_delete " + String(st))
+    r.frames(2)
+    sheet = Sheet.parse(r.mode.ed.sheet_text)
+    c.ok(len(sheet.machines[0].states) == 11 and len(sheet.machines[0].t_from) == n_go - touching,
+        "deleting 憤怒 removes it and its " + String(touching) + " transitions in one step")
+    r.key("KeyZ", ctrl=True)
+    r.frames(2)
+    sheet = Sheet.parse(r.mode.ed.sheet_text)
+    c.ok(len(sheet.machines[0].states) == 12 and len(sheet.machines[0].t_from) == 30,
+        "Ctrl+Z puts them back (" + String(len(sheet.machines[0].states)) + " states, " + String(len(sheet.machines[0].t_from)) + " transitions, focus " + String(r.mode.ui.focus) + ", last message " + last_line(r) + ")")
+    # the list row of the machine says its size
+    var back = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 1])
+    r.tap(back[0], back[1])
+    r.frames(2)
+    c.ok(r.mode.sheet_mode == 0 and drawn_has(r, "12 狀態 30 轉換"), "the list shows `machine 狀態機1 · 12 狀態 30 轉換`")
+
+
+
+def machine_play_module(mut c: Check) raises:
+    print("module, step 12b: while playing, the machine's page marks its state and flashes the transition it took")
+    var r = Run()
+    r.frames(2)
+    r.mode.ed.request("sheet_insert 0 event 0 once")
+    r.frames(1)
+    for line in [
+        "do set hp 30", "event 1", "do add hp -1", "machine boss", "state patrol", "state angry", "state phase2",
+        "go patrol angry when var hp < 20", "go angry phase2 when var hp < 10",
+    ]:
+        r.mode.ed.request("sheet_insert " + String(len(sheet_lines(r.mode.ed.sheet_text))) + " " + String(line))
+        r.frames(1)
+    var lines = sheet_lines(r.mode.ed.sheet_text)
+    c.ok(len(lines) == 10, "a sheet with a machine, line by line (" + String(len(lines)) + " lines)")
+    _open_sheet(r)
+    var at = bring_sheet(r, 2)  # machine boss, the third head row
+    r.tap(at[0], at[1])
+    r.frames(2)
+    c.ok(r.mode.sheet_mode == 1 and r.mode.sheet_at == 4, "its page is open")
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    c.ok(r.mode.ed.playing and r.mode.page == PG_SHEET, "試玩 with the page open: the page stays")
+    c.ok(r.mode.state_now_row >= 5 and r.mode.state_now_row <= 7, "the row of the state it is in is marked (line " + String(r.mode.state_now_row) + ")")
+    var flashed = -1
+    var flash_frames = 0
+    for _ in range(40):
+        r.frames(1)
+        if r.mode.state_flash_row >= 0:
+            flash_frames += 1
+            flashed = r.mode.state_flash_row
+    var mi = r.mode.ed.play_sheet.machine("boss")
+    var now = r.mode.ed.play_sheet.machines[mi].state()
+    c.ok(now == "phase2" and r.mode.state_now_row == 7, "after the ticks: phase2, line 7 marked (" + now + ")")
+    c.ok(flashed == 9 and flash_frames >= 30, "the transition taken flashed: line " + String(flashed) + " (go angry phase2), for " + String(flash_frames) + " frames")
+    r.frames(40)
+    c.ok(r.mode.state_flash_row == -1, "and stops flashing " + String(FLASH_FRAMES) + " frames later")
+    var stop = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(stop[0], stop[1])
+    r.frames(2)
+    c.ok(not r.mode.ed.playing and r.mode.state_now_row == -1, "stopped: nothing is marked")
 
 
 def dialogue_module(mut c: Check) raises:
@@ -2762,6 +2922,8 @@ def main() raises:
     graph_module(c)
     graph_text_module(c)
     sheet_module(c)
+    machine_module(c)
+    machine_play_module(c)
     sheet_stress_module(c)
     dialogue_module(c)
     table_module(c)
