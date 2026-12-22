@@ -3,6 +3,14 @@ grid of cells with the errors `ludens check` gives, search, sort and the out-of-
 `pixi run -e wasm test-editor`."""
 from editor.table_edit import apply_overrides, check_cell_value, table_order, table_view
 from std.time import perf_counter_ns
+from editor.command import Standard
+from editor.journal import run_line
+from editor.scene_apply import apply_scene_text
+from editor.scene_file import scene_text_of
+from editor.state import Editor
+from editor.tables import tables_from_text
+from embed.world import EmbedWorld
+from geometry.vec import Vec3
 
 
 struct Check:
@@ -176,6 +184,70 @@ def main() raises:
     c.ok(len(broken.loose) >= 2 and len(broken.ids) <= 1, "no header, a line without `=`, a duplicate row: listed, no crash (" + String(len(broken.loose)) + " messages)")
     var empty = table_view("weapons", "", "", List[String](), List[String]())
     c.ok(len(empty.ids) == 0 and len(empty.loose) >= 1, "empty files: no entries, the errors listed")
+
+    print("commands: open, set, undo, the scene file")
+    var w = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    var ed = Editor(w^)
+    var ssha = ed.shelf.put_blob(List[UInt8](sch.as_bytes()))
+    var tsha = ed.shelf.put_blob(List[UInt8](tab.as_bytes()))
+    var open_line = "table_open data/weapons.schema " + ssha + " data/weapons.table " + tsha
+    run_line[Standard](ed, open_line)
+    c.ok(len(ed.tables) == 1 and ed.tables[0].name == "weapons" and len(ed.order) == 1, "table_open: one table, one undo step")
+    run_line[Standard](ed, "table_set weapons w000 damage 99")
+    run_line[Standard](ed, "table_set weapons w005 note \"two words\"")
+    var cv = ed.table_view_of(0)
+    c.ok(cv.bad_cells == 2 and cv.cell(0, dmg).text == "99" and cv.cell(5, cv.schema.find("note")).text == "\"two words\"" and len(ed.order) == 3,
+        "two cells: one undo step each, the bad cell fixed, a value with a space kept whole")
+    var refusals = 0
+    for line in [String("table_set weapons w000 damage 101"), String("table_set weapons w000 damage 99"), String("table_set weapons nope damage 1"),
+                 String("table_set nope w000 damage 1"), String("table_set weapons w000 tags 1"), String("table_set weapons w0.0 damage 1"),
+                 String("table_open data/weapons.schema " + ssha + " data/other.table " + tsha), String("table_open ../weapons.schema " + ssha + " data/weapons.table " + tsha),
+                 String("table_open data/weapons.schema " + tsha + " data/weapons.table " + tsha)]:
+        try:
+            run_line[Standard](ed, line)
+        except:
+            refusals += 1
+    c.ok(refusals == 9 and len(ed.order) == 3, "out of range, the same value, no such entry or table, a list, a dotted entry, a mismatched name, `..`, a table as schema: all refused, no step (" + String(refusals) + "/9)")
+    var text = scene_text_of(ed)
+    c.ok(text.find("table.weapons = data/weapons.schema " + ssha) >= 0 and text.find("table_value.weapons.w000.damage = 99") >= 0 and text.find("table_value.weapons.w005.note = \"two words\"") >= 0,
+        "the scene file names the table and keeps each edited cell as a row")
+    var back = tables_from_text(text)
+    c.ok(len(back) == 1 and back[0].keys == ed.tables[0].keys and back[0].values == ed.tables[0].values, "and reads them back")
+    _ = ed.undo()
+    c.ok(ed.table_view_of(0).cell(5, cv.schema.find("note")).text == "none" and len(ed.tables[0].keys) == 1, "undo: the note edit goes")
+    _ = ed.redo()
+    c.ok(len(ed.tables[0].keys) == 2, "redo: it comes back")
+    try:
+        run_line[Standard](ed, "table_set weapons w005 note none")
+    except e:
+        print("   ", e)
+    c.ok(len(ed.tables[0].keys) == 1, "setting the file's own value (none) drops the edit instead of keeping a row")
+    var w2 = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    var ed2 = Editor(w2^)
+    _ = ed2.shelf.put_blob(List[UInt8](sch.as_bytes()))
+    _ = ed2.shelf.put_blob(List[UInt8](tab.as_bytes()))
+    apply_scene_text(ed2, scene_text_of(ed))
+    c.ok(len(ed2.tables) == 1 and ed2.table_view_of(0).cell(0, dmg).text == "99", "a scene put into another editor (autosave, draft) brings the table and its edits")
+    var ed3 = Editor(EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0)))
+    apply_scene_text(ed3, scene_text_of(ed))
+    var missing = False
+    try:
+        _ = ed3.table_view_of(0)
+    except e:
+        missing = String(e).find("not loaded") >= 0
+    c.ok(len(ed3.tables) == 1 and len(ed3.tables[0].keys) == 1 and missing, "without the files' bytes: the table and its edits kept, listed as not loaded")
+    run_line[Standard](ed, "table_close weapons")
+    c.ok(len(ed.tables) == 0, "table_close")
+    _ = ed.undo()
+    c.ok(len(ed.tables) == 1 and len(ed.tables[0].keys) == 1, "undo brings the table back with its edit")
+    t0 = perf_counter_ns()
+    for i in range(100):
+        run_line[Standard](ed, "table_set weapons w" + String(100 + i) + " price " + String(i))
+    var set_ms = Float64(perf_counter_ns() - t0) / 1e6 / 100
+    c.ok(len(ed.tables[0].keys) == 101 and len(ed.table_view_of(0).errors) == 2, "100 more cells (" + String(set_ms) + " ms a line on 600 x 14)")
+    while ed.undo():
+        pass
+    c.ok(len(ed.tables) == 0, "undo all: no table")
 
     print("editor_table:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:

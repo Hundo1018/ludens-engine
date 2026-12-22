@@ -4,6 +4,7 @@ sheet, assets, curve, node graph; editor/scene_text.mojo). `ludens-core` writes 
 from editor.graph import graph_to_text
 from editor.scene_text import DIALOGUE_PREFIX, GRAPH_PREFIX, curve_to_rows, lines_to_rows, scene_asset_rows, scene_rows_to_text, sheet_to_rows
 from editor.state import Editor
+from editor.tables import tables_to_rows
 from embed.scene_io import export_scene, scene_to_fields
 from embed.world import fnv1a
 
@@ -17,6 +18,8 @@ def scene_text_of(ed: Editor) raises -> String:
     for r in scene_asset_rows(ed.asset_text):  # and the assets it names
         rows.append(r.copy())
     for r in ed.materials.rows(ed.world.bodies()):  # draw materials (step 6b)
+        rows.append(r.copy())
+    for r in tables_to_rows(ed.tables):  # the data tables and their edited cells (step 14a)
         rows.append(r.copy())
     for r in curve_to_rows(ed.curve):
         rows.append(r.copy())
