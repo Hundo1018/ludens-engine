@@ -591,7 +591,7 @@ def chrome_module(mut c: Check) raises:
     # the filter
     var f = center(r.mode.layout.top[TOP_FILTER])
     r.tap(f[0], f[1])
-    c.ok(r.mode.panel_open and (r.mode.page == PG_FILTER), "篩選: the filter in the panel")
+    c.ok(r.mode.panel_open and r.mode.page == PG_FILTER, "篩選: the filter in the panel")
     var cc = r.mode.layout.content
     var bw = (cc.w - min(Float32(64), cc.w / 4)) / 3
     var name_w = min(Float32(64), cc.w / 4)
@@ -688,7 +688,7 @@ def curve_module(mut c: Check) raises:
     c.ok(r.mode.pop == POP_PAGES, "更多 > 草稿與說明… > 編輯頁… lists the pages")
     at = row_at(r, 0)
     r.tap(at[0], at[1])
-    c.ok((r.mode.page == PG_CURVE) and r.mode.panel_open and not (r.mode.page == PG_HELP), "…> 曲線 opens the curve page")
+    c.ok(r.mode.page == PG_CURVE and r.mode.panel_open and r.mode.page != PG_HELP, "…> 曲線 opens the curve page")
     r.frames(2)
     c.ok(len(r.mode.curve_rects) == 9, "the page drew its 8 buttons and the plot")
     var k = r.mode.layout.k
@@ -756,14 +756,14 @@ def curve_module(mut c: Check) raises:
     # a point a million kilometres away: the page still draws and the other points stay pickable
     _ = r.mode.line("curve_add 1000000000000 0 5")
     r.frames(2)
-    c.ok(len(r.mode.ed.curve) == 4 and (r.mode.page == PG_CURVE), "a point at 1e12 m: the page stays open")
+    c.ok(len(r.mode.ed.curve) == 4 and r.mode.page == PG_CURVE, "a point at 1e12 m: the page stays open")
     var v = fit_view(r.mode.ed.curve, plot)
     c.ok(v.px_per_m > 0 and v.px_per_m < 1e9, "the view ignores the far point (" + String(v.px_per_m) + " px/m)")
     var p0 = to_plot(v, plot, r.mode.ed.curve[3])
     c.ok(p0[0] >= plot.x and p0[0] <= plot.x + plot.w and p0[1] >= plot.y and p0[1] <= plot.y + plot.h, "the far point is drawn on the plot's edge")
     # Esc and the 關 button close it; a second open from the menu toggles
     r.key("Escape")
-    c.ok(not (r.mode.page == PG_CURVE) and not r.mode.panel_open, "Esc closes the page")
+    c.ok(r.mode.page != PG_CURVE and not r.mode.panel_open, "Esc closes the page")
     # a storm of taps over the page: nothing raises, every undo still works
     var m = Run()
     m.frames(2)
@@ -808,7 +808,7 @@ def graph_module(mut c: Check) raises:
     r.tap(at[0], at[1])
     at = row_at(r, 1)
     r.tap(at[0], at[1])
-    c.ok((r.mode.page == PG_GRAPH) and r.mode.panel_open and not (r.mode.page == PG_CURVE) and r.mode.graph_mode == 0, "…> 節點圖 opens the graph page on its list")
+    c.ok(r.mode.page == PG_GRAPH and r.mode.panel_open and r.mode.page != PG_CURVE and r.mode.graph_mode == 0, "…> 節點圖 opens the graph page on its list")
     r.frames(2)
     var k = r.mode.layout.k
     # no type yet: 加節點 is off, 選類型 lists the types
@@ -1320,11 +1320,11 @@ def heat_module(mut c: Check) raises:
     r.frames(2)
     var st = center(r.mode.layout.status)
     r.tap(st[0], st[1])
-    c.ok(r.mode.panel_open and (r.mode.page == PG_HEAT) and drawn_has(r, "試玩時才有物理接觸"), "the status chip opens 熱點; before play: no contacts")
+    c.ok(r.mode.panel_open and r.mode.page == PG_HEAT and drawn_has(r, "試玩時才有物理接觸"), "the status chip opens 熱點; before play: no contacts")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
     r.frames(120)
-    c.ok(r.mode.ed.playing and (r.mode.page == PG_HEAT) and r.mode.heat_groups >= 1 and len(r.mode.heat_rects) >= 1, "playing 120 frames: " + String(r.mode.heat_groups) + " groups shown")
+    c.ok(r.mode.ed.playing and r.mode.page == PG_HEAT and r.mode.heat_groups >= 1 and len(r.mode.heat_rects) >= 1, "playing 120 frames: " + String(r.mode.heat_groups) + " groups shown")
     c.ok(r.mode.physics_ms() > 0 and r.mode.seg_mean(3) > 0 and drawn_has(r, "物理") and drawn_has(r, "ms（30 幀平均）"), "physics and controls measured (" + String(r.mode.physics_ms()) + " / " + String(r.mode.seg_mean(3)) + " ms)")
     var rep = heat_report(r.mode.ed.world)
     var g0 = rep.groups[0].bodies.copy()
@@ -1344,15 +1344,15 @@ def heat_module(mut c: Check) raises:
     c.ok(abs(tg[0] - rep.groups[0].center[0]) < 1e-6 and abs(tg[1] - rep.groups[0].center[1]) < 1e-6, "the camera turns to the group's center")
     c.ok(r.mode.ed.world.hash() == h0, "picking a group changes nothing in the world")
     r.tap(st[0], st[1])
-    c.ok(not (r.mode.page == PG_HEAT) and r.mode.panel_open, "the status chip again: back to the tabs")
+    c.ok(r.mode.page != PG_HEAT and r.mode.panel_open, "the status chip again: back to the tabs")
     r.tap(play[0], play[1])
     c.ok(not r.mode.ed.playing, "停止")
     _open_sheet(r)
     r.tap(st[0], st[1])
-    c.ok((r.mode.page == PG_HEAT) and r.mode.panel_open and drawn_has(r, "試玩時才有物理接觸"),
+    c.ok(r.mode.page == PG_HEAT and r.mode.panel_open and drawn_has(r, "試玩時才有物理接觸"),
         "the status chip over the 事件表 page shows 熱點 (it used to stay on the sheet)")
     r.tap(st[0], st[1])
-    c.ok((r.mode.page == PG_TABS) and r.mode.panel_open, "and again: the tabs")
+    c.ok(r.mode.page == PG_TABS and r.mode.panel_open, "and again: the tabs")
 
 
 def big_heat(mut c: Check) raises:
@@ -1796,7 +1796,7 @@ def draft_module(mut c: Check) raises:
     for i in range(300):
         junk.append(UInt8(i % 251))
     a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "junk" + DRAFT_SUFFIX, junk^))
-    c.ok(scene_hash(a.mode.ed) == sa and not (a.mode.page == PG_MERGE), "not a draft: refused, the scene as before")
+    c.ok(scene_hash(a.mode.ed) == sa and a.mode.page != PG_MERGE, "not a draft: refused, the scene as before")
     # A merges B's draft: different boxes, no conflict, both moves in
     _draft_row(a, 1)
     reqs = a.mode.file_requests()
@@ -1804,7 +1804,7 @@ def draft_module(mut c: Check) raises:
     a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, name, data.copy()))
     var ms = Float64(perf_counter_ns() - t0) / 1e6
     a.frames(2)
-    c.ok(not (a.mode.page == PG_MERGE) and abs(_x_of(a, 0) + 7.0) < 1e-6 and abs(_x_of(a, 1) - 7.0) < 1e-6,
+    c.ok(a.mode.page != PG_MERGE and abs(_x_of(a, 0) + 7.0) < 1e-6 and abs(_x_of(a, 1) - 7.0) < 1e-6,
         "merged in " + String(ms) + " ms with no conflict: box 0 at " + String(_x_of(a, 0)) + " (A), box 1 at " + String(_x_of(a, 1)) + " (B)")
     c.ok(a.mode.ed.edits >= 2, "the merge counts as an edit: the autosave will take it (edits " + String(a.mode.ed.edits) + ")")
     # the same box moved on both sides: one conflict, the panel, swap, 套用
@@ -1822,7 +1822,7 @@ def draft_module(mut c: Check) raises:
     reqs = a2.mode.file_requests()
     a2.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "x" + DRAFT_SUFFIX, d2^))
     a2.frames(2)
-    c.ok((a2.mode.page == PG_MERGE) and len(a2.mode.merge.conflicts) == 1 and abs(_x_of(a2, 0) - 3.0) < 1e-6, "same box moved on both sides: the panel lists 1 conflict, the scene is still A's")
+    c.ok(a2.mode.page == PG_MERGE and len(a2.mode.merge.conflicts) == 1 and abs(_x_of(a2, 0) - 3.0) < 1e-6, "same box moved on both sides: the panel lists 1 conflict, the scene is still A's")
     var row = center(a2.mode.merge_rects[0])
     a2.tap(row[0], row[1])
     c.ok(a2.mode.merge_take[0], "tap a conflict: it takes the other side's rows")
@@ -1835,7 +1835,7 @@ def draft_module(mut c: Check) raises:
     var apply_r = center(a2.mode.merge_rects[n - 4])
     a2.tap(apply_r[0], apply_r[1])
     a2.frames(2)
-    c.ok(not (a2.mode.page == PG_MERGE) and abs(_x_of(a2, 0) - 9.0) < 1e-6, "套用: box 0 at " + String(_x_of(a2, 0)) + " (theirs)")
+    c.ok(a2.mode.page != PG_MERGE and abs(_x_of(a2, 0) - 9.0) < 1e-6, "套用: box 0 at " + String(_x_of(a2, 0)) + " (theirs)")
     # refused while playing
     var pl = center(a2.mode.layout.rail_buttons[RAIL_PLAY])
     a2.tap(pl[0], pl[1])
@@ -1960,7 +1960,7 @@ def sheet_module(mut c: Check) raises:
     var r = Run()
     r.frames(2)
     _open_sheet(r)
-    c.ok((r.mode.page == PG_SHEET) and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "事件表 opens its list page with one button (加事件)")
+    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "事件表 opens its list page with one button (加事件)")
     c.ok(r.mode.sheet_buttons[0].h >= 56 * r.mode.layout.k - 0.5, "加事件 is at least 56 dp tall")
     var steps = len(r.mode.ed.order)
     var add = center(r.mode.sheet_buttons[0])
@@ -2025,7 +2025,7 @@ def dialogue_module(mut c: Check) raises:
     at = row_at(r, 3)
     r.tap(at[0], at[1])  # 對話, the fourth row of 編輯頁…
     r.frames(2)
-    c.ok((r.mode.page == PG_SHEET) and r.mode.sheet_doc == 1 and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "對話 opens the dialogue's list page with one button (加區段)")
+    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_doc == 1 and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "對話 opens the dialogue's list page with one button (加區段)")
     var steps = len(r.mode.ed.order)
     var add = center(r.mode.sheet_buttons[0])
     r.tap(add[0], add[1])
@@ -2249,18 +2249,18 @@ def key_module(mut c: Check) raises:
     c.ok(len(r.mode.ed.selection) == 0, "Esc: then the selection goes")
     # help: H, again, and 更多 > 草稿與說明… > 說明
     r.key("KeyH")
-    c.ok((r.mode.page == PG_HELP) and r.mode.panel_open, "H: the 說明 panel")
+    c.ok(r.mode.page == PG_HELP and r.mode.panel_open, "H: the 說明 panel")
     r.frames(2)
     var drawn = r.mode.drawn.count()
     c.ok(drawn > 0, "the 說明 panel draws (" + String(drawn) + " items)")
     r.key("KeyH")
-    c.ok(not (r.mode.page == PG_HELP) and not r.mode.panel_open, "H again: closed")
+    c.ok(r.mode.page != PG_HELP and not r.mode.panel_open, "H again: closed")
     _more_row(r, 2)
     var at = row_at(r, 3)
     r.tap(at[0], at[1])
-    c.ok((r.mode.page == PG_HELP), "更多 > 草稿與說明… > 說明: the same panel")
+    c.ok(r.mode.page == PG_HELP, "更多 > 草稿與說明… > 說明: the same panel")
     r.key("Escape")
-    c.ok(not (r.mode.page == PG_HELP), "Esc closes it")
+    c.ok(r.mode.page != PG_HELP, "Esc closes it")
     # a key is ignored in portrait (the screen only asks to turn the phone)
     var q = Run()
     q.w = 390

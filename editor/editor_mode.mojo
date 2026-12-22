@@ -904,7 +904,7 @@ struct EditorMode(GameMode):
 
     def open_help(mut self):
         """說明: touch, the keys, and which devices run the editor. A second call closes it."""
-        if (self.page == PG_HELP) and self.panel_open:
+        if self.page == PG_HELP and self.panel_open:
             self.page = PG_TABS
             self.panel_open = False
             return
@@ -915,7 +915,7 @@ struct EditorMode(GameMode):
 
     def open_curve(mut self):
         """曲線: the curve page (step 10a). A second call closes it."""
-        if (self.page == PG_CURVE) and self.panel_open:
+        if self.page == PG_CURVE and self.panel_open:
             self.page = PG_TABS
             self.panel_open = False
             self.curve_drag = -1
@@ -928,7 +928,7 @@ struct EditorMode(GameMode):
 
     def open_graph(mut self):
         """節點圖: the node graph page (step 10b). A second call closes it."""
-        if (self.page == PG_GRAPH) and self.panel_open:
+        if self.page == PG_GRAPH and self.panel_open:
             self.page = PG_TABS
             self.panel_open = False
             return
@@ -942,7 +942,7 @@ struct EditorMode(GameMode):
 
     def open_sheet(mut self, doc: Int = DOC_SHEET):
         """事件表 (DOC_SHEET) or 對話 (DOC_DIALOGUE): the page of lines (step 10c). A second call for the same text closes it."""
-        if (self.page == PG_SHEET) and self.panel_open and self.sheet_doc == doc:
+        if self.page == PG_SHEET and self.panel_open and self.sheet_doc == doc:
             self.page = PG_TABS
             self.panel_open = False
             return
@@ -1633,13 +1633,13 @@ struct EditorMode(GameMode):
             var r = lay.top[i]
             if i == TOP_STATUS or r.w <= 0:
                 continue
-            var on = (i == TOP_FILTER and self.panel_open and (self.page == PG_FILTER)) or (i == TOP_FREEZE and self.frozen) or (i == TOP_MORE and self.pop == POP_MORE)
+            var on = (i == TOP_FILTER and self.panel_open and self.page == PG_FILTER) or (i == TOP_FREEZE and self.frozen) or (i == TOP_MORE and self.pop == POP_MORE)
             if on:
                 self.ui.list.fill(Rect(r.x - 2 * k, r.y - 2 * k, r.w + 4 * k, r.h + 4 * k), self.ui.theme.accent)
             var enabled = i != TOP_MAP and (i != TOP_FREEZE or self.ed.playing)  # 地圖: a streamed world (not in the editor yet)
             if self.ui.button(r, top_label(i), enabled):
                 if i == TOP_FILTER:
-                    if self.panel_open and (self.page == PG_FILTER):
+                    if self.panel_open and self.page == PG_FILTER:
                         self.panel_open = False
                     else:
                         self.panel_open = True
@@ -1854,25 +1854,25 @@ struct EditorMode(GameMode):
     def _panel(mut self, lay: A2Layout) raises:
         var k = lay.k
         self.ui.list.fill(lay.panel, PANEL_COLOR)
-        if (self.page == PG_HELP):
+        if self.page == PG_HELP:
             self._help(lay)
             return
-        if (self.page == PG_CURVE):
+        if self.page == PG_CURVE:
             self._curve(lay)
             return
-        if (self.page == PG_GRAPH):
+        if self.page == PG_GRAPH:
             self._graph(lay)
             return
-        if (self.page == PG_SHEET):
+        if self.page == PG_SHEET:
             self._sheet(lay)
             return
-        if (self.page == PG_FILTER):
+        if self.page == PG_FILTER:
             self._filter(lay)
             return
-        if (self.page == PG_HEAT):
+        if self.page == PG_HEAT:
             self._heat(lay)
             return
-        if (self.page == PG_MERGE):
+        if self.page == PG_MERGE:
             self._merge(lay)
             return
         for i in range(TAB_COUNT):
@@ -3247,9 +3247,9 @@ struct EditorMode(GameMode):
         out += String(',"strip":') + ("true" if lay.strip.w > 0 else "false")
         out += String(',"strip_hidden":') + ("true" if self.strip_hidden else "false")
         out += String(',"frozen":') + ("true" if self.frozen else "false")
-        out += String(',"filter_open":') + ("true" if (self.page == PG_FILTER) else "false")
-        out += String(',"heat_open":') + ("true" if (self.page == PG_HEAT) else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if (self.page == PG_HELP) else "false") + String(',"merge_open":') + ("true" if (self.page == PG_MERGE) else "false") + String(',"graph_open":') + ("true" if (self.page == PG_GRAPH) else "false") + String(',"sheet_open":') + ("true" if (self.page == PG_SHEET) else "false") + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if (self.page == PG_CURVE) else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"filter_open":') + ("true" if self.page == PG_FILTER else "false")
+        out += String(',"heat_open":') + ("true" if self.page == PG_HEAT else "false") + String(',"heat_groups":') + String(self.heat_groups)
+        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
