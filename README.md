@@ -208,7 +208,7 @@ pixi run -e wasm ludens pack             # build/pack/assets: the artifacts of t
 pixi run -e wasm ludens build --target native  # build/native: a Linux x86-64 executable (wasm2c) + the packed assets
 pixi run -e wasm ludens build --target android # build/android/game: the signed bundle (.aab) with the packed assets
 pixi run -e wasm ludens cmd --list       # every registered command and graph type, with its package (plugins.toml)
-pixi run -e wasm ludens check            # the scene, its node graph against the graph's type, the data tables
+pixi run -e wasm ludens check            # the scene (graph, event sheet, dialogue; editor/checks.mojo), the data tables
 pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
 pixi run -e wasm ludens attach --port P tick 60      # drive it: tick, hash, cmd, undo, cvar, reload, save, log
 pixi run -e wasm ludens watch --ticks-per-poll 10    # reload the scene at a tick boundary whenever the file changes
@@ -571,7 +571,10 @@ elsewhere, sends one `sheet_replace <line> <text>`, and a 56 dp x sends `sheet_d
 parse as they stand (`tick_mod 30`, `add score 1`, `touching @0 @1`, ...) and put the chosen one at the end of the event; 刪事件 takes the
 header and its lines (`sheet_delete <line> <count>`). Every edit goes through `Editor.sheet_commit`: the sheet is checked with `Sheet.parse`
 after `@<i>` is turned into handles, and a line that does not parse changes nothing, adds no history and is shown at the top of the page
-(a template that names `@0` needs a scene with a body 0). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
+(a template that names `@0` needs a scene with a body 0). Bodies are numbered in slot order, so deleting a body moves the
+later ones down and a new body in a freed slot moves them up: every world step that moves a number rewrites the sheet's `@<i>`
+words in a second step that undo and redo take with it, and a word naming the deleted body becomes `@-1` (#451;
+`editor_sheet_refs`: 400 random deletes, adds, undos and redos, no word naming another body). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
 sheet as `sheet.<n>` rows, and nothing needs a drag. Measured: `editor_sheet` 26 checks (undo and redo byte for byte, a refused line
 leaves text and history, the 18 templates parse), `editor_layout` 453 checks, among them 300 events laid out and scrolled, and 1500 taps and
 drags on the page's own rows and buttons, then every step undone to an empty sheet. Not done: a condition or action picker with a form per
@@ -618,6 +621,22 @@ checks (draws equal to `LootTable.roll` for 600 entries x 50 runs x 200 draws; a
 at 50 / 90 / 99 %, the geometric distribution 7 / 22 / 44; a 0.12 % drop 3707 at 99 %, the distribution 3728),
 `editor_layout` (10000 runs of a 0.12 % drop over 61 frames, the slowest frame 9.2 ms native with asserts), and the Chrome check
 gets wasm64's numbers equal to native (w002 of its 600-row table, 1000 runs: 99 % at 4650 kills, run 114, the same drops).
+
+Step 14c, the checks (#10, T38; `editor/checks.mojo`): the status chip starts with 檢查 N and a red bar (orange for warnings
+only) when the scene has problems, and a tap opens the 檢查 page: one 56 dp row per problem, errors first, then 熱點. A row
+opens where the problem is (the event or dialogue section holding the line, the node graph, the table's cell, the assets
+tab); a row with a fix has a 修正 button that runs it as one command. Checked: an event sheet word `@<i>` that names no body
+(`@-1`, written when the body was deleted, or a number past the last body in a scene file written by hand; 修正 deletes the line), a dialogue section with no way to the end, a line whose
+choices can all be closed, a condition on a flag nothing sets (warning), the node graph against its type, every cell
+`ludens check` refuses in the scene's tables, an asset whose import failed (and, as a warning, a row whose bytes the page
+has not loaded). The checks run again only when a command changed the scene. Saving or exporting a draft with problems
+says how many. `ludens-core check` prints the same list (`error:` / `warning:`) and exits 1 on an error; the asset files
+stay with `scripts/asset_pack.py`. A sheet edit may now keep a word naming a deleted body but not add one, so two broken
+lines of one event can be fixed one at a time. Bodies are not checked: ludens-core refuses a pose or velocity that is not
+finite. Measured: `editor_checks` 18 checks (all kinds at once on a 600-row table, 0.08 ms for the checks after a 1.5 ms
+parse; 10000 bodies 0.02 ms), `editor_layout` (301 problems listed in 2.5 ms, 7 rows drawn, a frame 0.02 ms; a row
+scrolled to opens its cell). Not done: entity links such as a door with no trigger (T38's example) wait for entities in
+scene format v2 (step 11).
 
 ## Build and run
 

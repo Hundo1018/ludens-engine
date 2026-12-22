@@ -682,6 +682,24 @@ if (touchScript) {
     problems.push(`table sim: 99 % ${c.ui.table_sim_p99}, run ${c.ui.table_sim_worst}, sequence ${c.ui.table_seq_fnv}; native 4650, 114, 12465064226923101748`);
   await shot('table_sim');
   console.log(`table sim: 99 % ${c.ui.table_sim_p99} kills, worst run ${c.ui.table_sim_worst}, sequence fnv ${c.ui.table_seq_fnv}`);
+  // step 14c (T38): a sheet line that names the last body, the body deleted, the status chip's 檢查, 修正
+  c = await tap(...mid(c.ui.rects.close));
+  c = await state();
+  const checksBefore = c.ui.checks;
+  const nbodies = c.bodies.length;
+  c = await want(`sheet_insert 0 event 97 once`, 'checks');
+  c = await want(`sheet_insert 1 when exists @${nbodies - 1}`, 'checks');
+  c = await want(`delete_body ${c.bodies[nbodies - 1]}`, 'checks');
+  c = await state();
+  if (c.ui.checks !== checksBefore + 1) problems.push(`checks: ${c.ui.checks} after deleting the body a sheet line names, want ${checksBefore + 1}`);
+  c = await tap(...mid(c.ui.rects.status));
+  if (!(await settle(`window.game.state().ui.check_open === true`))) problems.push('checks: the status chip did not open 檢查');
+  c = await state();
+  await shot('checks');
+  console.log(`checks: ${checksBefore} before, ${c.ui.checks} after the delete (${c.ui.check_errors} errors), ${c.ui.rects.check_rows.length} rows drawn`);
+  c = await tap(...mid(c.ui.rects.check_buttons[0])); // the sheet line's 修正 (errors come first, and it is the only row with a fix)
+  if (!(await settle(`window.game.state().ui.checks === ${checksBefore}`))) problems.push(`checks: 修正 left ${(await state()).ui.checks}, want ${checksBefore}`);
+  c = await state();
   c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
