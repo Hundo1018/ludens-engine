@@ -20,7 +20,7 @@ comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
 from editor.materials import MaterialDef, MaterialStep, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
-from editor.scene_text import scene_asset_rows, sheet_with_handles
+from editor.scene_text import scene_asset_rows, sheet_missing_refs, sheet_with_handles
 from editor.sheet_edit import delete_lines, insert_line, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
@@ -627,8 +627,12 @@ struct Editor(Movable):
         if edited == before:
             raise Error(what + ": nothing changes")
         if edited.byte_length() > 0:
+            # a body deleted after a line was written leaves `@<i>` naming nothing (editor/checks.mojo lists it): an edit
+            # may keep such words, so they can be fixed one line at a time, but may not add one
+            var bodies = len(self.world.bodies())
+            var lenient = sheet_missing_refs(edited, bodies) <= sheet_missing_refs(before, bodies)
             try:
-                _ = Sheet.parse(sheet_with_handles(edited, self.world.bodies()))
+                _ = Sheet.parse(sheet_with_handles(edited, self.world.bodies(), lenient))
             except e:
                 raise Error(what + ": " + String(e))
         self.sheet_past.append(SheetStep(before.copy(), edited.copy()))

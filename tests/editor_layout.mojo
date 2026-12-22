@@ -24,7 +24,7 @@ from editor.editor_mode import (
     MAT_BUTTONS, MAT_COLOR_MINUS, MAT_DELETE, MAT_KIND, MAT_LAYER_MINUS, MAT_NEW, MAT_NEXT, MAT_PREV, MAT_ROUGH_MINUS,
 )
 from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_PAGES, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
-from editor.editor_mode import PG_CURVE, PG_FILTER, PG_GRAPH, PG_HEAT, PG_HELP, PG_MERGE, PG_SHEET, PG_TABLE, PG_TABS
+from editor.editor_mode import PG_CHECK, PG_CURVE, PG_FILTER, PG_GRAPH, PG_HEAT, PG_HELP, PG_MERGE, PG_SHEET, PG_TABLE, PG_TABS
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash, scene_text_of
 from editor.builtin import body_field, body_value
@@ -2435,6 +2435,87 @@ def table_sim_module(mut c: Check) raises:
     c.ok(bad.mode.table_mode == 3 and bad.mode.table_sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
 
 
+def checks_module(mut c: Check) raises:
+    print("module, step 14c: 檢查 from the status chip (T38)")
+    var r = Run()
+    r.frames(2)
+    var n = len(r.mode.ed.world.bodies())
+    c.ok(len(r.mode.check_issues) == 0, "the demo scene has no problem; the chip shows only the body count")
+    r.mode.ed.request("sheet_insert 0 event 1 once")
+    r.mode.ed.request("sheet_insert 1 when exists @" + String(n - 1))
+    r.mode.ed.request("sheet_insert 2 do remove @" + String(n - 1))
+    r.frames(2)
+    var last = r.mode.ed.world.bodies()[n - 1]
+    r.mode.ed.request("delete_body " + String(last))
+    r.frames(2)
+    c.ok(len(r.mode.check_issues) == 2, "the last body deleted: 2 sheet lines name it (" + String(len(r.mode.check_issues)) + ")")
+    var chip = center(r.mode.layout.status)
+    r.tap(chip[0], chip[1])
+    r.frames(2)
+    c.ok(r.mode.page == PG_CHECK and len(r.mode.check_rows) == 2 and len(r.mode.check_buttons) == 3, "a tap on the chip opens 檢查: 2 rows, 2 修正 and 熱點")
+    var ok56 = True
+    for b in r.mode.check_rows:
+        ok56 = ok56 and b.h >= 52 * r.mode.layout.k
+    for b in r.mode.check_buttons:
+        ok56 = ok56 and b.h >= 52 * r.mode.layout.k and b.x + b.w <= 844.5
+    c.ok(ok56, "rows and buttons are about 56 dp tall and inside the screen")
+    var row = center(r.mode.check_rows[0])
+    r.tap(row[0], row[1])
+    r.frames(2)
+    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_mode == 1 and r.mode.sheet_at == 0, "a row opens the event sheet at the event holding the line")
+    r.tap(chip[0], chip[1])  # the chip closes a page it did not open: tap again to reopen
+    r.frames(2)
+    if r.mode.page != PG_CHECK:
+        r.tap(chip[0], chip[1])
+        r.frames(2)
+    var steps = len(r.mode.ed.order)
+    var fix = center(r.mode.check_buttons[0])
+    r.tap(fix[0], fix[1])
+    r.frames(3)
+    c.ok(len(r.mode.check_issues) == 1 and len(r.mode.ed.order) == steps + 1, "修正 deletes that line as one undo step: 1 left")
+    fix = center(r.mode.check_buttons[0])
+    r.tap(fix[0], fix[1])
+    r.frames(3)
+    c.ok(len(r.mode.check_issues) == 0 and len(r.mode.ed.order) == steps + 2, "the second 修正: none left")
+    r.frames(2)
+    r.tap(chip[0], chip[1])  # closes the open 檢查 page
+    r.frames(2)
+    r.tap(chip[0], chip[1])
+    r.frames(2)
+    c.ok(r.mode.page == PG_HEAT, "with no problem the chip opens 熱點 again")
+    r.mode.ed.request("undo")
+    r.frames(3)
+    c.ok(len(r.mode.check_issues) == 1, "undo brings one back")
+    # many problems: a table with 300 refused cells scrolls
+    var sch = String("ludens-schema 1\nitems.schema.version = 1\nitems.schema.damage.kind = integer\nitems.schema.damage.required = true\nitems.schema.damage.min = 0\nitems.schema.damage.max = 100\n")
+    var tab = String("ludens-table 1 schema 1\n")
+    for i in range(600):
+        tab += "items.i" + String(i) + ".damage = " + String(250 if i % 2 == 0 else 5) + "\n"
+    var ssha = r.mode.ed.shelf.put_blob(List[UInt8](sch.as_bytes()))
+    var tsha = r.mode.ed.shelf.put_blob(List[UInt8](tab.as_bytes()))
+    r.mode.ed.request("table_open data/items.schema " + ssha + " data/items.table " + tsha)
+    r.frames(3)
+    c.ok(len(r.mode.check_issues) == 301 and r.mode.check_ms < 50, "300 refused cells and the sheet line: 301 (" + String(len(r.mode.check_issues)) + "), checked in " + String(r.mode.check_ms) + " ms; " + (r.mode.check_issues[len(r.mode.check_issues) - 1].text if len(r.mode.check_issues) > 0 else String()))
+    if r.mode.page != PG_CHECK:
+        r.tap(chip[0], chip[1])
+        r.frames(2)
+    if r.mode.page != PG_CHECK:
+        r.tap(chip[0], chip[1])
+        r.frames(2)
+    c.ok(r.mode.page == PG_CHECK and len(r.mode.check_rows) <= 8, "only the rows near the view are drawn (" + String(len(r.mode.check_rows)) + ")")
+    var t0 = perf_counter_ns()
+    r.frame()
+    var ms = Float64(perf_counter_ns() - t0) / 1e6
+    c.ok(ms < 20, "a frame of the page with 301 problems: " + String(ms) + " ms")
+    var top = center(r.mode.check_rows[0])
+    drag(r, top[0], top[1], top[0], top[1] - 2000)
+    r.frames(30)
+    var row2 = center(r.mode.check_rows[len(r.mode.check_rows) // 2])
+    r.tap(row2[0], row2[1])
+    r.frames(2)
+    c.ok(r.mode.page == PG_TABLE and r.mode.table_mode == 2 and r.mode.table_entry.startswith("i"), "scrolled down, a table row opens its cell (" + r.mode.table_entry + ")")
+
+
 def sheet_stress_module(mut c: Check) raises:
     print("module, step 10c: a long event sheet and a storm of taps")
     var big = Run()
@@ -2685,6 +2766,7 @@ def main() raises:
     dialogue_module(c)
     table_module(c)
     table_sim_module(c)
+    checks_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)

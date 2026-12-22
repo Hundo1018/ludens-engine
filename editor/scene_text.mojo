@@ -133,8 +133,25 @@ def sheet_to_rows(sheet: String) -> List[SceneField]:
     return out^
 
 
-def sheet_with_handles(sheet: String, handles: List[Int64]) raises -> String:
-    """Replace every word `@<i>` by the handle of the scene's i-th body. An error names the sheet line (1-based)."""
+def sheet_missing_refs(sheet: String, bodies: Int) -> Int:
+    """How many words `@<i>` name no body of a scene with `bodies` bodies (a body was deleted after the line was written)."""
+    var n = 0
+    for line in sheet.split("\n"):
+        for p in line.split():
+            var w = String(p)
+            if w.startswith("@"):
+                try:
+                    var idx = _whole(String(w[byte=1:]))
+                    if idx < 0 or idx >= bodies:
+                        n += 1
+                except:
+                    n += 1
+    return n
+
+
+def sheet_with_handles(sheet: String, handles: List[Int64], missing_ok: Bool = False) raises -> String:
+    """Replace every word `@<i>` by the handle of the scene's i-th body. An error names the sheet line (1-based).
+    `missing_ok`: a word naming no body becomes handle -1 instead (no body has it), so the rest of the sheet can be checked."""
     var out = String()
     var lines = sheet.split("\n")
     for i in range(len(lines)):
@@ -143,9 +160,12 @@ def sheet_with_handles(sheet: String, handles: List[Int64]) raises -> String:
             var w = String(parts[k])
             if w.startswith("@"):
                 var idx = _whole(String(w[byte=1:]))
-                if idx < 0 or idx >= len(handles):
+                if (idx < 0 or idx >= len(handles)) and missing_ok:
+                    w = "-1"
+                elif idx < 0 or idx >= len(handles):
                     raise Error("line " + String(i + 1) + ": `" + w + "` is not a body of this scene (it has " + String(len(handles)) + ", numbered from 0)")
-                w = String(handles[idx])
+                else:
+                    w = String(handles[idx])
             if k > 0:
                 out += " "
             out += w
