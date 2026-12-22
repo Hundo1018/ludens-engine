@@ -38,6 +38,7 @@ from editor.curve_view import PlotView, fit_view, to_plot
 from editor.command import StandardGraphs
 from editor.graph_view import param_value, source_text
 from editor.sheet_edit import sheet_event_count, sheet_lines
+from editor.table_sim import geometric_percentile
 from game.dialogue_text import parse as parse_dialogue
 from gameplay.flow import Flags
 from editor.scene_text import sheet_with_handles
@@ -2351,6 +2352,89 @@ def table_module(mut c: Check) raises:
     c.ok(len(storm.mode.ed.tables) == 0, "1500 taps (" + String(storm_s) + " s), then " + String(made) + " undos: no table left")
 
 
+def table_sim_module(mut c: Check) raises:
+    print("module, step 14b: 看成 % and 模擬掉落")
+    var r = Run()
+    r.frames(2)
+    r.mode.open_table()
+    r.frames(2)
+    _open_weapons(c, r, 0)
+    var right = center(r.mode.table_buttons[len(r.mode.table_buttons) - 4])
+    r.tap(right[0], right[1])  # damage, reach
+    r.frames(2)
+    var cell = center(r.mode.table_rows[3])  # w001's damage: 37
+    r.tap(cell[0], cell[1])
+    r.frames(2)
+    c.ok(r.mode.table_mode == 2 and r.mode.table_entry == "w001" and r.mode.table_field == 2, "w001.damage is open (" + r.mode.table_entry + ")")
+    var steps = len(r.mode.ed.order)
+    var pct = center(r.mode.table_buttons[2])  # -, +, 看成 %, 模擬掉落
+    r.tap(pct[0], pct[1])
+    r.frames(2)
+    c.ok(r.mode.table_pct_field == 2 and len(r.mode.ed.order) == steps, "看成 % marks the column and changes no table (no step)")
+    var sim = center(r.mode.table_buttons[3])
+    r.tap(sim[0], sim[1])
+    r.frames(2)
+    c.ok(r.mode.table_mode == 3, "模擬掉落 opens the simulation page")
+    var run = center(r.mode.table_buttons[3])  # 1000, 1 萬, 10 萬, 執行
+    r.tap(run[0], run[1])
+    var frames = 0
+    var worst = 0.0
+    while not r.mode.table_sim.finished() and frames < 500:
+        var t0 = perf_counter_ns()
+        r.frame()
+        worst = max(worst, Float64(perf_counter_ns() - t0) / 1e6)
+        frames += 1
+    var s = r.mode.table_sim.copy()
+    var g = geometric_percentile(s.chance, 0.99)
+    c.ok(s.finished() and s.runs == 10000 and abs(s.percentile(0.99) - g) <= g // 20,
+        "1 萬 runs over " + String(frames) + " frames (slowest " + String(worst) + " ms): worst 1 % " + String(s.percentile(0.99)) + " kills, theory " + String(g))
+    c.ok(len(r.mode.ed.order) == steps, "the simulation changes nothing and journals nothing")
+    r.frames(2)
+    var w = center(r.mode.table_rows[0])  # 最差 1 %
+    var bottom = r.mode.table_rows[len(r.mode.table_rows) - 1]
+    c.ok(bottom.y + bottom.h <= r.mode.table_buttons[len(r.mode.table_buttons) - 1].y and r.mode.table_rows[0].h >= 56 * r.mode.layout.k - 0.5,
+        "the results fit above 返回 on a 390 dp landscape phone, the worst 1 % a 56 dp button")
+    r.tap(w[0], w[1])
+    r.frames(2)
+    var seq = r.mode.table_seq.copy()
+    var ent = r.mode.table_view.entry("w001")
+    c.ok(r.mode.table_mode == 4 and len(seq) == s.percentile(0.99) and seq[len(seq) - 1] == ent, "最差 1 % shows that run: " + String(len(seq)) + " drops, w001 last")
+    var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
+    r.tap(back[0], back[1])
+    r.frames(2)
+    back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
+    r.tap(back[0], back[1])
+    r.frames(2)
+    c.ok(r.mode.table_mode == 2, "返回 twice: back on the cell")
+    # an edit makes the numbers stale
+    var plus = center(r.mode.table_buttons[1])
+    r.tap(plus[0], plus[1])
+    r.frames(2)
+    sim = center(r.mode.table_buttons[3])
+    r.tap(sim[0], sim[1])
+    r.frames(2)
+    c.ok(r.mode.table_sim.runs == 0, "after the weight changed (37 -> 38) the old numbers are dropped")
+    # a column with an illegal weight cannot be simulated
+    var bad = Run()
+    bad.frames(2)
+    bad.mode.open_table()
+    bad.frames(2)
+    _open_weapons(c, bad, 2)
+    right = center(bad.mode.table_buttons[len(bad.mode.table_buttons) - 4])
+    bad.tap(right[0], right[1])
+    bad.frames(2)
+    cell = center(bad.mode.table_rows[5])  # w002 (250, refused) is row 3; tap row 3's damage
+    bad.tap(cell[0], cell[1])
+    bad.frames(2)
+    sim = center(bad.mode.table_buttons[3])
+    bad.tap(sim[0], sim[1])
+    bad.frames(2)
+    run = center(bad.mode.table_buttons[3])
+    bad.tap(run[0], run[1])
+    bad.frames(3)
+    c.ok(bad.mode.table_mode == 3 and bad.mode.table_sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
+
+
 def sheet_stress_module(mut c: Check) raises:
     print("module, step 10c: a long event sheet and a storm of taps")
     var big = Run()
@@ -2600,6 +2684,7 @@ def main() raises:
     sheet_stress_module(c)
     dialogue_module(c)
     table_module(c)
+    table_sim_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)

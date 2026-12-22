@@ -185,6 +185,16 @@ row per edited cell; the table file itself is not written. 匯出 saves the `.ta
 entries x 14 fields parse in 17–18 ms, sorting by a column takes 0.12 ms, and the page parses again only when a command
 or a picked file changed the table.
 
+## Drop simulation
+
+On an integer cell's page, 模擬掉落 treats the column as a loot table's weights (`gameplay/inventory.mojo` `LootTable`)
+and the cell's row as the drop a player wants. 1000, 1 萬 or 10 萬 runs from seed 1 each count the kills until that drop:
+the page shows the worst 1 % (a button that lists that run drop by drop), half the players, 90 %, the mean and the time.
+Run `r` uses seed `seed * 6364136223846793005 + r * 1442695040888963407 + 1` (`run_seed`, so any run can be replayed alone), and a draw is `LootTable.roll`'s: one Pcg32 `next_u32` modulo the
+weight total, one more for the count; the editor finds the entry by binary search over running sums instead of the walk.
+A run stops at 100000 kills and is counted as not dropped. The page runs 100000 draws a frame, so a rare drop does not
+stop the editor. 看成 % shows each cell of the column as a share of its total. Neither changes the table or the journal.
+
 ## Not done here
 
 - Upgrade functions between schema versions; a version mismatch is an error.

@@ -91,6 +91,7 @@ from editor.report import REPORT_SUFFIX, make_report, replay_load
 from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
 from editor.state import Editor, KeptValue, MARK_NAN
 from editor.table_edit import TableCell, TableView, apply_overrides, table_order, table_view
+from editor.table_sim import LootSim, SIM_CAP, loot_sequence, loot_sim_start
 from game.table import K_BOOL, K_ENUM, K_INT, K_LIST, K_REAL, real_text
 from game.table import kind_name as table_kind_name
 from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
@@ -149,6 +150,10 @@ comptime PG_TABLE = 8  # 資料表: the data tables (step 14a, editor/table_edit
 comptime TM_LIST = 0  # the 資料表 page: the open tables
 comptime TM_GRID = 1  # one table: search, sort, a column pair at a time
 comptime TM_CELL = 2  # one cell: its value, kind and range, its error
+comptime TM_SIM = 3  # a cell's column as drop weights: how many kills the cell's entry takes (step 14b, T37)
+comptime TM_SEQ = 4  # one simulated run, drop by drop
+comptime SIM_SEED = 1  # the simulation's seed: the same table gives the same numbers on every device
+comptime SIM_FRAME_DRAWS = 100000  # draws per frame (about 9 ms native with asserts): a long simulation runs over frames instead of stopping the page
 comptime TABLE_ERROR = Color(0.85, 0.2, 0.2, 0.45)  # a cell `ludens check` refuses
 comptime TABLE_EDITED = Color(1.0, 0.58, 0.12, 1.0)  # an edited cell: a bar on its left
 comptime GM_LIST = 0  # the node graph page: every node, one row each
@@ -490,6 +495,23 @@ def seg_label(i: Int) -> String:
     return "介面"
 
 
+
+def _pct(x: Float64) -> String:
+    """A share as a percentage with one decimal (0.0275 -> `2.8 %`)."""
+    return real_text(Float64(Int(x * 1000 + 0.5)) / 10) + " %"
+
+
+def _fnv(v: List[Int]) -> UInt64:
+    """FNV-1a over a run's drops: the Chrome check compares it with the native number in tests/editor_table_sim.mojo."""
+    var h = UInt64(14695981039346656037)
+    for x in v:
+        h = (h ^ UInt64(x)) * 1099511628211
+    return h
+
+
+def _kills_text(n: Int) -> String:
+    return ("超過 " + String(SIM_CAP)) if n > SIM_CAP else String(n) + " 次"
+
 struct EditorMode(GameMode):
     var ed: Editor
     var journal: Journal
@@ -614,6 +636,12 @@ struct EditorMode(GameMode):
     var schema_pick_id: Int  # then the .schema request
     var table_picked: String  # the picked table's path and SHA-256 (`data/<name>.table <sha>`), until its schema comes
     var table_wait: Int  # a `table_open` was asked with this many tables open: the page shows the new one when it runs
+    var table_pct_field: Int  # 看成 %: this column's numbers are also shown as a share of the column's sum, -1 none
+    var table_sim_runs: Int  # 1000, 10000 or 100000
+    var table_sim: LootSim  # the last run of 執行 (runs 0: none yet)
+    var table_sim_key: String  # what it was run on: table, field, entry and the table's state
+    var table_sim_ms: Float64
+    var table_seq: List[Int]  # TM_SEQ: the entries a run dropped
     var text_typed: List[Int]  # code points committed since the last frame (`text_input`), given to the first `Ui` frame
     var text_preedit: String  # the IME's composition
     var text_cursor: Int
@@ -748,6 +776,12 @@ struct EditorMode(GameMode):
         self.schema_pick_id = -1
         self.table_picked = String()
         self.table_wait = -1
+        self.table_pct_field = -1
+        self.table_sim_runs = 10000
+        self.table_sim = LootSim()
+        self.table_sim_key = String()
+        self.table_sim_ms = 0
+        self.table_seq = List[Int]()
         self.sheet_scroll = ScrollState()
         self.sheet_rows = List[Rect]()
         self.sheet_buttons = List[Rect]()
@@ -2855,13 +2889,15 @@ struct EditorMode(GameMode):
             self.table_mode = TM_LIST
         self._table_refresh()
         var view = self.table_view.copy()
-        if self.table_mode == TM_CELL and (view.entry(self.table_entry) < 0 or self.table_field >= view.fields()):
+        if self.table_mode >= TM_CELL and (view.entry(self.table_entry) < 0 or self.table_field >= view.fields()):
             self.table_mode = TM_GRID  # the entry went away
         var mode = self.table_mode  # a tap changes self.table_mode: the rows after it still belong to this frame's page
         var nf = view.fields()
         var head = String()  # in the tab row: a landscape phone has 320 dp of panel height, every row of it is a table row
         if mode == TM_LIST:
             head = "資料表 · " + String(len(self.ed.tables)) + " 個"
+        elif mode == TM_SIM or mode == TM_SEQ:
+            head = "模擬 " + self.table_entry + " 掉落 · 權重 " + view.schema.fields[self.table_field].name
         elif mode == TM_GRID:
             head = view.name + " · " + String(len(self.table_order)) + "/" + String(len(view.ids)) + " 列 · " + String(view.bad_cells) + " 格有問題"
         else:
@@ -2964,6 +3000,12 @@ struct EditorMode(GameMode):
             var ay = hy + bh + gap
             var area = Rect(c.x, ay, c.w, max(by - gap - ay, Float32(0)))
             var n = len(self.table_order)
+            var pct_sum = 0.0  # 看成 %: the column's sum over every entry (not only the listed ones)
+            if self.table_pct_field >= self.table_col and self.table_pct_field < self.table_col + 2 and self.table_pct_field < nf:
+                for e2 in range(len(view.ids)):
+                    var c2 = view.cell(e2, self.table_pct_field)
+                    if c2.has_num and c2.error.byte_length() == 0:
+                        pct_sum += c2.num
             var top = self.ui.begin_scroll(area, self.table_scroll, Float32(n) * row)
             var first = max(Int((area.y - top) / row) - 1, 0)
             var stop = min(n, first + Int(area.h / row) + 3)
@@ -2984,7 +3026,10 @@ struct EditorMode(GameMode):
                     var cr = Rect(c.x + idw + gap + Float32(j) * (cw + gap), y, cw, row - 4 * k)
                     var cell = view.cell(e, f)
                     self.table_rows.append(cr)
-                    if self.ui.button(cr, cell.text):
+                    var shown_text = cell.text
+                    if f == self.table_pct_field and cell.has_num and cell.error.byte_length() == 0 and pct_sum > 0:
+                        shown_text += " · " + _pct(cell.num / pct_sum)
+                    if self.ui.button(cr, shown_text):
                         self._commit_text_draft()
                         self.table_entry = view.ids[e]
                         self.table_field = f
@@ -3024,6 +3069,9 @@ struct EditorMode(GameMode):
                         self.table_mode = TM_LIST
                         self.table_scroll = ScrollState()
                     self._log_click("table " + names[b])
+            return
+        if mode == TM_SIM or mode == TM_SEQ:
+            self._table_sim_page(lay, view, mode)
             return
         # TM_CELL
         var e = view.entry(self.table_entry)
@@ -3089,6 +3137,12 @@ struct EditorMode(GameMode):
         if fd.optional:
             quick.append("none")
             sends.append("none")
+        if fd.kind == K_INT or fd.kind == K_REAL:  # the column as a whole (not a value: no command)
+            quick.append("不看 %" if self.table_pct_field == f else "看成 %")
+            sends.append("#pct")
+        if fd.kind == K_INT:
+            quick.append("模擬掉落")
+            sends.append("#sim")
         var qy = fr.y + bh + gap
         var area = Rect(c.x, qy, c.w, max(by - gap - qy, Float32(0)))
         var per = 2 if len(quick) <= 2 else 3
@@ -3098,8 +3152,15 @@ struct EditorMode(GameMode):
         for i in range(len(quick)):
             var r = Rect(c.x + Float32(i % per) * (qw + gap), top + Float32(i // per) * row, qw, row - 4 * k)
             self.table_buttons.append(r)
-            if self.ui.button(r, quick[i], not busy and sends[i] != cell.text):
-                self._table_ask("table_set " + view.name + " " + self.table_entry + " " + fd.name + " " + sends[i])
+            var view_only = sends[i].startswith("#")
+            if self.ui.button(r, quick[i], view_only or (not busy and sends[i] != cell.text)):
+                if sends[i] == "#pct":
+                    self.table_pct_field = -1 if self.table_pct_field == f else f
+                elif sends[i] == "#sim":
+                    self.table_mode = TM_SIM
+                    self.table_scroll = ScrollState()
+                else:
+                    self._table_ask("table_set " + view.name + " " + self.table_entry + " " + fd.name + " " + sends[i])
                 self._log_click("table quick " + quick[i])
         self.ui.end_scroll()
         var q = (c.w - gap) / 2
@@ -3118,6 +3179,123 @@ struct EditorMode(GameMode):
             self._commit_text_draft()
             self.table_mode = TM_GRID
             self._log_click("table back")
+
+    def _sim_weights(self, view: TableView) -> Tuple[List[Int], String]:
+        """The column of the cell's field as integer weights, one per entry in file order; or why it cannot be."""
+        var w = List[Int]()
+        var f = self.table_field
+        for e in range(len(view.ids)):
+            var c = view.cell(e, f)
+            if not c.has_num or c.error.byte_length() > 0 or c.num < 0 or Float64(Int(c.num)) != c.num:
+                return (List[Int](), view.ids[e] + " 的 " + view.schema.fields[f].name + " 不是 0 以上的整數")
+            w.append(Int(c.num))
+        return (w^, String())
+
+    def _table_sim_page(mut self, lay: A2Layout, view: TableView, mode: Int) raises:
+        """模擬掉落 (step 14b, T37): the cell's column read as drop weights, the cell's entry as the drop; 1000, 1 萬 or 10 萬
+        runs of kills until it drops, rolled as ludens-core `LootTable.roll` rolls (editor/table_sim.mojo), from a fixed
+        seed. The page lists the chance of one kill, the mean, the median, 90 % and the worst 1 % (99 %); 最差 1 % shows
+        that run drop by drop. A view: nothing is changed or journaled."""
+        var k = lay.k
+        var c = lay.content
+        var gap = 6 * k
+        var bh = 56 * k
+        var row = (ROW_DP + 4) * k
+        var by = c.y + c.h - bh
+        var e = view.entry(self.table_entry)
+        var wv = self._sim_weights(view)
+        var weights = wv[0].copy()
+        var key = self.table_view_key + "/" + String(self.table_field) + "/" + self.table_entry + "/" + String(self.table_sim_runs)
+        if self.table_sim.runs > 0 and key != self.table_sim_key:
+            self.table_sim = LootSim()  # the table or the choice changed: the numbers are stale
+        if mode == TM_SEQ:
+            var labels = List[String]()
+            for i in range(len(self.table_seq)):
+                labels.append("第 " + String(i + 1) + " 次：" + view.ids[self.table_seq[i]] + (" ← 掉了" if self.table_seq[i] == e else String()))
+            var area = Rect(c.x, c.y, c.w, max(by - gap - c.y, Float32(0)))
+            var top = self.ui.begin_scroll(area, self.table_scroll, Float32(len(labels)) * row)
+            var first = max(Int((area.y - top) / row) - 1, 0)
+            var stop = min(len(labels), first + Int(area.h / row) + 3)
+            for i in range(first, stop):
+                var r = Rect(c.x, top + Float32(i) * row, c.w, row - 4 * k)
+                self.table_rows.append(r)
+                self.ui.label(r, labels[i])
+            self.ui.end_scroll()
+            var back = Rect(c.x, by, c.w, bh)
+            self.table_buttons.append(back)
+            if self.ui.button(back, "返回"):
+                self.table_mode = TM_SIM
+                self.table_scroll = ScrollState()
+                self._log_click("table seq back")
+            return
+        var total = 0
+        for w in weights:
+            total += w
+        var line = String()
+        if len(weights) == 0:
+            line = wv[1]
+        elif weights[e] == 0 or total == 0:
+            line = self.table_entry + " 的權重是 0：不會掉"
+        else:
+            line = "每次 " + _pct(Float64(weights[e]) / Float64(total)) + "（" + String(weights[e]) + " / " + String(total) + "）"
+        self.ui.label(Rect(c.x, c.y, c.w, 26 * k), line)
+        var y = c.y + 26 * k + gap
+        var counts = List[Int]()
+        counts.append(1000)
+        counts.append(10000)
+        counts.append(100000)
+        var names = List[String]()
+        names.append("1000 次")
+        names.append("1 萬次")
+        names.append("10 萬次")
+        var q = (c.w - 3 * gap) / 4
+        for i in range(3):
+            var r = Rect(c.x + Float32(i) * (q + gap), y, q, bh)
+            self.table_buttons.append(r)
+            var label = ("* " if counts[i] == self.table_sim_runs else String()) + names[i]
+            if self.ui.button(r, label):
+                self.table_sim_runs = counts[i]
+                self._log_click("table sim runs " + String(counts[i]))
+        var run = Rect(c.x + 3 * (q + gap), y, q, bh)
+        self.table_buttons.append(run)
+        var can = len(weights) > 0 and weights[e] > 0
+        if self.ui.button(run, "執行", can and (self.table_sim.runs == 0 or self.table_sim.finished())):
+            self.table_sim = loot_sim_start(weights, e, self.table_sim_runs, SIM_SEED)
+            self.table_sim_ms = 0
+            self.table_sim_key = self.table_view_key + "/" + String(self.table_field) + "/" + self.table_entry + "/" + String(self.table_sim_runs)
+            self._log_click("table sim run")
+        y += bh + gap
+        if self.table_sim.runs > 0 and not self.table_sim.finished():
+            var t0 = perf_counter_ns()
+            self.table_sim.step(SIM_FRAME_DRAWS)
+            self.table_sim_ms += Float64(perf_counter_ns() - t0) / 1e6
+            self.ui.label(Rect(c.x, y, c.w, 26 * k), "模擬中 " + String(self.table_sim.done) + " / " + String(self.table_sim.runs))
+        elif self.table_sim.runs > 0:
+            # the worst 1 % first, as the one button; the rest as 26 dp lines: a 390 dp landscape panel has room for both
+            var s = self.table_sim.copy()
+            var wr = Rect(c.x, y, c.w, bh)
+            self.table_rows.append(wr)
+            if self.ui.button(wr, "最差 1 %：" + _kills_text(s.percentile(0.99)) + "（看這一次）", s.worst_run >= 0):
+                self.table_seq = loot_sequence(weights, SIM_SEED, s.worst_run, s.kills[s.worst_run])
+                self.table_mode = TM_SEQ
+                self.table_scroll = ScrollState()
+                self._log_click("table sim worst")
+            var lines = List[String]()
+            lines.append("一半的人 " + _kills_text(s.percentile(0.5)) + " 內 · 90 % 的人 " + _kills_text(s.percentile(0.9)) + " 內")
+            lines.append("平均 " + real_text(Float64(Int(s.mean * 10 + 0.5)) / 10) + " 次 · " + String(s.runs) + " 次模擬 · " + real_text(Float64(Int(self.table_sim_ms * 10 + 0.5)) / 10) + " ms")
+            if s.capped > 0:
+                lines.append(String(s.capped) + " 次超過 " + String(SIM_CAP) + " 次還沒掉")
+            var ly = y + bh + gap
+            for i in range(len(lines)):
+                var lr = Rect(c.x, ly + Float32(i) * 26 * k, c.w, 26 * k)
+                self.table_rows.append(lr)
+                self.ui.label(lr, lines[i])
+        var back = Rect(c.x, by, c.w, bh)
+        self.table_buttons.append(back)
+        if self.ui.button(back, "返回"):
+            self.table_mode = TM_CELL
+            self.table_scroll = ScrollState()
+            self._log_click("table sim back")
 
     def export_table(mut self) raises:
         """匯出: the shown table's `.table` with the edited cells written in (comments and order kept)."""
@@ -3732,7 +3910,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == PG_FILTER else "false")
         out += String(',"heat_open":') + ("true" if self.page == PG_HEAT else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"table_open":') + ("true" if self.page == PG_TABLE else "false") + String(',"table_mode":') + String(self.table_mode) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"table_open":') + ("true" if self.page == PG_TABLE else "false") + String(',"table_mode":') + String(self.table_mode) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')

@@ -604,11 +604,12 @@ if (touchScript) {
   let weaponsTable = 'ludens-table 1 schema 1\n# 600 weapons\n';
   for (let i = 0; i < 600; i++) {
     const p = `weapons.w${String(i).padStart(3, '0')}.`;
-    weaponsTable += `${p}name = "${i % 7 === 0 ? '劍 ' : 'item '}${i}"\n${p}kind = ${kinds[i % 5]}\n${p}damage = ${i < 3 ? 250 : (i * 37) % 101}\n`;
+    weaponsTable += `${p}name = "${i % 7 === 0 ? '劍 ' : 'item '}${i}"\n${p}kind = ${kinds[i % 5]}\n${p}damage = ${i < 3 ? 250 : (i * 37) % 101}\n${p}weight = ${i % 10 + 1}\n`;
   }
   const weaponsSchema = 'ludens-schema 1\nweapons.schema.version = 1\nweapons.schema.name.kind = string\nweapons.schema.name.default = ""\n' +
     'weapons.schema.kind.kind = enumeration\nweapons.schema.kind.values = sword bow axe spear staff\nweapons.schema.kind.default = sword\n' +
-    'weapons.schema.damage.kind = integer\nweapons.schema.damage.required = true\nweapons.schema.damage.min = 0\nweapons.schema.damage.max = 100\n';
+    'weapons.schema.damage.kind = integer\nweapons.schema.damage.required = true\nweapons.schema.damage.min = 0\nweapons.schema.damage.max = 100\n' +
+    'weapons.schema.weight.kind = integer\nweapons.schema.weight.min = 0\nweapons.schema.weight.default = 1\n';
   writeFileSync(`${prefix}_weapons.table`, weaponsTable); // editor_web_check.py puts both under data/ for `ludens-core script`
   writeFileSync(`${prefix}_weapons.schema`, weaponsSchema);
   await js(`window.__saved = null; window.__open = ${JSON.stringify(weaponsTable)}; window.__openName = 'weapons.table'; 1`);
@@ -639,9 +640,9 @@ if (touchScript) {
   c = await tap(...mid(tb[tb.length - 3])); // 只看問題
   if (!(await settle(`window.game.state().ui.table_listed === 3`))) problems.push(`table: 只看問題 lists ${(await state()).ui.table_listed}, want 3`);
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[c.ui.rects.table_buttons.length - 4])); // 欄 >: kind and damage (3 fields)
+  c = await tap(...mid(c.ui.rects.table_buttons[c.ui.rects.table_buttons.length - 4])); // 欄 >: damage and weight (4 fields)
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_rows[2])); // the first row's damage (250)
+  c = await tap(...mid(c.ui.rects.table_rows[1])); // the first row's damage (250)
   if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table: a tap on a cell did not open it');
   c = await state();
   c = await tap(...mid(c.ui.rects.table_buttons[0])); // -: back into the range (100)
@@ -662,6 +663,25 @@ if (touchScript) {
   if (await js('window.__savedName') !== 'weapons.table' || !exported.includes('weapons.w000.damage = 100\n') || !exported.startsWith('ludens-table 1 schema 1\n# 600 weapons\n'))
     problems.push(`table: exported ${await js('window.__savedName')}, ${exported.length} bytes`);
   console.log(`table: ${JSON.stringify(tableLines)}, exported ${exported.length} bytes`);
+  // step 14b: w002's weight column as drop weights, 1000 runs from seed 1: the numbers tests/editor_table_sim.mojo gets natively
+  c = await tap(...mid(c.ui.rects.table_rows[4])); // w002's weight (rows are listed by damage, so w002 is second)
+  if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table sim: the weight cell did not open');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_buttons[3])); // -, +, 看成 %, 模擬掉落
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 1000 次
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_buttons[3])); // 執行
+  if (!(await settle(`window.game.state().ui.table_sim_p99 >= 0`))) problems.push('table sim: 1000 runs did not finish');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_rows[0])); // 最差 1 %
+  if (!(await settle(`window.game.state().ui.table_mode === 4`))) problems.push('table sim: 最差 1 % did not show the run');
+  c = await state();
+  if (c.ui.table_entry !== 'w002') problems.push(`table sim: opened ${c.ui.table_entry}, not w002`);
+  if (c.ui.table_sim_p99 !== 4650 || c.ui.table_sim_worst !== 114 || c.ui.table_seq_fnv !== '12465064226923101748')
+    problems.push(`table sim: 99 % ${c.ui.table_sim_p99}, run ${c.ui.table_sim_worst}, sequence ${c.ui.table_seq_fnv}; native 4650, 114, 12465064226923101748`);
+  await shot('table_sim');
+  console.log(`table sim: 99 % ${c.ui.table_sim_p99} kills, worst run ${c.ui.table_sim_worst}, sequence fnv ${c.ui.table_seq_fnv}`);
   c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);

@@ -604,8 +604,20 @@ scene file keeps `table.<name>` and `table_value.<name>.<entry>.<field>` rows, `
 SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the 熱點 chip used to do nothing over the 事件表 or 曲線
 page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–18 ms, a sort 0.12 ms, `table_set` 10 ms a line),
 `editor_layout` 504 checks: a frame with the 600-entry table open 0.12 ms once parsed, 3 whole rows on a 390 dp landscape phone,
-1500 taps on the page then every step undone. Not done: formulas, the drop simulation and the save-time checks (steps 14b, 14c),
-editing list elements (a list cell shows its count), a table the scene's assets reference.
+1500 taps on the page then every step undone. Not done: formulas and the save-time checks (step 14c), editing list elements
+(a list cell shows its count), a table the scene's assets reference.
+
+Step 14b, the drop simulation (#10; `editor/table_sim.mojo`, docs [data-tables.md](docs/data-tables.md) "Drop simulation"): an
+integer cell's page has 看成 % (the column shows each row's share of the column total) and 模擬掉落: the column is a loot table's
+weights, the cell's row the wanted drop, and 1000, 1 萬 or 10 萬 runs from seed 1 count the kills until it drops. The page shows the
+worst 1 % first, as a button that lists that run drop by drop, then half the players and 90 %, the mean and the time. The draws are
+core `LootTable.roll`'s (`scheduler.rng` Pcg32, two `next_u32` a draw) with a binary search in place of the linear walk; a run
+stops at 100000 kills and is counted as not dropped. The simulation runs 100000 draws a frame, changes no table and writes no
+journal line; a refused value in the column turns 執行 off, and an edit drops the old numbers. Measured: `editor_table_sim` 14
+checks (draws equal to `LootTable.roll` for 600 entries x 50 runs x 200 draws; a 10 % drop over 10000 runs gives 7 / 22 / 43 kills
+at 50 / 90 / 99 %, the geometric distribution 7 / 22 / 44; a 0.12 % drop 3707 at 99 %, the distribution 3728),
+`editor_layout` (10000 runs of a 0.12 % drop over 61 frames, the slowest frame 9.2 ms native with asserts), and the Chrome check
+gets wasm64's numbers equal to native (w002 of its 600-row table, 1000 runs: 99 % at 4650 kills, run 114, the same drops).
 
 ## Build and run
 
