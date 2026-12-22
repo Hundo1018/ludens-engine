@@ -24,6 +24,7 @@ from editor.editor_mode import (
     MAT_BUTTONS, MAT_COLOR_MINUS, MAT_DELETE, MAT_KIND, MAT_LAYER_MINUS, MAT_NEW, MAT_NEXT, MAT_PREV, MAT_ROUGH_MINUS,
 )
 from editor.editor_mode import EditorMode, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_PAGES, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
+from editor.editor_mode import PG_CURVE, PG_FILTER, PG_GRAPH, PG_HEAT, PG_HELP, PG_MERGE, PG_SHEET, PG_TABLE, PG_TABS
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash, scene_text_of
 from editor.builtin import body_field, body_value
@@ -37,6 +38,7 @@ from editor.curve_view import PlotView, fit_view, to_plot
 from editor.command import StandardGraphs
 from editor.graph_view import param_value, source_text
 from editor.sheet_edit import sheet_event_count, sheet_lines
+from editor.table_sim import geometric_percentile
 from game.dialogue_text import parse as parse_dialogue
 from gameplay.flow import Flags
 from editor.scene_text import sheet_with_handles
@@ -590,7 +592,7 @@ def chrome_module(mut c: Check) raises:
     # the filter
     var f = center(r.mode.layout.top[TOP_FILTER])
     r.tap(f[0], f[1])
-    c.ok(r.mode.panel_open and r.mode.filter_open, "篩選: the filter in the panel")
+    c.ok(r.mode.panel_open and r.mode.page == PG_FILTER, "篩選: the filter in the panel")
     var cc = r.mode.layout.content
     var bw = (cc.w - min(Float32(64), cc.w / 4)) / 3
     var name_w = min(Float32(64), cc.w / 4)
@@ -687,7 +689,7 @@ def curve_module(mut c: Check) raises:
     c.ok(r.mode.pop == POP_PAGES, "更多 > 草稿與說明… > 編輯頁… lists the pages")
     at = row_at(r, 0)
     r.tap(at[0], at[1])
-    c.ok(r.mode.curve_open and r.mode.panel_open and not r.mode.help_open, "…> 曲線 opens the curve page")
+    c.ok(r.mode.page == PG_CURVE and r.mode.panel_open and r.mode.page != PG_HELP, "…> 曲線 opens the curve page")
     r.frames(2)
     c.ok(len(r.mode.curve_rects) == 9, "the page drew its 8 buttons and the plot")
     var k = r.mode.layout.k
@@ -755,14 +757,14 @@ def curve_module(mut c: Check) raises:
     # a point a million kilometres away: the page still draws and the other points stay pickable
     _ = r.mode.line("curve_add 1000000000000 0 5")
     r.frames(2)
-    c.ok(len(r.mode.ed.curve) == 4 and r.mode.curve_open, "a point at 1e12 m: the page stays open")
+    c.ok(len(r.mode.ed.curve) == 4 and r.mode.page == PG_CURVE, "a point at 1e12 m: the page stays open")
     var v = fit_view(r.mode.ed.curve, plot)
     c.ok(v.px_per_m > 0 and v.px_per_m < 1e9, "the view ignores the far point (" + String(v.px_per_m) + " px/m)")
     var p0 = to_plot(v, plot, r.mode.ed.curve[3])
     c.ok(p0[0] >= plot.x and p0[0] <= plot.x + plot.w and p0[1] >= plot.y and p0[1] <= plot.y + plot.h, "the far point is drawn on the plot's edge")
     # Esc and the 關 button close it; a second open from the menu toggles
     r.key("Escape")
-    c.ok(not r.mode.curve_open and not r.mode.panel_open, "Esc closes the page")
+    c.ok(r.mode.page != PG_CURVE and not r.mode.panel_open, "Esc closes the page")
     # a storm of taps over the page: nothing raises, every undo still works
     var m = Run()
     m.frames(2)
@@ -807,7 +809,7 @@ def graph_module(mut c: Check) raises:
     r.tap(at[0], at[1])
     at = row_at(r, 1)
     r.tap(at[0], at[1])
-    c.ok(r.mode.graph_open and r.mode.panel_open and not r.mode.curve_open and r.mode.graph_mode == 0, "…> 節點圖 opens the graph page on its list")
+    c.ok(r.mode.page == PG_GRAPH and r.mode.panel_open and r.mode.page != PG_CURVE and r.mode.graph_mode == 0, "…> 節點圖 opens the graph page on its list")
     r.frames(2)
     var k = r.mode.layout.k
     # no type yet: 加節點 is off, 選類型 lists the types
@@ -1319,11 +1321,11 @@ def heat_module(mut c: Check) raises:
     r.frames(2)
     var st = center(r.mode.layout.status)
     r.tap(st[0], st[1])
-    c.ok(r.mode.panel_open and r.mode.heat_open and drawn_has(r, "試玩時才有物理接觸"), "the status chip opens 熱點; before play: no contacts")
+    c.ok(r.mode.panel_open and r.mode.page == PG_HEAT and drawn_has(r, "試玩時才有物理接觸"), "the status chip opens 熱點; before play: no contacts")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
     r.frames(120)
-    c.ok(r.mode.ed.playing and r.mode.heat_open and r.mode.heat_groups >= 1 and len(r.mode.heat_rects) >= 1, "playing 120 frames: " + String(r.mode.heat_groups) + " groups shown")
+    c.ok(r.mode.ed.playing and r.mode.page == PG_HEAT and r.mode.heat_groups >= 1 and len(r.mode.heat_rects) >= 1, "playing 120 frames: " + String(r.mode.heat_groups) + " groups shown")
     c.ok(r.mode.physics_ms() > 0 and r.mode.seg_mean(3) > 0 and drawn_has(r, "物理") and drawn_has(r, "ms（30 幀平均）"), "physics and controls measured (" + String(r.mode.physics_ms()) + " / " + String(r.mode.seg_mean(3)) + " ms)")
     var rep = heat_report(r.mode.ed.world)
     var g0 = rep.groups[0].bodies.copy()
@@ -1343,9 +1345,15 @@ def heat_module(mut c: Check) raises:
     c.ok(abs(tg[0] - rep.groups[0].center[0]) < 1e-6 and abs(tg[1] - rep.groups[0].center[1]) < 1e-6, "the camera turns to the group's center")
     c.ok(r.mode.ed.world.hash() == h0, "picking a group changes nothing in the world")
     r.tap(st[0], st[1])
-    c.ok(not r.mode.heat_open and r.mode.panel_open, "the status chip again: back to the tabs")
+    c.ok(r.mode.page != PG_HEAT and r.mode.panel_open, "the status chip again: back to the tabs")
     r.tap(play[0], play[1])
     c.ok(not r.mode.ed.playing, "停止")
+    _open_sheet(r)
+    r.tap(st[0], st[1])
+    c.ok(r.mode.page == PG_HEAT and r.mode.panel_open and drawn_has(r, "試玩時才有物理接觸"),
+        "the status chip over the 事件表 page shows 熱點 (it used to stay on the sheet)")
+    r.tap(st[0], st[1])
+    c.ok(r.mode.page == PG_TABS and r.mode.panel_open, "and again: the tabs")
 
 
 def big_heat(mut c: Check) raises:
@@ -1356,13 +1364,14 @@ def big_heat(mut c: Check) raises:
     _ = r.mode.line("play")
     _ = r.mode.line("tick 3")
     r.mode.panel_open = True
-    r.mode.heat_open = True
+    r.mode.page = PG_HEAT
     r.mode.frozen = True
     r.frames(2)
     var t0 = perf_counter_ns()
     r.frames(10)
     var with_heat = Float64(perf_counter_ns() - t0) / 1e6 / 10
-    r.mode.heat_open = False
+    if r.mode.page == PG_HEAT:
+        r.mode.page = PG_TABS
     r.frames(2)
     var t1 = perf_counter_ns()
     r.frames(10)
@@ -1788,7 +1797,7 @@ def draft_module(mut c: Check) raises:
     for i in range(300):
         junk.append(UInt8(i % 251))
     a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "junk" + DRAFT_SUFFIX, junk^))
-    c.ok(scene_hash(a.mode.ed) == sa and not a.mode.merge_open, "not a draft: refused, the scene as before")
+    c.ok(scene_hash(a.mode.ed) == sa and a.mode.page != PG_MERGE, "not a draft: refused, the scene as before")
     # A merges B's draft: different boxes, no conflict, both moves in
     _draft_row(a, 1)
     reqs = a.mode.file_requests()
@@ -1796,7 +1805,7 @@ def draft_module(mut c: Check) raises:
     a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, name, data.copy()))
     var ms = Float64(perf_counter_ns() - t0) / 1e6
     a.frames(2)
-    c.ok(not a.mode.merge_open and abs(_x_of(a, 0) + 7.0) < 1e-6 and abs(_x_of(a, 1) - 7.0) < 1e-6,
+    c.ok(a.mode.page != PG_MERGE and abs(_x_of(a, 0) + 7.0) < 1e-6 and abs(_x_of(a, 1) - 7.0) < 1e-6,
         "merged in " + String(ms) + " ms with no conflict: box 0 at " + String(_x_of(a, 0)) + " (A), box 1 at " + String(_x_of(a, 1)) + " (B)")
     c.ok(a.mode.ed.edits >= 2, "the merge counts as an edit: the autosave will take it (edits " + String(a.mode.ed.edits) + ")")
     # the same box moved on both sides: one conflict, the panel, swap, 套用
@@ -1814,7 +1823,7 @@ def draft_module(mut c: Check) raises:
     reqs = a2.mode.file_requests()
     a2.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "x" + DRAFT_SUFFIX, d2^))
     a2.frames(2)
-    c.ok(a2.mode.merge_open and len(a2.mode.merge.conflicts) == 1 and abs(_x_of(a2, 0) - 3.0) < 1e-6, "same box moved on both sides: the panel lists 1 conflict, the scene is still A's")
+    c.ok(a2.mode.page == PG_MERGE and len(a2.mode.merge.conflicts) == 1 and abs(_x_of(a2, 0) - 3.0) < 1e-6, "same box moved on both sides: the panel lists 1 conflict, the scene is still A's")
     var row = center(a2.mode.merge_rects[0])
     a2.tap(row[0], row[1])
     c.ok(a2.mode.merge_take[0], "tap a conflict: it takes the other side's rows")
@@ -1827,7 +1836,7 @@ def draft_module(mut c: Check) raises:
     var apply_r = center(a2.mode.merge_rects[n - 4])
     a2.tap(apply_r[0], apply_r[1])
     a2.frames(2)
-    c.ok(not a2.mode.merge_open and abs(_x_of(a2, 0) - 9.0) < 1e-6, "套用: box 0 at " + String(_x_of(a2, 0)) + " (theirs)")
+    c.ok(a2.mode.page != PG_MERGE and abs(_x_of(a2, 0) - 9.0) < 1e-6, "套用: box 0 at " + String(_x_of(a2, 0)) + " (theirs)")
     # refused while playing
     var pl = center(a2.mode.layout.rail_buttons[RAIL_PLAY])
     a2.tap(pl[0], pl[1])
@@ -1952,7 +1961,7 @@ def sheet_module(mut c: Check) raises:
     var r = Run()
     r.frames(2)
     _open_sheet(r)
-    c.ok(r.mode.sheet_open and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "事件表 opens its list page with one button (加事件)")
+    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "事件表 opens its list page with one button (加事件)")
     c.ok(r.mode.sheet_buttons[0].h >= 56 * r.mode.layout.k - 0.5, "加事件 is at least 56 dp tall")
     var steps = len(r.mode.ed.order)
     var add = center(r.mode.sheet_buttons[0])
@@ -2017,7 +2026,7 @@ def dialogue_module(mut c: Check) raises:
     at = row_at(r, 3)
     r.tap(at[0], at[1])  # 對話, the fourth row of 編輯頁…
     r.frames(2)
-    c.ok(r.mode.sheet_open and r.mode.sheet_doc == 1 and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "對話 opens the dialogue's list page with one button (加區段)")
+    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_doc == 1 and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "對話 opens the dialogue's list page with one button (加區段)")
     var steps = len(r.mode.ed.order)
     var add = center(r.mode.sheet_buttons[0])
     r.tap(add[0], add[1])
@@ -2081,6 +2090,349 @@ def dialogue_module(mut c: Check) raises:
     r.mode.open_sheet(0)
     r.frames(2)
     c.ok(r.mode.sheet_doc == 0 and len(r.mode.sheet_rows) == 0, "事件表 shows the (empty) event sheet, not the dialogue")
+
+
+def _w_kind(i: Int) -> String:
+    var m = i % 5
+    if m == 0:
+        return "sword"
+    elif m == 1:
+        return "bow"
+    elif m == 2:
+        return "axe"
+    elif m == 3:
+        return "spear"
+    return "staff"
+
+
+def _w_schema() -> String:
+    """The weapons schema of tests/editor_table.mojo (14 fields: every scalar kind, a vector, a list)."""
+    var s = String("ludens-schema 1\nweapons.schema.version = 1\n")
+    s += "weapons.schema.name.kind = string\nweapons.schema.name.default = \"\"\n"
+    s += "weapons.schema.kind.kind = enumeration\nweapons.schema.kind.values = sword bow axe spear staff\nweapons.schema.kind.default = sword\n"
+    s += "weapons.schema.damage.kind = integer\nweapons.schema.damage.required = true\nweapons.schema.damage.min = 0\nweapons.schema.damage.max = 100\n"
+    s += "weapons.schema.reach.kind = real\nweapons.schema.reach.default = 1\nweapons.schema.reach.min = 0\nweapons.schema.reach.max = 10\n"
+    s += "weapons.schema.speed.kind = real\nweapons.schema.speed.default = 1\nweapons.schema.speed.min = 0.1\nweapons.schema.speed.max = 5\n"
+    s += "weapons.schema.weight.kind = real\nweapons.schema.weight.default = 2\nweapons.schema.weight.min = 0\nweapons.schema.weight.max = 50\n"
+    s += "weapons.schema.price.kind = integer\nweapons.schema.price.default = 10\nweapons.schema.price.min = 0\nweapons.schema.price.max = 100000\n"
+    s += "weapons.schema.rarity.kind = enumeration\nweapons.schema.rarity.values = common rare epic\nweapons.schema.rarity.default = common\n"
+    s += "weapons.schema.two_handed.kind = boolean\nweapons.schema.two_handed.default = false\n"
+    s += "weapons.schema.crit.kind = real\nweapons.schema.crit.default = 0.05\nweapons.schema.crit.min = 0\nweapons.schema.crit.max = 1\n"
+    s += "weapons.schema.level.kind = integer\nweapons.schema.level.default = 1\nweapons.schema.level.min = 1\nweapons.schema.level.max = 60\n"
+    s += "weapons.schema.tint.kind = vector\nweapons.schema.tint.size = 3\nweapons.schema.tint.min = 0\nweapons.schema.tint.max = 1\nweapons.schema.tint.default = 1 1 1\n"
+    s += "weapons.schema.note.kind = string\nweapons.schema.note.optional = true\n"
+    s += "weapons.schema.tags.kind = list\nweapons.schema.tags.of = string\n"
+    return s^
+
+
+def _w_table(bad: Int) -> String:
+    """600 entries; every 7th name has 劍 (86 of them); the first `bad` have damage 250 (out of range)."""
+    var s = String("ludens-table 1 schema 1\n# 600 weapons\n")
+    for i in range(600):
+        var id = "w" + (String("00") if i < 10 else (String("0") if i < 100 else String())) + String(i)
+        var p = "weapons." + id + "."
+        var dmg = (i * 37) % 101
+        if i < bad:
+            dmg = 250
+        s += p + "name = \"" + (String("劍 ") if i % 7 == 0 else String("item ")) + String(i) + "\"\n"
+        s += p + "kind = " + _w_kind(i) + "\n"
+        s += p + "damage = " + String(dmg) + "\n"
+        s += p + "reach = " + String(Float64(i % 10) * 0.5) + "\n"
+        s += p + "price = " + String(i * 13 % 997) + "\n"
+        if i % 3 == 0:
+            s += p + "tags.1 = \"sharp\"\n"
+    return s^
+
+
+def _bytes(s: String) -> List[UInt8]:
+    return List[UInt8](s.as_bytes())
+
+
+def _open_weapons(mut c: Check, mut r: Run, bad: Int) raises:
+    """開資料表: a .table, then its .schema, through the host's file dialog."""
+    var open = center(r.mode.table_buttons[0])
+    r.tap(open[0], open[1])
+    var reqs = r.mode.file_requests()
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == ".table", "開資料表 asks the host for one .table file")
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.table", _bytes(_w_table(bad))))
+    r.frames(2)
+    c.ok(len(r.mode.file_requests()) == 0, "no second dialog without a tap (a browser would refuse it)")
+    r.tap(open[0], open[1])  # now 選 weapons.schema
+    reqs = r.mode.file_requests()
+    c.ok(len(reqs) == 1 and reqs[0].accept == ".schema", "a second tap asks for its .schema")
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.schema", _bytes(_w_schema())))
+    r.frames(2)
+
+
+def table_module(mut c: Check) raises:
+    print("module, step 14a: the data table page")
+    var r = Run()
+    r.frames(2)
+    _more_row(r, 2)
+    var at = row_at(r, 4)
+    r.tap(at[0], at[1])
+    c.ok(r.mode.pop == POP_PAGES, "編輯頁… is open")
+    at = row_at(r, 4)
+    r.tap(at[0], at[1])  # 資料表, the fifth row
+    r.frames(2)
+    c.ok(r.mode.page == PG_TABLE and r.mode.table_mode == 0 and len(r.mode.table_buttons) == 2, "資料表 opens the list page with two buttons")
+    # a cancelled dialog, a wrong file: nothing opens
+    var open = center(r.mode.table_buttons[0])
+    r.tap(open[0], open[1])
+    var reqs = r.mode.file_requests()
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_CANCELLED, String(), List[UInt8]()))
+    r.frames(2)
+    c.ok(len(r.mode.ed.tables) == 0 and len(r.mode.file_requests()) == 0, "a cancelled pick opens nothing and asks for no schema")
+    r.tap(open[0], open[1])
+    reqs = r.mode.file_requests()
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.table", _bytes(_w_table(3))))
+    r.frames(2)
+    r.tap(open[0], open[1])
+    reqs = r.mode.file_requests()
+    r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "armour.schema", _bytes(_w_schema())))
+    r.frames(2)
+    c.ok(len(r.mode.ed.tables) == 0 and r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("not the same table") >= 0,
+        "a schema of another name is refused: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    var steps = len(r.mode.ed.order)
+    var t0 = perf_counter_ns()
+    _open_weapons(c, r, 3)
+    var open_ms = Float64(perf_counter_ns() - t0) / 1e6
+    c.ok(len(r.mode.ed.tables) == 1 and r.mode.table_mode == 1 and len(r.mode.ed.order) == steps + 1, "the pair opens the table as one step and shows it")
+    c.ok(len(r.mode.table_order) == 600 and r.mode.table_view.bad_cells == 3, "600 entries, 3 cells with problems (" + String(r.mode.table_view.bad_cells) + "); open and two frames " + String(open_ms) + " ms")
+    var k = r.mode.layout.k
+    var n = len(r.mode.table_buttons)
+    var small = 0
+    for i in range(n - 5, n):
+        var b = r.mode.table_buttons[i]
+        if b.w < 56 * k - 0.5 or b.h < 56 * k - 0.5:
+            small += 1
+    c.ok(small == 0, "the five bottom buttons are at least 56 x 56 dp (" + String(r.mode.table_buttons[n - 1].w / k) + " dp wide)")
+    var drawn = len(r.mode.table_rows) - 1
+    var whole = 0
+    for i in range(1, len(r.mode.table_rows)):
+        var cr = r.mode.table_rows[i]
+        if cr.y >= r.mode.table_rows[0].y + r.mode.table_rows[0].h and cr.y + cr.h <= r.mode.table_buttons[len(r.mode.table_buttons) - 1].y:
+            whole += 1
+    c.ok(drawn > 0 and drawn < 40 and whole >= 6, "only the rows near the view are drawn: " + String(drawn) + " cells of 1200, " + String(whole // 2) + " whole rows on a 390 dp landscape phone")
+    # a frame with the table open, after the parse is cached
+    t0 = perf_counter_ns()
+    r.frames(10)
+    var frame_ms = Float64(perf_counter_ns() - t0) / 1e7
+    c.ok(frame_ms < 16, "a frame with 600 x 14 open takes " + String(frame_ms) + " ms (parse cached)")
+    # search: 劍
+    var sf = center(r.mode.text_rects[0])
+    r.tap(sf[0], sf[1])
+    r.typed("劍")
+    r.frames(2)
+    c.ok(len(r.mode.table_order) == 86 and r.mode.table_query == "劍", "searching 劍 lists the 86 whose name has it (" + String(len(r.mode.table_order)) + ")")
+    r.key("Backspace")
+    r.frames(2)
+    c.ok(len(r.mode.table_order) == 600, "Backspace clears the search: 600 again")
+    # 欄 >: damage and reach; sort by damage up, then down
+    var right = center(r.mode.table_buttons[len(r.mode.table_buttons) - 4])
+    r.tap(right[0], right[1])
+    r.frames(2)
+    c.ok(r.mode.table_col == 2, "欄 > shows the next two fields (from " + String(r.mode.table_col) + ")")
+    var dh = center(r.mode.table_buttons[0])
+    r.tap(dh[0], dh[1])
+    r.frames(2)
+    var v = r.mode.table_view.copy()
+    c.ok(r.mode.table_sort == 2 and not r.mode.table_desc and v.cell(r.mode.table_order[0], 2).text == "0", "tapping damage sorts up: first is " + v.cell(r.mode.table_order[0], 2).text)
+    r.tap(dh[0], dh[1])
+    r.frames(2)
+    c.ok(r.mode.table_desc and v.cell(r.mode.table_order[0], 2).text == "250", "again sorts down: first is " + v.cell(r.mode.table_order[0], 2).text)
+    # only the problems
+    var bad = center(r.mode.table_buttons[len(r.mode.table_buttons) - 3])
+    r.tap(bad[0], bad[1])
+    r.frames(2)
+    c.ok(len(r.mode.table_order) == 3, "只看問題 lists the 3 entries with a refused cell (" + String(len(r.mode.table_order)) + ")")
+    # a cell: 250 -> 99
+    var cell = center(r.mode.table_rows[1])
+    r.tap(cell[0], cell[1])
+    r.frames(2)
+    c.ok(r.mode.table_mode == 2 and r.mode.table_field == 2, "tapping a cell opens it (" + r.mode.table_entry + ".damage)")
+    var entry = r.mode.table_entry
+    var dash = center(r.mode.table_buttons[0])
+    r.tap(dash[0], dash[1])
+    r.frames(2)
+    var e0 = r.mode.table_view.entry(entry)
+    c.ok(r.mode.table_view.cell(e0, 2).text == "100", "- on 250 (above the max 100) steps back into the range: " + r.mode.table_view.cell(e0, 2).text)
+    r.key("KeyZ", ctrl=True)
+    r.frames(2)
+    var steps2 = len(r.mode.ed.order)
+    var ff = center(r.mode.text_rects[0])
+    r.tap(ff[0], ff[1])
+    r.key("Backspace")
+    r.key("Backspace")
+    r.key("Backspace")
+    r.typed("999")
+    r.key("Enter")
+    r.frames(2)
+    c.ok(len(r.mode.ed.order) == steps2 and len(r.mode.ed.tables[0].keys) == 0, "999 is past the max 100: refused, no step")
+    c.ok(r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("table_set") >= 0, "the page shows why: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    r.tap(ff[0], ff[1])
+    r.key("Backspace")
+    r.key("Backspace")
+    r.key("Backspace")
+    r.typed("99")
+    r.key("Enter")
+    r.frames(2)
+    c.ok(len(r.mode.ed.order) == steps2 + 1 and len(r.mode.ed.tables[0].keys) == 1 and r.mode.table_view.bad_cells == 2, "99 is one table_set step; 2 problems left (" + String(r.mode.table_view.bad_cells) + ")")
+    # -: 98
+    var minus = center(r.mode.table_buttons[0])
+    r.tap(minus[0], minus[1])
+    r.frames(2)
+    var e = r.mode.table_view.entry(entry)
+    c.ok(r.mode.table_view.cell(e, 2).text == "98", "- makes it 98 (" + r.mode.table_view.cell(e, 2).text + ")")
+    # 還原: the file says 250, not legal, so it asks for undo instead
+    var restore = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
+    r.tap(restore[0], restore[1])
+    r.frames(2)
+    c.ok(r.mode.table_view.cell(e, 2).text == "98" and r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("還原") >= 0, "還原 to an illegal file value is not sent: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
+    r.tap(back[0], back[1])
+    r.frames(2)
+    c.ok(r.mode.table_mode == 1 and len(r.mode.table_order) == 2, "返回 to the table: 2 problems listed")
+    # 匯出: the file with the edit written in
+    var ex = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
+    r.tap(ex[0], ex[1])
+    reqs = r.mode.file_requests()
+    var out = String(unsafe_from_utf8=reqs[0].bytes) if len(reqs) == 1 else String()
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and reqs[0].name == "weapons.table" and out.find("weapons." + entry + ".damage = 98\n") >= 0 and out.find("# 600 weapons") >= 0,
+        "匯出 saves weapons.table with the edit written in and the comment kept (" + String(out.byte_length()) + " bytes)")
+    # undo all: back to the file
+    r.key("KeyZ", ctrl=True)
+    r.key("KeyZ", ctrl=True)
+    r.frames(2)
+    c.ok(len(r.mode.ed.tables[0].keys) == 0 and r.mode.table_view.bad_cells == 3, "two Ctrl+Z take both edits back: 3 problems")
+    # 還原 to a legal file value: one table_set back, the edit gone
+    var all = center(r.mode.table_buttons[len(r.mode.table_buttons) - 3])
+    r.tap(all[0], all[1])
+    r.frames(2)
+    var reach = center(r.mode.table_rows[2])  # the first row's reach (legal: 0)
+    r.tap(reach[0], reach[1])
+    r.frames(2)
+    var e4 = r.mode.table_view.entry(r.mode.table_entry)
+    var was = r.mode.table_view.cell(e4, r.mode.table_field).text
+    var m4 = center(r.mode.table_buttons[1])  # +
+    r.tap(m4[0], m4[1])
+    r.frames(2)
+    var moved = r.mode.table_view.cell(e4, r.mode.table_field).text
+    var rs = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
+    r.tap(rs[0], rs[1])
+    r.frames(2)
+    c.ok(moved != was and r.mode.table_view.cell(e4, r.mode.table_field).text == was and len(r.mode.ed.tables[0].keys) == 0,
+        "+ then 還原: " + was + " -> " + moved + " -> " + r.mode.table_view.cell(e4, r.mode.table_field).text + ", no edit left")
+    # the scene file keeps the table and its edits
+    var text = scene_text_of(r.mode.ed)
+    c.ok(text.find("table.weapons = data/weapons.schema ") >= 0, "the scene file names the table's files")
+    # a storm of taps over the page
+    var storm = Run()
+    storm.frames(2)
+    storm.mode.open_table()
+    storm.frames(2)
+    _open_weapons(c, storm, 40)
+    var panel = storm.mode.layout.panel
+    var seed = 12345
+    var t1 = perf_counter_ns()
+    for i in range(1500):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        var x = panel.x + Float32(seed % 1000) / 1000 * panel.w
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        var y = panel.y + Float32(seed % 1000) / 1000 * panel.h
+        storm.tap(x, y, same_frame=(i % 3 == 0))
+        _ = storm.mode.file_requests()
+        if storm.mode.page != PG_TABLE:
+            storm.mode.open_table()
+            storm.frame()
+    var storm_s = Float64(perf_counter_ns() - t1) / 1e9
+    var made = len(storm.mode.ed.order)
+    for _ in range(made + 5):
+        storm.key("KeyZ", ctrl=True)
+    c.ok(len(storm.mode.ed.tables) == 0, "1500 taps (" + String(storm_s) + " s), then " + String(made) + " undos: no table left")
+
+
+def table_sim_module(mut c: Check) raises:
+    print("module, step 14b: 看成 % and 模擬掉落")
+    var r = Run()
+    r.frames(2)
+    r.mode.open_table()
+    r.frames(2)
+    _open_weapons(c, r, 0)
+    var right = center(r.mode.table_buttons[len(r.mode.table_buttons) - 4])
+    r.tap(right[0], right[1])  # damage, reach
+    r.frames(2)
+    var cell = center(r.mode.table_rows[3])  # w001's damage: 37
+    r.tap(cell[0], cell[1])
+    r.frames(2)
+    c.ok(r.mode.table_mode == 2 and r.mode.table_entry == "w001" and r.mode.table_field == 2, "w001.damage is open (" + r.mode.table_entry + ")")
+    var steps = len(r.mode.ed.order)
+    var pct = center(r.mode.table_buttons[2])  # -, +, 看成 %, 模擬掉落
+    r.tap(pct[0], pct[1])
+    r.frames(2)
+    c.ok(r.mode.table_pct_field == 2 and len(r.mode.ed.order) == steps, "看成 % marks the column and changes no table (no step)")
+    var sim = center(r.mode.table_buttons[3])
+    r.tap(sim[0], sim[1])
+    r.frames(2)
+    c.ok(r.mode.table_mode == 3, "模擬掉落 opens the simulation page")
+    var run = center(r.mode.table_buttons[3])  # 1000, 1 萬, 10 萬, 執行
+    r.tap(run[0], run[1])
+    var frames = 0
+    var worst = 0.0
+    while not r.mode.table_sim.finished() and frames < 500:
+        var t0 = perf_counter_ns()
+        r.frame()
+        worst = max(worst, Float64(perf_counter_ns() - t0) / 1e6)
+        frames += 1
+    var s = r.mode.table_sim.copy()
+    var g = geometric_percentile(s.chance, 0.99)
+    c.ok(s.finished() and s.runs == 10000 and abs(s.percentile(0.99) - g) <= g // 20,
+        "1 萬 runs over " + String(frames) + " frames (slowest " + String(worst) + " ms): worst 1 % " + String(s.percentile(0.99)) + " kills, theory " + String(g))
+    c.ok(len(r.mode.ed.order) == steps, "the simulation changes nothing and journals nothing")
+    r.frames(2)
+    var w = center(r.mode.table_rows[0])  # 最差 1 %
+    var bottom = r.mode.table_rows[len(r.mode.table_rows) - 1]
+    c.ok(bottom.y + bottom.h <= r.mode.table_buttons[len(r.mode.table_buttons) - 1].y and r.mode.table_rows[0].h >= 56 * r.mode.layout.k - 0.5,
+        "the results fit above 返回 on a 390 dp landscape phone, the worst 1 % a 56 dp button")
+    r.tap(w[0], w[1])
+    r.frames(2)
+    var seq = r.mode.table_seq.copy()
+    var ent = r.mode.table_view.entry("w001")
+    c.ok(r.mode.table_mode == 4 and len(seq) == s.percentile(0.99) and seq[len(seq) - 1] == ent, "最差 1 % shows that run: " + String(len(seq)) + " drops, w001 last")
+    var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
+    r.tap(back[0], back[1])
+    r.frames(2)
+    back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
+    r.tap(back[0], back[1])
+    r.frames(2)
+    c.ok(r.mode.table_mode == 2, "返回 twice: back on the cell")
+    # an edit makes the numbers stale
+    var plus = center(r.mode.table_buttons[1])
+    r.tap(plus[0], plus[1])
+    r.frames(2)
+    sim = center(r.mode.table_buttons[3])
+    r.tap(sim[0], sim[1])
+    r.frames(2)
+    c.ok(r.mode.table_sim.runs == 0, "after the weight changed (37 -> 38) the old numbers are dropped")
+    # a column with an illegal weight cannot be simulated
+    var bad = Run()
+    bad.frames(2)
+    bad.mode.open_table()
+    bad.frames(2)
+    _open_weapons(c, bad, 2)
+    right = center(bad.mode.table_buttons[len(bad.mode.table_buttons) - 4])
+    bad.tap(right[0], right[1])
+    bad.frames(2)
+    cell = center(bad.mode.table_rows[5])  # w002 (250, refused) is row 3; tap row 3's damage
+    bad.tap(cell[0], cell[1])
+    bad.frames(2)
+    sim = center(bad.mode.table_buttons[3])
+    bad.tap(sim[0], sim[1])
+    bad.frames(2)
+    run = center(bad.mode.table_buttons[3])
+    bad.tap(run[0], run[1])
+    bad.frames(3)
+    c.ok(bad.mode.table_mode == 3 and bad.mode.table_sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
 
 
 def sheet_stress_module(mut c: Check) raises:
@@ -2241,18 +2593,18 @@ def key_module(mut c: Check) raises:
     c.ok(len(r.mode.ed.selection) == 0, "Esc: then the selection goes")
     # help: H, again, and 更多 > 草稿與說明… > 說明
     r.key("KeyH")
-    c.ok(r.mode.help_open and r.mode.panel_open, "H: the 說明 panel")
+    c.ok(r.mode.page == PG_HELP and r.mode.panel_open, "H: the 說明 panel")
     r.frames(2)
     var drawn = r.mode.drawn.count()
     c.ok(drawn > 0, "the 說明 panel draws (" + String(drawn) + " items)")
     r.key("KeyH")
-    c.ok(not r.mode.help_open and not r.mode.panel_open, "H again: closed")
+    c.ok(r.mode.page != PG_HELP and not r.mode.panel_open, "H again: closed")
     _more_row(r, 2)
     var at = row_at(r, 3)
     r.tap(at[0], at[1])
-    c.ok(r.mode.help_open, "更多 > 草稿與說明… > 說明: the same panel")
+    c.ok(r.mode.page == PG_HELP, "更多 > 草稿與說明… > 說明: the same panel")
     r.key("Escape")
-    c.ok(not r.mode.help_open, "Esc closes it")
+    c.ok(r.mode.page != PG_HELP, "Esc closes it")
     # a key is ignored in portrait (the screen only asks to turn the phone)
     var q = Run()
     q.w = 390
@@ -2331,6 +2683,8 @@ def main() raises:
     sheet_module(c)
     sheet_stress_module(c)
     dialogue_module(c)
+    table_module(c)
+    table_sim_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)

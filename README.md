@@ -342,7 +342,7 @@ is back as it was. Redo gives the world hash of the step again.
 `ludens-core` is built for `--target-cpu x86-64` (`scripts/build_core.py` `REFERENCE_CPU`), the target the wasm64 module
 is built like: built for the host CPU, `rotate_body`'s normalization contracted to FMA and the page and the command line
 parted after that line (page `07023df15ea587bf`, native `020df19fc79faa0f`). With it, `ludens run 300` on the demo
-scene gives `4c297ccdb55f7b6b` on any x86-64 machine (`tests/test_build.py`).
+scene gives `d7b4c826c39cf86e` on any x86-64 machine (`tests/test_build.py`).
 
 Measured (2026-12-13): `tests/editor_journal.mojo` 38 checks (each of 7 steps undone and redone to its scene and world
 hash; 20 bad lines refused with nothing changed; a 20-line drag is one line and one undo step; seeks to frames 0, 1, 29,
@@ -590,6 +590,34 @@ a draft or `reload` reads them back. Measured: `editor_dialogue` 28 checks, `edi
 the dialogue page (308 steps, 64 refused, what is left parses) then every step undone to an empty dialogue. Not done: the material graph
 (no node set or compiler for it in the engine; set aside on 2026-12-21), playing the dialogue from the page, a choice target picked from a
 list of sections (it is typed).
+
+Step 14a, the data table page (#10, #119; `editor/table_edit.mojo`, `editor/tables.mojo`, `editor/builtin_table.mojo`, docs
+[data-tables.md](docs/data-tables.md) "In the editor"): 更多 > 草稿與說明… > 編輯頁… > 資料表 edits a game's data tables. 開資料表 asks
+for a `.table`, then the same button (選 `<name>.schema`) for its schema: two taps, because a browser opens a picker only right after a
+tap. A table shows a search field (id and every cell, ASCII case ignored), two value columns at a time (< 欄 / 欄 >) whose heads sort
+up (小到大), down (大到小) and off (numbers as numbers, enumerations in the schema's word order), a red cell where `ludens check` refuses the value, an
+orange bar on an edited cell, 只看問題 and 匯出 (the `.table` with the edits written into their rows, comments and order kept). Only
+the rows near the view are drawn. A cell's page shows its kind, range and error, a text field (Enter sends one `table_set`), the words
+of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); 還原 sends the file's value back
+when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`STEP_TABLE`); the
+scene file keeps `table.<name>` and `table_value.<name>.<entry>.<field>` rows, `ludens` and `reload` read the files back when their
+SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the 熱點 chip used to do nothing over the 事件表 or 曲線
+page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–18 ms, a sort 0.12 ms, `table_set` 10 ms a line),
+`editor_layout` 504 checks: a frame with the 600-entry table open 0.12 ms once parsed, 3 whole rows on a 390 dp landscape phone,
+1500 taps on the page then every step undone. Not done: formulas and the save-time checks (step 14c), editing list elements
+(a list cell shows its count), a table the scene's assets reference.
+
+Step 14b, the drop simulation (#10; `editor/table_sim.mojo`, docs [data-tables.md](docs/data-tables.md) "Drop simulation"): an
+integer cell's page has 看成 % (the column shows each row's share of the column total) and 模擬掉落: the column is a loot table's
+weights, the cell's row the wanted drop, and 1000, 1 萬 or 10 萬 runs from seed 1 count the kills until it drops. The page shows the
+worst 1 % first, as a button that lists that run drop by drop, then half the players and 90 %, the mean and the time. The draws are
+core `LootTable.roll`'s (`scheduler.rng` Pcg32, two `next_u32` a draw) with a binary search in place of the linear walk; a run
+stops at 100000 kills and is counted as not dropped. The simulation runs 100000 draws a frame, changes no table and writes no
+journal line; a refused value in the column turns 執行 off, and an edit drops the old numbers. Measured: `editor_table_sim` 14
+checks (draws equal to `LootTable.roll` for 600 entries x 50 runs x 200 draws; a 10 % drop over 10000 runs gives 7 / 22 / 43 kills
+at 50 / 90 / 99 %, the geometric distribution 7 / 22 / 44; a 0.12 % drop 3707 at 99 %, the distribution 3728),
+`editor_layout` (10000 runs of a 0.12 % drop over 61 frames, the slowest frame 9.2 ms native with asserts), and the Chrome check
+gets wasm64's numbers equal to native (w002 of its 600-row table, 1000 runs: 99 % at 4650 kills, run 114, the same drops).
 
 ## Build and run
 

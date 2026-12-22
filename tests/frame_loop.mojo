@@ -517,15 +517,17 @@ def pace(display_hz: Int, mut c: Check) raises -> Tuple[Int, Float64]:
 def main() raises:
     var c = Check()
 
-    # 1. recorded on main d3a110e (DemoMode.step with its own ticks_due loop) before the move
-    c.ok(demo_by_step(60) == UInt64(9940675386291307844), "demo hash unchanged via step, 60 Hz frames")
+    # 1. step and FrameLoop.advance give one hash per frame rate. The values were recorded on main d3a110e (DemoMode.step
+    # with its own ticks_due loop) and recorded again when deps.lock moved to ludens-core 9380b32 (#326: core 17.100 and
+    # 17.19 change simulation results); step and advance were equal at every rate before and after.
+    c.ok(demo_by_step(60) == UInt64(6587614966521007808), "demo hash unchanged via step, 60 Hz frames")
     var want = List[UInt64]()
-    want.append(9940675386291307844)
-    want.append(12813567853394316733)
-    want.append(886453942746092243)
-    want.append(15142616498814721915)
-    want.append(645383725825566266)
-    want.append(18117445613397088528)
+    want.append(6587614966521007808)
+    want.append(16315261557522507629)
+    want.append(10682632635673765191)
+    want.append(13242197587374249505)
+    want.append(4800324545256138094)
+    want.append(18125663418252287404)
     var rates = [60, 120, 144, 165, 240, 30]
     for i in range(len(rates)):
         c.ok(demo_by_step(rates[i]) == want[i], "demo hash unchanged via step at " + String(rates[i]) + " Hz frames")
@@ -533,7 +535,7 @@ def main() raises:
     var g = DemoMode()
     for f in range(240):
         g.step(Intent(0, 1, 0, 0, f == 10, False, False), 1.0 / 60.0)
-    c.ok(g.hash() == UInt64(15441556404982879535), "the game_same run (app/game_parity.mojo) hash unchanged")
+    c.ok(g.hash() == UInt64(6997783607778246389), "the game_same run (app/game_parity.mojo) hash unchanged")
 
     # 2. a jump pressed in a frame with 0 ticks (144 Hz display, 60 Hz step) is seen by the next tick, once
     var m = Mover()

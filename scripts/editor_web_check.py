@@ -53,6 +53,11 @@ def replay(journal: Path, scene_file: Path | None = None) -> tuple[str, str]:
             shutil.copyfile(scene_file, scene)
         (Path(d) / "assets").mkdir()
         shutil.copyfile(HERO, Path(d) / "assets/hero.glb")  # the file the page picked (`asset_import` reads it from here)
+        (Path(d) / "data").mkdir()
+        for name in ("weapons.table", "weapons.schema"):  # the data table pair the page picked (`table_open`)
+            picked = journal.parent / f"{journal.name.removesuffix('_journal.txt')}_{name}"
+            if picked.exists():
+                shutil.copyfile(picked, Path(d) / "data" / name)
         r = subprocess.run([str(core), "script", str(scene), str(journal), "-o", str(Path(d) / "out.scene")],
                            capture_output=True, text=True, check=False)
         if r.returncode:
