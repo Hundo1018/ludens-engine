@@ -17,6 +17,10 @@ clang = "23.1.7.*"
 lld = "23.1.7.*"
 llvm-tools = "23.1.7.*"
 nodejs = "24.*"
+# `modular` used to bring these two; `max` does not. ffmpeg: scripts/check_webm.py decodes the recorded WebM. pyyaml:
+# scripts/merge_train.py checks the workflows.
+ffmpeg = "8.1.*"
+pyyaml = ">=6"
 # scripts/assets/convert_texture.py resizes with Lanczos; the output bytes are only stable for a fixed Pillow (issue #12).
 pillow = "==13.0.0"
 # `pixi run -e wasm lint` (scripts/lint.py): only bug-finding ruff rules (ruff.toml), and shellcheck.
