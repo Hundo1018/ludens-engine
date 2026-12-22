@@ -9,4 +9,4 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_native  # noqa: E402
 
 if __name__ == "__main__":
-    sys.exit(test_native.main(["editor_command", "editor_journal", "editor_touch", "editor_layout", "editor_hotspot", "editor_report", "editor_draft", "editor_shelf", "editor_material", "editor_ext", "editor_assets", "editor_play", "editor_reload", "editor_curve", "editor_curve_view", "editor_graph", "editor_graph_view", "editor_graph_cmd", "editor_sheet", "editor_dialogue", "editor_table", "editor_table_sim", "editor_cvar", "editor_scene_rows", "eventsheet", "sim_cache_import"]))
+    sys.exit(test_native.main(["editor_command", "editor_journal", "editor_touch", "editor_layout", "editor_hotspot", "editor_report", "editor_draft", "editor_shelf", "editor_material", "editor_ext", "editor_assets", "editor_play", "editor_reload", "editor_curve", "editor_curve_view", "editor_graph", "editor_graph_view", "editor_graph_cmd", "editor_sheet", "editor_dialogue", "editor_table", "editor_table_sim", "editor_checks", "editor_cvar", "editor_scene_rows", "eventsheet", "sim_cache_import"]))

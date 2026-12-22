@@ -38,6 +38,7 @@ layer and `cmd` through the CLI entry, so a test can compare the two across proc
 Exit code: 0 ok, 1 error (message on stderr)."""
 from std.sys import argv, exit, stderr
 from editor.command import Standard, StandardGraphs
+from editor.checks import CHECK_ERROR, GO_ASSET, SceneIssue, error_count, scene_issues, table_views
 from editor.graph import graph_from_text, graph_to_text
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
@@ -484,11 +485,17 @@ def run_command(args: List[String]) raises:
             raise Error("usage: " + sub + " <scene>")
         var ed = load(args[1])
         if sub == "check":
-            var problems = StandardGraphs.problems(ed.graph)
-            for msg in problems:
-                print(args[1] + ": graph `" + ed.graph.name + "`: " + msg, file=stderr)
-            if len(problems) > 0:
-                raise Error(String(len(problems)) + " problem(s) in the scene's graph")
+            # the editor's 檢查 page lists the same (editor/checks.mojo): graph, event sheet, dialogue, tables, assets
+            var all = scene_issues(ed, table_views(ed))
+            var issues = List[SceneIssue]()
+            for s in all:
+                if s.go != GO_ASSET:  # `ludens check` checks the asset files on disk itself (scripts/asset_pack.py)
+                    issues.append(s.copy())
+            for s in issues:
+                print(args[1] + ": " + ("error: " if s.severity == CHECK_ERROR else "warning: ") + s.text, file=stderr)
+            var errs = error_count(issues)
+            if errs > 0:
+                raise Error(String(errs) + " problem(s) in the scene")
         report(ed)
     elif sub == "list":
         if len(args) != 2:
