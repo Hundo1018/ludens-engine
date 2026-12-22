@@ -11,8 +11,8 @@ game/dialogue_check.mojo.
 - Dialogue validator: a clean graph gives no issue; an unreachable node, a loop with no exit, a node whose choices
   all have conditions, a missing key and a condition on a flag nothing sets each give their issue.
 `pixi run -e wasm test-assist`."""
-from gameplay.dialogue import CMP_EQ, CMP_GE, CMP_LT, CMP_NE, DialogueGraph, EFF_SET
-from gameplay.flow import FLAG_INT, Flags
+from gameplay.dialogue import FlagTest, DialogueGraph, FlagWrite
+from gameplay.flow import FlagKind, Flags
 from gameplay.loc_keys import loc_id
 from game.dialogue_check import DialogueIssue, Issue, check_dialogue
 from game.difficulty import DIFFICULTY_SCHEMA, Difficulty, DifficultyChange, Tune, assist_aim, assist_steer
@@ -139,8 +139,8 @@ def test_assists(mut c: Check) raises:
 
 def test_hints(mut c: Check) raises:
     var flags = Flags()
-    var near_door = flags.declare("near_door", FLAG_INT)
-    var low_hp = flags.declare("low_hp", FLAG_INT)
+    var near_door = flags.declare("near_door", FlagKind.int)
+    var low_hp = flags.declare("low_hp", FlagKind.int)
     var hb = HintBook(gap=10)
     var conds_door = List[Cond]()
     conds_door.append(Cond(near_door, Cmp.eq, 1))
@@ -173,7 +173,7 @@ def test_hints(mut c: Check) raises:
     # door held only 3 ticks: not shown
     var hb2 = HintBook(gap=0)
     var f2 = Flags()
-    var x = f2.declare("x", FLAG_INT)
+    var x = f2.declare("x", FlagKind.int)
     var cx = List[Cond]()
     cx.append(Cond(x, Cmp.eq, 1))
     _ = hb2.add("hint.x", 0, cx^, delay=5)
@@ -230,8 +230,8 @@ def _keys(names: List[String]) -> List[Int]:
 
 def test_dialogue(mut c: Check) raises:
     var flags = Flags()
-    var paid = flags.declare("paid", FLAG_INT)
-    var rep = flags.declare("rep", FLAG_INT)
+    var paid = flags.declare("paid", FlagKind.int)
+    var rep = flags.declare("rep", FlagKind.int)
     var names = List[String]()
     for n in ["npc", "l.hi", "l.bye", "c.pay", "c.leave", "c.ok"]:
         names.append(n)
@@ -239,10 +239,10 @@ def test_dialogue(mut c: Check) raises:
     # clean: 0 -> pay (sets paid) -> 1 ; leave -> end ; 1: ok if paid -> end, leave -> end
     var g = DialogueGraph()
     var n0 = g.node(loc_id("npc"), loc_id("l.hi"))
-    g.choice(n0, loc_id("c.pay"), 1, eff=EFF_SET, eff_flag=paid, eff_value=1)
+    g.choice(n0, loc_id("c.pay"), 1, eff=FlagWrite.set, eff_flag=paid, eff_value=1)
     g.choice(n0, loc_id("c.leave"), -1)
     var n1 = g.node(loc_id("npc"), loc_id("l.bye"))
-    g.choice(n1, loc_id("c.ok"), -1, cmp=CMP_EQ, cmp_flag=paid, cmp_value=1)
+    g.choice(n1, loc_id("c.ok"), -1, cmp=FlagTest.eq, cmp_flag=paid, cmp_value=1)
     g.choice(n1, loc_id("c.leave"), -1)
     var starts = List[Int]()
     starts.append(0)
@@ -259,7 +259,7 @@ def test_dialogue(mut c: Check) raises:
     b.choice(m2, loc_id("c.ok"), 1)
     _ = b.node(loc_id("npc"), loc_id("l.hi"))
     var m4 = b.node(loc_id("npc"), loc_id("l.hi"))
-    b.choice(m4, loc_id("c.ok"), -1, cmp=CMP_GE, cmp_flag=rep, cmp_value=3)
+    b.choice(m4, loc_id("c.ok"), -1, cmp=FlagTest.ge, cmp_flag=rep, cmp_value=3)
     var issues = check_dialogue(b, flags, starts, keys, List[String]())
     for i in issues:
         print("assist: issue", i.kind, i.node, i.choice, i.detail)
@@ -279,7 +279,7 @@ def test_dialogue(mut c: Check) raises:
     test_cover(c, flags, rep, paid)
 
 
-def _stuck(flags: Flags, ops: List[Int], fl: List[Int], vals: List[Int]) raises -> Bool:
+def _stuck(flags: Flags, ops: List[FlagTest], fl: List[Int], vals: List[Int]) raises -> Bool:
     """One node with one choice per (op, flag, value): whether check_dialogue calls it stuck (#304)."""
     var g = DialogueGraph()
     var n0 = g.node(loc_id("npc"), loc_id("l.hi"))
@@ -301,17 +301,17 @@ def test_cover(mut c: Check, flags: Flags, a: Int, b: Int) raises:
     var AB = List[Int]()
     AB.append(a)
     AB.append(b)
-    c.ok(not _stuck(flags, [CMP_GE, CMP_LT], A, [2, 2]), ">= 2 with < 2 is not stuck")
-    c.ok(not _stuck(flags, [CMP_GE, CMP_LT], A, [1, 3]), ">= 1 with < 3 (overlap) is not stuck")
-    c.ok(_stuck(flags, [CMP_GE, CMP_LT], A, [3, 1]), ">= 3 with < 1 leaves 1 and 2: stuck")
-    c.ok(not _stuck(flags, [CMP_LT, CMP_EQ, CMP_GE], A, [2, 2, 3]), "< 2, == 2, >= 3 is not stuck")
-    c.ok(_stuck(flags, [CMP_LT, CMP_EQ, CMP_GE], A, [2, 2, 4]), "< 2, == 2, >= 4 leaves 3: stuck")
-    c.ok(not _stuck(flags, [CMP_EQ, CMP_NE], A, [5, 5]), "== 5 with != 5 is not stuck")
-    c.ok(not _stuck(flags, [CMP_NE, CMP_NE], A, [1, 2]), "!= 1 with != 2 is not stuck")
-    c.ok(_stuck(flags, [CMP_NE, CMP_NE], A, [1, 1]), "!= 1 twice misses 1: stuck")
-    c.ok(not _stuck(flags, [CMP_NE, CMP_GE], A, [4, 4]), "!= 4 with >= 4 is not stuck")
-    c.ok(_stuck(flags, [CMP_EQ, CMP_EQ], A, [0, 1]), "== 0 with == 1 is stuck")
-    c.ok(_stuck(flags, [CMP_GE, CMP_LT], AB, [2, 2]), "a >= 2 with b < 2 (different flags) is stuck")
+    c.ok(not _stuck(flags, [FlagTest.ge, FlagTest.lt], A, [2, 2]), ">= 2 with < 2 is not stuck")
+    c.ok(not _stuck(flags, [FlagTest.ge, FlagTest.lt], A, [1, 3]), ">= 1 with < 3 (overlap) is not stuck")
+    c.ok(_stuck(flags, [FlagTest.ge, FlagTest.lt], A, [3, 1]), ">= 3 with < 1 leaves 1 and 2: stuck")
+    c.ok(not _stuck(flags, [FlagTest.lt, FlagTest.eq, FlagTest.ge], A, [2, 2, 3]), "< 2, == 2, >= 3 is not stuck")
+    c.ok(_stuck(flags, [FlagTest.lt, FlagTest.eq, FlagTest.ge], A, [2, 2, 4]), "< 2, == 2, >= 4 leaves 3: stuck")
+    c.ok(not _stuck(flags, [FlagTest.eq, FlagTest.ne], A, [5, 5]), "== 5 with != 5 is not stuck")
+    c.ok(not _stuck(flags, [FlagTest.ne, FlagTest.ne], A, [1, 2]), "!= 1 with != 2 is not stuck")
+    c.ok(_stuck(flags, [FlagTest.ne, FlagTest.ne], A, [1, 1]), "!= 1 twice misses 1: stuck")
+    c.ok(not _stuck(flags, [FlagTest.ne, FlagTest.ge], A, [4, 4]), "!= 4 with >= 4 is not stuck")
+    c.ok(_stuck(flags, [FlagTest.eq, FlagTest.eq], A, [0, 1]), "== 0 with == 1 is stuck")
+    c.ok(_stuck(flags, [FlagTest.ge, FlagTest.lt], AB, [2, 2]), "a >= 2 with b < 2 (different flags) is stuck")
 
 
 def main() raises:

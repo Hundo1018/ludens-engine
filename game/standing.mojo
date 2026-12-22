@@ -16,7 +16,7 @@ The history keeps the last `history_cap` entries (oldest dropped first, counted 
 integers: `to_bytes` / `load` go into `GameMode.save_state`; the same calls give the same `hash()`.
 
 Standard library, game/narrative_cond.mojo and ludens-core's `Flags`."""
-from gameplay.flow import FLAG_FX, FLAG_INT, Flags
+from gameplay.flow import FlagKind, Flags
 from game.narrative_cond import fnv, fnv_str, get_int, get_str, put_int, put_str
 
 comptime FX = 1000
@@ -182,8 +182,8 @@ struct Standing(Movable):
         """`standing.<name>` (fixed-point) and `standing.<name>.tier` (int, -1 below every tier) for every subject."""
         for i in range(len(self.subjects)):
             var base = "standing." + self.subjects[i].name
-            flags.set(flags.declare(base, FLAG_FX), self.subjects[i].value)
-            flags.set(flags.declare(base + ".tier", FLAG_INT), self.tier_index(i))
+            flags.set(flags.declare(base, FlagKind.fixed), self.subjects[i].value)
+            flags.set(flags.declare(base + ".tier", FlagKind.int), self.tier_index(i))
 
     def to_bytes(self) -> List[UInt8]:
         var b = List[UInt8]()

@@ -43,7 +43,7 @@ from std.collections import Dict
 from std.math import cos, isfinite, log, sin, sqrt
 from editor.ext import Importer
 from editor.importer_settings import no_settings, parse_settings
-from geometry.abc_file import ABC_CURVES, ABC_MESH, ABC_POINTS, AbcArchive, abc_read
+from geometry.abc_file import AbcKind, AbcArchive, abc_read
 from geometry.vdb_file import vdb_grid
 from geometry.vec import Real
 from physics.sim_cache import PointCacheReader
@@ -459,10 +459,16 @@ struct _TimeSampling(Copyable, Movable):
     var first: Float64
 
 
+enum _PropKind(Equatable, ImplicitlyCopyable, Writable):
+    case compound
+    case scalar
+    case array
+
+
 @fieldwise_init
 struct _AbcProp(Copyable, Movable):
     var name: String
-    var kind: Int  # 0 compound, 1 scalar, 2 array
+    var kind: _PropKind
     var pod: Int
     var extent: Int
     var next: Int
@@ -516,7 +522,8 @@ def _props(d: List[UInt8], abc: _Abc, group: UInt64) raises -> List[_AbcProp]:
             raise Error("alembic: more property headers than properties")
         var info = Int(_le(d, at, 4))
         at += 4
-        var kind = info & 3
+        # 3 is an array that reads like a scalar
+        var kind = _PropKind.compound if info & 3 == 0 else _PropKind.scalar if info & 3 == 1 else _PropKind.array
         var hint = (info >> 2) & 3
         var pod = 0
         var extent = 0
@@ -524,9 +531,7 @@ def _props(d: List[UInt8], abc: _Abc, group: UInt64) raises -> List[_AbcProp]:
         var first = 0
         var last = 0
         var ts = 0
-        if kind != 0:
-            if kind == 3:
-                kind = 2  # an array that reads like a scalar
+        if kind != .compound:
             pod = (info >> 4) & 0xF
             extent = (info >> 12) & 0xFF
             nxt = _sized(d, at, end, hint)
@@ -568,7 +573,7 @@ def _find(props: List[_AbcProp], name: String) -> Int:
 
 def _sample(d: List[UInt8], p: _AbcProp, i: Int) raises -> _Span:
     """The values of sample `i` of a scalar or array property (index past the last sample reads the last)."""
-    if p.kind == 0:
+    if p.kind == .compound:
         raise Error("alembic: " + p.name + " is a compound, not a value")
     if p.next < 1:
         raise Error("alembic: " + p.name + " has no samples")
@@ -579,7 +584,7 @@ def _sample(d: List[UInt8], p: _AbcProp, i: Int) raises -> _Span:
         j = p.last - p.first + 1
     else:
         j = i - p.first + 1
-    var per = 1 if p.kind == 1 else 2
+    var per = 1 if p.kind == .scalar else 2
     var kids = _og_kids(d, p.group)
     if j * per >= len(kids):
         raise Error("alembic: " + p.name + " sample " + String(i) + " is not stored")
@@ -656,7 +661,7 @@ struct _Xf(Copyable, Movable):
     def samples(self) -> Int:
         var n = 1
         for p in self.props:
-            if p.kind != 0:
+            if p.kind != .compound:
                 n = max(n, p.next)
         return n
 
@@ -803,7 +808,7 @@ def _schema(meta: String) -> String:
 @fieldwise_init
 struct _Shape(Copyable, Movable):
     """A geometry object found by the walk: its schema kind, names, transforms above it and geometry properties."""
-    var kind: Int
+    var kind: AbcKind
     var name: String
     var xform_name: String  # the transform holding it when it is that transform's only child, else empty
     var path: String
@@ -881,20 +886,20 @@ def _walk(d: List[UInt8], mut abc: _Abc, group: UInt64, path: String, xfs: List[
             if len(ckids) == 3 and len(shapes) == before + 1 and shapes[before].path == cpath + "_" + shapes[before].name:
                 shapes[before].xform_name = names[c]
             continue
-        var kind = -1
+        var found: Optional[AbcKind] = None
         if schema == "AbcGeom_PolyMesh_v1" or schema == "AbcGeom_SubD_v1":
-            kind = ABC_MESH
+            found = AbcKind.mesh
         elif schema == "AbcGeom_Points_v1":
-            kind = ABC_POINTS
+            found = AbcKind.points
         elif schema == "AbcGeom_Curve_v2":
-            kind = ABC_CURVES
-        if kind < 0:
-            abc.skipped.append(cpath + " (" + (schema if schema.byte_length() > 0 else "no schema") + ")")
-        else:
+            found = AbcKind.curves
+        if case .some(kind) = found:
             var gi = _find(top, ".geom")
             if gi < 0:
                 raise Error("alembic: " + cpath + " (" + schema + ") has no .geom")
             shapes.append(_Shape(kind, names[c], String(), cpath, xfs.copy(), _props(d, abc, top[gi].group)))
+        else:
+            abc.skipped.append(cpath + " (" + (schema if schema.byte_length() > 0 else "no schema") + ")")
         _walk(d, abc, cv, cpath, xfs, depth + 1, shapes)
 
 
@@ -902,7 +907,7 @@ def _need_prop(sh: _Shape, name: String) raises -> Int:
     var i = _find(sh.geom, name)
     if i < 0:
         raise Error("alembic: " + sh.path + " has no " + name)
-    if sh.geom[i].kind == 0:
+    if sh.geom[i].kind == .compound:
         raise Error("alembic: " + sh.path + " " + name + " is a compound")
     return i
 
@@ -980,7 +985,7 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
     for ref sh in shapes:
         var nf = 1
         for p in sh.geom:
-            if p.kind != 0 and (p.name == "P" or p.name.startswith(".face") or p.name == ".pointIds" or p.name == "nVertices"):
+            if p.kind != .compound and (p.name == "P" or p.name.startswith(".face") or p.name == ".pointIds" or p.name == "nVertices"):
                 nf = max(nf, p.next)
                 if p.next > 1 and not (p.first == 0 and p.last == 0):  # changes over time
                     var t = _uniform(abc, p.ts, sh.path + " " + p.name)
@@ -990,7 +995,7 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
                     have_ts = True
         for ref xf in sh.xfs:
             for p in xf.props:
-                if p.kind != 0 and p.next > 1:
+                if p.kind != .compound and p.next > 1:
                     nf = max(nf, p.next)
                     if p.first == 0 and p.last == 0:
                         continue  # the same sample at every index: no time sampling to agree on
@@ -1015,9 +1020,9 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
         ref sh = shapes[k]
         var obj: Int
         var pp = _need_prop(sh, "P")
-        if sh.kind == ABC_MESH:
+        if sh.kind == AbcKind.mesh:
             obj = ar.add_mesh(names[k])
-        elif sh.kind == ABC_POINTS:
+        elif sh.kind == AbcKind.points:
             obj = ar.add_points(names[k])
         else:
             obj = ar.add_curves(names[k])
@@ -1042,7 +1047,7 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
                 pos.append(Real(wz))
             var nv = len(pos) // 3
             try:
-                if sh.kind == ABC_MESH:
+                if sh.kind == AbcKind.mesh:
                     var counts = _ints(d, sh.geom[_need_prop(sh, ".faceCounts")], f)
                     var cw = _ints(d, sh.geom[_need_prop(sh, ".faceIndices")], f)
                     var ccw = List[Int](capacity=len(cw))
@@ -1055,7 +1060,7 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
                         a += c
                     abc.values += len(cw)
                     ar.mesh_frame(obj, pos, counts, ccw)
-                elif sh.kind == ABC_POINTS:
+                elif sh.kind == AbcKind.points:
                     var ids: List[Int]
                     var ii = _find(sh.geom, ".pointIds")
                     if ii >= 0:
@@ -1089,7 +1094,7 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
                     ar.curves_frame(obj, pos, counts)
             except e:
                 raise Error("alembic: " + sh.path + " frame " + String(f) + ": " + String(e))
-        info.objects.append(names[k] + " " + ("mesh" if sh.kind == ABC_MESH else ("points" if sh.kind == ABC_POINTS else "curves")) + " " + String(frames[k]))
+        info.objects.append(names[k] + " " + ("mesh" if sh.kind == AbcKind.mesh else ("points" if sh.kind == AbcKind.points else "curves")) + " " + String(frames[k]))
     info.skipped = abc.skipped.copy()
     return ar.bytes()
 
@@ -1274,15 +1279,15 @@ def sim_preview(path: String, data: List[UInt8], settings: String, frame: Int) r
             for ref fp in o.pos:
                 for q in range(len(fp) // 3):
                     bb.add(Float64(fp[3 * q]), Float64(fp[3 * q + 1]), Float64(fp[3 * q + 2]))
-            var kind = "mesh" if o.kind == ABC_MESH else ("points" if o.kind == ABC_POINTS else "curves")
+            var kind = "mesh" if o.kind == AbcKind.mesh else ("points" if o.kind == AbcKind.points else "curves")
             var desc = o.name + ": " + kind + ", " + String(nf) + " frames, " + String(len(o.pos[0]) // 3) + " .. " + String(len(o.pos[nf - 1]) // 3) + " vertices"
-            if o.kind == ABC_MESH:
+            if o.kind == AbcKind.mesh:
                 desc += ", " + String(len(o.counts[f])) + " faces"
-            elif o.kind == ABC_CURVES:
+            elif o.kind == AbcKind.curves:
                 desc += ", " + String(len(o.counts[f])) + " curves"
             pv.line(desc + ", bounds over all frames " + bb.text())
             ref p = o.pos[f]
-            if o.kind == ABC_POINTS:
+            if o.kind == AbcKind.points:
                 for q in range(len(p) // 3):
                     pv.pts.append(Float64(p[3 * q]))
                     pv.pts.append(Float64(p[3 * q + 1]))
@@ -1291,11 +1296,11 @@ def sim_preview(path: String, data: List[UInt8], settings: String, frame: Int) r
             else:
                 var a = 0
                 for c in o.counts[f]:
-                    var closed = o.kind == ABC_MESH
+                    var closed = o.kind == AbcKind.mesh
                     var segs = c if closed else c - 1
                     for j in range(segs):
-                        var i0 = o.indices[f][a + j] if o.kind == ABC_MESH else a + j
-                        var i1 = o.indices[f][a + (j + 1) % c] if o.kind == ABC_MESH else a + j + 1
+                        var i0 = o.indices[f][a + j] if o.kind == AbcKind.mesh else a + j
+                        var i1 = o.indices[f][a + (j + 1) % c] if o.kind == AbcKind.mesh else a + j + 1
                         for k in range(3):
                             pv.segs.append(Float64(p[3 * i0 + k]))
                         for k in range(3):

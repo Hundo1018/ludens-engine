@@ -23,7 +23,7 @@ game/narrative_walk.mojo) satisfies, and `missing_sections` those whose section 
 
 Standard library, ludens-core's `scheduler/rng.mojo`, `gameplay/flow.mojo`, game/narrative_cond.mojo and
 game/narrative_walk.mojo."""
-from gameplay.flow import FLAG_INT, Flags
+from gameplay.flow import FlagKind, Flags
 from scheduler.rng import SplitMix64
 from game.narrative_cond import (
     Cmp, Cond, all_hold, fnv, fnv_str, get_int, get_str, put_int, put_str,
@@ -61,7 +61,7 @@ def _parse_cond(s: String, mut flags: Flags, line_no: Int) raises -> Cond:
     var name = String(parts[0])
     var f = flags.find(name)
     if f < 0:
-        f = flags.declare(name, FLAG_INT)
+        f = flags.declare(name, FlagKind.int)
     try:
         return Cond(f, cmp, Int(String(parts[2])))
     except:

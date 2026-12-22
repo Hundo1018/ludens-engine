@@ -8,8 +8,8 @@
 - Quests: a quest that completes, one that can fail by a flag, and one whose stage needs an event that never comes
   (reported as never finishable, with dead states).
 `pixi run -e wasm test-narrative-walk`."""
-from gameplay.dialogue import CMP_EQ, CMP_GE, DialogueGraph, EFF_SET
-from gameplay.flow import FLAG_INT, Flags
+from gameplay.dialogue import FlagTest, DialogueGraph, FlagWrite
+from gameplay.flow import FlagKind, Flags
 from gameplay.loc_keys import loc_id
 from game.dialogue_text import parse
 from game.narrative_cond import Cond, Cmp
@@ -65,17 +65,17 @@ def _files(mut c: Check) raises -> String:
 
 def test_graph(mut c: Check) raises:
     var flags = Flags()
-    var met = flags.declare("met", FLAG_INT)
-    var paid = flags.declare("paid", FLAG_INT)
+    var met = flags.declare("met", FlagKind.int)
+    var paid = flags.declare("paid", FlagKind.int)
     var k = loc_id("k")
     var g = DialogueGraph()
     var n0 = g.node(k, k)
-    g.choice(n0, k, 1, eff=EFF_SET, eff_flag=met, eff_value=1)
-    g.choice(n0, k, 2, cmp=CMP_EQ, cmp_flag=met, cmp_value=1)
+    g.choice(n0, k, 1, eff=FlagWrite.set, eff_flag=met, eff_value=1)
+    g.choice(n0, k, 2, cmp=FlagTest.eq, cmp_flag=met, cmp_value=1)
     var n1 = g.node(k, k)
     g.choice(n1, k, -1)
     var n2 = g.node(k, k)
-    g.choice(n2, k, -1, cmp=CMP_GE, cmp_flag=paid, cmp_value=5)  # paid comes from the game: 0 or 2 recorded
+    g.choice(n2, k, -1, cmp=FlagTest.ge, cmp_flag=paid, cmp_value=5)  # paid comes from the game: 0 or 2 recorded
     _ = g.node(k, k)  # 3: nothing leads here
     var starts = List[Int]()
     starts.append(0)
@@ -105,7 +105,7 @@ comptime EV_GEM = 3  # no source in the game: the walker is not given it
 
 def test_quests(mut c: Check) raises:
     var flags = Flags()
-    var alarm = flags.declare("alarm", FLAG_INT)
+    var alarm = flags.declare("alarm", FlagKind.int)
     var log = QuestLog()
     var hunt = QuestDef("hunt", "q.hunt")
     var h0 = StageDef("q.hunt.s0", next=1)

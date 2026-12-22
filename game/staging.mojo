@@ -27,7 +27,7 @@ a skip equal those after playing the scene through (tests/staging.mojo checks ev
 Standard library, ludens-core's `procedural/sequence.mojo`, `gameplay/flow.mojo`."""
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
-from gameplay.flow import FLAG_INT, Flags
+from gameplay.flow import FlagKind, Flags
 from procedural.sequence import SeqCursor, Sequence
 
 
@@ -282,7 +282,7 @@ struct SceneRun(Movable):
         elif c.kind == .set_flag:
             var f = flags.find(c.target)
             if f < 0:
-                f = flags.declare(c.target, FLAG_INT)
+                f = flags.declare(c.target, FlagKind.int)
             flags.set(f, c.value)
         self.started[i] = True
         self.ended[i] = True

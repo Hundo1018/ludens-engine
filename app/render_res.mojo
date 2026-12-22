@@ -296,7 +296,7 @@ struct RenderResources(Movable):
         var off = List[Float32]()  # identity light matrix, shadow off
         for c in range(16):
             off.append(Float32(1.0) if c % 5 == 0 else Float32(0.0))
-        for c in range(16):  # params, then the atmosphere's three vec4: all off
+        for _ in range(16):  # params, then the atmosphere's three vec4: all off
             off.append(0.0)
         device.queue_write_data(self.shadow_ubo, UInt64(0), off)
 
@@ -430,8 +430,8 @@ struct RenderResources(Movable):
         for j in range(n):
             var kind = who[2 * j]
             var i = who[2 * j + 1]
-            var pos = Vec3(0, 0, 0, 0)
-            var reach = 1.0
+            var pos: Vec3
+            var reach: Float64
             if kind == 0:
                 pos = self.points[i].pos
                 reach = Float64(self.points[i].range)

@@ -9,7 +9,7 @@
 - Barks: the same seed gives the same barks over 2 000 random events; a line inside its cooldown or past its repeat
   limit is never chosen; a higher priority interrupts a busy speaker, an equal one does not.
 `pixi run -e wasm test-narrative`."""
-from gameplay.flow import FLAG_INT, Flags
+from gameplay.flow import FlagKind, Flags
 from game.barks import BarkDirector
 from game.narrative_cond import Cond, Cmp
 from game.quest import QuestFail, QuestStatus, QuestEventKind, QuestDef, QuestLog, StageDef
@@ -78,7 +78,7 @@ def _quests(alarm_flag: Int) raises -> QuestLog:
 
 def test_quests(mut c: Check) raises:
     var flags = Flags()
-    var alarm = flags.declare("alarm", FLAG_INT)
+    var alarm = flags.declare("alarm", FlagKind.int)
     var log = _quests(alarm)
     var hunt = log.find("hunt")
     var gate = log.find("gate")

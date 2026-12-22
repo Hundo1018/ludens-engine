@@ -1073,7 +1073,7 @@ struct ActionMap(Copyable, Movable):
                 var sn = "main" if dot < 0 else String(w[1][byte = dot + 1 :])
                 guard case .some(slot) = slot_of(m.actions[ai].kind, sn) else:
                     raise Error(ln + ": `" + sn + "` is not a slot of `" + an + "`")
-                var b = Binding(.key, 0, False, 1)
+                var b: Binding
                 try:
                     b = parse_source(w[2])
                 except e:

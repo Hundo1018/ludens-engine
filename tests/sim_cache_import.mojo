@@ -13,7 +13,7 @@ Native only, no GPU. `pixi run -e wasm test-editor`.
 from std.math import isfinite
 from editor.importers import BuiltinImporters
 from editor.importer_simcache import vdb_grids, sim_preview, xform_matrix
-from geometry.abc_file import ABC_CURVES, ABC_MESH, ABC_POINTS, abc_read
+from geometry.abc_file import AbcKind, abc_read
 from geometry.vdb_file import vdb_grid
 from geometry.vec import Real, Vec3
 from physics.cloth import MeshCloth, grid_mesh
@@ -252,7 +252,7 @@ def main() raises:
             continue
         var o = objs[found].copy() if src == 0 else monkey[found].copy()
         var f = min(fr, len(o.pos) - 1)
-        var want_kind = ABC_MESH if kind == "mesh" else (ABC_POINTS if kind == "pointcloud" else ABC_CURVES)
+        var want_kind = AbcKind.mesh if kind == "mesh" else (AbcKind.points if kind == "pointcloud" else AbcKind.curves)
         if o.kind != want_kind or len(o.pos[f]) != 3 * nv:
             mismatch += " " + mine + "@" + String(fr) + " kind/count"
             continue

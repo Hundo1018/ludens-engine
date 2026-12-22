@@ -21,7 +21,7 @@ Start nodes are the sections the game opens a conversation at. The ids in `keys`
 (core `gameplay/loc_keys.mojo`); `game/dialogue_text.mojo` lists a script's keys.
 
 Standard library and ludens-core's `gameplay/dialogue.mojo`, `gameplay/flow.mojo`."""
-from gameplay.dialogue import CMP_EQ, CMP_GE, CMP_LT, CMP_NE, CMP_NONE, DialogueGraph, EFF_NONE
+from gameplay.dialogue import FlagTest, DialogueGraph, FlagWrite
 from gameplay.flow import Flags
 
 
@@ -61,18 +61,21 @@ def _covers_all(graph: DialogueGraph, first: Int, count: Int, flag: Int) -> Bool
     var hi = 0  # the largest `<` value: (-inf, hi) is covered
     for c in range(first, first + count):
         ref ch = graph.choices[c]
-        if ch.cmp == CMP_NONE or ch.cmp_flag != flag:
+        if ch.cmp_flag != flag:
             continue
-        if ch.cmp == CMP_EQ:
-            eqs.append(ch.cmp_value)
-        elif ch.cmp == CMP_NE:
-            nes.append(ch.cmp_value)
-        elif ch.cmp == CMP_GE:
-            lo = ch.cmp_value if not has_ge else min(lo, ch.cmp_value)
-            has_ge = True
-        elif ch.cmp == CMP_LT:
-            hi = ch.cmp_value if not has_lt else max(hi, ch.cmp_value)
-            has_lt = True
+        match ch.cmp:
+            case .always:
+                pass
+            case .eq:
+                eqs.append(ch.cmp_value)
+            case .ne:
+                nes.append(ch.cmp_value)
+            case .ge:
+                lo = ch.cmp_value if not has_ge else min(lo, ch.cmp_value)
+                has_ge = True
+            case .lt:
+                hi = ch.cmp_value if not has_lt else max(hi, ch.cmp_value)
+                has_lt = True
     if len(nes) > 0:
         # `!= n` misses only n: covered if another `!=` differs, or n is equal, at least lo, or below hi
         var n = nes[0]
@@ -130,7 +133,7 @@ def check_dialogue(
     var written = List[Bool](length=len(flags.names), fill=False)
     for c in range(len(graph.choices)):
         ref ch = graph.choices[c]
-        if ch.eff != EFF_NONE and ch.eff_flag >= 0 and ch.eff_flag < len(written):
+        if ch.eff != FlagWrite.none and ch.eff_flag >= 0 and ch.eff_flag < len(written):
             written[ch.eff_flag] = True
     for v in range(n):
         ref nd = graph.nodes[v]
@@ -141,7 +144,7 @@ def check_dialogue(
         if nd.count > 0:
             var all_cond = True
             for c in range(nd.first, nd.first + nd.count):
-                if graph.choices[c].cmp == CMP_NONE:
+                if graph.choices[c].cmp == FlagTest.always:
                     all_cond = False
             if all_cond:
                 for c in range(nd.first, nd.first + nd.count):
@@ -157,7 +160,7 @@ def check_dialogue(
             ref ch = graph.choices[c]
             if not _has(keys, ch.text):
                 out.append(DialogueIssue(.missing_key, v, c, "choice key " + String(ch.text) + " of choice " + String(c)))
-            if ch.cmp != CMP_NONE:
+            if ch.cmp != FlagTest.always:
                 var f = ch.cmp_flag
                 var name = flags.names[f] if f >= 0 and f < len(flags.names) else String("#") + String(f)
                 var known = f >= 0 and f < len(written) and written[f]
