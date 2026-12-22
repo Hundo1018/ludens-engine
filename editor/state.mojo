@@ -21,7 +21,7 @@ comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a s
 from editor.graph import Graph, GraphHistory
 from editor.materials import MaterialDef, MaterialStep, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
 from editor.scene_text import scene_asset_rows, sheet_missing_refs, sheet_renumber, sheet_with_handles
-from editor.sheet_edit import delete_lines, insert_line, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
+from editor.sheet_edit import delete_lines, delete_state, insert_line, rename_state, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
 from editor.tables import EdTable, MAX_TABLE_VALUE, MAX_TABLES, TableStep, check_cell_key, check_table_path, same_tables, table_find, table_name_of
@@ -152,6 +152,10 @@ struct Editor(Movable):
     var play_frame: Int  # play frames (`tick` units) since play started: where a seek or the next tick starts
     var play_len: Int  # the furthest play frame reached
     var play_snaps: List[List[UInt8]]  # the world at play frames 0, SNAP_EVERY, 2 SNAP_EVERY, ... (taken as they pass)
+    var play_sheet: Sheet  # the event sheet while playing (step 12b): stepped before the physics of each frame, as `ludens run` does
+    var play_sheet_on: Bool  # the scene's sheet parsed when play began (an empty or broken sheet plays the world alone)
+    var play_sheet_text: String  # what was parsed: the sheet with bodies as handles (a bug report carries it)
+    var play_sheet_snaps: List[Sheet]  # the sheet at the frames of play_snaps, so a seek gets its variables and states back
     var play_tunes: List[PlayTune]  # fields changed while playing, in frame order
     var kept: List[KeptValue]  # after `stop`: the last value play gave each changed field (`keep_tuned` applies them)
     var replaying: Bool  # playing a loaded report (editor/report.mojo): its lines are not journaled, `stop` offers nothing
@@ -200,6 +204,10 @@ struct Editor(Movable):
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
         self.kept = List[KeptValue]()
+        self.play_sheet = Sheet()
+        self.play_sheet_on = False
+        self.play_sheet_text = String()
+        self.play_sheet_snaps = List[Sheet]()
         self.replaying = False
         self.marks = List[ReplayMark]()
         self.report_frames = 0
@@ -244,6 +252,10 @@ struct Editor(Movable):
         self.play_frame = move.play_frame
         self.play_len = move.play_len
         self.play_snaps = move.play_snaps^
+        self.play_sheet = move.play_sheet^
+        self.play_sheet_on = move.play_sheet_on
+        self.play_sheet_text = move.play_sheet_text^
+        self.play_sheet_snaps = move.play_sheet_snaps^
         self.play_tunes = move.play_tunes^
         self.kept = move.kept^
         self.replaying = move.replaying
@@ -297,12 +309,30 @@ struct Editor(Movable):
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
         self.kept = List[KeptValue]()
+        self.play_sheet = Sheet()
+        self.play_sheet_on = False
+        self.play_sheet_text = String()
+        self.play_sheet_snaps = List[Sheet]()
+        if self.sheet_text.byte_length() > 0:
+            try:
+                # a word naming a deleted body (`@-1`) names no body: its conditions do not hold, its actions do nothing
+                var text = sheet_with_handles(self.sheet_text, self.world.bodies(), True)
+                self.play_sheet = Sheet.parse(text)
+                self.play_sheet_text = text^
+                self.play_sheet_on = True
+            except:
+                pass  # the 檢查 page lists why; the world still plays
 
     def _play_frame(mut self) raises:
         """One play frame (one `tick`): 1/60 s through the world's fixed-step accumulator. The world at every
         SNAP_EVERY-th frame is kept, taken before the frame runs, so a seek starts from the same bytes."""
         if self.play_frame % SNAP_EVERY == 0 and len(self.play_snaps) == self.play_frame // SNAP_EVERY and len(self.play_snaps) < MAX_SNAPS:
             self.play_snaps.append(self.world.save())
+            self.play_sheet_snaps.append(self.play_sheet.copy())
+        if self.play_sheet_on:
+            self.play_sheet.step(self.world)
+            _ = self.play_sheet.take_sounds()  # the editor plays no cues and changes no scene: dropped, not left to pile up
+            _ = self.play_sheet.take_scene()
         for _ in range(self.world.ticks_due(1.0 / 60.0)):
             self.world.physics_tick()
         self.play_frame += 1
@@ -332,6 +362,8 @@ struct Editor(Movable):
         var snaps = (f + SNAP_EVERY - 1) // SNAP_EVERY  # snapshots at frames < f stay: they were taken before this
         while len(self.play_snaps) > snaps:
             _ = self.play_snaps.pop()
+        while len(self.play_sheet_snaps) > snaps:
+            _ = self.play_sheet_snaps.pop()
         self.play_len = f
 
     def play_ticks(mut self, n: Int) raises:
@@ -352,6 +384,8 @@ struct Editor(Movable):
         if k < 0:
             return  # nothing has run since play started: the world is at frame 0
         self.world.load(self.play_snaps[k])
+        if k < len(self.play_sheet_snaps):
+            self.play_sheet = self.play_sheet_snaps[k].copy()
         self.play_frame = k * SNAP_EVERY
         while self.play_frame < frame:
             self._play_frame()
@@ -382,6 +416,10 @@ struct Editor(Movable):
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
+        self.play_sheet = Sheet()
+        self.play_sheet_on = False
+        self.play_sheet_text = String()
+        self.play_sheet_snaps = List[Sheet]()
         self.replaying = False
         self.marks = List[ReplayMark]()
         self.report_frames = 0

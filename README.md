@@ -638,6 +638,23 @@ parse; 10000 bodies 0.02 ms), `editor_layout` (301 problems listed in 2.5 ms, 7 
 scrolled to opens its cell). Not done: entity links such as a door with no trigger (T38's example) wait for entities in
 scene format v2 (step 11).
 
+Step 12a and 12b, state machines (#10, T30, T32; `game/eventsheet.mojo` "machine", `editor/sheet_edit.mojo`): an event sheet
+holds `machine` blocks (`state` lines, then `go <from> <to> when <condition>` lines), events can ask `when in <machine> <state>`
+and do `enter <machine> <state>`. Machines step after the events of a tick, at most one transition each, in line order. The
+事件表 page lists events and machines (加事件, 加狀態機); a machine's page lists its states and transitions with 加狀態, 加轉換
+(pick 從 and 到, then a condition from the same templates as an event) and 刪狀態機. Renaming a state rewrites every `go`, `in`
+and `enter` that names it (`sheet_state_rename`), deleting one deletes its transitions (`sheet_state_delete`); each is one
+undo step. 試玩 now runs the sheet the way `ludens run` does (events and machines, then the physics ticks), without sounds or
+scene changes; seeking puts the sheet's variables and states back with the world, stopping drops them, and a bug report keeps the
+sheet so its replay runs the same. While playing, the machine's page fills the row of the state it is in and flashes the
+transition it took for 30 frames. Measured: `eventsheet` (200 machines x 12 states x 30 transitions 10.2 us a tick, 47367
+transitions the same on two runs), `editor_machine_play` 11 checks (play reaches the states at the frames a plain `Sheet` run
+does; seek 40 and 130; a replayed report ends at the same hash and state), `editor_layout` (a 12-state, 30-transition machine
+from a blank sheet in 133 taps and 43 undo steps; the marks while playing), `sheet-same` (a machine reaches the same state at
+the same tick on native and wasm64). Fixed on the way: after a page change the old widget focus could land on a text field of
+the new page (and open the phone keyboard on Ctrl+Z). Not done: breakpoints, watched variables and the node graph lit while it
+runs (step 12c).
+
 ## Build and run
 
 ```

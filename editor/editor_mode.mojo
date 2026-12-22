@@ -66,8 +66,9 @@ from editor.scene_text import SceneField, scene_asset_rows
 from editor.shelf import KIND_MESH, asset_kind, asset_kind_label, check_asset_path, import_extensions
 from editor.command import Standard, StandardGraphs
 from editor.sheet_edit import (
-    dialogue_templates, event_span, is_header, is_section, next_event_id, next_section_name, section_span, sheet_event_count, sheet_lines,
-    sheet_templates,
+    dialogue_templates, event_span, is_header, is_machine, is_section, machine_name, machine_states, next_event_id, next_machine_name,
+    next_section_name, next_state_name, section_span, sheet_event_count, sheet_lines, sheet_machine_count, sheet_templates, state_insert_at,
+    state_name,
 )
 from editor.graph_view import NONE_TEXT, next_node_id, node_label, param_keys, param_value, source_choices, source_text
 from editor.curve import sample_curve
@@ -159,6 +160,9 @@ comptime SIM_FRAME_DRAWS = 100000  # draws per frame (about 9 ms native with ass
 comptime TABLE_ERROR = Color(0.85, 0.2, 0.2, 0.45)  # a cell `ludens check` refuses
 comptime TABLE_EDITED = Color(1.0, 0.58, 0.12, 1.0)  # an edited cell: a bar on its left
 comptime CHECK_COLOR = Color(0.9, 0.25, 0.2, 1.0)  # an error on the 檢查 page and the status chip
+comptime STATE_NOW_COLOR = Color(0.3, 0.8, 0.45, 1.0)  # while playing: the state a machine is in (step 12b, T30)
+comptime STATE_FLASH_COLOR = Color(0.95, 0.85, 0.3, 1.0)  # the transition it took, for FLASH_FRAMES frames
+comptime FLASH_FRAMES = 30
 comptime CHECK_WARN_COLOR = Color(0.95, 0.7, 0.15, 1.0)  # a warning
 comptime GM_LIST = 0  # the node graph page: every node, one row each
 comptime GM_NODE = 1  # one node: its inputs and parameters
@@ -168,6 +172,7 @@ comptime GM_TYPE = 4  # which graph type the graph is
 comptime SM_LIST = 0  # the event sheet page: every event, one row each
 comptime SM_EVENT = 1  # one event: its lines, each a text field
 comptime SM_ADD = 2  # which condition or action line to add
+comptime SM_PICK = 3  # a new transition of a state machine: pick its from state, then its to state (T30)
 comptime DOC_SHEET = 0  # the page edits the event sheet (`sheet_*` commands)
 comptime DOC_DIALOGUE = 1  # the page edits the dialogue (`dialogue_*` commands)
 
@@ -632,7 +637,12 @@ struct EditorMode(GameMode):
     var graph_buttons: List[Rect]  # the bottom buttons and a row's - and + as last drawn
     var sheet_mode: Int  # SM_LIST ...
     var sheet_doc: Int  # which text the page edits: DOC_SHEET (事件表) or DOC_DIALOGUE (對話)
-    var sheet_add: Int  # what SM_ADD lists: 0 conditions / lines, 1 actions / choices, 2 steps (dialogue)
+    var sheet_add: Int  # what SM_ADD lists: 0 conditions / lines, 1 actions / choices, 2 steps (dialogue), 3 a `go` line's condition
+    var view_key: Int  # page and sub-page drawn last frame (`_panel`): a change drops the stale focus
+    var state_now_row: Int  # while playing, the sheet line marked as the state a machine is in (-1 = none this frame)
+    var state_flash_row: Int  # and the `go` line marked as the transition it just took
+    var go_from: String  # SM_PICK and the `go` SM_ADD: the chosen from state ("" while picking it) and to state
+    var go_to: String
     var sheet_at: Int  # the header line of the event the page is on (SM_EVENT, SM_ADD)
     var sheet_scroll: ScrollState
     var sheet_rows: List[Rect]
@@ -780,6 +790,11 @@ struct EditorMode(GameMode):
         self.sheet_at = -1
         self.sheet_doc = DOC_SHEET
         self.sheet_add = 0
+        self.go_from = String()
+        self.go_to = String()
+        self.view_key = -1
+        self.state_now_row = -1
+        self.state_flash_row = -1
         self.table_mode = TM_LIST
         self.table_sel = -1
         self.table_query = String()
@@ -1987,6 +2002,12 @@ struct EditorMode(GameMode):
     def _panel(mut self, lay: A2Layout) raises:
         var k = lay.k
         self.ui.list.fill(lay.panel, PANEL_COLOR)
+        # widget ids are positions in a frame: after a tap changes the page, the id that had focus belongs to another widget,
+        # and a text field there would take the keyboard (and Ctrl+Z) without being touched
+        var view = self.page * 1000 + self.sheet_mode * 100 + self.graph_mode * 10 + self.table_mode
+        if view != self.view_key:
+            self.view_key = view
+            self.ui.focus = -1
         if self.page == PG_HELP:
             self._help(lay)
             return
@@ -2783,7 +2804,12 @@ struct EditorMode(GameMode):
                 var at = Int(String(parts[1]))
                 var text = String(self.text_draft.strip())
                 if at >= 0 and at < len(lines) and text != lines[at] and text.byte_length() > 0:
-                    self._sheet_ask(String(parts[0]) + "_replace " + String(at) + " " + text)
+                    var old = state_name(lines[at]) if doc == DOC_SHEET else String()
+                    var new = state_name(text)
+                    if old.byte_length() > 0 and new.byte_length() > 0 and len(text.split()) == 2:
+                        self._sheet_ask("sheet_state_rename " + String(at) + " " + new)  # the transitions follow the name
+                    else:
+                        self._sheet_ask(String(parts[0]) + "_replace " + String(at) + " " + text)
                     self._log_click(String(parts[0]) + " text " + String(at))
             elif len(parts) == 3 and String(parts[0]) == "table" and self.table_sel >= 0 and self.table_sel < len(self.ed.tables):
                 var text = String(self.text_draft.strip())
@@ -3491,6 +3517,8 @@ struct EditorMode(GameMode):
         var cmd = self._doc_cmd()
         var lines = sheet_lines(self.ed.dialogue_text if dlg else self.ed.sheet_text)
         var busy = self.ed.playing
+        self.state_now_row = -1
+        self.state_flash_row = -1
         if self.sheet_mode != SM_LIST and (self.sheet_at < 0 or self.sheet_at >= len(lines) or not self._doc_head(lines[self.sheet_at])):
             self.sheet_mode = SM_LIST  # the event or section went away (an undo)
         var mode = self.sheet_mode  # a tap changes self.sheet_mode: the rows after it still belong to this frame's page
@@ -3503,8 +3531,10 @@ struct EditorMode(GameMode):
             head = String(heads) + (" 個區段 · " if dlg else " 個事件 · ") + String(len(lines)) + " 行"
         elif self.sheet_mode == SM_EVENT:
             head = lines[self.sheet_at]
+        elif self.sheet_mode == SM_PICK:
+            head = "轉換從哪個狀態" if self.go_from.byte_length() == 0 else "從 " + self.go_from + " 到哪個狀態"
         else:
-            head = "加哪一行"
+            head = "加哪一行" if self.sheet_add != 3 else "什麼時候從 " + self.go_from + " 到 " + self.go_to
         if busy:
             head = "試玩中不能改對話" if dlg else "試玩中不能改事件表"
         elif len(self.ed.messages) > self.sheet_since and self.ed.messages[len(self.ed.messages) - 1].startswith(cmd + "_"):
@@ -3543,6 +3573,14 @@ struct EditorMode(GameMode):
                             b += 1
                     if dlg:
                         labels.append(lines[i] + " · " + String(b) + " 台詞 " + String(a) + " 選項")
+                    elif is_machine(lines[i]):
+                        var ns = len(machine_states(lines, i))
+                        var label = lines[i] + " · " + String(ns) + " 狀態 " + String(n - 1 - ns) + " 轉換"
+                        if busy and self.ed.play_sheet_on:
+                            var mi = self.ed.play_sheet.machine(machine_name(lines[i]))
+                            if mi >= 0:
+                                label = lines[i] + " · 目前 " + self.ed.play_sheet.machines[mi].state()
+                        labels.append(label)
                     else:
                         labels.append(lines[i] + " · " + String(a) + " 條件 " + String(b) + " 動作")
                     keys.append(String(i))
@@ -3551,16 +3589,40 @@ struct EditorMode(GameMode):
             for i in range(self.sheet_at, self.sheet_at + span):
                 labels.append(lines[i])
                 keys.append(String(i))
+        elif mode == SM_PICK:
+            for st in machine_states(lines, self.sheet_at):
+                if st != self.go_from:
+                    labels.append(("從 " if self.go_from.byte_length() == 0 else self.go_from + " 到 ") + st)
+                    keys.append(st)
         else:
-            var ts = dialogue_templates(self.sheet_add) if dlg else sheet_templates(self.sheet_add == 0)
+            var ts = dialogue_templates(self.sheet_add) if dlg else sheet_templates(self.sheet_add != 1)
             for t in ts:
-                labels.append(t)
+                labels.append(("go " + self.go_from + " " + self.go_to + " when " + t) if self.sheet_add == 3 else t)
                 keys.append(t)
+        # while playing, a machine's page marks the state it is in and, for a moment, the transition it took
+        var now_state = String()
+        var flash_go = -1  # the index of the `go` line among the machine's transitions
+        var go_seen = 0
+        if busy and not dlg and mode == SM_EVENT and is_machine(lines[self.sheet_at]) and self.ed.play_sheet_on:
+            var mi = self.ed.play_sheet.machine(machine_name(lines[self.sheet_at]))
+            if mi >= 0:
+                now_state = self.ed.play_sheet.machines[mi].state()
+                var ago = self.ed.play_sheet.tick - 1 - self.ed.play_sheet.machines[mi].changed_tick
+                if self.ed.play_sheet.machines[mi].changed_tick >= 0 and ago < FLASH_FRAMES:
+                    flash_go = self.ed.play_sheet.machines[mi].last_go
         var top = self.ui.begin_scroll(area, self.sheet_scroll, Float32(len(labels)) * row)
         for i in range(len(labels)):
             var r = Rect(c.x, top + Float32(i) * row, c.w, row - 4 * k)
             if mode == SM_EVENT:
                 var at = Int(keys[i])
+                if now_state.byte_length() > 0 and state_name(lines[at]) == now_state:
+                    self.ui.list.fill(Rect(r.x - 4 * k, r.y - 2 * k, r.w + 8 * k, r.h + 4 * k), STATE_NOW_COLOR)
+                    self.state_now_row = at
+                if lines[at].startswith("go "):
+                    if go_seen == flash_go:
+                        self.ui.list.fill(Rect(r.x - 4 * k, r.y - 2 * k, r.w + 8 * k, r.h + 4 * k), STATE_FLASH_COLOR)
+                        self.state_flash_row = at
+                    go_seen += 1
                 var id = cmd + " " + String(at)
                 var shown = self.text_draft if self.text_draft_key == id else labels[i]
                 var bw = 56 * k
@@ -3581,7 +3643,10 @@ struct EditorMode(GameMode):
                     var x = Rect(r.x + r.w - bw, r.y, bw, r.h)
                     self.sheet_buttons.append(x)
                     if self.ui.button(x, "x", not busy):
-                        self._sheet_ask(cmd + "_delete " + String(at))
+                        if not dlg and state_name(lines[at]).byte_length() > 0:
+                            self._sheet_ask("sheet_state_delete " + String(at))  # with the transitions from and to it
+                        else:
+                            self._sheet_ask(cmd + "_delete " + String(at))
                         self._log_click(cmd + " line delete")
                 continue
             self.sheet_rows.append(r)
@@ -3590,15 +3655,20 @@ struct EditorMode(GameMode):
         self.ui.end_scroll()
         var by = c.y + c.h - bh
         if mode == SM_LIST:
-            var add = Rect(c.x, by, c.w, bh)
-            self.sheet_buttons.append(add)
-            if self.ui.button(add, "加區段" if dlg else "加事件", not busy):
-                var line = ("=== " + next_section_name(lines)) if dlg else ("event " + String(next_event_id(lines)))
-                self._sheet_ask(cmd + "_insert " + String(len(lines)) + " " + line)
-                self.sheet_at = len(lines)
-                self.sheet_mode = SM_EVENT
-                self.sheet_scroll = ScrollState()
-                self._log_click(cmd + " add head")
+            var nb = 1 if dlg else 2
+            var q = (c.w - Float32(nb - 1) * gap) / Float32(nb)
+            for b in range(nb):
+                var add = Rect(c.x + Float32(b) * (q + gap), by, q, bh)
+                self.sheet_buttons.append(add)
+                if self.ui.button(add, "加區段" if dlg else ("加事件" if b == 0 else "加狀態機"), not busy):
+                    var line = ("=== " + next_section_name(lines)) if dlg else ("event " + String(next_event_id(lines)))
+                    if b == 1:
+                        line = "machine " + next_machine_name(lines)
+                    self._sheet_ask(cmd + "_insert " + String(len(lines)) + " " + line)
+                    self.sheet_at = len(lines)
+                    self.sheet_mode = SM_EVENT
+                    self.sheet_scroll = ScrollState()
+                    self._log_click(cmd + (" add head" if b == 0 else " add machine"))
         elif mode == SM_EVENT:
             var names = List[String]()
             if dlg:
@@ -3606,11 +3676,16 @@ struct EditorMode(GameMode):
                 names.append("加選項")
                 names.append("加步驟")
                 names.append("刪區段")
+            elif is_machine(lines[self.sheet_at]):
+                names.append("加狀態")
+                names.append("加轉換")
+                names.append("刪狀態機")
             else:
                 names.append("加條件")
                 names.append("加動作")
                 names.append("刪事件")
             names.append("返回")
+            var machine = not dlg and is_machine(lines[self.sheet_at])
             var nb = len(names)
             var q = (c.w - Float32(nb - 1) * gap) / Float32(nb)
             for b in range(nb):
@@ -3618,7 +3693,15 @@ struct EditorMode(GameMode):
                 self.sheet_buttons.append(r)
                 if self.ui.button(r, names[b], b == nb - 1 or not busy):
                     self._commit_text_draft()
-                    if b < nb - 2:
+                    if machine and b == 0:
+                        var st = next_state_name(lines, self.sheet_at)
+                        self._sheet_ask(cmd + "_insert " + String(state_insert_at(lines, self.sheet_at)) + " state " + st)
+                    elif machine and b == 1:
+                        self.go_from = String()
+                        self.go_to = String()
+                        self.sheet_mode = SM_PICK
+                        self.sheet_scroll = ScrollState()
+                    elif b < nb - 2:
                         self.sheet_add = b
                         self.sheet_mode = SM_ADD
                         self.sheet_scroll = ScrollState()
@@ -3635,6 +3718,8 @@ struct EditorMode(GameMode):
             self.sheet_buttons.append(back)
             if self.ui.button(back, "返回"):
                 self.sheet_mode = SM_EVENT
+                self.go_from = String()
+                self.go_to = String()
                 self.sheet_scroll = ScrollState()
                 self._log_click(cmd + " back")
 
@@ -3645,10 +3730,21 @@ struct EditorMode(GameMode):
             self.sheet_mode = SM_EVENT
             self.sheet_scroll = ScrollState()
             self._log_click(cmd + " open " + key)
+        elif self.sheet_mode == SM_PICK:
+            if self.go_from.byte_length() == 0:
+                self.go_from = key.copy()
+            else:
+                self.go_to = key.copy()
+                self.sheet_add = 3
+                self.sheet_mode = SM_ADD
+            self.sheet_scroll = ScrollState()
+            self._log_click(cmd + " pick " + key)
         elif self.sheet_mode == SM_ADD:
             var at = self.sheet_at + self._doc_span(lines, self.sheet_at)
             var text = key.copy()
-            if self.sheet_doc == DOC_SHEET:
+            if self.sheet_doc == DOC_SHEET and self.sheet_add == 3:
+                text = "go " + self.go_from + " " + self.go_to + " when " + key
+            elif self.sheet_doc == DOC_SHEET:
                 text = ("when " if self.sheet_add == 0 else "do ") + key
             self._sheet_ask(cmd + "_insert " + String(at) + " " + text)
             self.sheet_mode = SM_EVENT
@@ -4071,7 +4167,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == PG_FILTER else "false")
         out += String(',"heat_open":') + ("true" if self.page == PG_HEAT else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"table_open":') + ("true" if self.page == PG_TABLE else "false") + String(',"check_open":') + ("true" if self.page == PG_CHECK else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.table_mode) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"table_open":') + ("true" if self.page == PG_TABLE else "false") + String(',"check_open":') + ("true" if self.page == PG_CHECK else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.table_mode) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"state_now_row":') + String(self.state_now_row) + String(',"state_flash_row":') + String(self.state_flash_row) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
