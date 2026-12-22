@@ -1,4 +1,5 @@
-"""Native / wasm64 parity probe for event sheets (ludens-engine #24): one sheet, one world, 300 ticks, hashed.
+"""Native / wasm64 parity probe for event sheets (ludens-engine #24): one sheet with a state machine, one world, 300 ticks,
+hashed.
 
 `main` prints the hashes for the native build; `sheet_parity_run` is exported for wasm64."""
 from embed.world import EmbedWorld
@@ -20,6 +21,15 @@ event 3 once
 event 4
   when on gone
   do remove CRATE
+event 5
+  when in mood angry
+  do add rage 1
+machine mood
+state calm
+state angry
+state done
+go calm angry when var kicks >= 2
+go angry done when var rage >= 40
 """
 
 
@@ -37,6 +47,9 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     res[1] = UInt64(sheet.get("kicks"))
     res[2] = UInt64(sheet.get("fell"))
     res[3] = UInt64(sheet.cut)
+    var m = sheet.machine("mood")
+    res[4] = UInt64(sheet.machines[m].current)
+    res[5] = UInt64(sheet.machines[m].changed_tick)
 
 
 @export
@@ -50,6 +63,6 @@ def sheet_parity_run(out_ptr: UInt64) abi("C") -> Int32:
 
 
 def main() raises:
-    var buf = List[UInt64](length=4, fill=0)
+    var buf = List[UInt64](length=6, fill=0)
     run(Pointer[UInt64, MutAnyOrigin](unsafe_from_address=Int(buf.unsafe_ptr())))
-    print("hash", buf[0], "kicks", buf[1], "fell", buf[2], "cut", buf[3])
+    print("hash", buf[0], "kicks", buf[1], "fell", buf[2], "cut", buf[3], "state", buf[4], "since", buf[5])
