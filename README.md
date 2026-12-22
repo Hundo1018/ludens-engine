@@ -571,7 +571,10 @@ elsewhere, sends one `sheet_replace <line> <text>`, and a 56 dp x sends `sheet_d
 parse as they stand (`tick_mod 30`, `add score 1`, `touching @0 @1`, ...) and put the chosen one at the end of the event; 刪事件 takes the
 header and its lines (`sheet_delete <line> <count>`). Every edit goes through `Editor.sheet_commit`: the sheet is checked with `Sheet.parse`
 after `@<i>` is turned into handles, and a line that does not parse changes nothing, adds no history and is shown at the top of the page
-(a template that names `@0` needs a scene with a body 0). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
+(a template that names `@0` needs a scene with a body 0). Bodies are numbered in slot order, so deleting a body moves the
+later ones down and a new body in a freed slot moves them up: every world step that moves a number rewrites the sheet's `@<i>`
+words in a second step that undo and redo take with it, and a word naming the deleted body becomes `@-1` (#451;
+`editor_sheet_refs`: 400 random deletes, adds, undos and redos, no word naming another body). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
 sheet as `sheet.<n>` rows, and nothing needs a drag. Measured: `editor_sheet` 26 checks (undo and redo byte for byte, a refused line
 leaves text and history, the 18 templates parse), `editor_layout` 453 checks, among them 300 events laid out and scrolled, and 1500 taps and
 drags on the page's own rows and buttons, then every step undone to an empty sheet. Not done: a condition or action picker with a form per
@@ -623,7 +626,7 @@ Step 14c, the checks (#10, T38; `editor/checks.mojo`): the status chip starts wi
 only) when the scene has problems, and a tap opens the 檢查 page: one 56 dp row per problem, errors first, then 熱點. A row
 opens where the problem is (the event or dialogue section holding the line, the node graph, the table's cell, the assets
 tab); a row with a fix has a 修正 button that runs it as one command. Checked: an event sheet word `@<i>` that names no body
-(a body deleted after the line was written; 修正 deletes the line), a dialogue section with no way to the end, a line whose
+(`@-1`, written when the body was deleted, or a number past the last body in a scene file written by hand; 修正 deletes the line), a dialogue section with no way to the end, a line whose
 choices can all be closed, a condition on a flag nothing sets (warning), the node graph against its type, every cell
 `ludens check` refuses in the scene's tables, an asset whose import failed (and, as a warning, a row whose bytes the page
 has not loaded). The checks run again only when a command changed the scene. Saving or exporting a draft with problems

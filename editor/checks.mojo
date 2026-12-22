@@ -4,7 +4,7 @@
 
 | where | what | jump | fix |
 |---|---|---|---|
-| the event sheet | a word `@<i>` naming a body the scene does not have (bodies were deleted after the line was written) | the sheet line | `sheet_delete <line>` |
+| the event sheet | a word `@<i>` naming a body the scene does not have (`@-1`: the body was deleted; a delete rewrites the other words, #451) | the sheet line | `sheet_delete <line>` |
 | the dialogue | a section with no way to the end, a line whose choices can all be closed (error); a condition on a flag nothing sets (warning) | the dialogue line | none |
 | the node graph | each problem of its registered type (`editor.ext` `problems`) | the graph page | none |
 | a data table | each cell `ludens check` refuses, each message that names no cell | the cell's page | none |
@@ -72,7 +72,8 @@ def _sheet_issues(ed: Editor, mut out: List[SceneIssue]):
                 pass
             if idx >= 0 and idx < n:
                 continue
-            var s = SceneIssue.at(CHECK_ERROR, GO_SHEET, "事件表第 " + String(i + 1) + " 行：" + word + " 不是這個場景的物體（共 " + String(n) + " 個）")
+            var why = "指向的物體已刪掉" if word == "@-1" else word + " 不是這個場景的物體（共 " + String(n) + " 個）"
+            var s = SceneIssue.at(CHECK_ERROR, GO_SHEET, "事件表第 " + String(i + 1) + " 行：" + why)
             s.line = i
             s.fix = "sheet_delete " + String(i)
             s.fix_label = "刪掉這一行"
