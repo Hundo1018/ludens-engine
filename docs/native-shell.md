@@ -263,11 +263,17 @@ too. Measured in this container (4 shared cores; Chrome 158, Firefox 162 headles
 
 | target | hash after 240 | after 300 | equal to node |
 |---|---:|---:|:---:|
-| node (`game_node.mjs`) | 16719938116476347502 | 4543629714762782122 | reference |
-| native (`build/native/app_native`) | 16719938116476347502 | 4543629714762782122 | yes |
-| Chrome (`build/web`) | 16719938116476347502 | 4543629714762782122 | yes |
-| Firefox (`build/web`) | 16719938116476347502 | 4543629714762782122 | yes |
+| node (`game_node.mjs`) | 6886449206455810333 | 2595947686076058561 | reference |
+| native (`build/native/app_native`) | 6886449206455810333 | 2595947686076058561 | yes |
+| Chrome (`build/web`) | 6886449206455810333 | 2595947686076058561 | yes |
+| Firefox (`build/web`) | | | CI (`--require-firefox`) |
 | Android x86_64 emulator (CI `apk` job, `--expect-300`) | | | CI |
+
+The three rows were measured again on 2026-12-22 with ludens-core 9380b32 (#326); Firefox is not installed in that
+container, so its row is the editor workflow's. Before the pin moved (core f7ef15f) the four targets gave
+16719938116476347502 and 4543629714762782122, which was also the hash of the run without the packed mesh; with core
+9380b32 the run without the mesh gives 17900875155251438148 (`scripts/game_same.py`), so the run with the packed
+mesh and the run without it no longer end with the same hash.
 
 The packed assets are the same three files (two artifacts by content hash and `index.txt`) with the same SHA-256 in
 `build/web/assets`, `build/native/assets` and, with `--targets web,android`, the bundle's `base/assets/pack/`. CI runs

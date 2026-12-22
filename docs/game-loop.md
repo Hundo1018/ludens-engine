@@ -112,8 +112,9 @@ motion, so a camera that follows a body stays on the interpolated body. The cost
 `pixi run -e wasm test-game` (`tests/frame_loop.mojo`, 30 checks):
 
 - the demo's hash after 600 frames at 60, 120, 144, 165, 240 and 30 Hz frames, through `step` and through `advance`,
-  equals the value recorded on main d3a110e before the move; `scripts/game_same.py` gives 16719938116476347502 native and
-  wasm64, the same as main;
+  equals one recorded value per frame rate (recorded on main d3a110e before the move, and again when deps.lock moved to
+  ludens-core 9380b32, #326); `scripts/game_same.py` gives 17900875155251438148 native and wasm64 (16719938116476347502
+  before the pin moved);
 - a body at constant speed, 60 Hz step: 0 frames without motion at 60 / 120 / 144 / 165 / 240 Hz and a worst drawn step
   error of 0.003 % (the Float32 position), for the item and the camera.
 
