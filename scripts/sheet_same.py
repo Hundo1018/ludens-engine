@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Event sheet: the same sheet on the same world gives the same hash on native and on wasm64.
+"""Event sheet: the same sheet (events and a state machine) on the same world gives the same hash on native and on wasm64.
 
 Run: pixi run -e wasm sheet-same"""
 import re
@@ -31,12 +31,12 @@ def main() -> int:
     build(serial_engine(), "--target", "native", "-o", "build/sheet_parity")
     build(D / "ludens-core", "--target", "wasm64", "-o", "build/sheet_parity.wasm", "--export", "sheet_parity_*")
     out = subprocess.run([str(ROOT / "build/sheet_parity")], capture_output=True, text=True, check=True).stdout
-    nat = re.search(r"hash (\d+) kicks (\d+) fell (\d+) cut (\d+)", out).groups()
+    nat = re.search(r"hash (\d+) kicks (\d+) fell (\d+) cut (\d+) state (\d+) since (\d+)", out).groups()
     js = f"""import('{ludens_wasm_rt.HOST_MJS}').then(async m => {{
       const rt = await m.instantiate(require('fs').readFileSync('{ROOT / 'build/sheet_parity.wasm'}'));
-      const p = rt.alloc(32);
+      const p = rt.alloc(48);
       if (rt.call('sheet_parity_run', p) !== 0) throw new Error('sheet_parity_run failed');
-      const v = new BigUint64Array(rt.mem(), Number(p), 4);
+      const v = new BigUint64Array(rt.mem(), Number(p), 6);
       console.log([...v].join(' '));
     }})"""
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=False)
@@ -44,7 +44,7 @@ def main() -> int:
         sys.exit(r.stdout + r.stderr[-1500:])
     wasm = r.stdout.split()
     ok = True
-    for name, a, b in zip(("world hash", "kicks", "fell", "cut"), nat, wasm, strict=True):
+    for name, a, b in zip(("world hash", "kicks", "fell", "cut", "state", "since tick"), nat, wasm, strict=True):
         ok &= a == b
         print(f"{name:11} native {a}  wasm64 {b}  {'equal' if a == b else 'DIFFERENT'}")
     print("sheet parity:", "PASS" if ok else "FAIL")
