@@ -1,5 +1,6 @@
 """Event sheets (ludens-engine #24): parsing, the fixed tables of conditions and actions, bounded execution, determinism.
 Native only, no GPU. `pixi run -e wasm test-editor`."""
+from std.time import perf_counter_ns
 from game.eventsheet import Sheet
 from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
@@ -194,6 +195,90 @@ def main() raises:
     c.ok(parse_fails("when tick_mod 3\n", "before any `event`"), "a condition before any event")
     c.ok(parse_fails("event 1\n  when tick_mod 0\n", "divisor"), "tick_mod 0")
     c.ok(parse_fails("garbage\n", "unknown line start"), "a line that starts with nothing known")
+
+    # state machines (T30): flat states, the first `go` from the current state whose condition holds, once per tick
+    var w_m = EmbedWorld(1.0 / 60.0, Vec3(0.0, -9.81, 0.0, 0.0))
+    var boss = Sheet.parse(String(
+        "event 1\n  when tick_mod 1\n  do add hp -1\nevent 0 once\n  do set hp 100\n"
+        + "event 2\n  when in boss angry\n  do add rage 1\n"
+        + "machine boss\n  state patrol\n  state angry\n  state phase2\n  state calm\n"
+        + "  go patrol angry when var hp < 80\n  go angry phase2 when var hp < 50\n  go angry patrol when on calm\n"
+        + "  go phase2 calm when var hp < 0\n"))
+    var mi = boss.machine("boss")
+    c.ok(mi == 0 and boss.machines[0].state() == "patrol" and len(boss.machines[0].t_from) == 4, "parsed: 4 states, 4 transitions, starts in the first state")
+    var path = List[String]()
+    var at = List[Int]()
+    for t in range(130):
+        var before = boss.machines[0].current
+        boss.step(w_m)
+        if boss.machines[0].current != before:
+            path.append(boss.machines[0].state())
+            at.append(t)
+    c.ok(len(path) == 3 and path[0] == "angry" and path[1] == "phase2" and path[2] == "calm",
+        "hp 100 down by 1 a tick: patrol -> angry -> phase2 -> calm at ticks " + String(at[0]) + ", " + String(at[1]) + ", " + String(at[2]))
+    c.ok(boss.get("rage") == at[1] - at[0], "`when in boss angry` held in " + String(boss.get("rage")) + " ticks: from the tick after it was entered to the tick it was left (events see the previous tick's state)")
+    c.ok(boss.machines[0].changed_tick == at[2] and boss.machines[0].last_go == 3, "the latest change: its tick and the transition taken (for the editor to light)")
+
+    var one = Sheet.parse(String("machine m\n  state a\n  state b\n  state c\n  go a b when tick_mod 1\n  go b c when tick_mod 1\n"))
+    one.step(w_m)
+    c.ok(one.machines[0].state() == "b", "two transitions that both hold: one per tick, a -> b, not on to c")
+    one.step(w_m)
+    c.ok(one.machines[0].state() == "c", "the next tick takes b -> c")
+
+    var sig = Sheet.parse(String("event 1\n  when tick_mod 3\n  do emit wake\nmachine m\n  state sleep\n  state awake\n  go sleep awake when on wake\n"))
+    sig.step(w_m)
+    c.ok(sig.machines[0].state() == "awake", "a signal emitted by an event in the same tick reaches the machine (machines step after events)")
+
+    var ent = Sheet.parse(String("event 1\n  when key reset\n  do enter m a\nmachine m\n  state a\n  state b\n  go a b when tick_mod 1\n"))
+    ent.step(w_m)
+    c.ok(ent.machines[0].state() == "b", "a -> b")
+    ent.set_input("reset", True)
+    ent.step(w_m)
+    c.ok(ent.machines[0].state() == "b" and ent.machines[0].last_go == 0, "`do enter m a` puts it back in a, and the same tick's step takes a -> b again")
+
+    # T30's size: 12 states, 30 transitions; and 200 such machines for the cost of a tick
+    var big = String("event 0 once\n  do set hp 1000\nevent 1\n  do add hp -3\n")
+    for m in range(200):
+        big += "machine m" + String(m) + "\n"
+        for st in range(12):
+            big += "  state s" + String(st) + "\n"
+        for t in range(30):
+            var frm = t % 12
+            var to = (t * 7 + 1) % 12
+            if to == frm:
+                to = (to + 1) % 12
+            big += "  go s" + String(frm) + " s" + String(to) + " when var hp < " + String(1000 - 10 * (t + 1) - m) + "\n"
+    var bs = Sheet.parse(big)
+    c.ok(len(bs.machines) == 200 and len(bs.machines[199].states) == 12 and len(bs.machines[199].t_from) == 30, "200 machines of 12 states and 30 transitions parse")
+    var bs2 = Sheet.parse(big)
+    var same = True
+    var moves = 0
+    var ns = 0
+    for _ in range(300):
+        var t0 = perf_counter_ns()
+        bs.step(w_m)
+        ns += Int(perf_counter_ns() - t0)
+        bs2.step(w_m)
+        for m in range(200):
+            if bs.machines[m].current != bs2.machines[m].current:
+                same = False
+            if bs.machines[m].changed_tick == bs.tick - 1:
+                moves += 1
+    c.ok(same and moves > 200, "two runs of the same sheet take the same " + String(moves) + " transitions over 300 ticks; one tick of the 200 machines " + String(Float64(ns) / 300.0 / 1e3) + " us")
+
+    c.ok(parse_fails("machine m\n  state a\n  go a b when tick_mod 1\n", "not a state of m"), "go to a state that does not exist")
+    c.ok(parse_fails("machine m\n  go a b when tick_mod 1\n  state a\n", "states come before"), "states come before transitions")
+    c.ok(parse_fails("machine m\n  state a\n  state a\n", "defined twice") and parse_fails("machine m\n  state a\nmachine m\n  state b\n", "defined twice"), "a state or a machine defined twice")
+    var empty = Sheet.parse(String("machine m\n"))
+    empty.step(w_m)
+    c.ok(len(empty.machines[0].states) == 0 and empty.machines[0].state() == "", "a machine with no state yet parses and does nothing (the page adds the head first)")
+    c.ok(parse_fails("state a\n", "outside a `machine`") and parse_fails("machine m\n  state a\n  when tick_mod 1\n", "inside a machine"), "lines in the wrong block")
+    c.ok(parse_fails("event 1\n  when in boss x\n", "no machine `boss`") and parse_fails("event 1\n  when in m z\nmachine m\n  state a\n", "not a state of m"), "`in` names a machine and one of its states; a machine may come after its use")
+    var three = String("machine m\n  state a\n  state b\n  go a b when in m a\nevent 1\n  do enter m b\n  when in m a\n")
+    c.ok(parse_fails(three + "event 2\n  when in m z\n", "line 9") and parse_fails(three + "event 2\n  do enter q a\n", "line 9"),
+        "a wrong reference after correct ones in a `go`, a `do` and a `when` is reported on its own line")
+    c.ok(parse_fails("machine m\n  state a\n  state b\n  go a b tick_mod 1\n", "<from> <to> when") and parse_fails("machine m\n  state a\n  go a a when tick_mod 1\n", "same state"), "a `go` line without `when`, or to itself")
+    c.ok(parse_fails("machine m\n  state a\n  state b\n  go a b when sometimes\n", "line 4") and parse_fails("machine m\n  state a\n  state b\n  go a b when sometimes\n", "machine m"), "errors in a machine name the line and the machine")
 
     print("eventsheet:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:

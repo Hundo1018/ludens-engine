@@ -22,6 +22,16 @@ A sheet is text, one block per event:
       do sound 3                  ask the host to play its sound cue 3 (`Sheet.take_sounds`)
       do scene level2             ask the host to change to the scene `level2` (`Sheet.take_scene`)
     event 2 parent 1              runs only in a tick where event 1's conditions held
+      when in boss angry          the state machine `boss` is in its state `angry`
+      do enter boss calm          put `boss` in its state `calm` now
+
+    machine boss                  a state machine (T30): its states, then its transitions (none yet: it does nothing)
+      state patrol                the first state is where it starts
+      state angry
+      state phase2
+      go patrol angry when var hp < 80     leave `patrol` for `angry` in a tick where the condition holds
+      go angry phase2 when var hp < 50     (any condition of the table above, `in` included)
+      go angry patrol when on calm
 
 An event runs when all its `when` lines hold (none = always). The tables of conditions and actions are fixed: each
 action is one call on `EmbedWorld` or on the sheet's own variables, and a sheet has no other way out (no host calls, no
@@ -33,6 +43,11 @@ Bounded: every event runs at most once per tick, signals are seen in the same ti
 `emit` for an event that already ran this tick is dropped and counted in `cut` (a chain A -> B -> A stops at once and
 is reported, it cannot loop). The worst case per tick is one evaluation of every event. Variables are integers (no
 float drift); positions and velocities are the world's.
+
+State machines step after the events of a tick, in sheet order, so they see the variables and signals of that tick. A
+machine takes at most one transition per tick: the first `go` line from its current state whose condition holds. An
+event's `when in` therefore sees the state the machine was in at the end of the previous tick. States are flat (no
+states inside states); state and machine names are single words.
 
 An action on a body that is gone does nothing (a sheet may outlive the objects it names).
 
@@ -57,6 +72,7 @@ union Cond(Copyable, Movable):
     case on(String)  # signal
     case key(String, Bool)  # input, True: only on the tick it went down
     case touching(Int64, Int64)  # two bodies
+    case in_state(Int)  # index into Sheet.refs
 
 
 union Act(Copyable, Movable):
@@ -72,6 +88,7 @@ union Act(Copyable, Movable):
     case spawn_sphere(Int, Vec3, Real, Real)  # variable that gets the handle, position, radius, mass
     case sound(Int)  # the host's cue number
     case scene(String)  # the scene asked for
+    case enter(Int)  # index into Sheet.refs
 
 
 @fieldwise_init
@@ -81,6 +98,43 @@ struct Event(Copyable, Movable):
     var once: Bool
     var conds: List[Cond]
     var acts: List[Act]
+
+
+@fieldwise_init
+struct Machine(Copyable, Movable):
+    """A state machine of a sheet: flat states, transitions `go <from> <to> when <condition>` tried in order."""
+    var name: String
+    var states: List[String]
+    var t_from: List[Int]
+    var t_to: List[Int]
+    var t_cond: List[Cond]
+    var current: Int  # index into states
+    var changed_tick: Int  # the tick of the latest transition or `enter`, -1 = none yet
+    var last_go: Int  # the transition taken in the latest tick that took one, -1 = none
+
+    def state_index(self, name: String) -> Int:
+        for i in range(len(self.states)):
+            if self.states[i] == name:
+                return i
+        return -1
+
+    def state(self) -> String:
+        return self.states[self.current].copy() if self.current >= 0 and self.current < len(self.states) else String()
+
+
+@fieldwise_init
+struct StateRef(Copyable, Movable):
+    """The `<machine> <state>` of an `in` or `enter` word; the indices are known once the whole sheet is read."""
+    var machine_name: String
+    var state_name: String
+    var line: Int  # 1-based
+    var machine: Int
+    var state: Int
+
+
+def _name_ok(n: String) -> Bool:
+    """A machine or state name: one word, no `#` and no `@` (those mean a comment and a body)."""
+    return n.byte_length() > 0 and "#" not in n and not n.startswith("@")
 
 
 def _num(t: String, what: String) raises -> Real:
@@ -106,8 +160,10 @@ def _words(line: String) -> List[String]:
     return out^
 
 
-struct Sheet(Movable):
+struct Sheet(Copyable, Movable):
     var events: List[Event]
+    var machines: List[Machine]
+    var refs: List[StateRef]  # one per `in` / `enter`
     var var_names: List[String]
     var var_values: List[Int]
     var ran: List[Bool]  # per event, this tick
@@ -127,6 +183,8 @@ struct Sheet(Movable):
 
     def __init__(out self):
         self.events = List[Event]()
+        self.machines = List[Machine]()
+        self.refs = List[StateRef]()
         self.var_names = List[String]()
         self.var_values = List[Int]()
         self.ran = List[Bool]()
@@ -148,6 +206,7 @@ struct Sheet(Movable):
     def parse(text: String) raises -> Sheet:
         var s = Sheet()
         var cur = -1
+        var mcur = -1  # the machine whose `state` and `go` lines follow, -1 inside an event
         var lines = text.split("\n")
         for ln in range(len(lines)):
             var raw = String(lines[ln])
@@ -188,31 +247,71 @@ struct Sheet(Movable):
                             raise Error("unexpected `" + w[k] + "` after the event id")
                     s.events.append(Event(id, parent, once, List[Cond](), List[Act]()))
                     cur = len(s.events) - 1
+                    mcur = -1
+                elif w[0] == "machine":
+                    if len(w) != 2 or not _name_ok(w[1]):
+                        raise Error("`machine` needs one name")
+                    for m in s.machines:
+                        if m.name == w[1]:
+                            raise Error("machine " + w[1] + " is defined twice")
+                    s.machines.append(Machine(w[1], List[String](), List[Int](), List[Int](), List[Cond](), 0, -1, -1))
+                    mcur = len(s.machines) - 1
+                    cur = -1
+                elif w[0] == "state":
+                    if mcur < 0:
+                        raise Error("`state` outside a `machine`")
+                    if len(w) != 2 or not _name_ok(w[1]):
+                        raise Error("`state` needs one name")
+                    if s.machines[mcur].state_index(w[1]) >= 0:
+                        raise Error("state " + w[1] + " is defined twice")
+                    s.machines[mcur].states.append(w[1])
+                elif w[0] == "go":
+                    if mcur < 0:
+                        raise Error("`go` outside a `machine`")
+                    if len(w) < 5 or w[3] != "when":
+                        raise Error("`go` needs <from> <to> when <condition>")
+                    var fi = s.machines[mcur].state_index(w[1])
+                    var ti = s.machines[mcur].state_index(w[2])
+                    if fi < 0 or ti < 0:
+                        raise Error("go: state `" + (w[1] if fi < 0 else w[2]) + "` is not a state of " + s.machines[mcur].name + " (states come before transitions)")
+                    if fi == ti:
+                        raise Error("go: from and to are the same state")
+                    var cw = List[String]()
+                    cw.append("when")
+                    for k in range(4, len(w)):
+                        cw.append(w[k])
+                    var c = s._cond(cw, ln + 1)
+                    s.machines[mcur].t_from.append(fi)
+                    s.machines[mcur].t_to.append(ti)
+                    s.machines[mcur].t_cond.append(c^)
                 elif w[0] == "when" or w[0] == "do":
                     if cur < 0:
-                        raise Error("`" + w[0] + "` before any `event`")
+                        raise Error("`" + w[0] + "` before any `event`" if mcur < 0 else "`" + w[0] + "` inside a machine (a machine has `state` and `go` lines)")
                     if len(w) < 2:
                         raise Error("`" + w[0] + "` needs a name")
                     if w[0] == "when":
-                        var cond = s._cond(w)
+                        var cond = s._cond(w, ln + 1)
                         s.events[cur].conds.append(cond^)
                     else:
-                        var act = s._act(w)
+                        var act = s._act(w, ln + 1)
                         s.events[cur].acts.append(act^)
                 else:
-                    raise Error("unknown line start `" + w[0] + "` (event, when, do)")
+                    raise Error("unknown line start `" + w[0] + "` (event, when, do, machine, state, go)")
             except e:
                 var who = ""
                 if cur >= 0 and w[0] != "event":
                     who = "event " + String(s.events[cur].id) + ", "
+                elif mcur >= 0 and w[0] != "machine":
+                    who = "machine " + s.machines[mcur].name + ", "
                 raise Error(at + who + String(e))
+        s._resolve_refs()
         for _ in range(len(s.events)):
             s.ran.append(False)
             s.held.append(False)
             s.fired_once.append(False)
         return s^
 
-    def _cond(mut self, w: List[String]) raises -> Cond:
+    def _cond(mut self, w: List[String], line: Int) raises -> Cond:
         var k = w[1]
         if k == "tick_mod":
             if len(w) != 3:
@@ -252,9 +351,13 @@ struct Sheet(Movable):
             if a == b:
                 raise Error("touching needs two different bodies")
             return Cond.touching(Int64(a), Int64(b))
-        raise Error("unknown condition `" + k + "` (tick_mod, var, exists, below, on, key, pressed, touching)")
+        if k == "in":
+            if len(w) != 4:
+                raise Error("in needs <machine> <state>")
+            return Cond.in_state(self._ref(w[2], w[3], line))
+        raise Error("unknown condition `" + k + "` (tick_mod, var, exists, below, on, key, pressed, touching, in)")
 
-    def _act(mut self, w: List[String]) raises -> Act:
+    def _act(mut self, w: List[String], line: Int) raises -> Act:
         var k = w[1]
         if k == "add" or k == "set":
             if len(w) != 4:
@@ -311,7 +414,11 @@ struct Sheet(Movable):
                 if not ok:
                     raise Error("scene: the name `" + w[2] + "` may only have letters, digits, `_` and `-`")
             return Act.scene(w[2])
-        raise Error("unknown action `" + k + "` (add, set, velocity, impulse, remove, emit, spawn_box, spawn_sphere, sound, scene)")
+        if k == "enter":
+            if len(w) != 4:
+                raise Error("enter needs <machine> <state>")
+            return Act.enter(self._ref(w[2], w[3], line))
+        raise Error("unknown action `" + k + "` (add, set, velocity, impulse, remove, emit, spawn_box, spawn_sphere, sound, scene, enter)")
 
     # ------------------------------------------------------------ running
 
@@ -330,6 +437,32 @@ struct Sheet(Movable):
         self.var_names.append(name)
         self.var_values.append(0)
         return len(self.var_names) - 1
+
+    def _ref(mut self, machine: String, state: String, line: Int) -> Int:
+        """The index in `refs` of a new, not yet resolved reference."""
+        self.refs.append(StateRef(machine, state, line, -1, -1))
+        return len(self.refs) - 1
+
+    def _resolve_refs(mut self) raises:
+        """After parsing, when every machine is known: the machine and state index of each reference. The error names the
+        reference's line."""
+        for r in range(len(self.refs)):
+            var at = "line " + String(self.refs[r].line) + ": "
+            var m = self.machine(self.refs[r].machine_name)
+            if m < 0:
+                raise Error(at + "no machine `" + self.refs[r].machine_name + "` in this sheet")
+            var i = self.machines[m].state_index(self.refs[r].state_name)
+            if i < 0:
+                raise Error(at + "`" + self.refs[r].state_name + "` is not a state of " + self.machines[m].name)
+            self.refs[r].machine = m
+            self.refs[r].state = i
+
+    def machine(self, name: String) -> Int:
+        """The index of machine `name` in `machines`, or -1."""
+        for i in range(len(self.machines)):
+            if self.machines[i].name == name:
+                return i
+        return -1
 
     def take_scene(mut self) -> String:
         """The scene a `scene` action asked for since the last call, or an empty string."""
@@ -381,6 +514,9 @@ struct Sheet(Movable):
                 return self._input(name, edge)
             case .touching(a, b):
                 return world.touching(a, b)
+            case .in_state(ref_at):
+                ref r = self.refs[ref_at]
+                return self.machines[r.machine].current == r.state
 
     def _is_target_of(self, name: String, idx: Int) -> Bool:
         for c in self.events[idx].conds:
@@ -452,6 +588,23 @@ struct Sheet(Movable):
                             if self._is_target_of(signal, j) and self.ran[j]:
                                 self.cut += 1
                         self.signals.append(signal.copy())
+                    case .enter(ref_at):
+                        var mi = self.refs[ref_at].machine
+                        var to = self.refs[ref_at].state
+                        if self.machines[mi].current != to:
+                            self.machines[mi].current = to
+                            self.machines[mi].changed_tick = self.tick
+                            self.machines[mi].last_go = -1
+        for m in range(len(self.machines)):
+            var cur = self.machines[m].current
+            for t in range(len(self.machines[m].t_from)):
+                if self.machines[m].t_from[t] != cur:
+                    continue
+                if self._holds(self.machines[m].t_cond[t], world):
+                    self.machines[m].current = self.machines[m].t_to[t]
+                    self.machines[m].changed_tick = self.tick
+                    self.machines[m].last_go = t
+                    break
         for i in range(len(self.input_down)):
             self.input_prev[i] = self.input_down[i]
         self.tick += 1

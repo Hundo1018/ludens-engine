@@ -6,10 +6,12 @@ parser first, so a line that would not parse changes nothing. Lines are numbered
     sheet_replace <line> <text...>    change one line
     sheet_delete <line> [count]       remove count lines (1 when none): an event with its conditions and actions is its
                                       header's `event_span`
+    sheet_state_rename <line> <name>  rename the state on `state` line <line>, with every `go`, `in` and `enter` naming it
+    sheet_state_delete <line>         remove the state on `state` line <line> and every `go` of its machine from or to it
 
 A body is written `@<i>`, the scene's i-th body, as in the scene file."""
 from editor.ext import Command
-from editor.state import Editor, delete_lines, insert_line, replace_line, sheet_join, sheet_lines
+from editor.state import Editor, delete_lines, delete_state, insert_line, rename_state, replace_line, sheet_join, sheet_lines
 
 
 def _whole(text: String, what: String) raises -> Int:
@@ -87,3 +89,43 @@ struct SheetDelete(Command):
         var at = _whole(args[0], "sheet_delete: line")
         var n = _whole(args[1], "sheet_delete: count") if len(args) == 2 else 1
         ed.sheet_commit(sheet_join(delete_lines(sheet_lines(ed.sheet_text), at, n)), "sheet_delete")
+
+
+struct SheetStateRename(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "sheet_state_rename"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_sheet"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """sheet_state_rename <line> <name>"""
+        if len(args) != 2:
+            raise Error("sheet_state_rename: expected <line> <name>")
+        var at = _whole(args[0], "sheet_state_rename: line")
+        ed.sheet_commit(sheet_join(rename_state(sheet_lines(ed.sheet_text), at, args[1])), "sheet_state_rename")
+
+
+struct SheetStateDelete(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "sheet_state_delete"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_sheet"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """sheet_state_delete <line>"""
+        if len(args) != 1:
+            raise Error("sheet_state_delete: expected <line>")
+        var at = _whole(args[0], "sheet_state_delete: line")
+        ed.sheet_commit(sheet_join(delete_state(sheet_lines(ed.sheet_text), at)), "sheet_state_delete")

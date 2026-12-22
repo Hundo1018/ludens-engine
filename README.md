@@ -208,7 +208,7 @@ pixi run -e wasm ludens pack             # build/pack/assets: the artifacts of t
 pixi run -e wasm ludens build --target native  # build/native: a Linux x86-64 executable (wasm2c) + the packed assets
 pixi run -e wasm ludens build --target android # build/android/game: the signed bundle (.aab) with the packed assets
 pixi run -e wasm ludens cmd --list       # every registered command and graph type, with its package (plugins.toml)
-pixi run -e wasm ludens check            # the scene, its node graph against the graph's type, the data tables
+pixi run -e wasm ludens check            # the scene (graph, event sheet, dialogue; editor/checks.mojo), the data tables
 pixi run -e wasm ludens serve            # a running core that answers session lines over TCP (prints its port)
 pixi run -e wasm ludens attach --port P tick 60      # drive it: tick, hash, cmd, undo, cvar, reload, save, log
 pixi run -e wasm ludens watch --ticks-per-poll 10    # reload the scene at a tick boundary whenever the file changes
@@ -571,7 +571,10 @@ elsewhere, sends one `sheet_replace <line> <text>`, and a 56 dp x sends `sheet_d
 parse as they stand (`tick_mod 30`, `add score 1`, `touching @0 @1`, ...) and put the chosen one at the end of the event; 刪事件 takes the
 header and its lines (`sheet_delete <line> <count>`). Every edit goes through `Editor.sheet_commit`: the sheet is checked with `Sheet.parse`
 after `@<i>` is turned into handles, and a line that does not parse changes nothing, adds no history and is shown at the top of the page
-(a template that names `@0` needs a scene with a body 0). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
+(a template that names `@0` needs a scene with a body 0). Bodies are numbered in slot order, so deleting a body moves the
+later ones down and a new body in a freed slot moves them up: every world step that moves a number rewrites the sheet's `@<i>`
+words in a second step that undo and redo take with it, and a word naming the deleted body becomes `@-1` (#451;
+`editor_sheet_refs`: 400 random deletes, adds, undos and redos, no word naming another body). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
 sheet as `sheet.<n>` rows, and nothing needs a drag. Measured: `editor_sheet` 26 checks (undo and redo byte for byte, a refused line
 leaves text and history, the 18 templates parse), `editor_layout` 453 checks, among them 300 events laid out and scrolled, and 1500 taps and
 drags on the page's own rows and buttons, then every step undone to an empty sheet. Not done: a condition or action picker with a form per
@@ -618,6 +621,39 @@ checks (draws equal to `LootTable.roll` for 600 entries x 50 runs x 200 draws; a
 at 50 / 90 / 99 %, the geometric distribution 7 / 22 / 44; a 0.12 % drop 3707 at 99 %, the distribution 3728),
 `editor_layout` (10000 runs of a 0.12 % drop over 61 frames, the slowest frame 9.2 ms native with asserts), and the Chrome check
 gets wasm64's numbers equal to native (w002 of its 600-row table, 1000 runs: 99 % at 4650 kills, run 114, the same drops).
+
+Step 14c, the checks (#10, T38; `editor/checks.mojo`): the status chip starts with 檢查 N and a red bar (orange for warnings
+only) when the scene has problems, and a tap opens the 檢查 page: one 56 dp row per problem, errors first, then 熱點. A row
+opens where the problem is (the event or dialogue section holding the line, the node graph, the table's cell, the assets
+tab); a row with a fix has a 修正 button that runs it as one command. Checked: an event sheet word `@<i>` that names no body
+(`@-1`, written when the body was deleted, or a number past the last body in a scene file written by hand; 修正 deletes the line), a dialogue section with no way to the end, a line whose
+choices can all be closed, a condition on a flag nothing sets (warning), the node graph against its type, every cell
+`ludens check` refuses in the scene's tables, an asset whose import failed (and, as a warning, a row whose bytes the page
+has not loaded). The checks run again only when a command changed the scene. Saving or exporting a draft with problems
+says how many. `ludens-core check` prints the same list (`error:` / `warning:`) and exits 1 on an error; the asset files
+stay with `scripts/asset_pack.py`. A sheet edit may now keep a word naming a deleted body but not add one, so two broken
+lines of one event can be fixed one at a time. Bodies are not checked: ludens-core refuses a pose or velocity that is not
+finite. Measured: `editor_checks` 18 checks (all kinds at once on a 600-row table, 0.08 ms for the checks after a 1.5 ms
+parse; 10000 bodies 0.02 ms), `editor_layout` (301 problems listed in 2.5 ms, 7 rows drawn, a frame 0.02 ms; a row
+scrolled to opens its cell). Not done: entity links such as a door with no trigger (T38's example) wait for entities in
+scene format v2 (step 11).
+
+Step 12a and 12b, state machines (#10, T30, T32; `game/eventsheet.mojo` "machine", `editor/sheet_edit.mojo`): an event sheet
+holds `machine` blocks (`state` lines, then `go <from> <to> when <condition>` lines), events can ask `when in <machine> <state>`
+and do `enter <machine> <state>`. Machines step after the events of a tick, at most one transition each, in line order. The
+事件表 page lists events and machines (加事件, 加狀態機); a machine's page lists its states and transitions with 加狀態, 加轉換
+(pick 從 and 到, then a condition from the same templates as an event) and 刪狀態機. Renaming a state rewrites every `go`, `in`
+and `enter` that names it (`sheet_state_rename`), deleting one deletes its transitions (`sheet_state_delete`); each is one
+undo step. 試玩 now runs the sheet the way `ludens run` does (events and machines, then the physics ticks), without sounds or
+scene changes; seeking puts the sheet's variables and states back with the world, stopping drops them, and a bug report keeps the
+sheet so its replay runs the same. While playing, the machine's page fills the row of the state it is in and flashes the
+transition it took for 30 frames. Measured: `eventsheet` (200 machines x 12 states x 30 transitions 10.2 us a tick, 47367
+transitions the same on two runs), `editor_machine_play` 11 checks (play reaches the states at the frames a plain `Sheet` run
+does; seek 40 and 130; a replayed report ends at the same hash and state), `editor_layout` (a 12-state, 30-transition machine
+from a blank sheet in 133 taps and 43 undo steps; the marks while playing), `sheet-same` (a machine reaches the same state at
+the same tick on native and wasm64). Fixed on the way: after a page change the old widget focus could land on a text field of
+the new page (and open the phone keyboard on Ctrl+Z). Not done: breakpoints, watched variables and the node graph lit while it
+runs (step 12c).
 
 ## Build and run
 
