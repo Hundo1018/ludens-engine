@@ -13,11 +13,15 @@ Images (#210): with an `ImageAtlas`, `DrawList.image` and `nine_slice` become te
 painter order (a solid range, then an image range, ...), so a renderer that draws the ranges in order keeps a fill drawn
 after an image on top of it. A list without images has one solid range, and its `verts` are unchanged.
 
+Layers: `DrawList.layer()` starts a new one. `Batch.layers` says how many ranges, text runs and glyph vertices come
+before each start; a renderer draws a layer's ranges, then its glyphs, then the next layer. A list that never calls
+`layer()` has no entry there and is drawn as before: every range, then all text.
+
 Standard library only, so a renderer other than wgpu (or a test) can use the same batches."""
-from ui.draw import CMD_CLIP_POP, CMD_CLIP_PUSH, CMD_FILL, CMD_IMAGE, CMD_NINE, CMD_STROKE, CMD_TEXT, Color, DrawList, TextStyle
+from ui.draw import CMD_CLIP_POP, CMD_CLIP_PUSH, CMD_FILL, CMD_IMAGE, CMD_LAYER, CMD_LINE, CMD_NINE, CMD_STROKE, CMD_TEXT, Color, DrawList, TextStyle
 from ui.geom import Rect
-from ui.image import IMAGE_VERT_FLOATS, ImageAtlas, image_quad, nine_slice_quads
-from ui.sdf_font import SdfFont, append_text
+from ui.image import IMAGE_VERT_FLOATS, ImageAtlas, image_line, image_quad, nine_slice_quads
+from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont, append_text
 
 comptime FLOATS_PER_VERTEX = 6
 comptime VERTS_PER_QUAD = 6
@@ -43,6 +47,15 @@ struct DrawRange(Copyable, ImplicitlyCopyable, Movable):
 
 
 @fieldwise_init
+struct LayerStart(Copyable, ImplicitlyCopyable, Movable):
+    """What comes before a layer: the counts of `ranges`, solid vertices, `texts` and glyph vertices."""
+    var ranges: Int
+    var verts: Int
+    var texts: Int
+    var glyphs: Int  # vertices of `glyph_verts` (`build_batch_font`)
+
+
+@fieldwise_init
 struct TextRun(Copyable, Movable):
     var rect: Rect
     var text: String
@@ -59,11 +72,13 @@ struct Batch(Movable):
     var glyph_verts: List[Float32]  # `build_batch_font` only
     var image_verts: List[Float32]
     var ranges: List[DrawRange]
+    var layers: List[LayerStart]  # one per `DrawList.layer()`
     var missing_images: Int  # image commands whose id the atlas does not have (drawn as nothing)
 
     def __init__(out self):
         self.image_verts = List[Float32]()
         self.ranges = List[DrawRange]()
+        self.layers = List[LayerStart]()
         self.missing_images = 0
         self.verts = List[Float32]()
         self.segments = List[Segment]()
@@ -80,7 +95,8 @@ struct Batch(Movable):
         if count <= 0:
             return
         var n = len(self.ranges)
-        if n > 0 and self.ranges[n - 1].kind == kind:
+        var fresh = len(self.layers) > 0 and self.layers[len(self.layers) - 1].ranges == n  # a layer starts its own range
+        if n > 0 and self.ranges[n - 1].kind == kind and not fresh:
             self.ranges[n - 1].count += count
         else:
             self.ranges.append(DrawRange(kind, first, count))
@@ -152,7 +168,7 @@ def build_batch(list: DrawList, images: ImageAtlas = ImageAtlas()) -> Batch:
                     _add_quad(b, clips, seg_open, Rect(r.x, r.y + r.h - w, r.w, w), c.color)
                     _add_quad(b, clips, seg_open, Rect(r.x, r.y + w, w, r.h - 2 * w), c.color)
                     _add_quad(b, clips, seg_open, Rect(r.x + r.w - w, r.y + w, w, r.h - 2 * w), c.color)
-        elif c.kind == CMD_IMAGE or c.kind == CMD_NINE:
+        elif c.kind == CMD_IMAGE or c.kind == CMD_NINE or c.kind == CMD_LINE:
             _segment(b, clips, seg_open)
             if not images.has(c.image):
                 b.missing_images += 1
@@ -161,7 +177,9 @@ def build_batch(list: DrawList, images: ImageAtlas = ImageAtlas()) -> Batch:
             var clip = clips[len(clips) - 1] if clipped else Rect(0, 0, 0, 0)
             var first = b.image_vertex_count()
             var n: Int
-            if c.kind == CMD_IMAGE:
+            if c.kind == CMD_LINE:
+                n = image_line(b.image_verts, c.rect, images, c.image, c.value, c.color, clip, clipped)
+            elif c.kind == CMD_IMAGE:
                 ref ir = images.rects[c.image]
                 n = image_quad(
                     b.image_verts, c.rect, images, c.image, c.src.x * ir.w, c.src.y * ir.h, (c.src.x + c.src.w) * ir.w,
@@ -173,6 +191,8 @@ def build_batch(list: DrawList, images: ImageAtlas = ImageAtlas()) -> Batch:
         elif c.kind == CMD_TEXT:
             _segment(b, clips, seg_open)
             b.texts.append(TextRun(c.rect, c.text, c.color, c.value, len(b.segments) - 1, c.style))
+        elif c.kind == CMD_LAYER:
+            b.layers.append(LayerStart(len(b.ranges), b.vertex_count(), len(b.texts), 0))
         elif c.kind == CMD_CLIP_PUSH:
             var r = c.rect
             if len(clips) > 0:
@@ -189,8 +209,15 @@ def build_batch(list: DrawList, images: ImageAtlas = ImageAtlas()) -> Batch:
 def build_batch_font(list: DrawList, mut font: SdfFont, images: ImageAtlas = ImageAtlas()) -> Batch:
     """`build_batch` plus the glyph quads of every text run, drawn from `font`. Code points the font lacks are counted in `font.missing`."""
     var b = build_batch(list, images)
+    var at = 0
     for i in range(len(b.texts)):
+        while at < len(b.layers) and b.layers[at].texts <= i:
+            b.layers[at].glyphs = len(b.glyph_verts) // GLYPH_VERT_FLOATS
+            at += 1
         ref t = b.texts[i]
         ref seg = b.segments[t.segment]
         append_text(b.glyph_verts, font, t.rect, t.text, t.color, t.size, seg.scissor, seg.clipped, t.style)
+    while at < len(b.layers):
+        b.layers[at].glyphs = len(b.glyph_verts) // GLYPH_VERT_FLOATS
+        at += 1
     return b^

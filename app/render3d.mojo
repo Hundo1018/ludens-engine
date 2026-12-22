@@ -24,7 +24,7 @@ from wgpu.bind_group import BindGroup
 from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUOrigin3D, WGPUTextureAspect
 from wgpu.texture import Texture, TextureView
 from hud import Hud
-from app.mesh_pass import MeshPass, MeshRegistry, add_unit_cube, add_unit_sphere, unit_cube_arrays, RenderCaps
+from app.mesh_pass import MeshPass, MeshRegistry, add_unit_cube, add_unit_cylinder, add_unit_sphere, unit_cube_arrays, RenderCaps
 from app.skin_draw import SkinnedPass
 from app.primitive_pass import PrimitivePass
 from app.render_pass import RenderPass, Then, AuxTarget, NoAux, DrawCounts
@@ -89,6 +89,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var gpu: GpuMeshCache  # the GPU copies of `meshes`, shared by the mesh and skinned passes
     var cube: Int  # the unit cube's mesh id, for the centre probe and textured boxes
     var sphere: Int  # the unit sphere's mesh id, for textured spheres
+    var cylinder: Int  # the unit cylinder's mesh id, made with the first capsule; -1 before that
     var debug_view: Int  # DEBUG_NONE / DEBUG_FLAT / DEBUG_SKY (app/debug_view.mojo), for visual tests
     var probe: Int  # 0 off; 1 a rigid cube at the view's centre; 2 / 3 a skinned cube at the centre, identity / joint turned 20 deg
     var skin_palette: List[Float32]
@@ -214,6 +215,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.gpu = GpuMeshCache()
         self.cube = add_unit_cube(self.meshes)
         self.sphere = add_unit_sphere(self.meshes)
+        self.cylinder = -1
         self.res.unit_cube = self.cube
         self.res.unit_sphere = self.sphere
         self.debug_view = DEBUG_NONE
@@ -344,6 +346,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.gpu = move.gpu^
         self.cube = move.cube
         self.sphere = move.sphere
+        self.cylinder = move.cylinder
         self.debug_view = move.debug_view
         self.probe = move.probe
         self.skin_palette = move.skin_palette^
@@ -530,6 +533,9 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         the mesh pass: a box on the unit cube, a sphere (radius half[0]) on the unit sphere, both 1 across, so the half
         extents double. A textured item whose layer is not loaded yet samples white (layer 0) until it is."""
         var item = it.copy()
+        if item.kind == 2 and item.mesh_id < 0:  # a capsule: a cylinder and a sphere at each end
+            self._push_capsule(item)
+            return
         if item.material > 0 and item.mesh_id < 0 and item.pose_id < 0:
             if item.kind == 1:
                 item.half = Vec3(item.half[0], item.half[0], item.half[0], Real(0.0))
@@ -540,6 +546,35 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         if item.material != MAT_COLOR and item.material != MAT_SKY and not self.textures.is_loaded(item.layer):
             item.layer = 0
         self.items.append(item^)
+
+    def _push_capsule(mut self, it: DrawItem):
+        if self.cylinder < 0:
+            try:
+                self.cylinder = add_unit_cylinder(self.meshes)
+            except:
+                var box = it.copy()  # no room for the mesh: its box
+                box.kind = 0
+                box.half = Vec3(it.half[0], it.half[1] + it.half[0], it.half[0], Real(0.0))
+                self.push(box)
+                return
+        var r = it.half[0]
+        var h = it.half[1]
+        var side = it.copy()
+        side.kind = 0
+        side.mesh_id = self.cylinder
+        side.half = Vec3(2 * r, 2 * h, 2 * r, Real(0.0))
+        self.push(side)
+        # the item's y axis in the world
+        var ax = Real(2 * (it.qx * it.qy - it.qw * it.qz))
+        var ay = Real(1 - 2 * (it.qx * it.qx + it.qz * it.qz))
+        var az = Real(2 * (it.qy * it.qz + it.qw * it.qx))
+        for e in [Real(1), Real(-1)]:
+            var cap = it.copy()
+            cap.kind = 1
+            cap.mesh_id = self.sphere
+            cap.pos = it.pos + Vec3(ax, ay, az, Real(0.0)) * (e * h)
+            cap.half = Vec3(2 * r, 2 * r, 2 * r, Real(0.0))
+            self.push(cap)
 
     def _to_sun(self) -> List[Float32]:
         """The unit vector toward the sun as the lights uniform holds it (the default sun before set_sun)."""

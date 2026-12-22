@@ -17,7 +17,7 @@ commands = ["graph_add", "graph_set", "graph_connect", "graph_wire", "graph_disc
 
 [[plugin]]
 package = "editor.builtin_sheet"
-commands = ["sheet_insert", "sheet_replace", "sheet_delete", "sheet_state_rename", "sheet_state_delete"]
+commands = ["sheet_insert", "sheet_replace", "sheet_delete", "sheet_state_rename", "sheet_state_delete", "sheet_break", "sheet_watch"]
 
 [[plugin]]
 package = "editor.builtin_dialogue"

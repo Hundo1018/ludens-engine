@@ -166,6 +166,81 @@ def main() raises:
     _ = dim.image_button(Rect(0, 0, 10, 10), 1, False)
     c.ok(dim.list.cmds[0].color.r < 0.5, "a disabled image button is dimmed")
 
+    # rounded rectangles: quarters of a disc and its centre, all images, covering the rectangle exactly
+    var sizes_r = [Rect(10, 10, 60, 30), Rect(0, 0, 16, 16), Rect(5, 5, 9, 40), Rect(1, 2, 300, 4)]
+    for r in sizes_r:
+        var rl = DrawList()
+        rl.round_fill(r, 8, Color.rgb(1, 1, 1), 1)
+        var rb = build_batch(rl, a)
+        var area = Float32(0)
+        var inside = True
+        for i in range(0, len(rb.image_verts), 6 * IMAGE_VERT_FLOATS):
+            var x0 = rb.image_verts[i]
+            var y0 = rb.image_verts[i + 1]
+            var x1 = rb.image_verts[i + 4 * IMAGE_VERT_FLOATS]
+            var y1 = rb.image_verts[i + 4 * IMAGE_VERT_FLOATS + 1]
+            area += (x1 - x0) * (y1 - y0)
+            if x0 < r.x - 0.001 or y0 < r.y - 0.001 or x1 > r.x + r.w + 0.001 or y1 > r.y + r.h + 0.001:
+                inside = False
+        c.ok(inside and abs(area - r.w * r.h) < 0.01 * r.w * r.h and len(rb.ranges) == 1,
+            "round_fill " + String(r.w) + " x " + String(r.h) + ": inside, no gap or overlap (area " + String(area) + "), one range")
+    var flat = DrawList()
+    flat.round_fill(Rect(0, 0, 9, 9), 4, Color.rgb(1, 1, 1), -1)
+    flat.round_fill(Rect(0, 0, 9, 9), 0, Color.rgb(1, 1, 1), 1)
+    flat.round_fill(Rect(0, 0, 0, 9), 4, Color.rgb(1, 1, 1), 1)
+    var fb = build_batch(flat, a)
+    c.ok(fb.image_vertex_count() == 0 and fb.vertex_count() == 12, "no disc or no radius: plain rectangles; no width: nothing")
+
+    # lines: their length and thickness, and where a clip cuts them
+    var ln = DrawList()
+    ln.line(0, 0, 30, 40, 2, Color.rgb(1, 1, 1), 1)
+    var v = build_batch(ln, a).image_verts.copy()
+    var ex = v[IMAGE_VERT_FLOATS] - v[0]
+    var ey = v[IMAGE_VERT_FLOATS + 1] - v[1]
+    var tx = v[2 * IMAGE_VERT_FLOATS] - v[0]
+    var ty = v[2 * IMAGE_VERT_FLOATS + 1] - v[1]
+    c.ok(len(v) == 6 * IMAGE_VERT_FLOATS and abs(ex - 30) < 0.001 and abs(ey - 40) < 0.001 and abs(tx * ex + ty * ey) < 0.01
+        and abs(tx * tx + ty * ty - 16) < 0.01, "a line to (30, 40): one quad 50 long, square to it, twice the width with its clear edges")
+    var lc = DrawList()
+    lc.push_clip(Rect(10, 0, 20, 100))
+    lc.line(0, 50, 100, 50, 2, Color.rgb(1, 1, 1), 1)
+    lc.line(0, 50, 5, 50, 2, Color.rgb(1, 1, 1), 1)
+    lc.line(50, 0, 50, 90, 2, Color.rgb(1, 1, 1), 1)
+    lc.line(20, 20, 20, 20, 2, Color.rgb(1, 1, 1), 1)
+    lc.line(12, 20, 25, 20, 0, Color.rgb(1, 1, 1), 1)
+    lc.pop_clip()
+    var lcb = build_batch(lc, a)
+    c.ok(lcb.image_vertex_count() == 6 and abs(lcb.image_verts[0] - 10) < 0.001 and abs(lcb.image_verts[IMAGE_VERT_FLOATS] - 30) < 0.001,
+        "a clip cuts a line at 10 and 30; lines outside it, without length or width draw nothing")
+
+    # layers: what comes before each
+    var la = DrawList()
+    la.fill(Rect(0, 0, 9, 9), Color.rgb(1, 0, 0))
+    la.text(Rect(0, 0, 9, 9), "under", Color.rgb(1, 1, 1), 14)
+    la.layer()
+    la.fill(Rect(0, 0, 9, 9), Color.rgb(0, 1, 0))
+    la.layer()
+    la.layer()
+    la.text(Rect(0, 0, 9, 9), "over", Color.rgb(1, 1, 1), 14)
+    var lab = build_batch(la, a)
+    c.ok(len(lab.layers) == 3 and lab.layers[0].ranges == 1 and lab.layers[0].texts == 1 and lab.layers[1].ranges == 2 and lab.layers[2].ranges == 2
+        and lab.layers[2].texts == 1 and len(lab.ranges) == 2, "three layers, one empty: a fill after a layer starts its own range")
+    c.ok(len(lb.layers) == 0, "a list that never calls layer() has none")
+
+    # a line of text cut to its width
+    var uc = Ui(Theme.dark())
+    uc.begin_frame(0, 0, False, 0)
+    var long = String("大廳的第三根柱子 pillar 03")
+    var full = uc.text_width(long)
+    c.ok(uc.cut(long, uc.theme.font_size, full + 1) == long, "a text that fits is not cut")
+    var fits = True
+    for w in range(20, Int(full), 7):
+        var got = uc.cut(long, uc.theme.font_size, Float32(w))
+        if not got.endswith("…") or (uc.text_width(got) > Float32(w) and got != "…"):
+            fits = False
+    c.ok(fits, "cut at every width: ends with … and fits, never inside a character")
+    c.ok(uc.cut(long, uc.theme.font_size, 0) == "…" and uc.cut("", uc.theme.font_size, 0) == "", "no room: only …; an empty text stays empty")
+
     print("ui_image:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:
         raise Error("ui_image: " + String(c.failed) + " checks failed")

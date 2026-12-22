@@ -8,6 +8,9 @@ parser first, so a line that would not parse changes nothing. Lines are numbered
                                       header's `event_span`
     sheet_state_rename <line> <name>  rename the state on `state` line <line>, with every `go`, `in` and `enter` naming it
     sheet_state_delete <line>         remove the state on `state` line <line> and every `go` of its machine from or to it
+    sheet_break <line>                set or clear a breakpoint on an `event` or `go` line: play stops after a tick that ran it
+                                      (not an undo step, allowed while playing)
+    sheet_watch <name>                watch or stop watching a sheet variable (its value shows while playing)
 
 A body is written `@<i>`, the scene's i-th body, as in the scene file."""
 from editor.ext import Command
@@ -129,3 +132,41 @@ struct SheetStateDelete(Command):
             raise Error("sheet_state_delete: expected <line>")
         var at = _whole(args[0], "sheet_state_delete: line")
         ed.sheet_commit(sheet_join(delete_state(sheet_lines(ed.sheet_text), at)), "sheet_state_delete")
+
+
+struct SheetBreak(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "sheet_break"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_sheet"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """sheet_break <line>"""
+        if len(args) != 1:
+            raise Error("sheet_break: expected <line>")
+        ed.sheet_break(_whole(args[0], "sheet_break: line"))
+
+
+struct SheetWatch(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "sheet_watch"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_sheet"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """sheet_watch <name>"""
+        if len(args) != 1:
+            raise Error("sheet_watch: expected <name>")
+        ed.sheet_watch(args[0])

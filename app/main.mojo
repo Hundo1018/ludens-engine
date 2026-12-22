@@ -1263,7 +1263,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             if len(images) > 1:
                 raise Error("GameMode.hud_images: at most one atlas, got " + String(len(images)))
             if len(images) == 1:
-                self.hud.value().set_images(self.boot.device(), image_atlas_of(images[0]), images[0].pixels)
+                self.hud.value().set_images(self.boot.device(), image_atlas_of(images[0], images[0].linear), images[0].pixels)
         if self.font_dirty and self.font_metrics:
             m.set_font_metrics(self.font_metrics.value())
             self.font_dirty = False
@@ -2190,6 +2190,21 @@ def app_state(app: UInt64) abi("C") -> Int32:
     if not a[].game:
         return -1
     a[].out_text = a[].game.value().state()
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_page_panel(app: UInt64, on: Int32) abi("C") -> Int32:
+    """The panel the page draws itself (GameMode.page_panel; `?panel=html`), as JSON in the text buffer: returns its byte length,
+    0 = nothing to draw now, -1 = no game or the game failed. `on` = 0 hands the panel back to the game."""
+    var a = _app(app)
+    if not a[].game:
+        return -1
+    try:
+        a[].out_text = a[].game.value().page_panel(on != 0)
+    except e:
+        print("page panel:", e)
+        return -1
     return Int32(a[].out_text.byte_length())
 
 

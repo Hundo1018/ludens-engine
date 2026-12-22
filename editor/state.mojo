@@ -157,6 +157,12 @@ struct Editor(Movable):
     var play_sheet_text: String  # what was parsed: the sheet with bodies as handles (a bug report carries it)
     var play_sheet_snaps: List[Sheet]  # the sheet at the frames of play_snaps, so a seek gets its variables and states back
     var play_tunes: List[PlayTune]  # fields changed while playing, in frame order
+    var breaks: List[String]  # breakpoints (step 12c): the text of each `event` header or `go` line play stops after
+    var watches: List[String]  # watched sheet variables, shown with their values while playing
+    var play_break_lines: List[Int]  # the sheet lines (from 0) of `breaks` in the sheet being played
+    var break_hits: Int  # how many times play stopped on a breakpoint (the page freezes when it goes up)
+    var break_line: Int  # the line of the latest stop (from 0), -1 = none since play began
+    var break_frame: Int  # the play frame of the latest stop
     var kept: List[KeptValue]  # after `stop`: the last value play gave each changed field (`keep_tuned` applies them)
     var replaying: Bool  # playing a loaded report (editor/report.mojo): its lines are not journaled, `stop` offers nothing
     var marks: List[ReplayMark]  # the report's error frames, in frame order
@@ -203,6 +209,12 @@ struct Editor(Movable):
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
+        self.breaks = List[String]()
+        self.watches = List[String]()
+        self.play_break_lines = List[Int]()
+        self.break_hits = 0
+        self.break_line = -1
+        self.break_frame = 0
         self.kept = List[KeptValue]()
         self.play_sheet = Sheet()
         self.play_sheet_on = False
@@ -257,6 +269,12 @@ struct Editor(Movable):
         self.play_sheet_text = move.play_sheet_text^
         self.play_sheet_snaps = move.play_sheet_snaps^
         self.play_tunes = move.play_tunes^
+        self.breaks = move.breaks^
+        self.watches = move.watches^
+        self.play_break_lines = move.play_break_lines^
+        self.break_hits = move.break_hits
+        self.break_line = move.break_line
+        self.break_frame = move.break_frame
         self.kept = move.kept^
         self.replaying = move.replaying
         self.marks = move.marks^
@@ -321,7 +339,59 @@ struct Editor(Movable):
                 self.play_sheet_text = text^
                 self.play_sheet_on = True
             except:
-                pass  # the 檢查 page lists why; the world still plays
+                pass  # the 問題 page lists why; the world still plays
+        self.break_line = -1
+        self._resolve_breaks()
+
+    def _resolve_breaks(mut self):
+        """The lines of `breaks` in the sheet being played: the editor's sheet (its line numbers are the played text's), or
+        a loaded report's sheet, whose lines are matched as they are written there."""
+        self.play_break_lines = List[Int]()
+        if not self.play_sheet_on or len(self.breaks) == 0:
+            return
+        var lines = sheet_lines(self.play_sheet_text if self.replaying else self.sheet_text)
+        for i in range(len(lines)):
+            for b in self.breaks:
+                if lines[i] == b:
+                    self.play_break_lines.append(i)
+                    break
+
+    def sheet_break(mut self, line: Int) raises:
+        """Set or clear a breakpoint on sheet line `line` (from 0): an `event` header (play stops after a tick where its
+        conditions held) or a `go` line (after a tick that took it). Allowed while playing; not an undo step and not in
+        the scene file. A breakpoint is the line's text, so an edit of the line drops it."""
+        var lines = sheet_lines(self.sheet_text)
+        if line < 0 or line >= len(lines):
+            raise Error("sheet_break: line " + String(line) + " is outside 0.." + String(len(lines) - 1))
+        var t = lines[line]
+        if not t.startswith("event ") and not t.startswith("go "):
+            raise Error("sheet_break: line " + String(line) + " is not an `event` or `go` line")
+        var kept = List[String]()
+        var was = False
+        for b in self.breaks:
+            if b == t:
+                was = True
+            else:
+                kept.append(b.copy())
+        if not was:
+            kept.append(t.copy())
+        self.breaks = kept^
+        self._resolve_breaks()
+
+    def sheet_watch(mut self, name: String) raises:
+        """Watch or stop watching sheet variable `name`: its value is shown while playing. Not an undo step."""
+        if name.byte_length() == 0 or " " in name or "#" in name or name.startswith("@"):
+            raise Error("sheet_watch: `" + name + "` is not a variable name")
+        var kept = List[String]()
+        var was = False
+        for w in self.watches:
+            if w == name:
+                was = True
+            else:
+                kept.append(w.copy())
+        if not was:
+            kept.append(name.copy())
+        self.watches = kept^
 
     def _play_frame(mut self) raises:
         """One play frame (one `tick`): 1/60 s through the world's fixed-step accumulator. The world at every
@@ -371,6 +441,13 @@ struct Editor(Movable):
             raise Error("play: not playing")
         for _ in range(n):
             self._play_frame()
+            if self.play_sheet_on:
+                for b in self.play_break_lines:
+                    if self.play_sheet.hit(b + 1):
+                        self.break_line = b
+                        self.break_frame = self.play_frame
+                        self.break_hits += 1
+                        return  # the frames after it wait for the next `tick`
 
     def play_seek(mut self, frame: Int) raises:
         """Put the world at play frame `frame` (0 .. play_len): load the nearest snapshot at or before it and run the
@@ -420,6 +497,8 @@ struct Editor(Movable):
         self.play_sheet_on = False
         self.play_sheet_text = String()
         self.play_sheet_snaps = List[Sheet]()
+        self.play_break_lines = List[Int]()
+        self.break_line = -1
         self.replaying = False
         self.marks = List[ReplayMark]()
         self.report_frames = 0

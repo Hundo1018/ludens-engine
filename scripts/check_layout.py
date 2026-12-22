@@ -10,6 +10,7 @@ Rules (README "Rules"):
   R2  ui/ imports only the standard library, wgpu-mojo and itself. Never engine packages, app/ or editor/.
   R3  editor/ and ui/ hold Mojo and Markdown only (allowlist: .mojo, .md). Anything else, web files or
       Python or C, is a violation. If ui/ ever needs .wgsl files, add the suffix here with the decision.
+      One exception: editor/web/ holds .mjs and .css, the editor panels a page draws (docs/editor-web.md).
   R4  editor/ built-ins (editor/builtin*.mojo) reach the rest of editor/ only through the extension API: they may
       import `editor.ext` (the registration traits) and `editor.state` (the `Editor` a command is handed), and no
       other editor module (not the entry points, the CLI core, the command facade or the scene text).
@@ -57,6 +58,7 @@ IMPORTER_STRUCT = re.compile(r"^struct\s+(\w+Importer)\b(?:\[[^\]]*\])?\s*(?:\((
 BUILTIN_REGISTRY = re.compile(r"^comptime\s+BuiltinImporters\s*=\s*ImporterRegistry\[([^\]]*)\]", re.MULTILINE)
 IMPORTER_LIST = re.compile(r"\[(\s*\w+Importer\s*(?:,\s*\w+Importer\s*)*)\]")
 DIRECT_IMPORTER_CALL = re.compile(r"\b(\w+Importer)\s*\(\s*\)\s*\.\s*import_file\s*\(")
+EDITOR_PAGE_DIR, EDITOR_PAGE_SUFFIXES = "editor/web", {".mjs", ".css"}  # R3's exception
 SHELL_SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".mjs", ".html", ".css", ".py"}
 MOJO_ONLY_ALLOWED_SUFFIXES = {".mojo", ".md"}
 RENDER_MODULES = {"render3d", "render_pass", "render_res", "primitive_pass", "mesh_pass", "mesh_data", "skin_draw",
@@ -125,6 +127,8 @@ def check(root: Path) -> list[str]:
     for sub in ("editor", "ui"):
         for p in files(root, sub):
             if p.name.startswith(".") or p.suffix in MOJO_ONLY_ALLOWED_SUFFIXES:
+                continue
+            if p.is_relative_to(root / EDITOR_PAGE_DIR) and p.suffix in EDITOR_PAGE_SUFFIXES:
                 continue
             problems.append(f"R3 {p.relative_to(root)}: {sub}/ holds Mojo and Markdown only, not `{p.suffix or p.name}`")
 
@@ -257,6 +261,9 @@ def selftest() -> int:
     expect("ui imports editor", {**clean, "ui/bad.mojo": "import editor.command\n"}, ["R2"])
     expect("ui imports app", {**clean, "ui/bad.mojo": "from app.sim import Sim\n"}, ["R2"])
     expect("typescript inside editor", {**clean, "editor/panel.ts": "export {}\n"}, ["R3"])
+    expect("the editor's page panels", {**clean, "editor/web/panel.mjs": "export {}\n", "editor/web/panel.css": "p {}\n"}, [])
+    expect("python among the page panels", {**clean, "editor/web/x.py": "x = 1\n"}, ["R3"])
+    expect("css beside the page panels", {**clean, "editor/panel.css": "p {}\n"}, ["R3"])
     expect("html inside ui", {**clean, "ui/index.html": "<html></html>\n"}, ["R3"])
     expect("python inside editor", {**clean, "editor/helper.py": "x = 1\n"}, ["R3"])
     expect("C inside ui", {**clean, "ui/glue.c": "int x;\n"}, ["R3"])

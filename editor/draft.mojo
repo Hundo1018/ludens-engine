@@ -261,7 +261,7 @@ def read_draft(data: List[UInt8]) raises -> Draft:
 
 
 struct Conflict(Copyable, Movable):
-    var label: String  # what a person sees: "物體 3", "事件表", "場景結構"
+    var label: String  # what a person sees: "物件 3", "事件表", "場景結構"
     var paths: List[String]  # the rows `resolve` takes from one side
     var ours: Int  # how many of them differ from the base on our side
     var theirs: Int
@@ -331,7 +331,7 @@ def _in_structure(path: String) -> Bool:
 def _label(unit: String) -> String:
     var f = _first(unit)
     if f == "body":
-        return "物體 " + String(unit[byte=5:])
+        return "物件 " + String(unit[byte=5:])
     if f == "joint":
         return "關節 " + String(unit[byte=6:])
     if f == "draw_material":
@@ -339,7 +339,7 @@ def _label(unit: String) -> String:
     if unit == "sheet":
         return "事件表"
     if unit == "curve":
-        return "曲線"
+        return "路徑"
     if unit == "graph":
         return "節點圖"
     if unit == "gravity":
@@ -420,7 +420,7 @@ def merge_scenes(base: String, ours: String, theirs: String) raises -> Merged:
             if _get(o, p) != _get(t, p):
                 differ = True
     var whole = (struct_o or struct_t) and changed_o and changed_t and differ
-    var structure = Conflict("場景結構（增減物體、關節或材質）")
+    var structure = Conflict("場景結構")
     # a list (sheet, curve, graph) is decided as a whole: which side changed it
     var list_o = Dict[String, Bool]()
     var list_t = Dict[String, Bool]()

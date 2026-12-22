@@ -277,6 +277,39 @@ def main() raises:
     c.ok(parse_fails("machine m\n  state a\n  state b\n  go a b tick_mod 1\n", "<from> <to> when") and parse_fails("machine m\n  state a\n  go a a when tick_mod 1\n", "same state"), "a `go` line without `when`, or to itself")
     c.ok(parse_fails("machine m\n  state a\n  state b\n  go a b when sometimes\n", "line 4") and parse_fails("machine m\n  state a\n  state b\n  go a b when sometimes\n", "machine m"), "errors in a machine name the line and the machine")
 
+    print("hit: which lines ran in the latest step (breakpoints, step 12c)")
+    var hit_b = Int64(0)
+    var hit_c = Int64(0)
+    var hit_w = make(hit_b, hit_c)
+    var hit_s = Sheet.parse("event 1\n  when tick_mod 7\n  do add n 1\nevent 2 once\n  do set k 1\nevent 3 parent 1\n  when var n >= 3\n  do add m 1\nmachine q\n  state a\n  state b\n  go a b when var n == 2\n  go b a when var n >= 4\n")
+    var t1 = List[Int]()
+    var t2 = List[Int]()
+    var t3 = List[Int]()
+    var tg = List[Int]()
+    var tb = List[Int]()
+    var other = 0
+    c.ok(not hit_s.hit(1), "before any step nothing has run")
+    for t in range(40):
+        hit_s.step(hit_w)
+        if hit_s.hit(1):
+            t1.append(t)
+        if hit_s.hit(4):
+            t2.append(t)
+        if hit_s.hit(6):
+            t3.append(t)
+        if hit_s.hit(12):
+            tg.append(t)
+        if hit_s.hit(13):
+            tb.append(t)
+        for ln in [2, 3, 5, 7, 8, 9, 10, 11, 14, 99, 0, -1]:
+            if hit_s.hit(ln):
+                other += 1
+    c.ok(t1 == [0, 7, 14, 21, 28, 35], "an event header hits on the ticks its conditions held: 0, 7, ... 35")
+    c.ok(t2 == [0], "a `once` event hits once")
+    c.ok(t3 == [14, 21, 28, 35], "a child hits only with its parent, once its own condition holds (n >= 3 from tick 14)")
+    c.ok(tg == [7] and tb == [21], "a `go` line hits on the tick its transition is taken: a -> b at 7 (n == 2), b -> a at 21 (n 4), and no way back to b")
+    c.ok(other == 0, "`when`, `do`, `machine` and `state` lines, and lines outside the sheet, never hit")
+
     print("eventsheet:", c.passed, "/", c.passed + c.failed, "checks")
     if c.failed > 0:
         raise Error("eventsheet: " + String(c.failed) + " checks failed")

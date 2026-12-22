@@ -6,9 +6,10 @@ sizes in dp (`px_per_dp` window pixels per dp: the web shell's devicePixelRatio,
 - the rail at the left edge, inside the safe area (the camera cut-out): 選取, 畫筆, 框選, 復原, 重做, 試玩, one under
   the other, `TARGET_DP` square, `RAIL_PITCH_DP` apart. A window too short for six (less than 366 dp) shrinks the pitch,
   then the buttons, down to `MIN_TARGET_DP` (Android's 48 dp); below that `fits` is False and the last ones fall off;
-- the top row right of the rail (step 3b): 篩選, 凍結, 地圖, the status chip, 更多 (`TOP_*`). Where the row does not fit
-  between the rail and the panel or the strip, items are left out in the order 地圖, 凍結, status, 篩選; 更多 goes last;
-- the panel along the right edge when it is open (`PANEL_W_DP` wide, the five tabs and a close button on its top row,
+- the top row right of the rail (step 3b): 顯示與鎖定 (the eye), 更多, the status chip and, while playing, 暫停 (`TOP_*`).
+  Where the row does not fit between the rail and the panel or the strip, items are left out in the order 暫停, status,
+  the eye; 更多 goes last;
+- the panel along the right edge when it is open (`panel_dp` wide: `PANEL_W_DP` for the tabs, more for the editing pages, the three tabs and a close button on its top row,
   the tab's content under them);
 - the asset strip along the right edge when `strip_open` (step 3b; the editor opens it when no panel, list or menu is
   open and it is not hidden): `STRIP_COUNT` buttons one under the other, sized like the rail's;
@@ -35,14 +36,16 @@ comptime STATUS_W_DP = Float32(128)
 comptime TOP_GAP_DP = Float32(4)
 comptime STRIP_W_DP = Float32(76)
 comptime PANEL_W_DP = Float32(347)
+comptime SHEET_W_DP = Float32(428)  # the event sheet and the dialogue
+comptime BOARD_W_DP = Float32(544)  # a state machine or a node graph
 comptime TAB_PITCH_DP = Float32(57)
 comptime CONTENT_TOP_DP = Float32(70)
 comptime NOTICE_W_DP = Float32(300)
 comptime ROW_DP = Float32(56)  # a list row (the hit list, the entity list)
 
 comptime RAIL_COUNT = 6
-comptime TAB_COUNT = 5
-comptime TOP_COUNT = 5
+comptime TAB_COUNT = 3
+comptime TOP_COUNT = 4
 comptime STRIP_COUNT = 6  # five assets and 匯入
 comptime RAIL_SELECT = 0
 comptime RAIL_BRUSH = 1
@@ -53,13 +56,10 @@ comptime RAIL_PLAY = 5
 comptime TAB_PROPS = 0
 comptime TAB_ENTITIES = 1
 comptime TAB_ASSETS = 2
-comptime TAB_CHANGES = 3
-comptime TAB_LAYERS = 4
 comptime TOP_FILTER = 0
 comptime TOP_FREEZE = 1
-comptime TOP_MAP = 2
-comptime TOP_STATUS = 3
-comptime TOP_MORE = 4
+comptime TOP_STATUS = 2
+comptime TOP_MORE = 3
 
 comptime HIT_NONE = -1  # the scene
 comptime HIT_STATUS = 1
@@ -128,7 +128,7 @@ struct A2Layout(Copyable, Movable):
     var timeline: Rect  # while playing: the play frames along the scene's bottom edge; w = 0 otherwise
 
     def __init__(out self, width: Float32, height: Float32, px_per_dp: Float32, insets: Insets, panel_open: Bool,
-                 strip_open: Bool = False, mirror: Bool = False, playing: Bool = False):
+                 strip_open: Bool = False, mirror: Bool = False, playing: Bool = False, panel_dp: Float32 = PANEL_W_DP):
         self.width = max(width, Float32(0))
         self.height = max(height, Float32(0))
         self.k = px_per_dp if px_per_dp > 0 else Float32(1)
@@ -170,16 +170,18 @@ struct A2Layout(Copyable, Movable):
         var right = self.safe.x + self.safe.w
         var x0 = self.rail.w + GAP_DP * k
         if panel_open:
-            var pw = min(PANEL_W_DP * k + (self.width - right), self.width - x0)
+            var pw = min(panel_dp * k + (self.width - right), self.width - x0)
+            if pw >= self.width - x0:  # a page that takes the whole window leaves no strip of scene beside the rail
+                pw = self.width - self.rail.w
             self.panel = Rect(self.width - pw, 0, pw, self.height)
-            var px = self.panel.x + 2 * k
+            var px = self.panel.x + 10 * k  # in line with the content below
             var ty = self.safe.y + EDGE_DP * k
             for i in range(TAB_COUNT):
                 self.tabs.append(Rect(px + Float32(i) * TAB_PITCH_DP * k, ty, TARGET_DP * k, TARGET_DP * k))
-            self.close = Rect(px + Float32(TAB_COUNT) * TAB_PITCH_DP * k, ty, TARGET_DP * k, TARGET_DP * k)
+            self.close = Rect(max(px + Float32(TAB_COUNT) * TAB_PITCH_DP * k, right - 60 * k), ty, TARGET_DP * k, TARGET_DP * k)
             var cx = self.panel.x + 10 * k
             var cy = self.safe.y + CONTENT_TOP_DP * k
-            self.content = Rect(cx, cy, max(right - cx - 10 * k, Float32(0)), max(self.safe.y + self.safe.h - cy, Float32(0)))
+            self.content = Rect(cx, cy, max(right - cx - 10 * k, Float32(0)), max(min(self.safe.y + self.safe.h, self.height - EDGE_DP * k) - cy, Float32(0)))
         elif strip_open:
             var sw = min(STRIP_W_DP * k + (self.width - right), self.width - x0)
             self.strip = Rect(self.width - sw, 0, sw, self.height)
@@ -191,10 +193,10 @@ struct A2Layout(Copyable, Movable):
             scene_right = self.strip.x
         self.scene = Rect(self.rail.w, 0, max(scene_right - self.rail.w, Float32(0)), self.height)
         # the top row: drop items in this order until the rest fit between the rail and the panel or strip
-        var widths: List[Float32] = [TARGET_DP, TARGET_DP, TARGET_DP, STATUS_W_DP, TARGET_DP]
-        var keep: List[Bool] = [True, True, True, True, True]
+        var widths: List[Float32] = [TARGET_DP, TARGET_DP, STATUS_W_DP, TARGET_DP]
+        var keep: List[Bool] = [True, playing, True, True]
         var avail_w = scene_right - x0 - GAP_DP * k
-        var order: List[Int] = [TOP_MAP, TOP_FREEZE, TOP_STATUS, TOP_FILTER, TOP_MORE]
+        var order: List[Int] = [TOP_FREEZE, TOP_STATUS, TOP_FILTER, TOP_MORE]
         for d in range(len(order) + 1):
             var need = Float32(0)
             var n = 0
@@ -209,12 +211,12 @@ struct A2Layout(Copyable, Movable):
             keep[order[d]] = False
         var tx = x0
         var ty = self.safe.y + EDGE_DP * k
-        for i in range(TOP_COUNT):
+        self.top = List[Rect](length=TOP_COUNT, fill=Rect(0, 0, 0, 0))
+        var place: List[Int] = [TOP_FILTER, TOP_MORE, TOP_STATUS, TOP_FREEZE]  # 暫停 last: nothing moves when play starts
+        for i in place:
             if keep[i]:
-                self.top.append(Rect(tx, ty, widths[i] * k, TARGET_DP * k))
+                self.top[i] = Rect(tx, ty, widths[i] * k, TARGET_DP * k)
                 tx += widths[i] * k + TOP_GAP_DP * k
-            else:
-                self.top.append(Rect(tx, ty, 0, 0))
         self.status = self.top[TOP_STATUS]
         if playing:
             var tl = x0

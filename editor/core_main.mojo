@@ -485,7 +485,7 @@ def run_command(args: List[String]) raises:
             raise Error("usage: " + sub + " <scene>")
         var ed = load(args[1])
         if sub == "check":
-            # the editor's 檢查 page lists the same (editor/checks.mojo): graph, event sheet, dialogue, tables, assets
+            # the editor's 問題 page lists the same (editor/checks.mojo): graph, event sheet, dialogue, tables, assets
             var all = scene_issues(ed, table_views(ed))
             var issues = List[SceneIssue]()
             for s in all:

@@ -240,6 +240,8 @@ def replay_load(mut ed: Editor, data: List[UInt8]) raises:
     ed.play_sheet_on = sheet_text.byte_length() > 0
     ed.play_sheet_text = sheet_text^
     ed.play_sheet_snaps = List[Sheet]()
+    ed.break_line = -1
+    ed._resolve_breaks()  # the editor's breakpoints, matched against the report's sheet
     ed.play_tunes = tunes^
     ed.kept = List[KeptValue]()
     ed.marks = List[ReplayMark]()
