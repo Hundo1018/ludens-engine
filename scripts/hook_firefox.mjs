@@ -6,7 +6,8 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const [gecko, url, exprFile, timeoutS = '120'] = process.argv.slice(2);
-const port = 4900 + Math.floor(Math.random() * 500);
+// 4900..5049: undici refuses to fetch 5060 and 5061 ("bad port"), so the range stops below them.
+const port = 4900 + Math.floor(Math.random() * 150);
 const driver = spawn(gecko, ['--port', String(port)], { stdio: 'ignore' });
 const base = `http://127.0.0.1:${port}`;
 let session = null;
