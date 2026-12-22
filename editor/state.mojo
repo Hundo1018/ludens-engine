@@ -20,8 +20,8 @@ comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
 from editor.materials import MaterialDef, MaterialStep, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
-from editor.scene_text import scene_asset_rows, sheet_with_handles
-from editor.sheet_edit import delete_lines, insert_line, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
+from editor.scene_text import scene_asset_rows, sheet_missing_refs, sheet_renumber, sheet_with_handles
+from editor.sheet_edit import delete_lines, delete_state, insert_line, rename_state, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
 from editor.tables import EdTable, MAX_TABLE_VALUE, MAX_TABLES, TableStep, check_cell_key, check_table_path, same_tables, table_find, table_name_of
@@ -132,13 +132,16 @@ struct KeptValue(Copyable, Movable):
 
 
 struct SheetStep(Copyable, Movable):
-    """One undo step of the event sheet: its text before and after."""
+    """One undo step of the event sheet: its text before and after. `linked`: the step renumbers `@<i>` words after the
+    world step just before it removed or added bodies (#451); undo and redo take the two together."""
     var before: String
     var after: String
+    var linked: Bool
 
-    def __init__(out self, var before: String, var after: String):
+    def __init__(out self, var before: String, var after: String, linked: Bool = False):
         self.before = before^
         self.after = after^
+        self.linked = linked
 
 
 struct Editor(Movable):
@@ -149,6 +152,10 @@ struct Editor(Movable):
     var play_frame: Int  # play frames (`tick` units) since play started: where a seek or the next tick starts
     var play_len: Int  # the furthest play frame reached
     var play_snaps: List[List[UInt8]]  # the world at play frames 0, SNAP_EVERY, 2 SNAP_EVERY, ... (taken as they pass)
+    var play_sheet: Sheet  # the event sheet while playing (step 12b): stepped before the physics of each frame, as `ludens run` does
+    var play_sheet_on: Bool  # the scene's sheet parsed when play began (an empty or broken sheet plays the world alone)
+    var play_sheet_text: String  # what was parsed: the sheet with bodies as handles (a bug report carries it)
+    var play_sheet_snaps: List[Sheet]  # the sheet at the frames of play_snaps, so a seek gets its variables and states back
     var play_tunes: List[PlayTune]  # fields changed while playing, in frame order
     var kept: List[KeptValue]  # after `stop`: the last value play gave each changed field (`keep_tuned` applies them)
     var replaying: Bool  # playing a loaded report (editor/report.mojo): its lines are not journaled, `stop` offers nothing
@@ -165,6 +172,7 @@ struct Editor(Movable):
     var order: List[Int]  # kind of each undo step, oldest first: 0 = world (UndoLog), 1 = curve, 2 = graph
     var redo_order: List[Int]
     var steps_at_begin: Int
+    var bodies_at_begin: List[Int64]  # body handles in slot order when the outermost transaction began (#451)
     var sheet_text: String  # the scene's event sheet as authored (bodies as `@<i>`); empty = none
     var dialogue_text: String  # the scene's dialogue in the text format of game/dialogue_text.mojo; empty = none
     var asset_text: String  # the scene's `asset.<name> = <path>` rows as authored (editor.scene_text); empty = none
@@ -196,6 +204,10 @@ struct Editor(Movable):
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
         self.kept = List[KeptValue]()
+        self.play_sheet = Sheet()
+        self.play_sheet_on = False
+        self.play_sheet_text = String()
+        self.play_sheet_snaps = List[Sheet]()
         self.replaying = False
         self.marks = List[ReplayMark]()
         self.report_frames = 0
@@ -210,6 +222,7 @@ struct Editor(Movable):
         self.order = List[Int]()
         self.redo_order = List[Int]()
         self.steps_at_begin = 0
+        self.bodies_at_begin = List[Int64]()
         self.sheet_text = String()
         self.dialogue_text = String()
         self.asset_text = String()
@@ -239,6 +252,10 @@ struct Editor(Movable):
         self.play_frame = move.play_frame
         self.play_len = move.play_len
         self.play_snaps = move.play_snaps^
+        self.play_sheet = move.play_sheet^
+        self.play_sheet_on = move.play_sheet_on
+        self.play_sheet_text = move.play_sheet_text^
+        self.play_sheet_snaps = move.play_sheet_snaps^
         self.play_tunes = move.play_tunes^
         self.kept = move.kept^
         self.replaying = move.replaying
@@ -255,6 +272,7 @@ struct Editor(Movable):
         self.order = move.order^
         self.redo_order = move.redo_order^
         self.steps_at_begin = move.steps_at_begin
+        self.bodies_at_begin = move.bodies_at_begin^
         self.sheet_text = move.sheet_text^
         self.dialogue_text = move.dialogue_text^
         self.asset_text = move.asset_text^
@@ -291,12 +309,30 @@ struct Editor(Movable):
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
         self.kept = List[KeptValue]()
+        self.play_sheet = Sheet()
+        self.play_sheet_on = False
+        self.play_sheet_text = String()
+        self.play_sheet_snaps = List[Sheet]()
+        if self.sheet_text.byte_length() > 0:
+            try:
+                # a word naming a deleted body (`@-1`) names no body: its conditions do not hold, its actions do nothing
+                var text = sheet_with_handles(self.sheet_text, self.world.bodies(), True)
+                self.play_sheet = Sheet.parse(text)
+                self.play_sheet_text = text^
+                self.play_sheet_on = True
+            except:
+                pass  # the 檢查 page lists why; the world still plays
 
     def _play_frame(mut self) raises:
         """One play frame (one `tick`): 1/60 s through the world's fixed-step accumulator. The world at every
         SNAP_EVERY-th frame is kept, taken before the frame runs, so a seek starts from the same bytes."""
         if self.play_frame % SNAP_EVERY == 0 and len(self.play_snaps) == self.play_frame // SNAP_EVERY and len(self.play_snaps) < MAX_SNAPS:
             self.play_snaps.append(self.world.save())
+            self.play_sheet_snaps.append(self.play_sheet.copy())
+        if self.play_sheet_on:
+            self.play_sheet.step(self.world)
+            _ = self.play_sheet.take_sounds()  # the editor plays no cues and changes no scene: dropped, not left to pile up
+            _ = self.play_sheet.take_scene()
         for _ in range(self.world.ticks_due(1.0 / 60.0)):
             self.world.physics_tick()
         self.play_frame += 1
@@ -326,6 +362,8 @@ struct Editor(Movable):
         var snaps = (f + SNAP_EVERY - 1) // SNAP_EVERY  # snapshots at frames < f stay: they were taken before this
         while len(self.play_snaps) > snaps:
             _ = self.play_snaps.pop()
+        while len(self.play_sheet_snaps) > snaps:
+            _ = self.play_sheet_snaps.pop()
         self.play_len = f
 
     def play_ticks(mut self, n: Int) raises:
@@ -346,6 +384,8 @@ struct Editor(Movable):
         if k < 0:
             return  # nothing has run since play started: the world is at frame 0
         self.world.load(self.play_snaps[k])
+        if k < len(self.play_sheet_snaps):
+            self.play_sheet = self.play_sheet_snaps[k].copy()
         self.play_frame = k * SNAP_EVERY
         while self.play_frame < frame:
             self._play_frame()
@@ -376,6 +416,10 @@ struct Editor(Movable):
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
+        self.play_sheet = Sheet()
+        self.play_sheet_on = False
+        self.play_sheet_text = String()
+        self.play_sheet_snaps = List[Sheet]()
         self.replaying = False
         self.marks = List[ReplayMark]()
         self.report_frames = 0
@@ -445,6 +489,7 @@ struct Editor(Movable):
             raise Error("edit refused while playing; stop first")
         if self.log.depth == 0:
             self.steps_at_begin = self.log.steps()
+            self.bodies_at_begin = self.world.bodies()
         self.log.begin(name, merge_key if merge_key != 0 else self.merge_key)
 
     def touch(mut self, h: Int64) raises:
@@ -463,6 +508,13 @@ struct Editor(Movable):
         self.log.commit(self.world)
         if self.log.depth == 0 and self.log.steps() > self.steps_at_begin:
             self._new_step(STEP_WORLD)  # a merged or empty transaction leaves the count as it was and adds no step
+            # bodies are numbered in slot order: a removed body, or a new one in a freed slot, moves the `@<i>` of the
+            # bodies after it, so the sheet is rewritten in a step undone and redone with this one (#451)
+            var after = sheet_renumber(self.sheet_text, self.bodies_at_begin, self.world.bodies())
+            if after != self.sheet_text:
+                self.sheet_past.append(SheetStep(self.sheet_text.copy(), after.copy(), True))
+                self.sheet_text = after^
+                self._new_step(STEP_SHEET)
 
     def abort(mut self) raises:
         if self.log.depth > 0:
@@ -627,8 +679,12 @@ struct Editor(Movable):
         if edited == before:
             raise Error(what + ": nothing changes")
         if edited.byte_length() > 0:
+            # a body deleted after a line was written leaves `@<i>` naming nothing (editor/checks.mojo lists it): an edit
+            # may keep such words, so they can be fixed one line at a time, but may not add one
+            var bodies = len(self.world.bodies())
+            var lenient = sheet_missing_refs(edited, bodies) <= sheet_missing_refs(before, bodies)
             try:
-                _ = Sheet.parse(sheet_with_handles(edited, self.world.bodies()))
+                _ = Sheet.parse(sheet_with_handles(edited, self.world.bodies(), lenient))
             except e:
                 raise Error(what + ": " + String(e))
         self.sheet_past.append(SheetStep(before.copy(), edited.copy()))
@@ -869,6 +925,8 @@ struct Editor(Movable):
             self.curve_future.append(st^)
         _ = self.order.pop()
         self.redo_order.append(kind)
+        if kind == STEP_SHEET and self.sheet_future[len(self.sheet_future) - 1].linked:
+            _ = self.undo()  # the world step that moved the bodies
         return True
 
     def redo(mut self) raises -> Bool:
@@ -907,6 +965,11 @@ struct Editor(Movable):
             self.curve_past.append(st^)
         _ = self.redo_order.pop()
         self.order.append(kind)
+        if (
+            kind == STEP_WORLD and len(self.redo_order) > 0 and self.redo_order[len(self.redo_order) - 1] == STEP_SHEET
+            and self.sheet_future[len(self.sheet_future) - 1].linked
+        ):
+            _ = self.redo()  # its renumbered sheet
         return True
 
     def can_undo(self) -> Bool:
@@ -926,6 +989,8 @@ struct Editor(Movable):
         if k == STEP_MATERIAL:
             return String("material")
         if k == STEP_SHEET:
+            if self.sheet_past[len(self.sheet_past) - 1].linked:
+                return self.log.undo_name()  # the delete or add it belongs to
             return String("sheet")
         if k == STEP_DIALOGUE:
             return String("dialogue")
