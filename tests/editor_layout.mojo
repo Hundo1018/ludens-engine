@@ -2176,6 +2176,76 @@ def machine_play_module(mut c: Check) raises:
     c.ok(not r.mode.ed.playing and r.mode.state_now_row == -1, "stopped: nothing is marked")
 
 
+
+def machine_debug_module(mut c: Check) raises:
+    print("module, step 12c: a breakpoint on a transition freezes play there; a variable row watches it")
+    var r = Run()
+    r.frames(2)
+    var k = r.mode.layout.k
+    r.mode.ed.request("sheet_insert 0 event 0 once")
+    r.frames(1)
+    for line in [
+        "do set hp 30", "event 1", "do add hp -1", "machine boss", "state patrol", "state angry", "state phase2",
+        "go patrol angry when var hp < 20", "go angry phase2 when var hp < 10",
+    ]:
+        r.mode.ed.request("sheet_insert " + String(len(sheet_lines(r.mode.ed.sheet_text))) + " " + String(line))
+        r.frames(1)
+    _open_sheet(r)
+    var at = bring_sheet(r, 2)  # machine boss
+    r.tap(at[0], at[1])
+    r.frames(2)
+    var stops = len(r.mode.break_buttons)
+    var big = True
+    for b in r.mode.break_buttons:
+        big = big and b.w >= 56 * k - 0.5 and b.h >= 56 * k - 0.5
+    c.ok(stops == 2 and big, "the machine's page: a 停 button on each of its 2 `go` lines, 56 dp")
+    _ = bring_sheet(r, 5)  # the row of line 9, whole inside the list
+    r.frames(1)
+    var stop9 = center(r.mode.break_buttons[1])
+    r.tap(stop9[0], stop9[1])
+    r.frames(2)
+    var logged = False
+    for l in r.mode.journal.lines:
+        logged = logged or l == "sheet_break 9"
+    c.ok(logged and len(r.mode.ed.breaks) == 1 and len(r.mode.break_rows) == 1 and r.mode.break_rows[0] == 9,
+        "a tap on 停 of `go angry phase2`: one `sheet_break 9`, the row marked")
+    var undo_before = r.mode.ed.can_undo()
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    var waited = 0
+    while not r.mode.frozen and waited < 60:
+        r.frames(1)
+        waited += 1
+    r.frames(1)  # the frame after: the page and the strip drawn with the stop
+    c.ok(r.mode.frozen and r.mode.ed.break_line == 9 and r.mode.ed.play_frame == r.mode.ed.break_frame,
+        "play freezes on the breakpoint (frame " + String(r.mode.ed.play_frame) + ")")
+    var mi = r.mode.ed.play_sheet.machine("boss")
+    c.ok(r.mode.ed.play_sheet.machines[mi].state() == "phase2" and r.mode.ed.play_sheet.get("hp") == 9, "there: phase2, hp 9")
+    c.ok(r.mode.sheet_mode == 1 and r.mode.sheet_at == 4 and r.mode.state_flash_row == 9, "the machine's page stays open, the transition lit")
+    c.ok(has(r.mode.watch_text, "停在 go angry phase2") and drawn_has(r, "停在 go angry phase2"), "the strip above the timeline: " + r.mode.watch_text)
+    var f0 = r.mode.ed.play_frame
+    r.frames(10)
+    c.ok(r.mode.ed.play_frame == f0, "frozen: 10 frames, play does not move")
+    # back to the list: while playing, each variable is a row
+    var back = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 1])
+    r.tap(back[0], back[1])
+    r.frames(2)
+    c.ok(r.mode.sheet_mode == 0 and drawn_has(r, "變數 hp = 9"), "返回: the list shows 變數 hp = 9")
+    var vr = bring_sheet(r, 3)  # the rows after the 3 heads are the variables
+    r.tap(vr[0], vr[1])
+    r.frames(2)
+    c.ok(len(r.mode.ed.watches) == 1 and r.mode.ed.watches[0] == "hp" and has(r.mode.watch_text, "hp 9"), "a tap on it watches hp: " + r.mode.watch_text)
+    c.ok(r.mode.ed.can_undo() == undo_before, "breakpoints and watches are not undo steps")
+    var fz = center(r.mode.layout.top[TOP_FREEZE])
+    r.tap(fz[0], fz[1])
+    r.frames(20)
+    c.ok(not r.mode.frozen and r.mode.ed.play_frame > f0 + 15 and has(r.mode.watch_text, "hp -"), "凍結 again runs on: hp keeps falling (" + r.mode.watch_text + ")")
+    var stop = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(stop[0], stop[1])
+    r.frames(2)
+    c.ok(not r.mode.ed.playing and r.mode.watch_text.byte_length() == 0, "stopped: no strip")
+
+
 def dialogue_module(mut c: Check) raises:
     print("module, step 10c-2: the dialogue page")
     var r = Run()
@@ -2924,6 +2994,7 @@ def main() raises:
     sheet_module(c)
     machine_module(c)
     machine_play_module(c)
+    machine_debug_module(c)
     sheet_stress_module(c)
     dialogue_module(c)
     table_module(c)

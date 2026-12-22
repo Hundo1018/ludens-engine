@@ -163,6 +163,7 @@ comptime CHECK_COLOR = Color(0.9, 0.25, 0.2, 1.0)  # an error on the 檢查 page
 comptime STATE_NOW_COLOR = Color(0.3, 0.8, 0.45, 1.0)  # while playing: the state a machine is in (step 12b, T30)
 comptime STATE_FLASH_COLOR = Color(0.95, 0.85, 0.3, 1.0)  # the transition it took, for FLASH_FRAMES frames
 comptime FLASH_FRAMES = 30
+comptime BREAK_COLOR = Color(0.85, 0.3, 0.25, 1.0)  # a line with a breakpoint (step 12c)
 comptime CHECK_WARN_COLOR = Color(0.95, 0.7, 0.15, 1.0)  # a warning
 comptime GM_LIST = 0  # the node graph page: every node, one row each
 comptime GM_NODE = 1  # one node: its inputs and parameters
@@ -641,6 +642,10 @@ struct EditorMode(GameMode):
     var view_key: Int  # page and sub-page drawn last frame (`_panel`): a change drops the stale focus
     var state_now_row: Int  # while playing, the sheet line marked as the state a machine is in (-1 = none this frame)
     var state_flash_row: Int  # and the `go` line marked as the transition it just took
+    var break_seen: Int  # Editor.break_hits when play last froze on a breakpoint
+    var break_rows: List[Int]  # the sheet lines drawn with a breakpoint mark this frame
+    var break_buttons: List[Rect]  # the 停 buttons of this frame, in row order
+    var watch_text: String  # the strip above the timeline: watched variables and the latest stop
     var go_from: String  # SM_PICK and the `go` SM_ADD: the chosen from state ("" while picking it) and to state
     var go_to: String
     var sheet_at: Int  # the header line of the event the page is on (SM_EVENT, SM_ADD)
@@ -795,6 +800,10 @@ struct EditorMode(GameMode):
         self.view_key = -1
         self.state_now_row = -1
         self.state_flash_row = -1
+        self.break_seen = 0
+        self.break_rows = List[Int]()
+        self.break_buttons = List[Rect]()
+        self.watch_text = String()
         self.table_mode = TM_LIST
         self.table_sel = -1
         self.table_query = String()
@@ -1612,9 +1621,14 @@ struct EditorMode(GameMode):
         if not self.ed.playing:
             self.frozen = False
             self.scrubbing = False
+            self.watch_text = String()
         elif not self.frozen and not self.scrubbing:
             _ = self.line("tick 1")
             ticked = True
+            if self.ed.break_hits != self.break_seen:
+                self.break_seen = self.ed.break_hits
+                self.frozen = True  # 凍結: a tap on it runs on from the next frame
+                self._show_break()
             self.phys_ms[self.phys_at] = Float64(perf_counter_ns() - t2) / 1e6
             self.phys_at = (self.phys_at + 1) % HEAT_FRAMES
             self.phys_frames = min(self.phys_frames + 1, HEAT_FRAMES)
@@ -1830,6 +1844,11 @@ struct EditorMode(GameMode):
         var k = lay.k
         var tl = lay.timeline
         self.ui.list.fill(tl, Color(0.0, 0.0, 0.0, 0.55))
+        self.watch_text = self._watch_line()
+        if self.watch_text.byte_length() > 0:
+            var strip = Rect(tl.x, tl.y - 30 * k, tl.w, 26 * k)
+            self.ui.list.fill(strip, Color(0.0, 0.0, 0.0, 0.55))
+            self.ui.label(Rect(strip.x + 8 * k, strip.y, strip.w - 16 * k, strip.h), self.watch_text)
         var lw = 96 * k
         self.ui.label(Rect(tl.x + 8 * k, tl.y, lw - 8 * k, tl.h), "幀 " + String(self.ed.play_frame))
         var nw = Float32(0)
@@ -1844,6 +1863,9 @@ struct EditorMode(GameMode):
         var bar = Rect(tl.x + lw, tl.y + 8 * k, max(tl.w - lw - nw - 8 * k, Float32(0)), tl.h - 16 * k)
         var hi = Float32(max(self.ed.play_len, 1))
         var v = self.ui.slider(bar, Float32(self.ed.play_frame), 0, hi)
+        if self.ed.break_line >= 0:  # the latest breakpoint stop
+            var bx = bar.x + bar.w * Float32(self.ed.break_frame) / hi
+            self.ui.list.fill(Rect(bx - 1 * k, bar.y, 2 * k, bar.h), BREAK_COLOR)
         for t in self.ed.play_tunes:
             var tx = bar.x + bar.w * Float32(t.frame) / hi
             self.ui.list.fill(Rect(tx - 1 * k, bar.y, 2 * k, bar.h), Color(1.0, 0.85, 0.2, 1.0))
@@ -3519,6 +3541,8 @@ struct EditorMode(GameMode):
         var busy = self.ed.playing
         self.state_now_row = -1
         self.state_flash_row = -1
+        self.break_rows = List[Int]()
+        self.break_buttons = List[Rect]()
         if self.sheet_mode != SM_LIST and (self.sheet_at < 0 or self.sheet_at >= len(lines) or not self._doc_head(lines[self.sheet_at])):
             self.sheet_mode = SM_LIST  # the event or section went away (an undo)
         var mode = self.sheet_mode  # a tap changes self.sheet_mode: the rows after it still belong to this frame's page
@@ -3584,6 +3608,14 @@ struct EditorMode(GameMode):
                     else:
                         labels.append(lines[i] + " · " + String(a) + " 條件 " + String(b) + " 動作")
                     keys.append(String(i))
+            if busy and not dlg and self.ed.play_sheet_on:  # while playing: every variable, a tap watches it
+                for vi in range(len(self.ed.play_sheet.var_names)):
+                    var vn = self.ed.play_sheet.var_names[vi]
+                    var watched = False
+                    for w in self.ed.watches:
+                        watched = watched or w == vn
+                    labels.append("變數 " + vn + " = " + String(self.ed.play_sheet.var_values[vi]) + (" · 看著" if watched else " · 點一下看著"))
+                    keys.append("var " + vn)
         elif mode == SM_EVENT:
             span = self._doc_span(lines, self.sheet_at)
             for i in range(self.sheet_at, self.sheet_at + span):
@@ -3626,7 +3658,20 @@ struct EditorMode(GameMode):
                 var id = cmd + " " + String(at)
                 var shown = self.text_draft if self.text_draft_key == id else labels[i]
                 var bw = 56 * k
-                var field = Rect(r.x, r.y, r.w - (bw + gap if at != self.sheet_at else Float32(0)), r.h)
+                var can_break = not dlg and (lines[at].startswith("event ") or lines[at].startswith("go "))
+                if can_break and self._break_on(lines[at]):
+                    self.ui.list.fill(Rect(r.x - 4 * k, r.y - 2 * k, 4 * k, r.h + 4 * k), BREAK_COLOR)
+                    self.break_rows.append(at)
+                var right = (bw + gap if at != self.sheet_at else Float32(0)) + (bw + gap if can_break else Float32(0))
+                var field = Rect(r.x, r.y, r.w - right, r.h)
+                if can_break:  # 停: a breakpoint on this line, set or cleared while playing too
+                    var stop = Rect(r.x + r.w - right, r.y, bw, r.h)
+                    self.break_buttons.append(stop)
+                    self.sheet_buttons.append(stop)
+                    if self.ui.button(stop, "[停]" if self._break_on(lines[at]) else "停"):
+                        self._commit_text_draft()
+                        self._sheet_ask("sheet_break " + String(at))
+                        self._log_click("sheet break " + String(at))
                 self.sheet_rows.append(field)
                 self.text_rects.append(field)
                 var next = self.ui.text_field(field, shown, not busy)
@@ -3650,7 +3695,7 @@ struct EditorMode(GameMode):
                         self._log_click(cmd + " line delete")
                 continue
             self.sheet_rows.append(r)
-            if self.ui.button(r, labels[i], not busy):
+            if self.ui.button(r, labels[i], not busy or keys[i].startswith("var ")):
                 self._sheet_tap(keys[i], lines)
         self.ui.end_scroll()
         var by = c.y + c.h - bh
@@ -3723,8 +3768,48 @@ struct EditorMode(GameMode):
                 self.sheet_scroll = ScrollState()
                 self._log_click(cmd + " back")
 
+    def _watch_line(self) -> String:
+        """The watched variables with their values while playing, then where play last stopped on a breakpoint."""
+        if not self.ed.playing or not self.ed.play_sheet_on:
+            return String()
+        var out = String()
+        for w in self.ed.watches:
+            if out.byte_length() > 0:
+                out += " · "
+            out += w + " " + String(self.ed.play_sheet.get(w))
+        if self.ed.break_line >= 0:
+            var lines = sheet_lines(self.ed.play_sheet_text if self.ed.replaying else self.ed.sheet_text)
+            if out.byte_length() > 0:
+                out += " · "
+            out += "停在 " + (lines[self.ed.break_line] if self.ed.break_line < len(lines) else String(self.ed.break_line)) + " 幀 " + String(self.ed.break_frame)
+        return out^
+
+    def _show_break(mut self):
+        """On the 事件表 page, open the event or machine whose line play stopped on."""
+        if self.page != PG_SHEET or self.sheet_doc == DOC_DIALOGUE or self.ed.replaying:
+            return
+        var lines = sheet_lines(self.ed.sheet_text)
+        var at = self.ed.break_line
+        while at >= 0 and at < len(lines) and not is_header(lines[at]):
+            at -= 1
+        if at >= 0 and at < len(lines):
+            if self.sheet_at != at or self.sheet_mode != SM_EVENT:
+                self.sheet_scroll = ScrollState()
+            self.sheet_at = at
+            self.sheet_mode = SM_EVENT
+
+    def _break_on(self, line: String) -> Bool:
+        for b in self.ed.breaks:
+            if b == line:
+                return True
+        return False
+
     def _sheet_tap(mut self, key: String, lines: List[String]) raises:
         var cmd = self._doc_cmd()
+        if key.startswith("var "):
+            self._sheet_ask("sheet_watch " + String(key[byte=4:]))
+            self._log_click("sheet watch " + String(key[byte=4:]))
+            return
         if self.sheet_mode == SM_LIST:
             self.sheet_at = Int(key)
             self.sheet_mode = SM_EVENT
@@ -4167,7 +4252,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == PG_FILTER else "false")
         out += String(',"heat_open":') + ("true" if self.page == PG_HEAT else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"table_open":') + ("true" if self.page == PG_TABLE else "false") + String(',"check_open":') + ("true" if self.page == PG_CHECK else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.table_mode) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"state_now_row":') + String(self.state_now_row) + String(',"state_flash_row":') + String(self.state_flash_row) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"table_open":') + ("true" if self.page == PG_TABLE else "false") + String(',"check_open":') + ("true" if self.page == PG_CHECK else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.table_mode) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"state_now_row":') + String(self.state_now_row) + String(',"state_flash_row":') + String(self.state_flash_row) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + _json(self.watch_text) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')

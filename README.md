@@ -652,8 +652,20 @@ transitions the same on two runs), `editor_machine_play` 11 checks (play reaches
 does; seek 40 and 130; a replayed report ends at the same hash and state), `editor_layout` (a 12-state, 30-transition machine
 from a blank sheet in 133 taps and 43 undo steps; the marks while playing), `sheet-same` (a machine reaches the same state at
 the same tick on native and wasm64). Fixed on the way: after a page change the old widget focus could land on a text field of
-the new page (and open the phone keyboard on Ctrl+Z). Not done: breakpoints, watched variables and the node graph lit while it
-runs (step 12c).
+the new page (and open the phone keyboard on Ctrl+Z). Breakpoints and watched variables came in step 12c (below).
+
+Step 12c, breakpoints and watched variables (#10, T32; `Sheet.hit`, `editor/state.mojo` `sheet_break` / `sheet_watch`): an
+`event` header and a `go` line have a 停 button (56 dp) on their page. Play stops (凍結) after the tick that ran that event or
+took that transition, the page opens on its event or machine, and a strip above the timeline says where (`停在 <line> 幀 N`);
+a tap on 凍結 runs on. Seeking never stops. While playing, the 事件表 list shows every variable with its value, and a tap
+watches it: watched values stay on the strip. Breakpoints and watches are the editor's, not the scene's: they are not undo
+steps, a breakpoint is the line's text (an edit of the line drops it, an undo brings it back), and both are allowed while
+playing. Measured: `eventsheet` (`Sheet.hit` against tick_mod 7, `once`, a child event and two transitions), the new
+`editor_sheet_debug` 18 checks (stops at frame 51, the frame a plain `Sheet` run takes the transition; set while playing, an
+event breakpoint stops every 10 frames as the plain run; 1000 events with 100 breakpoints 0.15 ms a frame), `editor_layout`
+(停 on the transition, play freezes at frame 21 in phase2 with hp 9, the variable row watches hp), `sheet-same` (a `go` line
+and an `event` header hit at ticks 61 and 129 on native and wasm64). Not done: the node graph lit while it runs: graphs are
+data the editor edits and checks, and nothing runs one during play yet.
 
 ## Build and run
 

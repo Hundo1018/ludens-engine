@@ -33,6 +33,9 @@ A sheet is text, one block per event:
       go angry phase2 when var hp < 50     (any condition of the table above, `in` included)
       go angry patrol when on calm
 
+`Sheet.hit(line)` says whether a sheet line ran in the latest step (an `event` header whose conditions held, a `go`
+line whose transition was taken): the editor stops play on it (a breakpoint).
+
 An event runs when all its `when` lines hold (none = always). The tables of conditions and actions are fixed: each
 action is one call on `EmbedWorld` or on the sheet's own variables, and a sheet has no other way out (no host calls, no
 files, no network), which is what lets it ship in a game that must not download code. `sound` is no exception: it only
@@ -116,6 +119,7 @@ struct Event(Copyable, Movable):
     var once: Bool
     var conds: List[Cond]
     var acts: List[Act]
+    var line: Int  # sheet line of the `event` header (1-based), for a breakpoint (`Sheet.hit`)
 
 
 @fieldwise_init
@@ -253,7 +257,7 @@ struct Sheet(Copyable, Movable):
                             k += 2
                         else:
                             raise Error("unexpected `" + w[k] + "` after the event id")
-                    s.events.append(Event(id, parent, once, List[Cond](), List[Act]()))
+                    s.events.append(Event(id, parent, once, List[Cond](), List[Act](), ln + 1))
                     cur = len(s.events) - 1
                     mcur = -1
                 elif w[0] == "machine":
@@ -530,6 +534,20 @@ struct Sheet(Copyable, Movable):
         var out = self.next_scene.copy()
         self.next_scene = String()
         return out^
+
+    def hit(self, line: Int) -> Bool:
+        """Whether sheet line `line` (1-based) ran in the latest `step`: the `event` header of an event whose conditions
+        held, or a `go` line whose transition was taken. A debugger stops play on it (a breakpoint); any other line never
+        hits."""
+        if self.tick == 0:
+            return False
+        for i in range(len(self.events)):
+            if self.events[i].line == line:
+                return self.ran[i]
+        for m in self.machines:
+            if m.changed_tick == self.tick - 1 and m.last_go >= 0 and m.t_line[m.last_go] == line:
+                return True
+        return False
 
     def get(self, name: String) -> Int:
         for i in range(len(self.var_names)):
