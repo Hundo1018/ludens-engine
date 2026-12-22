@@ -27,8 +27,9 @@ const GRAB = `(async () => {
   return { w, h, pitch, b64: btoa(bin) };
 })()`;
 
-/** Start Chrome on `url` (with ?offscreen&manual) in a `width` x `height` CSS px window at `density`. */
-export async function openPage({ chrome, url, width = 844, height = 390, density = 1 }) {
+/** Start Chrome on `url` (with ?offscreen&manual) in a `width` x `height` CSS px window at `density`. `phone`: as a phone's
+ *  browser (mobile viewport, and screen.orientation.lock answered as Android does, reported in `locks`, where this Chrome can). */
+export async function openPage({ chrome, url, width = 844, height = 390, density = 1, phone = false }) {
   const profile = mkdtempSync(join(tmpdir(), 'editor-page-'));
   const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-sandbox', `--user-data-dir=${profile}`,
     '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader',
@@ -38,7 +39,7 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener('open', r));
-  let id = 0; const pending = new Map(), problems = [];
+  let id = 0; const pending = new Map(), problems = [], locks = [];
   ws.addEventListener('message', (e) => {
     const m = JSON.parse(e.data);
     if (m.id && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); }
@@ -46,6 +47,7 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
       const text = m.params.args.map((a) => a.value ?? a.description).join(' ');
       if (/wgpu uncaptured error|app_frame:|app_step:/.test(text)) problems.push('browser console: ' + text.split('\n')[0]);
     }
+    if (m.method === 'Emulation.screenOrientationLockChanged') locks.push(m.params.locked ? m.params.orientation?.type : 'unlocked');
     if (m.method === 'Runtime.exceptionThrown') problems.push('page exception: ' + String(m.params.exceptionDetails.exception?.description).split('\n')[0]);
   });
   const send = (method, params = {}) => new Promise((r) => { pending.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
@@ -57,12 +59,14 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await send('Runtime.enable');
   await send('Page.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: density, mobile: false });
+  const resize = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: density, mobile: phone,
+    ...(phone ? { screenOrientationLockEmulation: true, screenOrientation: w > h ? { type: 'landscapePrimary', angle: 90 } : { type: 'portraitPrimary', angle: 0 } } : {}) });
+  await resize(width, height);
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
   await send('Page.navigate', { url });
   for (let i = 0; i < 240 && !(await js('!!(window.game && window.shell && window.shell.app)')); i++) await sleep(250);
   if (!(await js('!!(window.game && window.shell && window.shell.app)'))) { problems.push('the page never started: ' + (await js('window.shell && window.shell.error'))); }
-  await js(`document.getElementById('splash')?.classList.add('gone')`);
+  if (/[?&]manual\b/.test(url)) await js(`document.getElementById('splash')?.classList.add('gone')`); // no frame of the page's own ends it
   const step = (n = 1) => js(`window.game.step(${n})`);
   const state = async () => JSON.parse(await js('JSON.stringify(window.game.state())'));
   const line = async (text) => {
@@ -86,5 +90,5 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
     }
     writeFileSync(path, png(r.w, r.h, rgba));
   };
-  return { js, send, step, state, line, tap, drag, shot, touch, sleep, problems, close, density };
+  return { js, send, step, state, line, tap, drag, shot, touch, sleep, resize, locks, problems, close, density };
 }
