@@ -3,8 +3,7 @@ its jump target and its fix, on a scene that has all of them at once. Native onl
 `pixi run -e wasm test-editor`."""
 from std.time import perf_counter_ns
 from editor.checks import (
-    CHECK_ERROR, CHECK_WARNING, GO_ASSET, GO_DIALOGUE, GO_GRAPH, GO_SHEET, GO_TABLE, SceneIssue, error_count,
-    scene_issues, table_views,
+    IssueTarget, Severity, SceneIssue, error_count, scene_issues, table_views,
 )
 from editor.command import Standard
 from editor.journal import run_line
@@ -34,19 +33,31 @@ def issues(ed: Editor) raises -> List[SceneIssue]:
     return scene_issues(ed, table_views(ed))
 
 
-def count(v: List[SceneIssue], go: Int) -> Int:
+def count(v: List[SceneIssue], go: String) -> Int:
     var n = 0
     for s in v:
-        if s.go == go:
+        if s.go.page() == go:
             n += 1
     return n
 
 
-def first(v: List[SceneIssue], go: Int) -> SceneIssue:
+def first(v: List[SceneIssue], go: String) -> SceneIssue:
     for s in v:
-        if s.go == go:
+        if s.go.page() == go:
             return s.copy()
-    return SceneIssue.at(-1, -1, String())
+    return SceneIssue.at(Severity.error, IssueTarget.none(), String())
+
+
+def is_cell(s: SceneIssue, table: Int, entry: String, field: String) -> Bool:
+    if case .table(t, e, f) = s.go:
+        return t == table and e == entry and f == field
+    return False
+
+
+def is_asset(s: SceneIssue, path: String) -> Bool:
+    if case .asset(p) = s.go:
+        return p == path
+    return False
 
 
 def world(n: Int) raises -> EmbedWorld:
@@ -70,17 +81,17 @@ def main() raises:
     var hs = ed.world.bodies()
     run_line[Standard](ed, "delete_body " + String(hs[4]))
     var v = issues(ed)
-    c.ok(count(v, GO_SHEET) == 2 and first(v, GO_SHEET).line == 1 and first(v, GO_SHEET).fix == "sheet_delete 1",
-        "body 4 deleted: sheet lines 2 and 3 name it, each jumps to its line, the fix deletes it: " + first(v, GO_SHEET).text)
-    run_line[Standard](ed, first(v, GO_SHEET).fix)
+    c.ok(count(v, "sheet") == 2 and first(v, "sheet").go.line() == 1 and first(v, "sheet").fix == "sheet_delete 1",
+        "body 4 deleted: sheet lines 2 and 3 name it, each jumps to its line, the fix deletes it: " + first(v, "sheet").text)
+    run_line[Standard](ed, first(v, "sheet").fix)
     v = issues(ed)
-    c.ok(count(v, GO_SHEET) == 1 and first(v, GO_SHEET).line == 1, "after the fix one line is left, now line 1")
-    run_line[Standard](ed, first(v, GO_SHEET).fix)
-    c.ok(count(issues(ed), GO_SHEET) == 0, "both fixed")
+    c.ok(count(v, "sheet") == 1 and first(v, "sheet").go.line() == 1, "after the fix one line is left, now line 1")
+    run_line[Standard](ed, first(v, "sheet").fix)
+    c.ok(count(issues(ed), "sheet") == 0, "both fixed")
     run_line[Standard](ed, "undo")
     run_line[Standard](ed, "undo")
     run_line[Standard](ed, "undo")
-    c.ok(count(issues(ed), GO_SHEET) == 0 and len(ed.world.bodies()) == 5, "undo the two fixes and the delete: body 4 back, no issue")
+    c.ok(count(issues(ed), "sheet") == 0 and len(ed.world.bodies()) == 5, "undo the two fixes and the delete: body 4 back, no issue")
 
     print("a body's numbers cannot become non-finite")
     hs = ed.world.bodies()
@@ -102,23 +113,23 @@ def main() raises:
     run_line[Standard](ed, "dialogue_insert 2 * Buy ? gold >= 10 -> END")
     run_line[Standard](ed, "dialogue_insert 3 * Leave -> END")
     v = issues(ed)
-    c.ok(count(v, GO_DIALOGUE) == 1 and first(v, GO_DIALOGUE).severity == CHECK_WARNING and first(v, GO_DIALOGUE).line == 2,
-        "a condition on `gold` that nothing sets: one warning on dialogue line 2: " + first(v, GO_DIALOGUE).text)
+    c.ok(count(v, "dialogue") == 1 and first(v, "dialogue").severity == Severity.warning and first(v, "dialogue").go.line() == 2,
+        "a condition on `gold` that nothing sets: one warning on dialogue line 2: " + first(v, "dialogue").text)
     run_line[Standard](ed, "dialogue_insert 0 var gold = 0")
-    c.ok(count(issues(ed), GO_DIALOGUE) == 0, "`var gold = 0` gives the flag a start: no warning")
+    c.ok(count(issues(ed), "dialogue") == 0, "`var gold = 0` gives the flag a start: no warning")
     run_line[Standard](ed, "dialogue_replace 4 * Leave ? gold >= 20 -> END")
     v = issues(ed)
-    var d = first(v, GO_DIALOGUE)
-    c.ok(count(v, GO_DIALOGUE) == 1 and d.severity == CHECK_ERROR and d.line == 3 and "卡住" in d.text,
+    var d = first(v, "dialogue")
+    c.ok(count(v, "dialogue") == 1 and d.severity == Severity.error and d.go.line() == 3 and "卡住" in d.text,
         "both choices need gold (>= 10, >= 20): with less the player is stuck on line 3: " + d.text)
     run_line[Standard](ed, "dialogue_replace 4 * Leave ? gold < 10 -> END")
-    c.ok(count(issues(ed), GO_DIALOGUE) == 0, ">= 10 and < 10 cover every value: fine")
+    c.ok(count(issues(ed), "dialogue") == 0, ">= 10 and < 10 cover every value: fine")
     run_line[Standard](ed, "dialogue_insert 5 === loop")
     run_line[Standard](ed, "dialogue_insert 6 merchant: Again.")
     run_line[Standard](ed, "dialogue_insert 7 * Again -> loop")
     v = issues(ed)
-    d = first(v, GO_DIALOGUE)
-    c.ok(count(v, GO_DIALOGUE) == 1 and d.severity == CHECK_ERROR and "走不到對話結束" in d.text, "a section whose only choice is itself: " + d.text)
+    d = first(v, "dialogue")
+    c.ok(count(v, "dialogue") == 1 and d.severity == Severity.error and "走不到對話結束" in d.text, "a section whose only choice is itself: " + d.text)
 
     print("a data table with three refused cells")
     var sch = String("ludens-schema 1\nitems.schema.version = 1\nitems.schema.damage.kind = integer\nitems.schema.damage.required = true\nitems.schema.damage.min = 0\nitems.schema.damage.max = 100\n")
@@ -129,17 +140,17 @@ def main() raises:
     var tsha = ed.shelf.put_blob(List[UInt8](tab.as_bytes()))
     run_line[Standard](ed, "table_open data/items.schema " + ssha + " data/items.table " + tsha)
     v = issues(ed)
-    var t = first(v, GO_TABLE)
-    c.ok(count(v, GO_TABLE) == 3 and t.table == 0 and t.entry == "i7" and t.field == "damage", "3 cells above 100, each its own row: " + t.text)
+    var t = first(v, "table")
+    c.ok(count(v, "table") == 3 and is_cell(t, 0, "i7", "damage"), "3 cells above 100, each its own row: " + t.text)
     run_line[Standard](ed, "table_set items i7 damage 7")
-    c.ok(count(issues(ed), GO_TABLE) == 2, "one fixed with table_set: 2 left")
+    c.ok(count(issues(ed), "table") == 2, "one fixed with table_set: 2 left")
 
     print("assets")
     run_line[Standard](ed, "undo")
     ed.asset_text = "asset.hero = assets/hero.glb\n"
     v = issues(ed)
-    var a = first(v, GO_ASSET)
-    c.ok(count(v, GO_ASSET) == 1 and a.entry == "assets/hero.glb" and a.severity == CHECK_WARNING and "沒有載入" in a.text,
+    var a = first(v, "asset")
+    c.ok(count(v, "asset") == 1 and is_asset(a, "assets/hero.glb") and a.severity == Severity.warning and "沒有載入" in a.text,
         "a row whose bytes this editor does not hold: a warning, not an error: " + a.text)
     ed.asset_text = String()
 
@@ -147,7 +158,7 @@ def main() raises:
     run_line[Standard](ed, "graph_type animation")
     run_line[Standard](ed, "graph_add 1 blend2")
     v = issues(ed)
-    c.ok(count(v, GO_GRAPH) >= 1, "a blend node with nothing wired in: " + String(count(v, GO_GRAPH)) + " problem(s), e.g. " + first(v, GO_GRAPH).text)
+    c.ok(count(v, "graph") >= 1, "a blend node with nothing wired in: " + String(count(v, "graph")) + " problem(s), e.g. " + first(v, "graph").text)
 
     print("everything at once, and the cost")
     run_line[Standard](ed, "delete_body " + String(hs[4]))
@@ -158,13 +169,13 @@ def main() raises:
     v = scene_issues(ed, views)
     var t2 = perf_counter_ns()
     var kinds = 0
-    for g in [GO_SHEET, GO_DIALOGUE, GO_GRAPH, GO_TABLE]:
+    for g in ["sheet", "dialogue", "graph", "table"]:
         if count(v, g) > 0:
             kinds += 1
     var sorted_ok = True
     var seen_warning = False
     for s in v:
-        if s.severity == CHECK_WARNING:
+        if s.severity == Severity.warning:
             seen_warning = True
         elif seen_warning:
             sorted_ok = False

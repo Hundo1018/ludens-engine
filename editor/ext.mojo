@@ -21,6 +21,15 @@ from ui.geom import Rect
 from ui.immediate import Ui
 
 
+enum Dock(Equatable, ImplicitlyCopyable, Writable):
+    """Where a panel sits."""
+
+    case left
+    case right
+    case bottom
+    case center
+
+
 trait Command(Defaultable, Deinitable):
     @staticmethod
     def name() -> String:
@@ -89,10 +98,6 @@ struct Registry[*Cmds: Command](CommandSet):
 
 # ---- panels -------------------------------------------------------------------------------------------------------
 
-comptime DOCK_LEFT = 0
-comptime DOCK_RIGHT = 1
-comptime DOCK_BOTTOM = 2
-comptime DOCK_CENTER = 3
 
 
 trait Panel(Defaultable, Deinitable):
@@ -100,9 +105,9 @@ trait Panel(Defaultable, Deinitable):
     def name() -> String: ...
 
     @staticmethod
-    def dock() -> Int:
-        """Default dock position (`DOCK_*`); a panel that does not say docks in the centre."""
-        return DOCK_CENTER
+    def dock() -> Dock:
+        """Default dock position (`Dock`); a panel that does not say docks in the centre."""
+        return Dock.center
 
     def draw(self, mut ui: Ui, area: Rect, mut ed: Editor) raises:
         """Draw into `ui` inside `area` with `ui/` widgets. Edits go through `Registry.run`, not around it."""
@@ -118,8 +123,8 @@ struct PanelRegistry[*Ps: Panel]:
         return out^
 
     @staticmethod
-    def docks() -> List[Int]:
-        var out = List[Int]()
+    def docks() -> List[Dock]:
+        var out = List[Dock]()
         comptime for i in range(len(Self.Ps)):
             out.append(Self.Ps[i].dock())
         return out^

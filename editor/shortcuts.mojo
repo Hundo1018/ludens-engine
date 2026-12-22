@@ -51,18 +51,22 @@ bind edit_end key:End
 bind edit_enter key:Enter
 """
 
-comptime SC_NONE = 0
-comptime SC_SELECT = 1
-comptime SC_BRUSH = 2
-comptime SC_MARQUEE = 3
-comptime SC_UNDO = 4
-comptime SC_REDO = 5
-comptime SC_PLAY = 6
-comptime SC_DELETE = 7
-comptime SC_COPY = 8
-comptime SC_PASTE = 9
-comptime SC_ESCAPE = 10
-comptime SC_HELP = 11
+
+
+enum EditorAction(Equatable, ImplicitlyCopyable, Writable):
+    """What a desktop key asks the editor for."""
+
+    case select
+    case brush
+    case marquee
+    case undo
+    case redo
+    case play
+    case delete
+    case copy_bodies  # `copy` is the method every copyable value has
+    case paste
+    case escape
+    case help
 
 
 @fieldwise_init
@@ -87,35 +91,35 @@ def shortcut_table() -> List[Shortcut]:
     return t^
 
 
-def shortcuts_of(input: GameInput) -> List[Int]:
+def shortcuts_of(input: GameInput) -> List[EditorAction]:
     """What the keys pressed this frame ask for, in a fixed order. A modifier alone asks for nothing; Ctrl or Cmd with V is
     a paste, a bare V the select tool."""
-    var out = List[Int]()
+    var out = List[EditorAction]()
     var mod = input.down("ctrl") or input.down("meta")
     if not mod:
         if input.pressed("key_v"):
-            out.append(SC_SELECT)
+            out.append(EditorAction.select)
         if input.pressed("tool_brush"):
-            out.append(SC_BRUSH)
+            out.append(EditorAction.brush)
         if input.pressed("tool_marquee"):
-            out.append(SC_MARQUEE)
+            out.append(EditorAction.marquee)
         if input.pressed("help"):
-            out.append(SC_HELP)
+            out.append(EditorAction.help)
     else:
         if input.pressed("key_z"):
-            out.append(SC_REDO if input.down("shift") else SC_UNDO)
+            out.append(EditorAction.redo if input.down("shift") else EditorAction.undo)
         if input.pressed("key_y"):
-            out.append(SC_REDO)
+            out.append(EditorAction.redo)
         if input.pressed("key_c"):
-            out.append(SC_COPY)
+            out.append(EditorAction.copy_bodies)
         if input.pressed("key_v"):
-            out.append(SC_PASTE)
+            out.append(EditorAction.paste)
     if input.pressed("play"):
-        out.append(SC_PLAY)
+        out.append(EditorAction.play)
     if input.pressed("delete"):
-        out.append(SC_DELETE)
+        out.append(EditorAction.delete)
     if input.pressed("escape"):
-        out.append(SC_ESCAPE)
+        out.append(EditorAction.escape)
     return out^
 
 

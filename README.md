@@ -575,7 +575,7 @@ after `@<i>` is turned into handles, and a line that does not parse changes noth
 (a template that names `@0` needs a scene with a body 0). Bodies are numbered in slot order, so deleting a body moves the
 later ones down and a new body in a freed slot moves them up: every world step that moves a number rewrites the sheet's `@<i>`
 words in a second step that undo and redo take with it, and a word naming the deleted body becomes `@-1` (#451;
-`editor_sheet_refs`: 400 random deletes, adds, undos and redos, no word naming another body). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
+`editor_sheet_refs`: 400 random deletes, adds, undos and redos, no word naming another body). One edit is one undo step (a fifth history, `StepKind.sheet`), the scene file keeps the
 sheet as `sheet.<n>` rows, and nothing needs a drag. Measured: `editor_sheet` 26 checks (undo and redo byte for byte, a refused line
 leaves text and history, the 18 templates parse), `editor_layout` 453 checks, among them 300 events laid out and scrolled, and 1500 taps and
 drags on the page's own rows and buttons, then every step undone to an empty sheet. Not done: a condition or action picker with a form per
@@ -588,7 +588,7 @@ first free name). A section's page shows each line as a text field with a 56 dp 
 parse after a line, and put the chosen one at the end of the section; 刪除對話 takes the section and its lines. The commands
 `dialogue_insert`, `dialogue_replace` and `dialogue_delete` go through `Editor.dialogue_commit`, which runs the dialogue's own parser
 first: a choice with no line above it, a section twice, or a `->` to a section that does not exist changes nothing and adds no history,
-and the page shows the parser's message. Each edit is one undo step of a sixth history (`STEP_DIALOGUE`); the scene file keeps the
+and the page shows the parser's message. Each edit is one undo step of a sixth history (`StepKind.dialogue`); the scene file keeps the
 dialogue as `dialogue.<n>` rows (a `#key` inside a line stays), `ludens` loads them and refuses a scene whose dialogue does not parse, and
 a draft or `reload` reads them back. Measured: `editor_dialogue` 28 checks, `editor_layout` 468 checks, among them 1500 taps and drags on
 the dialogue page (308 steps, 64 refused, what is left parses) then every step undone to an empty dialogue. Not done: the material graph
@@ -603,7 +603,7 @@ up (▲), down (▼) and off (numbers as numbers, enumerations in the schema's w
 orange bar on an edited cell, 問題 N (only the entries with a problem) and 匯出 (the `.table` with the edits written into their rows, comments and order kept). Only
 the rows near the view are drawn. A cell's page shows its kind, range and error, a text field (Enter sends one `table_set`), the words
 of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); 重設 sends the file's value back
-when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`STEP_TABLE`); the
+when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`StepKind.table`); the
 scene file keeps `table.<name>` and `table_value.<name>.<entry>.<field>` rows, `ludens` and `reload` read the files back when their
 SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the status chip used to do nothing over the 事件表 or 曲線
 page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–18 ms, a sort 0.12 ms, `table_set` 10 ms a line),

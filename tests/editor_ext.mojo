@@ -4,7 +4,9 @@ The plugin here is a struct in this file that conforms to `Command` and touches 
 which is all a package outside the repository can do. Native only, no GPU. `pixi run -e wasm test-editor`."""
 from editor.builtin import MoveBody
 from editor.entry import cli_run
-from editor.ext import Command, DrawerRegistry, DOCK_CENTER, DOCK_LEFT, DOCK_RIGHT, Importer, ImporterRegistry, Panel, PanelRegistry, Registry, TypeDrawer
+from editor.ext import (
+    Command, DrawerRegistry, Dock, Importer, ImporterRegistry, Panel, PanelRegistry, Registry, TypeDrawer,
+)
 from ui.geom import Rect
 from ui.immediate import Theme, Ui
 from editor.state import Editor
@@ -80,8 +82,8 @@ struct Inspector(Panel):
         return "inspector"
 
     @staticmethod
-    def dock() -> Int:
-        return DOCK_RIGHT
+    def dock() -> Dock:
+        return Dock.right
 
     def draw(self, mut ui: Ui, area: Rect, mut ed: Editor) raises:
         _ = ui.button(Rect(area.x, area.y, 80, 20), "Inspector")
@@ -110,8 +112,8 @@ struct Outliner(Panel):
         return "outliner"
 
     @staticmethod
-    def dock() -> Int:
-        return DOCK_LEFT
+    def dock() -> Dock:
+        return Dock.left
 
     def draw(self, mut ui: Ui, area: Rect, mut ed: Editor) raises:
         _ = ui.button(Rect(area.x, area.y, 80, 20), "Outliner")
@@ -217,8 +219,8 @@ def main() raises:
     # 6. Panels, type drawers and importers: they appear, in registration order, and do their job headless.
     comptime P = PanelRegistry[Outliner, Inspector]
     P.check()
-    c.ok(P.names()[0] == "outliner" and P.names()[1] == "inspector" and P.docks()[0] == DOCK_LEFT and P.docks()[1] == DOCK_RIGHT, "panels listed in registration order with their default docks")
-    c.ok(PanelRegistry[Outliner, Viewport].docks()[1] == DOCK_CENTER, "a panel without dock() docks in the centre (the trait's default)")
+    c.ok(P.names()[0] == "outliner" and P.names()[1] == "inspector" and P.docks()[0] == Dock.left and P.docks()[1] == Dock.right, "panels listed in registration order with their default docks")
+    c.ok(PanelRegistry[Outliner, Viewport].docks()[1] == Dock.center, "a panel without dock() docks in the centre (the trait's default)")
     var ui = Ui(Theme.dark())
     ui.begin_frame(-1, -1, False, None)
     var ed6 = Editor(make_world(h4))

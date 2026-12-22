@@ -10,16 +10,19 @@ from geometry.vec import Real, Vec3
 comptime CURVE_MAGIC = 0x5643444C  # "LDCV"
 
 
-comptime CURVE_INSERT = 0  # CurveStep.op: a point inserted at idx
-comptime CURVE_MOVE = 1  # point idx moved from before to after
-comptime CURVE_REMOVE = 2  # point idx removed
+enum CurveOp(Equatable, ImplicitlyCopyable, Writable):
+    """What one `CurveStep` did."""
+
+    case insert  # CurveStep.op: a point inserted at idx
+    case move  # point idx moved from before to after
+    case remove  # point idx removed
 
 
 @fieldwise_init
 struct CurveStep(Copyable, Movable):
     """One undoable curve edit. op 0 = a point inserted at `idx` (`after`), 1 = point `idx` moved, 2 = point `idx`
     removed (`before`). `key` != 0 lets consecutive moves of the same point merge into one step (a drag)."""
-    var op: Int
+    var op: CurveOp
     var idx: Int
     var before: Vec3
     var after: Vec3

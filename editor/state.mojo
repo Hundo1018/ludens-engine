@@ -5,17 +5,8 @@ transaction, tells the editor which bodies it is about to change, changes them, 
 body's record from before and after, so one mechanism covers every kind of edit. Commands do not touch the log
 directly; they use `begin`, `touch`, `created` and `commit` here, and `Registry.run` aborts an open transaction when
 a command fails, so a failed command leaves the world and the history as they were."""
-from editor.curve import CurveStep, CURVE_INSERT, CURVE_MOVE, CURVE_REMOVE  # the ops re-exported for the built-ins (R4)
+from editor.curve import CurveStep, CurveOp  # CurveOp is re-exported for the built-ins (R4)
 
-# Editor.order / redo_order: which history the latest step belongs to
-comptime STEP_WORLD = 0  # an undo transaction on the world (UndoLog)
-comptime STEP_CURVE = 1  # a curve edit (CurveStep)
-comptime STEP_GRAPH = 2  # a node-graph snapshot (GraphHistory)
-comptime STEP_ASSET = 3  # an imported-asset change (editor.shelf.ShelfStep)
-comptime STEP_MATERIAL = 4  # a draw material change (editor.materials.MaterialStep)
-comptime STEP_SHEET = 5  # an event sheet edit (SheetStep: the text before and after)
-comptime STEP_DIALOGUE = 6  # a dialogue edit (SheetStep too: the text before and after)
-comptime STEP_TABLE = 7  # a data table change (editor.tables.TableStep: every table before and after)
 comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
@@ -47,6 +38,34 @@ from geometry.vec import Real, Vec3
 
 
 comptime BODY_FIELDS = "x y z mass static friction restitution gravity_scale lin_damping ang_damping"
+
+
+enum MarkKind(Equatable, ImplicitlyCopyable, Writable):
+    """What went wrong at a marked frame of a play (`ReplayMark`)."""
+
+    case overlap
+    case non_finite
+
+    def code(self) -> Int:
+        """The number the editor's `state()` prints."""
+        match self:
+            case .overlap:
+                return 0
+            case .non_finite:
+                return 1
+
+
+enum StepKind(Equatable, ImplicitlyCopyable, Writable):
+    """Which history an undo step belongs to (`Editor.order`, `Editor.redo_order`)."""
+
+    case world  # an undo transaction on the world (UndoLog)
+    case curve  # a curve edit (CurveStep)
+    case graph  # a node-graph snapshot (GraphHistory)
+    case asset  # an imported-asset change (editor.shelf.ShelfStep)
+    case material  # a draw material change (editor.materials.MaterialStep)
+    case sheet  # an event sheet edit (SheetStep: the text before and after)
+    case dialogue  # a dialogue edit (SheetStep too: the text before and after)
+    case table  # a data table change (editor.tables.TableStep: every table before and after)
 
 
 def with_field(rec: SceneBody, field: String, v: Real, what: String) raises -> SceneBody:
@@ -110,17 +129,15 @@ struct PlayTune(Copyable, Movable):
 @fieldwise_init
 struct ReplayMark(Copyable, Movable):
     """A frame of a replayed report where something went wrong (`editor/report.mojo`): two bodies overlapping deeper than
-    the limit (MARK_OVERLAP, `a` and `b` the bodies, `depth` metres), or a body the solver quarantined for a non-finite
-    value (MARK_NAN, `a` = the body left asleep at the origin, -1 when none is found). Only the first frame of a run of the same error is marked."""
+    the limit (`MarkKind.overlap`, `a` and `b` the bodies, `depth` metres), or a body the solver quarantined for a non-finite
+    value (`MarkKind.non_finite`, `a` = the body left asleep at the origin, -1 when none is found). Only the first frame of a run of the same error is marked."""
     var frame: Int
-    var kind: Int
+    var kind: MarkKind
     var a: Int64
     var b: Int64
     var depth: Float64
 
 
-comptime MARK_OVERLAP = 0
-comptime MARK_NAN = 1
 
 
 @fieldwise_init
@@ -175,8 +192,8 @@ struct Editor(Movable):
     var curve_future: List[CurveStep]
     var graph: Graph  # the node graph being edited (#20)
     var graph_hist: GraphHistory
-    var order: List[Int]  # kind of each undo step, oldest first: 0 = world (UndoLog), 1 = curve, 2 = graph
-    var redo_order: List[Int]
+    var order: List[StepKind]  # kind of each undo step, oldest first
+    var redo_order: List[StepKind]
     var steps_at_begin: Int
     var bodies_at_begin: List[Int64]  # body handles in slot order when the outermost transaction began (#451)
     var sheet_text: String  # the scene's event sheet as authored (bodies as `@<i>`); empty = none
@@ -231,8 +248,8 @@ struct Editor(Movable):
         self.curve_future = List[CurveStep]()
         self.graph = Graph(String("graph"))
         self.graph_hist = GraphHistory()
-        self.order = List[Int]()
-        self.redo_order = List[Int]()
+        self.order = List[StepKind]()
+        self.redo_order = List[StepKind]()
         self.steps_at_begin = 0
         self.bodies_at_begin = List[Int64]()
         self.sheet_text = String()
@@ -586,32 +603,32 @@ struct Editor(Movable):
     def commit(mut self) raises:
         self.log.commit(self.world)
         if self.log.depth == 0 and self.log.steps() > self.steps_at_begin:
-            self._new_step(STEP_WORLD)  # a merged or empty transaction leaves the count as it was and adds no step
+            self._new_step(StepKind.world)  # a merged or empty transaction leaves the count as it was and adds no step
             # bodies are numbered in slot order: a removed body, or a new one in a freed slot, moves the `@<i>` of the
             # bodies after it, so the sheet is rewritten in a step undone and redone with this one (#451)
             var after = sheet_renumber(self.sheet_text, self.bodies_at_begin, self.world.bodies())
             if after != self.sheet_text:
                 self.sheet_past.append(SheetStep(self.sheet_text.copy(), after.copy(), True))
                 self.sheet_text = after^
-                self._new_step(STEP_SHEET)
+                self._new_step(StepKind.sheet)
 
     def abort(mut self) raises:
         if self.log.depth > 0:
             self.log.abort(self.world)
 
-    def _new_step(mut self, kind: Int):
+    def _new_step(mut self, kind: StepKind):
         self.order.append(kind)
-        self.redo_order = List[Int]()
+        self.redo_order = List[StepKind]()
         self.curve_future = List[CurveStep]()
         self.shelf.future = List[ShelfStep]()
         self.mat_future = List[MaterialStep]()
-        if kind != STEP_SHEET:
+        if kind != StepKind.sheet:
             self.sheet_future = List[SheetStep]()
-        if kind != STEP_DIALOGUE:
+        if kind != StepKind.dialogue:
             self.dialogue_future = List[SheetStep]()
-        if kind != STEP_TABLE:
+        if kind != StepKind.table:
             self.table_future = List[TableStep]()
-        if kind != STEP_GRAPH:
+        if kind != StepKind.graph:
             self.graph_hist.future = List[String]()
             self.graph_hist.last_key = String()  # a drag does not merge across an unrelated step
 
@@ -632,8 +649,8 @@ struct Editor(Movable):
         self.tables = List[EdTable]()
         self.table_past = List[TableStep]()
         self.table_future = List[TableStep]()
-        self.order = List[Int]()
-        self.redo_order = List[Int]()
+        self.order = List[StepKind]()
+        self.redo_order = List[StepKind]()
 
     # ---- imported assets (step 6a): a change is a ShelfStep in the same history as the world's
 
@@ -645,7 +662,7 @@ struct Editor(Movable):
     def asset_commit(mut self, before: ShelfState) raises:
         """Record the change from `before` to the current rows and sources as one undo step."""
         self.shelf.past.append(ShelfStep(before.copy(), self.shelf.state(self.asset_text)))
-        self._new_step(STEP_ASSET)
+        self._new_step(StepKind.asset)
 
     def asset_import(mut self, args: List[String]) raises:
         """asset_import <path> <sha256>: import the source with these bytes (new bytes for a path already imported
@@ -745,7 +762,7 @@ struct Editor(Movable):
         var before = self.materials.copy()
         self.materials = edited^
         self.mat_past.append(MaterialStep(before^, self.materials.copy()))
-        self._new_step(STEP_MATERIAL)
+        self._new_step(StepKind.material)
 
     # ---- the event sheet (#24): a command rewrites the sheet's lines and hands the text here
 
@@ -768,7 +785,7 @@ struct Editor(Movable):
                 raise Error(what + ": " + String(e))
         self.sheet_past.append(SheetStep(before.copy(), edited.copy()))
         self.sheet_text = edited^
-        self._new_step(STEP_SHEET)
+        self._new_step(StepKind.sheet)
 
     # ---- data tables (step 14a, T35): which files, and the edited cells as overrides; the files are not rewritten
 
@@ -790,7 +807,7 @@ struct Editor(Movable):
             raise Error(what + ": nothing changes")
         self.table_past.append(TableStep(self.tables.copy(), after.copy()))
         self.tables = after^
-        self._new_step(STEP_TABLE)
+        self._new_step(StepKind.table)
 
     def table_open(mut self, args: List[String]) raises:
         """table_open <schema path> <sha256> <table path> <sha256>: edit this table (its bytes already in the shelf). The
@@ -901,21 +918,21 @@ struct Editor(Movable):
                 raise Error(what + ": " + String(e))
         self.dialogue_past.append(SheetStep(before.copy(), edited.copy()))
         self.dialogue_text = edited^
-        self._new_step(STEP_DIALOGUE)
+        self._new_step(StepKind.dialogue)
 
     # ---- the curve (#19): every edit is one step in the same history as the world's
 
-    def curve_edit(mut self, op: Int, idx: Int, point: Vec3, key: Int = 0) raises:
-        """Insert (CURVE_INSERT) a point at `idx`, move (CURVE_MOVE) point `idx` to `point`, or remove (CURVE_REMOVE) point `idx`."""
+    def curve_edit(mut self, op: CurveOp, idx: Int, point: Vec3, key: Int = 0) raises:
+        """Insert a point at `idx`, move point `idx` to `point`, or remove point `idx`."""
         if self.playing:
             raise Error("edit refused while playing; stop first")
         var n = len(self.curve)
-        if op == CURVE_INSERT:
+        if op == CurveOp.insert:
             if idx < 0 or idx > n:
                 raise Error("curve: insert index " + String(idx) + " is outside 0.." + String(n))
             self.curve.insert(idx, point)
-            self.curve_past.append(CurveStep(CURVE_INSERT, idx, Vec3(0, 0, 0, 0), point, key))
-        elif op == CURVE_MOVE:
+            self.curve_past.append(CurveStep(CurveOp.insert, idx, Vec3(0, 0, 0, 0), point, key))
+        elif op == CurveOp.move:
             if idx < 0 or idx >= n:
                 raise Error("curve: point " + String(idx) + " does not exist (" + String(n) + " points)")
             var before = self.curve[idx]
@@ -923,8 +940,8 @@ struct Editor(Movable):
                 return
             self.curve[idx] = point
             var merge = (
-                key != 0 and len(self.order) > 0 and self.order[len(self.order) - 1] == STEP_CURVE and len(self.curve_past) > 0
-                and self.curve_past[len(self.curve_past) - 1].op == CURVE_MOVE and self.curve_past[len(self.curve_past) - 1].idx == idx
+                key != 0 and len(self.order) > 0 and self.order[len(self.order) - 1] == StepKind.curve and len(self.curve_past) > 0
+                and self.curve_past[len(self.curve_past) - 1].op == CurveOp.move and self.curve_past[len(self.curve_past) - 1].idx == idx
                 and self.curve_past[len(self.curve_past) - 1].key == key and len(self.redo_order) == 0
             )
             if merge:
@@ -933,14 +950,14 @@ struct Editor(Movable):
                     _ = self.curve_past.pop()
                     _ = self.order.pop()
                 return
-            self.curve_past.append(CurveStep(CURVE_MOVE, idx, before, point, key))
+            self.curve_past.append(CurveStep(CurveOp.move, idx, before, point, key))
         else:
             if idx < 0 or idx >= n:
                 raise Error("curve: point " + String(idx) + " does not exist (" + String(n) + " points)")
             var before = self.curve[idx]
             _ = self.curve.pop(idx)
-            self.curve_past.append(CurveStep(CURVE_REMOVE, idx, before, Vec3(0, 0, 0, 0), key))
-        self._new_step(STEP_CURVE)
+            self.curve_past.append(CurveStep(CurveOp.remove, idx, before, Vec3(0, 0, 0, 0), key))
+        self._new_step(StepKind.curve)
 
     # ---- the node graph (#20): snapshot steps in the same history; an edit is made on a copy first, so a failing
     # command leaves the graph and the history as they were
@@ -950,8 +967,8 @@ struct Editor(Movable):
         self.graph_hist.record(self.graph, merge_key)
         self.graph = edited^
         if len(self.graph_hist.past) > before:  # a merged drag adds no step
-            self.order.append(STEP_GRAPH)
-            self.redo_order = List[Int]()
+            self.order.append(StepKind.graph)
+            self.redo_order = List[StepKind]()
             self.curve_future = List[CurveStep]()
             self.shelf.future = List[ShelfStep]()
             self.mat_future = List[MaterialStep]()
@@ -960,10 +977,10 @@ struct Editor(Movable):
             self.table_future = List[TableStep]()
 
     def _curve_apply(mut self, st: CurveStep, forward: Bool) raises:
-        if st.op == CURVE_MOVE:
+        if st.op == CurveOp.move:
             self.curve[st.idx] = st.after if forward else st.before
-        elif (st.op == CURVE_INSERT) == forward:
-            self.curve.insert(st.idx, st.after if st.op == CURVE_INSERT else st.before)
+        elif (st.op == CurveOp.insert) == forward:
+            self.curve.insert(st.idx, st.after if st.op == CurveOp.insert else st.before)
         else:
             _ = self.curve.pop(st.idx)
 
@@ -972,29 +989,29 @@ struct Editor(Movable):
         if len(self.order) == 0:
             return False
         var kind = self.order[len(self.order) - 1]
-        if kind == STEP_WORLD:
+        if kind == StepKind.world:
             if not self.log.undo(self.world):
                 return False
-        elif kind == STEP_GRAPH:
+        elif kind == StepKind.graph:
             if not self.graph_hist.undo(self.graph):
                 return False
-        elif kind == STEP_ASSET:
+        elif kind == StepKind.asset:
             var st = self.shelf.past.pop()
             self.asset_apply(st.before)
             self.shelf.future.append(st^)
-        elif kind == STEP_MATERIAL:
+        elif kind == StepKind.material:
             var st = self.mat_past.pop()
             self.materials = st.before.copy()
             self.mat_future.append(st^)
-        elif kind == STEP_SHEET:
+        elif kind == StepKind.sheet:
             var st = self.sheet_past.pop()
             self.sheet_text = st.before.copy()
             self.sheet_future.append(st^)
-        elif kind == STEP_DIALOGUE:
+        elif kind == StepKind.dialogue:
             var st = self.dialogue_past.pop()
             self.dialogue_text = st.before.copy()
             self.dialogue_future.append(st^)
-        elif kind == STEP_TABLE:
+        elif kind == StepKind.table:
             var st = self.table_past.pop()
             self.tables = st.before.copy()
             self.table_future.append(st^)
@@ -1004,7 +1021,7 @@ struct Editor(Movable):
             self.curve_future.append(st^)
         _ = self.order.pop()
         self.redo_order.append(kind)
-        if kind == STEP_SHEET and self.sheet_future[len(self.sheet_future) - 1].linked:
+        if kind == StepKind.sheet and self.sheet_future[len(self.sheet_future) - 1].linked:
             _ = self.undo()  # the world step that moved the bodies
         return True
 
@@ -1012,29 +1029,29 @@ struct Editor(Movable):
         if len(self.redo_order) == 0:
             return False
         var kind = self.redo_order[len(self.redo_order) - 1]
-        if kind == STEP_WORLD:
+        if kind == StepKind.world:
             if not self.log.redo(self.world):
                 return False
-        elif kind == STEP_GRAPH:
+        elif kind == StepKind.graph:
             if not self.graph_hist.redo(self.graph):
                 return False
-        elif kind == STEP_ASSET:
+        elif kind == StepKind.asset:
             var st = self.shelf.future.pop()
             self.asset_apply(st.after)
             self.shelf.past.append(st^)
-        elif kind == STEP_MATERIAL:
+        elif kind == StepKind.material:
             var st = self.mat_future.pop()
             self.materials = st.after.copy()
             self.mat_past.append(st^)
-        elif kind == STEP_SHEET:
+        elif kind == StepKind.sheet:
             var st = self.sheet_future.pop()
             self.sheet_text = st.after.copy()
             self.sheet_past.append(st^)
-        elif kind == STEP_DIALOGUE:
+        elif kind == StepKind.dialogue:
             var st = self.dialogue_future.pop()
             self.dialogue_text = st.after.copy()
             self.dialogue_past.append(st^)
-        elif kind == STEP_TABLE:
+        elif kind == StepKind.table:
             var st = self.table_future.pop()
             self.tables = st.after.copy()
             self.table_past.append(st^)
@@ -1045,7 +1062,7 @@ struct Editor(Movable):
         _ = self.redo_order.pop()
         self.order.append(kind)
         if (
-            kind == STEP_WORLD and len(self.redo_order) > 0 and self.redo_order[len(self.redo_order) - 1] == STEP_SHEET
+            kind == StepKind.world and len(self.redo_order) > 0 and self.redo_order[len(self.redo_order) - 1] == StepKind.sheet
             and self.sheet_future[len(self.sheet_future) - 1].linked
         ):
             _ = self.redo()  # its renumbered sheet
@@ -1061,18 +1078,18 @@ struct Editor(Movable):
         if len(self.order) == 0:
             return String()
         var k = self.order[len(self.order) - 1]
-        if k == 0:
+        if k == StepKind.world:
             return self.log.undo_name()
-        if k == STEP_ASSET:
+        if k == StepKind.asset:
             return String("asset")
-        if k == STEP_MATERIAL:
+        if k == StepKind.material:
             return String("material")
-        if k == STEP_SHEET:
+        if k == StepKind.sheet:
             if self.sheet_past[len(self.sheet_past) - 1].linked:
                 return self.log.undo_name()  # the delete or add it belongs to
             return String("sheet")
-        if k == STEP_DIALOGUE:
+        if k == StepKind.dialogue:
             return String("dialogue")
-        if k == STEP_TABLE:
+        if k == StepKind.table:
             return String("table")
-        return String("graph") if k == 2 else String("curve")
+        return String("graph") if k == StepKind.graph else String("curve")

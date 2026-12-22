@@ -38,7 +38,7 @@ layer and `cmd` through the CLI entry, so a test can compare the two across proc
 Exit code: 0 ok, 1 error (message on stderr)."""
 from std.sys import argv, exit, stderr
 from editor.command import Standard, StandardGraphs
-from editor.checks import CHECK_ERROR, GO_ASSET, SceneIssue, error_count, scene_issues, table_views
+from editor.checks import Severity, SceneIssue, error_count, scene_issues, table_views
 from editor.graph import graph_from_text, graph_to_text
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
@@ -65,7 +65,7 @@ from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
 from editor.importers import BuiltinImporters, CaptureImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, WavImporter, artifact_kind
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter, sim_preview
 from platform.png import encode_png
-from editor.cvar import CVarSet
+from editor.cvar import CVarKind, CVarSet
 from editor.materials import materials_from_text
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
@@ -398,7 +398,7 @@ struct Session(Movable):
                 if i > 0:
                     out += " "
                 ref v = self.cvars.vars[i]
-                out += v.name + "=" + (String(Int(v.value)) if v.kind == 0 else String(v.value))
+                out += v.name + "=" + (String(Int(v.value)) if v.kind == CVarKind.whole else String(v.value))
             return out^
         elif op == "reload":
             if len(w) != 2:
@@ -489,10 +489,10 @@ def run_command(args: List[String]) raises:
             var all = scene_issues(ed, table_views(ed))
             var issues = List[SceneIssue]()
             for s in all:
-                if s.go != GO_ASSET:  # `ludens check` checks the asset files on disk itself (scripts/asset_pack.py)
+                if s.go.page() != "asset":  # `ludens check` checks the asset files on disk itself (scripts/asset_pack.py)
                     issues.append(s.copy())
             for s in issues:
-                print(args[1] + ": " + ("error: " if s.severity == CHECK_ERROR else "warning: ") + s.text, file=stderr)
+                print(args[1] + ": " + ("error: " if s.severity == Severity.error else "warning: ") + s.text, file=stderr)
             var errs = error_count(issues)
             if errs > 0:
                 raise Error(String(errs) + " problem(s) in the scene")

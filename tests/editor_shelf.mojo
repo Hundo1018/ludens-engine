@@ -17,7 +17,7 @@ from editor.importers import CaptureImporter, FlacImporter, GlbImporter, GltfImp
 from editor.journal import Journal, run_line
 from editor.scene_file import scene_hash
 from editor.scene_text import scene_asset_rows
-from editor.shelf import KIND_MESH, KIND_SIM, KIND_SOUND, MAX_SHELF_SOURCES, asset_kind
+from editor.shelf import AssetKind, MAX_SHELF_SOURCES, asset_kind
 from editor.state import Editor
 from std.time import perf_counter_ns
 
@@ -186,8 +186,8 @@ def main() raises:
     for r in rows:
         row_names += r.path + "=" + r.text + " "
     c.ok(len(rows) == 5 and "asset.humanoid=assets/humanoid.glb" in row_names and "asset.beep=assets/beep.wav" in row_names, "one asset row per source, named by file name (" + row_names + ")")
-    c.ok(asset_kind("assets/a.glb") == KIND_MESH and asset_kind("a.wav") == KIND_SOUND and asset_kind("a.flac") == KIND_SOUND
-         and asset_kind("x.vdb") == KIND_SIM and asset_kind("x.ldpc") == KIND_SIM, "kinds: mesh, sound, simulation cache")
+    c.ok(asset_kind("assets/a.glb") == AssetKind.mesh and asset_kind("a.wav") == AssetKind.sound and asset_kind("a.flac") == AssetKind.sound
+         and asset_kind("x.vdb") == AssetKind.sim and asset_kind("x.ldpc") == AssetKind.sim, "kinds: mesh, sound, simulation cache")
 
     # ---- a damaged mesh stays in the list, failed, with the importer's reason
     print("-- a damaged source")

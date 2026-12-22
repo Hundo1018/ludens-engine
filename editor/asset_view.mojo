@@ -8,7 +8,7 @@ them, for a top and a front view drawn as dots (the HUD has no images made at ru
 from editor.assets import AssetEntry, STATUS_OK
 from editor.importer_simcache import sim_preview
 from editor.importers import check_capture, check_flac, check_mp3
-from editor.shelf import KIND_MESH, KIND_SIM, KIND_SOUND, asset_kind, asset_kind_label
+from editor.shelf import AssetKind, asset_kind, asset_kind_label
 from std.memory import bitcast
 
 comptime MAX_VIEW_DOTS = 1200
@@ -58,7 +58,7 @@ def asset_view(e: AssetEntry, source: List[UInt8], settings: String) -> AssetVie
         return v^
     var kind = asset_kind(e.path)
     ref a = e.artifact
-    if kind == KIND_MESH:
+    if kind == AssetKind.mesh:
         # LMSH, version, verts, tris, normals, collision verts, collision tris, welded, degenerate, duplicate, flipped, open, non-manifold
         var nv = _u32(a, 8)
         var nt = _u32(a, 12)
@@ -77,7 +77,7 @@ def asset_view(e: AssetEntry, source: List[UInt8], settings: String) -> AssetVie
             v.dots.append(_f32(a, at + 12 * i + 4))
             v.dots.append(_f32(a, at + 12 * i + 8))
             i += step
-    elif kind == KIND_SOUND:
+    elif kind == AssetKind.sound:
         var p = e.path.lower()
         try:
             if p.endswith(".wav"):
@@ -90,7 +90,7 @@ def asset_view(e: AssetEntry, source: List[UInt8], settings: String) -> AssetVie
                 v.lines.append(String(info.rate) + " Hz · " + String(info.channels) + " 聲道 · " + String(Float64(Int(secs * 100.0)) / 100.0) + " 秒 · 串流")
         except err:
             v.lines.append(String(err))
-    elif kind == KIND_SIM:
+    elif kind == AssetKind.sim:
         try:
             if e.path.lower().endswith(".cap"):
                 var ci = check_capture(a)
