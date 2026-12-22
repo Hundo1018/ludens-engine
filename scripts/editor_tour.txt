@@ -41,13 +41,13 @@ frames 10
 shot heat
 tap close
 tap rail 5
-tap top 4
+tap top 3
 shot more
 menu 說明
 shot help
 tap close
-tap top 4
-menu 曲線
+tap top 3
+menu 路徑
 tap curve 0
 tap curve 0
 tap curve 0
@@ -57,13 +57,13 @@ tap curve 6
 frames 5
 shot curve
 tap close
-tap top 4
+tap top 3
 menu 節點圖
 shot graph
 tap graph_rows 2
 shot graph_node
 tap close
-tap top 4
+tap top 3
 menu 事件表
 shot sheet
 tap sheet_rows 1
@@ -84,7 +84,7 @@ tap sheet_rows 1
 frames 2
 shot machine_state
 tap close
-tap top 4
+tap top 3
 menu 對話
 shot dialogue
 tap sheet_rows 0
@@ -93,7 +93,7 @@ tap sheet_rows 2
 frames 2
 shot dialogue_open
 tap close
-tap top 4
+tap top 3
 menu 資料表
 shot table_empty
 pick build/weapons.table weapons.table

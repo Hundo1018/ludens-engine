@@ -80,10 +80,10 @@ def shortcut_table() -> List[Shortcut]:
     t.append(Shortcut("Ctrl+Z / Cmd+Z", "復原"))
     t.append(Shortcut("Ctrl+Shift+Z / Ctrl+Y", "重做"))
     t.append(Shortcut("F5", "試玩 / 停止"))
-    t.append(Shortcut("Delete / Backspace", "刪除選取的物體（一步復原）"))
-    t.append(Shortcut("Ctrl+C / Ctrl+V", "複製選取的第一個物體 / 貼在畫面中央"))
-    t.append(Shortcut("Esc", "關閉選單，再按一次取消選取"))
-    t.append(Shortcut("H", "這個說明"))
+    t.append(Shortcut("Delete / Backspace", "刪除"))
+    t.append(Shortcut("Ctrl+C / Ctrl+V", "複製 / 貼上"))
+    t.append(Shortcut("Esc", "關閉選單 / 取消選取"))
+    t.append(Shortcut("H", "說明"))
     return t^
 
 

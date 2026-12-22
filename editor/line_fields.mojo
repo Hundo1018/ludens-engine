@@ -75,33 +75,33 @@ def _part_fields(line: String, w: List[_Word], at: Int, machine: String, mut out
         _add(out, "比較", FK_OP, w[at + 2])
         _add(out, "數值", FK_TEXT, w[at + 3])
     elif (k == "exists" or k == "remove") and n == 2:
-        _add(out, "物體", FK_BODY, w[at + 1])
+        _add(out, "物件", FK_BODY, w[at + 1])
     elif k == "below" and n == 3:
-        _add(out, "物體", FK_BODY, w[at + 1])
+        _add(out, "物件", FK_BODY, w[at + 1])
         _add(out, "高度", FK_TEXT, w[at + 2])
     elif (k == "on" or k == "emit") and n == 2:
         _add(out, "訊號", FK_TEXT, w[at + 1])
     elif (k == "key" or k == "pressed") and n == 2:
         _add(out, "按鍵", FK_TEXT, w[at + 1])
     elif k == "touching" and n == 3:
-        _add(out, "物體", FK_BODY, w[at + 1])
+        _add(out, "物件", FK_BODY, w[at + 1])
         _add(out, "碰到", FK_BODY, w[at + 2])
     elif (k == "in" or k == "enter") and n == 3:
         _add(out, "狀態機", FK_TEXT, w[at + 1])
         _add(out, "狀態", FK_STATE, w[at + 2], String(line[byte = w[at + 1].a : w[at + 1].b]))
     elif k == "add" and n == 3:
-        _names(out, w, at + 1, ["變數", "加多少"])
+        _names(out, w, at + 1, ["變數", "數值"])
     elif k == "set" and n == 3:
-        _names(out, w, at + 1, ["變數", "變成"])
+        _names(out, w, at + 1, ["變數", "數值"])
     elif (k == "velocity" or k == "impulse") and n == 5:
-        _add(out, "物體", FK_BODY, w[at + 1])
+        _add(out, "物件", FK_BODY, w[at + 1])
         _names(out, w, at + 2, ["x", "y", "z"])
     elif k == "spawn_box" and n == 9:
         _names(out, w, at + 1, ["名稱", "x", "y", "z", "半寬 x", "半高 y", "半深 z", "質量"])
     elif k == "spawn_sphere" and n == 7:
         _names(out, w, at + 1, ["名稱", "x", "y", "z", "半徑", "質量"])
     elif k == "sound" and n == 2:
-        _add(out, "音效編號", FK_TEXT, w[at + 1])
+        _add(out, "音效", FK_TEXT, w[at + 1])
     elif k == "scene" and n == 2:
         _add(out, "場景", FK_TEXT, w[at + 1])
     else:
@@ -129,20 +129,20 @@ def _choice_fields(line: String, mut out: List[LineField]):
     var cond_end = fx if fx >= 0 else body_end
     var q = String(line[byte=:cond_end]).find(" ? ")
     var said = _trimmed(line, 1, q if q >= 0 else cond_end)
-    _add(out, "選項文字", FK_TEXT, said)
+    _add(out, "選項", FK_TEXT, said)
     if q >= 0:
         var c = _trimmed(line, q + 3, cond_end)
-        out.append(LineField("要有", FK_TEXT, q, c.a, c.b, " ? ", String()))
+        out.append(LineField("條件", FK_TEXT, q, c.a, c.b, " ? ", String()))
     else:
-        out.append(LineField("要有", FK_TEXT, said.b, said.b, said.b, " ? ", String()))
+        out.append(LineField("條件", FK_TEXT, said.b, said.b, said.b, " ? ", String()))
     if fx >= 0:
         var e = _trimmed(line, fx + 3, body_end)
-        out.append(LineField("選了之後", FK_TEXT, fx, e.a, e.b, " ~ ", String()))
+        out.append(LineField("效果", FK_TEXT, fx, e.a, e.b, " ~ ", String()))
     else:
         var at = out[1].end
-        out.append(LineField("選了之後", FK_TEXT, at, at, at, " ~ ", String()))
+        out.append(LineField("效果", FK_TEXT, at, at, at, " ~ ", String()))
     if to >= 0:
-        _add(out, "接到", FK_TEXT, _trimmed(line, to + 2, end))
+        _add(out, "前往", FK_TEXT, _trimmed(line, to + 2, end))
 
 
 def line_fields(line: String, machine: String = String()) -> List[LineField]:
@@ -164,11 +164,11 @@ def line_fields(line: String, machine: String = String()) -> List[LineField]:
         _add(out, "到", FK_STATE, w[2], machine)
         ok = _part_fields(line, w, 4, machine, out)
     elif k == "->" and n == 2:
-        _add(out, "接到", FK_TEXT, w[1])
+        _add(out, "前往", FK_TEXT, w[1])
         ok = True
     elif k == "~" and n == 4:
         _names(out, w, 1, ["變數"])
-        _add(out, "怎麼改", FK_TEXT, w[2])
+        _add(out, "運算", FK_TEXT, w[2])
         _names(out, w, 3, ["數值"])
         ok = True
     elif line.startswith("*"):
@@ -176,12 +176,12 @@ def line_fields(line: String, machine: String = String()) -> List[LineField]:
         ok = True
     elif not line.startswith("===") and not line.startswith("var ") and k != "event" and k != "machine" and line.find(":") > 0:
         var c = line.find(":")
-        _add(out, "說話的人", FK_TEXT, _trimmed(line, 0, c))
+        _add(out, "角色", FK_TEXT, _trimmed(line, 0, c))
         _add(out, "台詞", FK_TEXT, _trimmed(line, c + 1, end))
         ok = True
     if not ok:
         out = List[LineField]()
-        out.append(LineField("這一行", FK_WHOLE, 0, 0, end, String(), String()))
+        out.append(LineField("內容", FK_WHOLE, 0, 0, end, String(), String()))
     return out^
 
 

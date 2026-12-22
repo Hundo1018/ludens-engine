@@ -42,14 +42,14 @@ def layout(mut c: Check):
         var pg = page_layout(Rect(500 * kk, 70 * kk, cw, chh), kk)
         var ok = True
         var all = pg.cells.copy()
-        all.append(pg.minus)
-        all.append(pg.plus)
-        all.extend(pg.steps.copy())
+        all.append(pg.bar.copy())
         for b in all:
             if b.w < BUTTON_DP * kk or b.h < BUTTON_DP * kk:
                 ok = False
-        c.ok(ok and pg.fits, "k=" + String(kk) + ": 8 buttons of at least 56 dp and a plot of " + String(pg.plot.h / kk) + " dp")
-        c.ok(pg.plot.y + pg.plot.h <= pg.cells[0].y and pg.cells[0].y + pg.cells[0].h <= pg.minus.y + 0.01, "k=" + String(kk) + ": the plot, then two rows of buttons, never overlapping")
+        c.ok(ok and pg.fits, "k=" + String(kk) + ": three cells and a bar at least 56 dp high and a plot of " + String(pg.plot.h / kk) + " dp")
+        c.ok(pg.plot.y + pg.plot.h <= pg.cells[0].y and pg.cells[0].y + pg.cells[0].h <= pg.bar.y + 0.01, "k=" + String(kk) + ": the plot, the cells, the bar, never overlapping")
+        var none = page_layout(Rect(500 * kk, 70 * kk, cw, chh), kk, True)
+        c.ok(none.fits and none.plot.h == chh, "k=" + String(kk) + ": without a point the plot takes the page")
     # a window too short for a plot: the buttons stay, the plot is dropped
     var low = page_layout(Rect(0, 0, 337, 170), 1.0)
     c.ok(not low.fits and low.plot.h >= 0, "a 170 dp content: no plot, buttons kept")

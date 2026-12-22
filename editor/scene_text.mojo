@@ -153,7 +153,7 @@ def sheet_missing_refs(sheet: String, bodies: Int) -> Int:
 def sheet_renumber(sheet: String, before: List[Int64], after: List[Int64]) -> String:
     """The sheet with each word `@<i>` naming body i of `before` rewritten to that body's index in `after` (#451). Bodies
     are numbered in slot order, so removing a body moves every later one down and a new body that reuses a freed slot moves
-    later ones up. A word naming a body that `after` lacks becomes `@-1`, which names no body: the 檢查 page lists it.
+    later ones up. A word naming a body that `after` lacks becomes `@-1`, which names no body: the 問題 page lists it.
     Words that named no body before are kept. Returns `sheet` unchanged (same text) when no index moves."""
     if sheet.byte_length() == 0:
         return sheet

@@ -5,7 +5,7 @@ merged. Nothing leaves the device: the cloud and turning a draft into a git PR a
 local-only on 2026-12-13, so moving to another device means moving the file).
 
 Code: `editor/draft.mojo` (file format, merge), `editor/scene_apply.mojo` (a scene text into the editor),
-`editor/editor_mode.mojo` (更多 > 草稿與說明…, the merge panel, `autosave_due` / `save_state` / `load_state`),
+`editor/editor_mode.mojo` (更多 > 匯出草稿 and 合併草稿, the merge panel, `autosave_due` / `save_state` / `load_state`),
 `app/main.mojo` (the host side of the autosave), tests `tests/editor_draft.mojo` and the `step 7` module of
 `tests/editor_layout.mojo`, cross-check `scripts/check_draft_merge.py`.
 
@@ -16,7 +16,7 @@ Code: `editor/draft.mojo` (file format, merge), `editor/scene_apply.mojo` (a sce
 - It then calls `save_state()`, writes the bytes to the `auto` slot (`platform/save_store.mojo`: container, checksum, two-file
   write; OPFS in the browser) and, at the next start, `load_state()` puts the scene back (`autosave_on_start()`).
 - A play, a replay, or an edit already made at start: nothing is saved, or the saved scene is not put over the edit.
-- The slot holds at most 4 MiB. A bigger scene is not autosaved; the log says so once and points to 存成草稿.
+- The slot holds at most 4 MiB. A bigger scene is not autosaved; a message says so once and names 匯出草稿.
 
 ## Draft file (`.ludensdraft`)
 
@@ -26,7 +26,7 @@ A cut-off, flipped or foreign file is refused with the reason in the log, and th
 
 ## Merge
 
-`更多 > 草稿與說明… > 合併草稿` asks the host for a file. The base is the scene last shared (`ed.base_text`), used only when
+`更多 > 合併草稿` asks the host for a file. The base is the scene last shared (`ed.base_text`), used only when
 the draft's lineage holds it; otherwise nothing is known of a common start and every differing row is a conflict.
 
 Rules, the same as `ludens merge` (`scripts/scene_merge.py`, `docs/scene-format.md` §5) for the rows both handle: a row
@@ -36,8 +36,8 @@ One addition: bodies are numbered by position, so when a side added or deleted b
 sides changed structure rows, the editor reports one conflict on the scene structure instead of merging "cleanly" into
 a wrong scene (the python tool does that about 2 % of the time).
 
-No conflict: the merge is in at once. Conflicts: the panel lists one row each (a tap swaps 我的 / 對方的), 套用 puts the
-merge in, 全用我的 / 全用對方的 set every row. A merge clears the undo history (the bodies' numbers may move).
+No conflict: the merge is in at once. Conflicts: the panel lists one row each with 目前 (the scene) and 草稿 (the file), a tap
+takes the other one; 套用 puts the merge in, 全用目前 / 全用草稿 set every row. A merge clears the undo history (the bodies' numbers may move).
 
 ## Measured (2026-12-17)
 

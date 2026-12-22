@@ -314,11 +314,11 @@ def main() -> int:
         r = core_run("cmd", str(gs), "-o", str(cyc), "--", "graph_disconnect", "5.a")
         r2 = core_run("cmd", str(cyc), "--", "graph_connect", "7.out", "5.a")
         r = core_run("check", str(cyc))
-        check(r2.returncode == 0 and "warning: graph: node 5" in r2.stderr and r.returncode == 1 and "node 5: is part of, or fed by, a cycle" in r.stderr and "node 7" in r.stderr, f"graph: a cycle is saved with a warning, and ludens check exits 1 naming nodes 5 and 7 ({r.stderr.strip().splitlines()[:2]})")
+        check(r2.returncode == 0 and "warning: graph: node 5" in r2.stderr and r.returncode == 1 and "混合多個 #5：形成循環" in r.stderr and "#7" in r.stderr, f"graph: a cycle is saved with a warning, and ludens check exits 1 naming nodes 5 and 7 ({r.stderr.strip().splitlines()[:2]})")
         miss = root / "no_input.scene"
         core_run("cmd", str(gs), "-o", str(miss), "--", "graph_disconnect", "8.pose")
         r = core_run("check", str(miss))
-        check(r.returncode == 1 and "node 8: required input `pose` has no edge" in r.stderr, "graph: a missing required input names node 8 and the port")
+        check(r.returncode == 1 and "輸出 #8：姿勢 沒有接" in r.stderr, "graph: a missing required input names node 8 and the port")
         unk = root / "unknown.scene"
         unk.write_text(text.replace("graph.1 = graph locomotion animation", "graph.1 = graph locomotion ragdoll"))
         r = core_run("check", str(unk))

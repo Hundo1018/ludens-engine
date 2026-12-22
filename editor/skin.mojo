@@ -2,13 +2,13 @@
 
 Every length is in dp and is multiplied by `k` (window pixels per dp); text sizes also by the player's text scale. The
 colours are the boards' (`C` in their generator): four surface greys, one blue for what is on or starts play, a light
-blue for the chosen tool, amber for warnings and mixed values.
+blue for the chosen tool, amber for warnings, and red, green and blue for the names of the axes.
 
     self.ui.face(r, "選取", tool_look(self.skin, IC_SELECT, on))
 """
-from editor.icons import DISC, icon_id
+from editor.icons import icon_id
 from ui.draw import Color
-from ui.immediate import ALIGN_CENTER, ALIGN_LEFT, Look, Theme
+from ui.immediate import ALIGN_LEFT, Look, Theme
 
 comptime BG = Color(0.0863, 0.0902, 0.1020, 1.0)  # #16171A: the rail and the strip
 comptime SURF = Color(0.1373, 0.1451, 0.1608, 1.0)  # #232529: the panel and menus
@@ -20,10 +20,13 @@ comptime MUTED = Color(0.7216, 0.7333, 0.7569, 1.0)  # #B8BBC1
 comptime BLUE = Color(0.6118, 0.7608, 1.0, 1.0)  # #9CC2FF: the chosen tool's icon and label, links
 comptime PRIMARY = Color(0.1843, 0.4353, 0.8392, 1.0)  # #2F6FD6: 試玩, the chosen part of a segmented control
 comptime GLASS = Color(0.0863, 0.0902, 0.1020, 0.9)  # controls over the scene
-comptime AMBER = Color(1.0, 0.7216, 0.4196, 1.0)  # #FFB86B: warnings, mixed values
+comptime AMBER = Color(1.0, 0.7216, 0.4196, 1.0)  # #FFB86B: warnings
 comptime RED = Color(1.0, 0.4784, 0.4392, 1.0)
 comptime STOP = Color(0.7804, 0.2275, 0.2078, 1.0)  # 停止: the scene is playing
 comptime GREEN = Color(0.4706, 0.8392, 0.5647, 1.0)
+comptime AXIS_X = Color(1.0, 0.4549, 0.4392, 1.0)  # #FF7470: the names of x, y and z, as 3D editors colour the axes
+comptime AXIS_Y = Color(0.5529, 0.8353, 0.3843, 1.0)  # #8DD562
+comptime AXIS_Z = Color(0.4353, 0.6588, 1.0, 1.0)  # #6FA8FF
 
 comptime TEXT_TOOL = Float32(11)  # under an icon
 comptime TEXT_SMALL = Float32(12)  # captions, notes
@@ -126,7 +129,12 @@ def card_look(s: Skin, var note: String = String(), on: Bool = False) -> Look:
     return l^
 
 
-def cell_look(s: Skin, var caption: String, mixed: Bool = False) -> Look:
+def axis_ink(axis: Int) -> Color:
+    """The colour of the name of x (0), y (1) or z (2); any other value's name is muted."""
+    return AXIS_X if axis == 0 else (AXIS_Y if axis == 1 else (AXIS_Z if axis == 2 else MUTED))
+
+
+def cell_look(s: Skin, var caption: String) -> Look:
     """A value: its name small over the number."""
     var l = _look(s, -1, 14, TEXT_VALUE)
     l.align = ALIGN_LEFT
@@ -135,8 +143,6 @@ def cell_look(s: Skin, var caption: String, mixed: Bool = False) -> Look:
     l.bold = True
     l.pad = 12 * s.k
     l.fill = SURF2
-    if mixed:
-        l.ink = AMBER
     return l^
 
 

@@ -29,24 +29,23 @@ async function open(html) {
     throw new Error('control never came into view');
   };
   const old = {
-    cell: (i) => (ui) => ui.rects.pins[i], minus: (ui) => bar(ui, 0), plus: (ui) => bar(ui, 1), step: (j) => (ui) => ui.rects.step[j],
+    cell: (i) => (ui) => ui.rects.pins[i], minus: (ui) => bar(ui, 0), plus: (ui) => bar(ui, 1), step: (ui) => ui.rects.step[0],
     static: (ui) => ui.rects.fields[6], dynamic: (ui) => ui.rects.fields[7],
     prev: (ui) => ui.rects.material[0], next: (ui) => ui.rects.material[1], add: (ui) => ui.rects.material[2], kind: (ui) => ui.rects.material[3], del: (ui) => ui.rects.material[16],
   };
   let chosen = 0;
   const bar = (ui, way) => (chosen < FIELDS ? ui.rects.fields[2 * chosen + way] : ui.rects.material[4 + 2 * (chosen - RED) + way]);
-  const css = { minus: '.bar .sq:first-child', plus: '.bar .sq:last-child', static: '.kind button:first-child', dynamic: '.kind button:last-child',
+  const css = { minus: '.bar .sq:first-child', plus: '.bar .now + .sq', step: '.bar .step', static: '.kind button:first-child', dynamic: '.kind button:last-child',
     prev: '.use .sq:first-child', next: '.use .sq:last-child', add: '.use + .grid button:nth-child(1)', kind: '.use + .grid button:nth-child(2)', del: '.use + .grid button:nth-child(3)' };
   const cellAt = [0, 1, 2, null, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]; // order of .cell buttons in the page's list
   async function tap(name, i = 0) {
     if (html) {
       await p.js('window.shell.panel.poll()');
-      const sel = name === 'cell' ? null : name === 'step' ? `.bar .track button:nth-child(${i + 1})` : css[name];
-      const find = name === 'cell' ? `[...document.querySelectorAll('.props button.cell')][${cellAt[i]}]` : `document.querySelector('.props ${sel}')`;
+      const find = name === 'cell' ? `[...document.querySelectorAll('.props .list button.cell')][${cellAt[i]}]` : `document.querySelector('.props ${css[name]}')`;
       const at = await p.js(`(() => { const e = ${find}; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
       await p.tap(...at);
     } else {
-      const get = name === 'cell' || name === 'step' ? old[name](i) : old[name];
+      const get = name === 'cell' ? old.cell(i) : old[name];
       const fixed = name === 'minus' || name === 'plus' || name === 'step';
       await p.tap(...(fixed ? mid(get((await p.state()).ui)).map((v) => v / k) : await inside(get)));
     }
@@ -56,10 +55,10 @@ async function open(html) {
   return { p, tap, reset: () => { chosen = 0; } };
 }
 
-const cell = (i) => ['cell', i], step = (j) => ['step', j];
+const cell = (i) => ['cell', i], step = ['step']; // the next of 1, 0.5, 0.1 (or 0.1, 0.05, 0.01)
 const SCRIPT = [ // a line for the console, or a control
-  'select 396', ['plus'], ['plus'], ['minus'], cell(1), step(2), ['plus'], cell(2), step(0), ['minus'], cell(4), ['minus'], ['static'], ['dynamic'],
-  cell(5), ['minus'], step(2), ['plus'], cell(6), ['plus'], ['minus'], cell(7), ['minus'], cell(8), ['plus'], cell(9), ['plus'], ['minus'],
+  'select 396', ['plus'], ['plus'], ['minus'], cell(1), step, ['plus'], cell(2), step, ['minus'], cell(4), ['minus'], ['static'], ['dynamic'],
+  cell(5), ['minus'], step, ['plus'], cell(6), ['plus'], ['minus'], cell(7), ['minus'], cell(8), ['plus'], cell(9), ['plus'], ['minus'],
   ['next'], ['prev'], ['prev'], ['add'], ['kind'], cell(10), ['minus'], ['minus'], cell(11), ['plus'], cell(12), ['minus'], cell(13), ['plus'], cell(14), ['plus'],
   cell(15), ['plus'], ['plus'], ['minus'], ['del'],
   'select 395', cell(0), ['plus'], ['minus'], // static: no mass

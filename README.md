@@ -365,8 +365,8 @@ The A2 screen (step 3, `editor/a2_layout.mojo`): phones edit in landscape only; 
 (`GameMode.fills_window`, so the web shell sizes the canvas to the window times `devicePixelRatio` and follows rotation)
 and lays out in dp (`UiEnv.px_per_dp`, set by `app_set_density`: the web shell's canvas pixels per CSS pixel, Android's
 `AConfiguration_getDensity / 160`). Left rail of six 56 dp buttons (select, brush, marquee, undo, redo, play; brush and
-marquee are not there yet), a status chip (bodies, selected), and a right panel of 347 dp with tabs (properties,
-entities; the other three come with later steps) that a selection opens; inside the safe area (`app_set_ui` insets). On
+marquee are not there yet), a status chip, and a right panel of 347 dp with tabs (屬性, 物件,
+素材) that a selection opens; inside the safe area (`app_set_ui` insets). On
 a short screen the rail's pitch shrinks and its buttons stay at least 48 dp; a button that would go below is left out
 (`A2Layout.fits`). Taller than wide: only "請轉成橫向" is drawn and taps do nothing. A finger that goes down on a
 control drives the `Ui` (one `Ui` frame per pointer sample, so a tap inside one frame still clicks); every other finger
@@ -381,17 +381,17 @@ Measured (2026-12-14, `tests/editor_layout.mojo` 92 checks): rail targets 56 px 
 `editor-web-check` taps the controls in Chrome through real touch events at 844×390 (select, the entities tab, close,
 play and stop), then checks density 2 (canvas 1688×780, targets 112 px) and portrait (390×844, a tap changes nothing).
 
-Step 3b adds the rest of the A2 chrome. The top row right of the rail: 篩選 (the filter in the panel: for 靜態, 動態,
-方塊, 球 and 膠囊 each 可選, 鎖住 (drawn, not picked) or 隱藏; view state, not journaled), 凍結 (pauses play: no `tick`
-lines), 地圖 (disabled until the editor has a streamed world), the status chip and 更多; on a narrow window the row
-drops 地圖, then 凍結, the chip, 篩選, and keeps 更多. The asset strip along the right edge while no panel, list or menu
+Step 3b adds the rest of the A2 chrome. The top row right of the rail: an eye button (opens 顯示與鎖定 in the panel: 靜態, 動態,
+方塊, 球 and 膠囊 each with a lock (drawn, not picked) and an eye (hidden); view state, not journaled), 更多, the status
+chip (已儲存 or 未儲存, or 問題 N when the scene has problems) and, while playing, 暫停 (no `tick` lines); on a narrow
+window the row drops 暫停, then the chip, the eye, and keeps 更多. The asset strip along the right edge while no panel, list or menu
 is open: 方塊, 球, 膠囊, 平台, 柱子 (the strip's assets until step 6 brings imported ones; 匯入 waits for it). A tap on an
 asset takes the brush with it, a tap in the scene places one standing where the finger's ray first meets a pickable
 body or the ground plane (`add_box 10.04 0.50 2.14 0.5 0.5 0.5 1`), above the horizon places nothing, and a second tap
 on the asset goes back to select. A long press on a body opens the nearest one's menu: 複製, 貼上 (one
-`duplicate_body`, standing where the finger is), 刪除, and 手指下 N 個 when the ray passes through more (a body standing
+`duplicate_body`, standing where the finger is), 刪除, and 重疊的 N 個 when the ray passes through more (a body standing
 on the ground always has the ground behind it), which lists them near to far; with no body under the finger: 貼上 and
-放 <asset>. 更多: hide the strip, and 工具列放右邊 (left-hand mode: `A2Layout.mirror` lays the screen out against the
+放 <asset>. 更多: 隱藏形狀列 hides the strip, and 工具列放右邊 (left-hand mode: `A2Layout.mirror` lays the screen out against the
 reflected safe area and reflects it, so the rail is at the right edge, the strip and the panel at the left, and a
 cut-out stays empty). `state().ui` also reports the tool, the asset, left-hand mode, the strip, freeze, the filter, the
 clipboard, the open list or menu (`pop`) and every control's rect (`rects`), by which `editor-web-check` taps them.
@@ -408,8 +408,8 @@ pickable body whose center lands in it (`select_many h...`, split into lines of 
 the selection, the rest `select_many add`), then opens 屬性; in this tool a tap on a body takes it out of the selection
 or adds it (`deselect h`, `select h add`), and so does a row of the entity list. 屬性 shows the selection's fields in
 three groups in a scroll area: 變換 (x, y, z), 剛體 (種類 靜態 / 動態, mass) and 物理材質 (friction, restitution,
-gravity scale, linear and angular damping). A field the bodies disagree on reads "不一 lo–hi"; - and + add the step
-(1, 0.5 or 0.1 for x, y, z and mass, 0.05 for the material fields) to every body's own value, and are disabled when
+gravity scale, linear and angular damping). A field the bodies disagree on reads "—"; - and + add the step
+(1, 0.5 or 0.1 for x, y, z and mass, 0.1, 0.05 or 0.01 for the material fields) to every body's own value, and are disabled when
 one body would leave the field's range or while playing. An unset friction (-1 in the record) is shown and nudged as the
 world's default (0.5) and marked 預設. Commands: `select_many [add] h...`, `deselect [h]`, `set_body <field> <value>
 [h...]` and `nudge_body <field> <delta> [h...]` (on the selection when no handle is named; every value checked before
@@ -440,7 +440,7 @@ hash before play. `editor-web-check` in Chrome with real touches: pin x, play, +
 the value, 保留 then 復原 gives the hash before; a timeline drag held play at frame 79 of 145 with one `seek` line, and
 停止 gives the hash before play; the page's journal (48 lines) replayed natively gives the page's hash.
 
-Step 5b, hotspots. The status chip shows the frame's time (the mean of the last 30 frames) and, tapped, opens 熱點 in
+Step 5b, hotspots. While playing, the status chip shows the frame's time (the mean of the last 30 frames) and, tapped, opens 效能 in
 the panel: the measured ms of the command lines, physics (`tick 1`), the scene's draw list and the controls, then the
 groups of touching dynamic bodies (`editor/hotspot.mojo`: joined over the last tick's contact pairs as islands are; a
 static body joins none) ranked by contact points. A group's ms is the physics time split by contact points: an
@@ -450,15 +450,15 @@ The ranking is a count, the same on every build; the times are display only and 
 
 Measured (2026-12-15): `tests/editor_hotspot.mojo` 16 checks (a tower of 10 above a tower of 3 above a lone box, the
 floor in no group, the same ranking after save, load and a tick; empty, floor-only and untouching worlds give none);
-over 10007 bodies `heat_report` takes 0.36 ms, and a frame with 熱點 open over 10000 boxes on the floor (9988 groups)
+over 10007 bodies `heat_report` takes 0.36 ms, and a frame with 效能 open over 10000 boxes on the floor (9988 groups)
 takes 0.62 ms against 0.06 ms with the tabs. `tests/editor_layout.mojo` 253 checks. `editor-web-check` in Chrome:
-熱點 from the status chip while playing shows 5 groups, a tap on the first selects its 2 bodies with the world hash
+效能 from the status chip while playing shows 5 groups, a tap on the first selects its 2 bodies with the world hash
 unchanged, and 停止 gives the hash before play.
 
-Step 5c, bug reports of the editor's play (`editor/report.mojo`). 更多 > 存成 bug 回報 (while playing) writes the play so
+Step 5c, bug reports of the editor's play (`editor/report.mojo`). 更多 > 匯出 bug 回報 (while playing) writes the play so
 far as a `.ludensbug` file: a `game/bug_report.mojo` report with scene `editor-play`, the world at frame 0 as its
 snapshot, the field changes made while playing (frame, body, field, value) as its settings and the last frame's hash.
-更多 > 載入 bug 回報 opens one: the editor plays it to its end once (frozen there, status chip 重播), marks the frames where
+更多 > 開啟 bug 回報 opens one: the editor plays it to its end once (frozen there, status chip 重播), marks the frames where
 an error starts on the timeline (two bodies overlapping deeper than 0.1 m, red; the solver's NaN quarantine, dark red,
 naming the body it parked at the origin) and goes to the first; 下一個錯誤 at the timeline's right end seeks to the next,
 selects its bodies and turns the camera to them. Nothing a report replays is journaled; 停止 gives back the scene, the
@@ -483,8 +483,8 @@ Step 6a, imported assets in the editor (ludens-engine #12's asset browser; `edit
 become `_`) and the panel's 素材 tab lists every source with its kind (網格, 音效, 模擬快取), size and a failure's reason. A
 row opens the asset's page: what the importer made (triangles and vertices drawn and for collision, welded / degenerate
 / duplicate / flipped triangles, open and non-manifold edges; a sound's rate, channels and length; a cache's frames),
-the collision mesh's vertices from the top and the front, and for a mesh 碰撞三角形 -/+ (halve, double), 活動邊角度 -/+
-(5° steps), 預設 and 移除. Every change is one journal line and one undo step: `asset_import <path> <sha256>`,
+the collision mesh's vertices from the top and the front, and for a mesh 碰撞面數 (halve, double) and 平滑角度
+(5° steps) as cells that one pair of − / ＋ changes, 預設 and a bin button. Every change is one journal line and one undo step: `asset_import <path> <sha256>`,
 `asset_settings <path> [<key>=<value>...]`, `asset_remove <path>`. The import runs the same importers and writes the same
 artifact as `ludens import` / `ludens bake` (`AssetDb.build` with `BuiltinImporters`); settings the importer refuses
 refuse the line. The page keeps the bytes by SHA-256 (the module links no file system); `ludens-core script` / `cmd`
@@ -497,16 +497,16 @@ collision mesh from 180 to 100 triangles and imports only that asset again; 16 b
 undos and redos give back each state; the journal replayed from disk and in a fresh editor gives the same manifest;
 1024 sources take about 3.9 s to import one by one, the 1025th is refused, an undo takes 11 ms; a 48 MB source: SHA-256
 272 ms, the import line 319 ms, the next edit 35 ms (keys are not hashed again). `tests/editor_layout.mojo` 292 checks
-(a name with spaces and brackets, the page's 7 buttons at 48 dp or more, -/+/預設, a failed import listed, a `.txt`
-refused, 移除 and undo, 匯入 off while playing; 302 assets: 0.22 ms a frame, a drag scrolls 270 px). `editor-web-check` in
+(a name with spaces and brackets, the page's 7 buttons at 48 dp or more, −/＋/預設, a failed import listed, a `.txt`
+refused, removing and undo, 匯入 off while playing; 302 assets: 0.22 ms a frame, a drag scrolls 270 px). `editor-web-check` in
 Chrome with a stand-in picker: `assets/starter/src/humanoid.glb` imported (artifact 14632 bytes, hash
-0105038250f60949), 碰撞三角形 - (90 triangles, 12922 bytes, 361bad932b91a1a6), 移除; both artifacts equal `ludens-core
+0105038250f60949), 碰撞面數 − (90 triangles, 12922 bytes, 361bad932b91a1a6), removed; both artifacts equal `ludens-core
 import` of the same file and settings, and the page's journal replayed natively gives the page's world hash. The page
 first stopped in `bake_collision_mesh`: ludens-core's simplify keeps a `SIMD[DType.float64, 16]` per vertex (alignment
 128) and ludens-wasm-rt's allocator trapped above 64; fixed there (ludens-wasm-rt #36), pinned here.
 
 Step 6b, draw materials (#16; `editor/materials.mojo`, `editor/builtin_material.mojo`, `docs/materials.md`). The
-屬性 tab's 材質 group gives the selection a material (`<` / `>` through none and every material, 新增材質) and, when the
+屬性 tab's 材質 group gives the selection a material (`<` / `>` through none and every material, 新增) and, when the
 selection shares one, edits its kind, colour, roughness, metallic and texture layer; the scene keeps them as
 `draw_material.<name>.*` rows (old PR #340 used `material.`, which ludens-core already writes for its surface table).
 Commands: `material_new`, `material_set`, `material_delete`, `body_material`; a handle list may be `selection`. Placing
@@ -518,43 +518,43 @@ each scene text; 19 bad lines and a line while playing are refused with scene an
 material comes back with undo, a duplicate gets the original's; saved text loads to the same table, next to ludens-core's
 `material.<k>` rows; 7 damaged rows are refused naming their line; 256 materials in 2.6 ms, the 257th refused; 10000
 bodies: 300 handles in one line in 0.06 ms, the scene text in 81 to 92 ms. `tests/editor_layout.mojo` 307 checks (the
-group's buttons at least 48 dp, 新增, 種類, 紅 +, 粗糙度 -, 貼圖層 +, a second box by `>`, 2 個物體共用, 刪除材質 and undo,
+group's buttons at least 48 dp, 新增, 種類, 紅 +, 粗糙度 -, 貼圖層 +, a second box by `>`, 2 個物件, deleting the material and undo,
 nothing sent while playing; a frame of the 屬性 tab over 9922 selected bodies 2.7 ms). `editor-web-check` in Chrome:
 新增 and 紅 + from the panel, and the scene the page saves at the end (8332 bytes, 6 draw material rows) is
 byte-identical to the one `ludens-core script` writes after the page's journal.
 
 Step 7, drafts and the autosave (#10; `editor/draft.mojo`, `editor/scene_apply.mojo`, `docs/drafts.md`). Every change is kept in the
-browser after 30 quiet frames and read back at the next start; 更多 > 草稿與說明… saves the scene as a `.ludensdraft` file and merges one
+browser after 30 quiet frames and read back at the next start; 更多 > 匯出草稿 saves the scene as a `.ludensdraft` file and 合併草稿 merges one
 from someone else, row by row, with a panel for the rows both changed. Measured: 10000 bodies merge in 1.76 s; 800 random cases
 against `ludens merge` give the same verdict and rows; in Chrome a reload gives back the same scene text byte for byte.
 
 Step 9, desktop keys and the page for a device that cannot run Ludens (#10; `editor/shortcuts.mojo`, `docs/shortcuts.md`). Keys go through the
 action map, so each one runs the same journal line as its button: V, B, M tools; Ctrl or Cmd with Z, Shift+Z or Y, C, V; F5 play; Delete;
-Esc; H opens 說明 (also 更多 > 草稿與說明… > 說明). `delete_body` takes several handles or `selection`. iPhone, iPad and a Samsung
+Esc; H opens 說明 (also 更多 > 說明). `delete_body` takes several handles or `selection`. iPhone, iPad and a Samsung
 Exynos phone get `shell/web/unsupported.ts`: the reason (no wasm memory64, no WebGPU), the devices that work and a copy-link button.
 Measured: `tests/editor_layout.mojo` 362 checks (10007 bodies deleted by one key in 18.4 ms and restored by one undo; 2000 random key
 frames, no error), `tests/test_unsupported.mjs` 10, `editor-web-check` in Chrome: Ctrl+Z and Ctrl+Shift+Z change and restore the world
 hash, and an iPhone user agent without WebGPU shows the page on the first screen with 48 px buttons. Not done: search in the entity list
 (a field for it is not built; see step 10c-0), mouse wheel and right-drag, right-hand modifier keys.
 
-Step 10a, the curve page (#10, #19; `editor/curve_view.mojo`): 更多 > 草稿與說明… > 曲線 opens a whole-panel page for the control points of
+Step 10a, the curve page (#10, #19; `editor/curve_view.mojo`): 更多 > 路徑 opens a whole-panel page for the control points of
 `ed.curve` (the `curve.*` rows of the scene file). A top-down plot (x right, z down, y shown as a number) draws the Catmull-Rom curve through the
 points (`sample_curve`, the engine's own evaluation); a finger on a point drags it (`curve_move ... drag <key>`, one undo step per drag, the key
-is new for each drag). Every move also has a button that needs no drag: 前一點 / 後一點 choose a point, 軸 chooses x, y or z, 步 chooses 0.1, 0.5
-or 2 m, - and + nudge, 加點 inserts after the chosen point (halfway to the next, or 1 m further along the last segment), 刪除 removes it. All
-eight buttons are at least 56 x 56 dp at every density; nothing edits while playing. Not done: tangent handles (the spline has none), the
+is new for each drag). Every move also has a button that needs no drag: a tap on a point or on its x, y or z cell chooses what − and ＋ nudge, the step
+between them goes round 1, 0.5 and 0.1 m, 新增點 inserts after the chosen point (halfway to the next, or 1 m further along the last segment),
+刪除點 removes it. Every button is at least 56 x 56 dp at every density; nothing edits while playing. Not done: tangent handles (the spline has none), the
 other graph editors (material graph, dialogue graph, event sheet: step 10c), the curve as an asset of its own.
 
-Step 10b, the node graph page (#10, #19; `editor/graph_view.mojo`): 更多 > 草稿與說明… > 編輯頁… > 節點圖 opens a whole-panel page for the graph
-of the chosen type (`graph_type`; the animation graph declares `clip`, `blend2`, `param` and `output`). The list shows one row per node, the
-number of problems (`validate`) with up to six lines, 加節點 and 類型. A node page lists each input as `a ← 0.out` and each parameter; a
-number is changed with - and + (0.1 a step, rounded to 2 decimals), and an unset one is set to 0 by a tap. Choosing an input opens a list of
+Step 10b, the node graph page (#10, #19; `editor/graph_view.mojo`): 更多 > 節點圖 opens a whole-panel page for the graph
+of the chosen type (`graph_type`; the animation graph declares `clip`, `blend2`, `param` and `output`). The page draws each node as a card right of what
+feeds it, with a wire per edge (`board_cells`), the number of problems (`validate`), which opens the 問題 page, 節點 with a plus, and the graph's
+type. A tap on a card opens the node's page: each input with the node that feeds it, and each parameter; a
+number is changed with − and ＋ (0.1 a step, rounded to 2 decimals), and an unset one is set to 0 by a tap. Choosing an input opens a list of
 the sources that are allowed: the same signal, never a node downstream of this one (`source_choices`), plus 不接. Every change is a command
 (`graph_add`, `graph_wire`, `graph_set`, `graph_remove`), so it is a journal line and one undo step. `graph_wire <src>.<port> <dst>.<port>` is
-new: it replaces the edge into that input as one step and changes nothing if it fails. Every row and button is at least 56 dp tall, the list
-scrolls by a drag, and nothing edits while playing. Not done: a drawing of the nodes and edges (the page is a list, as a phone has no room for
-a wire diagram that a finger can hit), and typed values, which step 10c-0 added: a text parameter (the `name` of a
-`clip`) has a text field now.
+new: it replaces the edge into that input as one step and changes nothing if it fails. Every row and button is at least 56 dp tall, the page
+scrolls by a drag, and nothing edits while playing. A text parameter (the `name` of a `clip`) has a text field (step 10c-0). Not done: a wire
+dragged from node to node (an input's source is chosen from a list).
 
 Step 10c-0, typed text for the panel (#10, #8; `game/text.mojo`, `app/game_text.mojo`): `GameMode.text_input(typed, preedit, cursor)` gives a game the code
 points the system keyboard or an IME committed and the composition since the last frame, and `GameMode.text_want()` says whether a text field has focus and
@@ -565,11 +565,11 @@ parameter keeps what is typed as a draft and sends one `graph_set` when Enter is
 journal line and one undo step, not one per letter; a space becomes `_`, as a value is one word of a line. Not done: search in the entity list (the
 first place that wants a field of its own), and an on-screen keyboard that pushes the page up (`Ui.set_keyboard` exists; the editor does not call it).
 
-Step 10c-1, the event sheet page (#10, #24; `editor/sheet_edit.mojo`, `editor/builtin_sheet.mojo`): 更多 > 草稿與說明… > 編輯頁… > 事件表 opens a
-whole-panel page for the scene's event sheet (`game/eventsheet.mojo`). The list has one row per event with its number of conditions and
-actions, and 加事件 (`event <next id>`). An event's page shows its header and each `when` / `do` line as a text field: Enter, or a tap
-elsewhere, sends one `sheet_replace <line> <text>`, and a 56 dp x sends `sheet_delete <line>`. 加條件 and 加動作 list 8 and 10 lines that
-parse as they stand (`tick_mod 30`, `add score 1`, `touching @0 @1`, ...) and put the chosen one at the end of the event; 刪事件 takes the
+Step 10c-1, the event sheet page (#10, #24; `editor/sheet_edit.mojo`, `editor/builtin_sheet.mojo`): 更多 > 事件表 opens a
+whole-panel page for the scene's event sheet (`game/eventsheet.mojo`). The list has one row per event, its
+conditions on the left and its actions on the right, and 事件 with a plus (`event <next id>`). An event's page shows its header and each `when` / `do` line as a text field: Enter, or a tap
+elsewhere, sends one `sheet_replace <line> <text>`, and a 56 dp x sends `sheet_delete <line>`. 新增條件 and 新增動作 list 8 and 10 lines that
+parse as they stand (`tick_mod 30`, `add score 1`, `touching @0 @1`, ...) and put the chosen one at the end of the event; 刪除事件 takes the
 header and its lines (`sheet_delete <line> <count>`). Every edit goes through `Editor.sheet_commit`: the sheet is checked with `Sheet.parse`
 after `@<i>` is turned into handles, and a line that does not parse changes nothing, adds no history and is shown at the top of the page
 (a template that names `@0` needs a scene with a body 0). Bodies are numbered in slot order, so deleting a body moves the
@@ -581,11 +581,11 @@ leaves text and history, the 18 templates parse), `editor_layout` 453 checks, am
 drags on the page's own rows and buttons, then every step undone to an empty sheet. Not done: a condition or action picker with a form per
 verb (a line is text), the material and dialogue graphs (10c-2, 10c-3).
 
-Step 10c-2, the dialogue page (#10, #161; `editor/builtin_dialogue.mojo`, the same page as step 10c-1): 更多 > 草稿與說明… > 編輯頁… >
+Step 10c-2, the dialogue page (#10, #161; `editor/builtin_dialogue.mojo`, the same page as step 10c-1): 更多 >
 對話 edits the scene's dialogue in the text format of `game/dialogue_text.mojo` (`=== section`, `speaker: text`, `* choice ? flag op n ~
-flag += n -> target`, `-> target`, `~ flag = n`). The list has one row per section with its lines and choices, and 加區段 (`=== s<k>`, the
-first free name). A section's page shows each line as a text field with a 56 dp x; 加台詞, 加選項 and 加步驟 list 3, 4 and 2 lines that
-parse after a line, and put the chosen one at the end of the section; 刪區段 takes the section and its lines. The commands
+flag += n -> target`, `-> target`, `~ flag = n`). The list has one row per section with its lines and choices, and 對話 with a plus (`=== s<k>`, the
+first free name). A section's page shows each line as a text field with a 56 dp x; 新增台詞, 新增選項 and 新增動作 list 3, 4 and 2 lines that
+parse after a line, and put the chosen one at the end of the section; 刪除對話 takes the section and its lines. The commands
 `dialogue_insert`, `dialogue_replace` and `dialogue_delete` go through `Editor.dialogue_commit`, which runs the dialogue's own parser
 first: a choice with no line above it, a section twice, or a `->` to a section that does not exist changes nothing and adds no history,
 and the page shows the parser's message. Each edit is one undo step of a sixth history (`STEP_DIALOGUE`); the scene file keeps the
@@ -596,25 +596,25 @@ the dialogue page (308 steps, 64 refused, what is left parses) then every step u
 list of sections (it is typed).
 
 Step 14a, the data table page (#10, #119; `editor/table_edit.mojo`, `editor/tables.mojo`, `editor/builtin_table.mojo`, docs
-[data-tables.md](docs/data-tables.md) "In the editor"): 更多 > 草稿與說明… > 編輯頁… > 資料表 edits a game's data tables. 開資料表 asks
-for a `.table`, then the same button (選 `<name>.schema`) for its schema: two taps, because a browser opens a picker only right after a
+[data-tables.md](docs/data-tables.md) "In the editor"): 更多 > 資料表 edits a game's data tables. 開啟資料表 asks
+for a `.table`, then the same button (開啟 `<name>.schema`) for its schema: two taps, because a browser opens a picker only right after a
 tap. A table shows a search field (id and every cell, ASCII case ignored), two value columns at a time (< 欄 / 欄 >) whose heads sort
-up (小到大), down (大到小) and off (numbers as numbers, enumerations in the schema's word order), a red cell where `ludens check` refuses the value, an
-orange bar on an edited cell, 只看問題 and 匯出 (the `.table` with the edits written into their rows, comments and order kept). Only
+up (▲), down (▼) and off (numbers as numbers, enumerations in the schema's word order), a red cell where `ludens check` refuses the value, an
+orange bar on an edited cell, 問題 N (only the entries with a problem) and 匯出 (the `.table` with the edits written into their rows, comments and order kept). Only
 the rows near the view are drawn. A cell's page shows its kind, range and error, a text field (Enter sends one `table_set`), the words
-of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); 還原 sends the file's value back
+of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); 重設 sends the file's value back
 when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`STEP_TABLE`); the
 scene file keeps `table.<name>` and `table_value.<name>.<entry>.<field>` rows, `ludens` and `reload` read the files back when their
-SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the 熱點 chip used to do nothing over the 事件表 or 曲線
+SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the status chip used to do nothing over the 事件表 or 曲線
 page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–18 ms, a sort 0.12 ms, `table_set` 10 ms a line),
 `editor_layout` 504 checks: a frame with the 600-entry table open 0.12 ms once parsed, 3 whole rows on a 390 dp landscape phone,
 1500 taps on the page then every step undone. Not done: formulas and the save-time checks (step 14c), editing list elements
 (a list cell shows its count), a table the scene's assets reference.
 
 Step 14b, the drop simulation (#10; `editor/table_sim.mojo`, docs [data-tables.md](docs/data-tables.md) "Drop simulation"): an
-integer cell's page has 看成 % (the column shows each row's share of the column total) and 模擬掉落: the column is a loot table's
+integer cell's page has 顯示 % (the column shows each row's share of the column total) and 模擬掉落: the column is a loot table's
 weights, the cell's row the wanted drop, and 1000, 1 萬 or 10 萬 runs from seed 1 count the kills until it drops. The page shows the
-worst 1 % first, as a button that lists that run drop by drop, then half the players and 90 %, the mean and the time. The draws are
+median, the mean and 90 %, and 99 % (the worst 1 %) as a button that lists that run drop by drop. The draws are
 core `LootTable.roll`'s (`scheduler.rng` Pcg32, two `next_u32` a draw) with a binary search in place of the linear walk; a run
 stops at 100000 kills and is counted as not dropped. The simulation runs 100000 draws a frame, changes no table and writes no
 journal line; a refused value in the column turns 執行 off, and an edit drops the old numbers. Measured: `editor_table_sim` 14
@@ -623,11 +623,11 @@ at 50 / 90 / 99 %, the geometric distribution 7 / 22 / 44; a 0.12 % drop 3707 at
 `editor_layout` (10000 runs of a 0.12 % drop over 61 frames, the slowest frame 9.2 ms native with asserts), and the Chrome check
 gets wasm64's numbers equal to native (w002 of its 600-row table, 1000 runs: 99 % at 4650 kills, run 114, the same drops).
 
-Step 14c, the checks (#10, T38; `editor/checks.mojo`): the status chip starts with 檢查 N and a red bar (orange for warnings
-only) when the scene has problems, and a tap opens the 檢查 page: one 56 dp row per problem, errors first, then 熱點. A row
+Step 14c, the checks (#10, T38; `editor/checks.mojo`): the status chip shows a warning sign, red for errors and orange for
+warnings only, when the scene has problems, and a tap opens the 問題 page: one 56 dp row per problem, errors first, then 效能. A row
 opens where the problem is (the event or dialogue section holding the line, the node graph, the table's cell, the assets
-tab); a row with a fix has a 修正 button that runs it as one command. Checked: an event sheet word `@<i>` that names no body
-(`@-1`, written when the body was deleted, or a number past the last body in a scene file written by hand; 修正 deletes the line), a dialogue section with no way to the end, a line whose
+tab); a row with a fix has a button that says what it does (刪除) and runs it as one command. Checked: an event sheet word `@<i>` that names no body
+(`@-1`, written when the body was deleted, or a number past the last body in a scene file written by hand; 刪除 deletes the line), a dialogue section with no way to the end, a line whose
 choices can all be closed, a condition on a flag nothing sets (warning), the node graph against its type, every cell
 `ludens check` refuses in the scene's tables, an asset whose import failed (and, as a warning, a row whose bytes the page
 has not loaded). The checks run again only when a command changed the scene. Saving or exporting a draft with problems
@@ -642,8 +642,8 @@ scene format v2 (step 11).
 Step 12a and 12b, state machines (#10, T30, T32; `game/eventsheet.mojo` "machine", `editor/sheet_edit.mojo`): an event sheet
 holds `machine` blocks (`state` lines, then `go <from> <to> when <condition>` lines), events can ask `when in <machine> <state>`
 and do `enter <machine> <state>`. Machines step after the events of a tick, at most one transition each, in line order. The
-事件表 page lists events and machines (加事件, 加狀態機); a machine's page lists its states and transitions with 加狀態, 加轉換
-(pick 從 and 到, then a condition from the same templates as an event) and 刪狀態機. Renaming a state rewrites every `go`, `in`
+事件表 page lists events and machines (事件 and 狀態機, each with a plus); a machine's page lists its states and transitions with 狀態 and
+轉換, each with a plus (pick 從 and 到, then a condition from the same templates as an event), and 刪除狀態機. Renaming a state rewrites every `go`, `in`
 and `enter` that names it (`sheet_state_rename`), deleting one deletes its transitions (`sheet_state_delete`); each is one
 undo step. 試玩 now runs the sheet the way `ludens run` does (events and machines, then the physics ticks), without sounds or
 scene changes; seeking puts the sheet's variables and states back with the world, stopping drops them, and a bug report keeps the
@@ -656,20 +656,20 @@ the same tick on native and wasm64). Fixed on the way: after a page change the o
 the new page (and open the phone keyboard on Ctrl+Z). Breakpoints and watched variables came in step 12c (below).
 
 Step 12c, breakpoints and watched variables (#10, T32; `Sheet.hit`, `editor/state.mojo` `sheet_break` / `sheet_watch`): an
-`event` header and a `go` line have a 停 button (56 dp) on their page. Play stops (凍結) after the tick that ran that event or
+`event` header and a `go` line have a 中斷點 button (56 dp) on their page. Play stops (暫停) after the tick that ran that event or
 took that transition, the page opens on its event or machine, and a strip above the timeline says where (`停在 <line> 幀 N`);
-a tap on 凍結 runs on. Seeking never stops. While playing, the 事件表 list shows every variable with its value, and a tap
+a tap on 暫停 runs on. Seeking never stops. While playing, the 事件表 list shows every variable with its value, and a tap
 watches it: watched values stay on the strip. Breakpoints and watches are the editor's, not the scene's: they are not undo
 steps, a breakpoint is the line's text (an edit of the line drops it, an undo brings it back), and both are allowed while
 playing. Measured: `eventsheet` (`Sheet.hit` against tick_mod 7, `once`, a child event and two transitions), the new
 `editor_sheet_debug` 18 checks (stops at frame 51, the frame a plain `Sheet` run takes the transition; set while playing, an
 event breakpoint stops every 10 frames as the plain run; 1000 events with 100 breakpoints 0.15 ms a frame), `editor_layout`
-(停 on the transition, play freezes at frame 21 in phase2 with hp 9, the variable row watches hp), `sheet-same` (a `go` line
+(中斷點 on the transition, play freezes at frame 21 in phase2 with hp 9, the variable row watches hp), `sheet-same` (a `go` line
 and an `event` header hit at ticks 61 and 129 on native and wasm64). Not done: the node graph lit while it runs: graphs are
 data the editor edits and checks, and nothing runs one during play yet.
 
 The look (#10): every page is drawn after the A2 design at 844×390. `editor/skin.mojo` holds its colours and sizes,
-`editor/icons.mojo` its 82 icons (`assets/icon/editor_icons.json`, drawn by `scripts/assets/make_editor_icons.py`), and
+`editor/icons.mojo` its 83 icons (`assets/icon/editor_icons.json`, drawn by `scripts/assets/make_editor_icons.py`), and
 `ui/` got what it lacked: rounded rectangles, buttons with an icon, a label and a note (`Ui.face`), one line of text cut
 with …, smooth lines at any angle, and layers, so a menu covers the text under it. A page with numbers has one pair of
 − / ＋ at its foot, and its values are cells: a tap on a cell chooses what the pair changes. Event sheet and dialogue

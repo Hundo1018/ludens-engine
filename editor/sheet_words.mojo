@@ -5,7 +5,7 @@ The stored text stays what game/eventsheet.mojo and game/dialogue_text.mojo pars
 replaces body references (`@3`) by names first. A line that is not understood is returned as it is, never hidden.
 Standard library only; tests/editor_sheet_words.mojo checks every condition and action of the two formats."""
 from editor.icon_lines import (
-    IC_ARROW, IC_BOX, IC_DOWNLOAD, IC_CLOCK, IC_COMMENT, IC_CURVE, IC_DELETE, IC_DUP, IC_EVENT, IC_EYE, IC_KEYBOARD, IC_MAP,
+    IC_ARROW, IC_BOX, IC_DOWNLOAD, IC_CLOCK, IC_COMMENT, IC_DELETE, IC_EVENT, IC_EYE, IC_KEYBOARD, IC_MAP,
     IC_MOVE, IC_SLIDERS, IC_SOUND, IC_SPHERE, IC_STATE, IC_TRIGGER,
 )
 
@@ -46,18 +46,17 @@ def _point(w: List[String], at: Int) -> String:
 
 
 def _ticks(n: String) -> String:
-    """Every n-th tick, with the seconds where they are a round tenth."""
+    """Every n-th tick: in seconds where they are a round tenth, else in frames."""
     if n == "1":
         return "每一幀"
-    var out = "每 " + n + " 幀"
     try:
         var t = Int(n)
         if t >= TICKS_PER_SECOND // 10 and t * 10 % TICKS_PER_SECOND == 0:
             var tenths = t * 10 // TICKS_PER_SECOND
-            out += "（" + String(tenths // 10) + ("." + String(tenths % 10) if tenths % 10 != 0 else String()) + " 秒）"
+            return "每 " + String(tenths // 10) + ("." + String(tenths % 10) if tenths % 10 != 0 else String()) + " 秒"
     except:
         pass
-    return out^
+    return "每 " + n + " 幀"
 
 
 def condition_words(text: String) -> String:
@@ -155,25 +154,19 @@ def line_icon(line: String) -> Int:
     return IC_COMMENT
 
 
-def when_words(text: String) -> String:
-    """A condition with its 當; every tick is not a condition, so it reads without one."""
-    var c = condition_words(text)
-    return c if text.strip() == "tick_mod 1" else "當 " + c
-
-
 def line_words(line: String) -> String:
-    """A line inside an event or a machine: 「當 …」, 「產生球 …」, a state's name, 「a → b：當 …」."""
+    """A line inside an event or a machine: 「hp < 200」, 「產生球 …」, a state's name, 「a → b：hp < 200」."""
     var w = _words(line)
     if len(w) == 0:
         return line
     if w[0] == "when":
-        return when_words(_from(w, 1))
+        return condition_words(_from(w, 1))
     if w[0] == "do":
         return action_words(_from(w, 1))
     if w[0] == "state" and len(w) == 2:
         return w[1]
     if w[0] == "go" and len(w) > 4 and w[3] == "when":
-        return w[1] + " → " + w[2] + "：" + when_words(_from(w, 4))
+        return w[1] + " → " + w[2] + "：" + condition_words(_from(w, 4))
     if w[0] == "event":
         return event_name(line)
     if w[0] == "machine":
@@ -182,9 +175,9 @@ def line_words(line: String) -> String:
 
 
 def go_when(line: String) -> String:
-    """「當 …」 of a `go` line."""
+    """The condition of a `go` line."""
     var w = _words(line)
-    return when_words(_from(w, 4)) if len(w) > 4 else String()
+    return condition_words(_from(w, 4)) if len(w) > 4 else String()
 
 
 def event_name(line: String) -> String:
@@ -192,7 +185,7 @@ def event_name(line: String) -> String:
     var out = "事件 " + (w[1] if len(w) > 1 else String("?"))
     for i in range(2, len(w)):
         if w[i] == "once":
-            out += "（只執行一次）"
+            out += "（只觸發一次）"
         elif w[i] == "parent" and i + 1 < len(w):
             out += "（事件 " + w[i + 1] + " 成立時）"
     return out^
@@ -206,58 +199,83 @@ def _once(block: List[String]) -> Bool:
     return False
 
 
-def event_title(block: List[String]) -> String:
-    """An event as one sentence, 「當 A，而且 B」; `block` is its header and the lines after it. An event that runs once on
-    the first tick is the start of the game."""
-    var out = String()
-    var each = False
+def event_conditions(block: List[String]) -> List[String]:
+    """The conditions of an event, one entry each; `block` is its header and the lines after it. Every tick adds nothing
+    to another condition, so it is left out beside one; an event that runs once on the first tick is the start of the
+    game."""
+    var out = List[String]()
+    var w = _words(block[0]) if len(block) > 0 else List[String]()
+    for i in range(2, len(w)):
+        if w[i] == "parent" and i + 1 < len(w):
+            out.append("事件 " + w[i + 1] + " 成立")
     for i in range(1, len(block)):
         if block[i].startswith("when "):
             var c = String(block[i][byte=5:].strip())
-            if c == "tick_mod 1":  # true on every tick: it adds nothing to another condition
-                each = True
-                continue
-            out += ("當 " if out.byte_length() == 0 else "，而且 ") + condition_words(c)
-    if out.byte_length() == 0:
-        return String("當 遊戲開始" if _once(block) else "每一幀")
+            if c != "tick_mod 1":
+                out.append(condition_words(c))
+    if len(out) == 0:
+        out.append("遊戲開始" if _once(block) else "每一幀")
+    elif _once(block):
+        out.append("只觸發一次")
     return out^
 
 
-def event_note(block: List[String]) -> String:
-    """What an event does: 「A、B」, and whether it runs once or under another event."""
-    var out = String()
-    var starts = event_title(block) == "當 遊戲開始"
+def event_actions(block: List[String]) -> List[String]:
+    """What an event does, one entry per action."""
+    var out = List[String]()
     for i in range(1, len(block)):
         if block[i].startswith("do "):
-            out += ("" if out.byte_length() == 0 else "、") + action_words(String(block[i][byte=3:]))
-    if out.byte_length() == 0:
-        out = "還沒有動作"
-    var w = _words(block[0]) if len(block) > 0 else List[String]()
-    for i in range(2, len(w)):
-        if w[i] == "once" and not starts:
-            out = "只做一次：" + out
-        elif w[i] == "parent" and i + 1 < len(w):
-            out = "事件 " + w[i + 1] + " 成立時：" + out
+            out.append(action_words(String(block[i][byte=3:])))
     return out^
 
 
-def template_words(text: String) -> Tuple[String, String]:
-    """A line that 加條件 or 加動作 offers, as (the kind of line, what it says as it will be written)."""
-    var w = _words(text)
-    if len(w) < 2:
-        return (text, String())
-    var k = w[1]
-    var says = condition_words(_from(w, 1)) if w[0] == "when" else action_words(_from(w, 1))
+def event_rows(lines: List[String], at: Int, n: Int) -> Int:
+    """The longer of `event_conditions` and `event_actions` for the event of `n` lines at `at`, counted without wording it:
+    a list of hundreds of events asks this for every one of them, every frame."""
+    var ifs = 1 if " parent " in lines[at] else 0
+    var dos = 0
+    for i in range(at + 1, at + n):
+        if lines[i].startswith("do "):
+            dos += 1
+        elif lines[i].startswith("when ") and String(lines[i][byte=5:].strip()) != "tick_mod 1":
+            ifs += 1
+    if ifs == 0 or lines[at].endswith(" once") or " once " in lines[at]:
+        ifs += 1
+    return max(ifs, dos)
+
+
+def line_kind(line: String) -> String:
+    """What kind of line this is, as the lists that add one call it: the heading of a line whose parts show below it."""
+    if line.startswith("when "):
+        return template_name(String(line[byte=5:]))
+    if line.startswith("do "):
+        return template_name(String(line[byte=3:]))
+    if line.startswith("go "):
+        return "轉換"
+    if line.startswith("state "):
+        return "狀態"
+    if line.startswith("*"):
+        return "選項"
+    if line.startswith("->"):
+        return "前往"
+    if line.startswith("~") or line.startswith("var "):
+        return "變數"
+    return "台詞"
+
+
+def template_name(text: String) -> String:
+    """What a condition or an action does, by its first word: the lists that add one, the heading of an open one."""
     var names = [
-        "tick_mod", "每隔一段時間", "var", "變數達到某個值", "exists", "物體還在", "below", "物體掉到某個高度以下", "on", "收到訊號",
-        "key", "按住按鍵", "pressed", "按下按鍵", "touching", "兩個物體碰到", "in", "狀態機在某個狀態", "add", "變數加減",
-        "set", "設定變數", "velocity", "設定物體的速度", "impulse", "推物體一下", "remove", "移除物體", "emit", "送出訊號",
-        "spawn_box", "產生方塊", "spawn_sphere", "產生球", "sound", "播放音效", "scene", "換到別的場景", "enter", "切換狀態",
+        "tick_mod", "計時", "var", "比較變數", "exists", "物件存在", "below", "高度低於", "on", "收到訊號", "key", "按住按鍵",
+        "pressed", "按下按鍵", "touching", "物件碰撞", "in", "處於狀態", "add", "變數加減", "set", "設定變數", "velocity", "設定速度",
+        "impulse", "施加衝量", "remove", "移除物件", "emit", "送出訊號", "spawn_box", "產生方塊", "spawn_sphere", "產生球",
+        "sound", "播放音效", "scene", "切換場景", "enter", "切換狀態",
     ]
+    var w = _words(text)
     for i in range(0, len(names), 2):
-        if names[i] == k:
-            return (String(names[i + 1]), "例：" + says)
-    return (says, String())
+        if len(w) > 0 and names[i] == w[0]:
+            return String(names[i + 1])
+    return text
 
 
 def _after(text: String, mark: String) -> String:
@@ -284,7 +302,7 @@ def target_words(name: String) -> String:
 
 
 def dialogue_words(line: String) -> Tuple[String, String]:
-    """A dialogue line as (what is said, what it leads to): 「選項：買一把劍」 and 「→ bought　gold ≧ 10 才有　gold 減 10」."""
+    """A dialogue line as (what is said, what it leads to): 「買一把劍」 and 「→ bought　需 gold ≧ 10　gold 減 10」."""
     if line.startswith("*"):
         var body = String(line[byte=1:].strip())
         var target = _after(body, "->")
@@ -295,13 +313,13 @@ def dialogue_words(line: String) -> Tuple[String, String]:
         body = _before(body, " ? ")
         var note = target_words(target)
         if cond.byte_length() > 0:
-            note += "　要有 " + condition_words("var " + cond)
+            note += "　需 " + condition_words("var " + cond)
         if effect.byte_length() > 0:
-            note += "　選了 " + _effect_words(effect)
-        return ("選項：" + body, note)
+            note += "　" + _effect_words(effect)
+        return (body, note)
     if line.startswith("->"):
         var t = String(line[byte=2:].strip())
-        return ("對話結束" if t == "END" else "接到 " + t, String())
+        return ("對話結束" if t == "END" else "前往 " + t, String())
     if line.startswith("~"):
         return (_effect_words(String(line[byte=1:].strip())), String())
     if line.startswith("==="):
@@ -309,7 +327,7 @@ def dialogue_words(line: String) -> Tuple[String, String]:
     if line.startswith("var "):
         var w = _words(line)
         if len(w) == 4:
-            return (w[1] + " 一開始是 " + w[3], String())
+            return ("變數 " + w[1] + " = " + w[3], String())
     var at = line.find(":")
     if at > 0:
         return (String(line[byte=:at].strip()) + "：" + String(line[byte = at + 1 :].strip()), String())

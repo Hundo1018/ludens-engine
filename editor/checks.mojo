@@ -49,7 +49,7 @@ struct SceneIssue(Copyable, Movable):
     var entry: String
     var field: String
     var fix: String  # a command line that repairs it; empty when there is none
-    var fix_label: String
+    var fix_label: String  # what the fix does, on its button
 
     @staticmethod
     def at(severity: Int, go: Int, text: String) -> Self:
@@ -73,11 +73,11 @@ def _sheet_issues(ed: Editor, mut out: List[SceneIssue]):
                 pass
             if idx >= 0 and idx < n:
                 continue
-            var why = "指向的物體已刪掉" if word == "@-1" else word + " 不是這個場景的物體（共 " + String(n) + " 個）"
+            var why = "指向的物件已刪除" if word == "@-1" else "沒有物件 " + word
             var s = SceneIssue.at(CHECK_ERROR, GO_SHEET, "事件表第 " + String(i + 1) + " 行：" + why)
             s.line = i
             s.fix = "sheet_delete " + String(i)
-            s.fix_label = "刪掉這一行"
+            s.fix_label = "刪除"
             out.append(s^)
             break
 
@@ -98,13 +98,14 @@ def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
             var what: String
             if d.kind == ISSUE_NO_END:
                 sev = CHECK_ERROR
-                what = "從這裡走不到對話結束"
+                what = "走不到對話結束"
             elif d.kind == ISSUE_STUCK:
                 sev = CHECK_ERROR
-                what = "選項都有條件，條件都不成立時玩家會卡住"
+                what = "選項全都有條件，玩家可能卡住"
             elif d.kind == ISSUE_UNKNOWN_VAR:
                 sev = CHECK_WARNING
-                what = "條件讀的旗標沒有任何地方設定（" + d.detail + "）"
+                var parts = d.detail.split("`")  # choice 0 tests `gold`, which nothing sets
+                what = "變數 " + String(parts[1]) + " 沒有設定過" if len(parts) > 2 else d.detail.copy()
             else:
                 continue
             var line = script.lines[d.node].line_no if d.node >= 0 and d.node < len(script.lines) else -1
@@ -112,7 +113,7 @@ def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
             s.line = line
             out.append(s^)
     except e:
-        var s = SceneIssue.at(CHECK_ERROR, GO_DIALOGUE, "對話讀不進來：" + String(e))
+        var s = SceneIssue.at(CHECK_ERROR, GO_DIALOGUE, "對話無法解析：" + String(e))
         out.append(s^)
 
 
@@ -151,7 +152,7 @@ def table_reason(msg: String) -> String:
         var end = rest.find(" (")
         return "資料表 " + String(rest[byte = : end if end >= 0 else rest.byte_length()]).replace("`", "") + " 沒有 " + String(m[byte=:k]).replace("`", "")
     if m.find("not optional") >= 0:
-        return "這一格不能空著"
+        return "不可空白"
     return m
 
 
@@ -184,7 +185,7 @@ def _asset_issues(ed: Editor, mut out: List[SceneIssue]):
             var what = String()
             var sev = CHECK_ERROR
             if ed.shelf.find(path) < 0:
-                what = "沒有載入 " + path + "，無法檢查（在素材頁匯入它）"
+                what = "沒有載入 " + path
                 sev = CHECK_WARNING
             else:
                 var e = ed.shelf.entry(path)
@@ -195,7 +196,7 @@ def _asset_issues(ed: Editor, mut out: List[SceneIssue]):
                 s.entry = path
                 out.append(s^)
     except e:
-        out.append(SceneIssue.at(CHECK_ERROR, GO_ASSET, "素材列讀不進來：" + String(e)))
+        out.append(SceneIssue.at(CHECK_ERROR, GO_ASSET, "素材列無法解析：" + String(e)))
 
 
 def table_views(ed: Editor) -> List[TableView]:

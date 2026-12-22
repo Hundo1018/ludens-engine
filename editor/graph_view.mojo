@@ -151,9 +151,9 @@ def kind_label(kind: String) -> String:
     if kind == "clip":
         return "動畫片段"
     if kind == "blend2":
-        return "混合兩個"
+        return "混合 2 個"
     if kind == "blend_w":
-        return "依比重混合"
+        return "混合多個"
     if kind == "param":
         return "參數"
     if kind == "output":
@@ -169,7 +169,7 @@ def port_label(port: String) -> String:
     if port == "a" or port == "b":
         return "輸入 " + port
     if port == "weight":
-        return "比重"
+        return "權重"
     if port == "pose":
         return "姿勢"
     if port == "name":
@@ -218,13 +218,16 @@ def board_cells(g: Graph) -> List[Tuple[Int, Int]]:
 
 
 def problem_words(g: Graph, msg: String) -> String:
-    """`node 3: required input `a` has no edge`, as the pages say it: the node by its name. A message this does not know
-    stays as it is."""
+    """`node 3: required input `a` has no edge`, as the pages say it: the node by its kind and name, or by its number
+    where it has no name (two blends would read the same). A message this does not know stays as it is."""
     if not msg.startswith("node ") or msg.find(": ") < 0:
         return msg
     var who = String()
     try:
-        who = node_title(g, Int(String(msg[byte = 5 : msg.find(": ")])))
+        var id = Int(String(msg[byte = 5 : msg.find(": ")]))
+        who = node_title(g, id)
+        if param_value(g, id, "name").byte_length() == 0:
+            who += " #" + String(id)
     except:
         return msg
     var rest = String(msg[byte = msg.find(": ") + 2 :])
@@ -235,15 +238,15 @@ def problem_words(g: Graph, msg: String) -> String:
         var b = tail.find("`")
         port = String(tail[byte = : b]) if b >= 0 else String()
     if rest.endswith("has no edge"):
-        return who + " 的" + port_label(port) + "還沒有接"
+        return who + "：" + port_label(port) + " 沒有接"
     if rest.startswith("unknown kind"):
-        return who + "：這種圖沒有 " + port + " 節點"
+        return who + "：沒有節點 " + port
     if rest.endswith("is fed by two edges"):
-        return who + " 的" + port_label(port) + "接了兩條線"
+        return who + "：" + port_label(port) + " 接了兩條線"
     if rest.find(" takes `") >= 0:
-        return who + " 的" + port_label(port) + "接到了種類不合的輸出"
+        return who + "：" + port_label(port) + " 種類不合"
     if rest.startswith("has no "):
-        return who + " 沒有 " + port + " 這個接點"
+        return who + "：沒有接點 " + port
     if rest.endswith("a cycle"):
-        return who + "：接成了一個圈"
+        return who + "：形成循環"
     return who + "：" + rest

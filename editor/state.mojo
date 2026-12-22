@@ -339,7 +339,7 @@ struct Editor(Movable):
                 self.play_sheet_text = text^
                 self.play_sheet_on = True
             except:
-                pass  # the 檢查 page lists why; the world still plays
+                pass  # the 問題 page lists why; the world still plays
         self.break_line = -1
         self._resolve_breaks()
 

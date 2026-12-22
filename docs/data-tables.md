@@ -169,7 +169,7 @@ is resolved).
 
 ## In the editor
 
-The editor's 資料表 page (更多 > 草稿與說明… > 編輯頁… > 資料表, editor step 14a) edits tables as commands of
+The editor's 資料表 page (更多 > 資料表, editor step 14a) edits tables as commands of
 `editor/command`, so each edit is an undo step and a journal line that `ludens script` replays:
 
 - `table_open <schema path> <sha256> <table path> <sha256>`: both files under `data/`, one table name; the bytes are
@@ -189,11 +189,11 @@ or a picked file changed the table.
 
 On an integer cell's page, 模擬掉落 treats the column as a loot table's weights (`gameplay/inventory.mojo` `LootTable`)
 and the cell's row as the drop a player wants. 1000, 1 萬 or 10 萬 runs from seed 1 each count the kills until that drop:
-the page shows the worst 1 % (a button that lists that run drop by drop), half the players, 90 %, the mean and the time.
+the page shows the median, the mean, 90 % and 99 % (the worst 1 %, a button that lists that run drop by drop).
 Run `r` uses seed `seed * 6364136223846793005 + r * 1442695040888963407 + 1` (`run_seed`, so any run can be replayed alone), and a draw is `LootTable.roll`'s: one Pcg32 `next_u32` modulo the
 weight total, one more for the count; the editor finds the entry by binary search over running sums instead of the walk.
 A run stops at 100000 kills and is counted as not dropped. The page runs 100000 draws a frame, so a rare drop does not
-stop the editor. 看成 % shows each cell of the column as a share of its total. Neither changes the table or the journal.
+stop the editor. 顯示 % shows each cell of the column as a share of its total. Neither changes the table or the journal.
 
 ## Not done here
 

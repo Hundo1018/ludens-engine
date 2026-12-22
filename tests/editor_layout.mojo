@@ -17,13 +17,15 @@ build/editor_layout_native.json for the browser check."""
 from editor.a2_layout import (
     A2Layout, HIT_CLOSE, HIT_NONE, HIT_PANEL, HIT_POPUP, HIT_RAIL, HIT_STATUS, HIT_STRIP, HIT_TAB, HIT_TOP, MIN_TARGET_DP,
     PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_ASSETS, TAB_COUNT, TAB_ENTITIES,
-    TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MAP, TOP_MORE, TOP_STATUS,
+    TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS,
 )
 from editor.hotspot import heat_report
 from editor.editor_mode import (
     ADJ_LAYER, ADJ_RED, ADJ_ROUGH, MAT_BUTTONS, MAT_COLOR_MINUS, MAT_DELETE, MAT_KIND, MAT_LAYER_MINUS, MAT_NEW, MAT_NEXT, MAT_PREV, MAT_ROUGH_MINUS,
 )
-from editor.editor_mode import EditorMode, json_number, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
+from editor.editor_mode import EditorMode, json_number, NO_VALUE, POP_BODY, POP_KEEP, POP_MORE, POP_NONE, POP_SPACE, VIS_HIDE, VIS_LOCK, VIS_PICK
+from editor.editor_mode import top_icon, top_label
+from editor.icon_lines import IC_EYE, IC_MORE, IC_PAUSE
 from editor.editor_mode import FLASH_FRAMES, PG_CHECK, PG_CURVE, PG_FILTER, PG_GRAPH, PG_HEAT, PG_HELP, PG_MERGE, PG_SHEET, PG_TABLE, PG_TABS
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash, scene_text_of
@@ -166,6 +168,7 @@ def check_layout(mut c: Check, name: String, w: Float32, h: Float32, k: Float32,
 def layouts(mut c: Check):
     print("layout")
     var none = Insets.none()
+    c.ok(top_icon(TOP_FILTER) == IC_EYE and top_icon(TOP_FREEZE) == IC_PAUSE and top_icon(TOP_MORE) == IC_MORE and top_label(TOP_MORE) == "更多" and top_label(TOP_FREEZE) == "暫停", "each top button has its own icon and label")
     check_layout(c, "844x390", 844, 390, 1, none, False, True)
     check_layout(c, "844x390 panel", 844, 390, 1, none, True, True)
     check_layout(c, "844x390 cut-out 40", 844, 390, 1, Insets(40, 0, 0, 0), True, True)
@@ -185,17 +188,17 @@ def layouts(mut c: Check):
     check_layout(c, "mirror 568x320 panel", 568, 320, 1, none, True, True, False, True)
     check_layout(c, "mirror 2400x1080 at 2.625", 2400, 1080, 2.625, Insets(0, 0, 105, 0), False, True, True, True)
     var st = A2Layout(844, 390, 1, Insets.none(), False, True, False)
+    var pl = A2Layout(844, 390, 1, Insets.none(), False, False, False, True)
     c.ok(st.strip.x == 768 and st.strip_buttons[0].x == 778 and st.strip_buttons[5].y == 306 and st.scene.x + st.scene.w == 768, "844x390 strip: x 768-844, buttons at x 778, the sixth at y 306")
-    var all_top = True
-    for r in st.top:
-        all_top = all_top and r.w > 0
-    c.ok(all_top and st.top[TOP_FILTER].x == 84 and st.top[TOP_MORE].x + st.top[TOP_MORE].w == 452, "844x390: the whole top row, 篩選 at x 84, 更多 ends at x 452")
+    c.ok(st.top[TOP_FILTER].x == 84 and st.top[TOP_MORE].x == 144 and st.top[TOP_STATUS].x == 204 and st.top[TOP_STATUS].w == 128 and st.top[TOP_FREEZE].w == 0,
+        "844x390, editing: the eye at x 84, 更多 at 144, the chip 204-332, nothing after it and no gap")
+    c.ok(pl.top[TOP_FREEZE].x == 336 and pl.top[TOP_FREEZE].w == TARGET_DP and pl.top[TOP_STATUS].x == st.top[TOP_STATUS].x, "playing: 暫停 comes after the chip, the others stay where they were")
     var small = A2Layout(568, 320, 1, Insets.none(), True)
     var kept = String()
     for i in range(TOP_COUNT):
         if small.top[i].w > 0:
             kept += String(i)
-    c.ok(small.top[TOP_MORE].w > 0 and small.top[TOP_MAP].w == 0 and small.top[TOP_MORE].x + small.top[TOP_MORE].w <= small.panel.x, "568x320 with the panel: 更多 kept, 地圖 dropped first (kept " + kept + ")")
+    c.ok(small.top[TOP_MORE].w > 0 and small.top[TOP_STATUS].w == 0 and small.top[TOP_MORE].x + small.top[TOP_MORE].w <= small.panel.x, "568x320 with the panel: 更多 kept, the chip dropped (kept " + kept + ")")
     var tiny = A2Layout(200, 150, 1, Insets.none(), True)
     var any_top = False
     for r in tiny.top:
@@ -370,7 +373,7 @@ def module(mut c: Check) raises -> String:
     r.tap(lay2.scene.x + 40, 380)
     r.tap(lay2.scene.x + 200, 80)
     c.ok(len(r.mode.ed.selection) == 0, "tap on empty space: selection cleared")
-    # a tap pressed and released inside one frame on the 實體 tab
+    # a tap pressed and released inside one frame on the 物件 tab
     var tab = center(lay2.tabs[TAB_ENTITIES])
     r.tap(tab[0], tab[1], 2, True)
     c.ok(r.mode.tab == TAB_ENTITIES, "a tap inside one frame on a tab: the tab changes")
@@ -423,7 +426,7 @@ def module(mut c: Check) raises -> String:
     c.ok(r.mode.pop == POP_BODY and r.mode.menu_body == line_hits[0].handle, "long press over a stack: the nearest body's menu")
     var more_row = r.mode.popup
     r.tap(more_row.x + more_row.w / 2, more_row.y + 8 + 4 * 56 + 27)
-    c.ok(len(r.mode.popup_hits) == len(line_hits) and len(line_hits) >= 2 and r.mode.popup.w > 0, "its 手指下 " + String(len(line_hits)) + " 個 row: the hit list")
+    c.ok(len(r.mode.popup_hits) == len(line_hits) and len(line_hits) >= 2 and r.mode.popup.w > 0, "its 同位置物件（" + String(len(line_hits)) + "） row: the hit list")
     var ordered = True
     for i in range(1, len(r.mode.popup_hits)):
         ordered = ordered and r.mode.popup_hits[i - 1].t <= r.mode.popup_hits[i].t
@@ -583,8 +586,9 @@ def chrome_module(mut c: Check) raises:
     _ = r.mode.line("delete_body " + String(box))
     r.frame()
     var n4 = len(r.mode.ed.world.bodies())
-    var lines = len(r.mode.journal.lines)
     r.press(g[0], g[1], 700)
+    r.frame()
+    var lines = len(r.mode.journal.lines)
     row = row_at(r, 2)
     r.tap(row[0], row[1])
     c.ok(len(r.mode.ed.world.bodies()) == n4 and len(r.mode.journal.lines) == lines, "貼上 of a deleted body: disabled, nothing happens")
@@ -592,7 +596,7 @@ def chrome_module(mut c: Check) raises:
     # the filter
     var f = center(r.mode.layout.top[TOP_FILTER])
     r.tap(f[0], f[1])
-    c.ok(r.mode.panel_open and r.mode.page == PG_FILTER, "篩選: the filter in the panel")
+    c.ok(r.mode.panel_open and r.mode.page == PG_FILTER, "the eye: 顯示與鎖定 in the panel")
     # each kind has two switches, 鎖住 and 隱藏 (`filter_rects`: two per kind); neither is 可選
     # 動態 (row 1) locked: a tap on the tallest box picks what is behind it, never a dynamic body
     var fl = center(r.mode.filter_rects[2])
@@ -622,20 +626,20 @@ def chrome_module(mut c: Check) raises:
     c.ok(r.mode.filter[0] == VIS_PICK and r.mode.filter[1] == VIS_PICK, "both back to 可選")
     cl = center(r.mode.layout.close)
     r.tap(cl[0], cl[1])
-    # freeze: disabled until play; while playing the world stops
-    var fz = center(r.mode.layout.top[TOP_FREEZE])
-    r.tap(fz[0], fz[1])
-    c.ok(not r.mode.frozen, "凍結 before play: disabled")
+    # 暫停: not there until play; while playing the world stops
+    c.ok(r.mode.layout.top[TOP_FREEZE].w == 0, "暫停 before play: not shown")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
+    r.frame()
+    var fz = center(r.mode.layout.top[TOP_FREEZE])
     r.tap(fz[0], fz[1])
     var t0 = r.mode.ed.world.tick
     r.frames(10)
-    c.ok(r.mode.frozen and r.mode.ed.world.tick == t0, "凍結 while playing: no tick for 10 frames")
+    c.ok(r.mode.frozen and r.mode.ed.world.tick == t0, "暫停 while playing: no tick for 10 frames")
     r.tap(fz[0], fz[1])
     var t1 = r.mode.ed.world.tick
     r.frames(10)
-    c.ok(r.mode.ed.world.tick == t1 + 10, "凍結 again: 10 ticks in 10 frames")
+    c.ok(r.mode.ed.world.tick == t1 + 10, "暫停 again: 10 ticks in 10 frames")
     r.tap(play[0], play[1])
     c.ok(not r.mode.ed.playing and not r.mode.frozen, "停止: not playing, not frozen")
     # 更多: hide the strip, then left-hand mode
@@ -643,9 +647,9 @@ def chrome_module(mut c: Check) raises:
     r.tap(more[0], more[1])
     c.ok(r.mode.pop == POP_MORE and r.mode.popup.x + r.mode.popup.w <= 844.01, "更多: the menu, inside the window")
     r.frame()
-    menu_tap(r, "隱藏素材條")
+    menu_tap(r, "隱藏形狀列")
     r.frame()
-    c.ok(r.mode.strip_hidden and r.mode.layout.strip.w == 0 and r.mode.layout.scene.x + r.mode.layout.scene.w == 844, "隱藏素材條: the scene reaches the right edge")
+    c.ok(r.mode.strip_hidden and r.mode.layout.strip.w == 0 and r.mode.layout.scene.x + r.mode.layout.scene.w == 844, "隱藏形狀列: the scene reaches the right edge")
     r.tap(more[0], more[1])
     r.frame()
     menu_tap(r, "工具列放右邊")
@@ -659,9 +663,9 @@ def chrome_module(mut c: Check) raises:
     r.tap(more[0], more[1])
     c.ok(r.mode.popup.x >= 0 and r.mode.popup.x + r.mode.popup.w <= 844.01, "mirrored 更多 menu inside the window")
     r.frame()
-    menu_tap(r, "顯示素材條")
+    menu_tap(r, "顯示形狀列")
     r.frame()
-    c.ok(r.mode.layout.strip.w > 0 and r.mode.layout.strip.x == 0, "顯示素材條 in left-hand mode: the strip at the left edge")
+    c.ok(r.mode.layout.strip.w > 0 and r.mode.layout.strip.x == 0, "顯示形狀列 in left-hand mode: the strip at the left edge")
     # a long press in left-hand mode: the menu stays inside the scene
     g = ground_pixel(r)
     r.press(g[0], g[1], 700)
@@ -682,29 +686,31 @@ def curve_module(mut c: Check) raises:
     print("module, step 10a: the curve page")
     var r = Run()
     r.frames(2)
-    more_tap(r, "曲線")
-    c.ok(r.mode.page == PG_CURVE and r.mode.panel_open and r.mode.page != PG_HELP, "更多 > 曲線 opens the curve page")
+    more_tap(r, "路徑")
+    c.ok(r.mode.page == PG_CURVE and r.mode.panel_open and r.mode.page != PG_HELP, "更多 > 路徑 opens the page")
     r.frames(2)
-    c.ok(len(r.mode.curve_rects) == 11, "the page drew its 10 buttons and the plot")
+    c.ok(len(r.mode.curve_rects) == 9 and r.mode.curve_rects[2].w == 0 and r.mode.curve_rects[5].w == 0 and r.mode.curve_rects[8].h == r.mode.layout.content.h and drawn_has(r, "沒有點"),
+        "no point yet: the plot over the whole page says so, no value and no - / +")
     var k = r.mode.layout.k
+    _ = r.mode.line("curve_add 0 0 0")
+    r.frames(2)
     var small = 0
-    for i in range(10):
+    for i in range(8):
         var b = r.mode.curve_rects[i]
         if b.w < 55 * k or b.h < 55 * k:
             small += 1
-    c.ok(small == 0, "every button of the page is at least 55 x 55 dp (" + String(small) + " smaller)")
-    _ = r.mode.line("curve_add 0 0 0")
+    c.ok(small == 0 and not drawn_has(r, "沒有點"), "with a point its 8 buttons are at least 55 x 55 dp (" + String(small) + " smaller)")
     _ = r.mode.line("curve_add 4 0 0")
     _ = r.mode.line("curve_add 4 1 4")
     r.frames(2)
     c.ok(len(r.mode.ed.curve) == 3, "three points from the command line show on the page")
-    # 加點: after the chosen point (the first), at the midpoint of it and the next
+    # 新增點: after the chosen point (the first), at the midpoint of it and the next
     var add = center(r.mode.curve_rects[0])
     r.tap(add[0], add[1])
-    c.ok(len(r.mode.ed.curve) == 4 and r.mode.curve_sel == 1, "加點: a point at index 1, chosen")
-    c.ok(r.mode.ed.curve[1][0] == Real(2) and r.mode.ed.curve[1][2] == Real(0), "加點: halfway between its neighbours")
+    c.ok(len(r.mode.ed.curve) == 4 and r.mode.curve_sel == 1, "新增點: a point at index 1, chosen")
+    c.ok(r.mode.ed.curve[1][0] == Real(2) and r.mode.ed.curve[1][2] == Real(0), "新增點: halfway between its neighbours")
     # a finger on a point drags it: one undo step, the height stays
-    var plot = r.mode.curve_rects[10]
+    var plot = r.mode.curve_rects[8]
     var s = to_plot(r.mode.curve_view, plot, r.mode.ed.curve[2])
     var before = r.mode.ed.curve[2]
     drag(r, s[0], s[1], s[0] + 30, s[1] + 20)
@@ -719,7 +725,14 @@ def curve_module(mut c: Check) raises:
     c.ok(r.mode.ed.curve[2] == after, "two drags of one point are two undo steps: one Ctrl+Z undoes only the second")
     r.key("KeyZ", ctrl=True)
     c.ok(r.mode.ed.curve[2] == before, "the next Ctrl+Z undoes the first drag")
-    # nudging without a drag: axis x, step 0.5, then +
+    # nudging without a drag: axis x, step 0.5 (one button, a tap takes the next step), then +
+    var steps_seen = String()
+    for _ in range(3):
+        steps_seen += String(r.mode.curve_step)
+        var sb = center(r.mode.curve_rects[7])
+        r.tap(sb[0], sb[1])
+        r.frame()
+    c.ok(steps_seen == "120" and r.mode.curve_step == 1, "步距: 0.5, 0.1, 1 and 0.5 again (" + steps_seen + ")")
     var plus = center(r.mode.curve_rects[6])
     r.tap(plus[0], plus[1])
     c.ok(r.mode.ed.curve[2][0] == before[0] + Real(0.5), "+ moves the chosen point 0.5 m along x")
@@ -743,7 +756,7 @@ def curve_module(mut c: Check) raises:
     c.ok(r.mode.ed.playing, "play")
     add = center(r.mode.curve_rects[0])
     r.tap(add[0], add[1])
-    c.ok(len(r.mode.ed.curve) == 3, "while playing, 加點 does nothing")
+    c.ok(len(r.mode.ed.curve) == 3, "while playing, 新增點 does nothing")
     r.tap(play[0], play[1])
     r.frames(2)
     # a point a million kilometres away: the page still draws and the other points stay pickable
@@ -800,12 +813,12 @@ def graph_module(mut c: Check) raises:
     c.ok(r.mode.page == PG_GRAPH and r.mode.panel_open and r.mode.page != PG_CURVE and r.mode.graph_mode == 0, "更多 > 節點圖 opens the graph page on its list")
     r.frames(2)
     var k = r.mode.layout.k
-    # no type yet: 加節點 is off, 選類型 lists the types
+    # no type yet: 節點 is off, 選擇類型 lists the types
     var btn = r.mode.graph_buttons.copy()
-    c.ok(len(btn) == 2, "the list has two buttons: 加節點 and 選類型")
+    c.ok(len(btn) == 2, "the list has two buttons: 節點 and 選擇類型")
     var ty = center(btn[1])
     r.tap(ty[0], ty[1])
-    c.ok(r.mode.graph_mode == 4 and len(r.mode.graph_rows) >= 1, "選類型 lists the registered types")
+    c.ok(r.mode.graph_mode == 4 and len(r.mode.graph_rows) >= 1, "選擇類型 lists the registered types")
     var row0 = center(r.mode.graph_rows[0])
     r.tap(row0[0], row0[1])
     c.ok(r.mode.ed.graph.type_name == "animation" and r.mode.graph_mode == 0, "the first type, animation, is set (graph_type) and the list is back")
@@ -819,7 +832,7 @@ def graph_module(mut c: Check) raises:
         btn = r.mode.graph_buttons.copy()
         var add = center(btn[0])
         r.tap(add[0], add[1])
-        c.ok(r.mode.graph_mode == 2, "加節點 lists the kinds")
+        c.ok(r.mode.graph_mode == 2, "節點 lists the kinds")
         var kr = bring(r, ki)
         r.tap(kr[0], kr[1])
         c.ok(r.mode.graph_mode == 1, "a kind adds the node and opens its page")
@@ -916,7 +929,7 @@ def graph_module(mut c: Check) raises:
     var before = len(r.mode.ed.graph.nodes)
     var ab = center(r.mode.graph_buttons[0])
     r.tap(ab[0], ab[1])
-    c.ok(len(r.mode.ed.graph.nodes) == before and r.mode.graph_mode == 0, "while playing, 加節點 does nothing")
+    c.ok(len(r.mode.ed.graph.nodes) == before and r.mode.graph_mode == 0, "while playing, 節點 does nothing")
     r.tap(play[0], play[1])
     r.frames(2)
     # a long graph: 80 nodes in a chain, the list scrolls, a row far down opens that node
@@ -1119,16 +1132,20 @@ def multi_select(mut c: Check) raises:
     r.mode.tab = TAB_PROPS
     r.frames(2)
     c.ok(drawn_has(r, "已選 " + String(n) + " 個"), "the panel's title: 已選 " + String(n) + " 個")
-    c.ok(drawn_has(r, "不一") and drawn_has(r, "每個都一起加減"), "x differs across the selection: 不一 and the range")
-    c.ok(drawn_has(r, "部分是靜態") and r.mode.pin_rects[4].w == 0, "the ground is static, the rest is not: the mass cell says so and changes nothing")
+    c.ok(drawn_has(r, NO_VALUE), "x differs across the selection: the cell shows " + NO_VALUE)
+    c.ok(r.mode.pin_rects[4].w == 0, "the ground is static, the rest is not: the mass cell changes nothing")
     # step 0.1, then + on x: each body 0.1 further
     var s0 = scene_hash(r.mode.ed)
     var xs = List[Float64]()
     for h in r.mode.ed.selection:
         xs.append(body_field(body_record(r.mode.ed.world, h), "x"))
-    var st = center(r.mode.step_rects[2])
-    r.tap(st[0], st[1])
-    c.ok(r.mode.nudge_step == 0.1, "步距 0.1")
+    c.ok(len(r.mode.step_rects) == 1, "one 步距 button")
+    for _ in range(3):  # a tap takes the next of 1, 0.5, 0.1
+        if r.mode.nudge_step != 0.1:
+            var st = center(r.mode.step_rects[0])
+            r.tap(st[0], st[1])
+            r.frame()
+    c.ok(r.mode.nudge_step == 0.1 and drawn_has(r, "0.1"), "步距 0.1")
     c.ok(choose(r, 0), "a tap on the x cell chooses x")
     nudge(r, True)
     var each = True
@@ -1149,7 +1166,7 @@ def multi_select(mut c: Check) raises:
     c.ok(scene_hash(r.mode.ed) == s0, "復原: the kinds as they were")
     # friction is below the fold: scroll the panel, then +
     c.ok(choose(r, 5), "摩擦 scrolls into view and is chosen")
-    c.ok(drawn_has(r, "預設"), "摩擦 unset on every body: the world's default and 預設")
+    c.ok(not drawn_has(r, "預設"), "摩擦 unset on every body: the world's default, in the dim colour, with no word beside it")
     var fr = List[Float64]()
     for h in r.mode.ed.selection:
         fr.append(body_value(r.mode.ed.world, h, "friction"))
@@ -1207,7 +1224,7 @@ def play_module(mut c: Check) raises:
     c.ok(tuned and len(r.mode.ed.play_tunes) == 1, "+ on the pinned x while playing: one nudge_body x 0.50, kept as a play change")
     c.ok(abs(r.mode.ed.play_tunes[0].value - x_before - 0.5) < 0.05, "the running box moved 0.5 in x (" + String(x_before) + " -> " + String(r.mode.ed.play_tunes[0].value) + ")")
     r.tap(play[0], play[1])
-    c.ok(not r.mode.ed.playing and r.mode.pop == POP_KEEP and drawn_has(r, "保留試玩中改的 1 個值"), "停止: the world back, 保留試玩中改的 1 個值 offered")
+    c.ok(not r.mode.ed.playing and r.mode.pop == POP_KEEP and drawn_has(r, "保留 1 個改動"), "停止: the world back, 保留 1 個改動 offered")
     c.ok(r.mode.ed.world.hash() == w0, "停止: the world hash from before play")
     var offered = r.mode.ed.kept[0].value
     var keep = row_at(r, 0)
@@ -1228,10 +1245,11 @@ def play_module(mut c: Check) raises:
     r.frames(2)
     var yaw0 = r.mode.cam_yaw
     var tgt0 = r.mode.cam_target
-    var sel0 = r.mode.ed.selection.copy()
     var bp = r.screen_of(hs[3])
     r.press(bp[0], bp[1], 700)
-    c.ok(r.mode.pop == POP_BODY, "long press on a box: its menu")
+    r.frame()
+    var sel0 = r.mode.ed.selection.copy()
+    c.ok(r.mode.pop == POP_BODY and len(sel0) == 1 and sel0[0] == hs[3], "long press on a box: it is selected and its menu opens")
     var rows = 5 if len(r.mode.popup_hits) >= 2 else 4
     var from_here = row_at(r, rows)
     r.tap(from_here[0], from_here[1])
@@ -1335,10 +1353,10 @@ def page_panel_module(mut c: Check) raises:
     var one = r.mode.page_panel(True)
     c.ok(one.startswith('{"rect":[') and one.endswith("}}") and has(one, '"count":1,') and has(one, '"key":"x"'), "one body: its fields (" + String(one.byte_length()) + " bytes)")
     r.frames(2)
-    c.ok(not drawn_has(r, "正在改"), "the module leaves the tab's content to the page")
+    c.ok(not drawn_has(r, "物理材質"), "the module leaves the tab's content to the page")
     c.ok(r.mode.page_panel(False) == "", "off: no content")
     r.frames(2)
-    c.ok(drawn_has(r, "正在改"), "and the module draws the tab itself again")
+    c.ok(drawn_has(r, "物理材質"), "and the module draws the tab itself again")
     var all = String("select_many")
     for h in hs:
         all += " " + String(h)
@@ -1380,19 +1398,24 @@ def heat_module(mut c: Check) raises:
     r.frames(2)
     var st = center(r.mode.layout.status)
     r.tap(st[0], st[1])
-    c.ok(r.mode.panel_open and r.mode.page == PG_HEAT and drawn_has(r, "試玩時才有物理接觸"), "the status chip opens 熱點; before play: no contacts")
+    r.frame()
+    c.ok(r.mode.panel_open and r.mode.page == PG_CHECK, "while editing the status chip opens 問題")
+    var perf = center(r.mode.check_buttons[len(r.mode.check_buttons) - 1])
+    r.tap(perf[0], perf[1])
+    r.frame()
+    c.ok(r.mode.panel_open and r.mode.page == PG_HEAT and drawn_has(r, "沒有接觸"), "its last button opens 效能; before play: no contacts")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
     r.frames(120)
     c.ok(r.mode.ed.playing and r.mode.page == PG_HEAT and r.mode.heat_groups >= 1 and len(r.mode.heat_rects) >= 1, "playing 120 frames: " + String(r.mode.heat_groups) + " groups shown")
-    c.ok(r.mode.physics_ms() > 0 and r.mode.seg_mean(3) > 0 and drawn_has(r, "物理") and drawn_has(r, "30 幀的平均"), "physics and controls measured (" + String(r.mode.physics_ms()) + " / " + String(r.mode.seg_mean(3)) + " ms)")
+    c.ok(r.mode.physics_ms() > 0 and r.mode.seg_mean(3) > 0 and drawn_has(r, "物理"), "physics and controls measured (" + String(r.mode.physics_ms()) + " / " + String(r.mode.seg_mean(3)) + " ms)")
     var rep = heat_report(r.mode.ed.world)
     var g0 = rep.groups[0].bodies.copy()
     var h0 = r.mode.ed.world.hash()
     var phys = r.mode.physics_ms()
     r.mode.frozen = True  # hold the world so the row still names the same group
     r.frames(40)
-    c.ok(r.mode.physics_ms() == phys and r.mode.seg_mean(1) == 0 and drawn_has(r, "物理停著"), "frozen 40 frames: the estimate keeps the last physics time (" + String(phys) + " ms)")
+    c.ok(r.mode.physics_ms() == phys and r.mode.seg_mean(1) == 0, "frozen 40 frames: the estimate keeps the last physics time (" + String(phys) + " ms)")
     c.ok(len(r.mode.heat_rects) >= min(3, r.mode.heat_groups), "frozen: " + String(len(r.mode.heat_rects)) + " group rows fit under the times")
     var row0 = center(r.mode.heat_rects[0])
     r.tap(row0[0], row0[1])
@@ -1404,13 +1427,12 @@ def heat_module(mut c: Check) raises:
     c.ok(abs(tg[0] - rep.groups[0].center[0]) < 1e-6 and abs(tg[1] - rep.groups[0].center[1]) < 1e-6, "the camera turns to the group's center")
     c.ok(r.mode.ed.world.hash() == h0, "picking a group changes nothing in the world")
     r.tap(st[0], st[1])
-    c.ok(r.mode.page != PG_HEAT and r.mode.panel_open, "the status chip again: back to the tabs")
+    c.ok(r.mode.page != PG_HEAT and r.mode.panel_open, "while playing the chip is 效能's: a tap goes back to the tabs")
     r.tap(play[0], play[1])
     c.ok(not r.mode.ed.playing, "停止")
     _open_sheet(r)
     r.tap(st[0], st[1])
-    c.ok(r.mode.page == PG_HEAT and r.mode.panel_open and drawn_has(r, "試玩時才有物理接觸"),
-        "the status chip over the 事件表 page shows 熱點 (it used to stay on the sheet)")
+    c.ok(r.mode.page == PG_CHECK and r.mode.panel_open, "the status chip over the 事件表 page shows 問題 (it used to stay on the sheet)")
     r.tap(st[0], st[1])
     c.ok(r.mode.page == PG_TABS and r.mode.panel_open, "and again: the tabs")
 
@@ -1435,9 +1457,9 @@ def big_heat(mut c: Check) raises:
     var t1 = perf_counter_ns()
     r.frames(10)
     var without = Float64(perf_counter_ns() - t1) / 1e6 / 10
-    print("    a frame with 熱點 open:", with_heat, "ms; with the tabs:", without, "ms;", r.mode.heat_groups, "groups")
+    print("    a frame with 效能 open:", with_heat, "ms; with the tabs:", without, "ms;", r.mode.heat_groups, "groups")
     c.ok(r.mode.heat_groups >= 9000, "10000 boxes on the floor: one group each (" + String(r.mode.heat_groups) + ")")
-    c.ok(with_heat - without < 20.0, "熱點 adds under 20 ms a frame over 10000 bodies")
+    c.ok(with_heat - without < 20.0, "效能 adds under 20 ms a frame over 10000 bodies")
 
 
 def report_module(mut c: Check) raises:
@@ -1457,38 +1479,38 @@ def report_module(mut c: Check) raises:
     _ = r.mode.line("tick 30")
     r.mode.frozen = True
     var h60 = r.mode.ed.world.hash()
-    more_tap(r, "載入 bug 回報")
-    c.ok(len(r.mode.file_requests()) == 0, "playing: 載入 bug 回報 is off (no dialog asked for)")
-    more_tap(r, "存成 bug 回報")
+    more_tap(r, "開啟 bug 回報")
+    c.ok(len(r.mode.file_requests()) == 0, "playing: 開啟 bug 回報 is off (no dialog asked for)")
+    more_tap(r, "匯出 bug 回報")
     var reqs = r.mode.file_requests()
     var name = reqs[0].name if len(reqs) == 1 else String()
     var data = reqs[0].bytes.copy() if len(reqs) == 1 else List[UInt8]()
     c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and name == "editor-play-60" + REPORT_SUFFIX and len(data) > 0,
-        "更多 > 存成 bug 回報 while playing: one save dialog, " + name + ", " + String(len(data)) + " bytes")
+        "更多 > 匯出 bug 回報 while playing: one save dialog, " + name + ", " + String(len(data)) + " bytes")
     c.ok(len(r.mode.file_requests()) == 0, "the request is handed over once")
     r.mode.file_result(FileResult(FILE_SAVE, reqs[0].id, FILE_OK, name, List[UInt8]()))
-    c.ok(r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "已存成 " + name, "the host saved it: 已存成 in the log")
+    c.ok(r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "已匯出 " + name, "the host saved it: 已匯出 in the log")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
     c.ok(not r.mode.ed.playing and scene_hash(r.mode.ed) == s0, "停止: the scene as before")
     # load: cancelled, a damaged file, then the file
-    more_tap(r, "載入 bug 回報")
+    more_tap(r, "開啟 bug 回報")
     reqs = r.mode.file_requests()
-    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == REPORT_SUFFIX and r.mode.open_id == reqs[0].id, "更多 > 載入 bug 回報: one open dialog for " + REPORT_SUFFIX)
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == REPORT_SUFFIX and r.mode.open_id == reqs[0].id, "更多 > 開啟 bug 回報: one open dialog for " + REPORT_SUFFIX)
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_CANCELLED, String(), List[UInt8]()))
-    c.ok(r.mode.open_id == -1 and not r.mode.ed.playing and r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "載入 bug 回報：取消", "cancelled: 取消 in the log, nothing plays")
+    c.ok(r.mode.open_id == -1 and not r.mode.ed.playing and r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "已匯出 " + name, "cancelled: no new message, nothing plays")
     var cut = List[UInt8]()
     for i in range(len(data) // 2):
         cut.append(data[i])
-    more_tap(r, "載入 bug 回報")
+    more_tap(r, "開啟 bug 回報")
     reqs = r.mode.file_requests()
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "half" + REPORT_SUFFIX, cut^))
-    c.ok(not r.mode.ed.playing and scene_hash(r.mode.ed) == s0 and r.mode.ed.messages[len(r.mode.ed.messages) - 1].startswith("half" + REPORT_SUFFIX + ": "),
-        "half a file: refused, the reason in the log, the scene as before")
+    c.ok(not r.mode.ed.playing and scene_hash(r.mode.ed) == s0 and r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "half" + REPORT_SUFFIX + "：不是有效的 bug 回報檔",
+        "half a file: refused in words, the scene as before (" + r.mode.ed.messages[len(r.mode.ed.messages) - 1] + ")")
     var stale = FileResult(FILE_OPEN, reqs[0].id, FILE_OK, name, data.copy())
     r.mode.file_result(stale^)
     c.ok(not r.mode.ed.playing, "a second answer to a request already answered: ignored")
-    more_tap(r, "載入 bug 回報")
+    more_tap(r, "開啟 bug 回報")
     reqs = r.mode.file_requests()
     var lines0 = len(r.mode.journal.lines)
     var sel_before = r.mode.ed.selection.copy()
@@ -1568,8 +1590,9 @@ def assets_module(mut c: Check) raises:
          "匯入 on the strip: one open dialog for what ludens import takes (" + (reqs[0].accept if len(reqs) == 1 else String()) + ")")
     r.tap(imp[0], imp[1])
     c.ok(len(r.mode.file_requests()) == 0, "while the dialog is open 匯入 is off")
+    var said = len(r.mode.ed.messages)
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_CANCELLED, String(), List[UInt8]()))
-    c.ok(r.mode.import_id == -1 and r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "匯入：取消" and scene_hash(r.mode.ed) == s0, "cancelled: 取消 in the log, nothing imported")
+    c.ok(r.mode.import_id == -1 and len(r.mode.ed.messages) == said and scene_hash(r.mode.ed) == s0, "cancelled: no message, nothing imported")
     # a mesh
     var hum = read_file_bytes("assets/starter/src/humanoid.glb")
     var lines0 = len(r.mode.journal.lines)
@@ -1580,28 +1603,28 @@ def assets_module(mut c: Check) raises:
     var view = String()
     for x in r.mode.aview.lines:
         view += x + " | "
-    c.ok(view.find("碰撞 180 三角形") >= 0 and len(r.mode.aview.dots) > 0 and drawn_has(r, "碰撞三角形") and drawn_has(r, "上視"),
+    c.ok(view.find("碰撞 180 三角形") >= 0 and len(r.mode.aview.dots) > 0 and drawn_has(r, "碰撞面數") and drawn_has(r, "上視"),
          "its page: the bake report and a top and front view (" + view + String(len(r.mode.aview.dots) // 3) + " dots)")
     var all_big = True
     for b in r.mode.asset_buttons:
         all_big = all_big and b.w >= MIN_TARGET_DP * r.mode.layout.k and b.h >= MIN_TARGET_DP * r.mode.layout.k
-    c.ok(len(r.mode.asset_buttons) == 7 and all_big, String(len(r.mode.asset_buttons)) + " buttons on the page (返回 移除, 2 values, - +, 預設), each at least " + String(MIN_TARGET_DP) + " dp")
+    c.ok(len(r.mode.asset_buttons) == 7 and all_big, String(len(r.mode.asset_buttons)) + " buttons on the page (返回 移除, 2 values, 預設, - +), each at least " + String(MIN_TARGET_DP) + " dp")
     # the collision budget: - halves it (one asset_settings line, a re-import), 預設 drops it
-    var minus = center(r.mode.asset_buttons[4])
+    var minus = center(r.mode.asset_buttons[5])
     r.tap(minus[0], minus[1])
     l = last_line(r)
     var ek = r.mode.ed.shelf.entry("assets/My_Hero__1_.glb")
     var art = r.mode.ed.shelf.db.entries[ek].artifact.copy()
     var col = Int(art[24]) | (Int(art[25]) << 8)
-    c.ok(l == "asset_settings assets/My_Hero__1_.glb simplify_tris=90" and col <= 90, "- on 碰撞三角形: " + l + ", collision triangles now " + String(col))
+    c.ok(l == "asset_settings assets/My_Hero__1_.glb simplify_tris=90" and col <= 90, "- on 碰撞面數: " + l + ", collision triangles now " + String(col))
     var angle = center(r.mode.asset_buttons[3])
     r.tap(angle[0], angle[1])  # the value the one pair changes
-    var ap = center(r.mode.asset_buttons[5])
+    var ap = center(r.mode.asset_buttons[6])
     r.tap(ap[0], ap[1])
     l = last_line(r)
-    c.ok(l == "asset_settings assets/My_Hero__1_.glb simplify_tris=90 active_angle_deg=10", "+ on 活動邊角度 keeps the budget: " + l)
-    var ok_def = scroll_to_button(r, 6)
-    var dflt = center(r.mode.asset_buttons[6])
+    c.ok(l == "asset_settings assets/My_Hero__1_.glb simplify_tris=90 active_angle_deg=10", "+ on 平滑角度 keeps the budget: " + l)
+    var ok_def = scroll_to_button(r, 4)
+    var dflt = center(r.mode.asset_buttons[4])
     r.tap(dflt[0], dflt[1])
     l = last_line(r)
     c.ok(ok_def and l == "asset_settings assets/My_Hero__1_.glb" and r.mode.ed.shelf.sources[r.mode.ed.shelf.find("assets/My_Hero__1_.glb")].settings == "", "預設: " + l)
@@ -1678,14 +1701,16 @@ def assets_module(mut c: Check) raises:
 
 
 def scroll_to_button(mut r: Run, i: Int) raises -> Bool:
-    """Drag the asset page up until button `i` is whole inside the content."""
+    """Drag a mesh's asset page up until button `i` is whole above the fixed - / + bar (its last two buttons)."""
     for _ in range(8):
-        if i < len(r.mode.asset_buttons) and shown(r, r.mode.asset_buttons[i]):
+        var n = len(r.mode.asset_buttons)
+        var bar = r.mode.asset_buttons[n - 1].y - 8 * r.mode.layout.k
+        if i < n and shown(r, r.mode.asset_buttons[i]) and r.mode.asset_buttons[i].y + r.mode.asset_buttons[i].h <= bar:
             return True
         var c = r.mode.layout.content
-        drag(r, c.x + c.w / 2, c.y + c.h - 20, c.x + c.w / 2, c.y + 60)
+        drag(r, c.x + c.w / 2, bar - 10, c.x + c.w / 2, c.y + 70)
         r.frames(60)
-    return i < len(r.mode.asset_buttons) and shown(r, r.mode.asset_buttons[i])
+    return False
 
 
 
@@ -1761,7 +1786,7 @@ def material_module(mut c: Check) raises:
     r.tap(nx[0], nx[1])
     c.ok(last_line(r) == "body_material mat1 selection" and r.mode.ed.materials.of_body(r.mode.ed.selection[0]) >= 0, "> on another box: " + last_line(r))
     _ = scroll_to_mat(r, MAT_DELETE)
-    c.ok(drawn_has(r, "2 個物體共用"), "2 個物體共用")
+    c.ok(drawn_has(r, "×2"), "two bodies show it: ×2")
     var pv = center(r.mode.mat_rects[MAT_PREV]) if shown(r, r.mode.mat_rects[MAT_PREV]) else center(r.mode.mat_rects[MAT_DELETE])
     _ = pv
     var dl = center(r.mode.mat_rects[MAT_DELETE])
@@ -1812,8 +1837,8 @@ def more_tap(mut r: Run, label: String) raises:
 
 
 def _draft_row(mut r: Run, row: Int) raises:
-    """更多 > 存成草稿 (0) or 合併草稿 (1)."""
-    more_tap(r, "存成草稿" if row == 0 else "合併草稿")
+    """更多 > 匯出草稿 (0) or 合併草稿 (1)."""
+    more_tap(r, "匯出草稿" if row == 0 else "合併草稿")
 
 
 def draft_module(mut c: Check) raises:
@@ -1830,11 +1855,11 @@ def draft_module(mut c: Check) raises:
     _draft_row(b, 0)
     var reqs = b.mode.file_requests()
     c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and reqs[0].name == "ludens-scene" + DRAFT_SUFFIX and len(reqs[0].bytes) > 0,
-        "更多 > 草稿… > 存成草稿: one save dialog, " + (reqs[0].name if len(reqs) == 1 else String()) + ", " + String(len(reqs[0].bytes) if len(reqs) == 1 else 0) + " bytes")
+        "更多 > 匯出草稿: one save dialog, " + (reqs[0].name if len(reqs) == 1 else String()) + ", " + String(len(reqs[0].bytes) if len(reqs) == 1 else 0) + " bytes")
     var name = reqs[0].name if len(reqs) == 1 else String()
     var data = reqs[0].bytes.copy() if len(reqs) == 1 else List[UInt8]()
     b.mode.file_result(FileResult(FILE_SAVE, reqs[0].id, FILE_OK, name, List[UInt8]()))
-    c.ok(b.mode.ed.base_text.byte_length() > 0 and b.mode.ed.messages[len(b.mode.ed.messages) - 1] == "已存成草稿 " + name, "the host saved it: 已存成 in the log, the base moved")
+    c.ok(b.mode.ed.base_text.byte_length() > 0 and b.mode.ed.messages[len(b.mode.ed.messages) - 1] == "已匯出 " + name, "the host saved it: 已匯出 in the log, the base moved")
     # A: cancelled, half a file, a file that is not a draft
     _draft_row(a, 1)
     reqs = a.mode.file_requests()
@@ -1854,7 +1879,8 @@ def draft_module(mut c: Check) raises:
     for i in range(300):
         junk.append(UInt8(i % 251))
     a.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "junk" + DRAFT_SUFFIX, junk^))
-    c.ok(scene_hash(a.mode.ed) == sa and a.mode.page != PG_MERGE, "not a draft: refused, the scene as before")
+    c.ok(scene_hash(a.mode.ed) == sa and a.mode.page != PG_MERGE and a.mode.ed.messages[len(a.mode.ed.messages) - 1] == "junk" + DRAFT_SUFFIX + "：不是有效的草稿檔",
+        "not a draft: refused, the scene as before (" + a.mode.ed.messages[len(a.mode.ed.messages) - 1] + ")")
     # A merges B's draft: different boxes, no conflict, both moves in
     _draft_row(a, 1)
     reqs = a.mode.file_requests()
@@ -1887,9 +1913,9 @@ def draft_module(mut c: Check) raises:
     a2.tap(row[0], row[1])
     c.ok(not a2.mode.merge_take[0], "tap again: back to mine")
     var n = len(a2.mode.merge_rects)
-    var theirs_r = center(a2.mode.merge_rects[n - 2])
-    a2.tap(theirs_r[0], theirs_r[1])
-    c.ok(a2.mode.merge_take[0], "全用對方的: every conflict takes theirs")
+    c.ok(n == 5 and a2.mode.merge_rects[n - 3].w == 0 and a2.mode.merge_rects[n - 2].w == 0 and a2.mode.merge_rects[n - 1].w == 0, "one conflict: no 全用目前, no 全用草稿, no 下頁, only 套用")
+    a2.tap(row[0], row[1])
+    c.ok(a2.mode.merge_take[0], "tap the row: it takes theirs")
     var apply_r = center(a2.mode.merge_rects[n - 4])
     a2.tap(apply_r[0], apply_r[1])
     a2.frames(2)
@@ -1898,8 +1924,8 @@ def draft_module(mut c: Check) raises:
     var pl = center(a2.mode.layout.rail_buttons[RAIL_PLAY])
     a2.tap(pl[0], pl[1])
     c.ok(a2.mode.ed.playing, "play on")
-    more_tap(a2, "存成草稿")
-    c.ok(len(a2.mode.file_requests()) == 0, "playing: 存成草稿 is off (no dialog asked for)")
+    more_tap(a2, "匯出草稿")
+    c.ok(len(a2.mode.file_requests()) == 0, "playing: 匯出草稿 is off (no dialog asked for)")
     a2.tap(pl[0], pl[1])
     # autosave: an edit, the debounce, the bytes, a fresh editor restores them
     var e = Run()
@@ -2008,18 +2034,18 @@ def sheet_module(mut c: Check) raises:
     var r = Run()
     r.frames(2)
     _open_sheet(r)
-    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 2, "事件表 opens its list page with two buttons (加事件, 加狀態機)")
-    c.ok(r.mode.sheet_buttons[0].h >= 56 * r.mode.layout.k - 0.5, "加事件 is at least 56 dp tall")
+    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 2, "事件表 opens its list page with two buttons (事件, 狀態機)")
+    c.ok(r.mode.sheet_buttons[0].h >= 56 * r.mode.layout.k - 0.5, "事件 is at least 56 dp tall")
     var steps = len(r.mode.ed.order)
     var add = center(r.mode.sheet_buttons[0])
     r.tap(add[0], add[1])
     r.frames(2)
-    c.ok(r.mode.ed.sheet_text.strip() == "event 0" and r.mode.sheet_mode == 1 and len(r.mode.ed.order) == steps + 1, "加事件 adds `event 0` as one step and opens it (" + r.mode.ed.sheet_text.strip() + ")")
+    c.ok(r.mode.ed.sheet_text.strip() == "event 0" and r.mode.sheet_mode == 1 and len(r.mode.ed.order) == steps + 1, "事件 adds `event 0` as one step and opens it (" + r.mode.ed.sheet_text.strip() + ")")
     c.ok(len(r.mode.sheet_buttons) == 4, "an event page has four bottom buttons")
     var cond = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 3])
     r.tap(cond[0], cond[1])
     r.frames(2)
-    c.ok(r.mode.sheet_mode == 2 and len(r.mode.sheet_rows) >= 5, "加條件 lists the conditions to pick from (" + String(len(r.mode.sheet_rows)) + " rows)")
+    c.ok(r.mode.sheet_mode == 2 and len(r.mode.sheet_rows) >= 5, "條件 lists the conditions to pick from (" + String(len(r.mode.sheet_rows)) + " rows)")
     var t0 = center(r.mode.sheet_rows[0])
     r.tap(t0[0], t0[1])  # tick_mod 30
     r.frames(2)
@@ -2059,14 +2085,14 @@ def sheet_module(mut c: Check) raises:
     c.ok(r.mode.ed.sheet_text.strip() == "event 0\ndo add score 10" and len(r.mode.ed.order) == steps + 5, "x deletes one line as one step (" + r.mode.ed.sheet_text.strip() + ")")
     r.key("KeyZ", ctrl=True)
     c.ok(r.mode.ed.sheet_text.strip() == "event 0\nwhen tick_mod 30\ndo add score 10", "Ctrl+Z puts the line back")
-    # 刪事件 takes the header and its lines
+    # 刪除事件 takes the header and its lines
     r.frames(2)
     if r.mode.sheet_edit >= 0:
         open_line(r, r.mode.sheet_edit - r.mode.sheet_at - 1)  # a second tap closes it
     var rm = bring_delete(r)
     r.tap(rm[0], rm[1])
     r.frames(2)
-    c.ok(r.mode.ed.sheet_text.strip() == "" and r.mode.sheet_mode == 0, "刪事件 removes the event and its lines, back to the list")
+    c.ok(r.mode.ed.sheet_text.strip() == "" and r.mode.sheet_mode == 0, "刪除事件 removes the event and its lines, back to the list")
     r.key("KeyZ", ctrl=True)
     c.ok(r.mode.ed.sheet_text.strip() == "event 0\nwhen tick_mod 30\ndo add score 10", "one Ctrl+Z brings the whole event back")
 
@@ -2121,7 +2147,7 @@ def machine_module(mut c: Check) raises:
     taps += 1
     r.frames(2)
     c.ok(r.mode.ed.sheet_text.strip() == "machine 狀態機1" and r.mode.sheet_mode == 1 and len(r.mode.sheet_buttons) == 4,
-        "加狀態機 adds `machine 狀態機1` and opens it, with 刪除 加狀態 加轉換 返回")
+        "狀態機 adds `machine 狀態機1` and opens it, with 刪除 狀態 轉換 返回")
     for _ in range(12):
         var b = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 3])
         r.tap(b[0], b[1])
@@ -2129,7 +2155,7 @@ def machine_module(mut c: Check) raises:
         r.frames(2)
     var sheet = Sheet.parse(r.mode.ed.sheet_text)
     c.ok(len(sheet.machines) == 1 and len(sheet.machines[0].states) == 12 and sheet.machines[0].states[11] == "狀態12",
-        "12 taps on 加狀態: 12 states, 狀態1..狀態12, one undo step each (" + String(len(r.mode.ed.order) - steps) + " steps)")
+        "12 taps on 狀態: 12 states, 狀態1..狀態12, one undo step each (" + String(len(r.mode.ed.order) - steps) + " steps)")
     var small = 0
     var k = r.mode.layout.k
     for i in range(30):
@@ -2163,7 +2189,7 @@ def machine_module(mut c: Check) raises:
         r.frames(2)
     sheet = Sheet.parse(r.mode.ed.sheet_text)
     c.ok(len(sheet.machines[0].t_from) == 30 and small == 0,
-        "30 transitions, each 加轉換 + from + to + condition: " + String(taps) + " taps for the whole machine, every row 56 dp or taller")
+        "30 transitions, each 轉換 + from + to + condition: " + String(taps) + " taps for the whole machine, every row 56 dp or taller")
     c.ok(len(r.mode.ed.order) - steps == 43, "one undo step per line: 1 + 12 + 30 = " + String(len(r.mode.ed.order) - steps))
     var froms = 0
     for t in range(30):
@@ -2271,7 +2297,7 @@ def machine_debug_module(mut c: Check) raises:
     var at = bring_sheet(r, 2)  # machine boss
     r.tap(at[0], at[1])
     r.frames(2)
-    # a transition's card opens in place: its parts, then 中斷點 and 刪除這一行
+    # a transition's card opens in place: its parts, then 中斷點 and 刪除
     at = bring_sheet(r, len(r.mode.sheet_rows) - 1)  # go angry phase2, line 9
     r.tap(at[0], at[1])
     r.frames(2)
@@ -2321,7 +2347,7 @@ def machine_debug_module(mut c: Check) raises:
     var fz = center(r.mode.layout.top[TOP_FREEZE])
     r.tap(fz[0], fz[1])
     r.frames(20)
-    c.ok(not r.mode.frozen and r.mode.ed.play_frame > f0 + 15 and has(r.mode.watch_text, "hp -"), "凍結 again runs on: hp keeps falling (" + r.mode.watch_text + ")")
+    c.ok(not r.mode.frozen and r.mode.ed.play_frame > f0 + 15 and has(r.mode.watch_text, "hp -"), "暫停 again runs on: hp keeps falling (" + r.mode.watch_text + ")")
     var stop = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(stop[0], stop[1])
     r.frames(2)
@@ -2334,12 +2360,12 @@ def dialogue_module(mut c: Check) raises:
     r.frames(2)
     more_tap(r, "對話")
     r.frames(2)
-    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_doc == 1 and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "對話 opens the dialogue's list page with one button (加區段)")
+    c.ok(r.mode.page == PG_SHEET and r.mode.sheet_doc == 1 and r.mode.sheet_mode == 0 and len(r.mode.sheet_buttons) == 1, "對話 opens the dialogue's list page with one button (對話)")
     var steps = len(r.mode.ed.order)
     var add = center(r.mode.sheet_buttons[0])
     r.tap(add[0], add[1])
     r.frames(2)
-    c.ok(r.mode.ed.dialogue_text == "=== s1\n" and r.mode.sheet_mode == 1 and len(r.mode.ed.order) == steps + 1, "加區段 adds `=== s1` as one step and opens it")
+    c.ok(r.mode.ed.dialogue_text == "=== s1\n" and r.mode.sheet_mode == 1 and len(r.mode.ed.order) == steps + 1, "對話 adds `=== s1` as one step and opens it")
     c.ok(len(r.mode.sheet_buttons) == 5, "a section's page has five bottom buttons (" + String(len(r.mode.sheet_buttons)) + ")")
     var k = r.mode.layout.k
     var small = 0
@@ -2380,7 +2406,7 @@ def dialogue_module(mut c: Check) raises:
     c.ok(r.mode.ed.dialogue_text.endswith("* Yes -> END\n") and len(r.mode.ed.order) == steps + 3, "a choice to a section that does not exist is refused")
     # rename the line: Home, then a speaker
     open_line(r, 0)
-    f = center(r.mode.field_cells[0])  # 說話的人
+    f = center(r.mode.field_cells[0])  # 角色
     r.tap(f[0], f[1])
     r.frames(2)
     r.key("Home")
@@ -2388,11 +2414,11 @@ def dialogue_module(mut c: Check) raises:
     r.key("Enter")
     r.frames(2)
     c.ok(r.mode.ed.dialogue_text.find("old_merchant: Welcome, traveller.") >= 0 and len(r.mode.ed.order) == steps + 4, "Home and typing change the speaker: one dialogue_replace, spaces kept (" + r.mode.ed.dialogue_text + ")")
-    # 刪區段 and one undo
+    # 刪除對話 and one undo
     var rm = bring_delete(r)
     r.tap(rm[0], rm[1])
     r.frames(2)
-    c.ok(r.mode.ed.dialogue_text == "" and r.mode.sheet_mode == 0, "刪區段 removes the section and its lines")
+    c.ok(r.mode.ed.dialogue_text == "" and r.mode.sheet_mode == 0, "刪除對話 removes the section and its lines")
     r.key("KeyZ", ctrl=True)
     c.ok(r.mode.ed.dialogue_text == "=== s1\nold_merchant: Welcome, traveller.\n* Yes -> END\n", "one Ctrl+Z brings it back")
     c.ok(r.mode.ed.sheet_text == "", "the event sheet was not touched")
@@ -2556,7 +2582,7 @@ def table_module(mut c: Check) raises:
     var bad = center(r.mode.table_buttons[len(r.mode.table_buttons) - 3])
     r.tap(bad[0], bad[1])
     r.frames(2)
-    c.ok(len(r.mode.table_order) == 3, "只看問題 lists the 3 entries with a refused cell (" + String(len(r.mode.table_order)) + ")")
+    c.ok(len(r.mode.table_order) == 3, "問題 lists the 3 entries with a refused cell (" + String(len(r.mode.table_order)) + ")")
     # a cell: 250 -> 99
     var cell = center(r.mode.table_rows[3])
     r.tap(cell[0], cell[1])
@@ -2664,7 +2690,7 @@ def table_module(mut c: Check) raises:
 
 
 def table_sim_module(mut c: Check) raises:
-    print("module, step 14b: 看成 % and 模擬掉落")
+    print("module, step 14b: 顯示 % and 模擬掉落")
     var r = Run()
     r.frames(2)
     r.mode.open_table()
@@ -2675,10 +2701,10 @@ def table_sim_module(mut c: Check) raises:
     r.frames(2)
     c.ok(r.mode.table_mode == 2 and r.mode.table_entry == "w001" and r.mode.table_field == 2, "w001.damage is open (" + r.mode.table_entry + ")")
     var steps = len(r.mode.ed.order)
-    var pct = center(r.mode.table_buttons[2])  # -, +, 看成 %, 模擬掉落
+    var pct = center(r.mode.table_buttons[2])  # -, +, 顯示 %, 模擬掉落
     r.tap(pct[0], pct[1])
     r.frames(2)
-    c.ok(r.mode.table_pct_field == 2 and len(r.mode.ed.order) == steps, "看成 % marks the column and changes no table (no step)")
+    c.ok(r.mode.table_pct_field == 2 and len(r.mode.ed.order) == steps, "顯示 % marks the column and changes no table (no step)")
     var sim = center(r.mode.table_buttons[3])
     r.tap(sim[0], sim[1])
     r.frames(2)
@@ -2732,7 +2758,7 @@ def table_sim_module(mut c: Check) raises:
     bad.tap(cell[0], cell[1])
     bad.frames(2)
     c.ok(bad.mode.table_entry == "w001" and drawn_has(bad, "改成 100"), "a refused value offers the nearest legal one")
-    sim = center(bad.mode.table_buttons[4])  # -, +, 改成 100, 看成 %, 模擬掉落
+    sim = center(bad.mode.table_buttons[4])  # -, +, 改成 100, 顯示 %, 模擬掉落
     bad.tap(sim[0], sim[1])
     bad.frames(2)
     run = center(bad.mode.table_buttons[3])
@@ -2758,7 +2784,7 @@ def checks_module(mut c: Check) raises:
     var chip = center(r.mode.layout.status)
     r.tap(chip[0], chip[1])
     r.frames(2)
-    c.ok(r.mode.page == PG_CHECK and len(r.mode.check_rows) == 2 and len(r.mode.check_buttons) == 3, "a tap on the chip opens 檢查: 2 rows, 2 修正 and 熱點")
+    c.ok(r.mode.page == PG_CHECK and len(r.mode.check_rows) == 2 and len(r.mode.check_buttons) == 3, "a tap on the chip opens 檢查: 2 rows, 2 fixes and 效能")
     var ok56 = True
     for b in r.mode.check_rows:
         ok56 = ok56 and b.h >= 52 * r.mode.layout.k
@@ -2778,17 +2804,17 @@ def checks_module(mut c: Check) raises:
     var fix = center(r.mode.check_buttons[0])
     r.tap(fix[0], fix[1])
     r.frames(3)
-    c.ok(len(r.mode.check_issues) == 1 and len(r.mode.ed.order) == steps + 1, "修正 deletes that line as one undo step: 1 left")
+    c.ok(len(r.mode.check_issues) == 1 and len(r.mode.ed.order) == steps + 1, "刪除 deletes that line as one undo step: 1 left")
     fix = center(r.mode.check_buttons[0])
     r.tap(fix[0], fix[1])
     r.frames(3)
-    c.ok(len(r.mode.check_issues) == 0 and len(r.mode.ed.order) == steps + 2, "the second 修正: none left")
+    c.ok(len(r.mode.check_issues) == 0 and len(r.mode.ed.order) == steps + 2, "the second 刪除: none left")
     r.frames(2)
-    r.tap(chip[0], chip[1])  # closes the open 檢查 page
+    r.tap(chip[0], chip[1])  # closes the open 問題 page
     r.frames(2)
     r.tap(chip[0], chip[1])
     r.frames(2)
-    c.ok(r.mode.page == PG_HEAT, "with no problem the chip opens 熱點 again")
+    c.ok(r.mode.page == PG_CHECK and len(r.mode.check_rows) == 0 and drawn_has(r, "沒有問題") and drawn_has(r, "效能"), "with no problem the chip still opens 問題, which says so and offers 效能")
     r.mode.ed.request("undo")
     r.frames(3)
     c.ok(len(r.mode.check_issues) == 1, "undo brings one back")
@@ -2875,7 +2901,7 @@ def sheet_stress_module(mut c: Check) raises:
     for i in range(made + 5):
         m.key("KeyZ", ctrl=True)
     c.ok(m.mode.ed.sheet_text.strip() == "", "every step undone: the sheet is empty again")
-    # the same storm on the dialogue page (加區段, 加台詞 / 加選項 / 加步驟, x, 刪區段): every text it leaves parses
+    # the same storm on the dialogue page (對話, 台詞 / 選項 / 動作, 刪除, 刪除區段): every text it leaves parses
     var d = Run()
     d.frames(2)
     d.mode.open_sheet(1)

@@ -2,7 +2,7 @@
 `pixi run -e wasm test-editor`."""
 from editor.builtin_anim_graph import AnimationGraph
 from editor.graph import Graph
-from editor.graph_view import NONE_TEXT, next_node_id, node_label, param_keys, param_value, reaches, source_choices, source_text
+from editor.graph_view import NONE_TEXT, next_node_id, node_label, param_keys, param_value, problem_words, reaches, source_choices, source_text
 
 
 struct Check:
@@ -91,6 +91,12 @@ def main() raises:
     c.ok(param_value(p, 1, "name") == "walk" and param_value(p, 1, "x") == "" and param_value(p, 9, "name") == "", "param_value")
     var kb = param_keys(p, t, 3)
     c.ok(len(kb) == 1 and kb[0] == "weight", "a blend declares weight though it is unset")
+
+    print("problems")
+    c.ok(problem_words(p, "node 3: required input `a` has no edge") == "混合 2 個 #3：輸入 a 沒有接", "a node without a name is said by its number: " + problem_words(p, "node 3: required input `a` has no edge"))
+    c.ok(problem_words(p, "node 1: is part of, or fed by, a cycle") == "動畫片段 walk：形成循環", "a named node by its name: " + problem_words(p, "node 1: is part of, or fed by, a cycle"))
+    for m in ["", "node", "node x: y", "unknown graph type `ragdoll`"]:
+        c.ok(problem_words(p, m) == m, "not understood, so as it is: `" + m + "`")
     print("editor_graph_view:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_graph_view failed")

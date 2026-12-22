@@ -201,7 +201,7 @@ if (touchScript) {
   let c = await tap(422, 195); // the middle of the view: the camera's target, the stack or the floor behind it
   if (c.selection.length !== 1 || !c.ui.panel || c.ui.tab !== 0) problems.push(`controls: a tap on the scene selected ${JSON.stringify(c.selection)}, panel ${c.ui.panel}, tab ${c.ui.tab}`);
   c = await tap(499 + 57 + 28, 34);
-  if (c.ui.tab !== 1) problems.push(`controls: the 實體 tab: tab ${c.ui.tab}`);
+  if (c.ui.tab !== 1) problems.push(`controls: the 物件 tab: tab ${c.ui.tab}`);
   c = await tap(499 + 5 * 57 + 28, 34);
   if (c.ui.panel) problems.push('controls: the close button left the panel open');
   c = await tap(38, 334);
@@ -220,7 +220,7 @@ if (touchScript) {
     return tap(...mid(hit[1]));
   };
   const emptyOf = (st) => [st.ui.rects.panel[0] + st.ui.rects.panel[2] / 2, 375]; // below a short page's last row
-  const more = async (label) => { await tap(...mid((await state()).ui.rects.top[4])); return menu(label); };
+  const more = async (label) => { await tap(...mid((await state()).ui.rects.top[3])); return menu(label); };
   c = await tap(...mid(c.ui.rects.strip[0]));
   if (c.ui.tool !== 1 || c.ui.asset !== 0) problems.push(`controls: 方塊 on the strip: tool ${c.ui.tool}, asset ${c.ui.asset}`);
   const nBodies = c.bodies.length;
@@ -231,7 +231,7 @@ if (touchScript) {
   if (c.bodies.length !== nBodies) problems.push('controls: 復原 left the placed box');
   c = await tap(...mid(c.ui.rects.strip[0]));
   if (c.ui.tool !== 0) problems.push(`controls: a second tap on 方塊: tool ${c.ui.tool}`);
-  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...mid(c.ui.rects.top[3]));
   if (c.ui.pop !== 4) problems.push(`controls: 更多 opened ${c.ui.pop}`);
   c = await menu('工具列放右邊');
   await step();
@@ -320,11 +320,12 @@ if (touchScript) {
   c = await tap(...mid(c.ui.rects.rail[5]));
   if (c.playing || c.hash !== hashPlay0) problems.push(`timeline: 停止: playing ${c.playing}, hash back ${c.hash === hashPlay0}`);
   console.log(`play: pinned x changed while playing, kept and undone; timeline held at frame ${held} of ${framesPlayed}`);
-  // step 5b: 熱點 from the status chip while playing, a group picked
-  c = await tap(...mid(c.ui.rects.status));
+  // step 5b: 效能 from the status chip while playing, a group picked
   c = await tap(...mid(c.ui.rects.rail[5]));
   await step(60);
-  c = await tap(...mid(c.ui.rects.top[1])); // 凍結: the groups stay where they are
+  c = await state();
+  c = await tap(...mid(c.ui.rects.status));
+  c = await tap(...mid(c.ui.rects.top[1])); // 暫停 (on the top row only while playing): the groups stay where they are
   if (!c.ui.heat_open || c.ui.heat_groups < 1 || !c.ui.rects.heat.length) problems.push(`heat: open ${c.ui.heat_open}, ${c.ui.heat_groups} groups, ${c.ui.rects.heat.length} rows`);
   else {
     const hashHeat = c.hash;
@@ -333,9 +334,9 @@ if (touchScript) {
     await shot('heat');
   }
   const heatGroups = c.ui.heat_groups, heatSel = c.selection.length;
-  c = await tap(...mid(c.ui.rects.rail[5]));
   c = await tap(...mid(c.ui.rects.status));
-  if (c.playing || c.ui.heat_open || c.hash !== hashPlay0) problems.push(`heat: 停止 and close: playing ${c.playing}, open ${c.ui.heat_open}, hash back ${c.hash === hashPlay0}`);
+  c = await tap(...mid(c.ui.rects.rail[5]));
+  if (c.playing || c.ui.heat_open || c.hash !== hashPlay0) problems.push(`heat: close and 停止: playing ${c.playing}, open ${c.ui.heat_open}, hash back ${c.hash === hashPlay0}`);
   console.log(`heat: ${heatGroups} groups while playing, group 1 picked (${heatSel} bodies)`);
   // step 5c: a play saved as a bug report through the save picker, loaded again through the open picker, its error marks
   // and 下一個錯誤. The pickers are stand-ins (headless Chrome shows no dialog): the save one keeps the bytes, the open one
@@ -360,25 +361,27 @@ if (touchScript) {
   const hashReport0 = c.hash;
   const rb = c.bodies.filter((h) => h !== c.bodies[0]); // the first is the floor
   c = await tap(...mid(c.ui.rects.rail[5])); // 試玩
-  c = await tap(...mid(c.ui.rects.top[1])); // 凍結: only the lines below tick
+  c = await tap(...mid(c.ui.rects.top[1])); // 暫停: only the lines below tick
+  if (!(c.ui.rects.top[1][2] > 0)) problems.push(`report: no 暫停 on the top row while playing: ${JSON.stringify(c.ui.rects.top)}`);
   await want('tick 30', 'report');
   for (const [h, x] of [[rb[0], 6], [rb[1], 6.3]]) // two bodies put into each other 3 m up, away from the rest
     for (const [f, v] of [['x', x], ['y', 3], ['z', 6]]) await want(`set_body ${f} ${v} ${h}`, 'report');
   c = await want('tick 30', 'report');
   const hashSaved = c.hash, frameSaved = c.play_frame;
-  c = await more('存成 bug 回報');
-  if (!(await settle('window.__saved !== null'))) problems.push('report: 存成 bug 回報 never reached the save picker');
+  c = await more('匯出 bug 回報');
+  if (!(await settle('window.__saved !== null'))) problems.push('report: 匯出 bug 回報 never reached the save picker');
   const savedLen = await js('window.__saved ? window.__saved.length : 0'), savedName = await js('window.__savedName');
   c = await state();
-  if (savedName !== `editor-play-${frameSaved}.ludensbug` || c.messages[c.messages.length - 1] !== `已存成 ${savedName}`) problems.push(`report: saved as ${savedName}, log ${JSON.stringify(c.messages.slice(-1))}`);
+  if (savedName !== `editor-play-${frameSaved}.ludensbug` || c.messages[c.messages.length - 1] !== `已匯出 ${savedName}`) problems.push(`report: saved as ${savedName}, log ${JSON.stringify(c.messages.slice(-1))}`);
   c = await tap(...mid(c.ui.rects.rail[5])); // 停止
-  c = await more('載入 bug 回報'); // the picker is closed
-  await settle(`window.game.state().messages.slice(-1)[0] === '載入 bug 回報：取消'`);
+  const saidReport = c.messages.length;
+  c = await more('開啟 bug 回報'); // the picker is closed: nothing to say
+  await settle('window.game.state().ui.open_id === -1');
   c = await state();
-  if (c.playing || c.messages[c.messages.length - 1] !== '載入 bug 回報：取消') problems.push(`report: a closed picker: playing ${c.playing}, log ${JSON.stringify(c.messages.slice(-1))}`);
+  if (c.playing || c.ui.open_id !== -1 || c.messages.length !== saidReport) problems.push(`report: a closed picker: playing ${c.playing}, log ${JSON.stringify(c.messages.slice(-1))}`);
   await js('window.__open = window.__saved');
   const linesReport = c.journal.length, selLoad = c.selection;
-  c = await more('載入 bug 回報');
+  c = await more('開啟 bug 回報');
   await settle('window.game.state().ui.replaying');
   c = await state();
   const marks = c.ui.marks ?? [];
@@ -415,11 +418,11 @@ if (touchScript) {
   if (imported.path !== 'assets/hero.glb' || !imported.ok || c.ui.asset_open !== 'assets/hero.glb' || !c.journal.some((l) => l.startsWith('asset_import assets/hero.glb ')))
     problems.push(`assets: after 匯入: ${JSON.stringify(c.ui.assets)}, open ${c.ui.asset_open}, last line ${c.journal.slice(-1)}`);
   await shot('assets');
-  c = await tap(...mid(c.ui.rects.asset_buttons[4])); // -, on the value chosen at first: 碰撞三角形
+  c = await tap(...mid(c.ui.rects.asset_buttons[5])); // 返回, 移除, 碰撞面數, 平滑角度, 預設, -, +: - on the value chosen at first, 碰撞面數
   await settle(`window.game.state().ui.assets[0]?.settings !== '' && window.game.state().ui.rects.asset_buttons.length >= 7`);
   c = await state();
   const tuned = c.ui.assets[0] ?? {};
-  if (tuned.settings !== 'simplify_tris = 90\n' || !tuned.ok || tuned.artifact === imported.artifact) problems.push(`assets: - on 碰撞三角形: ${JSON.stringify(tuned)}`);
+  if (tuned.settings !== 'simplify_tris = 90\n' || !tuned.ok || tuned.artifact === imported.artifact) problems.push(`assets: - on 碰撞面數: ${JSON.stringify(tuned)}`);
   const pageView = c.ui.view;
   writeFileSync(`${prefix}_assets.json`, JSON.stringify({ imported, tuned, view: pageView }, null, 1));
   c = await tap(...mid(c.ui.rects.asset_buttons[1])); // 移除
@@ -468,20 +471,20 @@ if (touchScript) {
   if (c.journal[c.journal.length - 1] !== 'material_set mat1 color 0.85 0.80 0.80') problems.push(`material: 紅 + sent ${c.journal.slice(-1)}`);
   await shot('material');
   console.log(`material: ${JSON.stringify(c.journal.slice(-2))}`);
-  // step 10a: the curve page from 更多 > 曲線: three 加點 taps, a + nudge, then a real finger drag of one
+  // step 10a: the curve page from 更多 > 路徑: three 新增點 taps, a + nudge, then a real finger drag of one
   // point. The journal's curve lines replay natively (the same final scene text), so editor_web_check.py's comparison
   // of the saved text with `ludens script` covers them.
   c = await state();
   if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
-  c = await more('曲線');
-  if (!(await settle(`window.game.state().ui.curve_open === true && window.game.state().ui.rects.curve.length === 11`))) problems.push('curve: 曲線 did not open the page');
+  c = await more('路徑');
+  if (!(await settle(`window.game.state().ui.curve_open === true && window.game.state().ui.rects.curve.length === 9`))) problems.push('curve: 路徑 did not open the page');
   c = await state();
-  const curveButtonsOk = c.ui.rects.curve.slice(0, 10).every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k);
-  if (!curveButtonsOk) problems.push(`curve: a button is smaller than 55 dp: ${JSON.stringify(c.ui.rects.curve)}`);
-  for (let i = 0; i < 3; i++) c = await tap(...mid(c.ui.rects.curve[0])); // 加點
+  for (let i = 0; i < 3; i++) c = await tap(...mid(c.ui.rects.curve[0])); // 新增點
   await settle(`window.game.state().ui.curve_points === 3`);
   c = await state();
-  if (c.ui.curve_points !== 3 || c.ui.curve_sel !== 2) problems.push(`curve: after three 加點: ${c.ui.curve_points} points, chosen ${c.ui.curve_sel}`);
+  if (c.ui.curve_points !== 3 || c.ui.curve_sel !== 2) problems.push(`curve: after three 新增點: ${c.ui.curve_points} points, chosen ${c.ui.curve_sel}`);
+  const curveButtonsOk = c.ui.rects.curve.slice(0, 8).every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k); // 新增點 刪除點 x y z - + 步距
+  if (!curveButtonsOk) problems.push(`curve: a button is smaller than 55 dp: ${JSON.stringify(c.ui.rects.curve)}`);
   c = await tap(...mid(c.ui.rects.curve[6])); // +, on x: the value chosen at first
   if (!c.journal[c.journal.length - 1].startsWith('curve_move 2 ')) problems.push(`curve: + sent ${c.journal.slice(-1)}`);
   const dot = mid(c.ui.rects.curve_dots[0]);
@@ -504,10 +507,10 @@ if (touchScript) {
   c = await more('節點圖');
   if (!(await settle(`window.game.state().ui.graph_open === true`))) problems.push('graph: 節點圖 did not open the page');
   c = await state();
-  c = await tap(...mid(c.ui.rects.graph_buttons[1])); // 選類型
+  c = await tap(...mid(c.ui.rects.graph_buttons[1])); // 選擇類型
   c = await tap(...mid(c.ui.rects.graph_rows[0])); // animation
   for (const kind of [0, 1]) { // clip, blend2
-    c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 加節點
+    c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 節點
     c = await tap(...mid(c.ui.rects.graph_rows[kind]));
     c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 返回 (the node page's first button)
   }
@@ -547,10 +550,10 @@ if (touchScript) {
   c = await more('事件表');
   if (!(await settle(`window.game.state().ui.sheet_open === true`))) problems.push('sheet: 事件表 did not open the page');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加事件
-  if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('sheet: 加事件 did not open the event');
+  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 事件
+  if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('sheet: 事件 did not open the new event');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[1])); // 刪除整個, 加條件, 加動作, 返回
+  c = await tap(...mid(c.ui.rects.sheet_buttons[1])); // 刪除, 條件, 動作, 返回
   c = await tap(...mid(c.ui.rects.sheet_rows[0])); // tick_mod 30
   if (!(await settle(`window.game.state().ui.sheet_lines === 2`))) problems.push('sheet: the condition was not added');
   c = await state();
@@ -575,10 +578,10 @@ if (touchScript) {
   c = await more('對話');
   if (!(await settle(`window.game.state().ui.sheet_open === true && window.game.state().ui.sheet_doc === 1`))) problems.push('dialogue: 對話 did not open the page');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 加區段
-  if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('dialogue: 加區段 did not open the section');
+  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 對話
+  if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('dialogue: 對話 did not open the new section');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[1])); // 刪除整個, 加台詞, 加選項, 加接續, 返回
+  c = await tap(...mid(c.ui.rects.sheet_buttons[1])); // 刪除, 台詞, 選項, 動作, 返回
   c = await tap(...mid(c.ui.rects.sheet_rows[0])); // narrator: ...
   if (!(await settle(`window.game.state().ui.dialogue_lines === 2`))) problems.push('dialogue: the line was not added');
   c = await state();
@@ -598,7 +601,7 @@ if (touchScript) {
   console.log(`dialogue: ${JSON.stringify(dialogueLines)}`);
   c = await tap(...mid(c.ui.rects.close));
   // step 14a: the data table page (更多 > 資料表): a .table, then its .schema (one tap each: a
-  // browser opens a picker only right after a tap), a search, 只看問題, one cell stepped back into its range, 匯出.
+  // browser opens a picker only right after a tap), a search, 問題 (only the rows with one), one cell stepped back into its range, 匯出.
   const kinds = ['sword', 'bow', 'axe', 'spear', 'staff'];
   let weaponsTable = 'ludens-table 1 schema 1\n# 600 weapons\n';
   for (let i = 0; i < 600; i++) {
@@ -615,11 +618,11 @@ if (touchScript) {
   c = await more('資料表');
   if (!(await settle(`window.game.state().ui.table_open === true && window.game.state().ui.table_mode === 0`))) problems.push('table: 資料表 did not open the page');
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 開資料表
-  if (!(await settle(`window.game.state().messages.slice(-1)[0].startsWith('再點')`))) problems.push('table: the .table pick did not arrive');
+  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 開啟資料表
+  if (!(await settle(`window.game.state().ui.table_pick === -1`))) problems.push('table: the .table pick did not arrive');
   await js(`window.__open = ${JSON.stringify(weaponsSchema)}; window.__openName = 'weapons.schema'; 1`);
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 選 weapons.schema
+  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 開啟 weapons.schema
   if (!(await settle(`window.game.state().ui.tables === 1 && window.game.state().ui.table_mode === 1`))) problems.push('table: the pair did not open the table');
   await step(3); // the table takes the whole width from the next frame on
   c = await state();
@@ -634,8 +637,8 @@ if (touchScript) {
   if (!(await settle(`window.game.state().ui.table_listed === 600`))) problems.push('table: Backspace did not clear the search');
   c = await state();
   const tb = c.ui.rects.table_buttons;
-  c = await tap(...mid(tb[tb.length - 3])); // 只看問題
-  if (!(await settle(`window.game.state().ui.table_listed === 3`))) problems.push(`table: 只看問題 lists ${(await state()).ui.table_listed}, want 3`);
+  c = await tap(...mid(tb[tb.length - 3])); // 問題 N
+  if (!(await settle(`window.game.state().ui.table_listed === 3`))) problems.push(`table: 問題 lists ${(await state()).ui.table_listed}, want 3`);
   c = await state();
   c = await tap(...mid(c.ui.rects.table_rows[3])); // [search, then 4 cells a row]: the first row's damage (250)
   if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table: a tap on a cell did not open it');
@@ -662,22 +665,22 @@ if (touchScript) {
   c = await tap(...mid(c.ui.rects.table_rows[1 + 4 + 3])); // w002's weight (rows are listed by damage, so w002 is second)
   if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table sim: the weight cell did not open');
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[3])); // -, +, 看成 %, 模擬掉落
+  c = await tap(...mid(c.ui.rects.table_buttons[3])); // -, +, 顯示 %, 模擬掉落
   c = await state();
   c = await tap(...mid(c.ui.rects.table_buttons[0])); // 1000 次
   c = await state();
   c = await tap(...mid(c.ui.rects.table_buttons[3])); // 執行
   if (!(await settle(`window.game.state().ui.table_sim_p99 >= 0`))) problems.push('table sim: 1000 runs did not finish');
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_rows[0])); // 最差 1 %
-  if (!(await settle(`window.game.state().ui.table_mode === 4`))) problems.push('table sim: 最差 1 % did not show the run');
+  c = await tap(...mid(c.ui.rects.table_rows[0])); // 99 %
+  if (!(await settle(`window.game.state().ui.table_mode === 4`))) problems.push('table sim: 99 % did not show the run');
   c = await state();
   if (c.ui.table_entry !== 'w002') problems.push(`table sim: opened ${c.ui.table_entry}, not w002`);
   if (c.ui.table_sim_p99 !== 4650 || c.ui.table_sim_worst !== 114 || c.ui.table_seq_fnv !== '12465064226923101748')
     problems.push(`table sim: 99 % ${c.ui.table_sim_p99}, run ${c.ui.table_sim_worst}, sequence ${c.ui.table_seq_fnv}; native 4650, 114, 12465064226923101748`);
   await shot('table_sim');
   console.log(`table sim: 99 % ${c.ui.table_sim_p99} kills, worst run ${c.ui.table_sim_worst}, sequence fnv ${c.ui.table_seq_fnv}`);
-  // step 14c (T38): a sheet line that names the last body, the body deleted, the status chip's 檢查, 修正
+  // step 14c (T38): a sheet line that names the last body, the body deleted, the status chip's 問題 page, 刪除
   c = await tap(...mid(c.ui.rects.close));
   c = await state();
   const checksBefore = c.ui.checks;
@@ -688,12 +691,12 @@ if (touchScript) {
   c = await state();
   if (c.ui.checks !== checksBefore + 1) problems.push(`checks: ${c.ui.checks} after deleting the body a sheet line names, want ${checksBefore + 1}`);
   c = await tap(...mid(c.ui.rects.status));
-  if (!(await settle(`window.game.state().ui.check_open === true`))) problems.push('checks: the status chip did not open 檢查');
+  if (!(await settle(`window.game.state().ui.check_open === true`))) problems.push('checks: the status chip did not open 問題');
   c = await state();
   await shot('checks');
   console.log(`checks: ${checksBefore} before, ${c.ui.checks} after the delete (${c.ui.check_errors} errors), ${c.ui.rects.check_rows.length} rows drawn`);
-  c = await tap(...mid(c.ui.rects.check_buttons[0])); // the sheet line's 修正 (errors come first, and it is the only row with a fix)
-  if (!(await settle(`window.game.state().ui.checks === ${checksBefore}`))) problems.push(`checks: 修正 left ${(await state()).ui.checks}, want ${checksBefore}`);
+  c = await tap(...mid(c.ui.rects.check_buttons[0])); // the sheet line's 刪除 (errors come first, and it is the only row with a fix)
+  if (!(await settle(`window.game.state().ui.checks === ${checksBefore}`))) problems.push(`checks: 刪除 left ${(await state()).ui.checks}, want ${checksBefore}`);
   c = await state();
   c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
