@@ -60,8 +60,9 @@ def load_table_files(mut ed: Editor):
     if ed.shelf.root.byte_length() == 0:
         return
     for i in range(len(ed.tables)):
+        var t = ed.tables[i].copy()
         try:
-            _read_checked(ed, ed.tables[i].schema_path, ed.tables[i].schema_sha, "table")
-            _read_checked(ed, ed.tables[i].table_path, ed.tables[i].table_sha, "table")
+            _read_checked(ed, t.schema_path, t.schema_sha, "table")
+            _read_checked(ed, t.table_path, t.table_sha, "table")
         except:
             pass

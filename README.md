@@ -591,6 +591,22 @@ the dialogue page (308 steps, 64 refused, what is left parses) then every step u
 (no node set or compiler for it in the engine; set aside on 2026-12-21), playing the dialogue from the page, a choice target picked from a
 list of sections (it is typed).
 
+Step 14a, the data table page (#10, #119; `editor/table_edit.mojo`, `editor/tables.mojo`, `editor/builtin_table.mojo`, docs
+[data-tables.md](docs/data-tables.md) "In the editor"): 更多 > 草稿與說明… > 編輯頁… > 資料表 edits a game's data tables. 開資料表 asks
+for a `.table`, then the same button (選 `<name>.schema`) for its schema: two taps, because a browser opens a picker only right after a
+tap. A table shows a search field (id and every cell, ASCII case ignored), two value columns at a time (< 欄 / 欄 >) whose heads sort
+up (小到大), down (大到小) and off (numbers as numbers, enumerations in the schema's word order), a red cell where `ludens check` refuses the value, an
+orange bar on an edited cell, 只看問題 and 匯出 (the `.table` with the edits written into their rows, comments and order kept). Only
+the rows near the view are drawn. A cell's page shows its kind, range and error, a text field (Enter sends one `table_set`), the words
+of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); 還原 sends the file's value back
+when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`STEP_TABLE`); the
+scene file keeps `table.<name>` and `table_value.<name>.<entry>.<field>` rows, `ludens` and `reload` read the files back when their
+SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the 熱點 chip used to do nothing over the 事件表 or 曲線
+page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–18 ms, a sort 0.12 ms, `table_set` 10 ms a line),
+`editor_layout` 504 checks: a frame with the 600-entry table open 0.12 ms once parsed, 3 whole rows on a 390 dp landscape phone,
+1500 taps on the page then every step undone. Not done: formulas, the drop simulation and the save-time checks (steps 14b, 14c),
+editing list elements (a list cell shows its count), a table the scene's assets reference.
+
 ## Build and run
 
 ```

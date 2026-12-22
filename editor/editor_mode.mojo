@@ -90,6 +90,9 @@ from editor.journal import Journal, MAX_MESSAGES
 from editor.report import REPORT_SUFFIX, make_report, replay_load
 from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
 from editor.state import Editor, KeptValue, MARK_NAN
+from editor.table_edit import TableCell, TableView, apply_overrides, table_order, table_view
+from game.table import K_BOOL, K_ENUM, K_INT, K_LIST, K_REAL, real_text
+from game.table import kind_name as table_kind_name
 from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
 from game.console import CommandSpec, ConsoleLine
 from std.time import perf_counter_ns
@@ -133,7 +136,7 @@ comptime POP_SPACE = 3  # empty space's menu
 comptime POP_MORE = 4  # 更多
 comptime POP_KEEP = 5  # after stop: keep the values play changed, or not
 comptime POP_DRAFT = 6  # 更多 > 草稿…: save a draft, merge one, the autosave's state
-comptime POP_PAGES = 7  # 更多 > 草稿與說明… > 編輯頁…: 曲線, 節點圖 (the editors that are pages of the panel)
+comptime POP_PAGES = 7  # 更多 > 草稿與說明… > 編輯頁…: 曲線, 節點圖, 事件表, 對話, 資料表 (the editors that are pages of the panel)
 comptime PG_TABS = 0  # the panel shows its tabs (屬性, 實體, 素材, ...); every other page replaces them
 comptime PG_FILTER = 1  # the filter
 comptime PG_HEAT = 2  # the hotspots
@@ -142,6 +145,12 @@ comptime PG_HELP = 4  # 說明: touch, desktop shortcuts, which devices run the 
 comptime PG_CURVE = 5  # the curve page (step 10a, editor/curve_view.mojo)
 comptime PG_GRAPH = 6  # the node graph page (step 10b, editor/graph_view.mojo)
 comptime PG_SHEET = 7  # the page of lines: event sheet or dialogue (step 10c, editor/sheet_edit.mojo)
+comptime PG_TABLE = 8  # 資料表: the data tables (step 14a, editor/table_edit.mojo)
+comptime TM_LIST = 0  # the 資料表 page: the open tables
+comptime TM_GRID = 1  # one table: search, sort, a column pair at a time
+comptime TM_CELL = 2  # one cell: its value, kind and range, its error
+comptime TABLE_ERROR = Color(0.85, 0.2, 0.2, 0.45)  # a cell `ludens check` refuses
+comptime TABLE_EDITED = Color(1.0, 0.58, 0.12, 1.0)  # an edited cell: a bar on its left
 comptime GM_LIST = 0  # the node graph page: every node, one row each
 comptime GM_NODE = 1  # one node: its inputs and parameters
 comptime GM_KIND = 2  # which kind of node to add
@@ -583,6 +592,28 @@ struct EditorMode(GameMode):
     var sheet_rows: List[Rect]
     var sheet_buttons: List[Rect]
     var sheet_since: Int  # len(ed.messages) when the page last asked for an edit: a newer `sheet_` message says it was refused
+    var table_mode: Int  # TM_LIST, TM_GRID, TM_CELL
+    var table_sel: Int  # the table (index in ed.tables) TM_GRID and TM_CELL show
+    var table_query: String  # the search text (view state: not a command)
+    var table_bad_only: Bool  # 只看問題: only the entries with a cell `ludens check` refuses
+    var table_sort: Int  # the field the rows are sorted by, -1 the file's order
+    var table_desc: Bool
+    var table_col: Int  # the first of the two value columns shown
+    var table_entry: String  # TM_CELL: the cell
+    var table_field: Int
+    var table_scroll: ScrollState
+    var table_rows: List[Rect]  # the cells (TM_GRID) or the tables (TM_LIST) as last drawn
+    var table_buttons: List[Rect]  # the column heads, then the bottom buttons (TM_GRID); the value buttons, then the bottom ones (TM_CELL)
+    var table_since: Int  # len(ed.messages) when the page last asked: a newer `table_` message says why it was refused
+    var table_view: TableView  # the parse of the table the page shows, for `table_view_key`
+    var table_view_key: String
+    var table_view_error: String  # the table's files are not loaded, or did not parse
+    var table_order: List[Int]  # the entries listed, for `table_order_key`
+    var table_order_key: String
+    var table_pick_id: Int  # 開資料表: the .table request waiting, -1 none
+    var schema_pick_id: Int  # then the .schema request
+    var table_picked: String  # the picked table's path and SHA-256 (`data/<name>.table <sha>`), until its schema comes
+    var table_wait: Int  # a `table_open` was asked with this many tables open: the page shows the new one when it runs
     var text_typed: List[Int]  # code points committed since the last frame (`text_input`), given to the first `Ui` frame
     var text_preedit: String  # the IME's composition
     var text_cursor: Int
@@ -697,9 +728,31 @@ struct EditorMode(GameMode):
         self.sheet_at = -1
         self.sheet_doc = DOC_SHEET
         self.sheet_add = 0
+        self.table_mode = TM_LIST
+        self.table_sel = -1
+        self.table_query = String()
+        self.table_bad_only = False
+        self.table_sort = -1
+        self.table_desc = False
+        self.table_col = 0
+        self.table_entry = String()
+        self.table_field = 0
+        self.table_scroll = ScrollState()
+        self.table_since = 0
+        self.table_view = TableView(String())
+        self.table_view_key = String()
+        self.table_view_error = String()
+        self.table_order = List[Int]()
+        self.table_order_key = String()
+        self.table_pick_id = -1
+        self.schema_pick_id = -1
+        self.table_picked = String()
+        self.table_wait = -1
         self.sheet_scroll = ScrollState()
         self.sheet_rows = List[Rect]()
         self.sheet_buttons = List[Rect]()
+        self.table_rows = List[Rect]()
+        self.table_buttons = List[Rect]()
         self.sheet_since = 0
         self.text_typed = List[Int]()
         self.text_preedit = String()
@@ -1528,6 +1581,8 @@ struct EditorMode(GameMode):
         self.graph_buttons = List[Rect]()
         self.sheet_rows = List[Rect]()
         self.sheet_buttons = List[Rect]()
+        self.table_rows = List[Rect]()
+        self.table_buttons = List[Rect]()
         self.text_rects = List[Rect]()
         self.text_row_drawn = False
         self.curve_rects = List[Rect]()
@@ -1771,6 +1826,8 @@ struct EditorMode(GameMode):
             enabled.append(True)
             labels.append("對話")
             enabled.append(True)
+            labels.append("資料表")
+            enabled.append(True)
         else:
             labels.append("顯示素材條" if self.strip_hidden else "隱藏素材條")
             enabled.append(True)
@@ -1830,7 +1887,7 @@ struct EditorMode(GameMode):
             self.open_help()
         elif label == "編輯頁…":
             self.pop = POP_PAGES
-            self.popup = Rect(was.x, was.y, was.w, 4 * ROW_DP * self.layout.k + 32 * self.layout.k)
+            self.popup = Rect(was.x, was.y, was.w, 5 * ROW_DP * self.layout.k + 32 * self.layout.k)
         elif label == "曲線":
             self.open_curve()
         elif label == "節點圖":
@@ -1839,6 +1896,8 @@ struct EditorMode(GameMode):
             self.open_sheet(DOC_SHEET)
         elif label == "對話":
             self.open_sheet(DOC_DIALOGUE)
+        elif label == "資料表":
+            self.open_table()
         elif label == "存成草稿":
             self.save_draft()
         elif label == "合併草稿":
@@ -1865,6 +1924,9 @@ struct EditorMode(GameMode):
             return
         if self.page == PG_SHEET:
             self._sheet(lay)
+            return
+        if self.page == PG_TABLE:
+            self._table(lay)
             return
         if self.page == PG_FILTER:
             self._filter(lay)
@@ -2646,8 +2708,426 @@ struct EditorMode(GameMode):
                 if at >= 0 and at < len(lines) and text != lines[at] and text.byte_length() > 0:
                     self._sheet_ask(String(parts[0]) + "_replace " + String(at) + " " + text)
                     self._log_click(String(parts[0]) + " text " + String(at))
+            elif len(parts) == 3 and String(parts[0]) == "table" and self.table_sel >= 0 and self.table_sel < len(self.ed.tables):
+                var text = String(self.text_draft.strip())
+                if text.byte_length() > 0:
+                    self._table_ask("table_set " + self.ed.tables[self.table_sel].name + " " + String(parts[1]) + " " + String(parts[2]) + " " + text)
+                    self._log_click("table text " + String(parts[2]))
         self.text_draft = String()
         self.text_draft_key = String()
+
+    def open_table(mut self):
+        """資料表: the page of data tables (step 14a, T35 / T36). A second call closes it."""
+        if self.page == PG_TABLE and self.panel_open:
+            self.page = PG_TABS
+            self.panel_open = False
+            return
+        self.panel_open = True
+        self.page = PG_TABLE
+        self.table_mode = TM_LIST if self.table_sel < 0 or self.table_sel >= len(self.ed.tables) else self.table_mode
+        if self.table_mode == TM_CELL:
+            self.table_mode = TM_GRID
+        self.table_since = len(self.ed.messages)
+        self.table_scroll = ScrollState()
+        self.close_popup()
+        self._log_click("table")
+
+    def pick_table(mut self):
+        """開資料表: ask the host for a `.table` file; once one is picked the same button asks for its `.schema`. Two taps,
+        not one tap and two dialogs: a browser opens a picker only right after a tap or a key, and the time spent in the
+        first dialog uses that up."""
+        self.file_id += 1
+        if self.table_picked.byte_length() > 0:
+            self.schema_pick_id = self.file_id
+            self.file_out.append(FileRequest.open(self.file_id, ".schema"))
+            return
+        self.table_pick_id = self.file_id
+        self.schema_pick_id = -1
+        self.file_out.append(FileRequest.open(self.file_id, ".table"))
+
+    def table_file(mut self, result: FileResult) raises:
+        """A picked `.table` asks for its `.schema`; the schema makes one `table_open data/<name>.schema <sha>
+        data/<name>.table <sha>`. The bytes go to the shelf first (by SHA-256), as an imported asset's do."""
+        if result.id == self.table_pick_id:
+            self.table_pick_id = -1
+            if result.status != FILE_OK:
+                self.say("沒有開資料表")
+                return
+            if not result.name.endswith(".table"):
+                self.say("開資料表：" + result.name + " 不是 .table 檔")
+                return
+            var sha = self.ed.shelf.put_blob(result.bytes.copy())
+            self.table_picked = "data/" + result.name + " " + sha
+            self.say("再點「選 " + self._picked_schema() + "」")
+            return
+        self.schema_pick_id = -1
+        var picked = self.table_picked.copy()
+        self.table_picked = String()
+        if result.status != FILE_OK or picked.byte_length() == 0:
+            self.say("沒有開資料表")
+            return
+        if not result.name.endswith(".schema"):
+            self.say("開資料表：" + result.name + " 不是 .schema 檔")
+            return
+        var sha = self.ed.shelf.put_blob(result.bytes.copy())
+        self.table_wait = len(self.ed.tables)
+        self._table_ask("table_open data/" + result.name + " " + sha + " " + picked)
+        self._log_click("table open")
+
+    def _picked_schema(self) -> String:
+        """The `.schema` the picked `.table` needs: `data/weapons.table <sha>` -> `weapons.schema`."""
+        var sp = self.table_picked.find(" ")
+        var path = String(self.table_picked[byte = 5 : sp]) if sp > 5 else String()
+        return String(path[byte = : max(path.byte_length() - 6, 0)]) + ".schema"
+
+    def _table_ask(mut self, line: String):
+        self.table_since = len(self.ed.messages)
+        self.ed.request(line)
+
+    def _table_refresh(mut self):
+        """The parse and the listed order of the shown table, redone only when the tables, the search or the sort changed:
+        600 entries x 14 fields parse in about 17 ms, too slow for every frame."""
+        var key = String(len(self.ed.table_past)) + "/" + String(len(self.ed.table_future)) + "/" + String(self.table_sel) + "/" + String(len(self.ed.shelf.blobs))
+        if self.table_sel >= 0 and self.table_sel < len(self.ed.tables):
+            key += "/" + self.ed.tables[self.table_sel].table_sha + "/" + String(len(self.ed.tables[self.table_sel].keys))
+            for v in self.ed.tables[self.table_sel].values:
+                key += "/" + String(v.byte_length())
+        if key != self.table_view_key:
+            self.table_view_key = key
+            self.table_order_key = String()
+            self.table_view_error = String()
+            if self.table_sel >= 0 and self.table_sel < len(self.ed.tables):
+                try:
+                    self.table_view = self.ed.table_view_of(self.table_sel)
+                except e:
+                    self.table_view = TableView(self.ed.tables[self.table_sel].name)
+                    self.table_view_error = String(e)
+            else:
+                self.table_view = TableView(String())
+        var okey = self.table_query + "/" + String(self.table_sort) + "/" + String(self.table_desc) + "/" + String(self.table_bad_only)
+        if okey != self.table_order_key:
+            self.table_order_key = okey
+            self.table_order = table_order(self.table_view, self.table_query, self.table_sort, self.table_desc, self.table_bad_only)
+
+    def _table_base_text(self, entry: String, field: Int) raises -> Tuple[String, Bool]:
+        """What the file says for one cell, and whether that value is legal (還原 sends it back)."""
+        var txt = self.ed.table_texts(self.table_sel)
+        var base = table_view(self.ed.tables[self.table_sel].name, txt[0], txt[1], List[String](), List[String]())
+        var e = base.entry(entry)
+        if e < 0 or field < 0 or field >= base.fields():
+            return (String(), False)
+        var c = base.cell(e, field)
+        return (c.text, c.error.byte_length() == 0)
+
+    def _table_mark(mut self, r: Rect, c: TableCell, k: Float32):
+        if c.error.byte_length() > 0:
+            self.ui.list.fill(r, TABLE_ERROR)
+        if c.edited:
+            self.ui.list.fill(Rect(r.x, r.y, 4 * k, r.h), TABLE_EDITED)
+
+    def _table(mut self, lay: A2Layout) raises:
+        """資料表: the game's data tables (docs/data-tables.md) as lists, no drag (step 14a). 列表: one row per open table
+        (entries, fields, problems, edited cells) and 開資料表 (a `.table`, then its `.schema`). A table: a search field, two
+        value columns at a time (< 欄, 欄 >) whose heads sort (小到大, 大到小, off), only the visible rows drawn, a red cell where
+        `ludens check` refuses it, an orange bar on an edited one, 只看問題, 匯出 (the `.table` with the edits written in). A
+        cell: its kind, range and error, a text field (Enter sends one `table_set`), the words of an enumeration, true /
+        false, - / + for numbers, 還原 (back to the file's value). Commands: editor/builtin_table.mojo; the model:
+        editor/table_edit.mojo."""
+        var k = lay.k
+        var t0 = lay.tabs[0]
+        var last = lay.tabs[TAB_COUNT - 1]
+        var busy = self.ed.playing
+        if self.table_wait >= 0:
+            if len(self.ed.tables) > self.table_wait:  # the table_open ran: show the new table
+                self.table_sel = len(self.ed.tables) - 1
+                self.table_mode = TM_GRID
+                self.table_sort = -1
+                self.table_col = 0
+                self.table_query = String()
+                self.table_bad_only = False
+                self.table_scroll = ScrollState()
+                self.table_wait = -1
+            elif len(self.ed.messages) > self.table_since and self.ed.messages[len(self.ed.messages) - 1].startswith("table_open"):
+                self.table_wait = -1  # refused, or it replaced a table of the same name
+        if self.table_sel >= len(self.ed.tables):
+            self.table_sel = -1  # closed, or an undo took it away
+        if self.table_mode != TM_LIST and self.table_sel < 0:
+            self.table_mode = TM_LIST
+        self._table_refresh()
+        var view = self.table_view.copy()
+        if self.table_mode == TM_CELL and (view.entry(self.table_entry) < 0 or self.table_field >= view.fields()):
+            self.table_mode = TM_GRID  # the entry went away
+        var mode = self.table_mode  # a tap changes self.table_mode: the rows after it still belong to this frame's page
+        var nf = view.fields()
+        var head = String()  # in the tab row: a landscape phone has 320 dp of panel height, every row of it is a table row
+        if mode == TM_LIST:
+            head = "資料表 · " + String(len(self.ed.tables)) + " 個"
+        elif mode == TM_GRID:
+            head = view.name + " · " + String(len(self.table_order)) + "/" + String(len(view.ids)) + " 列 · " + String(view.bad_cells) + " 格有問題"
+        else:
+            head = view.name + "." + self.table_entry + "." + view.schema.fields[self.table_field].name
+        if busy:
+            head = "試玩中不能改資料表"
+        elif self.table_view_error.byte_length() > 0 and mode != TM_LIST:
+            head = self.table_view_error
+        elif len(self.ed.messages) > self.table_since and self.ed.messages[len(self.ed.messages) - 1].startswith("table_"):
+            head = self.ed.messages[len(self.ed.messages) - 1]
+        self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), head)
+        if self.ui.button(lay.close, "關"):
+            self._commit_text_draft()
+            self.page = PG_TABS
+            self.panel_open = False
+            self._log_click("close")
+            return
+        var c = lay.content
+        var gap = 6 * k
+        var bh = 56 * k
+        var row = (ROW_DP + 4) * k
+        var y0 = c.y
+        var by = c.y + c.h - bh
+        if mode == TM_LIST:
+            var area = Rect(c.x, y0, c.w, max(by - gap - y0, Float32(0)))
+            var top = self.ui.begin_scroll(area, self.table_scroll, Float32(len(self.ed.tables)) * row)
+            for i in range(len(self.ed.tables)):
+                var r = Rect(c.x, top + Float32(i) * row, c.w, row - 4 * k)
+                var t = self.ed.tables[i].copy()
+                var text = t.name + " · "
+                if i == self.table_sel and self.table_view_error.byte_length() == 0:
+                    text += String(len(view.ids)) + " 列 " + String(view.fields()) + " 欄 · " + String(view.bad_cells) + " 格有問題"
+                elif self.ed.shelf.blob_index(t.table_sha) < 0 or self.ed.shelf.blob_index(t.schema_sha) < 0:
+                    text += "未載入"
+                else:
+                    text += t.table_path
+                text += " · " + String(len(t.keys)) + " 格已改"
+                self.table_rows.append(r)
+                if self.ui.button(r, text):
+                    self.table_sel = i
+                    self.table_mode = TM_GRID
+                    self.table_sort = -1
+                    self.table_col = 0
+                    self.table_query = String()
+                    self.table_bad_only = False
+                    self.table_scroll = ScrollState()
+                    self._log_click("table " + t.name)
+            self.ui.end_scroll()
+            var q = (c.w - gap) / 2
+            var open = Rect(c.x, by, q, bh)
+            self.table_buttons.append(open)
+            var label = "選 " + self._picked_schema() if self.table_picked.byte_length() > 0 else String("開資料表")
+            if self.ui.button(open, label, not busy and self.table_pick_id < 0 and self.schema_pick_id < 0):
+                self.pick_table()
+                self._log_click("table pick")
+            var close = Rect(c.x + q + gap, by, q, bh)
+            self.table_buttons.append(close)
+            if self.ui.button(close, "關掉選的", not busy and self.table_sel >= 0):
+                self._table_ask("table_close " + self.ed.tables[self.table_sel].name)
+                self.table_sel = -1
+                self._log_click("table close")
+            return
+        if mode == TM_GRID:
+            # one row: the search field over the id column, then the two column heads
+            var idw = c.w * 0.34
+            var cw = (c.w - idw - 2 * gap) / 2
+            var sr = Rect(c.x, y0, idw, bh)
+            self.text_rects.append(sr)
+            self.table_rows.append(sr)
+            var typed = self.ui.text_field(sr, self.table_query, True)
+            self.text_row_drawn = True
+            if typed != self.table_query:
+                self.table_query = typed
+                self.table_scroll = ScrollState()
+            if self.table_query.byte_length() == 0:
+                self.ui.label(Rect(sr.x + 10 * k, sr.y, sr.w - 10 * k, sr.h), "搜尋")
+            var hy = y0
+            if self.table_col > max(nf - 2, 0):
+                self.table_col = max(nf - 2, 0)
+            for j in range(2):
+                var f = self.table_col + j
+                var hr = Rect(c.x + idw + gap + Float32(j) * (cw + gap), hy, cw, bh)
+                self.table_buttons.append(hr)
+                if f >= nf:
+                    continue
+                var name = view.schema.fields[f].name
+                if self.table_sort == f:
+                    name += " 大到小" if self.table_desc else " 小到大"  # the font has no arrows
+                if self.ui.button(hr, name):
+                    if self.table_sort != f:
+                        self.table_sort = f
+                        self.table_desc = False
+                    elif not self.table_desc:
+                        self.table_desc = True
+                    else:
+                        self.table_sort = -1
+                    self.table_scroll = ScrollState()
+                    self._log_click("table sort " + view.schema.fields[f].name)
+            # the rows: only the visible ones are drawn
+            var ay = hy + bh + gap
+            var area = Rect(c.x, ay, c.w, max(by - gap - ay, Float32(0)))
+            var n = len(self.table_order)
+            var top = self.ui.begin_scroll(area, self.table_scroll, Float32(n) * row)
+            var first = max(Int((area.y - top) / row) - 1, 0)
+            var stop = min(n, first + Int(area.h / row) + 3)
+            for i in range(first, stop):
+                var e = self.table_order[i]
+                var y = top + Float32(i) * row
+                var idr = Rect(c.x, y, idw, row - 4 * k)
+                var bad = False
+                for f in range(nf):
+                    if view.cell(e, f).error.byte_length() > 0:
+                        bad = True
+                        break
+                self.ui.label(idr, ("! " if bad else "") + view.ids[e])
+                for j in range(2):
+                    var f = self.table_col + j
+                    if f >= nf:
+                        continue
+                    var cr = Rect(c.x + idw + gap + Float32(j) * (cw + gap), y, cw, row - 4 * k)
+                    var cell = view.cell(e, f)
+                    self.table_rows.append(cr)
+                    if self.ui.button(cr, cell.text):
+                        self._commit_text_draft()
+                        self.table_entry = view.ids[e]
+                        self.table_field = f
+                        self.table_mode = TM_CELL
+                        self._log_click("table cell " + view.ids[e] + "." + view.schema.fields[f].name)
+                    self._table_mark(cr, cell, k)
+            self.ui.end_scroll()
+            var names = List[String]()
+            names.append("< 欄")
+            names.append("欄 >")
+            names.append("全部" if self.table_bad_only else "只看問題")
+            names.append("匯出")
+            names.append("返回")
+            var nb = len(names)
+            var q = (c.w - Float32(nb - 1) * gap) / Float32(nb)
+            for b in range(nb):
+                var r = Rect(c.x + Float32(b) * (q + gap), by, q, bh)
+                self.table_buttons.append(r)
+                var on = True
+                if b == 0:
+                    on = self.table_col > 0
+                elif b == 1:
+                    on = self.table_col + 2 < nf
+                elif b == 3:
+                    on = self.table_view_error.byte_length() == 0
+                if self.ui.button(r, names[b], on):
+                    if b == 0:
+                        self.table_col = max(self.table_col - 2, 0)
+                    elif b == 1:
+                        self.table_col = min(self.table_col + 2, max(nf - 2, 0))
+                    elif b == 2:
+                        self.table_bad_only = not self.table_bad_only
+                        self.table_scroll = ScrollState()
+                    elif b == 3:
+                        self.export_table()
+                    else:
+                        self.table_mode = TM_LIST
+                        self.table_scroll = ScrollState()
+                    self._log_click("table " + names[b])
+            return
+        # TM_CELL
+        var e = view.entry(self.table_entry)
+        var f = self.table_field
+        var fd = view.schema.fields[f].copy()
+        var cell = view.cell(e, f)
+        var kind = table_kind_name(fd.kind)
+        if fd.kind == K_LIST:
+            kind += " of " + table_kind_name(fd.of_kind)
+        if fd.has_min or fd.has_max:
+            kind += " · " + (real_text(fd.lo) if fd.has_min else String("…")) + " 到 " + (real_text(fd.hi) if fd.has_max else String("…"))
+        if fd.optional:
+            kind += " · 可為 none"
+        self.ui.label(Rect(c.x, y0, c.w, 26 * k), kind + (" · 已改" if cell.edited else String()))
+        var ey = y0 + 26 * k
+        if cell.error.byte_length() > 0:
+            var er = Rect(c.x, ey, c.w, 26 * k)
+            self.ui.list.fill(er, TABLE_ERROR)
+            self.ui.label(er, cell.error)
+            ey += 26 * k
+        var fr = Rect(c.x, ey + gap, c.w, bh)
+        var id = "table " + self.table_entry + " " + fd.name
+        var shown = self.text_draft if self.text_draft_key == id else cell.text
+        self.text_rects.append(fr)
+        self.table_rows.append(fr)
+        var list_kind = fd.kind == K_LIST
+        var next = self.ui.text_field(fr, shown, not busy and not list_kind)
+        self.text_row_drawn = True
+        if next != shown:
+            self.text_draft = next
+            self.text_draft_key = id
+        if self.text_draft_key == id:
+            var elsewhere = self.ui.pressed() and not fr.contains(self.ui.mx, self.ui.my)
+            if self.ui.key == KEY_ENTER or elsewhere or not self.ui.wants_text():
+                self._commit_text_draft()
+                self.ui.focus = -1
+        # quick values: the words, true / false, - / +
+        var quick = List[String]()
+        var sends = List[String]()
+        if fd.kind == K_ENUM:
+            for w in fd.values:
+                quick.append(w)
+                sends.append(w)
+        elif fd.kind == K_BOOL:
+            quick.append("true")
+            sends.append("true")
+            quick.append("false")
+            sends.append("false")
+        elif (fd.kind == K_INT or fd.kind == K_REAL) and cell.has_num:
+            var step = 1.0 if fd.kind == K_INT or abs(cell.num) >= 10 else 0.1
+            var lo = cell.num - step
+            var hi = cell.num + step
+            if fd.has_min:  # an out-of-range value steps back into the range
+                lo = max(lo, fd.lo)
+                hi = max(hi, fd.lo)
+            if fd.has_max:
+                hi = min(hi, fd.hi)
+                lo = min(lo, fd.hi)
+            quick.append("-")
+            sends.append(String(Int(lo)) if fd.kind == K_INT else real_text(lo))
+            quick.append("+")
+            sends.append(String(Int(hi)) if fd.kind == K_INT else real_text(hi))
+        if fd.optional:
+            quick.append("none")
+            sends.append("none")
+        var qy = fr.y + bh + gap
+        var area = Rect(c.x, qy, c.w, max(by - gap - qy, Float32(0)))
+        var per = 2 if len(quick) <= 2 else 3
+        var qw = (c.w - Float32(per - 1) * gap) / Float32(per)
+        var rows_n = (len(quick) + per - 1) // per
+        var top = self.ui.begin_scroll(area, self.table_scroll, Float32(rows_n) * row)
+        for i in range(len(quick)):
+            var r = Rect(c.x + Float32(i % per) * (qw + gap), top + Float32(i // per) * row, qw, row - 4 * k)
+            self.table_buttons.append(r)
+            if self.ui.button(r, quick[i], not busy and sends[i] != cell.text):
+                self._table_ask("table_set " + view.name + " " + self.table_entry + " " + fd.name + " " + sends[i])
+                self._log_click("table quick " + quick[i])
+        self.ui.end_scroll()
+        var q = (c.w - gap) / 2
+        var back = Rect(c.x, by, q, bh)
+        self.table_buttons.append(back)
+        if self.ui.button(back, "還原", not busy and cell.edited):
+            var base = self._table_base_text(self.table_entry, f)
+            if base[1]:
+                self._table_ask("table_set " + view.name + " " + self.table_entry + " " + fd.name + " " + base[0])
+            else:
+                self.say("還原：檔案裡的值不合法，用復原")
+            self._log_click("table restore")
+        var ret = Rect(c.x + q + gap, by, q, bh)
+        self.table_buttons.append(ret)
+        if self.ui.button(ret, "返回"):
+            self._commit_text_draft()
+            self.table_mode = TM_GRID
+            self._log_click("table back")
+
+    def export_table(mut self) raises:
+        """匯出: the shown table's `.table` with the edited cells written in (comments and order kept)."""
+        if self.table_sel < 0 or self.table_sel >= len(self.ed.tables):
+            return
+        var t = self.ed.tables[self.table_sel].copy()
+        var txt = self.ed.table_texts(self.table_sel)
+        var out = apply_overrides(txt[1], t.name, t.keys, t.values)
+        self.file_id += 1
+        self.file_out.append(FileRequest.save(self.file_id, t.name + ".table", List[UInt8](out.as_bytes())))
 
     def _sheet_ask(mut self, line: String):
         self.sheet_since = len(self.ed.messages)
@@ -3133,6 +3613,9 @@ struct EditorMode(GameMode):
 
     def file_result(mut self, result: FileResult) raises:
         """The host's answer: an opened report plays, a picked asset is imported; a save or a cancel is noted in the log."""
+        if result.kind == FILE_OPEN and (result.id == self.table_pick_id or result.id == self.schema_pick_id):
+            self.table_file(result)
+            return
         if result.kind == FILE_OPEN and result.id == self.import_id:
             self.import_id = -1
             if result.status == FILE_OK:
@@ -3249,7 +3732,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == PG_FILTER else "false")
         out += String(',"heat_open":') + ("true" if self.page == PG_HEAT else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.page == PG_HELP else "false") + String(',"merge_open":') + ("true" if self.page == PG_MERGE else "false") + String(',"graph_open":') + ("true" if self.page == PG_GRAPH else "false") + String(',"sheet_open":') + ("true" if self.page == PG_SHEET else "false") + String(',"table_open":') + ("true" if self.page == PG_TABLE else "false") + String(',"table_mode":') + String(self.table_mode) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == PG_CURVE else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -3298,7 +3781,7 @@ struct EditorMode(GameMode):
         out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
         out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
         out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
-        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"graph_rows":') + _rects(self.graph_rows) + String(',"graph_buttons":') + _rects(self.graph_buttons) + String(',"sheet_rows":') + _rects(self.sheet_rows) + String(',"sheet_buttons":') + _rects(self.sheet_buttons) + String(',"text":') + _rects(self.text_rects) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
+        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"graph_rows":') + _rects(self.graph_rows) + String(',"graph_buttons":') + _rects(self.graph_buttons) + String(',"sheet_rows":') + _rects(self.sheet_rows) + String(',"sheet_buttons":') + _rects(self.sheet_buttons) + String(',"table_rows":') + _rects(self.table_rows) + String(',"table_buttons":') + _rects(self.table_buttons) + String(',"text":') + _rects(self.text_rects) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])
