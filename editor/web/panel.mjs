@@ -148,6 +148,7 @@ export function mountPanel({ game, canvas }) {
     });
     cells[MASS].b.hidden = s.static;
     noMass.hidden = !s.static;
+    setText(noMass, s.fields[3].lo === s.fields[3].hi ? "靜態沒有質量" : "部分是靜態");
     const k = s.fields[3], same = k.lo === k.hi;
     isStatic.classList.toggle("on", same && k.lo === 1);
     isDynamic.classList.toggle("on", same && k.lo === 0);

@@ -1120,7 +1120,7 @@ def multi_select(mut c: Check) raises:
     r.frames(2)
     c.ok(drawn_has(r, "已選 " + String(n) + " 個"), "the panel's title: 已選 " + String(n) + " 個")
     c.ok(drawn_has(r, "不一") and drawn_has(r, "每個都一起加減"), "x differs across the selection: 不一 and the range")
-    c.ok(drawn_has(r, "靜態沒有質量") and r.mode.pin_rects[4].w == 0, "the ground is static: no mass cell")
+    c.ok(drawn_has(r, "部分是靜態") and r.mode.pin_rects[4].w == 0, "the ground is static, the rest is not: the mass cell says so and changes nothing")
     # step 0.1, then + on x: each body 0.1 further
     var s0 = scene_hash(r.mode.ed)
     var xs = List[Float64]()
