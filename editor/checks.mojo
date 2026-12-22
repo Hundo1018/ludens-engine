@@ -18,6 +18,7 @@ unreachable lines and missing keys are not reported here; `ludens check` on the 
 
 Standard library, ludens-core and the editor's own modules."""
 from editor.command import StandardGraphs
+from editor.graph_view import problem_words
 from editor.scene_text import scene_asset_rows, sheet_with_handles
 from editor.state import Editor, sheet_lines
 from editor.table_edit import TableView
@@ -48,7 +49,7 @@ struct SceneIssue(Copyable, Movable):
     var entry: String
     var field: String
     var fix: String  # a command line that repairs it; empty when there is none
-    var fix_label: String
+    var fix_label: String  # what the fix does, on its button
 
     @staticmethod
     def at(severity: Int, go: Int, text: String) -> Self:
@@ -72,11 +73,11 @@ def _sheet_issues(ed: Editor, mut out: List[SceneIssue]):
                 pass
             if idx >= 0 and idx < n:
                 continue
-            var why = "指向的物體已刪掉" if word == "@-1" else word + " 不是這個場景的物體（共 " + String(n) + " 個）"
+            var why = "指向的物件已刪除" if word == "@-1" else "沒有物件 " + word
             var s = SceneIssue.at(CHECK_ERROR, GO_SHEET, "事件表第 " + String(i + 1) + " 行：" + why)
             s.line = i
             s.fix = "sheet_delete " + String(i)
-            s.fix_label = "刪掉這一行"
+            s.fix_label = "刪除"
             out.append(s^)
             break
 
@@ -97,13 +98,14 @@ def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
             var what: String
             if d.kind == Issue.no_end:
                 sev = CHECK_ERROR
-                what = "從這裡走不到對話結束"
+                what = "走不到對話結束"
             elif d.kind == Issue.stuck:
                 sev = CHECK_ERROR
-                what = "選項都有條件，條件都不成立時玩家會卡住"
+                what = "選項全都有條件，玩家可能卡住"
             elif d.kind == Issue.unknown_var:
                 sev = CHECK_WARNING
-                what = "條件讀的旗標沒有任何地方設定（" + d.detail + "）"
+                var parts = d.detail.split("`")  # choice 0 tests `gold`, which nothing sets
+                what = "變數 " + String(parts[1]) + " 沒有設定過" if len(parts) > 2 else d.detail.copy()
             else:
                 continue
             var line = script.lines[d.node].line_no if d.node >= 0 and d.node < len(script.lines) else -1
@@ -111,7 +113,7 @@ def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
             s.line = line
             out.append(s^)
     except e:
-        var s = SceneIssue.at(CHECK_ERROR, GO_DIALOGUE, "對話讀不進來：" + String(e))
+        var s = SceneIssue.at(CHECK_ERROR, GO_DIALOGUE, "對話無法解析：" + String(e))
         out.append(s^)
 
 
@@ -120,15 +122,38 @@ def _graph_issues(ed: Editor, mut out: List[SceneIssue]):
         return
     try:
         for msg in StandardGraphs.problems(ed.graph):
-            out.append(SceneIssue.at(CHECK_ERROR, GO_GRAPH, "節點圖 " + ed.graph.name + "：" + msg))
+            out.append(SceneIssue.at(CHECK_ERROR, GO_GRAPH, "節點圖 " + ed.graph.name + "：" + problem_words(ed.graph, msg)))
     except e:
         out.append(SceneIssue.at(CHECK_ERROR, GO_GRAPH, "節點圖 " + ed.graph.name + "：" + String(e)))
 
 
-def _reason(msg: String) -> String:
-    """`ludens check`'s message without its `file:line: table.entry.field: ` prefix: the row already names the cell."""
+def table_reason(msg: String) -> String:
+    """`ludens check`'s message as the pages say it: without its `file:line: table.entry.field: ` prefix (the row already
+    names the cell) and in the pages' language. A message this does not know stays as it is."""
     var at = msg.rfind(": ").or_else(-1)
-    return String(msg[byte=at + 2:]) if at >= 0 else msg
+    if "is not one of: " in msg:  # the list of names follows a colon of its own
+        at = String(msg[byte = : msg.find("is not one of: ").or_else(-1)]).rfind(": ").or_else(-1)
+    var m = String(msg[byte = at + 2 :]) if at >= 0 else msg
+    var ends = [" is above the maximum ", " is below the minimum ", " is not one of: "]
+    var says = [" 超過上限 ", " 低於下限 ", " 不在可選的值裡："]
+    for i in range(3):
+        var k = m.find(ends[i]).or_else(-1)
+        if k >= 0:
+            return String(m[byte=:k]).replace("`", "") + says[i] + String(m[byte = k + ends[i].byte_length() :])
+    var tails = [" is not a whole number", " is not a number", " is not a boolean (true or false)", " is not a string: it needs double quotes"]
+    var tail_says = [" 不是整數", " 不是數字", " 不是 true 或 false", " 不是文字，要加雙引號"]
+    for i in range(4):
+        var k = m.find(tails[i]).or_else(-1)
+        if k >= 0:
+            return String(m[byte=:k]).replace("`", "") + tail_says[i]
+    var k = m.find(" is not an entry of table ").or_else(-1)
+    if k >= 0:
+        var rest = String(m[byte = k + 26 :])
+        var end = rest.find(" (").or_else(-1)
+        return "資料表 " + String(rest[byte = : end if end >= 0 else rest.byte_length()]).replace("`", "") + " 沒有 " + String(m[byte=:k]).replace("`", "")
+    if "not optional" in m:
+        return "不可空白"
+    return m
 
 
 def _table_issues(ed: Editor, views: List[TableView], mut out: List[SceneIssue]):
@@ -140,7 +165,7 @@ def _table_issues(ed: Editor, views: List[TableView], mut out: List[SceneIssue])
                 ref c = v.cells[e * nf + f]
                 if c.error.byte_length() == 0:
                     continue
-                var s = SceneIssue.at(CHECK_ERROR, GO_TABLE, "資料表 " + v.name + " " + v.ids[e] + "." + v.schema.fields[f].name + "：" + _reason(c.error))
+                var s = SceneIssue.at(CHECK_ERROR, GO_TABLE, "資料表 " + v.name + " " + v.ids[e] + "." + v.schema.fields[f].name + "：" + table_reason(c.error))
                 s.table = t
                 s.entry = v.ids[e]
                 s.field = v.schema.fields[f].name
@@ -160,7 +185,7 @@ def _asset_issues(ed: Editor, mut out: List[SceneIssue]):
             var what = String()
             var sev = CHECK_ERROR
             if ed.shelf.find(path) < 0:
-                what = "沒有載入 " + path + "，無法檢查（在素材頁匯入它）"
+                what = "沒有載入 " + path
                 sev = CHECK_WARNING
             else:
                 var e = ed.shelf.entry(path)
@@ -171,7 +196,7 @@ def _asset_issues(ed: Editor, mut out: List[SceneIssue]):
                 s.entry = path
                 out.append(s^)
     except e:
-        out.append(SceneIssue.at(CHECK_ERROR, GO_ASSET, "素材列讀不進來：" + String(e)))
+        out.append(SceneIssue.at(CHECK_ERROR, GO_ASSET, "素材列無法解析：" + String(e)))
 
 
 def table_views(ed: Editor) -> List[TableView]:
@@ -213,3 +238,37 @@ def error_count(issues: List[SceneIssue]) -> Int:
         if s.severity == CHECK_ERROR:
             n += 1
     return n
+
+
+def group_issues(issues: List[SceneIssue]) -> List[SceneIssue]:
+    """The page's rows: the cells of one table column with the same kind of problem are one row with their count, which
+    opens the first of them. `ludens check` lists every cell."""
+    var out = List[SceneIssue]()
+    var counts = List[Int]()
+    for s in issues:
+        var at = -1
+        if s.go == GO_TABLE and s.field.byte_length() > 0:
+            for i in range(len(out)):
+                if out[i].go == GO_TABLE and out[i].table == s.table and out[i].field == s.field and _problem(out[i].text) == _problem(s.text):
+                    at = i
+                    break
+        if at >= 0:
+            counts[at] += 1
+        else:
+            out.append(s.copy())
+            counts.append(1)
+    for i in range(len(out)):
+        if counts[i] > 1:
+            var t = out[i].text
+            var cell = String(t[byte = : t.find("." + out[i].field)])
+            var name = String(cell[byte = : cell.rfind(" ").or_else(-1)])
+            var p = _problem(t)
+            out[i].text = String(name) + " 的 " + out[i].field + " 有 " + String(counts[i]) + " 格" + String(p.strip())
+    return out^
+
+
+def _problem(text: String) -> String:
+    """「超過上限 100」 of 「資料表 weapons w001.damage：250 超過上限 100」: the reason without the value."""
+    var r = String(text[byte = text.find("：").or_else(-1) + 3 :]) if "：" in text else text
+    var at = r.find(" ").or_else(-1)
+    return String(r[byte=at:]) if at >= 0 else r

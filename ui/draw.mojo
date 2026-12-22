@@ -1,7 +1,7 @@
 """The draw list: what the widgets produce and a renderer consumes (ludens-engine #17).
 
 A flat list of commands (fill a rectangle, stroke one, draw a text run, draw an image or a nine-slice panel from the
-host's image atlas (#210, ui/image.mojo), push / pop a clip). It holds no GPU object
+host's image atlas (#210, ui/image.mojo), a line at any angle, push / pop a clip, start a layer). It holds no GPU object
 and no font, so the widgets can be tested without a device and the same list can be drawn by wgpu, by a software
 rasterizer or compared as a hash. `DrawList.hash()` is over every field of every command in order: two frames that
 draw the same thing hash the same, and any change (a colour, a position, a character) changes it."""
@@ -14,6 +14,8 @@ comptime CMD_CLIP_PUSH = 3
 comptime CMD_CLIP_POP = 4
 comptime CMD_IMAGE = 5  # an image of the host's ImageAtlas (ui/image.mojo), or part of one
 comptime CMD_NINE = 6  # a nine-slice panel from an image
+comptime CMD_LAYER = 7  # what follows is drawn over everything before it, text included
+comptime CMD_LINE = 8  # a straight line at any angle, textured with an image of its cross-section
 
 
 @fieldwise_init
@@ -135,6 +137,36 @@ struct DrawList(Movable):
         stretched (mode 0) or repeated (mode 1, NINE_TILE)."""
         self.cmds.append(DrawCmd(CMD_NINE, self._at(r), tint, 0, String(), image_id, Rect(0, 0, 1, 1), insets, mode))
 
+    def round_fill(mut self, r: Rect, radius: Float32, c: Color, disc: Int):
+        """`r` filled with corners of `radius` pixels. `disc` is the id of an image of a white disc that touches its
+        frame's four edges: each corner is a quarter of it, and the straight parts are its centre, so the whole shape is
+        images (one draw range) and its edge is as smooth as the disc's. Without a disc (`disc` < 0) or a radius: `fill`."""
+        var q = min(radius, min(r.w, r.h) / 2)
+        if disc < 0 or not (q > 0):
+            self.fill(r, c)
+            return
+        var mid = Rect(0.5, 0.5, 0, 0)  # the disc's centre: solid white
+        var ys = [r.y, r.y + r.h - q]
+        var xs = [r.x, r.x + r.w - q]
+        for j in range(2):
+            for i in range(2):
+                self.image(Rect(xs[i], ys[j], q, q), disc, c, Rect(0.5 * Float32(i), 0.5 * Float32(j), 0.5, 0.5))
+            if r.w > 2 * q:
+                self.image(Rect(r.x + q, ys[j], r.w - 2 * q, q), disc, c, mid)
+        if r.h > 2 * q:
+            self.image(Rect(r.x, r.y + q, r.w, r.h - 2 * q), disc, c, mid)
+
+    def line(mut self, x0: Float32, y0: Float32, x1: Float32, y1: Float32, width: Float32, c: Color, image_id: Int):
+        """A straight line `width` pixels thick between two points, at any angle. Image `image_id` is its cross-section: four
+        texels from top to bottom, clear, solid, solid, clear, so the edges are smooth. The command's rectangle holds the
+        first point and the vector to the second."""
+        self.cmds.append(DrawCmd(CMD_LINE, self._at(Rect(x0, y0, x1 - x0, y1 - y0)), c, width, String(), image_id))
+
+    def layer(mut self):
+        """Everything appended from now on is drawn over everything before it. Within a layer text is drawn last (over
+        every rectangle and image), so a menu over a panel with text needs a layer of its own."""
+        self.cmds.append(DrawCmd(CMD_LAYER, Rect(0, 0, 0, 0), Color(0, 0, 0, 0), 0, String()))
+
     def push_clip(mut self, r: Rect):
         self.cmds.append(DrawCmd(CMD_CLIP_PUSH, self._at(r), Color(0, 0, 0, 0), 0, String()))
 
@@ -188,7 +220,7 @@ struct DrawList(Movable):
                 h = _mix(h, UInt64(st.shadow_color.g.to_bits()))
                 h = _mix(h, UInt64(st.shadow_color.b.to_bits()))
                 h = _mix(h, UInt64(st.shadow_color.a.to_bits()))
-            if c.kind == CMD_IMAGE or c.kind == CMD_NINE:  # only the new kinds: older lists keep their hashes
+            if c.kind == CMD_IMAGE or c.kind == CMD_NINE or c.kind == CMD_LINE:  # only the new kinds: older lists keep their hashes
                 h = _mix(h, UInt64(c.image))
                 h = _mix(h, UInt64(c.src.x.to_bits()))
                 h = _mix(h, UInt64(c.src.y.to_bits()))

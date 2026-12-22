@@ -13,7 +13,8 @@ comptime MAT_PBR = 4  # metallic-roughness: the item's roughness and metallic, G
 
 
 struct DrawItem(Copyable, Movable):
-    """One thing to draw: a box (kind 0) or a sphere (kind 1, radius in half[0]).
+    """One thing to draw: a box (kind 0), a sphere (kind 1, radius in half[0]) or a capsule (kind 2, along its own y: radius in
+    half[0], half the distance between the two centres in half[1]).
 
     mesh_id >= 0 draws an indexed mesh from the mesh registry instead of the primitive path (step 5, PR A);
     -1 keeps the primitive path, so existing producers are unchanged. pose_id and material are read by the

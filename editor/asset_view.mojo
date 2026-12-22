@@ -87,14 +87,14 @@ def asset_view(e: AssetEntry, source: List[UInt8], settings: String) -> AssetVie
             else:
                 var info = check_mp3(a) if p.endswith(".mp3") else check_flac(a)
                 var secs = Float64(info.frames) / Float64(max(info.rate, 1))
-                v.lines.append(String(info.rate) + " Hz · " + String(info.channels) + " 聲道 · " + String(Float64(Int(secs * 100.0)) / 100.0) + " 秒 · 原檔照存，播放時串流")
+                v.lines.append(String(info.rate) + " Hz · " + String(info.channels) + " 聲道 · " + String(Float64(Int(secs * 100.0)) / 100.0) + " 秒 · 串流")
         except err:
             v.lines.append(String(err))
     elif kind == KIND_SIM:
         try:
             if e.path.lower().endswith(".cap"):
                 var ci = check_capture(a)
-                v.lines.append("物理錄製：" + String(ci.frames) + " 幀，每 " + String(ci.key_every) + " 幀一個關鍵幀")
+                v.lines.append("物理錄製 · " + String(ci.frames) + " 幀 · 關鍵幀間隔 " + String(ci.key_every))
             else:
                 var pv = sim_preview(e.path, source, settings, 0)
                 for l in pv.text.split("\n"):

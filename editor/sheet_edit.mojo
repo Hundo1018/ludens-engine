@@ -241,16 +241,8 @@ def sheet_event_count(text: String) -> Int:
     return n
 
 
-def sheet_machine_count(text: String) -> Int:
-    var n = 0
-    for l in sheet_lines(text):
-        if is_machine(l):
-            n += 1
-    return n
-
-
 def sheet_templates(conditions: Bool) -> List[String]:
-    """Lines worth adding (the page's 加條件 / 加動作 lists): each parses as it stands; the rest of the line is edited in its field."""
+    """Lines worth adding (the page's 新增條件 / 新增動作 lists): each parses as it stands; the rest of the line is edited in its field."""
     var out = List[String]()
     if conditions:
         out.append("tick_mod 30")

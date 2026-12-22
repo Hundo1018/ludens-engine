@@ -82,6 +82,7 @@ struct SpriteAtlas(Copyable, Movable):
     var frames: List[AtlasFrame]
     var anims: List[AtlasAnim]
     var pixels: List[UInt8]  # RGBA8, width * height * 4
+    var linear: Bool  # smooth art: the HUD samples it filtered (`GameMode.hud_images`); False, the default, keeps pixel art sharp
     var normals: List[UInt8]  # the normal map page, width * height * 4, or empty: no normal map
 
     def __init__(out self, width: Int, height: Int):
@@ -92,6 +93,7 @@ struct SpriteAtlas(Copyable, Movable):
         self.anims = List[AtlasAnim]()
         self.pixels = List[UInt8](length=width * height * 4, fill=0)
         self.normals = List[UInt8]()
+        self.linear = False
 
     def has_normals(self) -> Bool:
         return len(self.normals) == len(self.pixels) and len(self.normals) > 0

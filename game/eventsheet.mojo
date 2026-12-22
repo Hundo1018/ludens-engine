@@ -33,6 +33,9 @@ A sheet is text, one block per event:
       go angry phase2 when var hp < 50     (any condition of the table above, `in` included)
       go angry patrol when on calm
 
+`Sheet.hit(line)` says whether a sheet line ran in the latest step (an `event` header whose conditions held, a `go`
+line whose transition was taken): the editor stops play on it (a breakpoint).
+
 An event runs when all its `when` lines hold (none = always). The tables of conditions and actions are fixed: each
 action is one call on `EmbedWorld` or on the sheet's own variables, and a sheet has no other way out (no host calls, no
 files, no network), which is what lets it ship in a game that must not download code. `sound` is no exception: it only
@@ -98,6 +101,7 @@ struct Event(Copyable, Movable):
     var once: Bool
     var conds: List[Cond]
     var acts: List[Act]
+    var line: Int  # sheet line of the `event` header (1-based), for a breakpoint (`Sheet.hit`)
 
 
 @fieldwise_init
@@ -108,9 +112,10 @@ struct Machine(Copyable, Movable):
     var t_from: List[Int]
     var t_to: List[Int]
     var t_cond: List[Cond]
+    var t_line: List[Int]  # sheet line of each transition (1-based)
     var current: Int  # index into states
     var changed_tick: Int  # the tick of the latest transition or `enter`, -1 = none yet
-    var last_go: Int  # the transition taken in the latest tick that took one, -1 = none
+    var last_go: Optional[Int]  # the transition taken in the latest tick that took one
 
     def state_index(self, name: String) -> Optional[Int]:
         for i in range(len(self.states)):
@@ -245,7 +250,7 @@ struct Sheet(Copyable, Movable):
                             k += 2
                         else:
                             raise Error("unexpected `" + w[k] + "` after the event id")
-                    s.events.append(Event(id, parent, once, List[Cond](), List[Act]()))
+                    s.events.append(Event(id, parent, once, List[Cond](), List[Act](), ln + 1))
                     cur = len(s.events) - 1
                     mcur = -1
                 elif w[0] == "machine":
@@ -254,7 +259,7 @@ struct Sheet(Copyable, Movable):
                     for m in s.machines:
                         if m.name == w[1]:
                             raise Error("machine " + w[1] + " is defined twice")
-                    s.machines.append(Machine(w[1], List[String](), List[Int](), List[Int](), List[Cond](), 0, -1, -1))
+                    s.machines.append(Machine(w[1], List[String](), List[Int](), List[Int](), List[Cond](), List[Int](), 0, -1, None))
                     mcur = len(s.machines) - 1
                     cur = -1
                 elif w[0] == "state":
@@ -285,6 +290,7 @@ struct Sheet(Copyable, Movable):
                     s.machines[mcur].t_from.append(fi)
                     s.machines[mcur].t_to.append(ti)
                     s.machines[mcur].t_cond.append(c^)
+                    s.machines[mcur].t_line.append(ln + 1)
                 elif w[0] == "when" or w[0] == "do":
                     if cur < 0:
                         raise Error("`" + w[0] + "` before any `event`" if mcur < 0 else "`" + w[0] + "` inside a machine (a machine has `state` and `go` lines)")
@@ -470,6 +476,23 @@ struct Sheet(Copyable, Movable):
         self.next_scene = String()
         return out^
 
+    def hit(self, line: Int) -> Bool:
+        """Whether sheet line `line` (1-based) ran in the latest `step`: the `event` header of an event whose conditions
+        held, or a `go` line whose transition was taken. A debugger stops play on it (a breakpoint); any other line never
+        hits."""
+        if self.tick == 0:
+            return False
+        for i in range(len(self.events)):
+            if self.events[i].line == line:
+                return self.ran[i]
+        for m in self.machines:
+            if m.changed_tick != self.tick - 1:
+                continue
+            if case .some(t) = m.last_go:
+                if m.t_line[t] == line:
+                    return True
+        return False
+
     def get(self, name: String) -> Int:
         for i in range(len(self.var_names)):
             if self.var_names[i] == name:
@@ -594,7 +617,7 @@ struct Sheet(Copyable, Movable):
                         if self.machines[mi].current != to:
                             self.machines[mi].current = to
                             self.machines[mi].changed_tick = self.tick
-                            self.machines[mi].last_go = -1
+                            self.machines[mi].last_go = None
         for m in range(len(self.machines)):
             var cur = self.machines[m].current
             for t in range(len(self.machines[m].t_from)):

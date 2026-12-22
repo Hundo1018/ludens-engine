@@ -38,9 +38,25 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     _ = w.add_box(Vec3(0.0, -10.0, 0.0, 0.0), Vec3(20.0, 0.5, 20.0, 0.0), 0.0, True)
     var ball = w.add_sphere(Vec3(0.0, 2.0, 0.0, 0.0), 0.3, 1.0, False)
     var crate = w.add_box(Vec3(3.0, 5.0, 0.0, 0.0), Vec3(0.4, 0.4, 0.4, 0.0), 1.0, False)
-    var sheet = Sheet.parse(String(SHEET).replace("BALL", String(ball)).replace("CRATE", String(crate)))
-    for _ in range(300):
+    var text = String(SHEET).replace("BALL", String(ball)).replace("CRATE", String(crate))
+    var sheet = Sheet.parse(text)
+    var go_line = 0  # breakpoints (step 12c): where `Sheet.hit` says a `go` line and an `event` header ran
+    var ev_line = 0
+    var ln = 0
+    for l in text.split("\n"):
+        ln += 1
+        if l.startswith("go angry done"):
+            go_line = ln
+        elif l.startswith("event 3"):
+            ev_line = ln
+    var go_tick = -1
+    var ev_tick = -1
+    for t in range(300):
         sheet.step(w)
+        if go_tick < 0 and sheet.hit(go_line):
+            go_tick = t
+        if ev_tick < 0 and sheet.hit(ev_line):
+            ev_tick = t
         for _ in range(w.ticks_due(1.0 / 60.0)):
             w.physics_tick()
     res[unsafe_offset=0] = w.hash()
@@ -50,6 +66,8 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     var m = sheet.machine("mood")
     res[unsafe_offset=4] = UInt64(sheet.machines[m].current)
     res[unsafe_offset=5] = UInt64(sheet.machines[m].changed_tick)
+    res[unsafe_offset=6] = UInt64(go_tick + 1)  # 0 = never
+    res[unsafe_offset=7] = UInt64(ev_tick + 1)
 
 
 @export
@@ -63,6 +81,6 @@ def sheet_parity_run(out_ptr: UInt64) abi("C") -> Int32:
 
 
 def main() raises:
-    var buf = List[UInt64](length=6, fill=0)
+    var buf = List[UInt64](length=8, fill=0)
     run(Pointer[UInt64, MutAnyOrigin](unsafe_from_address=Int(buf.unsafe_ptr())))
-    print("hash", buf[0], "kicks", buf[1], "fell", buf[2], "cut", buf[3], "state", buf[4], "since", buf[5])
+    print("hash", buf[0], "kicks", buf[1], "fell", buf[2], "cut", buf[3], "state", buf[4], "since", buf[5], "go_hit", buf[6], "event_hit", buf[7])

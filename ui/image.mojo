@@ -14,6 +14,7 @@ the clip rectangle on the CPU with its texture coordinates cut by the same fract
 Vertex format: 8 floats, x y u v r g b a; u, v are normalised page coordinates."""
 from ui.draw import Color
 from ui.geom import Insets, Rect
+from std.math import sqrt
 
 comptime IMAGE_VERT_FLOATS = 8
 comptime NINE_STRETCH = 0
@@ -99,6 +100,46 @@ def image_quad(
     _v(out, x1, y0, a1, b0, tint)
     _v(out, x1, y1, a1, b1, tint)
     _v(out, x0, y1, a0, b1, tint)
+    return 6
+
+
+def image_line(
+    mut out: List[Float32], v: Rect, atlas: ImageAtlas, id: Int, width: Float32, tint: Color, clip: Rect, clipped: Bool,
+) -> Int:
+    """A line from (v.x, v.y) along (v.w, v.h) as one quad turned to its direction, `width` pixels thick; image `id` is its
+    cross-section (`DrawList.line`). The line is cut where its middle leaves `clip`. Returns the vertices written (0 or 6)."""
+    var t0 = Float32(0)
+    var t1 = Float32(1)
+    if clipped:  # Liang-Barsky
+        var p = [-v.w, v.w, -v.h, v.h]
+        var q = [v.x - clip.x, clip.x + clip.w - v.x, v.y - clip.y, clip.y + clip.h - v.y]
+        for i in range(4):
+            if p[i] == 0:
+                if q[i] < 0:
+                    return 0
+            elif p[i] < 0:
+                t0 = max(t0, q[i] / p[i])
+            else:
+                t1 = min(t1, q[i] / p[i])
+    var length = sqrt(v.w * v.w + v.h * v.h)
+    if not (length > 0) or not (t1 > t0) or not (width > 0):
+        return 0
+    var x0 = v.x + v.w * t0
+    var y0 = v.y + v.h * t0
+    var x1 = v.x + v.w * t1
+    var y1 = v.y + v.h * t1
+    var nx = -v.h / length * width  # the image's outer texels are clear: twice the width from edge to edge
+    var ny = v.w / length * width
+    var r = atlas.rects[id]
+    var u = (r.x + r.w / 2) / Float32(atlas.page_w)
+    var top = r.y / Float32(atlas.page_h)
+    var low = (r.y + r.h) / Float32(atlas.page_h)
+    _v(out, x0 + nx, y0 + ny, u, top, tint)
+    _v(out, x1 + nx, y1 + ny, u, top, tint)
+    _v(out, x0 - nx, y0 - ny, u, low, tint)
+    _v(out, x1 + nx, y1 + ny, u, top, tint)
+    _v(out, x1 - nx, y1 - ny, u, low, tint)
+    _v(out, x0 - nx, y0 - ny, u, low, tint)
     return 6
 
 

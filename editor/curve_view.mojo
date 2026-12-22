@@ -3,8 +3,8 @@ on a phone in landscape, and the map between the plot and the world. Nothing her
 tests/editor_curve_view.mojo can lay out any size and any curve.
 
 The plot is a top-down view: world x to the right, world z down. y is not drawn; the page shows it as a number and
-nudges it with buttons. Every move a finger can make has a button that does the same without dragging: 前一點 / 後一點
-choose a point, 軸 chooses x, y or z, and - / + move the chosen point by `STEPS[step]` metres along that axis.
+nudges it with buttons. A tap chooses a point; a move also has buttons that need no drag: a tap on x, y or z chooses the
+value, and the one - and + move the point by the chosen step along that axis.
 
 Sizes are in dp (`k` window pixels each): a button is at least `BUTTON_DP` tall and wide (the 55 CSS px target of
 ludens-engine #19), a control point is drawn `POINT_DP` square and picked within `PICK_DP` of its centre."""
@@ -12,8 +12,8 @@ from geometry.vec import Real, Vec3
 from ui.geom import Rect
 
 comptime BUTTON_DP = Float32(56)  # the smallest button, wide or tall
+comptime BAR_DP = Float32(64)  # -, the value, +, the step, under a thin line
 comptime GAP_DP = Float32(6)
-comptime LABEL_DP = Float32(26)  # the line of numbers above the plot
 comptime POINT_DP = Float32(24)  # a control point as drawn
 comptime PICK_DP = Float32(28)  # a finger within this of a point's centre picks it (a 56 dp target)
 comptime MIN_PLOT_DP = Float32(60)  # a plot shorter than this is not worth drawing
@@ -27,12 +27,12 @@ comptime STEP_COUNT = 3
 
 
 def step_metres(i: Int) -> Real:
-    """The nudge sizes, finest first: 0.1 m, 0.5 m, 2 m."""
+    """The nudge sizes, coarsest first as on the 屬性 page: 1 m, 0.5 m, 0.1 m."""
     if i == 0:
-        return Real(0.1)
+        return Real(1.0)
     if i == 1:
         return Real(0.5)
-    return Real(2.0)
+    return Real(0.1)
 
 
 def axis_name(a: Int) -> String:
@@ -45,44 +45,30 @@ def axis_name(a: Int) -> String:
 
 @fieldwise_init
 struct CurvePage(Copyable, Movable):
-    """The page's rectangles, from the panel's content area."""
-    var label: Rect
+    """The page's rectangles, from the panel's content area. `add` and `remove` are the page's head buttons: the page sets
+    them."""
     var plot: Rect
-    var prev: Rect
-    var next: Rect
     var add: Rect
     var remove: Rect
-    var axis: Rect
-    var minus: Rect
-    var plus: Rect
-    var step: Rect
+    var cells: List[Rect]  # x, y, z of the chosen point
+    var bar: Rect  # changes one of them (`EditorMode._bar`)
     var fits: Bool  # False when the plot would be shorter than MIN_PLOT_DP: the buttons still show, the plot is left out
 
 
-def page_layout(c: Rect, k: Float32) -> CurvePage:
-    """The label on top, the plot under it, then two rows of four buttons filling the content's width."""
+def page_layout(c: Rect, k: Float32, empty: Bool = False) -> CurvePage:
+    """The plot, under it the chosen point's three values, then the bar. A curve without a point (`empty`) has no value to
+    show: the plot takes the whole page."""
     var gap = GAP_DP * k
     var bh = BUTTON_DP * k
-    var lh = LABEL_DP * k
-    var bw = (c.w - 3 * gap) / 4
-    var row2 = c.y + c.h - bh
-    var row1 = row2 - gap - bh
-    var plot_y = c.y + lh + gap
-    var plot_h = row1 - gap - plot_y
-    var fits = plot_h >= MIN_PLOT_DP * k and bw >= BUTTON_DP * k
-    return CurvePage(
-        Rect(c.x, c.y, c.w, lh),
-        Rect(c.x, plot_y, c.w, max(plot_h, Float32(0))),
-        Rect(c.x, row1, bw, bh),
-        Rect(c.x + (bw + gap), row1, bw, bh),
-        Rect(c.x + 2 * (bw + gap), row1, bw, bh),
-        Rect(c.x + 3 * (bw + gap), row1, bw, bh),
-        Rect(c.x, row2, bw, bh),
-        Rect(c.x + (bw + gap), row2, bw, bh),
-        Rect(c.x + 2 * (bw + gap), row2, bw, bh),
-        Rect(c.x + 3 * (bw + gap), row2, bw, bh),
-        fits,
-    )
+    var cw = (c.w - 2 * gap) / 3
+    var bar = Rect(c.x, c.y + c.h - BAR_DP * k, c.w, BAR_DP * k)
+    var row1 = bar.y - gap - bh
+    var plot_h = c.h if empty else row1 - gap - c.y
+    var fits = plot_h >= MIN_PLOT_DP * k and cw >= BUTTON_DP * k
+    var cells = List[Rect]()
+    for i in range(3):
+        cells.append(Rect(c.x + Float32(i) * (cw + gap), row1, cw, bh))
+    return CurvePage(Rect(c.x, c.y, c.w, max(plot_h, Float32(0))), Rect(0, 0, 0, 0), Rect(0, 0, 0, 0), cells^, bar, fits)
 
 
 @fieldwise_init
@@ -162,7 +148,7 @@ def nudged(p: Vec3, axis: Int, delta: Real) -> Vec3:
 
 
 def new_point(points: List[Vec3], after: Int) -> Tuple[Int, Vec3]:
-    """Where 加點 puts a point and its index: between the chosen point and the next one (their midpoint); after the last
+    """Where 新增點 puts a point and its index: between the chosen point and the next one (their midpoint); after the last
     point, one metre further along the last segment (+x when the curve has one point or none)."""
     var n = len(points)
     if n == 0:
