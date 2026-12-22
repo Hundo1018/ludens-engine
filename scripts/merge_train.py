@@ -107,6 +107,34 @@ def resolve_insertions(text):
     return "".join(out), bad
 
 
+SECTION = re.compile(r"^--- (\S+) ---$")
+
+
+def dedupe_sections(text):
+    """A .txt of `--- NAME ---` sections (ludens-core's golden) must have each name once; keeping both sides of a hunk
+    repeats a section both PRs added. Keeps the first copy (the train's own side). Returns (text, names whose copies
+    differed): which copy is right is known only after a test run, so those names are reported."""
+    out, seen, differ, name, start = [], {}, [], None, 0
+
+    def close():
+        body = "".join(out[start:]).rstrip()
+        if name in seen:
+            del out[start:]
+            if body != seen[name] and name not in differ:
+                differ.append(name)
+        elif name is not None:
+            seen[name] = body
+
+    for ln in text.splitlines(keepends=True):
+        m = SECTION.match(ln.rstrip("\r\n"))
+        if m:
+            close()
+            name, start = m.group(1), len(out)
+        out.append(ln)
+    close()
+    return "".join(out), differ
+
+
 CODE_EXT = (".c", ".h", ".cc", ".cpp", ".ts", ".js", ".mjs", ".mojo", ".py", ".rs", ".kt", ".java", ".gradle")
 PAIRS = ("{}", "[]", "()")
 
@@ -263,9 +291,14 @@ def selftest():
     check(bracket_problem("x.md", text, ours_f, base_f, theirs_f) is None, "only code files are counted")
     same, bad = resolve_insertions("<<<<<<< o\nimport a\n||||||| b\n=======\nimport a\n>>>>>>> t\n")
     check((same, bad) == ("import a\n", 0), "identical sides keep one copy")
+    # 2026-12-23: three PRs of one stack carried the same new golden sections; the union kept each three times.
+    a, b = "--- t/a ---\n1\n", "--- t/b ---\n2\n"
+    check(dedupe_sections(a + b + a + b) == (a + b, []), "a repeated section is kept once")
+    check(dedupe_sections(a + b + "--- t/a ---\n9\n") == (a + b, ["t/a"]), "a section with two versions is reported")
+    check(dedupe_sections("head\n" + a + b) == ("head\n" + a + b, []), "distinct sections stay")
     for f in fails:
         print("FAIL", f)
-    print(f"merge_train selftest: {7 - len(fails)} / 7")
+    print(f"merge_train selftest: {10 - len(fails)} / 10")
     return 1 if fails else 0
 
 
@@ -328,13 +361,16 @@ def build(a):
             if bad:
                 why.append(f"{f}: {bad} hunk(s) changed the same lines")
                 continue
+            differ = []
+            if f.endswith(".txt"):
+                new, differ = dedupe_sections(new)
             err = validate(f, new) or bracket_problem(f, new, *(stage_text(repo, k, f) for k in (2, 1, 3)))
             if err:
                 why.append(f"{f}: after keeping both sides: {err}")
                 continue
             open(fp, "w", encoding="utf-8").write(new)
             git(repo, "add", "--", f)
-            done.append(f)
+            done.append(f + (f" (sections with two versions, kept the train's: {', '.join(differ)})" if differ else ""))
         if why:
             git(repo, "merge", "--abort")
             stuck = [m for m in (k["pr"] for k in skipped) if git(

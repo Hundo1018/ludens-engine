@@ -48,7 +48,9 @@ python3 scripts/merge_train.py land   --slug Hundo1018/ludens-engine --branch fe
   bracket balance of a union, ours + theirs - base for `{}`, `[]` and `()`. Until 2026-12-15 the tool dropped the lines
   of theirs that ours already had, which deleted `}`, `return 0;` and blank lines from two C functions in
   `shell/native/w2c_host.c` (engine #384 and #386; the train did not compile). `merge_train.py --selftest`, run by
-  `lint`, covers both. A hunk where both sides changed the same lines is left alone: that PR, and
+  `lint`, covers both. In a `.txt` made of `--- NAME ---` sections (ludens-core's golden) a section both sides added is
+  kept once, the train's copy; if the two copies differ, `build` prints the name, because only the gate can tell which
+  one is right (core #296: 5 sections were kept three times each and the gate failed). A hunk where both sides changed the same lines is left alone: that PR, and
   every PR stacked on it, is skipped and listed with the file. Its thread merges `main` into it the next day, once.
 - `push` opens one PR for the train; its CI is the only full run. `land` merges it with a merge commit only when
   every check run succeeded (skipped counts as success).
