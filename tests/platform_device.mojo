@@ -6,25 +6,8 @@ reads that return 0 when nothing is new, the drop-and-count rules, one-shot user
 Standard library only: `pixi run -e wasm test-transport` builds and runs it with the other platform tests."""
 from platform.camera import MAX_CAMERA_DIM, MemoryCamera
 from platform.device import (
-    AVAIL_DENIED,
-    AVAIL_GRANTED,
-    AVAIL_PROMPT,
-    AVAIL_UNSUPPORTED,
-    DEV_BUSY,
-    DEV_CAMERA,
-    DEV_INVALID,
-    DEV_MICROPHONE,
-    DEV_MOTION,
-    DEV_NOT_GRANTED,
-    DEV_OK,
-    DEV_UNSUPPORTED,
-    KIND_DEV_CAMERA,
-    KIND_DEV_MIC,
-    KIND_DEV_PERMISSION,
-    KIND_DEV_POINTER,
-    KIND_DEV_SCREEN,
-    read_f32,
-    write_f32,
+    Availability, DEV_BUSY, Device, DEV_INVALID, DEV_NOT_GRANTED, DEV_OK, DEV_UNSUPPORTED, KIND_DEV_CAMERA,
+    KIND_DEV_MIC, KIND_DEV_PERMISSION, KIND_DEV_POINTER, KIND_DEV_SCREEN, read_f32, write_f32,
 )
 from platform.haptics import HAP_AMPLITUDE, HAP_RUMBLE, HAP_VIBRATE, MAX_PATTERN, MAX_VIBRATE_MS, MemoryHaptics, pack_wave
 from platform.microphone import MemoryMicrophone
@@ -32,20 +15,14 @@ from platform.motion import MOTION_ACCEL, MOTION_GYRO, MOTION_ORIENT, MemoryMoti
 from platform.packets import PACKET_HEADER, REQ_INVALID, REQ_QUEUED, STATUS_ERROR, STATUS_OK
 from platform.pointer_lock import MemoryPointerLock
 from platform.screen import (
+    Orientation,
+    ScreenOp,
     MemoryScreen,
-    ORIENT_ANY,
-    ORIENT_LANDSCAPE,
     SCREEN_CAP_FULLSCREEN,
     SCREEN_CAP_WAKE,
     SCREEN_F_FULLSCREEN,
     SCREEN_F_ORIENT,
     SCREEN_F_WAKE,
-    SCREEN_FULLSCREEN_ENTER,
-    SCREEN_FULLSCREEN_EXIT,
-    SCREEN_ORIENT_LOCK,
-    SCREEN_ORIENT_UNLOCK,
-    SCREEN_WAKE_OFF,
-    SCREEN_WAKE_ON,
 )
 
 
@@ -107,7 +84,7 @@ def u16s(values: List[Int]) -> List[UInt8]:
 def test_haptics(mut c: Check):
     print("Haptics")
     var h = MemoryHaptics()
-    c.check(h.availability() == AVAIL_GRANTED and h.capabilities() == (HAP_VIBRATE | HAP_RUMBLE), "phone with a gamepad: granted, vibrate and rumble")
+    c.check(h.availability() == Availability.granted and h.capabilities() == (HAP_VIBRATE | HAP_RUMBLE), "phone with a gamepad: granted, vibrate and rumble")
     c.check(h.vibrate(50) == DEV_OK and len(h.pattern) == 1 and h.pattern[0] == 50 and h.vibrations == 1, "vibrate(50) is a one-entry pattern [50]")
     c.check(h.vibrate(0) == DEV_INVALID and h.vibrate(MAX_VIBRATE_MS + 1) == DEV_INVALID and h.vibrate(-3) == DEV_INVALID, "vibrate(0), vibrate(5001), vibrate(-3) are DEV_INVALID")
     c.check(h.vibrate(MAX_VIBRATE_MS) == DEV_OK, "vibrate(5000) is the longest allowed")
@@ -128,7 +105,7 @@ def test_haptics(mut c: Check):
     c.check(ios.vibrate(10) == DEV_UNSUPPORTED and ios.vibrate_pattern(addr(p), 3) == DEV_UNSUPPORTED and ios.rumble(0, 1, 1, 10) == DEV_OK, "iOS Safari (no navigator.vibrate): vibrate is DEV_UNSUPPORTED")
     c.check(ios.vibrate(0) == DEV_UNSUPPORTED, "unsupported is reported before a bad argument")
     var none = MemoryHaptics(0)
-    c.check(none.availability() == AVAIL_UNSUPPORTED and none.cancel() == DEV_UNSUPPORTED and none.rumble(0, 1, 1, 10) == DEV_UNSUPPORTED, "no haptics at all: AVAIL_UNSUPPORTED, every call DEV_UNSUPPORTED")
+    c.check(none.availability() == Availability.unsupported and none.cancel() == DEV_UNSUPPORTED and none.rumble(0, 1, 1, 10) == DEV_UNSUPPORTED, "no haptics at all: unsupported, every call DEV_UNSUPPORTED")
     _ = len(p)
     _ = len(big)
     _ = len(long)
@@ -201,22 +178,22 @@ def test_motion(mut c: Check):
     c.check(read_f32(a, 0) == 0 and read_f32(a, 3) == 2 and read_f32(a, 6) == 0, "a device with only a gyroscope reports 0 for the other groups")
     c.check(gyro_only.capabilities() == MOTION_GYRO and (MOTION_ACCEL | MOTION_ORIENT) != 0, "capabilities names the groups present")
 
-    var ios = MemoryMotion(MOTION_ACCEL | MOTION_GYRO | MOTION_ORIENT, AVAIL_PROMPT, True)
-    c.check(ios.availability() == AVAIL_PROMPT and ios.start() == DEV_NOT_GRANTED, "iOS: AVAIL_PROMPT, start() before the permission is DEV_NOT_GRANTED (it never prompts)")
-    c.check(ios.request_permission(7) == REQ_QUEUED and ios.availability() == AVAIL_GRANTED, "the request is answered: granted")
+    var ios = MemoryMotion(MOTION_ACCEL | MOTION_GYRO | MOTION_ORIENT, Availability.prompt, True)
+    c.check(ios.availability() == Availability.prompt and ios.start() == DEV_NOT_GRANTED, "iOS: prompt, start() before the permission is DEV_NOT_GRANTED (it never prompts)")
+    c.check(ios.request_permission(7) == REQ_QUEUED and ios.availability() == Availability.granted, "the request is answered: granted")
     var rx = List[UInt8](length=32, fill=0)
     var p = Pkt(ios.poll(addr(rx), 32), rx)
-    c.check(p.is_(KIND_DEV_PERMISSION, 7, STATUS_OK) and len(p.payload) == 2 and Int(p.payload[0]) == DEV_MOTION and Int(p.payload[1]) == AVAIL_GRANTED, "result: KIND_DEV_PERMISSION, id 7, OK, payload [motion, granted]")
+    c.check(p.is_(KIND_DEV_PERMISSION, 7, STATUS_OK) and len(p.payload) == 2 and Int(p.payload[0]) == Device.motion.code() and Availability.from_code(Int(p.payload[1])) == Availability.granted, "result: KIND_DEV_PERMISSION, id 7, OK, payload [motion, granted]")
     c.check(ios.start() == DEV_OK, "start works after the grant")
-    var deny = MemoryMotion(MOTION_ACCEL, AVAIL_PROMPT, False)
+    var deny = MemoryMotion(MOTION_ACCEL, Availability.prompt, False)
     _ = deny.request_permission(8)
     p = Pkt(deny.poll(addr(rx), 32), rx)
-    c.check(p.is_(KIND_DEV_PERMISSION, 8, STATUS_ERROR) and Int(p.payload[1]) == AVAIL_DENIED, "denied: STATUS_ERROR, payload says AVAIL_DENIED")
+    c.check(p.is_(KIND_DEV_PERMISSION, 8, STATUS_ERROR) and Availability.from_code(Int(p.payload[1])) == Availability.denied, "denied: STATUS_ERROR, payload says denied")
     c.check(deny.start() == DEV_NOT_GRANTED and deny.gate.asked == 1, "start after a denial is DEV_NOT_GRANTED")
     _ = deny.request_permission(9)
     c.check(deny.gate.asked == 1, "a second request does not ask the user again")
     var none = MemoryMotion(0)
-    c.check(none.availability() == AVAIL_UNSUPPORTED and none.start() == DEV_UNSUPPORTED, "no sensors (or an insecure page): AVAIL_UNSUPPORTED, start is DEV_UNSUPPORTED")
+    c.check(none.availability() == Availability.unsupported and none.start() == DEV_UNSUPPORTED, "no sensors (or an insecure page): unsupported, start is DEV_UNSUPPORTED")
     _ = len(buf)
     _ = len(rx)
 
@@ -225,46 +202,46 @@ def test_screen(mut c: Check):
     print("Screen")
     var s = MemoryScreen()
     var rx = List[UInt8](length=32, fill=0)
-    c.check(s.request(1, SCREEN_FULLSCREEN_ENTER, 0) == REQ_QUEUED, "a fullscreen request is queued")
+    c.check(s.request(1, ScreenOp.fullscreen_enter()) == REQ_QUEUED, "a fullscreen request is queued")
     var p = Pkt(s.poll(addr(rx), 32), rx)
     c.check(p.is_(KIND_DEV_SCREEN, 1, STATUS_ERROR) and s.state() == 0, "without a tap the browser refuses fullscreen: STATUS_ERROR, state unchanged")
     s.grant_activation()
-    _ = s.request(2, SCREEN_FULLSCREEN_ENTER, 0)
+    _ = s.request(2, ScreenOp.fullscreen_enter())
     p = Pkt(s.poll(addr(rx), 32), rx)
-    c.check(p.is_(KIND_DEV_SCREEN, 2, STATUS_OK) and Int(p.payload[0]) == SCREEN_FULLSCREEN_ENTER and Int(p.payload[1]) == SCREEN_F_FULLSCREEN, "after a tap: OK, payload [op, flags = fullscreen]")
-    _ = s.request(3, SCREEN_FULLSCREEN_ENTER, 0)
+    c.check(p.is_(KIND_DEV_SCREEN, 2, STATUS_OK) and Int(p.payload[0]) == ScreenOp.fullscreen_enter().code() and Int(p.payload[1]) == SCREEN_F_FULLSCREEN, "after a tap: OK, payload [op, flags = fullscreen]")
+    _ = s.request(3, ScreenOp.fullscreen_enter())
     p = Pkt(s.poll(addr(rx), 32), rx)
     c.check(p.status == STATUS_ERROR, "the tap was used up by the first entry")
-    _ = s.request(4, SCREEN_ORIENT_LOCK, ORIENT_LANDSCAPE)
+    _ = s.request(4, ScreenOp.orient_lock(Orientation.landscape))
     p = Pkt(s.poll(addr(rx), 32), rx)
-    c.check(p.is_(KIND_DEV_SCREEN, 4, STATUS_OK) and s.state() == (SCREEN_F_FULLSCREEN | SCREEN_F_ORIENT) and s.orientation == ORIENT_LANDSCAPE, "orientation lock while fullscreen: OK, landscape")
-    _ = s.request(5, SCREEN_WAKE_ON, 0)
+    c.check(p.is_(KIND_DEV_SCREEN, 4, STATUS_OK) and s.state() == (SCREEN_F_FULLSCREEN | SCREEN_F_ORIENT) and s.orientation == Orientation.landscape, "orientation lock while fullscreen: OK, landscape")
+    _ = s.request(5, ScreenOp.wake_on())
     c.check(s.state() == (SCREEN_F_FULLSCREEN | SCREEN_F_ORIENT | SCREEN_F_WAKE), "wake lock adds its flag")
-    _ = s.request(6, SCREEN_FULLSCREEN_EXIT, 0)
-    c.check(s.state() == SCREEN_F_WAKE and s.orientation == 0, "leaving fullscreen releases the orientation lock and keeps the wake lock")
+    _ = s.request(6, ScreenOp.fullscreen_exit())
+    c.check(s.state() == SCREEN_F_WAKE and s.orientation is None, "leaving fullscreen releases the orientation lock and keeps the wake lock")
     var q = MemoryScreen()
-    _ = q.request(1, SCREEN_ORIENT_LOCK, ORIENT_ANY)
+    _ = q.request(1, ScreenOp.orient_lock(Orientation.any))
     p = Pkt(q.poll(addr(rx), 32), rx)
     c.check(p.status == STATUS_ERROR and q.state() == 0, "orientation lock outside fullscreen is refused")
     q.grant_activation()
-    _ = q.request(2, SCREEN_FULLSCREEN_ENTER, 0)
-    _ = q.request(3, SCREEN_ORIENT_LOCK, ORIENT_ANY)
-    _ = q.request(4, SCREEN_ORIENT_UNLOCK, 0)
+    _ = q.request(2, ScreenOp.fullscreen_enter())
+    _ = q.request(3, ScreenOp.orient_lock(Orientation.any))
+    _ = q.request(4, ScreenOp.orient_unlock())
     c.check(q.state() == SCREEN_F_FULLSCREEN, "unlock clears the orientation flag only")
-    _ = q.request(5, SCREEN_WAKE_ON, 0)
-    _ = q.request(6, SCREEN_WAKE_OFF, 0)
+    _ = q.request(5, ScreenOp.wake_on())
+    _ = q.request(6, ScreenOp.wake_off())
     c.check((q.state() & SCREEN_F_WAKE) == 0, "wake off clears the wake flag")
-    c.check(q.request(7, 0, 0) == DEV_INVALID and q.request(7, 7, 0) == DEV_INVALID and q.request(7, SCREEN_ORIENT_LOCK, 0) == DEV_INVALID and q.request(7, SCREEN_ORIENT_LOCK, 4) == DEV_INVALID, "op 0, op 7, orientation 0 and 4 are DEV_INVALID")
+    c.check(not ScreenOp.from_code(0, 0) and not ScreenOp.from_code(7, 0) and not ScreenOp.from_code(3, 0) and not ScreenOp.from_code(3, 4), "op 0, op 7, orientation 0 and 4 name no operation")
     var drained = 0
     while q.poll(addr(rx), 32) > 0:
         drained += 1
     c.check(drained == 5, "requests 2 to 6 queued 5 results; the four DEV_INVALID requests queued none")
     var nowake = MemoryScreen(SCREEN_CAP_FULLSCREEN)
-    c.check(nowake.request(1, SCREEN_WAKE_ON, 0) == DEV_UNSUPPORTED and nowake.poll(addr(rx), 32) == 0, "an op the platform lacks is DEV_UNSUPPORTED and queues nothing")
+    c.check(nowake.request(1, ScreenOp.wake_on()) == DEV_UNSUPPORTED and nowake.poll(addr(rx), 32) == 0, "an op the platform lacks is DEV_UNSUPPORTED and queues nothing")
     var tiny = MemoryScreen(SCREEN_CAP_WAKE)
-    c.check(tiny.request(1, SCREEN_FULLSCREEN_ENTER, 0) == DEV_UNSUPPORTED and tiny.availability() == AVAIL_GRANTED and MemoryScreen(0).availability() == AVAIL_UNSUPPORTED, "capabilities decide availability")
+    c.check(tiny.request(1, ScreenOp.fullscreen_enter()) == DEV_UNSUPPORTED and tiny.availability() == Availability.granted and MemoryScreen(0).availability() == Availability.unsupported, "capabilities decide availability")
     var small = MemoryScreen()
-    _ = small.request(77, SCREEN_WAKE_ON, 0)
+    _ = small.request(77, ScreenOp.wake_on())
     var tiny_buf = List[UInt8](length=4, fill=0)
     c.check(small.poll(addr(tiny_buf), 4) == -1 and small.dropped() == 1 and small.poll(addr(rx), 32) == 0, "a result larger than cap is -1 once and counted")
     _ = len(rx)
@@ -301,21 +278,21 @@ def test_pointer_lock(mut c: Check):
     k = Pkt(p.poll(addr(rx), 32), rx)
     c.check(k.is_(KIND_DEV_POINTER, 4, STATUS_OK) and Int(k.payload[0]) == 0 and not p.locked(), "an explicit release")
     var none = MemoryPointerLock(False)
-    c.check(none.availability() == AVAIL_UNSUPPORTED and none.request(1, True) == DEV_UNSUPPORTED, "no Pointer Lock API: DEV_UNSUPPORTED")
+    c.check(none.availability() == Availability.unsupported and none.request(1, True) == DEV_UNSUPPORTED, "no Pointer Lock API: DEV_UNSUPPORTED")
     _ = len(rx)
     _ = len(d)
 
 
 def test_camera(mut c: Check):
     print("Camera")
-    var cam = MemoryCamera(AVAIL_PROMPT)
+    var cam = MemoryCamera(Availability.prompt)
     var rx = List[UInt8](length=64, fill=0)
-    c.check(cam.availability() == AVAIL_PROMPT and cam.open(1, 0, 480) == DEV_INVALID and cam.open(1, 640, MAX_CAMERA_DIM + 1) == DEV_INVALID, "a size of 0 or over 4096 is DEV_INVALID before any prompt")
+    c.check(cam.availability() == Availability.prompt and cam.open(1, 0, 480) == DEV_INVALID and cam.open(1, 640, MAX_CAMERA_DIM + 1) == DEV_INVALID, "a size of 0 or over 4096 is DEV_INVALID before any prompt")
     c.check(cam.gate.asked == 0, "an invalid open does not show the prompt")
     c.check(cam.open(1, 1920, 1080) == REQ_QUEUED and cam.is_open(), "open(1920 x 1080) is queued")
     var p = Pkt(cam.poll(addr(rx), 64), rx)
     c.check(p.is_(KIND_DEV_CAMERA, 1, STATUS_OK) and len(p.payload) == 8 and p.u32_at(0) == 1280 and p.u32_at(4) == 720, "the result is the size the camera gave: 1280 x 720")
-    c.check(cam.frame_width() == 1280 and cam.frame_height() == 720 and cam.gate.asked == 1 and cam.availability() == AVAIL_GRANTED, "frame size, one prompt, state granted")
+    c.check(cam.frame_width() == 1280 and cam.frame_height() == 720 and cam.gate.asked == 1 and cam.availability() == Availability.granted, "frame size, one prompt, state granted")
     c.check(cam.open(2, 640, 480) == DEV_BUSY, "a second open is DEV_BUSY")
     cam.close()
     c.check(cam.open(3, 4, 3) == REQ_QUEUED and cam.gate.asked == 1, "open after close: no second prompt")
@@ -336,25 +313,25 @@ def test_camera(mut c: Check):
     cam.close()
     cam.push_frame(5)
     c.check(not cam.is_open() and cam.read_frame(f, len(frame)) == 0 and cam.frame_width() == 0, "a closed camera reads 0")
-    var denied = MemoryCamera(AVAIL_PROMPT, False)
+    var denied = MemoryCamera(Availability.prompt, False)
     _ = denied.open(5, 640, 480)
     p = Pkt(denied.poll(addr(rx), 64), rx)
-    c.check(p.is_(KIND_DEV_CAMERA, 5, STATUS_ERROR) and Int(p.payload[0]) == AVAIL_DENIED and not denied.is_open(), "the user says no: STATUS_ERROR with AVAIL_DENIED, camera stays closed")
+    c.check(p.is_(KIND_DEV_CAMERA, 5, STATUS_ERROR) and Availability.from_code(Int(p.payload[0])) == Availability.denied and not denied.is_open(), "the user says no: STATUS_ERROR with denied, camera stays closed")
     c.check(denied.open(6, 640, 480) == DEV_NOT_GRANTED and denied.poll(addr(rx), 64) == 0, "opening after a denial is DEV_NOT_GRANTED, without a prompt or packet")
     var none = MemoryCamera()
-    c.check(none.availability() == AVAIL_UNSUPPORTED and none.open(1, 640, 480) == DEV_UNSUPPORTED, "no camera: DEV_UNSUPPORTED")
+    c.check(none.availability() == Availability.unsupported and none.open(1, 640, 480) == DEV_UNSUPPORTED, "no camera: DEV_UNSUPPORTED")
     c.check(none.open(1, 0, 480) == DEV_UNSUPPORTED and denied.open(1, 0, 480) == DEV_NOT_GRANTED, "unsupported and denied are reported before a bad size")
-    var pre = MemoryCamera(AVAIL_PROMPT)
+    var pre = MemoryCamera(Availability.prompt)
     _ = pre.request_permission(11)
     p = Pkt(pre.poll(addr(rx), 64), rx)
-    c.check(p.is_(KIND_DEV_PERMISSION, 11, STATUS_OK) and Int(p.payload[0]) == DEV_CAMERA and pre.open(12, 640, 480) == REQ_QUEUED and pre.gate.asked == 1, "request_permission asks once; the later open does not ask again")
+    c.check(p.is_(KIND_DEV_PERMISSION, 11, STATUS_OK) and Int(p.payload[0]) == Device.camera.code() and pre.open(12, 640, 480) == REQ_QUEUED and pre.gate.asked == 1, "request_permission asks once; the later open does not ask again")
     _ = len(rx)
     _ = len(frame)
 
 
 def test_microphone(mut c: Check):
     print("Microphone")
-    var mic = MemoryMicrophone(AVAIL_PROMPT, True, 48000)
+    var mic = MemoryMicrophone(Availability.prompt, True, 48000)
     var rx = List[UInt8](length=64, fill=0)
     c.check(mic.open(1, 7999) == DEV_INVALID and mic.open(1, 192001) == DEV_INVALID and mic.gate.asked == 0, "7999 Hz and 192001 Hz are DEV_INVALID, without a prompt")
     c.check(mic.open(1, 44100) == REQ_QUEUED, "open(44100)")
@@ -382,14 +359,14 @@ def test_microphone(mut c: Check):
     mic.close()
     mic.push(data)
     c.check(not mic.is_open() and mic.read(o, 4) == 0 and mic.sample_rate() == 0, "closed: nothing is kept or read")
-    var denied = MemoryMicrophone(AVAIL_PROMPT, False)
+    var denied = MemoryMicrophone(Availability.prompt, False)
     _ = denied.open(3, 16000)
     p = Pkt(denied.poll(addr(rx), 64), rx)
-    c.check(p.is_(KIND_DEV_MIC, 3, STATUS_ERROR) and Int(p.payload[0]) == AVAIL_DENIED and denied.open(4, 16000) == DEV_NOT_GRANTED, "denied: STATUS_ERROR, and later opens are DEV_NOT_GRANTED")
+    c.check(p.is_(KIND_DEV_MIC, 3, STATUS_ERROR) and Availability.from_code(Int(p.payload[0])) == Availability.denied and denied.open(4, 16000) == DEV_NOT_GRANTED, "denied: STATUS_ERROR, and later opens are DEV_NOT_GRANTED")
     var nomic = MemoryMicrophone()
-    c.check(nomic.open(1, 16000) == DEV_UNSUPPORTED and nomic.availability() == AVAIL_UNSUPPORTED, "no microphone: DEV_UNSUPPORTED")
+    c.check(nomic.open(1, 16000) == DEV_UNSUPPORTED and nomic.availability() == Availability.unsupported, "no microphone: DEV_UNSUPPORTED")
     c.check(nomic.open(1, 1) == DEV_UNSUPPORTED and denied.open(1, 1) == DEV_NOT_GRANTED, "unsupported and denied are reported before a bad rate")
-    var granted = MemoryMicrophone(AVAIL_GRANTED)
+    var granted = MemoryMicrophone(Availability.granted)
     _ = granted.open(1, 16000)
     c.check(granted.gate.asked == 0 and granted.sample_rate() == 16000, "already granted: no prompt, the asked rate is used")
     _ = len(rx)

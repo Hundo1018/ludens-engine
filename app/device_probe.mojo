@@ -4,11 +4,12 @@ from std.memory import Layout, alloc
 from os_device import WebCamera, WebHaptics, WebMicrophone, WebMotion, WebPointerLock, WebScreen
 from os_router import OsRouter
 from platform.camera import Camera
+from platform.device import DEV_INVALID
 from platform.haptics import Haptics
 from platform.microphone import Microphone
 from platform.motion import Motion
 from platform.pointer_lock import PointerLock
-from platform.screen import Screen
+from platform.screen import Screen, ScreenOp
 
 
 struct Seams(Movable):
@@ -43,7 +44,7 @@ def p_new() abi("C") -> UInt64:
 
 @export
 def p_hap_avail(h: UInt64) abi("C") -> Int32:
-    return Int32(_s(h)[].haptics.availability())
+    return Int32(_s(h)[].haptics.availability().code())
 
 
 @export
@@ -78,7 +79,7 @@ def p_hap_cancel(h: UInt64) abi("C") -> Int32:
 
 @export
 def p_mot_avail(h: UInt64) abi("C") -> Int32:
-    return Int32(_s(h)[].motion.availability())
+    return Int32(_s(h)[].motion.availability().code())
 
 
 @export
@@ -113,7 +114,9 @@ def p_mot_read(h: UInt64, ptr: UInt64) abi("C") -> Int32:
 
 @export
 def p_scr_request(h: UInt64, id: Int32, op: Int32, arg: Int32) abi("C") -> Int32:
-    return Int32(_s(h)[].screen.request(Int(id), Int(op), Int(arg)))
+    guard case .some(o) = ScreenOp.from_code(Int(op), Int(arg)) else:
+        return Int32(DEV_INVALID)
+    return Int32(_s(h)[].screen.request(Int(id), o))
 
 
 @export
@@ -153,7 +156,7 @@ def p_ptr_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
 
 @export
 def p_cam_avail(h: UInt64) abi("C") -> Int32:
-    return Int32(_s(h)[].camera.availability())
+    return Int32(_s(h)[].camera.availability().code())
 
 
 @export
@@ -193,7 +196,7 @@ def p_cam_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
 
 @export
 def p_mic_avail(h: UInt64) abi("C") -> Int32:
-    return Int32(_s(h)[].mic.availability())
+    return Int32(_s(h)[].mic.availability().code())
 
 
 @export

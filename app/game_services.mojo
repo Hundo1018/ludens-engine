@@ -6,20 +6,20 @@ Every host uses the same path: the Android shell answers with Play Billing, AdMo
 `?services=fake`, the Linux probe with nothing. A request the host refuses is answered here at once (`refused <code>`).
 
 Nothing is asked of the platform before the game's first request to a service: until then `status()` reports it as
-AVAIL_UNSUPPORTED without calling `os_svc_available` (on Android that call would connect to Play Billing or start the ad
+Availability.unsupported without calling `os_svc_available` (on Android that call would connect to Play Billing or start the ad
 SDK) and `collect()` takes nothing."""
 from os_router import OsRouter
 from os_service import os_svc_available, os_svc_request
 from game.services import ServiceRequest, ServiceResult, ServiceStatus, refused_result
 from platform.packets import KIND_LOCATION, KIND_SIGN_IN, PACKET_HEADER
-from platform.services import MAX_GAMES_SAVE, MAX_SVC_REQUEST, SVC_COUNT, kind_service
+from platform.services import MAX_GAMES_SAVE, MAX_SVC_REQUEST, SERVICES, Service, kind_service
 
-comptime _SVC_SLOTS = SVC_COUNT
+comptime _SVC_SLOTS = len(SERVICES) + 1
 
 
 struct GameServiceHost(Movable):
     var _router: OsRouter
-    var _used: List[Bool]  # by SVC_*
+    var _used: List[Bool]  # by `Service.code()`
     var _now: List[ServiceResult]  # answers made here (refusals), given with the next collect
     var _buf: List[UInt8]  # PACKET_HEADER + MAX_GAMES_SAVE, made at the first request
     var sent: Int  # requests the host accepted
@@ -35,8 +35,8 @@ struct GameServiceHost(Movable):
         self.refused = 0
         self.dropped = 0
 
-    def used(self, svc: Int) -> Bool:
-        return svc > 0 and svc < _SVC_SLOTS and self._used[svc]
+    def used(self, svc: Service) -> Bool:
+        return self._used[svc.code()]
 
     def any_used(self) -> Bool:
         for u in self._used:
@@ -45,18 +45,13 @@ struct GameServiceHost(Movable):
         return False
 
     def send(mut self, req: ServiceRequest):
-        if req.svc <= 0 or req.svc >= _SVC_SLOTS:
-            self.refused += 1
-            if req.answer_kind() != 0:
-                self._now.append(refused_result(req, -5))
-            return
-        self._used[req.svc] = True
+        self._used[req.op.service().code()] = True
         if len(self._buf) == 0:
             self._buf = List[UInt8](length=PACKET_HEADER + MAX_GAMES_SAVE, fill=0)
         var bytes = req.payload()
         var r = -3
         if len(bytes) <= MAX_SVC_REQUEST:
-            r = Int(os_svc_request(Int32(req.svc), Int32(req.op), Int32(req.id), UInt64(Int(bytes.unsafe_ptr())), UInt64(len(bytes))))
+            r = os_svc_request(req.op, req.id, UInt64(Int(bytes.unsafe_ptr())), len(bytes))
         _ = len(bytes)
         if r == 0:
             self.sent += 1
@@ -71,9 +66,9 @@ struct GameServiceHost(Movable):
 
     def status(self) -> ServiceStatus:
         var s = ServiceStatus()
-        for svc in range(1, _SVC_SLOTS):
-            if self._used[svc]:
-                s.set(svc, Int(os_svc_available(Int32(svc))))
+        for svc in materialize[SERVICES]():
+            if self.used(svc):
+                s.set(svc, os_svc_available(svc))
         return s
 
     def collect(mut self) -> List[ServiceResult]:
@@ -86,8 +81,9 @@ struct GameServiceHost(Movable):
         var buf = UInt64(Int(self._buf.unsafe_ptr()))
         var cap = len(self._buf)
         for kind in range(KIND_SIGN_IN, KIND_LOCATION + 1):
-            var svc = kind_service(kind)
-            if svc == 0 or not self._used[svc]:
+            guard case .some(svc) = kind_service(kind) else:
+                continue
+            if not self.used(svc):
                 continue
             while True:
                 var n = self._router.take_service(kind, buf, cap)

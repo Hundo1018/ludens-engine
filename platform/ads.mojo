@@ -17,7 +17,7 @@ The game pauses its sound and its clock between `shown` and `closed`: the ad cov
 which always fill and never pay (a real unit clicked in development can close the account).
 
 MemoryAds answers at once (or fails with `fail_next`), for tests and a build without ads. Standard library only."""
-from platform.device import AVAIL_GRANTED
+from platform.device import Availability
 from platform.packets import KIND_ADS_CONSENT, KIND_ADS_LOAD, KIND_ADS_SHOW, PacketQueue, REQ_INVALID, STATUS_ERROR, STATUS_OK, packet, text_bytes
 from platform.store import text_ok
 
@@ -52,7 +52,7 @@ enum AdFormat(Equatable, ImplicitlyCopyable, Writable):
 
 
 trait Ads(Movable):
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         ...
 
     def consent(mut self, id: Int) -> Int:
@@ -103,8 +103,8 @@ struct MemoryAds(Ads):
     def fail_next(mut self):
         self._fail = True
 
-    def availability(self) -> Int:
-        return AVAIL_GRANTED
+    def availability(self) -> Availability:
+        return Availability.granted
 
     def consent(mut self, id: Int) -> Int:
         return self._q.push(packet(KIND_ADS_CONSENT, id, STATUS_OK, text_bytes("1\t1")))

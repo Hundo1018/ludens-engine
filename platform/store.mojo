@@ -34,9 +34,9 @@ is over, then leaves `owned`; the game server reads the expiry with the Develope
 (Google Play Developer API `purchases.products.get`): the client's word alone can be forged. Purchases that complete
 outside a request (a pending one paid, one bought on another device) arrive as KIND_STORE_PURCHASE packets with id 0.
 
-`availability()` is AVAIL_UNSUPPORTED where there is no store (the web, a phone without Google Play), AVAIL_GRANTED when
+`availability()` is Availability.unsupported where there is no store (the web, a phone without Google Play), Availability.granted when
 connected. MemoryStore is a store in memory for tests and for a build without a store. Standard library only."""
-from platform.device import AVAIL_GRANTED
+from platform.device import Availability
 from platform.packets import (
     REQ_QUEUED,
     KIND_STORE_FINISH,
@@ -74,7 +74,7 @@ comptime SUB_REPLACE_KEEP_EXISTING = 6
 
 
 trait Store(Movable):
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         ...
 
     def query(mut self, id: Int, products: List[String]) -> Int:
@@ -345,8 +345,8 @@ struct MemoryStore(Store):
                 return i
         return -1
 
-    def availability(self) -> Int:
-        return AVAIL_GRANTED if self.available else 0
+    def availability(self) -> Availability:
+        return Availability.granted if self.available else Availability.unsupported
 
     def query(mut self, id: Int, products: List[String]) -> Int:
         if len(products) == 0 or len(products) > MAX_PRODUCTS:

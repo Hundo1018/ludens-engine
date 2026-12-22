@@ -193,11 +193,11 @@ struct ShopGame(Movable):
         return (
             "coins=" + String(self.coins) + " vip=" + self.vip + " products=" + String(self.products) + " player=" + self.player
             + " unlocked=" + String(self.unlocked) + " scores=" + String(self.scores) + " cloud=" + self.cloud + " reviews="
-            + String(self.reviews) + " ads=" + self.ad_events + " store=" + String(self.status.store) + " games="
-            + String(self.status.games) + " answers=" + String(self.answers) + " errors=" + self.errors + " shares="
+            + String(self.reviews) + " ads=" + self.ad_events + " store=" + String(self.status.store.code()) + " games="
+            + String(self.status.games.code()) + " answers=" + String(self.answers) + " errors=" + self.errors + " shares="
             + self.shares.replace(" ", "_") + " notified=" + self.notified.replace(" ", "_") + " fixes=" + String(self.fixes)
-            + " lat=" + String(self.lat) + " lon=" + String(self.lon) + " notify=" + String(self.status.notify)
-            + " location=" + String(self.status.location)
+            + " lat=" + String(self.lat) + " lon=" + String(self.lon) + " notify=" + String(self.status.notify.code())
+            + " location=" + String(self.status.location.code())
         )
 
 

@@ -23,51 +23,15 @@ A request the host cannot send (no such service on this platform, a refusal) is 
 the text `refused <code>`, so every request that returned an id gets exactly one answer, except an ad's show, which gets
 its events in order, and the requests with no answer (`manage_subscription`, `hide_banner`, the Play Games screens).
 
-`ServiceStatus` says per service whether the platform has it (AVAIL_* of platform/device.mojo). It is AVAIL_UNSUPPORTED
+`ServiceStatus` says per service whether the platform has it (`Availability` of platform/device.mojo). It is Availability.unsupported
 for a service until the game's first request to it, so a game that sells nothing never starts Play Billing or the ad
 SDK. Standard library and platform/ only."""
 from platform.ads import AdFormat, unit_ok
 from platform.achievements import MAX_NAME
-from platform.device import AVAIL_UNSUPPORTED
+from platform.device import Availability
 from platform.packets import KIND_ADS_SHOW, KIND_LOCATION, PACKET_HEADER, REQ_INVALID, STATUS_ERROR, text_bytes
 from platform.services import (
-    ADS_OP_BANNER,
-    ADS_OP_CONSENT,
-    ADS_OP_HIDE,
-    ADS_OP_LOAD,
-    ADS_OP_SHOW,
-    GAMES_OP_LOAD,
-    GAMES_OP_SAVE,
-    GAMES_OP_SHOW,
-    GAMES_OP_SIGN_IN,
-    GAMES_OP_STAT,
-    GAMES_OP_UNLOCK,
-    MAX_GAMES_SAVE,
-    REVIEW_OP_REQUEST,
-    STORE_OP_FINISH,
-    STORE_OP_MANAGE,
-    STORE_OP_OWNED,
-    STORE_OP_PURCHASE,
-    STORE_OP_QUERY,
-    STORE_OP_SUBSCRIBE,
-    LOCATION_OP_START,
-    LOCATION_OP_STOP,
-    MAX_NOTIFY_DELAY,
-    MAX_NOTIFY_KEY,
-    NOTIFY_OP_CANCEL,
-    NOTIFY_OP_PERMISSION,
-    NOTIFY_OP_SCHEDULE,
-    SHARE_OP_SHARE,
-    SVC_ADS,
-    SVC_GAMES,
-    SVC_LOCATION,
-    SVC_NOTIFY,
-    SVC_REVIEW,
-    SVC_SHARE,
-    SVC_STORE,
-    games_slot_ok,
-    kind_service,
-    result_kind,
+    ServiceOp, MAX_GAMES_SAVE, MAX_NOTIFY_DELAY, MAX_NOTIFY_KEY, Service, games_slot_ok, kind_service,
 )
 from platform.store import (
     MAX_PRODUCTS,
@@ -89,16 +53,14 @@ comptime MAX_PENDING_REQUESTS = 256
 
 
 struct ServiceRequest(Copyable, Movable):
-    """One request as the host sends it: `os_svc_request(svc, op, id, text bytes then data)`."""
+    """One request as the host sends it: `os_svc_request(op, id, text bytes then data)`."""
 
-    var svc: Int
-    var op: Int
+    var op: ServiceOp
     var id: Int
     var text: String
     var data: List[UInt8]  # the bytes of a cloud save write, after `text`
 
-    def __init__(out self, svc: Int, op: Int, id: Int, text: String, var data: List[UInt8] = List[UInt8]()):
-        self.svc = svc
+    def __init__(out self, op: ServiceOp, id: Int, text: String, var data: List[UInt8] = List[UInt8]()):
         self.op = op
         self.id = id
         self.text = text
@@ -106,7 +68,7 @@ struct ServiceRequest(Copyable, Movable):
 
     def answer_kind(self) -> Int:
         """The packet kind that answers it; 0 when it gets no answer."""
-        return result_kind(self.svc, self.op)
+        return self.op.result_kind()
 
     def payload(self) -> List[UInt8]:
         """`text` then `data`, the bytes the host sends."""
@@ -160,7 +122,7 @@ struct ServiceResult(Copyable, Movable):
             data.append(p[unsafe_offset=i])
         return ServiceResult(Int(p[unsafe_offset=0]), id, Int(p[unsafe_offset=5]), data^)
 
-    def service(self) -> Int:
+    def service(self) -> Optional[Service]:
         return kind_service(self.kind)
 
     def text(self) -> String:
@@ -215,59 +177,60 @@ struct ServiceResult(Copyable, Movable):
 
 @fieldwise_init
 struct ServiceStatus(Copyable, ImplicitlyCopyable, Movable):
-    """AVAIL_* per service: AVAIL_UNSUPPORTED (0) where the platform has none or the game has not asked yet,
-    AVAIL_PROMPT (1) while connecting or before the player was asked, AVAIL_GRANTED (2) when ready, AVAIL_DENIED (3)
-    when the player said no (notifications, location)."""
+    """What each service answers: `unsupported` where the platform has none or the game has not asked yet, `prompt` while
+    connecting or before the player was asked, `granted` when ready, `denied` when the player said no (notifications,
+    location)."""
 
-    var store: Int
-    var ads: Int
-    var games: Int
-    var review: Int
-    var share: Int
-    var notify: Int
-    var location: Int
+    var store: Availability
+    var ads: Availability
+    var games: Availability
+    var review: Availability
+    var share: Availability
+    var notify: Availability
+    var location: Availability
 
     def __init__(out self):
-        self.store = AVAIL_UNSUPPORTED
-        self.ads = AVAIL_UNSUPPORTED
-        self.games = AVAIL_UNSUPPORTED
-        self.review = AVAIL_UNSUPPORTED
-        self.share = AVAIL_UNSUPPORTED
-        self.notify = AVAIL_UNSUPPORTED
-        self.location = AVAIL_UNSUPPORTED
+        self.store = Availability.unsupported
+        self.ads = Availability.unsupported
+        self.games = Availability.unsupported
+        self.review = Availability.unsupported
+        self.share = Availability.unsupported
+        self.notify = Availability.unsupported
+        self.location = Availability.unsupported
 
-    def of(self, svc: Int) -> Int:
-        if svc == SVC_STORE:
-            return self.store
-        if svc == SVC_ADS:
-            return self.ads
-        if svc == SVC_GAMES:
-            return self.games
-        if svc == SVC_REVIEW:
-            return self.review
-        if svc == SVC_SHARE:
-            return self.share
-        if svc == SVC_NOTIFY:
-            return self.notify
-        if svc == SVC_LOCATION:
-            return self.location
-        return AVAIL_UNSUPPORTED
+    def of(self, svc: Service) -> Availability:
+        match svc:
+            case .store:
+                return self.store
+            case .ads:
+                return self.ads
+            case .games:
+                return self.games
+            case .review:
+                return self.review
+            case .share:
+                return self.share
+            case .notify:
+                return self.notify
+            case .location:
+                return self.location
 
-    def set(mut self, svc: Int, avail: Int):
-        if svc == SVC_STORE:
-            self.store = avail
-        elif svc == SVC_ADS:
-            self.ads = avail
-        elif svc == SVC_GAMES:
-            self.games = avail
-        elif svc == SVC_REVIEW:
-            self.review = avail
-        elif svc == SVC_SHARE:
-            self.share = avail
-        elif svc == SVC_NOTIFY:
-            self.notify = avail
-        elif svc == SVC_LOCATION:
-            self.location = avail
+    def set(mut self, svc: Service, avail: Availability):
+        match svc:
+            case .store:
+                self.store = avail
+            case .ads:
+                self.ads = avail
+            case .games:
+                self.games = avail
+            case .review:
+                self.review = avail
+            case .share:
+                self.share = avail
+            case .notify:
+                self.notify = avail
+            case .location:
+                self.location = avail
 
     def __eq__(self, o: Self) -> Bool:
         return (
@@ -291,15 +254,15 @@ struct Services(Movable):
         self._queue = List[ServiceRequest]()
         self.refused = 0
 
-    def _push(mut self, svc: Int, op: Int, text: String, var data: List[UInt8] = List[UInt8]()) -> Int:
+    def _push(mut self, op: ServiceOp, text: String, var data: List[UInt8] = List[UInt8]()) -> Int:
         if len(self._queue) >= MAX_PENDING_REQUESTS:
             self.refused += 1
             return REQ_INVALID
         var id = 0
-        if result_kind(svc, op) != 0:
+        if op.result_kind() != 0:
             id = self._next_id
             self._next_id = self._next_id + 1 if self._next_id < 0x7FFFFFFF else 1
-        self._queue.append(ServiceRequest(svc, op, id, text, data^))
+        self._queue.append(ServiceRequest(op, id, text, data^))
         return id
 
     def _refuse(mut self) -> Int:
@@ -327,63 +290,63 @@ struct Services(Movable):
             if text.byte_length() > 0:
                 text += "\n"
             text += p
-        return self._push(SVC_STORE, STORE_OP_QUERY, text)
+        return self._push(ServiceOp.store_query, text)
 
     def purchase(mut self, product: String) -> Int:
         """A one-time product (consumable or not)."""
         if not product_id_ok(product):
             return self._refuse()
-        return self._push(SVC_STORE, STORE_OP_PURCHASE, product)
+        return self._push(ServiceOp.store_purchase, product)
 
     def subscribe(mut self, product: String, offer_token: String, old_product: String = "", old_token: String = "", mode: Int = 0) -> Int:
         """A subscription offer (`Product.offer_token` of a query answer). With `old_product` and `old_token` it changes
         the player's plan, replaced as `mode` says (platform/store.mojo SUB_REPLACE_*)."""
         if not subscribe_ok(product, offer_token, old_product, old_token, mode):
             return self._refuse()
-        return self._push(SVC_STORE, STORE_OP_SUBSCRIBE, subscribe_text(product, offer_token, old_product, old_token, mode))
+        return self._push(ServiceOp.store_subscribe, subscribe_text(product, offer_token, old_product, old_token, mode))
 
     def consume(mut self, token: String) -> Int:
         """Finish a consumable after granting it: it can be bought again."""
         if token.byte_length() == 0 or not text_ok(token):
             return self._refuse()
-        return self._push(SVC_STORE, STORE_OP_FINISH, "consume\t" + token)
+        return self._push(ServiceOp.store_finish, "consume\t" + token)
 
     def acknowledge(mut self, token: String) -> Int:
         """Finish anything that is not consumed (a one-time unlock, a subscription), within three days of the purchase."""
         if token.byte_length() == 0 or not text_ok(token):
             return self._refuse()
-        return self._push(SVC_STORE, STORE_OP_FINISH, "ack\t" + token)
+        return self._push(ServiceOp.store_finish, "ack\t" + token)
 
     def owned(mut self) -> Int:
         """Every purchase not consumed and every active subscription: ask at start to restore."""
-        return self._push(SVC_STORE, STORE_OP_OWNED, String(""))
+        return self._push(ServiceOp.store_owned, String(""))
 
     def manage_subscription(mut self, product: String) -> Int:
         """Open the store's page for cancelling or changing the subscription. No answer: returns 0 when queued."""
         if not product_id_ok(product):
             return self._refuse()
-        return self._push(SVC_STORE, STORE_OP_MANAGE, product)
+        return self._push(ServiceOp.store_manage, product)
 
     # Ads (platform/ads.mojo).
 
     def ad_consent(mut self) -> Int:
-        return self._push(SVC_ADS, ADS_OP_CONSENT, String(""))
+        return self._push(ServiceOp.ads_consent, String(""))
 
     def load_ad(mut self, format: AdFormat, unit: String) -> Int:
         if not unit_ok(unit):
             return self._refuse()
-        return self._push(SVC_ADS, ADS_OP_LOAD, String(format.code()) + "\t" + unit)
+        return self._push(ServiceOp.ads_load, String(format.code()) + "\t" + unit)
 
     def show_ad(mut self, format: AdFormat) -> Int:
-        return self._push(SVC_ADS, ADS_OP_SHOW, String(format.code()))
+        return self._push(ServiceOp.ads_show, String(format.code()))
 
     def banner(mut self, unit: String, top: Bool) -> Int:
         if not unit_ok(unit):
             return self._refuse()
-        return self._push(SVC_ADS, ADS_OP_BANNER, unit + ("\t1" if top else "\t0"))
+        return self._push(ServiceOp.ads_banner, unit + ("\t1" if top else "\t0"))
 
     def hide_banner(mut self) -> Int:
-        return self._push(SVC_ADS, ADS_OP_HIDE, String(""))
+        return self._push(ServiceOp.ads_hide, String(""))
 
     # Play Games: sign in, achievements, leaderboards, saved games.
 
@@ -391,43 +354,43 @@ struct Services(Movable):
         """KIND_SIGN_IN: `player` or `player \\t server auth code` (with a server client id)."""
         if not text_ok(server_client_id):
             return self._refuse()
-        return self._push(SVC_GAMES, GAMES_OP_SIGN_IN, server_client_id)
+        return self._push(ServiceOp.games_sign_in, server_client_id)
 
     def unlock(mut self, achievement: String) -> Int:
         if achievement.byte_length() == 0 or achievement.byte_length() > MAX_NAME or not text_ok(achievement):
             return self._refuse()
-        return self._push(SVC_GAMES, GAMES_OP_UNLOCK, achievement)
+        return self._push(ServiceOp.games_unlock, achievement)
 
     def submit_score(mut self, leaderboard: String, score: Int64) -> Int:
         if leaderboard.byte_length() == 0 or leaderboard.byte_length() > MAX_NAME or not text_ok(leaderboard):
             return self._refuse()
-        return self._push(SVC_GAMES, GAMES_OP_STAT, leaderboard + "\t" + String(score))
+        return self._push(ServiceOp.games_stat, leaderboard + "\t" + String(score))
 
     def show_achievements(mut self) -> Int:
-        return self._push(SVC_GAMES, GAMES_OP_SHOW, String(""))
+        return self._push(ServiceOp.games_show, String(""))
 
     def show_leaderboard(mut self, leaderboard: String) -> Int:
         if leaderboard.byte_length() == 0 or not text_ok(leaderboard):
             return self._refuse()
-        return self._push(SVC_GAMES, GAMES_OP_SHOW, leaderboard)
+        return self._push(ServiceOp.games_show, leaderboard)
 
     def cloud_write(mut self, slot: String, data: List[UInt8]) -> Int:
         """A Play saved game: a slot of 1 to 100 of `A-Z a-z 0-9 - . _ ~`, at most MAX_GAMES_SAVE bytes."""
         if not games_slot_ok(slot) or len(data) > MAX_GAMES_SAVE:
             return self._refuse()
-        return self._push(SVC_GAMES, GAMES_OP_SAVE, slot + "\n", data.copy())
+        return self._push(ServiceOp.games_save, slot + "\n", data.copy())
 
     def cloud_read(mut self, slot: String) -> Int:
         """KIND_SAVE_READ: STATUS_OK and the bytes, or STATUS_NOT_FOUND."""
         if not games_slot_ok(slot):
             return self._refuse()
-        return self._push(SVC_GAMES, GAMES_OP_LOAD, slot)
+        return self._push(ServiceOp.games_load, slot)
 
     # The store's review dialog (platform/review.mojo).
 
     def review(mut self, fake: Bool = False) -> Int:
         """KIND_REVIEW once the flow ended (it does not say whether the dialog showed). `fake` runs Play's test flow."""
-        return self._push(SVC_REVIEW, REVIEW_OP_REQUEST, "fake" if fake else "")
+        return self._push(ServiceOp.review_request, "fake" if fake else "")
 
     # The share sheet, local notifications, location (docs/platform.md "Share, notifications, location").
 
@@ -439,7 +402,7 @@ struct Services(Movable):
         var n = text.byte_length() + title.byte_length() + url.byte_length()
         if n == 0 or n > MAX_SHARE_TEXT:
             return self._refuse()
-        return self._push(SVC_SHARE, SHARE_OP_SHARE, title + "\t" + text + "\t" + url)
+        return self._push(ServiceOp.share, title + "\t" + text + "\t" + url)
 
     def notify(mut self, key: String, delay_s: Int, title: String, body: String) -> Int:
         """Show a notification in `delay_s` seconds (1 to 30 days ahead), replacing one with the same key. On Android
@@ -449,25 +412,25 @@ struct Services(Movable):
             return self._refuse()
         if delay_s < 1 or delay_s > MAX_NOTIFY_DELAY or title.byte_length() == 0 or not text_ok(title) or not text_ok(body):
             return self._refuse()
-        return self._push(SVC_NOTIFY, NOTIFY_OP_SCHEDULE, key + "\t" + String(delay_s) + "\t" + title + "\t" + body)
+        return self._push(ServiceOp.notify_schedule, key + "\t" + String(delay_s) + "\t" + title + "\t" + body)
 
     def cancel_notification(mut self, key: String) -> Int:
         if key.byte_length() == 0 or key.byte_length() > MAX_NOTIFY_KEY or not text_ok(key):
             return self._refuse()
-        return self._push(SVC_NOTIFY, NOTIFY_OP_CANCEL, key)
+        return self._push(ServiceOp.notify_cancel, key)
 
     def notification_permission(mut self) -> Int:
         """Ask for the permission now (at a moment the player understands why). KIND_NOTIFY: OK `granted`, ERROR `denied`."""
-        return self._push(SVC_NOTIFY, NOTIFY_OP_PERMISSION, String(""))
+        return self._push(ServiceOp.notify_permission, String(""))
 
     def location_start(mut self, precise: Bool = False) -> Int:
         """Location fixes, each a KIND_LOCATION answer with this request's id (`r.location()`), until `location_stop`.
         `precise` asks for GPS accuracy (Android: the fine location permission); coarse is about a city block. ERROR
         `denied` or `unavailable` ends the updates."""
-        return self._push(SVC_LOCATION, LOCATION_OP_START, "precise" if precise else "coarse")
+        return self._push(ServiceOp.location_start, "precise" if precise else "coarse")
 
     def location_stop(mut self) -> Int:
-        return self._push(SVC_LOCATION, LOCATION_OP_STOP, String(""))
+        return self._push(ServiceOp.location_stop, String(""))
 
 
 def refused_result(req: ServiceRequest, code: Int) -> ServiceResult:

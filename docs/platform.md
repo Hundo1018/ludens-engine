@@ -190,7 +190,7 @@ through `app/os_device.mojo` directly.
 | Camera | `platform/camera.mojo`, `MemoryCamera` | `WebCamera` | `getUserMedia({video})`, a `<video>` drawn into a canvas, `getImageData` |
 | Microphone | `platform/microphone.mojo`, `MemoryMicrophone` | `WebMicrophone` | `getUserMedia({audio})` into an AudioWorklet, a 1 s ring in the host |
 
-Shared pieces are in `platform/device.mojo`: the device ids, `AVAIL_*` states, `DEV_*` return codes, the packet kinds and
+Shared pieces are in `platform/device.mojo`: the device ids, `Availability` states, `DEV_*` return codes, the packet kinds and
 `PermissionGate` (the permission state of an in-memory device).
 
 **Waves with a strength per step (2026-12-07).** `vibrate_wave(ptr, count)` takes steps of `[u16 LE ms][u8 strength][u8 0]`
@@ -220,7 +220,7 @@ built in as a second wasm2c module, calls every seam against the emulator's devi
 
 These are requests with one answer, or a stream of answers, like the store, so they go through the same path as the
 store and ads: `GameMode.service_requests` / `service_results` (`game/services.mojo`, `docs/store-ads.md` "From a
-game"), `os_svc_request` with SVC_SHARE (5), SVC_NOTIFY (6) and SVC_LOCATION (7) (`platform/services.mojo`), answers
+game"), `os_svc_request` with `Service.share` (5), `Service.notify` (6) and `Service.location` (7) (`platform/services.mojo`), answers
 in packets KIND_SHARE (41), KIND_NOTIFY (42) and KIND_LOCATION (43). No device trait.
 
 | Call (`Services`) | Text sent | Web (`shell/web/web_services.mjs`) | Android (`ShareHost.java`, `NotifyHost.java`, `LocationHost.java`) |
@@ -241,7 +241,7 @@ not granted yet and is answered after the player chose.
 POST_NOTIFICATIONS), through Gradle property `ludens.permissions` into the generated manifest
 (`shell/android/app/build.gradle.kts`, the `ludens:permissions` marker). A game that never asks has no location
 permission in its Play listing or data-safety form. Without the declaration a request answers ERROR `not declared` and
-`availability` is AVAIL_UNSUPPORTED. Sharing needs no permission.
+`availability` is Availability.unsupported. Sharing needs no permission.
 
 Verified: `tests/game_services.mojo` (the request texts and limits), `tests/test_services.mjs` (34 checks: the web
 module over fake `navigator.share`, `Notification` and `geolocation`, including denied and unsupported), and os probe
@@ -251,8 +251,8 @@ least two fixes from a test location provider in place of the fused one (`cmd lo
 emulator console's `geo fix` alone gave none in the first run), the share sheet opened. Not verified: a real phone's GPS, Doze delaying the
 alarm, and Safari / Firefox.
 
-**Availability.** `availability()` is `AVAIL_UNSUPPORTED` (no such API here, or an insecure page), `AVAIL_PROMPT` (usable
-after a request), `AVAIL_GRANTED` or `AVAIL_DENIED`. `request_permission(id)` (haptics, motion, camera, microphone) answers
+**Availability.** `availability()` is `Availability.unsupported` (no such API here, or an insecure page), `Availability.prompt` (usable
+after a request), `Availability.granted` or `Availability.denied`. `request_permission(id)` (haptics, motion, camera, microphone) answers
 with a `KIND_DEV_PERMISSION` packet. A call on a device that is unsupported returns `DEV_UNSUPPORTED` (-5), on one that is denied
 or not yet granted `DEV_NOT_GRANTED` (-6), on one that is already open `DEV_BUSY` (-7), and with an argument out of range
 `DEV_INVALID` (-3). When a call can fail in more than one way the order is: haptics, unsupported then invalid; motion `start`, unsupported
@@ -275,7 +275,7 @@ other's packets. Reads of an open device are plain calls into a buffer the game 
 gesture; a request made without one answers `STATUS_ERROR`. Orientation lock works only while fullscreen, and leaving
 fullscreen releases it. `navigator.vibrate` is missing on iOS Safari: `capabilities()` lacks `HAP_VIBRATE` there.
 Motion needs a secure context (HTTPS or localhost). Chrome 158 defines `DeviceMotionEvent.requestPermission`, so
-`availability()` is `AVAIL_PROMPT` there until the request is made. In headless Chrome the request was then granted at once.
+`availability()` is `Availability.prompt` there until the request is made. In headless Chrome the request was then granted at once.
 
 **Rotation rate axes.** The W3C text puts `rotationRate.alpha` about z, `beta` about x and `gamma` about y. Chrome 158
 reports alpha = x, beta = y, gamma = z (measured with DevTools sensor overrides, `scripts/device_web.mjs`). The host uses

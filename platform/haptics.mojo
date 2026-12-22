@@ -18,14 +18,7 @@ had a tap (Chrome), which no backend can report.
 
 MemoryHaptics records the calls, for tests. Standard library only."""
 from platform.device import (
-    AVAIL_GRANTED,
-    AVAIL_UNSUPPORTED,
-    DEV_HAPTICS,
-    DEV_INVALID,
-    DEV_NOT_GRANTED,
-    DEV_OK,
-    DEV_UNSUPPORTED,
-    PermissionGate,
+    Availability, Device, DEV_INVALID, DEV_NOT_GRANTED, DEV_OK, DEV_UNSUPPORTED, PermissionGate,
 )
 from platform.packets import PacketQueue
 
@@ -39,7 +32,7 @@ comptime MAX_PADS = 4
 
 
 trait Haptics(Movable):
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         ...
 
     def capabilities(self) -> Int:
@@ -140,8 +133,8 @@ struct MemoryHaptics(Haptics):
     var cancels: Int
     var _q: PacketQueue
 
-    def __init__(out self, caps: Int = HAP_VIBRATE | HAP_RUMBLE, state: Int = AVAIL_GRANTED):
-        self.gate = PermissionGate(DEV_HAPTICS, state if caps != 0 else AVAIL_UNSUPPORTED)
+    def __init__(out self, caps: Int = HAP_VIBRATE | HAP_RUMBLE, state: Availability = Availability.granted):
+        self.gate = PermissionGate(Device.haptics, state if caps != 0 else Availability.unsupported)
         self.caps = caps
         self.pattern = List[Int]()
         self.wave = List[Int]()
@@ -151,7 +144,7 @@ struct MemoryHaptics(Haptics):
         self.cancels = 0
         self._q = PacketQueue()
 
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         return self.gate.state
 
     def capabilities(self) -> Int:

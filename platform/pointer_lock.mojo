@@ -8,18 +8,12 @@ it, and returns 1; unlocked it writes nothing and returns 0. Web: Pointer Lock A
 
 MemoryPointerLock follows those rules, with `grant_activation()` for a tap, `inject(dx, dy)` for movement and
 `platform_release()` for Esc. Standard library only."""
-from platform.device import (
-    AVAIL_GRANTED,
-    AVAIL_UNSUPPORTED,
-    DEV_UNSUPPORTED,
-    KIND_DEV_POINTER,
-    write_f32,
-)
+from platform.device import Availability, DEV_UNSUPPORTED, KIND_DEV_POINTER, write_f32
 from platform.packets import PacketQueue, REQ_QUEUED, STATUS_ERROR, STATUS_OK, packet
 
 
 trait PointerLock(Movable):
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         ...
 
     def request(mut self, id: Int, on: Bool) -> Int:
@@ -71,8 +65,8 @@ struct MemoryPointerLock(PointerLock):
             payload.append(0)
             _ = self._q.push(packet(KIND_DEV_POINTER, 0, STATUS_OK, payload))
 
-    def availability(self) -> Int:
-        return AVAIL_GRANTED if self.supported else AVAIL_UNSUPPORTED
+    def availability(self) -> Availability:
+        return Availability.granted if self.supported else Availability.unsupported
 
     def request(mut self, id: Int, on: Bool) -> Int:
         if not self.supported:

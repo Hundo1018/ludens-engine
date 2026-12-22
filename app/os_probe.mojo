@@ -1,9 +1,10 @@
 """A module that only calls the os_* imports, so a test can drive them from JS (tests/test_os.mjs)."""
+from std.ffi import external_call
 from std.memory import Layout, alloc
 from std.os import abort
 from os_crash import os_crash_arm
 from os_router import OsRouter
-from os_service import OsAchievements, OsAds, OsIdentity, OsReview, OsSavedGames, OsStore, os_svc_available, os_svc_request
+from os_service import OsAchievements, OsAds, OsIdentity, OsReview, OsSavedGames, OsStore
 from os_cloud_save import OsCloudSave
 from platform.ads import AdFormat
 from platform.packets import REQ_INVALID
@@ -119,7 +120,7 @@ def p_sv_new() abi("C") -> UInt64:
 
 @export
 def p_st_avail(h: UInt64) abi("C") -> Int32:
-    return Int32(_sv(h)[].store.availability())
+    return Int32(_sv(h)[].store.availability().code())
 
 
 @export
@@ -148,7 +149,7 @@ def p_st_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
 
 @export
 def p_ad_avail(h: UInt64) abi("C") -> Int32:
-    return Int32(_sv(h)[].ads.availability())
+    return Int32(_sv(h)[].ads.availability().code())
 
 
 @export
@@ -177,7 +178,7 @@ def p_ad_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
 
 @export
 def p_gm_avail(h: UInt64) abi("C") -> Int32:
-    return Int32(_sv(h)[].identity.availability())
+    return Int32(_sv(h)[].identity.availability().code())
 
 
 @export
@@ -222,7 +223,7 @@ def p_gm_save_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
 
 @export
 def p_rv_avail(h: UInt64) abi("C") -> Int32:
-    return Int32(_sv(h)[].review.availability())
+    return Int32(_sv(h)[].review.availability().code())
 
 
 @export
@@ -239,13 +240,13 @@ def p_rv_poll(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
 
 @export
 def p_svc_avail(svc: Int32) abi("C") -> Int32:
-    """os_svc_available as it is (phase 5: share, notifications, location)."""
-    return os_svc_available(svc)
+    """The import with any number, also one no `Service` has (phase 5: share, notifications, location)."""
+    return external_call["os_svc_available", Int32](svc)
 
 
 @export
 def p_svc_request(svc: Int32, op: Int32, id: Int32, ptr: UInt64, length: UInt64) abi("C") -> Int32:
-    return os_svc_request(svc, op, id, ptr, length)
+    return external_call["os_svc_request", Int32](svc, op, id, ptr, length)
 
 
 @export

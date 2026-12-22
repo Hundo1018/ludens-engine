@@ -16,16 +16,7 @@ issue #135 measures that copy.
 MemoryCamera makes frames from `push_frame(seed)`: pixel (x, y) is (x + seed, y + 2 * seed, x + y, 255), each mod 256.
 Standard library only."""
 from platform.device import (
-    AVAIL_DENIED,
-    AVAIL_GRANTED,
-    AVAIL_UNSUPPORTED,
-    DEV_BUSY,
-    DEV_CAMERA,
-    DEV_INVALID,
-    DEV_NOT_GRANTED,
-    DEV_UNSUPPORTED,
-    KIND_DEV_CAMERA,
-    PermissionGate,
+    Availability, DEV_BUSY, Device, DEV_INVALID, DEV_NOT_GRANTED, DEV_UNSUPPORTED, KIND_DEV_CAMERA, PermissionGate,
     u32_bytes,
 )
 from platform.packets import PacketQueue, REQ_QUEUED, STATUS_ERROR, STATUS_OK, packet
@@ -34,7 +25,7 @@ comptime MAX_CAMERA_DIM = 4096
 
 
 trait Camera(Movable):
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         ...
 
     def request_permission(mut self, id: Int) -> Int:
@@ -80,8 +71,8 @@ struct MemoryCamera(Camera):
     var _skipped: Int
     var _q: PacketQueue
 
-    def __init__(out self, state: Int = AVAIL_UNSUPPORTED, answer: Bool = True, max_width: Int = 1280, max_height: Int = 720):
-        self.gate = PermissionGate(DEV_CAMERA, state, answer)
+    def __init__(out self, state: Availability = Availability.unsupported, answer: Bool = True, max_width: Int = 1280, max_height: Int = 720):
+        self.gate = PermissionGate(Device.camera, state, answer)
         self.max_width = max_width
         self.max_height = max_height
         self._open = False
@@ -92,16 +83,16 @@ struct MemoryCamera(Camera):
         self._skipped = 0
         self._q = PacketQueue()
 
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         return self.gate.state
 
     def request_permission(mut self, id: Int) -> Int:
         return self.gate.request(id, self._q)
 
     def open(mut self, id: Int, width: Int, height: Int) -> Int:
-        if self.gate.state == AVAIL_UNSUPPORTED:
+        if self.gate.state == Availability.unsupported:
             return DEV_UNSUPPORTED
-        if self.gate.state == AVAIL_DENIED:
+        if self.gate.state == Availability.denied:
             return DEV_NOT_GRANTED
         if width < 1 or width > MAX_CAMERA_DIM or height < 1 or height > MAX_CAMERA_DIM:
             return DEV_INVALID
@@ -117,7 +108,7 @@ struct MemoryCamera(Camera):
             payload = u32_bytes(self._w)
             payload.extend(u32_bytes(self._h))
         else:
-            payload.append(UInt8(self.gate.state))
+            payload.append(UInt8(self.gate.state.code()))
         _ = self._q.push(packet(KIND_DEV_CAMERA, id, STATUS_OK if ok else STATUS_ERROR, payload))
         return REQ_QUEUED
 
