@@ -1,0 +1,325 @@
+"""A data table as the editor's 資料表 page sees it (ludens-engine #10, editor step 14a; the file format is
+`docs/data-tables.md`, `game/table.mojo`).
+
+A table is two files, `<name>.schema` and `<name>.table`, as `ludens check` reads them. The editor never rewrites the
+table file while you edit: each edited cell is one override `<entry>.<field> = <text>`, applied over the file's rows by
+`apply_overrides` (a row that exists is rewritten in place, every other byte of the file stays, a new row goes after the
+entry's last row), and the result is parsed again with `schema_from_text` / `table_from_text`. So the page shows exactly
+what `ludens check` would say of the exported file, errors included.
+
+`TableView` is that parse, laid out for a grid: one cell per (entry, field) with the text the file says (the row, else
+the schema default, else `none`), and the error `table_from_text` gave for it. An out-of-range value in the file is still
+shown, with its error, so it can be found and fixed (T35); `table_set` refuses a new value that is out of range.
+
+`table_order` is the rows the page lists: the entries whose id or any cell contains the search text (ASCII letters
+compared without case), sorted by one field (numbers as numbers, the rest as text; ties keep the file's order) or in
+file order; an enumeration sorts in the order its schema lists the words. Standard library only; nothing here reads a file."""
+from game.table import (
+    K_BOOL, K_ENUM, K_INT, K_LIST, K_REAL, K_STRING, K_VEC, Field, Schema, Table, TABLE_HEADER, parse_field_value,
+    schema_from_text, table_from_text, value_text,
+)
+
+comptime MAX_TABLE_ROWS = 100000  # rows of one table file the page takes (a 600 x 14 table has 8400)
+
+
+struct TableCell(Copyable, Movable):
+    var text: String  # what the file says (row, default or `none`); a list: its element count
+    var error: String  # table_from_text's message for this cell, empty when it is fine
+    var edited: Bool  # an override sets it
+    var num: Float64  # the number for sorting (integer, real, boolean; the first component of a vector)
+    var has_num: Bool
+
+    def __init__(out self):
+        self.text = String()
+        self.error = String()
+        self.edited = False
+        self.num = 0
+        self.has_num = False
+
+
+struct TableView(Copyable, Movable):
+    var name: String
+    var schema: Schema
+    var ids: List[String]  # entries in file order
+    var cells: List[TableCell]  # len(ids) x len(schema.fields), row-major
+    var errors: List[String]  # every message, as `ludens check` prints them
+    var loose: List[String]  # messages that name no cell (header, schema, malformed rows)
+    var bad_cells: Int
+
+    def __init__(out self, name: String):
+        self.name = name
+        self.schema = Schema()
+        self.ids = List[String]()
+        self.cells = List[TableCell]()
+        self.errors = List[String]()
+        self.loose = List[String]()
+        self.bad_cells = 0
+
+    def fields(self) -> Int:
+        return len(self.schema.fields)
+
+    def cell(self, e: Int, f: Int) -> TableCell:
+        return self.cells[e * len(self.schema.fields) + f].copy()
+
+    def entry(self, id: String) -> Int:
+        for i in range(len(self.ids)):
+            if self.ids[i] == id:
+                return i
+        return -1
+
+
+def override_key(entry: String, field: String) -> String:
+    return entry + "." + field
+
+
+def _row_key(line: String) -> String:
+    """The key of a `key = value` row, or "" for a comment, a blank line, the header or a line without `=`."""
+    var t = String(line.strip())
+    if t.byte_length() == 0 or t.startswith("#") or t.startswith(TABLE_HEADER):
+        return String()
+    var eq = t.find("=")
+    if eq < 0:
+        return String()
+    return String(t[byte=:eq].strip())
+
+
+def apply_overrides(text: String, table: String, keys: List[String], values: List[String]) raises -> String:
+    """`text` (a table file) with each `keys[i]` (`<entry>.<field>`) set to `values[i]`. An existing row keeps its place
+    and its line; a missing row goes after the last row of its entry (after the last row of the file for a new entry).
+    Every other line is kept byte for byte."""
+    var lines = List[String]()
+    for l in text.split("\n"):
+        lines.append(String(l))
+    if len(lines) > MAX_TABLE_ROWS:
+        raise Error("the table has " + String(len(lines)) + " lines (the page takes at most " + String(MAX_TABLE_ROWS) + ")")
+    var at = Dict[String, Int]()  # full key -> line
+    var last = Dict[String, Int]()  # entry id -> its last row's line
+    var end = -1
+    var prefix = table + "."
+    for i in range(len(lines)):
+        var k = _row_key(lines[i])
+        if k.byte_length() == 0:
+            continue
+        at[k] = i
+        end = i
+        if k.startswith(prefix):
+            var rest = String(k[byte = prefix.byte_length() :])
+            var dot = rest.find(".")
+            if dot > 0:
+                last[String(rest[byte=:dot])] = i
+    var inserts = List[Tuple[Int, String]]()  # (after line, row)
+    for j in range(len(keys)):
+        var full = prefix + keys[j]
+        var row = full + " = " + values[j]
+        if full in at:
+            lines[at[full]] = row
+            continue
+        var dot = keys[j].find(".")
+        var id = String(keys[j][byte=:dot]) if dot > 0 else keys[j]
+        var after = last[id] if id in last else end
+        inserts.append((after, row))
+    # insert from the bottom up so the line numbers above stay right; rows after the same line keep their order
+    var order = List[Int]()
+    for j in range(len(inserts)):
+        order.append(j)
+    for a in range(1, len(order)):
+        var b = a
+        while b > 0 and inserts[order[b - 1]][0] < inserts[order[b]][0]:
+            var t = order[b - 1]
+            order[b - 1] = order[b]
+            order[b] = t
+            b -= 1
+    var i = 0
+    while i < len(order):
+        var line = inserts[order[i]][0]
+        var group = List[String]()
+        while i < len(order) and inserts[order[i]][0] == line:
+            group.append(inserts[order[i]][1])
+            i += 1
+        # within a group the order of `keys` (the order the cells were edited)
+        var pos = line + 1
+        for g in range(len(group) - 1, -1, -1):
+            lines.insert(pos, group[g])
+    var out = String()
+    for k in range(len(lines)):
+        if k > 0:
+            out += "\n"
+        out += lines[k]
+    return out^
+
+
+def _cell_of(msg: String, table: String, view: TableView) -> Tuple[Int, Int]:
+    """The (entry, field) a `file:line: table.entry.field...: message` names, or (-1, -1)."""
+    var p = msg.find(" " + table + ".")
+    if p < 0:
+        return (-1, -1)
+    var rest = String(msg[byte = p + 1 + table.byte_length() + 1 :])
+    var colon = rest.find(":")
+    if colon < 0:
+        return (-1, -1)
+    var key = String(rest[byte=:colon])
+    var dot = key.find(".")
+    if dot <= 0:
+        return (-1, -1)
+    var e = view.entry(String(key[byte=:dot]))
+    var fname = String(key[byte = dot + 1 :])
+    var fdot = fname.find(".")
+    var base = String(fname[byte=:fdot]) if fdot > 0 else fname  # a list element: the list's cell
+    var f = view.schema.find(base)
+    return (e, f)
+
+
+def table_view(name: String, schema_text: String, table_text: String, keys: List[String], values: List[String]) raises -> TableView:
+    """Parse the schema and the table with the overrides applied, into one cell per (entry, field)."""
+    var view = TableView(name)
+    var errors = List[String]()
+    var schema = schema_from_text(schema_text, name + ".schema", errors)
+    var text = apply_overrides(table_text, schema.table if schema.table.byte_length() > 0 else name, keys, values)
+    var raw = Dict[String, String]()
+    var tname = schema.table if schema.table.byte_length() > 0 else name
+    for l in text.split("\n"):
+        var t = String(String(l).strip())
+        var k = _row_key(t)
+        if k.byte_length() > 0:
+            raw[k] = String(t[byte = t.find("=") + 1 :].strip())
+    var tbl = table_from_text(schema^, text, name + ".table", errors)
+    view.schema = tbl.schema.copy()
+    var nf = len(view.schema.fields)
+    for e in range(len(tbl.entries)):
+        view.ids.append(tbl.entries[e].id)
+    var edited = Dict[String, Bool]()
+    for k in keys:
+        edited[k] = True
+    for e in range(len(tbl.entries)):
+        for f in range(nf):
+            ref fld = view.schema.fields[f]
+            var c = TableCell()
+            var key = tname + "." + tbl.entries[e].id + "." + fld.name
+            var v = tbl.entries[e].values[f].copy()
+            if fld.kind == K_LIST:
+                c.text = String(len(v.idx)) + " 項"
+            elif key in raw:
+                c.text = raw[key]
+            elif v.is_none or (len(v.nums) == 0 and len(v.strs) == 0):
+                c.text = "none"
+            else:
+                c.text = value_text(fld, v)
+            if fld.kind != K_LIST and not v.is_none and len(v.nums) > 0:
+                c.num = v.nums[0]
+                c.has_num = True
+            elif fld.kind == K_ENUM:
+                for w in range(len(fld.values)):
+                    if fld.values[w] == c.text:
+                        c.num = Float64(w)  # sorted in the schema's order of the words (common, rare, epic)
+                        c.has_num = True
+            elif fld.kind == K_INT or fld.kind == K_REAL:
+                try:
+                    c.num = Float64(c.text)  # an out-of-range number is not in the value: sort it by its text
+                    c.has_num = True
+                except:
+                    pass
+            c.edited = override_key(tbl.entries[e].id, fld.name) in edited
+            view.cells.append(c^)
+    for m in errors:
+        view.errors.append(m)
+        var at = _cell_of(m, tname, view)
+        if at[0] >= 0 and at[1] >= 0:
+            var i = at[0] * nf + at[1]
+            if view.cells[i].error.byte_length() == 0:
+                view.bad_cells += 1
+                view.cells[i].error = m
+        else:
+            view.loose.append(m)
+    return view^
+
+
+def check_cell_value(view: TableView, entry: String, field: String, text: String) raises:
+    """Raise unless `text` is a legal value of the cell (the entry exists, the field is not a list, kind and range)."""
+    if view.entry(entry) < 0:
+        raise Error("table `" + view.name + "` has no entry `" + entry + "`")
+    var f = view.schema.find(field)
+    if f < 0:
+        raise Error("table `" + view.name + "` has no field `" + field + "`")
+    if view.schema.fields[f].kind == K_LIST:
+        raise Error("`" + field + "` is a list: the page does not edit lists yet")
+    _ = parse_field_value(view.schema.fields[f], text)
+
+
+def _lower(s: String) -> String:
+    var b = s.as_bytes()
+    var out = List[UInt8]()
+    for i in range(len(b)):
+        var c = b[i]
+        out.append(c + 32 if c >= 65 and c <= 90 else c)
+    return String(unsafe_from_utf8=out)
+
+
+def table_order(view: TableView, query: String, field: Int, desc: Bool, bad_only: Bool) -> List[Int]:
+    """The entries to list: those matching `query` (empty: all) and, with `bad_only`, having an error cell; sorted by
+    `field` (-1: file order), stable."""
+    var q = _lower(String(query.strip()))
+    var nf = view.fields()
+    var keep = List[Int]()
+    for e in range(len(view.ids)):
+        if bad_only:
+            var bad = False
+            for f in range(nf):
+                if view.cells[e * nf + f].error.byte_length() > 0:
+                    bad = True
+            if not bad:
+                continue
+        if q.byte_length() > 0:
+            var hit = _lower(view.ids[e]).find(q) >= 0
+            for f in range(nf):
+                if not hit and _lower(view.cells[e * nf + f].text).find(q) >= 0:
+                    hit = True
+            if not hit:
+                continue
+        keep.append(e)
+    if field < 0 or field >= nf:
+        return keep^
+    # merge sort: stable, n log n for 600 x 14 and for 100 000 rows
+    var a = keep^
+    var tmp = List[Int](length=len(a), fill=0)
+    var width = 1
+    while width < len(a):
+        var lo = 0
+        while lo < len(a):
+            var mid = min(lo + width, len(a))
+            var hi = min(lo + 2 * width, len(a))
+            var i = lo
+            var j = mid
+            var k = lo
+            while i < mid and j < hi:
+                if _before(view, a[j], a[i], field, desc):
+                    tmp[k] = a[j]
+                    j += 1
+                else:
+                    tmp[k] = a[i]
+                    i += 1
+                k += 1
+            while i < mid:
+                tmp[k] = a[i]
+                i += 1
+                k += 1
+            while j < hi:
+                tmp[k] = a[j]
+                j += 1
+                k += 1
+            lo += 2 * width
+        for x in range(len(a)):
+            a[x] = tmp[x]
+        width *= 2
+    return a^
+
+
+def _before(view: TableView, x: Int, y: Int, f: Int, desc: Bool) -> Bool:
+    """Strictly before (ties: False, so the merge keeps file order). Cells without a number go last either way."""
+    var nf = view.fields()
+    ref cx = view.cells[x * nf + f]
+    ref cy = view.cells[y * nf + f]
+    if cx.has_num != cy.has_num:
+        return cx.has_num
+    if cx.has_num:
+        return cx.num > cy.num if desc else cx.num < cy.num
+    return cx.text > cy.text if desc else cx.text < cy.text
