@@ -59,6 +59,11 @@ def build(OUT: Path, module: Path, *, music: bool, offline: bool) -> None:  # no
     import check_font_asset
     check_font_asset.write_built_license(OUT)  # the OFL requires the license and copyright with every copy
     import check_audio_asset
+    if module.name == "editor.wasm":  # the 屬性 tab as HTML (?panel=html) and the scene ?scenefile=hall.scene opens
+        for f in ("panel.mjs", "panel.css"):
+            shutil.copy(ROOT / "editor/web" / f, OUT / f)
+        import editor_hall
+        editor_hall.write_scene(OUT / "hall.scene")
     if music:
         check_audio_asset.copy_to_build(OUT)  # the music (#120) and audio-LICENSE.txt
     shutil.copy(WGPU / "scripts/webgpu_enum_strings.json", OUT / "webgpu_enum_strings.json")

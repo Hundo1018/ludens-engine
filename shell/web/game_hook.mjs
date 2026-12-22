@@ -2,6 +2,7 @@
 // Documented in docs/automation.md. It only calls the module's generic app_* exports; it knows no game.
 //
 //   state()          the game's state as an object (the JSON of GameMode.state)
+//   pagePanel(on)    what a panel drawn by the page needs, as JSON text ("" = not up); docs/editor-web.md
 //   press(key)       a tap: down and up inside one frame (the game sees the press edge, not a held key)
 //   hold(key)        key down until release(key)
 //   release(key)     key up;  releaseAll() lets go of everything
@@ -62,6 +63,8 @@ export function createGameHook({ rt, app, keyCode }) {
   };
   const hook = {
     state: () => JSON.parse(text(rt.call("app_state", app))),
+    // the panel the page draws itself (GameMode.page_panel): its JSON text, "" = nothing to draw; false hands it back to the game
+    pagePanel(on = true) { const n = rt.call("app_page_panel", app, on ? 1 : 0); return n === 0 ? "" : text(n); },
     press(key) { const k = code(key); send(k, DOWN); send(k, UP); },
     // a press at `ms` into the next frame's window of input (app_input_at; GameInput.press_ms, docs/input.md)
     pressAt(key, ms) { const k = code(key); rt.call("app_input_at", app, KEY_EVENT, k, DOWN, 0, 0, 0, Number(ms)); send(k, UP); },

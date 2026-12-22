@@ -51,9 +51,14 @@ it when that would leave `screen`, kept inside `screen`, which the caller sets t
 can do it). The open list, tooltips and the dragged ghost go to `popup`; `end_frame()` appends them to `list` so they draw on
 top. A screen that uses none of these has an empty `popup`, and its `list` is what it was.
 
+Skin (#10): with `skin` on (`use_skin(disc, dp)`), every widget is drawn flat with rounded corners, its text centred on its
+height, buttons centred both ways and the focus ring only while keys move the focus; the defaults draw what they always drew.
+`face(rect, label, look)` is a button with a `Look`: an icon beside or over the label, a second line or a right-hand note,
+its own fill, text size and weight. `text_in` places one line of text in a rectangle, cut with … where it does not fit.
+
 Images (#210): `image`, `image_button` and `progress_bar` draw from the host's ImageAtlas (ui/image.mojo) by image id."""
 from std.math import sqrt
-from ui.draw import Color, DrawList
+from ui.draw import Color, DrawList, TextStyle
 from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
 from ui.geom import Insets, Rect
 from ui.scroll import ScrollState
@@ -75,6 +80,11 @@ comptime MIN_TOUCH_DP = Float32(48)  # Android's minimum touch target, 48 x 48 d
 comptime CARET_EM_FALLBACK = Float32(0.6)  # caret step per character when no font metrics are set
 
 comptime _THEME_COLORS = 9
+
+
+def _whole(v: Float32) -> Float32:
+    """`v` on a whole pixel, so an icon's texels land on pixels."""
+    return Float32(Int(v + 0.5))
 
 
 def _hex_digit(b: UInt8) -> Int:
@@ -245,8 +255,58 @@ struct Theme(Copyable, Movable):
         return out^
 
 
+comptime ALIGN_LEFT = 0
+comptime ALIGN_CENTER = 1
+comptime ALIGN_RIGHT = 2
+comptime CLEAR = Color(0, 0, 0, 0)
+
+
+struct Look(Copyable, Movable, Defaultable):
+    """How `Ui.face` draws a button. Lengths are window pixels; 0 takes the skin's value."""
+    var icon: Int  # an image id, -1 = none; drawn in `ink`
+    var icon_px: Float32
+    var column: Bool  # the icon over the label (a tool button); False: beside it
+    var align: Int  # of the label and icon when not `column`
+    var fill: Color  # alpha 0: no background until pressed
+    var ink: Color
+    var size: Float32  # the label's text size
+    var bold: Bool
+    var note: String  # muted text: at the right end, or under the label when `under`
+    var under: Bool
+    var over: Bool  # the note is a small caption above the label (a value cell)
+    var note_ink: Color
+    var note_size: Float32
+    var radius: Float32  # -1: the skin's
+    var edge: Color  # a border, alpha 0 = none
+    var edge_px: Float32
+    var pad: Float32  # inside, left and right
+
+    def __init__(out self):
+        self.icon = -1
+        self.icon_px = 0
+        self.column = False
+        self.align = ALIGN_CENTER
+        self.fill = CLEAR
+        self.ink = CLEAR
+        self.size = 0
+        self.bold = False
+        self.note = String()
+        self.under = False
+        self.over = False
+        self.note_ink = CLEAR
+        self.note_size = 0
+        self.radius = -1
+        self.edge = CLEAR
+        self.edge_px = 0
+        self.pad = 0
+
+
 struct Ui(Movable):
     var list: DrawList
+    var skin: Bool  # draw widgets rounded and centred (`use_skin`)
+    var disc: Int  # the image id of a white disc for `DrawList.round_fill`
+    var dp: Float32  # window pixels per dp, for the skin's lengths
+    var keys_lead: Bool  # the focus was last moved by a key: the skin shows its ring
     var theme: Theme
     var wrap: Bool
     var mx: Float32
@@ -317,6 +377,10 @@ struct Ui(Movable):
     def __init__(out self, var theme: Theme):
         self.list = DrawList()
         self.theme = theme^
+        self.skin = False
+        self.disc = -1
+        self.dp = 1
+        self.keys_lead = False
         self.wrap = False
         self.mx = 0
         self.my = 0
@@ -432,6 +496,11 @@ struct Ui(Movable):
         """The width of `text` at the theme's font size: the metrics' advances, or 0.6 em per character."""
         if self.metrics:
             return self.metrics.value().measure(text, self.theme.font_size)
+        if self.skin:  # the frames before the font is loaded: an ideograph is one em wide, the rest about half
+            var em = Float32(0)
+            for cp in decode_utf8(text):
+                em += Float32(1) if cp.value >= 0x2E80 else Float32(0.55)
+            return em * self.theme.font_size
         return Float32(len(decode_utf8(text))) * self.theme.font_size * CARET_EM_FALLBACK
 
     def small_targets(self, px_per_dp: Float32) -> List[Int]:
@@ -487,7 +556,10 @@ struct Ui(Movable):
         self.my = my
         self.down = down
         self.key = key
+        if key != KEY_NONE:
+            self.keys_lead = True
         if down and not self.was_down:
+            self.keys_lead = False
             self.press_x = mx
             self.press_y = my
         if self.drag_mode == DRAG_POINTER and not down and not self.was_down:
@@ -642,6 +714,10 @@ struct Ui(Movable):
 
     def _chrome(mut self, id: Int, rect: Rect, enabled: Bool):
         """The background and the focus ring shared by buttons and boxes."""
+        if self.skin:
+            var plate = Color(copy=self.theme.fill)
+            self._plate(id, rect, enabled, plate, 10 * self.dp, CLEAR, 0)
+            return
         var c = self.theme.fill
         if not enabled:
             c = self.theme.fill_disabled
@@ -654,7 +730,129 @@ struct Ui(Movable):
         if enabled and self.focus == id:
             self.list.stroke(rect, self.theme.focus_ring, 2)
 
+    def use_skin(mut self, disc: Int, dp: Float32):
+        """Draw rounded and centred from now on: `disc` is a white disc in the HUD's images, `dp` window pixels per dp."""
+        self.skin = True
+        self.disc = disc
+        self.dp = dp
+
+    def _plate(mut self, id: Int, rect: Rect, enabled: Bool, fill: Color, radius: Float32, edge: Color, edge_px: Float32):
+        """The skin's background: `fill` (nothing at alpha 0) with a border, lighter while hot or pressed, and the ring of
+        a focus that keys moved."""
+        if enabled and self.focus == id and self.keys_lead:
+            var o = 2 * self.dp
+            self.list.round_fill(Rect(rect.x - o, rect.y - o, rect.w + 2 * o, rect.h + 2 * o), radius + o, self.theme.focus_ring, self.disc)
+            if fill.a < 1:
+                self.list.round_fill(rect, radius, Color(self.theme.fill_disabled.r, self.theme.fill_disabled.g, self.theme.fill_disabled.b, 1), self.disc)
+        var inner = rect
+        if edge.a > 0 and edge_px > 0:
+            self.list.round_fill(rect, radius, edge, self.disc)
+            inner = Rect(rect.x + edge_px, rect.y + edge_px, rect.w - 2 * edge_px, rect.h - 2 * edge_px)
+        if fill.a > 0:
+            self.list.round_fill(inner, radius - (edge_px if edge.a > 0 else 0), fill, self.disc)  # not enabled: only the ink is dimmed
+        if enabled and self.hot == id:
+            var lift: Float32 = 0.14 if self.active == id and self.down else 0.05
+            self.list.round_fill(inner, radius, Color(1, 1, 1, lift), self.disc)
+
+    def cut(self, text: String, size: Float32, w: Float32) -> String:
+        """`text`, or as much of its start as fits in `w` pixels with … after it."""
+        var k = size / self.theme.font_size if self.theme.font_size > 0 else Float32(1)
+        if self.text_width(text) * k <= w:
+            return text
+        var cps = decode_utf8(text)
+        var b = text.as_bytes()
+        var lo = 0  # code points kept
+        var hi = len(cps)
+        while lo < hi:
+            var mid = (lo + hi + 1) // 2
+            var end = cps[mid - 1].end
+            if self.text_width(String(unsafe_from_utf8=b[:end]) + "…") * k <= w:
+                lo = mid
+            else:
+                hi = mid - 1
+        return (String(unsafe_from_utf8=b[: cps[lo - 1].end]) if lo > 0 else String()) + "…"
+
+    def text_in(mut self, rect: Rect, text: String, size: Float32, ink: Color, align: Int = ALIGN_LEFT, bold: Bool = False):
+        """One line in `rect`: centred on its height by the capitals' and ideographs' middle, cut with … where too long.
+        Takes no widget id."""
+        if text.byte_length() == 0 or rect.w <= 0:
+            return
+        var shown = self.cut(text, size, rect.w)
+        var k = size / self.theme.font_size if self.theme.font_size > 0 else Float32(1)
+        var w = self.text_width(shown) * k
+        var x = rect.x
+        if align == ALIGN_CENTER:
+            x += (rect.w - w) / 2
+        elif align == ALIGN_RIGHT:
+            x += rect.w - w
+        var base = self.metrics.value().baseline(size) if self.metrics else size * 1.16  # as the CJK fonts' ascent
+        var y = rect.y + rect.h / 2 + 0.36 * size - base
+        var r = Rect(x, y, 0, size * 1.4)  # w = 0: never wrapped
+        if bold:
+            var st = TextStyle()
+            st.outline_px = size * 0.011
+            st.outline_color = ink
+            self.list.text_styled(r, shown, ink, size, st)
+        else:
+            self.list.text(r, shown, ink, size)
+
+    def face(mut self, rect: Rect, label: String, look: Look, enabled: Bool = True) -> Bool:
+        """A button drawn as `look` says. Returns True on the frame it is clicked."""
+        var id = self._begin_widget(rect, enabled)
+        var clicked = self._clicked(id, rect, enabled)
+        var radius = look.radius if look.radius >= 0 else 10 * self.dp
+        self._plate(id, rect, enabled, look.fill, radius, look.edge, look.edge_px)
+        var ink = Color(copy=look.ink if look.ink.a > 0 else self.theme.text)
+        var quiet = Color(copy=look.note_ink if look.note_ink.a > 0 else self.theme.text_disabled)
+        if not enabled:
+            ink = Color(ink.r, ink.g, ink.b, ink.a * 0.5)
+            quiet = Color(quiet.r, quiet.g, quiet.b, quiet.a * 0.6)
+        var size = look.size if look.size > 0 else self.theme.font_size
+        var note_size = look.note_size if look.note_size > 0 else self.theme.font_size * 0.8
+        var ipx = look.icon_px if look.icon_px > 0 else 22 * self.dp
+        if look.column:
+            var gap = 3 * self.dp
+            var block = ipx + (gap + size if label.byte_length() > 0 else 0)
+            var y = rect.y + (rect.h - block) / 2
+            if look.icon >= 0:
+                self.list.image(Rect(_whole(rect.x + (rect.w - ipx) / 2), _whole(y), ipx, ipx), look.icon, ink)
+            self.text_in(Rect(rect.x, y + ipx + gap, rect.w, size), label, size, ink, ALIGN_CENTER, look.bold)
+            return clicked
+        var pad = look.pad if look.pad > 0 else (6 * self.dp if look.align == ALIGN_CENTER else 12 * self.dp)
+        var x = rect.x + pad
+        var w = rect.w - 2 * pad
+        if look.icon >= 0:
+            var gap = 8 * self.dp if label.byte_length() > 0 else Float32(0)
+            var k = size / self.theme.font_size if self.theme.font_size > 0 else Float32(1)
+            if look.align == ALIGN_CENTER:
+                var tw = min(self.text_width(label) * k, max(w - ipx - gap, Float32(0)))
+                x = rect.x + (rect.w - ipx - gap - tw) / 2
+                w = ipx + gap + tw + 1
+            self.list.image(Rect(_whole(x), _whole(rect.y + (rect.h - ipx) / 2), ipx, ipx), look.icon, ink)
+            x += ipx + gap
+            w -= ipx + gap
+        var has_note = look.note.byte_length() > 0
+        if has_note and (look.under or look.over):
+            var gap = 5 * self.dp
+            var top = rect.y + (rect.h - size - note_size - gap) / 2
+            var first = note_size if look.over else size
+            var a = Rect(x, top, w, first)
+            var b = Rect(x, top + first + gap, w, size + note_size - first)
+            self.text_in(b if look.over else a, label, size, ink, look.align, look.bold)
+            self.text_in(a if look.over else b, look.note, note_size, quiet, look.align)
+            return clicked
+        if has_note:
+            var nw = min(self.text_width(look.note) * note_size / self.theme.font_size, w * 0.6)
+            self.text_in(Rect(x + w - nw, rect.y, nw + 1, rect.h), look.note, note_size, quiet, ALIGN_RIGHT)
+            w -= nw + 8 * self.dp
+        self.text_in(Rect(x, rect.y, w, rect.h), label, size, ink, look.align, look.bold)
+        return clicked
+
     def button(mut self, rect: Rect, label: String, enabled: Bool = True) -> Bool:
+        if self.skin:
+            var look = Look()
+            look.fill = self.theme.fill
+            return self.face(rect, label, look, enabled)
         var id = self._begin_widget(rect, enabled)
         var clicked = self._clicked(id, rect, enabled)
         self._chrome(id, rect, enabled)
@@ -691,9 +889,18 @@ struct Ui(Movable):
             elif self.focus == id and self.key == KEY_LEFT:
                 next = value - (hi - lo) / 20
             next = lo if next < lo else (hi if next > hi else next)
-        self._chrome(id, rect, enabled)
         var t = (next - lo) / (hi - lo) if hi > lo else Float32(0)
-        self.list.fill(Rect(rect.x, rect.y, rect.w * t, rect.h), self.theme.accent)
+        if self.skin:  # a thin track, the part before the value coloured, and a round handle on it
+            var mid = rect.y + rect.h / 2
+            var th = 4 * self.dp
+            var d = 22 * self.dp
+            self.list.round_fill(Rect(rect.x, mid - th / 2, rect.w, th), th / 2, self.theme.border, self.disc)
+            if t > 0:
+                self.list.round_fill(Rect(rect.x, mid - th / 2, max(rect.w * t, th), th), th / 2, self.theme.accent, self.disc)
+            self.list.image(Rect(rect.x + rect.w * t - d / 2, mid - d / 2, d, d), self.disc, self.theme.text)
+        else:
+            self._chrome(id, rect, enabled)
+            self.list.fill(Rect(rect.x, rect.y, rect.w * t, rect.h), self.theme.accent)
         return next
 
     def text_field(mut self, rect: Rect, value: String, enabled: Bool = True) -> String:
@@ -770,7 +977,13 @@ struct Ui(Movable):
             next = String(unsafe_from_utf8=bytes)
         self._chrome(id, rect, enabled)
         var color = self.theme.text if enabled else self.theme.text_disabled
-        var tx = rect.x + 4
+        var tx = rect.x + (12 * self.dp if self.skin else 4)
+        var ty = rect.y
+        if self.skin:
+            var base = self.metrics.value().baseline(self.theme.font_size) if self.metrics else self.theme.font_size
+            ty = rect.y + rect.h / 2 + 0.36 * self.theme.font_size - base
+        if self.skin:
+            self.list.push_clip(rect)  # one line, cut at the field's edge
         if enabled and self.focus == id:
             var ncps = decode_utf8(next)
             var nb = next.as_bytes()
@@ -788,16 +1001,18 @@ struct Ui(Movable):
                 var pb = self.preedit.as_bytes()
                 var pcut = pcps[pc].start if pc < len(pcps) else len(pb)
                 var shown = head + self.preedit + tail
-                self.list.text(Rect(tx, rect.y, rect.w - 8, rect.h), shown, color, self.theme.font_size)
+                self.list.text(Rect(tx, ty, 0 if self.skin else rect.w - 8, rect.h), shown, color, self.theme.font_size)
                 self.list.fill(Rect(cx, rect.y + rect.h - 4, pre_w, 1), self.theme.accent)
                 cx += self.text_width(String(unsafe_from_utf8=pb[:pcut]))
             else:
-                self.list.text(Rect(tx, rect.y, rect.w - 8, rect.h), next, color, self.theme.font_size)
-            self.list.fill(Rect(cx, rect.y + 3, 1, rect.h - 6), self.theme.accent)
+                self.list.text(Rect(tx, ty, 0 if self.skin else rect.w - 8, rect.h), next, color, self.theme.font_size)
+            self.list.fill(Rect(cx, rect.y + 3, 1, rect.h - 6) if not self.skin else Rect(cx, rect.y + rect.h * 0.22, 2 * self.dp, rect.h * 0.56), self.theme.accent)
             self.text_focus = True
             self.text_rect = Rect(cx, rect.y, 1, rect.h)
         else:
-            self.list.text(Rect(tx, rect.y, rect.w - 8, rect.h), next, color, self.theme.font_size)
+            self.list.text(Rect(tx, ty, 0 if self.skin else rect.w - 8, rect.h), next, color, self.theme.font_size)
+        if self.skin:
+            self.list.pop_clip()
         return next
 
     def list_box(mut self, rect: Rect, items: List[String], selected: Int, mut top: Int, row_h: Float32 = 24, enabled: Bool = True) -> Int:
@@ -847,6 +1062,12 @@ struct Ui(Movable):
             if i >= len(items):
                 break
             var r = Rect(rect.x, rect.y + Float32(k) * row_h, rect.w, row_h)
+            if self.skin:
+                if i == next:
+                    self.list.round_fill(Rect(r.x + 4 * self.dp, r.y + 2 * self.dp, r.w - 8 * self.dp, r.h - 4 * self.dp), 10 * self.dp, self.theme.fill_active, self.disc)
+                var ink = Color(copy=self.theme.text if enabled else self.theme.text_disabled)
+                self.text_in(Rect(r.x + 16 * self.dp, r.y, r.w - 32 * self.dp, r.h), items[i], self.theme.font_size, ink, ALIGN_LEFT, i == next)
+                continue
             if i == next:
                 self.list.fill(r, self.theme.accent)
             self.list.text(Rect(r.x + 4, r.y, r.w - 8, r.h), items[i], self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
@@ -1076,6 +1297,10 @@ struct Ui(Movable):
 
     def label(mut self, rect: Rect, text: String):
         self.counter += 1
+        if self.skin and rect.h > 0 and self.text_width(text) <= rect.w:
+            var ink = Color(copy=self.theme.text)
+            self.text_in(rect, text, self.theme.font_size, ink)
+            return
         self.list.text(rect, text, self.theme.text, self.theme.font_size)
 
     def image(mut self, rect: Rect, image_id: Int, tint: Color = Color(1, 1, 1, 1)):

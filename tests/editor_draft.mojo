@@ -97,7 +97,7 @@ def main() raises:
          "rows only one side changed are kept from both sides, in one body too (" + String(m.from_theirs) + " from theirs, " + String(m.kept_ours) + " ours)")
     var theirs2 = scene("bodies.count = 3\nbody.0.pos.x = 6\nbody.0.friction = 0.9\nbody.1.pos.x = 1\nbody.2.pos.x = 2\ngravity.y = -9.8\n")
     var m2 = merge_scenes(base, ours, theirs2)
-    c.ok(len(m2.conflicts) == 1 and m2.conflicts[0].label == "物體 0" and len(m2.conflicts[0].paths) == 1 and m2.conflicts[0].paths[0] == "body.0.pos.x",
+    c.ok(len(m2.conflicts) == 1 and m2.conflicts[0].label == "物件 0" and len(m2.conflicts[0].paths) == 1 and m2.conflicts[0].paths[0] == "body.0.pos.x",
          "one body moved to two places is a conflict on that row only: " + (m2.conflicts[0].label if len(m2.conflicts) > 0 else String("none")))
     var keep = text_of(m2)
     var pick = List[Bool]()

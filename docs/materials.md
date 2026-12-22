@@ -45,10 +45,11 @@ body_material <name|none> <handle>...          the bodies named get the material
 The 屬性 tab has a 材質 group under the body's fields:
 
 - `<` and `>` step the whole selection through none and every material (`body_material <name> selection`); the name
-  shows 不一 when the selection has different ones.
-- 新增材質 `mat<N>` makes a pbr material for the selection in one step.
-- When the selection shares one material: 種類 steps color → uv → triplanar → pbr; 紅, 綠, 藍, 粗糙度 and 金屬 have -
-  and + in steps of 0.1; 貼圖層 - and +; the number of bodies that share it; 刪除材質.
+  shows — when the selection has different ones.
+- 新增 makes `mat<N>`, a pbr material, for the selection in one step.
+- When the selection shares one material: 種類 steps color → uv → triplanar → pbr; 紅, 綠, 藍, 粗糙度, 金屬度 and 貼圖層
+  are cells, and the chosen one is changed by the − / ＋ at the foot of the page (steps of 0.1, 0.05 or 0.01, 1 for the layer); the
+  number of bodies that share it; a bin button deletes it.
 - A selected body keeps its material, tinted toward the selection colour.
 
 Measured: README "Editor module", step 6b.

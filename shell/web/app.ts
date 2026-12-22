@@ -287,7 +287,19 @@ async function boot(canvas: HTMLCanvasElement) {
   // the game over with that seed and scene; ?manual stops the animation loop, so frames come only from window.game.step.
   const game = createGameHook({ rt, app, keyCode });
   if (gameMode && (params.has("seed") || params.has("scene"))) game.configure(params.get("seed") ?? "0", params.get("scene") ?? "");
+  // ?scenefile=NAME: open a scene file served beside the page (the editor's `reset`); a kept autosave still comes back over it
+  const sceneFile = params.get("scenefile");
+  if (gameMode && sceneFile && /^[\w-]+\.scene$/.test(sceneFile)) {
+    const r = await fetch("./" + sceneFile);
+    if (r.ok) game.configure("0", await r.text());
+    else console.error(`scenefile ${sceneFile}: HTTP ${r.status}`);
+  }
   (window as any).game = game;
+  // ?panel=html: the game's side panel is drawn by the page's panel.mjs (GameMode.page_panel; the editor's editor/web/panel.mjs)
+  if (gameMode && params.get("panel") === "html") {
+    const url = "./panel.mjs"; // only the builds of a game that has one ship it
+    import(url).then((m) => Object.defineProperty(stats, "panel", { value: m.mountPanel({ game, canvas }), enumerable: false, configurable: true }), (e) => console.error("panel.mjs:", e));
+  }
   // ?attach=URL, the relay WebSocket URL (#13): answer session lines from `ludens relay` (scripts/attach_relay.py, docs/debug-tools.md). A peer
   // that steps the game itself sends `pause` first; the animation loop then leaves the game alone until `resume` or `quit`.
   const attachUrl = params.get("attach");
