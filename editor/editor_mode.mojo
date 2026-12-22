@@ -134,6 +134,14 @@ comptime POP_MORE = 4  # 更多
 comptime POP_KEEP = 5  # after stop: keep the values play changed, or not
 comptime POP_DRAFT = 6  # 更多 > 草稿…: save a draft, merge one, the autosave's state
 comptime POP_PAGES = 7  # 更多 > 草稿與說明… > 編輯頁…: 曲線, 節點圖 (the editors that are pages of the panel)
+comptime PG_TABS = 0  # the panel shows its tabs (屬性, 實體, 素材, ...); every other page replaces them
+comptime PG_FILTER = 1  # the filter
+comptime PG_HEAT = 2  # the hotspots
+comptime PG_MERGE = 3  # the conflicts of a draft being merged (step 7)
+comptime PG_HELP = 4  # 說明: touch, desktop shortcuts, which devices run the editor (step 9)
+comptime PG_CURVE = 5  # the curve page (step 10a, editor/curve_view.mojo)
+comptime PG_GRAPH = 6  # the node graph page (step 10b, editor/graph_view.mojo)
+comptime PG_SHEET = 7  # the page of lines: event sheet or dialogue (step 10c, editor/sheet_edit.mojo)
 comptime GM_LIST = 0  # the node graph page: every node, one row each
 comptime GM_NODE = 1  # one node: its inputs and parameters
 comptime GM_KIND = 2  # which kind of node to add
@@ -508,7 +516,7 @@ struct EditorMode(GameMode):
     var strip_hidden: Bool
     var mirror: Bool  # left-hand mode
     var frozen: Bool  # play paused (凍結)
-    var filter_open: Bool  # the panel shows the filter instead of the tabs
+    var page: Int  # what the panel shows: PG_TABS or one page (PG_*); one at a time
     var filter: List[Int]  # FILTER_COUNT, VIS_*
     var box_on: Bool  # a box selection is being drawn (框選)
     var box_x0: Float32
@@ -533,7 +541,6 @@ struct EditorMode(GameMode):
     var saved_dist: Float64
     var saved_target: Vec3
     var saved_sel: List[Int64]
-    var heat_open: Bool  # the panel shows the hotspots instead of the tabs
     var seg_ms: List[Float64]  # HEAT_FRAMES x SEG_COUNT, ms of each segment in the last frames (measured, display only)
     var seg_at: Int  # the ring's next frame
     var seg_frames: Int  # frames in the ring (up to HEAT_FRAMES)
@@ -556,23 +563,18 @@ struct EditorMode(GameMode):
     var asset_rects: List[Rect]  # the list's rows as last drawn
     var asset_buttons: List[Rect]  # 匯入 (list) or 返回, 移除, 預設 and the settings' - and + (page), as last drawn
     var mat_rects: List[Rect]  # the 材質 group's MAT_BUTTONS buttons (MAT_PREV ... MAT_DELETE), zero when not drawn
-    var merge_open: Bool  # the panel lists the conflicts of a draft being merged (step 7)
-    var help_open: Bool  # the panel is the 說明 page: touch, desktop shortcuts, which devices run the editor (step 9)
-    var curve_open: Bool  # the panel is the curve page (step 10a, editor/curve_view.mojo)
     var curve_sel: Int  # the chosen control point, -1 none
     var curve_drag: Int  # the point a finger is dragging, -1 none
     var curve_drag_key: Int  # names the drag so two drags of one point are two undo steps
     var curve_axis: Int  # the axis - and + move along (AXIS_X ...)
     var curve_step: Int  # index into the nudge sizes
     var curve_view: PlotView  # fixed while a finger drags, so the plot does not slide under it
-    var graph_open: Bool  # the panel is the node graph page (step 10b, editor/graph_view.mojo)
     var graph_mode: Int  # GM_LIST ...
     var graph_sel: Int  # the node the page is on (GM_NODE, GM_SOURCE), -1 none
     var graph_port: String  # the input being wired (GM_SOURCE)
     var graph_scroll: ScrollState
     var graph_rows: List[Rect]  # the rows as last drawn (some may be scrolled out of view)
     var graph_buttons: List[Rect]  # the bottom buttons and a row's - and + as last drawn
-    var sheet_open: Bool  # the panel is the event sheet page (step 10c, editor/sheet_edit.mojo)
     var sheet_mode: Int  # SM_LIST ...
     var sheet_doc: Int  # which text the page edits: DOC_SHEET (事件表) or DOC_DIALOGUE (對話)
     var sheet_add: Int  # what SM_ADD lists: 0 conditions / lines, 1 actions / choices, 2 steps (dialogue)
@@ -647,7 +649,7 @@ struct EditorMode(GameMode):
         self.strip_hidden = False
         self.mirror = False
         self.frozen = False
-        self.filter_open = False
+        self.page = PG_TABS
         self.filter = List[Int]()
         for _ in range(FILTER_COUNT):
             self.filter.append(VIS_PICK)
@@ -676,12 +678,7 @@ struct EditorMode(GameMode):
         self.saved_dist = 0
         self.saved_target = Vec3(0.0, 0.0, 0.0, 0.0)
         self.saved_sel = List[Int64]()
-        self.heat_open = False
-        self.merge_open = False
-        self.help_open = False
-        self.curve_open = False
-        self.graph_open = False
-        self.sheet_open = False
+        self.page = PG_TABS
         self.curve_sel = -1
         self.curve_drag = -1
         self.curve_drag_key = 0
@@ -728,7 +725,6 @@ struct EditorMode(GameMode):
         self.focus_pending = False
         self.next_rect = Rect(0, 0, 0, 0)
         self.import_id = -1
-        self.merge_open = False
         self.merge = Merged()
         self.merge_take = List[Bool]()
         self.merge_theirs = String()
@@ -899,13 +895,7 @@ struct EditorMode(GameMode):
                     self.close_popup()
                 elif self.panel_open:
                     self.panel_open = False
-                    self.filter_open = False
-                    self.heat_open = False
-                    self.merge_open = False
-                    self.help_open = False
-                    self.curve_open = False
-                    self.graph_open = False
-                    self.sheet_open = False
+                    self.page = PG_TABS
                 else:
                     self.ed.request("deselect")
                 self._log_click("key escape")
@@ -914,57 +904,36 @@ struct EditorMode(GameMode):
 
     def open_help(mut self):
         """說明: touch, the keys, and which devices run the editor. A second call closes it."""
-        if self.help_open and self.panel_open:
-            self.help_open = False
-            self.curve_open = False
-            self.graph_open = False
-            self.sheet_open = False
+        if (self.page == PG_HELP) and self.panel_open:
+            self.page = PG_TABS
             self.panel_open = False
             return
         self.panel_open = True
-        self.filter_open = False
-        self.heat_open = False
-        self.merge_open = False
-        self.help_open = True
-        self.curve_open = False
-        self.graph_open = False
-        self.sheet_open = False
+        self.page = PG_HELP
         self.close_popup()
         self._log_click("help")
 
     def open_curve(mut self):
         """曲線: the curve page (step 10a). A second call closes it."""
-        if self.curve_open and self.panel_open:
-            self.curve_open = False
-            self.graph_open = False
-            self.sheet_open = False
+        if (self.page == PG_CURVE) and self.panel_open:
+            self.page = PG_TABS
             self.panel_open = False
             self.curve_drag = -1
             return
         self.panel_open = True
-        self.filter_open = False
-        self.heat_open = False
-        self.merge_open = False
-        self.help_open = False
-        self.curve_open = True
+        self.page = PG_CURVE
         self.curve_drag = -1
         self.close_popup()
         self._log_click("curve")
 
     def open_graph(mut self):
         """節點圖: the node graph page (step 10b). A second call closes it."""
-        if self.graph_open and self.panel_open:
-            self.graph_open = False
-            self.sheet_open = False
+        if (self.page == PG_GRAPH) and self.panel_open:
+            self.page = PG_TABS
             self.panel_open = False
             return
         self.panel_open = True
-        self.filter_open = False
-        self.heat_open = False
-        self.merge_open = False
-        self.help_open = False
-        self.curve_open = False
-        self.graph_open = True
+        self.page = PG_GRAPH
         self.graph_mode = GM_LIST
         self.graph_sel = -1
         self.graph_scroll = ScrollState()
@@ -973,18 +942,12 @@ struct EditorMode(GameMode):
 
     def open_sheet(mut self, doc: Int = DOC_SHEET):
         """事件表 (DOC_SHEET) or 對話 (DOC_DIALOGUE): the page of lines (step 10c). A second call for the same text closes it."""
-        if self.sheet_open and self.panel_open and self.sheet_doc == doc:
-            self.sheet_open = False
+        if (self.page == PG_SHEET) and self.panel_open and self.sheet_doc == doc:
+            self.page = PG_TABS
             self.panel_open = False
             return
         self.panel_open = True
-        self.filter_open = False
-        self.heat_open = False
-        self.merge_open = False
-        self.help_open = False
-        self.curve_open = False
-        self.graph_open = False
-        self.sheet_open = True
+        self.page = PG_SHEET
         self.sheet_doc = doc
         self.sheet_mode = SM_LIST
         self.sheet_at = -1
@@ -1102,14 +1065,8 @@ struct EditorMode(GameMode):
             return
         self.ed.request("select " + String(hits[0].handle))
         self.panel_open = True
-        self.filter_open = False
         self.tab = TAB_PROPS
-        self.heat_open = False
-        self.merge_open = False
-        self.help_open = False
-        self.curve_open = False
-        self.graph_open = False
-        self.sheet_open = False
+        self.page = PG_TABS
 
     def request_selection(mut self, hs: List[Int64]):
         """Ask for exactly `hs` selected: `deselect` for none, else `select_many` lines of at most `LINE_MAX` bytes."""
@@ -1179,13 +1136,7 @@ struct EditorMode(GameMode):
                 self.apply_merge()
             else:
                 self.panel_open = True
-                self.filter_open = False
-                self.heat_open = False
-                self.merge_open = True
-                self.help_open = False
-                self.curve_open = False
-                self.graph_open = False
-                self.sheet_open = False
+                self.page = PG_MERGE
                 self.say(name + "：" + String(len(self.merge.conflicts)) + " 個衝突，選好再按套用")
         except e:
             self.say(name + "：" + String(e))
@@ -1210,11 +1161,7 @@ struct EditorMode(GameMode):
             if t:
                 theirs_n += 1
         self.say("合併完成：對方的 " + String(self.merge.from_theirs) + " 列、自己的 " + String(self.merge.kept_ours) + " 列，" + String(len(self.merge.conflicts)) + " 個衝突（" + String(theirs_n) + " 個用對方的）；復原紀錄已清空")
-        self.merge_open = False
-        self.help_open = False
-        self.curve_open = False
-        self.graph_open = False
-        self.sheet_open = False
+        self.page = PG_TABS
         self.merge_theirs = String()
         self.merge = Merged()
         self.merge_take = List[Bool]()
@@ -1269,13 +1216,7 @@ struct EditorMode(GameMode):
             self.say(name + "：" + String(e))
             return
         self.panel_open = True
-        self.filter_open = False
-        self.heat_open = False
-        self.merge_open = False
-        self.help_open = False
-        self.curve_open = False
-        self.graph_open = False
-        self.sheet_open = False
+        self.page = PG_TABS
         self.tab = TAB_ASSETS
         self.asset_open = path
         self.asset_scroll = ScrollState()
@@ -1329,13 +1270,7 @@ struct EditorMode(GameMode):
         self.focus_pending = len(hs) > 0
         self.frozen = True
         self.panel_open = True
-        self.filter_open = False
-        self.heat_open = False
-        self.merge_open = False
-        self.help_open = False
-        self.curve_open = False
-        self.graph_open = False
-        self.sheet_open = False
+        self.page = PG_TABS
         self.tab = TAB_PROPS
 
     def save_view(mut self):
@@ -1416,14 +1351,8 @@ struct EditorMode(GameMode):
         self._log_click("box " + String(n))
         if n > 0:  # as a tap that selects: the panel at 屬性, which shows the selection's fields
             self.panel_open = True
-            self.filter_open = False
             self.tab = TAB_PROPS
-            self.heat_open = False
-            self.merge_open = False
-            self.help_open = False
-            self.curve_open = False
-            self.graph_open = False
-            self.sheet_open = False
+            self.page = PG_TABS
 
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
@@ -1647,9 +1576,11 @@ struct EditorMode(GameMode):
         if lay.status.w > 0:
             var half = lay.status.h / 2
             if self.ui.button(lay.status, ""):
-                self.heat_open = not (self.heat_open and self.panel_open)
-                self.panel_open = self.heat_open or self.panel_open
-                self.filter_open = False
+                if self.page == PG_HEAT and self.panel_open:
+                    self.page = PG_TABS
+                else:
+                    self.page = PG_HEAT
+                    self.panel_open = True
                 self._log_click("heat")
             self.ui.label(Rect(lay.status.x + 8 * k, lay.status.y + 2 * k, lay.status.w - 8 * k, half - 2 * k), status)
             self.ui.label(Rect(lay.status.x + 8 * k, lay.status.y + half, lay.status.w - 8 * k, half - 2 * k), second)
@@ -1702,23 +1633,17 @@ struct EditorMode(GameMode):
             var r = lay.top[i]
             if i == TOP_STATUS or r.w <= 0:
                 continue
-            var on = (i == TOP_FILTER and self.panel_open and self.filter_open) or (i == TOP_FREEZE and self.frozen) or (i == TOP_MORE and self.pop == POP_MORE)
+            var on = (i == TOP_FILTER and self.panel_open and (self.page == PG_FILTER)) or (i == TOP_FREEZE and self.frozen) or (i == TOP_MORE and self.pop == POP_MORE)
             if on:
                 self.ui.list.fill(Rect(r.x - 2 * k, r.y - 2 * k, r.w + 4 * k, r.h + 4 * k), self.ui.theme.accent)
             var enabled = i != TOP_MAP and (i != TOP_FREEZE or self.ed.playing)  # 地圖: a streamed world (not in the editor yet)
             if self.ui.button(r, top_label(i), enabled):
                 if i == TOP_FILTER:
-                    if self.panel_open and self.filter_open:
+                    if self.panel_open and (self.page == PG_FILTER):
                         self.panel_open = False
                     else:
                         self.panel_open = True
-                        self.filter_open = True
-                        self.heat_open = False
-                        self.merge_open = False
-                        self.help_open = False
-                        self.curve_open = False
-                        self.graph_open = False
-                        self.sheet_open = False
+                        self.page = PG_FILTER
                 elif i == TOP_FREEZE:
                     self.frozen = not self.frozen
                 elif i == TOP_MORE:
@@ -1929,25 +1854,25 @@ struct EditorMode(GameMode):
     def _panel(mut self, lay: A2Layout) raises:
         var k = lay.k
         self.ui.list.fill(lay.panel, PANEL_COLOR)
-        if self.help_open:
+        if (self.page == PG_HELP):
             self._help(lay)
             return
-        if self.curve_open:
+        if (self.page == PG_CURVE):
             self._curve(lay)
             return
-        if self.graph_open:
+        if (self.page == PG_GRAPH):
             self._graph(lay)
             return
-        if self.sheet_open:
+        if (self.page == PG_SHEET):
             self._sheet(lay)
             return
-        if self.filter_open:
+        if (self.page == PG_FILTER):
             self._filter(lay)
             return
-        if self.heat_open:
+        if (self.page == PG_HEAT):
             self._heat(lay)
             return
-        if self.merge_open:
+        if (self.page == PG_MERGE):
             self._merge(lay)
             return
         for i in range(TAB_COUNT):
@@ -2221,7 +2146,6 @@ struct EditorMode(GameMode):
         self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "篩選器：哪些點得到、看得到")
         if self.ui.button(lay.close, "關"):
             self.panel_open = False
-            self.filter_open = False
             self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
@@ -2435,12 +2359,7 @@ struct EditorMode(GameMode):
         self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "這一幀 " + _fixed(total) + " ms（" + String(HEAT_FRAMES) + " 幀平均）")
         if self.ui.button(lay.close, "關"):
             self.panel_open = False
-            self.heat_open = False
-            self.merge_open = False
-            self.help_open = False
-            self.curve_open = False
-            self.graph_open = False
-            self.sheet_open = False
+            self.page = PG_TABS
             self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
@@ -2518,8 +2437,7 @@ struct EditorMode(GameMode):
             head = "試玩中不能改圖"
         self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "節點圖")
         if self.ui.button(lay.close, "關"):
-            self.graph_open = False
-            self.sheet_open = False
+            self.page = PG_TABS
             self.panel_open = False
             self._log_click("close")
             return
@@ -2780,7 +2698,7 @@ struct EditorMode(GameMode):
         self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "對話" if dlg else "事件表")
         if self.ui.button(lay.close, "關"):
             self._commit_text_draft()
-            self.sheet_open = False
+            self.page = PG_TABS
             self.panel_open = False
             self._log_click("close")
             return
@@ -2932,9 +2850,7 @@ struct EditorMode(GameMode):
         var last = lay.tabs[TAB_COUNT - 1]
         self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "曲線")
         if self.ui.button(lay.close, "關"):
-            self.curve_open = False
-            self.graph_open = False
-            self.sheet_open = False
+            self.page = PG_TABS
             self.panel_open = False
             self.curve_drag = -1
             self._log_click("close")
@@ -3045,10 +2961,7 @@ struct EditorMode(GameMode):
         var last = lay.tabs[TAB_COUNT - 1]
         self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "說明")
         if self.ui.button(lay.close, "關"):
-            self.help_open = False
-            self.curve_open = False
-            self.graph_open = False
-            self.sheet_open = False
+            self.page = PG_TABS
             self.panel_open = False
             self._log_click("close")
             return
@@ -3078,7 +2991,7 @@ struct EditorMode(GameMode):
         var last = lay.tabs[TAB_COUNT - 1]
         self.ui.label(Rect(min(t0.x, last.x), t0.y, abs(last.x - t0.x) + last.w, t0.h), "合併 " + self.merge_name + "：" + String(len(self.merge.conflicts)) + " 個衝突")
         if self.ui.button(lay.close, "關"):
-            self.merge_open = False
+            self.page = PG_TABS
             self.panel_open = False
             self.merge = Merged()
             self.merge_take = List[Bool]()
@@ -3142,14 +3055,8 @@ struct EditorMode(GameMode):
             if self.ui.button(rr, body_name(rec.kind, hit.handle) + " · " + _fixed(Float64(hit.t)) + " m"):
                 self.ed.request("select " + String(hit.handle))
                 self.panel_open = True
-                self.filter_open = False
                 self.tab = TAB_PROPS
-                self.heat_open = False
-                self.merge_open = False
-                self.help_open = False
-                self.curve_open = False
-                self.graph_open = False
-                self.sheet_open = False
+                self.page = PG_TABS
                 self.close_popup()
                 self._log_click("hit_list_pick " + String(hit.handle))
                 return
@@ -3340,9 +3247,9 @@ struct EditorMode(GameMode):
         out += String(',"strip":') + ("true" if lay.strip.w > 0 else "false")
         out += String(',"strip_hidden":') + ("true" if self.strip_hidden else "false")
         out += String(',"frozen":') + ("true" if self.frozen else "false")
-        out += String(',"filter_open":') + ("true" if self.filter_open else "false")
-        out += String(',"heat_open":') + ("true" if self.heat_open else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.help_open else "false") + String(',"merge_open":') + ("true" if self.merge_open else "false") + String(',"graph_open":') + ("true" if self.graph_open else "false") + String(',"sheet_open":') + ("true" if self.sheet_open else "false") + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.curve_open else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"filter_open":') + ("true" if (self.page == PG_FILTER) else "false")
+        out += String(',"heat_open":') + ("true" if (self.page == PG_HEAT) else "false") + String(',"heat_groups":') + String(self.heat_groups)
+        out += String(',"help_open":') + ("true" if (self.page == PG_HELP) else "false") + String(',"merge_open":') + ("true" if (self.page == PG_MERGE) else "false") + String(',"graph_open":') + ("true" if (self.page == PG_GRAPH) else "false") + String(',"sheet_open":') + ("true" if (self.page == PG_SHEET) else "false") + String(',"sheet_mode":') + String(self.sheet_mode) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if (self.page == PG_CURVE) else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
