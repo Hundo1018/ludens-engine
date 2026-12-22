@@ -220,7 +220,7 @@ def main() raises:
     c.ok(P.names()[0] == "outliner" and P.names()[1] == "inspector" and P.docks()[0] == DOCK_LEFT and P.docks()[1] == DOCK_RIGHT, "panels listed in registration order with their default docks")
     c.ok(PanelRegistry[Outliner, Viewport].docks()[1] == DOCK_CENTER, "a panel without dock() docks in the centre (the trait's default)")
     var ui = Ui(Theme.dark())
-    ui.begin_frame(-1, -1, False, 0)
+    ui.begin_frame(-1, -1, False, None)
     var ed6 = Editor(make_world(h4))
     var areas = List[Rect]()
     areas.append(Rect(0, 0, 200, 400))

@@ -9,7 +9,6 @@ from game.demo_mode import DemoMode
 from geometry.vec import Real, Vec3
 from mixer import Mixer
 from procedural.camera_math import CameraPose, look_rotation
-from ui.draw import CMD_TEXT
 from ui.scale import UiEnv
 
 
@@ -59,8 +58,8 @@ def test_host(mut c: Check) raises:
         var dl = m.hud(960, 540, 0.0)
         var first = -1.0
         for i in range(dl.count()):
-            if dl.cmds[i].kind == CMD_TEXT:
-                first = Float64(dl.cmds[i].value)
+            if dl.cmds[i].is_text():
+                first = Float64(dl.cmds[i].size())
                 break
         sizes.append(first)
         keys.append(m.hud_key(960, 540))

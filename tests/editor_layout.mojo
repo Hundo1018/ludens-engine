@@ -52,7 +52,7 @@ from game.touch import TouchQueue
 from geometry.vec import Real, Vec3
 from std.time import perf_counter_ns
 from ui.geom import Insets, Rect
-from ui.gesture import TOUCH_CANCEL, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP
+from ui.gesture import TouchPhase
 from ui.scale import UiEnv
 
 comptime FRAME_MS = 1000.0 / 60.0
@@ -331,16 +331,16 @@ struct Run(Movable):
 
     def tap(mut self, x: Float32, y: Float32, id: Int = 1, same_frame: Bool = False) raises:
         var t = self.queue.now_ms()
-        self.queue.record(id, TOUCH_DOWN, Float64(x), Float64(y), Float64(t) + 2)
+        self.queue.record(id, TouchPhase.down, Float64(x), Float64(y), Float64(t) + 2)
         if not same_frame:
             self.frame()
-        self.queue.record(id, TOUCH_UP, Float64(x), Float64(y), Float64(self.queue.now_ms()) + 8)
+        self.queue.record(id, TouchPhase.up, Float64(x), Float64(y), Float64(self.queue.now_ms()) + 8)
         self.frames(20)  # past the double-tap window
 
     def press(mut self, x: Float32, y: Float32, ms: Int, id: Int = 1) raises:
-        self.queue.record(id, TOUCH_DOWN, Float64(x), Float64(y), Float64(self.queue.now_ms()) + 2)
+        self.queue.record(id, TouchPhase.down, Float64(x), Float64(y), Float64(self.queue.now_ms()) + 2)
         self.frames(ms * 60 // 1000 + 2)
-        self.queue.record(id, TOUCH_UP, Float64(x), Float64(y), Float64(self.queue.now_ms()) + 2)
+        self.queue.record(id, TouchPhase.up, Float64(x), Float64(y), Float64(self.queue.now_ms()) + 2)
         self.frames(20)
 
     def screen_of(self, h: Int64) raises -> Tuple[Float32, Float32]:
@@ -387,18 +387,18 @@ def module(mut c: Check) raises -> String:
     c.ok(not r.mode.panel_open and r.mode.layout.panel.w == 0, "close: the panel is gone")
     # a cancelled press on 試玩 does not play
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
-    r.queue.record(3, TOUCH_DOWN, Float64(play[0]), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
+    r.queue.record(3, TouchPhase.down, Float64(play[0]), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
     r.frame()
-    r.queue.record(3, TOUCH_CANCEL, Float64(play[0]), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
+    r.queue.record(3, TouchPhase.cancel, Float64(play[0]), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
     r.frames(3)
     c.ok(not r.mode.ed.playing, "a cancelled press on 試玩: not playing")
     # a finger that goes down on 試玩 and lifts in the scene: no click, and the camera did not turn
     var yaw = r.mode.cam_yaw
-    r.queue.record(4, TOUCH_DOWN, Float64(play[0]), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
+    r.queue.record(4, TouchPhase.down, Float64(play[0]), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
     r.frame()
-    r.queue.record(4, TOUCH_MOVE, Float64(play[0] + 200), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
+    r.queue.record(4, TouchPhase.move, Float64(play[0] + 200), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
     r.frame()
-    r.queue.record(4, TOUCH_UP, Float64(play[0] + 200), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
+    r.queue.record(4, TouchPhase.up, Float64(play[0] + 200), Float64(play[1]), Float64(r.queue.now_ms()) + 1)
     r.frames(3)
     c.ok(not r.mode.ed.playing and r.mode.cam_yaw == yaw, "a finger from 試玩 into the scene: no click, the camera stays")
     # play and stop
@@ -442,16 +442,16 @@ def module(mut c: Check) raises -> String:
     var sel = len(r.mode.ed.selection)
     var yaw2 = r.mode.cam_yaw
     r.tap(195, 400)
-    r.queue.record(5, TOUCH_DOWN, Float64(100), Float64(400), Float64(r.queue.now_ms()) + 1)
+    r.queue.record(5, TouchPhase.down, Float64(100), Float64(400), Float64(r.queue.now_ms()) + 1)
     r.frame()
-    r.queue.record(5, TOUCH_MOVE, Float64(300), Float64(400), Float64(r.queue.now_ms()) + 1)
+    r.queue.record(5, TouchPhase.move, Float64(300), Float64(400), Float64(r.queue.now_ms()) + 1)
     r.frame()
     c.ok(r.mode.layout.portrait and len(r.mode.ed.selection) == sel and r.mode.cam_yaw == yaw2, "portrait: no selection change, no camera turn")
     c.ok(r.mode.drawn.count() > 0, "portrait: the notice is drawn")
     # back to landscape, the held finger is forgotten
     r.w = 844
     r.h = 390
-    r.queue.record(5, TOUCH_UP, Float64(300), Float64(400), Float64(r.queue.now_ms()) + 1)
+    r.queue.record(5, TouchPhase.up, Float64(300), Float64(400), Float64(r.queue.now_ms()) + 1)
     r.frames(3)
     c.ok(not r.mode.layout.portrait and r.mode.gestures.fingers() == 0, "landscape again: no finger held")
     var ui = r.mode.ui_report()
@@ -1012,19 +1012,19 @@ def big_list(mut c: Check) raises:
 
 def drag(mut r: Run, x0: Float32, y0: Float32, x1: Float32, y1: Float32, steps: Int = 12, id: Int = 1) raises:
     """One finger from (x0, y0) to (x1, y1) over `steps` frames, then lifted."""
-    r.queue.record(id, TOUCH_DOWN, Float64(x0), Float64(y0), Float64(r.queue.now_ms()) + 2)
+    r.queue.record(id, TouchPhase.down, Float64(x0), Float64(y0), Float64(r.queue.now_ms()) + 2)
     r.frame()
     for i in range(1, steps + 1):
         var f = Float32(i) / Float32(steps)
-        r.queue.record(id, TOUCH_MOVE, Float64(x0 + (x1 - x0) * f), Float64(y0 + (y1 - y0) * f), Float64(r.queue.now_ms()) + 2)
+        r.queue.record(id, TouchPhase.move, Float64(x0 + (x1 - x0) * f), Float64(y0 + (y1 - y0) * f), Float64(r.queue.now_ms()) + 2)
         r.frame()
-    r.queue.record(id, TOUCH_UP, Float64(x1), Float64(y1), Float64(r.queue.now_ms()) + 2)
+    r.queue.record(id, TouchPhase.up, Float64(x1), Float64(y1), Float64(r.queue.now_ms()) + 2)
     r.frames(20)
 
 
 def drawn_has(r: Run, part: String) -> Bool:
     for cmd in r.mode.drawn.cmds:
-        if part in cmd.text:
+        if part in cmd.text_of():
             return True
     return False
 
@@ -1287,15 +1287,15 @@ def play_module(mut c: Check) raises:
     var bar_x = tl.x + 108
     var bar_w = tl.w - 130
     var n_lines = len(r.mode.journal.lines)
-    r.queue.record(7, TOUCH_DOWN, Float64(bar_x + bar_w - 1), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
+    r.queue.record(7, TouchPhase.down, Float64(bar_x + bar_w - 1), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
     r.frame()
     for i in range(1, 11):
-        r.queue.record(7, TOUCH_MOVE, Float64(bar_x + bar_w - 1 - Float32(i) * bar_w / 20), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
+        r.queue.record(7, TouchPhase.move, Float64(bar_x + bar_w - 1 - Float32(i) * bar_w / 20), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
         r.frame()
     var held = r.mode.ed.play_frame
     r.frames(10)
     c.ok(r.mode.ed.play_frame == held and r.mode.scrubbing, "finger on the timeline: play holds (frame " + String(held) + ")")
-    r.queue.record(7, TOUCH_UP, Float64(bar_x + bar_w / 2), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
+    r.queue.record(7, TouchPhase.up, Float64(bar_x + bar_w / 2), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
     r.frame()
     var after = r.mode.ed.play_frame
     var seeks = 0

@@ -13,7 +13,7 @@ smallest height found and one line per problem:
 
 A text's ink is the glyphs' outline wrapped to the text's rect width (`FontMetrics.ink_bounds`), not its rect, so a rect
 wider than the text does not count. Standard library only."""
-from ui.draw import CMD_FILL, CMD_TEXT, DrawList
+from ui.draw import DrawList
 from ui.sdf_font import FontMetrics
 
 comptime DECK_W: Float32 = 1280
@@ -57,26 +57,28 @@ def legibility(dl: DrawList, metrics: FontMetrics, w: Float32, h: Float32, min_p
     var out = Legibility()
     var screen = String(Int(w)) + "x" + String(Int(h))
     for i in range(len(dl.cmds)):
-        ref c = dl.cmds[i]
-        if c.kind == CMD_FILL:
-            if c.rect.x < -0.5 or c.rect.y < -0.5 or c.rect.x + c.rect.w > w + 0.5 or c.rect.y + c.rect.h > h + 0.5:
-                out.problems.append("fill " + _span(c.rect.x, c.rect.x + c.rect.w, c.rect.y, c.rect.y + c.rect.h) + " leaves the " + screen + " screen")
+        ref cmd = dl.cmds[i]
+        if case .fill(r, _) = cmd:
+            if r.x < -0.5 or r.y < -0.5 or r.x + r.w > w + 0.5 or r.y + r.h > h + 0.5:
+                out.problems.append("fill " + _span(r.x, r.x + r.w, r.y, r.y + r.h) + " leaves the " + screen + " screen")
             continue
-        if c.kind != CMD_TEXT or c.text.byte_length() == 0:
+        guard case .text(r, _, size, text, style) = cmd else:
+            continue
+        if text.byte_length() == 0:
             continue
         out.texts += 1
-        var px = text_px(metrics, c.value)
+        var px = text_px(metrics, size)
         if out.texts == 1 or px < out.smallest_px:
             out.smallest_px = px
         if px < min_px:
-            out.problems.append("text \"" + c.text + "\" is " + _r1(px) + " px tall (cap height), under " + _r1(min_px))
-        var ink = metrics.ink_bounds(c.text, c.value, c.rect.w, c.style.flags())
+            out.problems.append("text \"" + text + "\" is " + _r1(px) + " px tall (cap height), under " + _r1(min_px))
+        var ink = metrics.ink_bounds(text, size, r.w, style.flags())
         if ink.w <= 0 or ink.h <= 0:
             continue
-        var x0 = c.rect.x + ink.x
-        var y0 = c.rect.y + ink.y
+        var x0 = r.x + ink.x
+        var y0 = r.y + ink.y
         var x1 = x0 + ink.w
         var y1 = y0 + ink.h
         if x0 < -0.5 or y0 < -0.5 or x1 > w + 0.5 or y1 > h + 0.5:
-            out.problems.append("text \"" + c.text + "\" ink " + _span(x0, x1, y0, y1) + " leaves the " + screen + " screen")
+            out.problems.append("text \"" + text + "\" ink " + _span(x0, x1, y0, y1) + " leaves the " + screen + " screen")
     return out^

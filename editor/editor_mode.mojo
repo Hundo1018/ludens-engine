@@ -109,10 +109,7 @@ from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
 from ui.draw import Color, DrawList
 from ui.geom import Rect
-from ui.gesture import (
-    DOUBLE_TAP, DRAG, DRAG_END, DRAG_START, GestureEvent, GestureRecognizer, LONG_PRESS, PINCH, PINCH_END, PINCH_START, TAP,
-    TOUCH_CANCEL, TOUCH_DOWN, TOUCH_UP,
-)
+from ui.gesture import GestureEvent, GestureKind, GestureRecognizer, TouchPhase
 from editor.icons import DISC, editor_atlas, icon_id, line_image
 from editor.line_fields import FK_BODY, FK_NAME, FK_OP, FK_STATE, LineField, line_fields, next_op, with_field
 from editor.sheet_words import dialogue_words, event_actions, event_conditions, event_name, event_rows, go_when, line_icon, line_kind, line_words, op_text, template_name
@@ -127,7 +124,7 @@ from editor.skin import (
     cell_look, editor_theme, glass_look, plain_look, row_look, segment_look, tool_look,
 )
 from game.sprite_atlas import SpriteAtlas
-from ui.immediate import ALIGN_CENTER, ALIGN_LEFT, ALIGN_RIGHT, KEY_ENTER, KEY_NONE, Look, Ui
+from ui.immediate import EditKey, Look, TextAlign, Ui
 from ui.sdf_font import FontMetrics
 from ui.scroll import ScrollState
 from ui.scale import UiEnv
@@ -488,24 +485,24 @@ def _refusal(name: String, what: String, why: String) -> String:
     return name + "：" + why
 
 
-def _gesture_name(kind: Int) -> String:
-    if kind == TAP:
+def _gesture_name(kind: GestureKind) -> String:
+    if kind == GestureKind.tap:
         return "tap"
-    if kind == LONG_PRESS:
+    if kind == GestureKind.long_press:
         return "long_press"
-    if kind == DRAG_START:
+    if kind == GestureKind.drag_start:
         return "drag_start"
-    if kind == DRAG:
+    if kind == GestureKind.drag:
         return "drag"
-    if kind == DRAG_END:
+    if kind == GestureKind.drag_end:
         return "drag_end"
-    if kind == PINCH_START:
+    if kind == GestureKind.pinch_start:
         return "pinch_start"
-    if kind == PINCH:
+    if kind == GestureKind.pinch:
         return "pinch"
-    if kind == PINCH_END:
+    if kind == GestureKind.pinch_end:
         return "pinch_end"
-    if kind == DOUBLE_TAP:
+    if kind == GestureKind.double_tap:
         return "double_tap"
     return "?"
 
@@ -827,7 +824,7 @@ struct EditorMode(GameMode):
     var text_typed: List[Int]  # code points committed since the last frame (`text_input`), given to the first `Ui` frame
     var text_preedit: String  # the IME's composition
     var text_cursor: Int
-    var text_key: Int  # the editing key (KEY_BACKSPACE ...) of this frame, given to the first `Ui` frame
+    var text_key: Optional[EditKey]  # the editing key of this frame, given to the first `Ui` frame
     var text_want_now: TextWant  # what the last frame's focused text field asked of the host
     var text_draft: String  # a text parameter being typed: nothing is sent to the journal until Enter or the field loses focus
     var text_draft_key: String  # which one: "<node id> <key>", empty when none
@@ -1007,7 +1004,7 @@ struct EditorMode(GameMode):
         self.text_typed = List[Int]()
         self.text_preedit = String()
         self.text_cursor = 0
-        self.text_key = KEY_NONE
+        self.text_key = None
         self.text_want_now = TextWant()
         self.text_draft = String()
         self.text_draft_key = String()
@@ -1674,29 +1671,29 @@ struct EditorMode(GameMode):
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
         every gesture is logged."""
-        if g.kind == TAP:
+        if g.kind == GestureKind.tap:
             self.tap_scene(g.x, g.y, False)
-        elif g.kind == LONG_PRESS:
+        elif g.kind == GestureKind.long_press:
             self.tap_scene(g.x, g.y, True)
-        elif self.tool == RAIL_MARQUEE and (g.kind == DRAG_START or g.kind == DRAG or g.kind == DRAG_END):
-            if g.kind == DRAG_START:
+        elif self.tool == RAIL_MARQUEE and (g.kind == GestureKind.drag_start or g.kind == GestureKind.drag or g.kind == GestureKind.drag_end):
+            if g.kind == GestureKind.drag_start:
                 self.box_on = True
                 self.box_x0 = g.x
                 self.box_y0 = g.y
                 self.box_x1 = g.x
                 self.box_y1 = g.y
-            elif g.kind == DRAG:
+            elif g.kind == GestureKind.drag:
                 self.box_x1 = g.x
                 self.box_y1 = g.y
             elif self.box_on:
                 self.box_on = False
                 self.box_select(min(self.box_x0, self.box_x1), min(self.box_y0, self.box_y1), abs(self.box_x1 - self.box_x0), abs(self.box_y1 - self.box_y0))
-        elif g.kind == DRAG:
+        elif g.kind == GestureKind.drag:
             self.cam_yaw -= Float64(g.dx) * TURN_PER_PX
             self.cam_pitch = min(max(self.cam_pitch + Float64(g.dy) * TURN_PER_PX, -PITCH_LIMIT), PITCH_LIMIT)
-        elif g.kind == PINCH_START:
+        elif g.kind == GestureKind.pinch_start:
             self.pinch_dist = self.cam_dist
-        elif g.kind == PINCH:
+        elif g.kind == GestureKind.pinch:
             if g.scale > 0:
                 self.cam_dist = min(max(self.pinch_dist / Float64(g.scale), DIST_MIN), DIST_MAX)
             var yaw = Real(self.cam_yaw)
@@ -1704,9 +1701,9 @@ struct EditorMode(GameMode):
             var k = Real(self.cam_dist * PAN_PER_PX)
             self.cam_target = self.cam_target - right * (Real(g.dx) * k) + Vec3(0.0, 1.0, 0.0, 0.0) * (Real(g.dy) * k)
         var text = _gesture_name(g.kind) + " " + String(g.x) + " " + String(g.y)
-        if g.kind == DRAG or g.kind == PINCH:
+        if g.kind == GestureKind.drag or g.kind == GestureKind.pinch:
             text += " " + String(g.dx) + " " + String(g.dy)
-        if g.kind == PINCH:
+        if g.kind == GestureKind.pinch:
             text += " " + String(g.scale)
         self.gesture_total += 1
         if len(self.gesture_log) >= GESTURE_LOG:
@@ -1744,15 +1741,15 @@ struct EditorMode(GameMode):
             self.run_shortcuts(input)
         for e in input.touches:
             if e.id == self.ui_finger:
-                var up = e.phase == TOUCH_UP or e.phase == TOUCH_CANCEL
-                samples.append(PointerSample(e.x, e.y, not up, e.phase == TOUCH_CANCEL))
+                var up = e.phase == TouchPhase.up or e.phase == TouchPhase.cancel
+                samples.append(PointerSample(e.x, e.y, not up, e.phase == TouchPhase.cancel))
                 self.ui_x = e.x
                 self.ui_y = e.y
                 if up:
                     self.ui_finger = -1
                     self.scrubbing = False
                 continue
-            if e.phase == TOUCH_DOWN:
+            if e.phase == TouchPhase.down:
                 if self.popup.w > 0 and not self.popup.contains(e.x, e.y):
                     self.close_popup()  # a finger anywhere else closes the list or menu
                 var on = self.layout.hit(e.x, e.y, self.popup)
@@ -1915,7 +1912,7 @@ struct EditorMode(GameMode):
         self.ui.compose(self.text_preedit, self.text_cursor)
         self.ui.begin_frame_typed(s.x, s.y, s.down, self.text_key, self.text_typed)
         self.text_typed = List[Int]()  # a second `_controls` in the same step must not type it again
-        self.text_key = KEY_NONE
+        self.text_key = None
         if s.cancel:
             self.ui.cancel_pointer()
         if lay.portrait or lay.width <= 0:
@@ -2066,9 +2063,9 @@ struct EditorMode(GameMode):
         var k = lay.k
         var r = self._head_title(lay, buttons)
         if sub.byte_length() == 0:
-            self.ui.text_in(r, title, TEXT_TITLE * self.skin.t, INK, 0, True)
+            self.ui.text_in(r, title, TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
             return
-        self.ui.text_in(Rect(r.x, r.y + 5 * k, r.w, 24 * k), title, TEXT_TITLE * self.skin.t, INK, 0, True)
+        self.ui.text_in(Rect(r.x, r.y + 5 * k, r.w, 24 * k), title, TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
         self.ui.text_in(Rect(r.x, r.y + 31 * k, r.w, 18 * k), sub, TEXT_SMALL * self.skin.t, sub_ink)
 
     def _panel_dp(self) -> Float32:
@@ -2241,7 +2238,7 @@ struct EditorMode(GameMode):
 
     def _group(mut self, r: Rect, text: String):
         """A group's heading."""
-        self.ui.text_in(Rect(r.x + 2 * self.skin.k, r.y, r.w, r.h), text, TEXT_SMALL * self.skin.t, MUTED, 0, True)
+        self.ui.text_in(Rect(r.x + 2 * self.skin.k, r.y, r.w, r.h), text, TEXT_SMALL * self.skin.t, MUTED, TextAlign.left, True)
 
     def _track(mut self, a: Rect, b: Rect):
         """The dark track behind a segmented control that runs from `a` to `b`."""
@@ -2330,7 +2327,7 @@ struct EditorMode(GameMode):
             self.ui.list.round_fill(strip, 8 * k, GLASS, DISC)
             self.ui.label(Rect(strip.x + 8 * k, strip.y, strip.w - 16 * k, strip.h), self.watch_text)
         var lw = 96 * k
-        self.ui.text_in(Rect(tl.x + 14 * k, tl.y, lw - 14 * k, tl.h), "第 " + String(self.ed.play_frame) + " 幀", TEXT_BODY * self.skin.t, INK, 0, True)
+        self.ui.text_in(Rect(tl.x + 14 * k, tl.y, lw - 14 * k, tl.h), "第 " + String(self.ed.play_frame) + " 幀", TEXT_BODY * self.skin.t, INK, TextAlign.left, True)
         var nw = Float32(0)
         self.next_rect = Rect(0, 0, 0, 0)
         if self.ed.replaying and len(self.ed.marks) > 0:
@@ -2411,7 +2408,7 @@ struct EditorMode(GameMode):
         for i in range(min(n, len(labels))):
             var rr = Rect(r.x + 8 * k, r.y + 8 * k + Float32(i) * row, r.w - 16 * k, row - 2 * k)
             if self.pop == POP_BODY and i == 0:
-                self.ui.text_in(Rect(rr.x + 14 * k, rr.y, rr.w - 28 * k, rr.h), labels[i], TEXT_TITLE * self.skin.t, INK, 0, True)
+                self.ui.text_in(Rect(rr.x + 14 * k, rr.y, rr.w - 28 * k, rr.h), labels[i], TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
                 continue
             self.menu_rects.append(rr)
             self.menu_labels.append(labels[i])
@@ -2433,7 +2430,7 @@ struct EditorMode(GameMode):
         var row = min(ROW_DP * k, (r.h - 34 * k) / 5)
         for c in range(3):
             var x = r.x + 8 * k + Float32(c) * cw
-            self.ui.text_in(Rect(x + 14 * k, r.y + 6 * k, cw - 16 * k, 22 * k), cols[c], TEXT_SMALL * self.skin.t, MUTED, 0, True)
+            self.ui.text_in(Rect(x + 14 * k, r.y + 6 * k, cw - 16 * k, 22 * k), cols[c], TEXT_SMALL * self.skin.t, MUTED, TextAlign.left, True)
             if c > 0:
                 self.ui.list.fill(Rect(x - max(k, Float32(1)) / 2, r.y + 14 * k, max(k, Float32(1)), r.h - 28 * k), LINE2)
             for i in range(len(items[c])):
@@ -2561,7 +2558,7 @@ struct EditorMode(GameMode):
         var row = ROW_DP * k
         if self.tab == TAB_PROPS:
             if len(self.ed.selection) == 0:
-                self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有選取", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+                self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有選取", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
                 return
             if not self._page_props():  # else the page draws it (page_panel)
                 self._props(lay)
@@ -2588,7 +2585,7 @@ struct EditorMode(GameMode):
                     if len(self.ed.selection) > 0 and hs[j] == self.ed.selection[len(self.ed.selection) - 1]:
                         self.list_scroll.pos = max(min(Float32(j) * row - row, Float32(len(hs)) * row - area.h), Float32(0))
             if len(hs) == 0:
-                self.ui.text_in(Rect(c.x, area.y + 20 * k, c.w, 24 * k), "沒有結果", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+                self.ui.text_in(Rect(c.x, area.y + 20 * k, c.w, 24 * k), "沒有結果", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
             var top = self.ui.begin_scroll(area, self.list_scroll, Float32(len(hs)) * row)
             for j in range(len(hs)):
                 var r = Rect(c.x, top + Float32(j) * row, c.w, row - 4 * k)
@@ -2632,7 +2629,7 @@ struct EditorMode(GameMode):
         var y = self.ui.begin_scroll(area, self.props_scroll, content)
         var last = self.ed.selection[n_sel - 1]
         var title = body_name(body_record(self.ed.world, last).kind, last) if n_sel == 1 else "已選 " + String(n_sel) + " 個"
-        self.ui.text_in(Rect(c.x + 2 * k, y, c.w - 4 * k, 24 * k), title, TEXT_TITLE * self.skin.t, INK, 0, True)
+        self.ui.text_in(Rect(c.x + 2 * k, y, c.w - 4 * k, 24 * k), title, TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
         y += 28 * k
         var gap = 6 * k
         var cw = (c.w - 2 * gap) / 3
@@ -2782,8 +2779,8 @@ struct EditorMode(GameMode):
         var plus = Rect(r.x + r.w - bw - (step_w + 8 * k if step_w > 0 else Float32(0)), y, bw, bw)
         var at = Rect(r.x + r.w - step_w, y, step_w, bw)
         var mid = Rect(minus.x + bw + 2 * k, y, plus.x - minus.x - bw - 4 * k, bw)
-        self.ui.text_in(Rect(mid.x, y + 8 * k, mid.w, 16 * k), name, TEXT_SMALL * self.skin.t, ink, ALIGN_CENTER)
-        self.ui.text_in(Rect(mid.x, y + 25 * k, mid.w, 24 * k), value, TEXT_VALUE * self.skin.t, INK, ALIGN_CENTER, True)
+        self.ui.text_in(Rect(mid.x, y + 8 * k, mid.w, 16 * k), name, TEXT_SMALL * self.skin.t, ink, TextAlign.center)
+        self.ui.text_in(Rect(mid.x, y + 25 * k, mid.w, 24 * k), value, TEXT_VALUE * self.skin.t, INK, TextAlign.center, True)
         var way = 0
         if self.ui.face(minus, "", button_look(self.skin, IC_MINUS), less):
             way = -1
@@ -2912,7 +2909,7 @@ struct EditorMode(GameMode):
             ref m = self.ed.materials.defs[at]
             var dot = Rect(cell.x + cell.w - 40 * k, y + 14 * k, 28 * k, 28 * k)
             if users > 1:
-                self.ui.text_in(Rect(cell.x + cell.w / 2, y, dot.x - 8 * k - cell.x - cell.w / 2, bw), "×" + String(users), TEXT_SMALL * self.skin.t, MUTED, ALIGN_RIGHT)
+                self.ui.text_in(Rect(cell.x + cell.w / 2, y, dot.x - 8 * k - cell.x - cell.w / 2, bw), "×" + String(users), TEXT_SMALL * self.skin.t, MUTED, TextAlign.right)
             self.ui.list.round_fill(Rect(dot.x - k, dot.y - k, dot.w + 2 * k, dot.h + 2 * k), 9 * k, MUTED, DISC)
             self.ui.list.round_fill(dot, 8 * k, Color(_shown(m.r), _shown(m.g), _shown(m.b), 1), DISC)
         if self.ui.face(ends[1], "", button_look(self.skin, IC_CHEVRIGHT), can and n > 0):
@@ -2977,7 +2974,7 @@ struct EditorMode(GameMode):
             if i == 2:  # static and dynamic, then the shapes
                 self.ui.list.fill(Rect(c.x, y + 2 * k, c.w, max(k, Float32(1))), LINE2)
                 y += 11 * k
-            self.ui.text_in(Rect(c.x + 2 * k, y, c.w, 48 * k), filter_label(i), TEXT_VALUE * self.skin.t, INK, 0, True)
+            self.ui.text_in(Rect(c.x + 2 * k, y, c.w, 48 * k), filter_label(i), TEXT_VALUE * self.skin.t, INK, TextAlign.left, True)
             self.ui.text_in(Rect(c.x + 56 * k, y + k, c.w, 48 * k), String(count[i]), TEXT_SMALL * self.skin.t, MUTED)
             for j in range(2):  # neither: the kind is seen and picked
                 var v = VIS_LOCK if j == 0 else VIS_HIDE
@@ -3032,7 +3029,7 @@ struct EditorMode(GameMode):
             self.ui.text_in(Rect(ib.x + ib.w + 12 * k, ib.y, c.w - ib.w - 12 * k, ib.h), said, TEXT_BODY * self.skin.t, AMBER if failed > 0 else MUTED)
         var area = Rect(c.x, c.y + row, c.w, c.h - row)
         if len(rows) == 0:
-            self.ui.text_in(Rect(area.x, area.y + 20 * k, area.w, 24 * k), "沒有素材", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+            self.ui.text_in(Rect(area.x, area.y + 20 * k, area.w, 24 * k), "沒有素材", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
             return
         var order = List[Int]()  # the rows by kind, each kind under its heading
         for kd in range(4):
@@ -3049,7 +3046,7 @@ struct EditorMode(GameMode):
             var kd = asset_kind(path)
             if kd != before:
                 before = kd
-                self.ui.text_in(Rect(area.x + 4 * k, y, area.w, 28 * k), asset_kind_label(path), TEXT_SMALL * self.skin.t, BLUE, 0, True)
+                self.ui.text_in(Rect(area.x + 4 * k, y, area.w, 28 * k), asset_kind_label(path), TEXT_SMALL * self.skin.t, BLUE, TextAlign.left, True)
                 y += 28 * k
             var ek = self.ed.shelf.entry(path)
             var state = String("沒有載入")
@@ -3096,10 +3093,10 @@ struct EditorMode(GameMode):
             self._log_click("asset_remove " + path)
             return
         var slash = path.rfind("/").or_else(-1)
-        self.ui.text_in(Rect(c.x + bw + 4 * k, c.y, c.w - 2 * bw - 8 * k, row - 4 * k), String(path[byte = slash + 1 :]), TEXT_TITLE * self.skin.t, INK, 0, True)
+        self.ui.text_in(Rect(c.x + bw + 4 * k, c.y, c.w - 2 * bw - 8 * k, row - 4 * k), String(path[byte = slash + 1 :]), TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
         var c0 = c.y
         if ek < 0 or si < 0:
-            self.ui.text_in(Rect(c.x, c0 + row + 20 * k, c.w, 24 * k), "沒有載入", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+            self.ui.text_in(Rect(c.x, c0 + row + 20 * k, c.w, 24 * k), "沒有載入", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
             var again = Rect(c.x + (c.w - 2 * bw) / 2, c0 + 2 * row, 2 * bw, row - 4 * k)
             self.asset_buttons.append(again)
             if self.ui.face(again, "匯入", button_look(self.skin, IC_IMPORT, True), self.import_id < 0 and not self.ed.playing):
@@ -3230,7 +3227,7 @@ struct EditorMode(GameMode):
         var report = heat_report(self.ed.world)
         self.heat_groups = report.count
         if report.count == 0:
-            self.ui.text_in(Rect(c.x, y + 20 * k, c.w, 24 * k), "沒有接觸", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+            self.ui.text_in(Rect(c.x, y + 20 * k, c.w, 24 * k), "沒有接觸", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
             return
         self._group(Rect(c.x, y, c.w, HEAD_DP * k), "碰撞群組 " + String(report.count))
         y += HEAD_DP * k
@@ -3242,7 +3239,7 @@ struct EditorMode(GameMode):
             var first = body_name(body_record(self.ed.world, g.bodies[0]).kind, g.bodies[0])
             var name = first if len(g.bodies) == 1 else first + " +" + String(len(g.bodies) - 1)
             self.heat_rects.append(Rect(c.x, y, c.w, row - 4 * k))
-            var hit = self.ui.face(Rect(c.x, y, c.w, row - 4 * k), name, row_look(self.skin, -1, "接觸 " + String(g.points) + "　" + _fixed(ms) + " ms", self._all_selected(g.bodies)))
+            var hit = self.ui.face(Rect(c.x, y, c.w, row - 4 * k), name, row_look(self.skin, None, "接觸 " + String(g.points) + "　" + _fixed(ms) + " ms", self._all_selected(g.bodies)))
             self.ui.list.round_fill(Rect(c.x + 14 * k, y + row - 12 * k, max((c.w - 28 * k) * Float32(g.points) / Float32(max(report.groups[0].points, 1)), 3 * k), 3 * k), 1.5 * k, AMBER, DISC)
             if hit:
                 self.request_selection(g.bodies)
@@ -3465,7 +3462,7 @@ struct EditorMode(GameMode):
                 self._graph_tap(String(n.id), g)
             var name = param_value(g, n.id, "name")
             var small = TEXT_SMALL * self.skin.t
-            self.ui.text_in(Rect(r.x + 12 * k, r.y + 14 * k, r.w - 20 * k, 20 * k), kind_label(n.kind), 13 * self.skin.t, INK, 0, True)
+            self.ui.text_in(Rect(r.x + 12 * k, r.y + 14 * k, r.w - 20 * k, 20 * k), kind_label(n.kind), 13 * self.skin.t, INK, TextAlign.left, True)
             var sub = name
             if sub.byte_length() == 0:
                 for key in param_keys(g, gt, n.id):
@@ -3476,7 +3473,7 @@ struct EditorMode(GameMode):
             var kd = gt.find(n.kind)
             var has_in = kd >= 0 and len(gt.kinds[kd].inputs) > 0
             # with inputs the value goes to the right, beside the input names
-            self.ui.text_in(Rect(r.x + 12 * k, r.y + 38 * k, r.w - 20 * k, 18 * k), sub, small, BLUE, ALIGN_RIGHT if has_in else 0)
+            self.ui.text_in(Rect(r.x + 12 * k, r.y + 38 * k, r.w - 20 * k, 18 * k), sub, small, BLUE, TextAlign.right if has_in else TextAlign.left)
             var used = kd >= 0 and len(gt.kinds[kd].outputs) == 0  # the output node feeds nothing by design
             for e in g.edges:
                 used = used or e.src == n.id
@@ -3570,7 +3567,7 @@ struct EditorMode(GameMode):
             self.text_draft_key = id
         if self.text_draft_key == id:
             var elsewhere = self.ui.pressed() and not field.contains(self.ui.mx, self.ui.my)
-            if self.ui.key == KEY_ENTER or elsewhere or not self.ui.wants_text():
+            if self.ui.key == EditKey.enter or elsewhere or not self.ui.wants_text():
                 self._commit_text_draft()
                 self.ui.focus = -1  # the field is done: the host's keyboard closes
 
@@ -3686,7 +3683,7 @@ struct EditorMode(GameMode):
         var view = Rect(c.x, c.y, c.w, by - gap - c.y)
         var total = Float32(len(self.check_issues)) * row
         if len(self.check_issues) == 0:
-            self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有問題", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+            self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有問題", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
         var top = self.ui.begin_scroll(view, self.check_scroll, total)
         var lo = max(0, Int((view.y - top) / row) - 1)
         var hi = min(len(self.check_issues), lo + Int(view.h / row) + 3)
@@ -3925,7 +3922,7 @@ struct EditorMode(GameMode):
             self.ui.end_scroll()
             var none = len(self.ed.tables) == 0
             if none and not half:
-                self.ui.text_in(Rect(area.x, area.y + 20 * k, area.w, 24 * k), "沒有資料表", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+                self.ui.text_in(Rect(area.x, area.y + 20 * k, area.w, 24 * k), "沒有資料表", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
             var q = c.w if none else (c.w - gap) / 2
             var open = Rect(c.x, by, q, bh)
             self.table_buttons.append(open)
@@ -3973,7 +3970,7 @@ struct EditorMode(GameMode):
                 var hl = button_look(self.skin)
                 hl.pad = 12 * k
                 var fk = view.schema.fields[f].kind
-                hl.align = ALIGN_RIGHT if fk == K_INT or fk == K_REAL else 0  # over its column
+                hl.align = TextAlign.right if fk == K_INT or fk == K_REAL else TextAlign.left  # over its column
                 if self.table_sort == f:
                     name += " ▼" if self.table_desc else " ▲"
                     hl.ink = BLUE
@@ -4013,7 +4010,7 @@ struct EditorMode(GameMode):
                         break
                 if bad:
                     self.ui.list.image(Rect(idr.x + 2 * k, idr.y + 20 * k, 16 * k, 16 * k), icon_id(IC_WARN, 16 * k), RED)
-                self.ui.text_in(Rect(idr.x + 24 * k, idr.y, idr.w - 26 * k, idr.h), view.ids[e], TEXT_BODY * self.skin.t, INK, 0, True)
+                self.ui.text_in(Rect(idr.x + 24 * k, idr.y, idr.w - 26 * k, idr.h), view.ids[e], TEXT_BODY * self.skin.t, INK, TextAlign.left, True)
                 for j in range(cols):
                     var f = self.table_col + j
                     if f >= nf:
@@ -4027,7 +4024,7 @@ struct EditorMode(GameMode):
                     var ink = RED if cell.error.byte_length() > 0 else (AMBER if cell.edited else INK)
                     var hit = self.ui.face(cr, "", plain_look(self.skin))
                     var fk = view.schema.fields[f].kind
-                    self.ui.text_in(Rect(cr.x + 12 * k, cr.y, cr.w - 24 * k, cr.h), shown_text, TEXT_BODY * self.skin.t, ink, ALIGN_RIGHT if fk == K_INT or fk == K_REAL else 0)
+                    self.ui.text_in(Rect(cr.x + 12 * k, cr.y, cr.w - 24 * k, cr.h), shown_text, TEXT_BODY * self.skin.t, ink, TextAlign.right if fk == K_INT or fk == K_REAL else TextAlign.left)
                     if hit:
                         self._commit_text_draft()
                         self.table_entry = view.ids[e]
@@ -4095,7 +4092,7 @@ struct EditorMode(GameMode):
             self.text_draft_key = id
         if self.text_draft_key == id:
             var elsewhere = self.ui.pressed() and not fr.contains(self.ui.mx, self.ui.my)
-            if self.ui.key == KEY_ENTER or elsewhere or not self.ui.wants_text():
+            if self.ui.key == EditKey.enter or elsewhere or not self.ui.wants_text():
                 self._commit_text_draft()
                 self.ui.focus = -1
         # quick values: the words, true / false, - / +
@@ -4160,7 +4157,13 @@ struct EditorMode(GameMode):
                 r = Rect(c.x if i == 0 else c.x + c.w - bh, fr.y, bh, bh)
             self.table_buttons.append(r)
             var view_only = sends[i].startswith("#")
-            var icon = IC_MINUS if quick[i] == "-" else (IC_ADD if quick[i] == "+" else (IC_DICE if sends[i] == "#sim" else -1))
+            var icon: Optional[Int] = None
+            if quick[i] == "-":
+                icon = IC_MINUS
+            elif quick[i] == "+":
+                icon = IC_ADD
+            elif sends[i] == "#sim":
+                icon = IC_DICE
             if self.ui.face(r, String() if icon == IC_MINUS or icon == IC_ADD else quick[i], button_look(self.skin, icon, (sends[i] == cell.text and i >= ends) or quick[i] == fix_label or (sends[i] == "#pct" and self.table_pct_field == f)), view_only or not busy):
                 if sends[i] == "#pct":
                     self.table_pct_field = -1 if self.table_pct_field == f else f
@@ -4234,7 +4237,7 @@ struct EditorMode(GameMode):
                 if got:
                     self.ui.list.round_fill(r, 8 * k, NOW_FILL, DISC)
                 self.ui.text_in(Rect(r.x + 10 * k, r.y, r.w * 0.4, r.h), String(i + 1), TEXT_SMALL * self.skin.t, MUTED)
-                self.ui.text_in(Rect(r.x + r.w * 0.3, r.y, r.w * 0.7 - 10 * k, r.h), _entry_name(view, self.table_seq[i]), TEXT_BODY * self.skin.t, GREEN if got else INK, ALIGN_RIGHT, got)
+                self.ui.text_in(Rect(r.x + r.w * 0.3, r.y, r.w * 0.7 - 10 * k, r.h), _entry_name(view, self.table_seq[i]), TEXT_BODY * self.skin.t, GREEN if got else INK, TextAlign.right, got)
             self.ui.end_scroll()
             self.table_buttons.append(lay.rail_buttons[0])
             if tap == 0:
@@ -4250,7 +4253,7 @@ struct EditorMode(GameMode):
             line = wv[1]
         else:
             line = "掉落率 " + _pct(Float64(weights[e]) / Float64(max(total, 1)))
-        self.ui.text_in(Rect(c.x + 2 * k, c.y, c.w, 26 * k), line, TEXT_BODY * self.skin.t, INK, 0, True)
+        self.ui.text_in(Rect(c.x + 2 * k, c.y, c.w, 26 * k), line, TEXT_BODY * self.skin.t, INK, TextAlign.left, True)
         var y = c.y + 26 * k + gap
         var counts = List[Int]()
         counts.append(1000)
@@ -4309,7 +4312,7 @@ struct EditorMode(GameMode):
                 var lr = Rect(left.x, ly + Float32(i) * lh, left.w, lh)
                 self.table_rows.append(lr)
                 self.ui.text_in(Rect(lr.x + 2 * k, lr.y, lr.w * 0.62, lr.h), caps[i], TEXT_BODY * self.skin.t, MUTED)
-                self.ui.text_in(Rect(lr.x + lr.w * 0.6, lr.y, lr.w * 0.4 - 4 * k, lr.h), vals[i], TEXT_VALUE * self.skin.t, INK, ALIGN_RIGHT, True)
+                self.ui.text_in(Rect(lr.x + lr.w * 0.6, lr.y, lr.w * 0.4 - 4 * k, lr.h), vals[i], TEXT_VALUE * self.skin.t, INK, TextAlign.right, True)
             if s.capped > 0:
                 self.ui.text_in(Rect(left.x + 2 * k, ly + 3 * lh, left.w, 24 * k), "未掉落 " + String(s.capped), TEXT_SMALL * self.skin.t, AMBER)
             # how many of the runs took how many kills, up to the worst 1 %; what is past it is the last, amber bar
@@ -4331,7 +4334,7 @@ struct EditorMode(GameMode):
             var small = TEXT_SMALL * self.skin.t
             self.ui.text_in(Rect(plot.x + 12 * k, plot.y + 6 * k, plot.w - 24 * k, 20 * k), "掉落所需次數", small, MUTED)
             self.ui.text_in(Rect(plot.x + 12 * k, base + 3 * k, plot.w / 2, 20 * k), "0", small, MUTED)
-            self.ui.text_in(Rect(plot.x + plot.w / 2, base + 3 * k, plot.w / 2 - 12 * k, 20 * k), String(span), small, MUTED, ALIGN_RIGHT)
+            self.ui.text_in(Rect(plot.x + plot.w / 2, base + 3 * k, plot.w / 2 - 12 * k, 20 * k), String(span), small, MUTED, TextAlign.right)
         self.table_buttons.append(lay.rail_buttons[0])
         if tap == 0:
             self.table_mode = TM_CELL
@@ -4388,7 +4391,7 @@ struct EditorMode(GameMode):
             self.text_draft = next
             self.text_draft_key = id
         var elsewhere = self.ui.pressed() and not r.contains(self.ui.mx, self.ui.my)
-        if self.ui.key == KEY_ENTER or elsewhere or not self.ui.wants_text():
+        if self.ui.key == EditKey.enter or elsewhere or not self.ui.wants_text():
             if self.text_draft_key == id:
                 self._commit_text_draft()
             self.sheet_edit = -1
@@ -4517,7 +4520,7 @@ struct EditorMode(GameMode):
                         self.text_draft = next
                         self.text_draft_key = id
                     var elsewhere = self.ui.pressed() and not cell.contains(self.ui.mx, self.ui.my)
-                    if self.ui.key == KEY_ENTER or elsewhere or not self.ui.wants_text():
+                    if self.ui.key == EditKey.enter or elsewhere or not self.ui.wants_text():
                         if self.text_draft_key == id:
                             self._commit_text_draft()
                         self.sheet_field = -1
@@ -4542,7 +4545,7 @@ struct EditorMode(GameMode):
             self.break_buttons.append(b)
             var d = 14 * k
             var look = button_look(self.skin)
-            look.align = ALIGN_LEFT
+            look.align = TextAlign.left
             look.pad = 16 * k + d
             var hit = self.ui.face(b, "　中斷點", look)
             self.ui.list.image(Rect(b.x + 16 * k, b.y + (b.h - d) / 2, d, d), DISC, RED if on else MUTED)
@@ -4694,7 +4697,7 @@ struct EditorMode(GameMode):
             self._head(lay, title, sub, 0, sub_ink)
         else:
             var look = plain_look(self.skin)
-            look.align = ALIGN_LEFT
+            look.align = TextAlign.left
             look.under = True
             look.bold = True
             look.size = TEXT_TITLE * self.skin.t
@@ -4722,7 +4725,7 @@ struct EditorMode(GameMode):
                 hs.append(h)
                 all += h
             if len(at) + vars == 0:
-                self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有對話" if dlg else "沒有事件", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+                self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有對話" if dlg else "沒有事件", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
             var y = self.ui.begin_scroll(area, self.sheet_scroll, all)
             for i in range(len(at) + vars):
                 var r = Rect(c.x, y, c.w, hs[i] - gap)
@@ -4805,7 +4808,7 @@ struct EditorMode(GameMode):
                 var top = self.ui.begin_scroll(area, self.sheet_scroll, Float32(span - 1) * pitch + Float32(heads) * 26 * k + more + 72 * k)
                 var y = top
                 if span == 1:
-                    self.ui.text_in(Rect(c.x, y + 6 * k, c.w, 44 * k), "沒有內容", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+                    self.ui.text_in(Rect(c.x, y + 6 * k, c.w, 44 * k), "沒有內容", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
                     y += pitch
                 for i in range(1, span):
                     var at = self.sheet_at + i
@@ -4993,7 +4996,7 @@ struct EditorMode(GameMode):
         self._delete_block(Rect(c.x, y + 8 * k, c.w, 56 * k), "刪除狀態機", span, busy)
         self.ui.end_scroll()
         if n == 0:
-            self.ui.text_in(Rect(c.x, c.y + 40 * k, c.w, 20 * k), "沒有狀態", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+            self.ui.text_in(Rect(c.x, c.y + 40 * k, c.w, 20 * k), "沒有狀態", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
 
     def _watch_line(self) -> String:
         """The watched variables with their values while playing, then where play last stopped on a breakpoint."""
@@ -5103,16 +5106,16 @@ struct EditorMode(GameMode):
                 self.ui.list.image(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h), DISC, PRIMARY if on else SURF3)
                 self.curve_dots.append(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h))
                 if on:
-                    self.ui.text_in(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h), String(i + 1), TEXT_SMALL * self.skin.t, INK, ALIGN_CENTER, True)
+                    self.ui.text_in(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h), String(i + 1), TEXT_SMALL * self.skin.t, INK, TextAlign.center, True)
                     continue
                 var clear = True  # its number goes above it unless another point is that near
                 for j in range(n):
                     var o = to_plot(self.curve_view, plot, self.ed.curve[j])
                     clear = clear and (j == i or abs(o[0] - s[0]) > 16 * k or abs(o[1] - s[1]) > 30 * k)
                 if clear:
-                    self.ui.text_in(Rect(s[0] - 12 * k, s[1] - 24 * k, 24 * k, 16 * k), String(i + 1), TEXT_SMALL * self.skin.t, MUTED, ALIGN_CENTER)
+                    self.ui.text_in(Rect(s[0] - 12 * k, s[1] - 24 * k, 24 * k, 16 * k), String(i + 1), TEXT_SMALL * self.skin.t, MUTED, TextAlign.center)
             if n == 0:
-                self.ui.text_in(plot, "沒有點", TEXT_BODY * self.skin.t, MUTED, ALIGN_CENTER)
+                self.ui.text_in(plot, "沒有點", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
             else:
                 self.ui.text_in(Rect(plot.x + 10 * k, plot.y + 6 * k, plot.w, 18 * k), "上視", TEXT_SMALL * self.skin.t, MUTED)
             var mx = min(max(self.ui.mx, plot.x), plot.x + plot.w)
@@ -5247,7 +5250,7 @@ struct EditorMode(GameMode):
                 var on = self.merge_take[i] == (j == 1)
                 if on:
                     self.ui.list.round_fill(part, 8 * k, PRIMARY, DISC)
-                self.ui.text_in(part, names[j], TEXT_BODY * self.skin.t, INK if on else MUTED, ALIGN_CENTER, on)
+                self.ui.text_in(part, names[j], TEXT_BODY * self.skin.t, INK if on else MUTED, TextAlign.center, on)
             if hit:
                 self.merge_take[i] = not self.merge_take[i]
                 self._log_click("merge_swap " + String(i))
@@ -5265,7 +5268,7 @@ struct EditorMode(GameMode):
         self.merge_rects.append(ours_r)
         self.merge_rects.append(theirs_r)
         self.merge_rects.append(next_r)
-        if self.ui.face(apply_r, "套用", button_look(self.skin, -1, True)):
+        if self.ui.face(apply_r, "套用", button_look(self.skin, None, True)):
             self._log_click("merge_apply")
             self.apply_merge()
             return

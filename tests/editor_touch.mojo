@@ -10,7 +10,7 @@ Chrome. `pixi run -e wasm test-editor`."""
 from editor.editor_mode import EditorMode
 from game.game_input import GameInput
 from game.touch import MAX_QUEUED, TouchQueue, parse_touch_script, ScriptedTouch
-from ui.gesture import TOUCH_DOWN, TOUCH_MOVE
+from ui.gesture import TouchPhase
 
 comptime SCRIPT = "tests/data/touch/editor_gestures.txt"
 comptime FRAME_MS = 1000.0 / 60.0
@@ -120,16 +120,16 @@ def main() raises:
 
     # a frame with more events than the queue keeps: the newest are dropped and counted, the frame still runs
     var flood = Run()
-    flood.queue.record(0, TOUCH_DOWN, 10, 10, 0)
+    flood.queue.record(0, TouchPhase.down, 10, 10, 0)
     for i in range(MAX_QUEUED + 50):
-        flood.queue.record(0, TOUCH_MOVE, Float64(10 + i % 7), 10, 0)
+        flood.queue.record(0, TouchPhase.move, Float64(10 + i % 7), 10, 0)
     flood.frame()
     c.ok(flood.queue.dropped == 51, "a frame of " + String(MAX_QUEUED + 51) + " events: 51 dropped (" + String(flood.queue.dropped) + ")")
     flood.queue.release_all()
     flood.frame()
     c.ok(flood.mode.gestures.fingers() == 0, "focus lost: the finger still down is cancelled")
-    flood.queue.record(1, TOUCH_DOWN, Float64(1e308) * 10, 10, 0)
-    flood.queue.record(1, TOUCH_DOWN, 10, 10, Float64(0) / Float64(0))
+    flood.queue.record(1, TouchPhase.down, Float64(1e308) * 10, 10, 0)
+    flood.queue.record(1, TouchPhase.down, 10, 10, Float64(0) / Float64(0))
     c.ok(flood.queue.refused == 2, "a position or time that is not finite is refused (" + String(flood.queue.refused) + ")")
 
     # what scripts/touch_check.py compares with the wasm64 runs

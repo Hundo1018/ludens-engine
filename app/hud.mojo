@@ -15,7 +15,7 @@ draw from it (alpha blended, `IMAGE_WGSL`; nearest or linear sampling as the atl
 then drawn as the batch's ranges in painter order, so a fill after an image covers it; text stays last. A HUD without
 image commands draws exactly as before: one draw of all rectangles. A list with layers (`DrawList.layer`) is drawn layer by
 layer, each one its ranges and then its text, so a menu covers the text under it. `app/ui_images.mojo` makes the atlas from a sprite atlas."""
-from ui.batch import FLOATS_PER_VERTEX, RANGE_IMAGE, RANGE_SOLID, DrawRange, LayerStart, build_batch, build_batch_font
+from ui.batch import FLOATS_PER_VERTEX, RangeKind, DrawRange, LayerStart, build_batch, build_batch_font
 from ui.image import IMAGE_VERT_FLOATS, ImageAtlas
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont
 from ui.draw import DrawList
@@ -374,13 +374,13 @@ struct Hud(Movable):
             for i in range(self.image_verts * IMAGE_VERT_FLOATS):
                 self.image_staging.append(b.image_verts[i])
             for r in b.ranges:  # clipped to what was uploaded
-                var cap = self.image_verts if r.kind == RANGE_IMAGE else self.verts
+                var cap = self.image_verts if r.kind == RangeKind.image else self.verts
                 if r.first < cap or len(self.layers) > 0:  # with layers an empty range stays: the layers count ranges
                     self.ranges.append(DrawRange(r.kind, r.first, max(min(r.count, cap - r.first), 0)))
         elif len(self.layers) > 0:  # no image was drawn: the solid ranges alone, for the layers
             for r in b.ranges:
-                var solid = r.kind == RANGE_SOLID
-                self.ranges.append(DrawRange(RANGE_SOLID, r.first if solid else 0, max(min(r.count, self.verts - r.first), 0) if solid else 0))
+                var solid = r.kind == RangeKind.solid
+                self.ranges.append(DrawRange(RangeKind.solid, r.first if solid else 0, max(min(r.count, self.verts - r.first), 0) if solid else 0))
         self.glyph_staging.clear()
         self.glyph_verts = 0
         if self.font:
@@ -442,7 +442,7 @@ struct Hud(Movable):
                 var r = self.ranges[j]
                 if r.count <= 0:
                     continue
-                if r.kind == RANGE_IMAGE:
+                if r.kind == RangeKind.image:
                     rpass.set_pipeline(self.image_pipeline.value())
                     rpass.set_bind_group(UInt32(0), self.image_group.value())
                 else:
@@ -460,7 +460,7 @@ struct Hud(Movable):
             return
         if len(self.ranges) > 0:
             for r in self.ranges:
-                if r.kind == RANGE_IMAGE:
+                if r.kind == RangeKind.image:
                     rpass.set_pipeline(self.image_pipeline.value())
                     rpass.set_bind_group(UInt32(0), self.image_group.value())
                 else:

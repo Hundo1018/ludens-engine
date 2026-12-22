@@ -10,7 +10,7 @@ from game.captions import Captions, MAX_LINES
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
-from ui.draw import CMD_FILL, CMD_TEXT, DrawList
+from ui.draw import DrawList
 from ui.geom import Insets
 from ui.scale import UiScale
 
@@ -338,11 +338,17 @@ text zh-TW cap.jump 跳起來
 """
 
 
-def count_cmds(dl: DrawList, kind: Int) -> Int:
+def count_fills(dl: DrawList) -> Int:
     var n = 0
     for i in range(dl.count()):
-        if dl.cmds[i].kind == kind:
-            n += 1
+        n += Int(dl.cmds[i].is_fill())
+    return n
+
+
+def count_texts(dl: DrawList) -> Int:
+    var n = 0
+    for i in range(dl.count()):
+        n += Int(dl.cmds[i].is_text())
     return n
 
 
@@ -406,39 +412,39 @@ def test_captions(mut c: Check) raises:
     c.ok(dl.count() == 0, "captions off: nothing is drawn")
     a.set("captions", "on")
     cap.draw(dl, 960, 540, ui, None, a)
-    c.ok(count_cmds(dl, CMD_TEXT) == 1 and count_cmds(dl, CMD_FILL) == 1, "captions on: one box and one text")
-    c.ok(dl.cmds[1].text == "Mara: Over here!", "the text is `Mara: Over here!`")
-    c.near(Float64(dl.cmds[0].color.a), 0.75, 0.0, "the default background is 75 % opaque")
-    var size100 = Float64(dl.cmds[1].value)
+    c.ok(count_texts(dl) == 1 and count_fills(dl) == 1, "captions on: one box and one text")
+    c.ok(dl.cmds[1].text_of() == "Mara: Over here!", "the text is `Mara: Over here!`")
+    c.near(Float64(dl.cmds[0].color().a), 0.75, 0.0, "the default background is 75 % opaque")
+    var size100 = Float64(dl.cmds[1].size())
     c.near(size100, 18.0, 1e-4, "the text is 18 px at 960 x 540, 100 % size, 100 % text scale")
     # the box contains its text
-    var box = dl.cmds[0].rect
-    var txt = dl.cmds[1].rect
+    var box = dl.cmds[0].rect()
+    var txt = dl.cmds[1].rect()
     c.ok(box.x <= txt.x and box.y <= txt.y and box.right() >= txt.x + txt.w * 0.98 and box.bottom() >= txt.bottom(), "the box holds the text")
     c.ok(box.bottom() <= 540.0, "the box is inside the window")
     # size and background options
     a.set("caption_size", "150")
     var dl2 = DrawList()
     cap.draw(dl2, 960, 540, ui, None, a)
-    c.near(Float64(dl2.cmds[1].value), 27.0, 1e-4, "caption size 150 % -> 27 px")
+    c.near(Float64(dl2.cmds[1].size()), 27.0, 1e-4, "caption size 150 % -> 27 px")
     a.set("caption_size", "100")
     ui.set_text_scale(2.0)
     var dl3 = DrawList()
     cap.draw(dl3, 960, 540, ui, None, a)
-    c.near(Float64(dl3.cmds[1].value), 36.0, 1e-4, "UI text scale 200 % -> 36 px")
+    c.near(Float64(dl3.cmds[1].size()), 36.0, 1e-4, "UI text scale 200 % -> 36 px")
     ui.set_text_scale(1.0)
     a.set("caption_background", "0")
     var dl4 = DrawList()
     cap.draw(dl4, 960, 540, ui, None, a)
-    c.ok(count_cmds(dl4, CMD_FILL) == 0 and count_cmds(dl4, CMD_TEXT) == 1, "background 0: no box, the text stays")
+    c.ok(count_fills(dl4) == 0 and count_texts(dl4) == 1, "background 0: no box, the text stays")
     a.set("caption_background", "40")
     var dl5 = DrawList()
     cap.draw(dl5, 960, 540, ui, None, a)
-    c.near(Float64(dl5.cmds[0].color.a), 0.4, 1e-6, "background 40 % -> alpha 0.4")
+    c.near(Float64(dl5.cmds[0].color().a), 0.4, 1e-6, "background 40 % -> alpha 0.4")
     a.set("caption_speaker", "off")
     var dl6 = DrawList()
     cap.draw(dl6, 960, 540, ui, None, a)
-    c.ok(dl6.cmds[1].text == "Over here!", "speaker off: `Over here!`")
+    c.ok(dl6.cmds[1].text_of() == "Over here!", "speaker off: `Over here!`")
     a.set("caption_speaker", "on")
     # the safe area: the boxes stay inside it, also at 200 % x 200 % with a long line
     ui.insets = Insets(40, 20, 40, 30)
@@ -452,13 +458,13 @@ def test_captions(mut c: Check) raises:
     var safe = ui.safe_rect(640, 360)
     var inside = True
     for i in range(dl7.count()):
-        if dl7.cmds[i].kind == CMD_FILL:
-            var r = dl7.cmds[i].rect
+        if dl7.cmds[i].is_fill():
+            var r = dl7.cmds[i].rect()
             if r.x < safe.x - 0.01 or r.right() > safe.right() + 0.01 or r.bottom() > safe.bottom() + 0.01:
                 inside = False
     c.ok(inside, "at 200 % x 200 % in a 640 x 360 window with insets, every box is inside the safe rectangle")
     # the newest line is the lowest
-    c.ok(dl7.cmds[1].text.startswith("Mara") or dl7.cmds[3].text.startswith("Mara"), "the newest line is drawn")
+    c.ok(dl7.cmds[1].text_of().startswith("Mara") or dl7.cmds[3].text_of().startswith("Mara"), "the newest line is drawn")
 
 
 def main() raises:

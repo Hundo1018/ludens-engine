@@ -8,7 +8,7 @@ blue for the chosen tool, amber for warnings, and red, green and blue for the na
 """
 from editor.icons import icon_id
 from ui.draw import Color
-from ui.immediate import ALIGN_LEFT, Look, Theme
+from ui.immediate import Look, TextAlign, Theme
 
 comptime BG = Color(0.0863, 0.0902, 0.1020, 1.0)  # #16171A: the rail and the strip
 comptime SURF = Color(0.1373, 0.1451, 0.1608, 1.0)  # #232529: the panel and menus
@@ -50,10 +50,11 @@ struct Skin(Copyable, ImplicitlyCopyable, Movable):
         self.t = k * max(text_scale, Float32(0.5))
 
 
-def _look(s: Skin, icon: Int, icon_dp: Float32, size: Float32) -> Look:
+def _look(s: Skin, icon: Optional[Int], icon_dp: Float32, size: Float32) -> Look:
     var l = Look()
     l.icon_px = icon_dp * s.k
-    l.icon = icon_id(icon, l.icon_px) if icon >= 0 else -1
+    if case .some(ic) = icon:
+        l.icon = icon_id(ic, l.icon_px)
     l.size = size * s.t
     l.note_size = TEXT_SMALL * s.t
     l.note_ink = MUTED
@@ -86,7 +87,7 @@ def glass_look(s: Skin, icon: Int, on: Bool = False) -> Look:
     return l^
 
 
-def button_look(s: Skin, icon: Int = -1, on: Bool = False) -> Look:
+def button_look(s: Skin, icon: Optional[Int] = None, on: Bool = False) -> Look:
     """A button on the panel; `on`: filled blue."""
     var l = _look(s, icon, 20, TEXT_BODY)
     l.fill = PRIMARY if on else SURF2
@@ -95,16 +96,16 @@ def button_look(s: Skin, icon: Int = -1, on: Bool = False) -> Look:
     return l^
 
 
-def plain_look(s: Skin, icon: Int = -1) -> Look:
+def plain_look(s: Skin, icon: Optional[Int] = None) -> Look:
     """No background: close, a link."""
     var l = _look(s, icon, 22, TEXT_BODY)
     return l^
 
 
-def row_look(s: Skin, icon: Int = -1, var note: String = String(), on: Bool = False) -> Look:
+def row_look(s: Skin, icon: Optional[Int] = None, var note: String = String(), on: Bool = False) -> Look:
     """A menu or list row: icon and name at the left, a muted note at the right end."""
     var l = _look(s, icon, 20, TEXT_ROW)
-    l.align = ALIGN_LEFT
+    l.align = TextAlign.left
     l.note = note^
     l.pad = 14 * s.k
     if on:
@@ -116,8 +117,8 @@ def row_look(s: Skin, icon: Int = -1, var note: String = String(), on: Bool = Fa
 
 def card_look(s: Skin, var note: String = String(), on: Bool = False) -> Look:
     """A bordered card of two lines: the name, what it does under it."""
-    var l = _look(s, -1, 20, TEXT_ROW)
-    l.align = ALIGN_LEFT
+    var l = _look(s, None, 20, TEXT_ROW)
+    l.align = TextAlign.left
     l.note = note^
     l.under = True
     l.bold = True
@@ -136,8 +137,8 @@ def axis_ink(axis: Int) -> Color:
 
 def cell_look(s: Skin, var caption: String) -> Look:
     """A value: its name small over the number."""
-    var l = _look(s, -1, 14, TEXT_VALUE)
-    l.align = ALIGN_LEFT
+    var l = _look(s, None, 14, TEXT_VALUE)
+    l.align = TextAlign.left
     l.note = caption^
     l.over = True
     l.bold = True
@@ -148,7 +149,7 @@ def cell_look(s: Skin, var caption: String) -> Look:
 
 def segment_look(s: Skin, on: Bool) -> Look:
     """One choice of a segmented control (its dark track is drawn behind)."""
-    var l = _look(s, -1, 20, TEXT_BODY)
+    var l = _look(s, None, 20, TEXT_BODY)
     if on:
         l.fill = PRIMARY
         l.ink = Color(1, 1, 1, 1)

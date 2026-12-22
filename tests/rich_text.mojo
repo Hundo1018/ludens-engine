@@ -7,7 +7,7 @@ reveal timing (characters a second, speed, pauses, skip), the translation tag ch
 `FontMetrics`: em 10, every printable ASCII advance 6, space 4, so positions are worked out by hand.
 `pixi run -e wasm test-rich-text`."""
 from game.rich_text import FX_SHAKE, FX_WAVE, RichStyle, Typewriter, Vars, effect_offset, layout, markup_problems, parse, place
-from ui.draw import CMD_TEXT, Color, DrawList
+from ui.draw import Color, DrawList
 from ui.geom import Rect
 from ui.loc import Localizer, PLURAL_ONE_OTHER, PLURAL_OTHER, StringTable
 from ui.sdf_font import FontMetrics, Glyph
@@ -120,16 +120,16 @@ def test_layout(mut c: Check):
     var dl = DrawList()
     var runs = layout(dl, rt, m, st, Rect(100, 50, 0, 0), len(rt.glyphs))
     c.ok(runs == 3 and dl.count() == 3, "three runs: 'aaa ', 'bb', ' cc'")
-    c.ok(dl.cmds[0].text == "aaa " and dl.cmds[1].text == "bb" and dl.cmds[2].text == " cc", "run texts")
-    c.ok(dl.cmds[1].rect.x == 100 + 3 * 6 + 4, "second run starts after 'aaa ' (22 px)")
-    c.ok(dl.cmds[0].rect.y == 50, "top of the first line at the rect top")
+    c.ok(dl.cmds[0].text_of() == "aaa " and dl.cmds[1].text_of() == "bb" and dl.cmds[2].text_of() == " cc", "run texts")
+    c.ok(dl.cmds[1].rect().x == 100 + 3 * 6 + 4, "second run starts after 'aaa ' (22 px)")
+    c.ok(dl.cmds[0].rect().y == 50, "top of the first line at the rect top")
     var wrapped = place(parse("aaaa bbbb cccc", Vars(), loc, st), m, st, 60)
     c.ok(wrapped[5].line == 0 and wrapped[10].line == 1 and wrapped[10].x == 0, "60 px: 'aaaa bbbb' fits (52), 'cccc' wraps")
     var mixed = parse("a[size=2]B[/size]", Vars(), loc, st)
     var dm = DrawList()
     _ = layout(dm, mixed, m, st, Rect(0, 0, 0, 0), 2)
     # line ascent 8 * 2 = 16: 'a' (ascent 8) top at 8, 'B' (ascent 16) top at 0: both baselines at 16
-    c.ok(dm.cmds[0].rect.y == 8 and dm.cmds[1].rect.y == 0 and dm.cmds[1].value == 20, "mixed sizes share a baseline")
+    c.ok(dm.cmds[0].rect().y == 8 and dm.cmds[1].rect().y == 0 and dm.cmds[1].size() == 20, "mixed sizes share a baseline")
     var fx = parse("[wave]ab[/wave][shake]c[/shake]", Vars(), loc, st)
     var moved = False
     for t in range(10):
@@ -147,7 +147,7 @@ def test_layout(mut c: Check):
     var dfx = DrawList()
     c.ok(layout(dfx, fx, m, st, Rect(0, 0, 0, 0), 3) == 3, "each moving glyph is its own run")
     var partial = DrawList()
-    c.ok(layout(partial, rt, m, st, Rect(0, 0, 0, 0), 5) == 2 and partial.cmds[1].text == "b", "visible 5: 'aaa ' and 'b'")
+    c.ok(layout(partial, rt, m, st, Rect(0, 0, 0, 0), 5) == 2 and partial.cmds[1].text_of() == "b", "visible 5: 'aaa ' and 'b'")
 
 
 def main() raises:

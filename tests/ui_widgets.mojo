@@ -4,9 +4,9 @@ Every case feeds the toolkit a scripted sequence of frames (pointer position, bu
 reports: clicks, values, focus, and the draw list's hash.
 
 Build and run: `pixi run -e wasm test-ui`."""
-from ui.draw import CMD_FILL, CMD_STROKE, CMD_TEXT, Color, DrawList
+from ui.draw import Color, DrawList
 from ui.geom import Rect
-from ui.immediate import KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_HOME, KEY_ENTER, KEY_DOWN, KEY_LEFT, KEY_NONE, KEY_RIGHT, KEY_SPACE, KEY_UP, MIN_TOUCH_DP, Theme, Ui
+from ui.immediate import EditKey, MIN_TOUCH_DP, Theme, Ui
 from ui.sdf_font import FontMetrics, Glyph
 from ui.testing import check_min_target
 
@@ -46,7 +46,7 @@ struct World:
         self.volume = 0.5
 
 
-def frame(mut ui: Ui, mut w: World, mx: Float32, my: Float32, down: Bool, key: Int = KEY_NONE) -> Int:
+def frame(mut ui: Ui, mut w: World, mx: Float32, my: Float32, down: Bool, key: Optional[EditKey] = None) -> Int:
     """One frame of a small screen: A and B buttons, a disabled C, a checkbox, a slider. Returns a bit per clicked button."""
     ui.begin_frame(mx, my, down, key)
     var out = 0
@@ -104,7 +104,7 @@ def main() raises:
     c.eq(u4.focus, -1, "...and it does not take focus")
     _ = frame(u4, w4, 600, 600, False)
     var third = u4.list.cmds[6].copy()  # fill of the third button: A, B take three commands each
-    c.ok(third.kind == CMD_FILL and third.color.r == u4.theme.fill_disabled.r and third.color.g == u4.theme.fill_disabled.g, "disabled button: filled with the disabled colour")
+    c.ok(third.is_fill() and third.color().r == u4.theme.fill_disabled.r and third.color().g == u4.theme.fill_disabled.g, "disabled button: filled with the disabled colour")
 
     # 4. Keyboard: Enter and Space activate the focused widget; arrows move focus; disabled widgets are skipped.
     var u5 = Ui(Theme.dark())
@@ -112,21 +112,21 @@ def main() raises:
     c.eq(click_at(u5, w5, 10, 10), 1, "click A")
     c.eq(u5.focus, 0, "A has focus")
     _ = frame(u5, w5, 600, 600, False)
-    c.eq(frame(u5, w5, 600, 600, False, KEY_ENTER), 1, "Enter activates the focused button")
-    c.eq(frame(u5, w5, 600, 600, False, KEY_SPACE), 1, "Space activates it too")
-    c.eq(frame(u5, w5, 600, 600, False, KEY_LEFT), 0, "another key does nothing to a button")
-    _ = frame(u5, w5, 600, 600, False, KEY_RIGHT)
+    c.eq(frame(u5, w5, 600, 600, False, EditKey.enter), 1, "Enter activates the focused button")
+    c.eq(frame(u5, w5, 600, 600, False, EditKey.space), 1, "Space activates it too")
+    c.eq(frame(u5, w5, 600, 600, False, EditKey.left), 0, "another key does nothing to a button")
+    _ = frame(u5, w5, 600, 600, False, EditKey.right)
     c.eq(u5.focus, 1, "Right moves focus from A to B")
-    c.eq(frame(u5, w5, 600, 600, False, KEY_ENTER), 2, "Enter now activates B")
-    _ = frame(u5, w5, 600, 600, False, KEY_RIGHT)
+    c.eq(frame(u5, w5, 600, 600, False, EditKey.enter), 2, "Enter now activates B")
+    _ = frame(u5, w5, 600, 600, False, EditKey.right)
     c.eq(u5.focus, 1, "Right from B stays on B: C is disabled and nothing else lies to the right")
-    _ = frame(u5, w5, 600, 600, False, KEY_DOWN)
+    _ = frame(u5, w5, 600, 600, False, EditKey.down)
     c.eq(u5.focus, 3, "Down from B goes to the checkbox (widget 3)")
-    _ = frame(u5, w5, 600, 600, False, KEY_UP)
+    _ = frame(u5, w5, 600, 600, False, EditKey.up)
     c.eq(u5.focus, 0, "Up from the checkbox goes back to A (the nearest above it)")
     u5.wrap = True
-    _ = frame(u5, w5, 600, 600, False, KEY_RIGHT)
-    _ = frame(u5, w5, 600, 600, False, KEY_RIGHT)
+    _ = frame(u5, w5, 600, 600, False, EditKey.right)
+    _ = frame(u5, w5, 600, 600, False, EditKey.right)
     c.eq(u5.focus, 0, "with wrap, Right from B continues from the left end of the row")
 
     # 5. Checkbox and slider.
@@ -153,13 +153,13 @@ def main() raises:
     _ = frame(u7, w7, 100, 95, False)
     c.near(w7.volume, 0.5, "release keeps the value")
     var focused = u7.focus
-    _ = frame(u7, w7, 600, 600, False, KEY_RIGHT)
+    _ = frame(u7, w7, 600, 600, False, EditKey.right)
     c.near(w7.volume, 0.55, "Right on a focused slider is a step of a twentieth")
     c.eq(u7.focus, focused, "...and does not move focus")
-    _ = frame(u7, w7, 600, 600, False, KEY_LEFT)
-    _ = frame(u7, w7, 600, 600, False, KEY_LEFT)
+    _ = frame(u7, w7, 600, 600, False, EditKey.left)
+    _ = frame(u7, w7, 600, 600, False, EditKey.left)
     c.near(w7.volume, 0.45, "Left steps back")
-    _ = frame(u7, w7, 600, 600, False, KEY_UP)
+    _ = frame(u7, w7, 600, 600, False, EditKey.up)
     c.ok(u7.focus != focused, "Up still moves focus away from a slider")
 
     # 6. The draw list: what a frame contains, and that its hash tracks every difference.
@@ -171,11 +171,11 @@ def main() raises:
     var strokes = 0
     var texts = 0
     for i in range(u8.list.count()):
-        if u8.list.cmds[i].kind == CMD_FILL:
+        if u8.list.cmds[i].is_fill():
             fills += 1
-        elif u8.list.cmds[i].kind == CMD_STROKE:
+        elif u8.list.cmds[i].is_stroke():
             strokes += 1
-        elif u8.list.cmds[i].kind == CMD_TEXT:
+        elif u8.list.cmds[i].is_text():
             texts += 1
     c.eq(fills + strokes + texts, 16, "every command is a fill, a stroke or a text")
     c.eq(texts, 4, "four text runs: A, B, C and Music")
@@ -200,51 +200,51 @@ def main() raises:
     var field = Rect(0, 0, 200, 24)
     var none = List[Int]()
 
-    def tf_frame(mut ui: Ui, mut text: String, x: Float32, y: Float32, down: Bool, key: Int, typed: List[Int]):
+    def tf_frame(mut ui: Ui, mut text: String, x: Float32, y: Float32, down: Bool, key: Optional[EditKey], typed: List[Int]):
         ui.begin_frame_typed(x, y, down, key, typed)
         text = ui.text_field(Rect(0, 0, 200, 24), text)
 
-    tf_frame(tf, text, 10, 10, False, KEY_NONE, none)
-    tf_frame(tf, text, 10, 10, True, KEY_NONE, none)
-    tf_frame(tf, text, 10, 10, False, KEY_NONE, none)
+    tf_frame(tf, text, 10, 10, False, None, none)
+    tf_frame(tf, text, 10, 10, True, None, none)
+    tf_frame(tf, text, 10, 10, False, None, none)
     c.eq(tf.focus, 0, "a click focuses the text field")
     c.eq(tf.caret, 2, "...and puts the caret at the end")
     var typed = List[Int]()
     typed.append(0x63)
-    tf_frame(tf, text, 600, 600, False, KEY_NONE, typed)
+    tf_frame(tf, text, 600, 600, False, None, typed)
     c.ok(text == "abc" and tf.caret == 3, "typing c appends")
-    tf_frame(tf, text, 600, 600, False, KEY_LEFT, none)
-    tf_frame(tf, text, 600, 600, False, KEY_LEFT, none)
+    tf_frame(tf, text, 600, 600, False, EditKey.left, none)
+    tf_frame(tf, text, 600, 600, False, EditKey.left, none)
     c.eq(tf.caret, 1, "Left twice moves the caret and keeps focus in the field")
     c.eq(tf.focus, 0, "...focus did not move")
     var z = List[Int]()
     z.append(0x7A)
-    tf_frame(tf, text, 600, 600, False, KEY_NONE, z)
+    tf_frame(tf, text, 600, 600, False, None, z)
     c.ok(text == "azbc" and tf.caret == 2, "typing z inserts at the caret")
-    tf_frame(tf, text, 600, 600, False, KEY_BACKSPACE, none)
+    tf_frame(tf, text, 600, 600, False, EditKey.backspace, none)
     c.ok(text == "abc" and tf.caret == 1, "Backspace removes the character before the caret")
-    tf_frame(tf, text, 600, 600, False, KEY_DELETE, none)
+    tf_frame(tf, text, 600, 600, False, EditKey.delete, none)
     c.ok(text == "ac" and tf.caret == 1, "Delete removes the character at the caret")
-    tf_frame(tf, text, 600, 600, False, KEY_HOME, none)
-    tf_frame(tf, text, 600, 600, False, KEY_BACKSPACE, none)
+    tf_frame(tf, text, 600, 600, False, EditKey.home, none)
+    tf_frame(tf, text, 600, 600, False, EditKey.backspace, none)
     c.ok(text == "ac" and tf.caret == 0, "Backspace at the start does nothing")
-    tf_frame(tf, text, 600, 600, False, KEY_END, none)
+    tf_frame(tf, text, 600, 600, False, EditKey.end, none)
     c.eq(tf.caret, 2, "End moves the caret to the end")
     var cjk = List[Int]()
     cjk.append(0x4E2D)  # U+4E2D, 3 bytes in UTF-8
     cjk.append(0x6587)
-    tf_frame(tf, text, 600, 600, False, KEY_NONE, cjk)
+    tf_frame(tf, text, 600, 600, False, None, cjk)
     c.ok(text == "ac中文" and tf.caret == 4, "CJK code points insert as whole characters")
-    tf_frame(tf, text, 600, 600, False, KEY_BACKSPACE, none)
+    tf_frame(tf, text, 600, 600, False, EditKey.backspace, none)
     c.ok(text == "ac中" and tf.caret == 3, "Backspace removes a whole 3-byte character")
     var ctl = List[Int]()
     ctl.append(0x07)
     ctl.append(0x7F)
-    tf_frame(tf, text, 600, 600, False, KEY_NONE, ctl)
+    tf_frame(tf, text, 600, 600, False, None, ctl)
     c.ok(text == "ac中", "control characters are not inserted")
     var other = Ui(Theme.dark())
     var untouched = String("hi")
-    tf_frame(other, untouched, 600, 600, False, KEY_NONE, z)
+    tf_frame(other, untouched, 600, 600, False, None, z)
     c.ok(untouched == "hi", "an unfocused field ignores typed text")
 
     # 8. List box: click selects, Up / Down move the selection (and keep focus in the list), the view follows it.
@@ -255,33 +255,33 @@ def main() raises:
     var sel = -1
     var top = 0
 
-    def lb_frame(mut ui: Ui, items: List[String], mut sel: Int, mut top: Int, x: Float32, y: Float32, down: Bool, key: Int):
+    def lb_frame(mut ui: Ui, items: List[String], mut sel: Int, mut top: Int, x: Float32, y: Float32, down: Bool, key: Optional[EditKey]):
         ui.begin_frame(x, y, down, key)
         sel = ui.list_box(Rect(0, 0, 100, 72), items, sel, top)  # 72 px / 24 px rows = 3 visible
 
-    lb_frame(lb, items, sel, top, 10, 30, False, KEY_NONE)
-    lb_frame(lb, items, sel, top, 10, 30, True, KEY_NONE)
-    lb_frame(lb, items, sel, top, 10, 30, False, KEY_NONE)
+    lb_frame(lb, items, sel, top, 10, 30, False, None)
+    lb_frame(lb, items, sel, top, 10, 30, True, None)
+    lb_frame(lb, items, sel, top, 10, 30, False, None)
     c.eq(sel, 1, "a click on the second row selects it")
     c.eq(lb.focus, 0, "...and focuses the list")
-    lb_frame(lb, items, sel, top, 600, 600, False, KEY_DOWN)
-    lb_frame(lb, items, sel, top, 600, 600, False, KEY_DOWN)
+    lb_frame(lb, items, sel, top, 600, 600, False, EditKey.down)
+    lb_frame(lb, items, sel, top, 600, 600, False, EditKey.down)
     c.eq(sel, 3, "Down twice selects row 3")
     c.eq(top, 1, "the view scrolled by one row to keep row 3 visible")
     c.eq(lb.focus, 0, "Down moved the selection, not the focus")
-    lb_frame(lb, items, sel, top, 600, 600, False, KEY_END)
+    lb_frame(lb, items, sel, top, 600, 600, False, EditKey.end)
     c.ok(sel == 9 and top == 7, "End selects the last row and shows it")
-    lb_frame(lb, items, sel, top, 600, 600, False, KEY_DOWN)
+    lb_frame(lb, items, sel, top, 600, 600, False, EditKey.down)
     c.eq(sel, 9, "Down at the last row stays")
-    lb_frame(lb, items, sel, top, 600, 600, False, KEY_HOME)
+    lb_frame(lb, items, sel, top, 600, 600, False, EditKey.home)
     c.ok(sel == 0 and top == 0, "Home returns to the first row")
-    lb_frame(lb, items, sel, top, 10, 60, False, KEY_NONE)
-    lb_frame(lb, items, sel, top, 10, 60, True, KEY_NONE)
+    lb_frame(lb, items, sel, top, 10, 60, False, None)
+    lb_frame(lb, items, sel, top, 10, 60, True, None)
     c.eq(sel, 2, "with the view at the top, a click at y = 60 selects row 2")
     var empty = List[String]()
     var es = -1
     var et = 0
-    lb_frame(lb, empty, es, et, 10, 10, True, KEY_NONE)
+    lb_frame(lb, empty, es, et, 10, 10, True, None)
     c.ok(es == -1 and et == 0, "an empty list selects nothing")
 
     # 9. The wheel scrolls a list without changing its selection and clamps at both ends.
@@ -289,16 +289,16 @@ def main() raises:
     var wsel = 1
     var wtop = 0
     var no_keys = List[Int]()
-    wl.begin_frame_input(10, 30, False, KEY_NONE, no_keys, 2)
+    wl.begin_frame_input(10, 30, False, None, no_keys, 2)
     wsel = wl.list_box(Rect(0, 0, 100, 72), items, wsel, wtop)
     c.ok(wtop == 2 and wsel == 1, "two notches down scroll the view by two rows, the selection stays")
-    wl.begin_frame_input(10, 30, False, KEY_NONE, no_keys, 50)
+    wl.begin_frame_input(10, 30, False, None, no_keys, 50)
     wsel = wl.list_box(Rect(0, 0, 100, 72), items, wsel, wtop)
     c.eq(wtop, 7, "a long scroll clamps at the last full page (10 rows, 3 visible)")
-    wl.begin_frame_input(10, 30, False, KEY_NONE, no_keys, -50)
+    wl.begin_frame_input(10, 30, False, None, no_keys, -50)
     wsel = wl.list_box(Rect(0, 0, 100, 72), items, wsel, wtop)
     c.eq(wtop, 0, "...and at the top")
-    wl.begin_frame_input(600, 600, False, KEY_NONE, no_keys, 3)
+    wl.begin_frame_input(600, 600, False, None, no_keys, 3)
     wsel = wl.list_box(Rect(0, 0, 100, 72), items, wsel, wtop)
     c.eq(wtop, 0, "the wheel over another place does nothing to this list")
 
@@ -313,44 +313,44 @@ def main() raises:
     var mt = Ui(Theme.dark())  # font size 14: a = 4.2 px, i = 1.4 px, 中 = 14 px
     mt.set_metrics(fm)
     var mtext = String("aii")
-    tf_frame(mt, mtext, 10, 10, False, KEY_NONE, none)
-    tf_frame(mt, mtext, 10, 10, True, KEY_NONE, none)
-    tf_frame(mt, mtext, 10, 10, False, KEY_NONE, none)
+    tf_frame(mt, mtext, 10, 10, False, None, none)
+    tf_frame(mt, mtext, 10, 10, True, None, none)
+    tf_frame(mt, mtext, 10, 10, False, None, none)
     c.near(mt.text_input_rect().x, 4 + 4.2 + 1.4 + 1.4, "caret after `aii` with real advances: 4 + 4.2 + 1.4 + 1.4 px")
     c.ok(mt.wants_text(), "a focused text field asks the host for text input")
     var plain = Ui(Theme.dark())
     var ptext = String("aii")
-    tf_frame(plain, ptext, 10, 10, False, KEY_NONE, none)
-    tf_frame(plain, ptext, 10, 10, True, KEY_NONE, none)
-    tf_frame(plain, ptext, 10, 10, False, KEY_NONE, none)
+    tf_frame(plain, ptext, 10, 10, False, None, none)
+    tf_frame(plain, ptext, 10, 10, True, None, none)
+    tf_frame(plain, ptext, 10, 10, False, None, none)
     c.near(plain.text_input_rect().x, 4 + 3 * 14 * 0.6, "without metrics the caret stays at 0.6 em per character")
-    tf_frame(mt, mtext, 600, 600, False, KEY_HOME, none)
-    tf_frame(mt, mtext, 600, 600, False, KEY_RIGHT, none)  # caret after `a`
+    tf_frame(mt, mtext, 600, 600, False, EditKey.home, none)
+    tf_frame(mt, mtext, 600, 600, False, EditKey.right, none)  # caret after `a`
     mt.compose("中文", 1)
-    tf_frame(mt, mtext, 600, 600, False, KEY_BACKSPACE, none)
+    tf_frame(mt, mtext, 600, 600, False, EditKey.backspace, none)
     c.ok(mtext == "aii", "while composing, the value is unchanged and Backspace belongs to the IME")
     var shown = String()
     var underline = False
     for i in range(mt.list.count()):
-        if mt.list.cmds[i].kind == CMD_TEXT:
-            shown = mt.list.cmds[i].text
-        if mt.list.cmds[i].kind == CMD_FILL and mt.list.cmds[i].rect.h == 1:
-            underline = abs(mt.list.cmds[i].rect.w - 28) < 1e-4 and abs(mt.list.cmds[i].rect.x - 8.2) < 1e-4
+        if mt.list.cmds[i].is_text():
+            shown = mt.list.cmds[i].text_of()
+        if mt.list.cmds[i].is_fill() and mt.list.cmds[i].rect().h == 1:
+            underline = abs(mt.list.cmds[i].rect().w - 28) < 1e-4 and abs(mt.list.cmds[i].rect().x - 8.2) < 1e-4
     c.ok(shown == "a中文ii", "the composition is drawn at the caret: a + 中文 + ii (got " + shown + ")")
     c.ok(underline, "...underlined over its 28 px (two 14 px glyphs), from x = 8.2")
     c.near(mt.text_input_rect().x, 4 + 4.2 + 14, "the caret is inside the composition, after its first character")
     var commit = List[Int]()
     commit.append(0x4E2D)
     commit.append(0x6587)
-    tf_frame(mt, mtext, 600, 600, False, KEY_NONE, commit)
+    tf_frame(mt, mtext, 600, 600, False, None, commit)
     c.ok(mtext == "a中文ii" and mt.caret == 3 and mt.preedit == "", "the commit inserts 中文 at the caret and ends the composition")
     c.near(mt.text_input_rect().x, 4 + 4.2 + 28, "...the caret follows the committed text")
     mt.compose("x", 1)
     mt.compose("", 0)
-    tf_frame(mt, mtext, 600, 600, False, KEY_NONE, none)
+    tf_frame(mt, mtext, 600, 600, False, None, none)
     c.ok(mtext == "a中文ii", "a cancelled composition leaves the value as it was")
     var away = Ui(Theme.dark())
-    away.begin_frame(0, 0, False, KEY_NONE)
+    away.begin_frame(0, 0, False, None)
     _ = away.button(Rect(0, 0, 60, 60), "x")
     c.ok(not away.wants_text(), "no text field focused: the host closes text input")
 
@@ -359,7 +359,7 @@ def main() raises:
     var ktext = String("ab")
 
     def kb_frame(mut ui: Ui, mut text: String, x: Float32, y: Float32, down: Bool):
-        ui.begin_frame(x, y, down, KEY_NONE)
+        ui.begin_frame(x, y, down, None)
         _ = ui.button(Rect(0, 0, 100, 30), "top")
         text = ui.text_field(Rect(0, 500, 200, 24), text)
 
@@ -374,10 +374,10 @@ def main() raises:
     var field_y = Float32(-1)
     var button_y = Float32(-1)
     for i in range(kb.list.count()):
-        if kb.list.cmds[i].kind == CMD_FILL and kb.list.cmds[i].rect.w == 200:
-            field_y = kb.list.cmds[i].rect.y
-        if kb.list.cmds[i].kind == CMD_FILL and kb.list.cmds[i].rect.w == 100:
-            button_y = kb.list.cmds[i].rect.y
+        if kb.list.cmds[i].is_fill() and kb.list.cmds[i].rect().w == 200:
+            field_y = kb.list.cmds[i].rect().y
+        if kb.list.cmds[i].is_fill() and kb.list.cmds[i].rect().w == 100:
+            button_y = kb.list.cmds[i].rect().y
     c.near(field_y, 268, "the field is drawn at 500 - 232 = 268: its bottom 292 is 8 px above the keyboard's top 300")
     c.near(button_y, -232, "the rest of the frame moves with it")
     c.near(kb.text_input_rect().y, 268, "the caret reported to the IME is where the field is on the screen")
@@ -399,7 +399,7 @@ def main() raises:
     c.near(kb.keyboard_shift(), 0, "...and the frame moves back down")
     var dl = DrawList()
     dl.fill(Rect(0, -0.0, 1, 1), Color(1, 1, 1, 1))
-    c.ok(dl.cmds[0].rect.y.to_bits() == Float32(-0.0).to_bits(), "a list without a shift keeps its rectangles bit for bit")
+    c.ok(dl.cmds[0].rect().y.to_bits() == Float32(-0.0).to_bits(), "a list without a shift keeps its rectangles bit for bit")
 
     # 11. Theme file: read, written back, swapped at the next frame; a bad file names its line and changes nothing.
     var light = Theme.from_text("# a light theme\nfill = #f0f0f0\ntext = #101010\naccent = #3070ffcc\nfont_size = 18\n", Theme.dark())
@@ -442,7 +442,7 @@ def main() raises:
     var small = tt.small_targets(1)
     c.eq(len(small), 4, "four interactive widgets of the small screen are under 48 dp (the disabled C is not counted)")
     var big = Ui(Theme.dark())
-    big.begin_frame(600, 600, False, KEY_NONE)
+    big.begin_frame(600, 600, False, None)
     _ = big.button(Rect(0, 0, 120, 48), "Play")
     _ = big.checkbox(Rect(0, 60, 200, 48), "Music", True)
     _ = big.slider(Rect(0, 120, 240, 48), 0.5, 0, 1)
@@ -454,7 +454,7 @@ def main() raises:
     var cw = World()
     _ = frame(cu, cw, 10, 10, False)
     _ = frame(cu, cw, 10, 10, True)
-    cu.begin_frame(10, 10, False, KEY_NONE)
+    cu.begin_frame(10, 10, False, None)
     cu.cancel_pointer()
     var cancelled_click = cu.button(Rect(0, 0, 100, 30), "A")
     c.ok(not cancelled_click and cu.active == -1, "press then cancel: no click, nothing active")
@@ -465,7 +465,7 @@ def main() raises:
     var hp = Ui(Theme.dark())
     var near_clicks = 0
     for k in range(3):
-        hp.begin_frame(27, 5, k == 1, KEY_NONE)
+        hp.begin_frame(27, 5, k == 1, None)
         hp.hit_pad = 8
         if hp.button(Rect(0, 0, 20, 20), "x"):
             near_clicks += 1
@@ -474,19 +474,19 @@ def main() raises:
     var hp0 = Ui(Theme.dark())
     near_clicks = 0
     for k in range(3):
-        hp0.begin_frame(27, 5, k == 1, KEY_NONE)
+        hp0.begin_frame(27, 5, k == 1, None)
         if hp0.button(Rect(0, 0, 20, 20), "x"):
             near_clicks += 1
     c.eq(near_clicks, 0, "without hit_pad it does not")
 
     # check_min_target: the 20 px button fails 44 px until hit_pad makes it 44
     var mtg = Ui(Theme.dark())
-    mtg.begin_frame(0, 0, False, KEY_NONE)
+    mtg.begin_frame(0, 0, False, None)
     _ = mtg.button(Rect(0, 0, 20, 20), "small_hit")
     _ = mtg.button(Rect(0, 40, 120, 48), "big")
     var small_hit = check_min_target(mtg, 44)
     c.ok(len(small_hit) == 1 and small_hit[0] == 0, "check_min_target(44): the 20 px button, not the 48 px one")
-    mtg.begin_frame(0, 0, False, KEY_NONE)
+    mtg.begin_frame(0, 0, False, None)
     mtg.hit_pad = 12
     _ = mtg.button(Rect(0, 0, 20, 20), "small_hit")
     c.ok(len(check_min_target(mtg, 44)) == 0, "with hit_pad 12 it is 44 px")
@@ -495,13 +495,13 @@ def main() raises:
     var hv = Ui(Theme.dark())
     hv.dt_ms = 10
     for k in range(6):
-        hv.begin_frame(10 + Float32(k), 10, False, KEY_NONE)
+        hv.begin_frame(10 + Float32(k), 10, False, None)
         _ = hv.button(Rect(0, 0, 100, 30), "A")
     c.ok(hv.hover_ms(0) == 40, "hover_ms after 6 frames of 10 ms on A: 40 ms up to this frame's start (" + String(hv.hover_ms(0)) + ")")
     c.ok(hv.pointer_speed() == 100, "1 px per 10 ms frame is 100 px/s (" + String(hv.pointer_speed()) + ")")
-    hv.begin_frame(500, 10, False, KEY_NONE)
+    hv.begin_frame(500, 10, False, None)
     _ = hv.button(Rect(0, 0, 100, 30), "A")
-    hv.begin_frame(500, 10, False, KEY_NONE)
+    hv.begin_frame(500, 10, False, None)
     c.ok(hv.hover_ms(0) == 0, "off the widget: 0")
 
     print("ui_widgets:", c.passed, "/", c.passed + c.failed, "checks")

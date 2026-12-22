@@ -10,10 +10,10 @@ boolean, one button per word for an enumeration, a slider per component for a ve
 and a test that scripts the pointer."""
 from game.table import K_BOOL, K_ENUM, K_INT, K_LIST, K_REAL, K_VEC, Field, Value, real_text, value_text
 from game.tuning import Tuner
-from ui.draw import CMD_TEXT, Color, DrawList
+from ui.draw import Color, DrawList
 from ui.font import draw_text
 from ui.geom import Rect
-from ui.immediate import KEY_NONE, Theme, Ui
+from ui.immediate import EditKey, Theme, Ui
 
 comptime ROW_H: Float32 = 22.0
 comptime PAD: Float32 = 6.0
@@ -31,7 +31,7 @@ struct TuningPanel(Movable):
         self.open = False
         self.rows = 0
 
-    def frame(mut self, mut tuner: Tuner, x: Float32, y: Float32, w: Float32, mx: Float32, my: Float32, down: Bool, key: Int = KEY_NONE) raises -> Bool:
+    def frame(mut self, mut tuner: Tuner, x: Float32, y: Float32, w: Float32, mx: Float32, my: Float32, down: Bool, key: Optional[EditKey] = None) raises -> Bool:
         """Draw the panel with its top-left corner at (x, y), `w` wide, and queue the edits the pointer made. Returns True
         in the frame the Export button was clicked. The draw list of the frame is `self.ui.list`."""
         self.ui.begin_frame(mx, my, down, key)
@@ -108,9 +108,9 @@ struct TuningPanel(Movable):
         self.ui.list = DrawList()
         var out = DrawList()
         for i in range(src.count()):
-            ref c = src.cmds[i]
-            if c.kind == CMD_TEXT:
-                draw_text(out, c.rect.x + 4, c.rect.y + (c.rect.h - 7 * TEXT_SCALE) * 0.5, c.text, TEXT_SCALE, c.color)
-            else:
-                out.cmds.append(c.copy())
+            match src.cmds[i]:
+                case .text(r, color, _, text, _):
+                    draw_text(out, r.x + 4, r.y + (r.h - 7 * TEXT_SCALE) * 0.5, text, TEXT_SCALE, color)
+                case _:
+                    out.cmds.append(src.cmds[i].copy())
         return out^

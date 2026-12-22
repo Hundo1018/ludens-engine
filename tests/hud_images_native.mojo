@@ -191,7 +191,7 @@ def main() raises:
     s.eqi(with_images.draws(), 2, "image then fill: two draws")
 
     var ui = Ui(Theme.dark())
-    ui.begin_frame(0, 0, False, 0)
+    ui.begin_frame(0, 0, False, None)
     ui.progress_bar(Rect(20, 200, 200, 24), 0.5, 0, 1, panel, icon, Insets(2, 2, 2, 2))
     _ = ui.image_button(Rect(250, 200, 24, 24), icon)
     var fu = frame(device, cap, target, with_images, ui.list)

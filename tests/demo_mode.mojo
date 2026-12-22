@@ -7,7 +7,7 @@ from game.camera_view import View
 from game.intent import Intent
 from geometry.vec import Real
 from ui.batch import build_batch_font
-from ui.draw import CMD_FILL, CMD_TEXT, DrawList
+from ui.draw import DrawList
 from ui.geom import Insets, Rect
 from ui.scale import UiEnv
 from ui.sdf_font import SdfFont
@@ -52,9 +52,9 @@ def check_hud(mut c: Check, mut font: SdfFont, w: Float32, h: Float32, scale: Fl
     var fills = List[Rect]()
     var texts = List[Int]()
     for i in range(len(dl.cmds)):
-        if dl.cmds[i].kind == CMD_FILL:
-            fills.append(dl.cmds[i].rect)
-        elif dl.cmds[i].kind == CMD_TEXT:
+        if dl.cmds[i].is_fill():
+            fills.append(dl.cmds[i].rect())
+        elif dl.cmds[i].is_text():
             texts.append(i)
     var bad = 0
     if len(fills) != 3 or len(texts) != 3:
@@ -67,8 +67,9 @@ def check_hud(mut c: Check, mut font: SdfFont, w: Float32, h: Float32, scale: Fl
                 bad += 1
     for k in range(min(len(texts), len(fills))):
         ref cmd = dl.cmds[texts[k]]
-        var th = font.text_height(cmd.text, cmd.value, cmd.rect.w)
-        if cmd.rect.y + th > fills[k].bottom() + 0.01 or cmd.rect.x < fills[k].x or cmd.rect.x + cmd.rect.w > fills[k].right() + 0.5 + cmd.rect.w * 0.05:
+        var r = cmd.rect()
+        var th = font.text_height(cmd.text_of(), cmd.size(), r.w)
+        if r.y + th > fills[k].bottom() + 0.01 or r.x < fills[k].x or r.x + r.w > fills[k].right() + 0.5 + r.w * 0.05:
             bad += 1
     font.reset_missing()
     var batch = build_batch_font(dl, font)

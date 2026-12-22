@@ -7,7 +7,7 @@ Build and run: `pixi run -e wasm test-ui`."""
 from ui.chart import bar_chart, chart_points, step_chart
 from ui.draw import Color, DrawList
 from ui.geom import Rect
-from ui.immediate import DRAG_KEYS, DRAG_NONE, DRAG_POINTER, KEY_DOWN, KEY_ENTER, KEY_ESCAPE, KEY_LEFT, KEY_NONE, KEY_RIGHT, KEY_UP, Theme, Ui
+from ui.immediate import DragMode, EditKey, Theme, Ui
 from ui.toast import ToastQueue
 
 
@@ -27,7 +27,7 @@ struct Check:
             print("  [FAIL]", label)
 
 
-def tabs_frame(mut ui: Ui, sel: Int, mx: Float32, my: Float32, down: Bool, key: Int = KEY_NONE) -> Int:
+def tabs_frame(mut ui: Ui, sel: Int, mx: Float32, my: Float32, down: Bool, key: Optional[EditKey] = None) -> Int:
     ui.begin_frame(mx, my, down, key)
     var labels: List[String] = ["Video", "Audio", "Controls"]
     var r = ui.tabs(Rect(0, 0, 300, 30), labels, sel)
@@ -44,7 +44,7 @@ struct Form:
         self.other_clicks = 0
 
 
-def dd_frame(mut ui: Ui, mut f: Form, mx: Float32, my: Float32, down: Bool, key: Int = KEY_NONE, y: Float32 = 10):
+def dd_frame(mut ui: Ui, mut f: Form, mx: Float32, my: Float32, down: Bool, key: Optional[EditKey] = None, y: Float32 = 10):
     """A dropdown of 4 items at (10, y), and a button below it that the open list covers."""
     ui.begin_frame(mx, my, down, key)
     var items: List[String] = ["Low", "Medium", "High", "Ultra"]
@@ -61,7 +61,7 @@ struct Inventory:
         self.slots = [7, -1, -1]
 
 
-def inv_frame(mut ui: Ui, mut inv: Inventory, mx: Float32, my: Float32, down: Bool, key: Int = KEY_NONE):
+def inv_frame(mut ui: Ui, mut inv: Inventory, mx: Float32, my: Float32, down: Bool, key: Optional[EditKey] = None):
     """Three slots in a row, 60 px apart: each is a source when it holds an item and a target when it is empty."""
     ui.begin_frame(mx, my, down, key)
     for i in range(3):
@@ -91,8 +91,8 @@ def main() raises:
     sel = tabs_frame(t, sel, 250, 15, True)  # touch: no hover frame before the press
     sel = tabs_frame(t, sel, 250, 15, False)
     c.ok(sel == 2, "tabs, touch: a tap on Controls")
-    sel = tabs_frame(t, sel, -1, -1, False, KEY_LEFT)
-    sel = tabs_frame(t, sel, -1, -1, False, KEY_ENTER)
+    sel = tabs_frame(t, sel, -1, -1, False, EditKey.left)
+    sel = tabs_frame(t, sel, -1, -1, False, EditKey.enter)
     c.ok(sel == 1, "tabs, keys: Left then Enter selects Audio")
 
     # ---- dropdown
@@ -109,21 +109,21 @@ def main() raises:
     c.ok(d.modal_layer == -1, "closed: no modal layer")
     # keys
     d.focus = d.ids[0]
-    dd_frame(d, f, -1, -1, False, KEY_ENTER)
+    dd_frame(d, f, -1, -1, False, EditKey.enter)
     c.ok(d.dropdown_open >= 0, "dropdown, keys: Enter opens it")
     dd_frame(d, f, -1, -1, False)
     var stays = True
-    for k in [KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_UP]:
+    for k in [EditKey.down, EditKey.down, EditKey.down, EditKey.down, EditKey.up]:
         dd_frame(d, f, -1, -1, False, k)
         if d.focus != d.layer_id(0x7FFF0000, 0) and d.focus != d.layer_id(0x7FFF0000, 1) and d.focus != d.layer_id(0x7FFF0000, 2) and d.focus != d.layer_id(0x7FFF0000, 3):
             stays = False
     c.ok(stays, "arrow keys stay in the open list (down x 4, up)")
-    dd_frame(d, f, -1, -1, False, KEY_ENTER)
+    dd_frame(d, f, -1, -1, False, EditKey.enter)
     c.ok(f.sel == 2 and d.dropdown_open == -1, "Enter picks High (from High: down to Ultra, the end, up to High)")
     c.ok(d.focus == d.ids[0], "focus is back on the box")
-    dd_frame(d, f, -1, -1, False, KEY_ENTER)
-    dd_frame(d, f, -1, -1, False, KEY_DOWN)
-    dd_frame(d, f, -1, -1, False, KEY_ESCAPE)
+    dd_frame(d, f, -1, -1, False, EditKey.enter)
+    dd_frame(d, f, -1, -1, False, EditKey.down)
+    dd_frame(d, f, -1, -1, False, EditKey.escape)
     c.ok(f.sel == 2 and d.dropdown_open == -1, "Escape closes it unchanged")
     # touch: tap the box, tap outside
     dd_frame(d, f, 60, 15, True)
@@ -136,10 +136,10 @@ def main() raises:
     low.screen = Rect(0, 0, 400, 200)
     var f2 = Form()
     low.focus = -1
-    dd_frame(low, f2, 50, 175, False, KEY_NONE, 170)
-    dd_frame(low, f2, 50, 175, True, KEY_NONE, 170)
-    dd_frame(low, f2, 50, 175, False, KEY_NONE, 170)
-    dd_frame(low, f2, 50, 160, False, KEY_NONE, 170)
+    dd_frame(low, f2, 50, 175, False, None, 170)
+    dd_frame(low, f2, 50, 175, True, None, 170)
+    dd_frame(low, f2, 50, 175, False, None, 170)
+    dd_frame(low, f2, 50, 160, False, None, 170)
     var rows_above = 0
     for i in range(len(low.rects)):
         if low.rects[i].w == 120 and low.rects[i].y < 170 and low.rects[i].y >= 170 - 4 * 24:
@@ -151,7 +151,7 @@ def main() raises:
     tt.screen = Rect(0, 0, 320, 180)
     var shown = -1
     for k in range(40):
-        tt.begin_frame(20, 20, False, KEY_NONE)
+        tt.begin_frame(20, 20, False, None)
         _ = tt.button(Rect(10, 10, 80, 24), "Save")
         tt.tooltip(tt.ids[0], "Write the game to slot 1", 500)
         if shown < 0 and tt.tooltip_rect.w > 0:
@@ -163,7 +163,7 @@ def main() raises:
     var corner = Ui(Theme.dark())
     corner.screen = Rect(0, 0, 320, 180)
     for _ in range(35):
-        corner.begin_frame(300, 170, False, KEY_NONE)
+        corner.begin_frame(300, 170, False, None)
         _ = corner.button(Rect(280, 160, 40, 20), "?")
         corner.tooltip(corner.ids[0], "A long explanation of this setting", 500)
         corner.end_frame()
@@ -172,7 +172,7 @@ def main() raises:
     var touch = Ui(Theme.dark())
     var tshown = False
     for k in range(35):
-        touch.begin_frame(30, 20, k > 0, KEY_NONE)  # the finger lands at frame 1 and stays
+        touch.begin_frame(30, 20, k > 0, None)  # the finger lands at frame 1 and stays
         _ = touch.button(Rect(10, 10, 80, 24), "Save")
         touch.tooltip(touch.ids[0], "Write the game", 500)
         tshown = tshown or touch.tooltip_rect.w > 0
@@ -181,7 +181,7 @@ def main() raises:
     var kf = Ui(Theme.dark())
     var kshown = False
     for k in range(35):
-        kf.begin_frame(-1, -1, False, KEY_DOWN if k == 1 else KEY_NONE)
+        kf.begin_frame(-1, -1, False, Optional(EditKey.down) if k == 1 else None)
         _ = kf.button(Rect(10, 10, 80, 24), "Save")
         kf.tooltip(kf.ids[0], "Write the game", 500)
         kshown = kshown or kf.tooltip_rect.w > 0
@@ -194,30 +194,30 @@ def main() raises:
     inv_frame(dd, inv, 25, 25, False)
     inv_frame(dd, inv, 25, 25, True)
     inv_frame(dd, inv, 30, 25, True)  # 5 px: still under drag_slop
-    c.ok(dd.drag_mode == DRAG_NONE, "a 5 px move is not a drag yet")
+    c.ok(dd.drag_mode is None, "a 5 px move is not a drag yet")
     inv_frame(dd, inv, 60, 25, True)
-    c.ok(dd.drag_mode == DRAG_POINTER and dd.drag_payload == 7, "mouse: past 6 px it carries item 7")
+    c.ok(dd.drag_mode == DragMode.pointer and dd.drag_payload == 7, "mouse: past 6 px it carries item 7")
     inv_frame(dd, inv, 145, 25, True)
     inv_frame(dd, inv, 145, 25, False)
-    c.ok(inv.slots[2] == 7 and inv.slots[0] == -1 and dd.drag_mode == DRAG_NONE, "dropped on slot 3")
+    c.ok(inv.slots[2] == 7 and inv.slots[0] == -1 and dd.drag_mode is None, "dropped on slot 3")
     # touch, let go over nothing
     inv_frame(dd, inv, 145, 25, True)
     inv_frame(dd, inv, 145, 120, True)
     inv_frame(dd, inv, 145, 120, False)
     inv_frame(dd, inv, 145, 120, False)
-    c.ok(inv.slots[2] == 7 and dd.drag_mode == DRAG_NONE and dd.drag_cancels == 1, "touch: let go over no slot, the item stays and the cancel is counted")
+    c.ok(inv.slots[2] == 7 and dd.drag_mode is None and dd.drag_cancels == 1, "touch: let go over no slot, the item stays and the cancel is counted")
     # keys / gamepad: focus slot 3, Enter, Left x 2, Enter
     var g = Ui(Theme.dark())
     var inv2 = Inventory()
     inv2.slots = [-1, -1, 7]
     inv_frame(g, inv2, -1, -1, False)
     g.focus = g.ids[2]
-    inv_frame(g, inv2, -1, -1, False, KEY_ENTER)
-    c.ok(g.drag_mode == DRAG_KEYS and g.drag_payload == 7, "keys: Enter on slot 3 picks item 7 up")
-    inv_frame(g, inv2, -1, -1, False, KEY_LEFT)
-    inv_frame(g, inv2, -1, -1, False, KEY_LEFT)
-    inv_frame(g, inv2, -1, -1, False, KEY_ENTER)
-    c.ok(inv2.slots[0] == 7 and inv2.slots[2] == -1 and g.drag_mode == DRAG_NONE, "Left, Left, Enter drops it on slot 1: a gamepad can drag and drop")
+    inv_frame(g, inv2, -1, -1, False, EditKey.enter)
+    c.ok(g.drag_mode == DragMode.keys and g.drag_payload == 7, "keys: Enter on slot 3 picks item 7 up")
+    inv_frame(g, inv2, -1, -1, False, EditKey.left)
+    inv_frame(g, inv2, -1, -1, False, EditKey.left)
+    inv_frame(g, inv2, -1, -1, False, EditKey.enter)
+    c.ok(inv2.slots[0] == 7 and inv2.slots[2] == -1 and g.drag_mode is None, "Left, Left, Enter drops it on slot 1: a gamepad can drag and drop")
 
     # ---- toasts
     var q = ToastQueue(2, 4)
@@ -246,7 +246,7 @@ def main() raises:
     var cdl = DrawList()
     bar_chart(cdl, Rect(0, 0, 100, 50), vals, Color.rgb(1, 1, 1))
     c.ok(cdl.count() == 4, "a bar per value")
-    var neg = cdl.cmds[2].rect
+    var neg = cdl.cmds[2].rect()
     c.ok(neg.y == 40 and neg.h == 10, "the negative bar hangs from the zero line (y 40) down 10 px")
     var sdl = DrawList()
     step_chart(sdl, Rect(0, 0, 100, 50), vals, Color.rgb(1, 1, 1))
@@ -254,7 +254,7 @@ def main() raises:
 
     # ---- a screen without the new widgets: popup empty, list unchanged
     var plain = Ui(Theme.dark())
-    plain.begin_frame(10, 10, False, KEY_NONE)
+    plain.begin_frame(10, 10, False, None)
     _ = plain.button(Rect(0, 0, 100, 30), "A")
     var h0 = plain.list.hash()
     plain.end_frame()
