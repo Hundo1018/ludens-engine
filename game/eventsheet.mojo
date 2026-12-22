@@ -455,20 +455,19 @@ struct Sheet(Copyable, Movable):
         reference's line."""
         for r in range(len(self.refs)):
             var at = "line " + String(self.refs[r].line) + ": "
-            var m = self.machine(self.refs[r].machine_name)
-            if m < 0:
+            guard case .some(m) = self.machine(self.refs[r].machine_name) else:
                 raise Error(at + "no machine `" + self.refs[r].machine_name + "` in this sheet")
             guard case .some(i) = self.machines[m].state_index(self.refs[r].state_name) else:
                 raise Error(at + "`" + self.refs[r].state_name + "` is not a state of " + self.machines[m].name)
             self.refs[r].machine = m
             self.refs[r].state = i
 
-    def machine(self, name: String) -> Int:
-        """The index of machine `name` in `machines`, or -1."""
+    def machine(self, name: String) -> Optional[Int]:
+        """The index of machine `name` in `machines`."""
         for i in range(len(self.machines)):
             if self.machines[i].name == name:
                 return i
-        return -1
+        return None
 
     def take_scene(mut self) -> String:
         """The scene a `scene` action asked for since the last call, or an empty string."""

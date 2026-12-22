@@ -94,7 +94,7 @@ from editor.checks import (
     IssueTarget, Severity, SceneIssue, error_count, group_issues,
     scene_issues, table_reason, table_views,
 )
-from game.table import K_BOOL, K_ENUM, K_INT, K_LIST, K_REAL, real_text
+from game.table import FieldKind, real_text
 from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
 from game.console import CommandSpec, ConsoleLine
 from std.time import perf_counter_ns
@@ -3789,11 +3789,11 @@ struct EditorMode(GameMode):
                     self.table_sel = table
                     self.table_mode = TableMode.grid
                     self._table_refresh()
-                    var f = self.table_view.schema.find(field) if field.byte_length() > 0 else -1
-                    if f >= 0 and self.table_view.entry(entry) >= 0:
-                        self.table_entry = entry.copy()
-                        self.table_field = f
-                        self.table_mode = TableMode.cell
+                    if case .some(f) = self.table_view.schema.find(field):
+                        if self.table_view.entry(entry):
+                            self.table_entry = entry.copy()
+                            self.table_field = f
+                            self.table_mode = TableMode.cell
             case .asset(_):
                 self.page = Page.tabs
                 self.tab = TAB_ASSETS
@@ -3948,8 +3948,9 @@ struct EditorMode(GameMode):
         """What the file says for one cell, and whether that value is legal (重設 sends it back)."""
         var txt = self.ed.table_texts(self.table_sel)
         var base = table_view(self.ed.tables[self.table_sel].name, txt[0], txt[1], List[String](), List[String]())
-        var e = base.entry(entry)
-        if e < 0 or field < 0 or field >= base.fields():
+        guard case .some(e) = base.entry(entry) else:
+            return (String(), False)
+        if field < 0 or field >= base.fields():
             return (String(), False)
         var c = base.cell(e, field)
         return (c.text, c.error.byte_length() == 0)
@@ -3982,7 +3983,7 @@ struct EditorMode(GameMode):
             self.table_mode = TableMode.list
         self._table_refresh()
         var view = self.table_view.copy()
-        if self.table_mode != TableMode.list and self.table_mode != TableMode.grid and (view.entry(self.table_entry) < 0 or self.table_field >= view.fields()):
+        if self.table_mode != TableMode.list and self.table_mode != TableMode.grid and (view.entry(self.table_entry) is None or self.table_field >= view.fields()):
             self.table_mode = TableMode.grid  # the entry went away
         var mode = self.table_mode  # a tap changes self.table_mode: the rows after it still belong to this frame's page
         var nf = view.fields()
@@ -3993,15 +3994,15 @@ struct EditorMode(GameMode):
         if mode == TableMode.list:
             head = "資料表"
         elif mode == TableMode.sim:
-            head = "模擬掉落 · " + _entry_name(view, view.entry(self.table_entry))
+            head = "模擬掉落 · " + _entry_name(view, view.entry(self.table_entry).value())
             sub = view.schema.fields[self.table_field].name
         elif mode == TableMode.seq:
-            head = _entry_name(view, view.entry(self.table_entry)) + " · " + String(len(self.table_seq)) + " 次"
+            head = _entry_name(view, view.entry(self.table_entry).value()) + " · " + String(len(self.table_seq)) + " 次"
         elif mode == TableMode.grid:
             head = view.name
             sub = (String(len(self.table_order)) + " / " if len(self.table_order) != len(view.ids) else String()) + String(len(view.ids)) + " 列"
         else:
-            head = _entry_name(view, view.entry(self.table_entry)) + " · " + view.schema.fields[self.table_field].name
+            head = _entry_name(view, view.entry(self.table_entry).value()) + " · " + view.schema.fields[self.table_field].name
         if busy:
             sub = "試玩中"
             warn = True
@@ -4103,7 +4104,7 @@ struct EditorMode(GameMode):
                 var hl = button_look(self.skin)
                 hl.pad = 12 * k
                 var fk = view.schema.fields[f].kind
-                hl.align = TextAlign.right if fk == K_INT or fk == K_REAL else TextAlign.left  # over its column
+                hl.align = TextAlign.right if fk == FieldKind.integer or fk == FieldKind.real else TextAlign.left  # over its column
                 if self.table_sort == f:
                     name += " ▼" if self.table_desc else " ▲"
                     hl.ink = BLUE
@@ -4157,7 +4158,7 @@ struct EditorMode(GameMode):
                     var ink = RED if cell.error.byte_length() > 0 else (AMBER if cell.edited else INK)
                     var hit = self.ui.face(cr, "", plain_look(self.skin))
                     var fk = view.schema.fields[f].kind
-                    self.ui.text_in(Rect(cr.x + 12 * k, cr.y, cr.w - 24 * k, cr.h), shown_text, TEXT_BODY * self.skin.t, ink, TextAlign.right if fk == K_INT or fk == K_REAL else TextAlign.left)
+                    self.ui.text_in(Rect(cr.x + 12 * k, cr.y, cr.w - 24 * k, cr.h), shown_text, TEXT_BODY * self.skin.t, ink, TextAlign.right if fk == FieldKind.integer or fk == FieldKind.real else TextAlign.left)
                     if hit:
                         self._commit_text_draft()
                         self.table_entry = view.ids[e]
@@ -4201,7 +4202,7 @@ struct EditorMode(GameMode):
             self._table_sim_page(lay, view, mode)
             return
         # TableMode.cell
-        var e = view.entry(self.table_entry)
+        var e = view.entry(self.table_entry).value()  # the page closes when the entry goes
         var f = self.table_field
         var fd = view.schema.fields[f].copy()
         var cell = view.cell(e, f)
@@ -4211,13 +4212,13 @@ struct EditorMode(GameMode):
             self.ui.list.image(Rect(er.x + 2 * k, er.y + 5 * k, 16 * k, 16 * k), icon_id(IC_WARN, 16 * k), RED)
             self.ui.text_in(Rect(er.x + 24 * k, er.y, er.w - 24 * k, er.h), table_reason(cell.error), TEXT_SMALL * self.skin.t, RED)
             ey += 26 * k
-        var stepped = (fd.kind == K_INT or fd.kind == K_REAL) and cell.has_num  # - and + at the two ends of the field
+        var stepped = (fd.kind == FieldKind.integer or fd.kind == FieldKind.real) and cell.has_num  # - and + at the two ends of the field
         var fr = Rect(c.x + (bh + gap if stepped else 0), ey + gap, c.w - (2 * (bh + gap) if stepped else 0), bh)
         var id = "table " + self.table_entry + " " + fd.name
         var shown = self.text_draft if self.text_draft_key == id else cell.text
         self.text_rects.append(fr)
         self.table_rows.append(fr)
-        var list_kind = fd.kind == K_LIST
+        var list_kind = fd.kind == FieldKind.list
         var next = self.ui.text_field(fr, shown, not busy and not list_kind)
         self.text_row_drawn = True
         if next != shown:
@@ -4233,17 +4234,17 @@ struct EditorMode(GameMode):
         var sends = List[String]()
         var fix_label = String()
         var fix_text = String()
-        if fd.kind == K_ENUM:
+        if fd.kind == FieldKind.enumeration:
             for w in fd.values:
                 quick.append(w)
                 sends.append(w)
-        elif fd.kind == K_BOOL:
+        elif fd.kind == FieldKind.boolean:
             quick.append("true")
             sends.append("true")
             quick.append("false")
             sends.append("false")
-        elif (fd.kind == K_INT or fd.kind == K_REAL) and cell.has_num:
-            var step = 1.0 if fd.kind == K_INT or abs(cell.num) >= 10 else 0.1
+        elif (fd.kind == FieldKind.integer or fd.kind == FieldKind.real) and cell.has_num:
+            var step = 1.0 if fd.kind == FieldKind.integer or abs(cell.num) >= 10 else 0.1
             var lo = cell.num - step
             var hi = cell.num + step
             if fd.has_min:  # an out-of-range value steps back into the range
@@ -4255,21 +4256,21 @@ struct EditorMode(GameMode):
             if fd.has_max and cell.num > fd.hi or fd.has_min and cell.num < fd.lo:  # the nearest value that is allowed
                 var near = fd.hi if fd.has_max and cell.num > fd.hi else fd.lo
                 fix_label = "改成 " + real_text(near)
-                fix_text = String(Int(near)) if fd.kind == K_INT else real_text(near)
+                fix_text = String(Int(near)) if fd.kind == FieldKind.integer else real_text(near)
             quick.append("-")
-            sends.append(String(Int(lo)) if fd.kind == K_INT else real_text(lo))
+            sends.append(String(Int(lo)) if fd.kind == FieldKind.integer else real_text(lo))
             quick.append("+")
-            sends.append(String(Int(hi)) if fd.kind == K_INT else real_text(hi))
+            sends.append(String(Int(hi)) if fd.kind == FieldKind.integer else real_text(hi))
         if fd.optional:
             quick.append("空白")
             sends.append("none")
         if fix_label.byte_length() > 0:
             quick.append(fix_label)
             sends.append(fix_text)
-        if fd.kind == K_INT or fd.kind == K_REAL:  # the column as a whole (not a value: no command)
+        if fd.kind == FieldKind.integer or fd.kind == FieldKind.real:  # the column as a whole (not a value: no command)
             quick.append("顯示 %")
             sends.append("#pct")
-        if fd.kind == K_INT:
+        if fd.kind == FieldKind.integer:
             quick.append("模擬掉落")
             sends.append("#sim")
         var ends = 0
@@ -4348,7 +4349,7 @@ struct EditorMode(GameMode):
         var row = (ROW_DP + 4) * k
         var by = c.y + c.h + gap
         var tap = self.rail_hit
-        var e = view.entry(self.table_entry)
+        var e = view.entry(self.table_entry).value()  # the page closes when the entry goes
         var wv = self._sim_weights(view)
         var weights = wv[0].copy()
         var key = self.table_view_key + "/" + String(self.table_field) + "/" + self.table_entry + "/" + String(self.table_sim_runs)
@@ -4900,8 +4901,7 @@ struct EditorMode(GameMode):
                     name = line_words(block[0])
                     note = String(len(states)) + " 狀態 " + String(n - 1 - len(states)) + " 轉換"
                     if busy and self.ed.play_sheet_on:
-                        var mi = self.ed.play_sheet.machine(machine_name(block[0]))
-                        if mi >= 0:
+                        if case .some(mi) = self.ed.play_sheet.machine(machine_name(block[0])):
                             note = "目前 " + self.ed.play_sheet.machines[mi].state()
                             lit = True
                 var look = card_look(self.skin, note)
@@ -5051,8 +5051,7 @@ struct EditorMode(GameMode):
         var now = String()
         var flash: Optional[Int] = None  # the index of the `go` line among the machine's transitions
         if busy and self.ed.play_sheet_on:
-            var mi = self.ed.play_sheet.machine(machine_name(lines[self.sheet_at]))
-            if mi >= 0:
+            if case .some(mi) = self.ed.play_sheet.machine(machine_name(lines[self.sheet_at])):
                 ref m = self.ed.play_sheet.machines[mi]
                 now = m.state()
                 if m.changed_tick >= 0 and self.ed.play_sheet.tick - 1 - m.changed_tick < FLASH_FRAMES:

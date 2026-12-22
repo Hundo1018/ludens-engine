@@ -2267,7 +2267,7 @@ def machine_play_module(mut c: Check) raises:
         if r.mode.state_flash_row >= 0:
             flash_frames += 1
             flashed = r.mode.state_flash_row
-    var mi = r.mode.ed.play_sheet.machine("boss")
+    var mi = r.mode.ed.play_sheet.machine("boss").value()
     var now = r.mode.ed.play_sheet.machines[mi].state()
     c.ok(now == "phase2" and r.mode.state_now_row == 7, "after the ticks: phase2, line 7 marked (" + now + ")")
     c.ok(flashed == 9 and flash_frames >= 30, "the transition taken flashed: line " + String(flashed) + " (go angry phase2), for " + String(flash_frames) + " frames")
@@ -2327,7 +2327,7 @@ def machine_debug_module(mut c: Check) raises:
     r.frames(1)  # the frame after: the page and the strip drawn with the stop
     c.ok(r.mode.frozen and r.mode.ed.break_line == 9 and r.mode.ed.play_frame == r.mode.ed.break_frame,
         "play freezes on the breakpoint (frame " + String(r.mode.ed.play_frame) + ")")
-    var mi = r.mode.ed.play_sheet.machine("boss")
+    var mi = r.mode.ed.play_sheet.machine("boss").value()
     c.ok(r.mode.ed.play_sheet.machines[mi].state() == "phase2" and r.mode.ed.play_sheet.get("hp") == 9, "there: phase2, hp 9")
     c.ok(r.mode.sheet_mode == SheetMode.event and r.mode.sheet_at == 4 and r.mode.state_flash_row == 9, "the machine's page stays open, the transition lit")
     c.ok(has(r.mode.watch_text, "停在 ") and r.mode.watch_text.find("phase2").or_else(-1) > 0 and drawn_has(r, r.mode.watch_text), "the strip above the timeline: " + r.mode.watch_text)
@@ -2592,7 +2592,7 @@ def table_module(mut c: Check) raises:
     var dash = center(r.mode.table_buttons[0])
     r.tap(dash[0], dash[1])
     r.frames(2)
-    var e0 = r.mode.table_view.entry(entry)
+    var e0 = r.mode.table_view.entry(entry).value()
     c.ok(r.mode.table_view.cell(e0, 2).text == "100", "- on 250 (above the max 100) steps back into the range: " + r.mode.table_view.cell(e0, 2).text)
     r.key("KeyZ", ctrl=True)
     r.frames(2)
@@ -2619,7 +2619,7 @@ def table_module(mut c: Check) raises:
     var minus = center(r.mode.table_buttons[0])
     r.tap(minus[0], minus[1])
     r.frames(2)
-    var e = r.mode.table_view.entry(entry)
+    var e = r.mode.table_view.entry(entry).value()
     c.ok(r.mode.table_view.cell(e, 2).text == "98", "- makes it 98 (" + r.mode.table_view.cell(e, 2).text + ")")
     # 還原: the file says 250, not legal, so it asks for undo instead
     var restore = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
@@ -2649,7 +2649,7 @@ def table_module(mut c: Check) raises:
     var reach = center(r.mode.table_rows[4])  # the first row's reach (legal: 0)
     r.tap(reach[0], reach[1])
     r.frames(2)
-    var e4 = r.mode.table_view.entry(r.mode.table_entry)
+    var e4 = r.mode.table_view.entry(r.mode.table_entry).value()
     var was = r.mode.table_view.cell(e4, r.mode.table_field).text
     var m4 = center(r.mode.table_buttons[1])  # +
     r.tap(m4[0], m4[1])
@@ -2731,7 +2731,7 @@ def table_sim_module(mut c: Check) raises:
     r.tap(w[0], w[1])
     r.frames(2)
     var seq = r.mode.table_seq.copy()
-    var ent = r.mode.table_view.entry("w001")
+    var ent = r.mode.table_view.entry("w001").value()
     c.ok(r.mode.table_mode == TableMode.seq and len(seq) == s.percentile(0.99) and seq[len(seq) - 1] == ent, "最差 1 % shows that run: " + String(len(seq)) + " drops, w001 last")
     var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
     r.tap(back[0], back[1])

@@ -8,7 +8,7 @@ boolean, one button per word for an enumeration, a slider per component for a ve
 
 `frame` takes the pointer and the key as plain values, so the panel is the same under the web shell, a native window
 and a test that scripts the pointer."""
-from game.table import K_BOOL, K_ENUM, K_INT, K_LIST, K_REAL, K_VEC, Field, Value, real_text, value_text
+from game.table import FieldKind, Field, Value, real_text, value_text
 from game.tuning import Tuner
 from ui.draw import Color, DrawList
 from ui.font import draw_text
@@ -53,19 +53,19 @@ struct TuningPanel(Movable):
                 ref f = sch.fields[fi]
                 var cur = tuner.current(e, fi)
                 var shown = String("none") if cur.is_none else value_text(f, cur)
-                if f.kind == K_LIST:
+                if f.kind == FieldKind.list:
                     self.ui.label(Rect(cx, cy, cw, ROW_H), f.name + ": " + String(len(cur.nums) + len(cur.strs)) + " elements (edit the file)")
                     cy += ROW_H
                 elif cur.is_none:
                     self.ui.label(Rect(cx, cy, cw, ROW_H), f.name + ": none")
                     cy += ROW_H
-                elif f.kind == K_BOOL:
+                elif f.kind == FieldKind.boolean:
                     var next = self.ui.checkbox(Rect(cx, cy, cw, ROW_H), f.name, cur.nums[0] != 0.0)
                     if next != (cur.nums[0] != 0.0):
                         tuner.set(id, f.name, "true" if next else "false")
                     self.rows += 1
                     cy += ROW_H
-                elif f.kind == K_ENUM:
+                elif f.kind == FieldKind.enumeration:
                     self.ui.label(Rect(cx, cy, lw, ROW_H), f.name)
                     var n = len(f.values)
                     var bw = (cw - lw) / Float32(n)
@@ -75,21 +75,21 @@ struct TuningPanel(Movable):
                             tuner.set(id, f.name, f.values[k])
                     self.rows += 1
                     cy += ROW_H
-                elif (f.kind == K_INT or f.kind == K_REAL or f.kind == K_VEC) and f.has_min and f.has_max:
-                    var comps = f.size if f.kind == K_VEC else 1
+                elif (f.kind == FieldKind.integer or f.kind == FieldKind.real or f.kind == FieldKind.vector) and f.has_min and f.has_max:
+                    var comps = f.size if f.kind == FieldKind.vector else 1
                     var changed = False
                     var out = String()
                     for c in range(comps):
                         var old = Float32(cur.nums[c])
                         var r = Rect(cx + lw, cy, cw - lw, ROW_H)
                         if c == 0:
-                            self.ui.label(Rect(cx, cy, lw, ROW_H), f.name + " " + (String(Int(cur.nums[0])) if f.kind == K_INT else real_text(cur.nums[0])))
+                            self.ui.label(Rect(cx, cy, lw, ROW_H), f.name + " " + (String(Int(cur.nums[0])) if f.kind == FieldKind.integer else real_text(cur.nums[0])))
                         var v = self.ui.slider(r, old, Float32(f.lo), Float32(f.hi))
-                        if f.kind == K_INT:
+                        if f.kind == FieldKind.integer:
                             v = Float32(Int(v + 0.5)) if v >= 0 else Float32(-Int(-v + 0.5))
                         if v != old:
                             changed = True
-                        out += (" " if c > 0 else "") + (String(Int(v)) if f.kind == K_INT else real_text(Float64(v)))
+                        out += (" " if c > 0 else "") + (String(Int(v)) if f.kind == FieldKind.integer else real_text(Float64(v)))
                         self.rows += 1
                         cy += ROW_H
                     if changed:

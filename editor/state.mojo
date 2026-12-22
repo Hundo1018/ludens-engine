@@ -875,9 +875,8 @@ struct Editor(Movable):
         var after = self.tables.copy()
         var key = args[1] + "." + args[2]
         var k = after[t].find(key)
-        var f = base.schema.find(args[2])
-        var file_text = base.cell(base.entry(args[1]), f).text
-        if text == file_text and base.cell(base.entry(args[1]), f).error.byte_length() == 0:
+        var was = base.cell(base.entry(args[1]).value(), base.schema.find(args[2]).value())  # check_cell_value found both
+        if text == was.text and was.error.byte_length() == 0:
             if k >= 0:
                 _ = after[t].keys.pop(k)
                 _ = after[t].values.pop(k)

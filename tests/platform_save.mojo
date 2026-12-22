@@ -8,7 +8,7 @@ from platform.cloud_save import CloudSave, MemoryCloudSave
 from platform.file_cloud_save import FileCloudSave, valid_path
 from platform.packets import KIND_SAVE_READ, PACKET_HEADER, STATUS_OK
 from platform.save_store import (
-    AUTOSAVE_SLOT, HEADER_BYTES, Migrator, SaveStatus, SaveEvent, SaveStore, decode_save, fnv1a64, FNV_BASIS,
+    AUTOSAVE_SLOT, HEADER_BYTES, Migrator, SaveStatus, SaveEvent, SaveStore, FileState, FileState, decode_save, fnv1a64, FNV_BASIS,
     put_uint, encode_save, migrate_payload,
 )
 
@@ -422,7 +422,7 @@ def main() raises:
     fe = one(fs.poll())
     c.check(fe.status == SaveStatus.ok and fe.generation == 2 and same(fe.payload, bytes_of([6, 7, 8, 9, 10])), "files: a load after forget() reads generation 2 from disk")
     var raw = decode_save(List[UInt8]())
-    c.check(raw.state != 1, "files: an empty buffer does not decode")
+    c.check(raw.state != FileState.valid, "files: an empty buffer does not decode")
     c.check(valid_path("run/a.0") and valid_path("profile.1") and not valid_path("../x") and not valid_path("a//b") and not valid_path("/a") and not valid_path("a/") and not valid_path("a/./b") and not valid_path("a:b") and not valid_path(""),
             "files: path rules match shell/web/os_host.mjs validPath")
 

@@ -94,20 +94,23 @@ def encode_save(version: Int, generation: Int, payload: List[UInt8]) -> List[UIn
     return out^
 
 
-comptime FILE_ABSENT: Int = 0
-comptime FILE_VALID: Int = 1
-comptime FILE_CORRUPT: Int = 2
-comptime FILE_FORMAT_NEWER: Int = 3
+enum FileState(Equatable, ImplicitlyCopyable, Writable):
+    """What `decode_save` found."""
+
+    case absent
+    case valid
+    case corrupt
+    case format_newer  # written by a build whose file format this one does not read
 
 
 struct DecodedFile(Copyable, Movable):
-    var state: Int
+    var state: FileState
     var reason: String
     var version: Int
     var generation: Int
     var payload: List[UInt8]
 
-    def __init__(out self, state: Int, reason: String = String()):
+    def __init__(out self, state: FileState, reason: String = String()):
         self.state = state
         self.reason = reason
         self.version = 0
@@ -116,23 +119,23 @@ struct DecodedFile(Copyable, Movable):
 
 
 def decode_save(data: List[UInt8]) -> DecodedFile:
-    """Check one file. FILE_VALID has version, generation and payload set; FILE_CORRUPT and FILE_FORMAT_NEWER have a reason."""
+    """Check one file. FileState.valid has version, generation and payload set; FileState.corrupt and FileState.format_newer have a reason."""
     if len(data) < HEADER_BYTES:
-        return DecodedFile(FILE_CORRUPT, String("truncated: ") + String(len(data)) + String(" bytes, the header alone is ") + String(HEADER_BYTES))
+        return DecodedFile(FileState.corrupt, String("truncated: ") + String(len(data)) + String(" bytes, the header alone is ") + String(HEADER_BYTES))
     if get_uint(data, 0, 4) != UInt64(SAVE_MAGIC):
-        return DecodedFile(FILE_CORRUPT, String("not a save file (bad magic)"))
+        return DecodedFile(FileState.corrupt, String("not a save file (bad magic)"))
     var n = Int(get_uint(data, 18, 4))
     if len(data) != HEADER_BYTES + n:
-        return DecodedFile(FILE_CORRUPT, String("truncated or extended: the header says ") + String(n) + String(" payload bytes, the file has ") + String(len(data) - HEADER_BYTES))
+        return DecodedFile(FileState.corrupt, String("truncated or extended: the header says ") + String(n) + String(" payload bytes, the file has ") + String(len(data) - HEADER_BYTES))
     var h = fnv1a64(data, 0, CHECKED_HEADER, FNV_BASIS)
     h = fnv1a64(data, HEADER_BYTES, len(data), h)
     if h != get_uint(data, CHECKED_HEADER, 8):
-        return DecodedFile(FILE_CORRUPT, String("checksum mismatch"))
+        return DecodedFile(FileState.corrupt, String("checksum mismatch"))
     # `format` is trusted only after the checksum has passed, so one damaged byte there is corruption, not a newer build's file
     var fmt = Int(get_uint(data, 4, 2))
     if fmt > SAVE_FORMAT:
-        return DecodedFile(FILE_FORMAT_NEWER, String("file format ") + String(fmt) + String(" is newer than this build reads (") + String(SAVE_FORMAT) + String(")"))
-    var d = DecodedFile(FILE_VALID)
+        return DecodedFile(FileState.format_newer, String("file format ") + String(fmt) + String(" is newer than this build reads (") + String(SAVE_FORMAT) + String(")"))
+    var d = DecodedFile(FileState.valid)
     d.version = Int(get_uint(data, 6, 4))
     d.generation = Int(get_uint(data, 10, 8))
     for i in range(HEADER_BYTES, len(data)):
@@ -552,9 +555,9 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         var files = List[DecodedFile]()
         for i in range(2):
             if self._ops[oi].status[i] == STATUS_NOT_FOUND:
-                files.append(DecodedFile(FILE_ABSENT))
+                files.append(DecodedFile(FileState.absent))
             elif self._ops[oi].status[i] != STATUS_OK:
-                files.append(DecodedFile(FILE_CORRUPT, String("the storage could not read it")))
+                files.append(DecodedFile(FileState.corrupt, String("the storage could not read it")))
             else:
                 files.append(decode_save(self._ops[oi].data[i]))
         var ev = SaveEvent(op_id, True, op_key, .not_found)
@@ -562,14 +565,14 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         var best = -1
         var corrupt = -1
         for i in range(2):
-            if files[i].state == FILE_FORMAT_NEWER:
+            if files[i].state == FileState.format_newer:
                 ev.status = .newer
                 ev.message = self._file(op_key, i) + String(": ") + files[i].reason + String("; update the game to load it")
                 self._slots[s].known = False
                 return ev^
-            if files[i].state == FILE_CORRUPT:
+            if files[i].state == FileState.corrupt:
                 corrupt = i
-            if files[i].state == FILE_VALID and (best < 0 or files[i].generation > files[best].generation):
+            if files[i].state == FileState.valid and (best < 0 or files[i].generation > files[best].generation):
                 best = i
         if best < 0:
             self._slots[s].known = True

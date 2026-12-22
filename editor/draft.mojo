@@ -32,7 +32,7 @@ conflict lists its rows; `resolve` takes each conflict's rows from `ours` or fro
 other row is a conflict."""
 from editor.scene_text import SCENE_HEADER
 from embed.world import fnv1a
-from platform.save_store import FILE_VALID, decode_save, encode_save
+from platform.save_store import FileState, decode_save, encode_save
 from std.collections import Dict
 
 comptime DRAFT_VERSION = 1
@@ -250,7 +250,7 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
 def read_draft(data: List[UInt8]) raises -> Draft:
     """Read a draft file (the save container around `draft_payload`); raises with the reason for a damaged or foreign file."""
     var d = decode_save(data)
-    if d.state != FILE_VALID:
+    if d.state != FileState.valid:
         raise Error("not a readable draft: " + d.reason)
     if d.version != DRAFT_VERSION:
         raise Error("draft version " + String(d.version) + " is not one this editor reads (" + String(DRAFT_VERSION) + ")")

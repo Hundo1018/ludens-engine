@@ -1,7 +1,7 @@
 """Local and cloud copies of one slot (platform/save_sync.mojo, issue #204): same payload, one side missing or corrupt,
 neither valid, and a conflict of two valid copies with different generations, which hands both to the game.
 `pixi run -e wasm test-transport`."""
-from platform.save_store import FILE_VALID, encode_save
+from platform.save_store import FileState, encode_save
 from platform.save_sync import SyncState, compare_saves
 
 
@@ -43,7 +43,7 @@ def main() raises:
     var cut = b.copy()
     cut[len(cut) - 1] ^= 0xFF
     var cloud_only = compare_saves(cut, b)
-    t.check(cloud_only.status == SyncState.cloud_only and cloud_only.local.state != FILE_VALID, "a corrupt local copy: SyncState.cloud_only, the local state says why (" + cloud_only.local.reason + ")")
+    t.check(cloud_only.status == SyncState.cloud_only and cloud_only.local.state != FileState.valid, "a corrupt local copy: SyncState.cloud_only, the local state says why (" + cloud_only.local.reason + ")")
     t.check(compare_saves(empty, empty).status == SyncState.none, "neither: SyncState.none")
 
     var c = compare_saves(a, b)

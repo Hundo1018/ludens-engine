@@ -16,7 +16,7 @@ to do; it never merges and never picks one by itself when both are valid and dif
 `platform/save_meta.mojo` gives time, play time and a summary for each) and let them choose. A generation counts the
 writes on one device, so a higher one is not proof of the later game: two devices that both played from generation 5
 reach 6 each. That is why the rule asks."""
-from platform.save_store import DecodedFile, FILE_ABSENT, FILE_VALID, decode_save
+from platform.save_store import DecodedFile, FileState, decode_save
 
 
 enum SyncState(Equatable, ImplicitlyCopyable, Writable):
@@ -32,7 +32,7 @@ enum SyncState(Equatable, ImplicitlyCopyable, Writable):
 
 struct SyncResult(Movable):
     var status: SyncState
-    var local: DecodedFile  # state FILE_VALID when the local copy decoded
+    var local: DecodedFile  # state FileState.valid when the local copy decoded
     var cloud: DecodedFile
     var newer: Int  # SyncState.conflict: 0 local, 1 cloud, -1 the same generation
 
@@ -54,10 +54,10 @@ def _same_payload(a: DecodedFile, b: DecodedFile) -> Bool:
 
 def compare_saves(local: List[UInt8], cloud: List[UInt8]) -> SyncResult:
     """`local` and `cloud` are the two files' bytes; an empty list is a missing copy."""
-    var l = decode_save(local) if len(local) > 0 else DecodedFile(FILE_ABSENT, "missing")
-    var c = decode_save(cloud) if len(cloud) > 0 else DecodedFile(FILE_ABSENT, "missing")
-    var lv = l.state == FILE_VALID
-    var cv = c.state == FILE_VALID
+    var l = decode_save(local) if len(local) > 0 else DecodedFile(FileState.absent, "missing")
+    var c = decode_save(cloud) if len(cloud) > 0 else DecodedFile(FileState.absent, "missing")
+    var lv = l.state == FileState.valid
+    var cv = c.state == FileState.valid
     if not lv and not cv:
         return SyncResult(.none, l^, c^, -1)
     if lv and not cv:
