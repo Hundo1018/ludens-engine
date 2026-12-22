@@ -46,7 +46,8 @@ from game.table import Table, check_refs, schema_from_text, table_from_text, tab
 from game.tuning import Tuner
 from editor.state import Editor
 from editor.demo_scene import demo
-from editor.asset_disk import load_source
+from editor.asset_disk import load_source, load_table_files
+from editor.tables import tables_from_text
 from editor.journal import run_line
 from editor.scene_file import scene_text_of
 from editor.entry import cli_run_in, gui_move_body_in
@@ -119,6 +120,8 @@ def load(path: String) raises -> Editor:
         ed.materials = materials_from_text(text, ed.world.bodies())
         var dir = scene_dir(path)
         ed.shelf.root = dir if dir.byte_length() > 0 else String("./")  # `asset_import` reads sources from here
+        ed.tables = tables_from_text(text)
+        load_table_files(ed)  # the files the `table.` rows name, when their bytes still match
         ed.curve = curve_from_text(text)
         var graph_rows = numbered_rows(text, GRAPH_PREFIX)
         if len(graph_rows) > 0:
@@ -405,6 +408,8 @@ struct Session(Movable):
             self.ed.dialogue_text = rows_to_lines(numbered_rows(text, DIALOGUE_PREFIX))
             self.ed.asset_text = scene_asset_text(text)
             self.ed.materials = materials_from_text(text, self.ed.world.bodies())
+            self.ed.tables = tables_from_text(text)
+            load_table_files(self.ed)
             self.sheet = scene_sheet(self.ed) if self.ed.sheet_text.byte_length() > 0 else Sheet()
             self.path = w[1]
             self._settings(text)

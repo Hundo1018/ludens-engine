@@ -32,5 +32,9 @@ package = "editor.builtin_material"
 commands = ["material_new", "material_set", "material_delete", "body_material"]
 
 [[plugin]]
+package = "editor.builtin_table"
+commands = ["table_open", "table_set", "table_close"]
+
+[[plugin]]
 package = "editor.builtin_anim_graph"
 graph_types = ["animation"]

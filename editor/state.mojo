@@ -15,6 +15,7 @@ comptime STEP_ASSET = 3  # an imported-asset change (editor.shelf.ShelfStep)
 comptime STEP_MATERIAL = 4  # a draw material change (editor.materials.MaterialStep)
 comptime STEP_SHEET = 5  # an event sheet edit (SheetStep: the text before and after)
 comptime STEP_DIALOGUE = 6  # a dialogue edit (SheetStep too: the text before and after)
+comptime STEP_TABLE = 7  # a data table change (editor.tables.TableStep: every table before and after)
 comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
@@ -23,6 +24,8 @@ from editor.scene_text import scene_asset_rows, sheet_with_handles
 from editor.sheet_edit import delete_lines, insert_line, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
+from editor.tables import EdTable, MAX_TABLE_VALUE, MAX_TABLES, TableStep, check_cell_key, check_table_path, same_tables, table_find, table_name_of
+from editor.table_edit import TableView, check_cell_value, table_view
 from gameplay.flow import Flags
 from editor.shelf import (
     MAX_SHELF_SOURCES,
@@ -173,6 +176,9 @@ struct Editor(Movable):
     var sheet_future: List[SheetStep]
     var dialogue_past: List[SheetStep]
     var dialogue_future: List[SheetStep]
+    var tables: List[EdTable]  # the data tables the scene edits (step 14a, editor/tables.mojo)
+    var table_past: List[TableStep]
+    var table_future: List[TableStep]
     var requests: List[String]  # command lines the interface asked for; editor.journal.Journal runs them (#10)
     var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
     var merge_key: Int  # != 0 while a drag's line runs: `begin` merges the drag's transactions into one undo step
@@ -215,6 +221,9 @@ struct Editor(Movable):
         self.sheet_future = List[SheetStep]()
         self.dialogue_past = List[SheetStep]()
         self.dialogue_future = List[SheetStep]()
+        self.tables = List[EdTable]()
+        self.table_past = List[TableStep]()
+        self.table_future = List[TableStep]()
         self.requests = List[String]()
         self.request_keys = List[Int]()
         self.merge_key = 0
@@ -257,6 +266,9 @@ struct Editor(Movable):
         self.sheet_future = move.sheet_future^
         self.dialogue_past = move.dialogue_past^
         self.dialogue_future = move.dialogue_future^
+        self.tables = move.tables^
+        self.table_past = move.table_past^
+        self.table_future = move.table_future^
         self.requests = move.requests^
         self.request_keys = move.request_keys^
         self.merge_key = move.merge_key
@@ -466,6 +478,8 @@ struct Editor(Movable):
             self.sheet_future = List[SheetStep]()
         if kind != STEP_DIALOGUE:
             self.dialogue_future = List[SheetStep]()
+        if kind != STEP_TABLE:
+            self.table_future = List[TableStep]()
         if kind != STEP_GRAPH:
             self.graph_hist.future = List[String]()
             self.graph_hist.last_key = String()  # a drag does not merge across an unrelated step
@@ -484,6 +498,9 @@ struct Editor(Movable):
         self.sheet_future = List[SheetStep]()
         self.dialogue_past = List[SheetStep]()
         self.dialogue_future = List[SheetStep]()
+        self.tables = List[EdTable]()
+        self.table_past = List[TableStep]()
+        self.table_future = List[TableStep]()
         self.order = List[Int]()
         self.redo_order = List[Int]()
 
@@ -618,6 +635,118 @@ struct Editor(Movable):
         self.sheet_text = edited^
         self._new_step(STEP_SHEET)
 
+    # ---- data tables (step 14a, T35): which files, and the edited cells as overrides; the files are not rewritten
+
+    def table_texts(self, i: Int) raises -> Tuple[String, String]:
+        """The schema's and the table's text of table i, from the shelf (by SHA-256). Raises when the bytes are not loaded."""
+        ref t = self.tables[i]
+        var a = self.shelf.blob_index(t.schema_sha)
+        var b = self.shelf.blob_index(t.table_sha)
+        if a < 0 or b < 0:
+            raise Error(t.name + ": the files are not loaded (open " + t.table_path + " and " + t.schema_path + " again)")
+        return (String(unsafe_from_utf8=self.shelf.blobs[a].data), String(unsafe_from_utf8=self.shelf.blobs[b].data))
+
+    def table_view_of(self, i: Int) raises -> TableView:
+        var txt = self.table_texts(i)
+        return table_view(self.tables[i].name, txt[0], txt[1], self.tables[i].keys, self.tables[i].values)
+
+    def _table_commit(mut self, var after: List[EdTable], what: String) raises:
+        if same_tables(after, self.tables):
+            raise Error(what + ": nothing changes")
+        self.table_past.append(TableStep(self.tables.copy(), after.copy()))
+        self.tables = after^
+        self._new_step(STEP_TABLE)
+
+    def table_open(mut self, args: List[String]) raises:
+        """table_open <schema path> <sha256> <table path> <sha256>: edit this table (its bytes already in the shelf). The
+        schema must parse; the table may have errors (the page shows them). Opening a table of a name already open
+        replaces its files and keeps its edited cells."""
+        if len(args) != 4:
+            raise Error("table_open: usage: table_open <schema path> <sha256> <table path> <sha256>")
+        if self.playing:
+            raise Error("table_open refused while playing; stop first")
+        check_table_path(args[0], ".schema", "table_open")
+        check_table_path(args[2], ".table", "table_open")
+        check_sha(args[1], "table_open")
+        check_sha(args[3], "table_open")
+        var name = table_name_of(args[2])
+        if table_name_of(args[0]) != name:
+            raise Error("table_open: `" + args[0] + "` and `" + args[2] + "` are not the same table")
+        if self.shelf.blob_index(args[1]) < 0 or self.shelf.blob_index(args[3]) < 0:
+            raise Error("table_open: the bytes are not loaded (pick the files again)")
+        var after = self.tables.copy()
+        var t = table_find(after, name)
+        var nt = EdTable(name, args[0], args[1], args[2], args[3])
+        if t >= 0:
+            nt.keys = after[t].keys.copy()
+            nt.values = after[t].values.copy()
+            after[t] = nt^
+        else:
+            if len(after) >= MAX_TABLES:
+                raise Error("table_open: a scene edits at most " + String(MAX_TABLES) + " tables")
+            after.append(nt^)
+            t = len(after) - 1
+        var keep = self.tables.copy()
+        self.tables = after.copy()
+        try:
+            var v = self.table_view_of(t)
+            if v.fields() == 0 or v.schema.table != name:
+                raise Error("`" + args[0] + "` declares no fields of table `" + name + "`" + (" (" + v.loose[0] + ")" if len(v.loose) > 0 else String()))
+        except e:
+            self.tables = keep^
+            raise Error("table_open: " + String(e))
+        self.tables = keep^
+        self._table_commit(after^, "table_open")
+
+    def table_set(mut self, args: List[String]) raises:
+        """table_set <table> <entry> <field> <text...>: one cell. Refused when the value is not legal for the field (kind,
+        range, word) or nothing changes; a value equal to the file's row drops the edit."""
+        if len(args) < 4:
+            raise Error("table_set: usage: table_set <table> <entry> <field> <value>")
+        if self.playing:
+            raise Error("table_set refused while playing; stop first")
+        var t = table_find(self.tables, args[0])
+        if t < 0:
+            raise Error("table_set: no table `" + args[0] + "` is open")
+        check_cell_key(args[1], args[2], "table_set")
+        var text = args[3]
+        for i in range(4, len(args)):
+            text += " " + args[i]
+        if text.byte_length() > MAX_TABLE_VALUE:
+            raise Error("table_set: a value is at most " + String(MAX_TABLE_VALUE) + " bytes")
+        var txt = self.table_texts(t)
+        var base = table_view(args[0], txt[0], txt[1], List[String](), List[String]())
+        try:
+            check_cell_value(base, args[1], args[2], text)
+        except e:
+            raise Error("table_set " + args[0] + "." + args[1] + "." + args[2] + ": " + String(e))
+        var after = self.tables.copy()
+        var key = args[1] + "." + args[2]
+        var k = after[t].find(key)
+        var f = base.schema.find(args[2])
+        var file_text = base.cell(base.entry(args[1]), f).text
+        if text == file_text and base.cell(base.entry(args[1]), f).error.byte_length() == 0:
+            if k >= 0:
+                _ = after[t].keys.pop(k)
+                _ = after[t].values.pop(k)
+        elif k >= 0:
+            after[t].values[k] = text
+        else:
+            after[t].keys.append(key)
+            after[t].values.append(text)
+        self._table_commit(after^, "table_set")
+
+    def table_close(mut self, args: List[String]) raises:
+        """table_close <table>: stop editing it; its edited cells go too (an undo brings them back)."""
+        if len(args) != 1:
+            raise Error("table_close: usage: table_close <table>")
+        var t = table_find(self.tables, args[0])
+        if t < 0:
+            raise Error("table_close: no table `" + args[0] + "` is open")
+        var after = self.tables.copy()
+        _ = after.pop(t)
+        self._table_commit(after^, "table_close")
+
     # ---- the dialogue (#161, #10): the same line commands as the sheet, checked by the dialogue's own parser
 
     def dialogue_commit(mut self, var edited: String, what: String) raises:
@@ -693,6 +822,7 @@ struct Editor(Movable):
             self.mat_future = List[MaterialStep]()
             self.sheet_future = List[SheetStep]()
             self.dialogue_future = List[SheetStep]()
+            self.table_future = List[TableStep]()
 
     def _curve_apply(mut self, st: CurveStep, forward: Bool) raises:
         if st.op == CURVE_MOVE:
@@ -729,6 +859,10 @@ struct Editor(Movable):
             var st = self.dialogue_past.pop()
             self.dialogue_text = st.before.copy()
             self.dialogue_future.append(st^)
+        elif kind == STEP_TABLE:
+            var st = self.table_past.pop()
+            self.tables = st.before.copy()
+            self.table_future.append(st^)
         else:
             var st = self.curve_past.pop()
             self._curve_apply(st, False)
@@ -763,6 +897,10 @@ struct Editor(Movable):
             var st = self.dialogue_future.pop()
             self.dialogue_text = st.after.copy()
             self.dialogue_past.append(st^)
+        elif kind == STEP_TABLE:
+            var st = self.table_future.pop()
+            self.tables = st.after.copy()
+            self.table_past.append(st^)
         else:
             var st = self.curve_future.pop()
             self._curve_apply(st, True)
@@ -791,4 +929,6 @@ struct Editor(Movable):
             return String("sheet")
         if k == STEP_DIALOGUE:
             return String("dialogue")
+        if k == STEP_TABLE:
+            return String("table")
         return String("graph") if k == 2 else String("curve")

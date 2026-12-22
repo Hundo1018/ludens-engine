@@ -167,10 +167,27 @@ git, `data/weapons.table` edited on two branches: git's line merge conflicts, `g
 edit and the result passes `ludens check`; a real conflict leaves the `.conflicts` file and `ludens check` fails until it
 is resolved).
 
+## In the editor
+
+The editor's 資料表 page (更多 > 草稿與說明… > 編輯頁… > 資料表, editor step 14a) edits tables as commands of
+`editor/command`, so each edit is an undo step and a journal line that `ludens script` replays:
+
+- `table_open <schema path> <sha256> <table path> <sha256>`: both files under `data/`, one table name; the bytes are
+  picked through the host's file dialog (a `.table`, then its `.schema`) and kept by SHA-256. The schema must parse;
+  the table may have errors, which the page shows cell by cell.
+- `table_set <table> <entry> <field> <value>`: one cell, checked as `ludens check` checks a row (kind, range, word);
+  a value equal to the file's legal value drops the edit.
+- `table_close <table>`.
+
+The scene file keeps `table.<name> = <schema path> <sha> <table path> <sha>` and one `table_value.<name>.<entry>.<field>`
+row per edited cell; the table file itself is not written. 匯出 saves the `.table` with the edits written into their rows
+(comments and order kept; a new row goes after the entry's last row). The model is `editor/table_edit.mojo`: 600
+entries x 14 fields parse in 17–18 ms, sorting by a column takes 0.12 ms, and the page parses again only when a command
+or a picked file changed the table.
+
 ## Not done here
 
 - Upgrade functions between schema versions; a version mismatch is an error.
-- Undo for table edits: `ludens tune` and the panel are not commands in `editor/command` (rule 2 in the README) because
-  the editor's command layer edits a world, not a table; this waits for the editor panels (#10).
-- Editing list elements in the panel (they are rows in the file).
+- `ludens tune` (the in-game panel) is not a command of `editor/command` and has no undo; the editor's 資料表 page is.
+- Editing list elements in the panel or the editor page (they are rows in the file; the page shows a list's count).
 - Checking asset references against the asset database (#12).

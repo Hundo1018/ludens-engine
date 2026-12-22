@@ -10,6 +10,7 @@ from editor.materials import materials_from_text
 from editor.reload import reload_scene, world_from_text
 from editor.scene_text import DIALOGUE_PREFIX, GRAPH_PREFIX, curve_from_text, numbered_rows, rows_to_lines, scene_asset_text, scene_sheet_from_text
 from editor.state import Editor
+from editor.tables import tables_from_text
 
 
 def apply_scene_text(mut ed: Editor, text: String) raises:
@@ -26,10 +27,12 @@ def apply_scene_text(mut ed: Editor, text: String) raises:
     var sheet = scene_sheet_from_text(text)
     var dialogue = rows_to_lines(numbered_rows(text, DIALOGUE_PREFIX))
     var assets = scene_asset_text(text)
+    var tables = tables_from_text(text)
     reload_scene(ed, text)  # refuses while playing or inside a transaction, before anything changes
     ed.sheet_text = sheet^
     ed.dialogue_text = dialogue^
     ed.asset_text = assets^
+    ed.tables = tables^  # the bytes stay in the shelf if they were loaded; a table without them is listed as such
     ed.materials = materials^
     ed.curve = curve^
     ed.graph = graph^

@@ -16,6 +16,7 @@ from editor.builtin_anim_graph import AnimationGraph
 from editor.builtin_graph import GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd, GraphWire
 from editor.builtin_dialogue import DialogueDelete, DialogueInsert, DialogueReplace
 from editor.builtin_sheet import SheetDelete, SheetInsert, SheetReplace
+from editor.builtin_table import TableClose, TableOpen, TableSet
 from editor.ext import GraphTypeRegistry, Registry
 from editor.state import Editor
 
@@ -27,6 +28,7 @@ comptime Standard = Registry[
     DialogueInsert, DialogueReplace, DialogueDelete,
     AssetImport, AssetSettings, AssetRemove,
     MaterialNew, MaterialSet, MaterialDelete, BodyMaterial,
+    TableOpen, TableSet, TableClose,
 ]
 """Every built-in command (editor/builtin*.mojo), the set `ludens cmd` / `script` / `gui-move` dispatch into."""
 

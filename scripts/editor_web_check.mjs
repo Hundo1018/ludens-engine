@@ -598,6 +598,71 @@ if (touchScript) {
   await shot('dialogue');
   console.log(`dialogue: ${JSON.stringify(dialogueLines)}`);
   c = await tap(...mid(c.ui.rects.close));
+  // step 14a: the data table page (更多 > 草稿與說明… > 編輯頁… > 資料表): a .table, then its .schema (one tap each: a
+  // browser opens a picker only right after a tap), a search, 只看問題, one cell stepped back into its range, 匯出.
+  const kinds = ['sword', 'bow', 'axe', 'spear', 'staff'];
+  let weaponsTable = 'ludens-table 1 schema 1\n# 600 weapons\n';
+  for (let i = 0; i < 600; i++) {
+    const p = `weapons.w${String(i).padStart(3, '0')}.`;
+    weaponsTable += `${p}name = "${i % 7 === 0 ? '劍 ' : 'item '}${i}"\n${p}kind = ${kinds[i % 5]}\n${p}damage = ${i < 3 ? 250 : (i * 37) % 101}\n`;
+  }
+  const weaponsSchema = 'ludens-schema 1\nweapons.schema.version = 1\nweapons.schema.name.kind = string\nweapons.schema.name.default = ""\n' +
+    'weapons.schema.kind.kind = enumeration\nweapons.schema.kind.values = sword bow axe spear staff\nweapons.schema.kind.default = sword\n' +
+    'weapons.schema.damage.kind = integer\nweapons.schema.damage.required = true\nweapons.schema.damage.min = 0\nweapons.schema.damage.max = 100\n';
+  writeFileSync(`${prefix}_weapons.table`, weaponsTable); // editor_web_check.py puts both under data/ for `ludens-core script`
+  writeFileSync(`${prefix}_weapons.schema`, weaponsSchema);
+  await js(`window.__saved = null; window.__open = ${JSON.stringify(weaponsTable)}; window.__openName = 'weapons.table'; 1`);
+  c = await tap(...mid(c.ui.rects.top[4]));
+  c = await tap(...row(c.ui.rects.popup, 2));
+  c = await tap(...row(c.ui.rects.popup, 4)); // 編輯頁…
+  c = await tap(...row(c.ui.rects.popup, 4)); // 資料表
+  if (!(await settle(`window.game.state().ui.table_open === true && window.game.state().ui.table_mode === 0`))) problems.push('table: 資料表 did not open the page');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 開資料表
+  if (!(await settle(`window.game.state().messages.slice(-1)[0].startsWith('再點')`))) problems.push('table: the .table pick did not arrive');
+  await js(`window.__open = ${JSON.stringify(weaponsSchema)}; window.__openName = 'weapons.schema'; 1`);
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 選 weapons.schema
+  if (!(await settle(`window.game.state().ui.tables === 1 && window.game.state().ui.table_mode === 1`))) problems.push('table: the pair did not open the table');
+  c = await state();
+  if (c.ui.table_listed !== 600 || c.ui.table_bad !== 3) problems.push(`table: listed ${c.ui.table_listed}, bad ${c.ui.table_bad}; want 600 and 3`);
+  c = await tap(...mid(c.ui.rects.text[0])); // the search field
+  if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('table: the search field did not ask for the keyboard');
+  await send('Input.insertText', { text: '劍' });
+  if (!(await settle(`window.game.state().ui.table_listed === 86`))) problems.push(`table: searching 劍 lists ${(await state()).ui.table_listed}, want 86`);
+  await shot('table_search');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+  if (!(await settle(`window.game.state().ui.table_listed === 600`))) problems.push('table: Backspace did not clear the search');
+  c = await state();
+  const tb = c.ui.rects.table_buttons;
+  c = await tap(...mid(tb[tb.length - 3])); // 只看問題
+  if (!(await settle(`window.game.state().ui.table_listed === 3`))) problems.push(`table: 只看問題 lists ${(await state()).ui.table_listed}, want 3`);
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_buttons[c.ui.rects.table_buttons.length - 4])); // 欄 >: kind and damage (3 fields)
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_rows[2])); // the first row's damage (250)
+  if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table: a tap on a cell did not open it');
+  c = await state();
+  c = await tap(...mid(c.ui.rects.table_buttons[0])); // -: back into the range (100)
+  if (!(await settle(`window.game.state().ui.table_bad === 2`))) problems.push(`table: - left ${(await state()).ui.table_bad} problems, want 2`);
+  c = await state();
+  if (!c.ui.rects.table_buttons.every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k)) problems.push('table: a button is smaller than 55 dp');
+  await shot('table_cell');
+  c = await tap(...mid(c.ui.rects.table_buttons[c.ui.rects.table_buttons.length - 1])); // 返回
+  c = await state();
+  const tb2 = c.ui.rects.table_buttons;
+  c = await tap(...mid(tb2[tb2.length - 2])); // 匯出
+  if (!(await settle('window.__saved !== null'))) problems.push('table: 匯出 never reached the save picker');
+  const exported = await js('window.__saved ? new TextDecoder().decode(window.__saved) : ""');
+  c = await state();
+  const tableLines = c.journal.filter((l) => l.startsWith('table_')).map((l) => l.replace(/[0-9a-f]{64}/g, '<sha>'));
+  const wantTable = ['table_open data/weapons.schema <sha> data/weapons.table <sha>', 'table_set weapons w000 damage 100'];
+  if (JSON.stringify(tableLines) !== JSON.stringify(wantTable)) problems.push(`table: journal ${JSON.stringify(tableLines)}`);
+  if (await js('window.__savedName') !== 'weapons.table' || !exported.includes('weapons.w000.damage = 100\n') || !exported.startsWith('ludens-table 1 schema 1\n# 600 weapons\n'))
+    problems.push(`table: exported ${await js('window.__savedName')}, ${exported.length} bytes`);
+  console.log(`table: ${JSON.stringify(tableLines)}, exported ${exported.length} bytes`);
+  c = await tap(...mid(c.ui.rects.close));
   c = await metrics(844, 390, 2);
   if (c.ui.w !== 1688 || c.ui.h !== 780 || c.ui.k !== 2 || c.ui.target !== 112) problems.push(`controls: at density 2 ${JSON.stringify(c.ui)}, want 1688 x 780, k 2, 112 px buttons`);
   await shot('controls_dpr2');
