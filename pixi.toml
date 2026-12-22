@@ -117,7 +117,7 @@ gen-table = "python3 scripts/gen_table.py"
 # #117: game/demo_actions.mojo is game/data/demo.actions embedded as a constant
 gen-actions = "python3 scripts/gen_actions.py"
 test-merge = "python3 tests/test_merge.py"
-test-tables = "python3 scripts/gen_table.py game/data/demo.schema --table game/data/demo.table -o game/demo_table.mojo --check && python3 scripts/test_native.py game_table && python3 tests/test_tables.py"
+test-tables = "python3 scripts/gen_table.py game/data/demo.schema --table game/data/demo.table -o game/demo_table.mojo --check && python3 scripts/gen_table.py tests/data/moods.schema --table tests/data/moods.table -o tests/moods_table.mojo --check && python3 scripts/test_native.py game_table table_enums && python3 tests/test_tables.py"
 # #122: one source change at a time to platform/save_store.mojo and game/demo_mode.mojo; the covering test must fail (not in CI: about 2 minutes)
 mutation-save = "python3 scripts/mutation_save.py"
 # #146: the in-game console, cheats and photo mode (docs/console.md): native tests, the release build without the console, the PNG writer

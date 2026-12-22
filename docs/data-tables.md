@@ -99,8 +99,9 @@ Entity references (`#id`) are a scene concept; a table refers to another table's
 
 `scripts/gen_table.py game/data/demo.schema --table game/data/demo.table -o game/demo_table.mojo` writes, for a table
 `demo`: the struct `DemoRow` with one typed field per schema field (`Bool`, `Int`, `Float64`, `String`,
-`List[Float64]` for a vector, `List[...]` for a list, an `Int` index for an enumeration with `comptime
-DEMO_<FIELD>_<WORD>` constants, and `has_<field>` beside an optional field), `demo_rows(table)`, `demo_row(table, id)`,
+`List[Float64]` for a vector, `List[...]` for a list, `Optional[...]` for an optional field), an `enum Demo<Field>` for
+each enumeration field (one case per word, `word()` and `from_word(text)`; a word that is a Mojo keyword gets a `_` at the
+end, `-` becomes `_`), `demo_rows(table)`, `demo_row(table, id)`,
 and the schema and table text as constants so a wasm64 module needs no file. The accessors refuse a table read under a
 different schema than the one they were generated from. `pixi run -e wasm lint` fails when the generated file is not
 what the generator writes. `game/demo_mode.mojo` reads `speed`, `jump_speed`, `jump_enabled`, `gravity_y` and

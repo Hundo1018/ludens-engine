@@ -1,0 +1,10 @@
+ludens-table 1 schema 1
+moods.a = +
+moods.b.state = 2nd
+moods.b.next = True
+moods.b.seen.0 = from_word
+moods.b.seen.1 = in
+moods.b.seen.2 = 9
+moods.b.weight = 0
+moods.c.state = match
+moods.c.next = none

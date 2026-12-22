@@ -7,7 +7,6 @@ comptime DEMO_SCHEMA_TEXT = "ludens-schema 1\n# The demo game's tuning values (g
 comptime DEMO_TABLE_TEXT = "ludens-table 1 schema 1\n# One entry, every value at its schema default: the game plays as it did before the table existed.\ndemo.main = +\n"
 
 
-
 struct DemoRow(Copyable, Movable):
     var id: String
     var speed: Float64

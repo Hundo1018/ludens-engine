@@ -20,7 +20,7 @@ from wgpu.device import Device
 from game.draw_item import DrawItem, MAT_COLOR, MAT_SKY
 from game.camera_view import View
 from game.particles import ParticleSystem
-from game.particles_table import particles_default_table, particles_row, ParticlesRow, PARTICLES_BLEND_ADD
+from game.particles_table import particles_default_table, particles_row, ParticlesBlend, ParticlesRow
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
 from hud import Hud
@@ -72,7 +72,7 @@ def blob(color: List[Float64], size: Float64, additive: Bool) raises -> Particle
     r.color_start = color.copy()
     r.color_mid = color.copy()
     r.color_end = color.copy()
-    r.blend = 1 if additive else 0
+    r.blend = ParticlesBlend.add if additive else ParticlesBlend.alpha
     return r^
 
 
