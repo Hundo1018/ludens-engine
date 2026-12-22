@@ -4,7 +4,7 @@ store and ads (platform/store.mojo MemoryStore, platform/ads.mojo MemoryAds) the
 
     pixi run -e wasm test-transport     (with the platform tests)"""
 from game.services import MAX_PENDING_REQUESTS, ServiceRequest, ServiceResult, ServiceStatus, Services, refused_result
-from platform.ads import AD_BANNER, AD_REWARDED, MemoryAds, TEST_UNIT_REWARDED
+from platform.ads import AdFormat, MemoryAds, TEST_UNIT_REWARDED
 from platform.device import AVAIL_GRANTED, AVAIL_UNSUPPORTED
 from platform.packets import (
     KIND_ADS_LOAD,
@@ -139,11 +139,11 @@ def main() raises:
     var r = Services()
     c.check(r.purchase("Coins") == REQ_INVALID and r.query_products(List[String]()) == REQ_INVALID, "a bad product id, an empty query")
     c.check(r.subscribe("vip", "") == REQ_INVALID and r.subscribe("vip", "t", "old", "", 1) == REQ_INVALID, "no offer token; an old product without its token")
-    c.check(r.load_ad(AD_BANNER, TEST_UNIT_REWARDED) == REQ_INVALID and r.load_ad(AD_REWARDED, "") == REQ_INVALID, "load: banner format, empty unit")
+    c.check(r.load_ad(AdFormat.rewarded, "") == REQ_INVALID, "load: empty unit")
     c.check(r.consume("") == REQ_INVALID and r.acknowledge("a\tb") == REQ_INVALID, "an empty token, a token with a tab")
     c.check(r.cloud_write("bad slot", List[UInt8]()) == REQ_INVALID and r.cloud_read("") == REQ_INVALID, "a slot with a space, an empty slot")
     c.check(r.unlock("") == REQ_INVALID and r.show_leaderboard("") == REQ_INVALID, "an empty achievement or leaderboard")
-    c.check(r.pending() == 0 and r.refused == 12, "nothing queued, 12 refusals counted: " + String(r.refused))
+    c.check(r.pending() == 0 and r.refused == 11, "nothing queued, 11 refusals counted: " + String(r.refused))
     for _ in range(MAX_PENDING_REQUESTS):
         _ = r.owned()
     c.check(r.owned() == REQ_INVALID and r.pending() == MAX_PENDING_REQUESTS, "more than MAX_PENDING_REQUESTS in one frame is refused")
@@ -227,8 +227,8 @@ def main() raises:
     print("ads loop on MemoryAds")
     var ads = MemoryAds()
     var reward = 0
-    _ = ads.load(1, AD_REWARDED, TEST_UNIT_REWARDED)
-    _ = ads.show(2, AD_REWARDED)
+    _ = ads.load(1, AdFormat.rewarded, TEST_UNIT_REWARDED)
+    _ = ads.show(2, AdFormat.rewarded)
     var abuf = List[UInt8](length=256, fill=0)
     var events = String("")
     while True:

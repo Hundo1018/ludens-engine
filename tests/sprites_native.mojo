@@ -22,7 +22,7 @@ from wgpu.texture import Texture
 from wgpu.device import Device
 from game.camera_view import View
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
-from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteMeshes
+from game.sprites import Blend, DrawLayers, Sprite, SpriteMeshes
 from game.tilemap import Tile, TileLayer, TileMap, TileSet
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose
@@ -274,7 +274,7 @@ def main() raises:
     var ad = List[Sprite]()
     ad.append(Sprite(1, 0.0, 0.0, world, a0, 3))
     ad.append(Sprite(2, 0.0, 0.0, fx, a0, 3))
-    ad[1].blend = BLEND_ADD
+    ad[1].blend = Blend.add
     var fad = frame(device, cap, target, hud, rig, ad, layers)
     s.check(same(px(fad, 238, 134), rgb(128, 64, 32)), "an additive copy over (64, 32, 16) doubles it")
     s.eqi(rig.passes.counts(rig.meshes).draws, 2, "an alpha and an additive sprite: two draws")

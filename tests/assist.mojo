@@ -14,15 +14,10 @@ game/dialogue_check.mojo.
 from gameplay.dialogue import CMP_EQ, CMP_GE, CMP_LT, CMP_NE, DialogueGraph, EFF_SET
 from gameplay.flow import FLAG_INT, Flags
 from gameplay.loc_keys import loc_id
-from game.dialogue_check import (
-    DialogueIssue, ISSUE_MISSING_KEY, ISSUE_NO_END, ISSUE_STUCK, ISSUE_UNKNOWN_VAR, ISSUE_UNREACHABLE, check_dialogue,
-)
-from game.difficulty import (
-    DIFFICULTY_SCHEMA, Difficulty, DifficultyChange, F_AIM, F_AIM_CONE, F_DAMAGE_TAKEN, F_ENEMY_HEALTH, F_STEER,
-    assist_aim, assist_steer,
-)
+from game.dialogue_check import DialogueIssue, Issue, check_dialogue
+from game.difficulty import DIFFICULTY_SCHEMA, Difficulty, DifficultyChange, Tune, assist_aim, assist_steer
 from game.hints import HintBook
-from game.narrative_cond import Cond, OP_EQ, OP_GE
+from game.narrative_cond import Cond, Cmp
 from game.table import table_load
 
 
@@ -68,21 +63,21 @@ def _near(a: Float64, b: Float64) -> Bool:
 
 def test_difficulty(mut c: Check) raises:
     var d = _diff()
-    c.ok(d.name() == "normal" and d.scale_taken(40) == 40 and d.get(F_AIM) == 0, "normal is the schema defaults")
+    c.ok(d.name() == "normal" and d.scale_taken(40) == 40 and d.get(Tune.aim_assist) == 0, "normal is the schema defaults")
     d.set_profile("story", 10)
     c.ok(d.scale_taken(40) == 10 and d.scale_dealt(40) == 80 and d.enemy_health(300) == 150, "story scales damage and health")
     d.set_profile("hard", 20)
-    c.ok(d.scale_taken(40) == 60 and d.enemy_health(300) == 420 and d.get(F_AIM) == 0, "hard: unset fields take the defaults")
-    d.set_assist(F_AIM, 40, 30)
+    c.ok(d.scale_taken(40) == 60 and d.enemy_health(300) == 420 and d.get(Tune.aim_assist) == 0, "hard: unset fields take the defaults")
+    d.set_assist(Tune.aim_assist, 40, 30)
     d.set_profile("normal", 40)
-    c.ok(d.get(F_AIM) == 40, "an override stays across a profile switch")
-    d.set_assist(F_AIM, -1, 50)
-    c.ok(d.get(F_AIM) == 0, "-1 gives the profile's value back")
-    d.set_assist(F_DAMAGE_TAKEN, 300, 60)
+    c.ok(d.get(Tune.aim_assist) == 40, "an override stays across a profile switch")
+    d.set_assist(Tune.aim_assist, -1, 50)
+    c.ok(d.get(Tune.aim_assist) == 0, "-1 gives the profile's value back")
+    d.set_assist(Tune.damage_taken, 300, 60)
     c.ok(d.scale_taken(10) == 30, "damage override above 100 percent")
     var bad = False
     try:
-        d.set_assist(F_STEER, 101, 70)
+        d.set_assist(Tune.steer_assist, 101, 70)
     except:
         bad = True
     c.ok(bad, "an assist above 100 is refused")
@@ -148,10 +143,10 @@ def test_hints(mut c: Check) raises:
     var low_hp = flags.declare("low_hp", FLAG_INT)
     var hb = HintBook(gap=10)
     var conds_door = List[Cond]()
-    conds_door.append(Cond(near_door, OP_EQ, 1))
+    conds_door.append(Cond(near_door, Cmp.eq, 1))
     var door = hb.add("hint.door", 1, conds_door^, delay=5)
     var conds_hp = List[Cond]()
-    conds_hp.append(Cond(low_hp, OP_GE, 1))
+    conds_hp.append(Cond(low_hp, Cmp.ge, 1))
     var heal = hb.add("hint.heal", 5, conds_hp^)
     var dup = False
     try:
@@ -180,7 +175,7 @@ def test_hints(mut c: Check) raises:
     var f2 = Flags()
     var x = f2.declare("x", FLAG_INT)
     var cx = List[Cond]()
-    cx.append(Cond(x, OP_EQ, 1))
+    cx.append(Cond(x, Cmp.eq, 1))
     _ = hb2.add("hint.x", 0, cx^, delay=5)
     var got = -1
     for t in range(20):
@@ -193,10 +188,10 @@ def test_hints(mut c: Check) raises:
     var b = hb.to_bytes()
     var hb3 = HintBook(gap=10)
     var c1 = List[Cond]()
-    c1.append(Cond(near_door, OP_EQ, 1))
+    c1.append(Cond(near_door, Cmp.eq, 1))
     _ = hb3.add("hint.door", 1, c1^, delay=5)
     var c3 = List[Cond]()
-    c3.append(Cond(low_hp, OP_GE, 1))
+    c3.append(Cond(low_hp, Cmp.ge, 1))
     _ = hb3.add("hint.new", 0, c3^)
     hb3.load(b)
     c.ok(hb3.hints[0].seen and not hb3.hints[1].seen, "seen by key after load; a new hint is not seen")
@@ -208,7 +203,7 @@ def test_hints(mut c: Check) raises:
     c.ok(later == 1, "only the new hint shows after load")
     var hb4 = HintBook(gap=0)
     var c4 = List[Cond]()
-    c4.append(Cond(low_hp, OP_GE, 1))
+    c4.append(Cond(low_hp, Cmp.ge, 1))
     _ = hb4.add("hint.heal", 0, c4^)
     hb4.disabled = True
     var any = False
@@ -218,7 +213,7 @@ def test_hints(mut c: Check) raises:
     c.ok(not any, "disabled shows nothing")
 
 
-def _count(issues: List[DialogueIssue], kind: Int) -> Int:
+def _count(issues: List[DialogueIssue], kind: Issue) -> Int:
     var n = 0
     for i in issues:
         if i.kind == kind:
@@ -268,19 +263,19 @@ def test_dialogue(mut c: Check) raises:
     var issues = check_dialogue(b, flags, starts, keys, List[String]())
     for i in issues:
         print("assist: issue", i.kind, i.node, i.choice, i.detail)
-    c.ok(_count(issues, ISSUE_UNREACHABLE) == 1, "one unreachable node")
-    c.ok(_count(issues, ISSUE_NO_END) == 2, "two nodes that cannot end")
-    c.ok(_count(issues, ISSUE_STUCK) == 1, "one stuck node")
-    c.ok(_count(issues, ISSUE_MISSING_KEY) == 1, "one missing key")
-    c.ok(_count(issues, ISSUE_UNKNOWN_VAR) == 1, "one condition on a flag nothing sets")
+    c.ok(_count(issues, Issue.unreachable) == 1, "one unreachable node")
+    c.ok(_count(issues, Issue.no_end) == 2, "two nodes that cannot end")
+    c.ok(_count(issues, Issue.stuck) == 1, "one stuck node")
+    c.ok(_count(issues, Issue.missing_key) == 1, "one missing key")
+    c.ok(_count(issues, Issue.unknown_var) == 1, "one condition on a flag nothing sets")
     var game = List[String]()
     game.append("rep")
     var known = check_dialogue(b, flags, starts, keys, game)
-    c.ok(_count(known, ISSUE_UNKNOWN_VAR) == 0, "a flag the game names is known")
+    c.ok(_count(known, Issue.unknown_var) == 0, "a flag the game names is known")
     var pre = List[String]()
     pre.append("rep")
     var preset = check_dialogue(b, flags, starts, keys, List[String](), pre)
-    c.ok(_count(preset, ISSUE_UNKNOWN_VAR) == 0, "a flag with a starting value is known")
+    c.ok(_count(preset, Issue.unknown_var) == 0, "a flag with a starting value is known")
     test_cover(c, flags, rep, paid)
 
 
@@ -295,7 +290,7 @@ def _stuck(flags: Flags, ops: List[Int], fl: List[Int], vals: List[Int]) raises 
     var game = List[String]()
     for n in flags.names:
         game.append(n)
-    return _count(check_dialogue(g, flags, starts, List[Int](), game), ISSUE_STUCK) == 1
+    return _count(check_dialogue(g, flags, starts, List[Int](), game), Issue.stuck) == 1
 
 
 def test_cover(mut c: Check, flags: Flags, a: Int, b: Int) raises:

@@ -8,7 +8,7 @@ the answer is numbers only and is sent only if the player opted in. `disabled` t
 the player's choice). The same events at the same ticks give the same prompts.
 
 Standard library and platform/telemetry.mojo."""
-from platform.telemetry import Telemetry
+from platform.telemetry import Recorded, Telemetry
 
 
 struct _Prompt(Copyable, Movable):
@@ -80,8 +80,8 @@ struct FeedbackPrompts(Movable):
     def options(self, id: Int) -> Int:
         return self.prompts[id].options
 
-    def answer(mut self, id: Int, option: Int, tick: Int, time_ms: Int, mut tel: Telemetry) raises -> Int:
-        """Close prompt `id` with `option` (0 .. options - 1, or -1 = dismissed) and record it; returns telemetry's code."""
+    def answer(mut self, id: Int, option: Int, tick: Int, time_ms: Int, mut tel: Telemetry) raises -> Recorded:
+        """Close prompt `id` with `option` (0 .. options - 1, or -1 = dismissed) and record it; returns what telemetry did with it."""
         if id != self.open:
             raise Error("FeedbackPrompts.answer: prompt " + String(id) + " is not open")
         if option < -1 or option >= self.prompts[id].options:

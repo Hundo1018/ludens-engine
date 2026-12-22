@@ -22,6 +22,7 @@ the UI from it. Standard library only; no file is read or written here.
 Profile rows are `access <key> <value>`, written only for the settings that differ from the defaults, in the order of the
 table above. They sit in the same file as the input bindings (`ludens-profile 1`, `set ...` rows: game/action_map.mojo); the
 input loader never sees them (`without_access_rows`) and this one never sees the input rows (`access_rows`)."""
+from game.access_filters import ColorVision
 
 comptime TEXT_SCALE_MIN = 100
 comptime TEXT_SCALE_MAX = 200
@@ -30,13 +31,6 @@ comptime FLASH_STEP_MAX = 50
 comptime CAPTION_SIZE_MIN = 50
 comptime CAPTION_SIZE_MAX = 200
 
-comptime CB_OFF = 0
-comptime CB_PROTAN = 1
-comptime CB_DEUTAN = 2
-comptime CB_TRITAN = 3
-
-comptime CB_CORRECT = 0
-comptime CB_SIMULATE = 1
 
 comptime ACCESS_BUSES = 6  # master, music, sfx, ambience, ui, voice: the order of app/audio_event.mojo BUS_*
 
@@ -53,16 +47,6 @@ def _bus_key(bus: Int) -> String:
     if bus == 4:
         return "volume.ui"
     return "volume.voice"
-
-
-def _cb_name(kind: Int) -> String:
-    if kind == CB_PROTAN:
-        return "protanopia"
-    if kind == CB_DEUTAN:
-        return "deuteranopia"
-    if kind == CB_TRITAN:
-        return "tritanopia"
-    return "off"
 
 
 def _on_off(v: Bool) -> String:
@@ -98,8 +82,8 @@ struct Access(Copyable, Movable):
     var reduce_motion: Bool
     var flash_limit: Bool
     var flash_step: Int  # percent of full luminance per frame
-    var colorblind: Int  # CB_*
-    var colorblind_mode: Int  # CB_CORRECT or CB_SIMULATE
+    var colorblind: ColorVision
+    var colorblind_simulate: Bool  # show what such a player sees; False: shift what they cannot tell apart
     var colorblind_strength: Int  # percent
     var volume: List[Int]  # percent of amplitude, by bus
     var mono: Bool
@@ -114,8 +98,8 @@ struct Access(Copyable, Movable):
         self.reduce_motion = False
         self.flash_limit = False
         self.flash_step = 1
-        self.colorblind = CB_OFF
-        self.colorblind_mode = CB_CORRECT
+        self.colorblind = .typical
+        self.colorblind_simulate = False
         self.colorblind_strength = 100
         self.volume = List[Int]()
         for _ in range(ACCESS_BUSES):
@@ -157,9 +141,9 @@ struct Access(Copyable, Movable):
         """The four numbers the accessibility stages read from `Frame.user` (SceneRendererOf.post_user): x = colour-blind kind
         (0 off, 1 protan, 2 deutan, 3 tritan), y = its strength 0 .. 1, z = 1 to simulate (0 to correct), w = the flash limiter's
         largest luminance step for a frame of `dt` seconds (0 = limiter off)."""
-        var kind = Float32(self.colorblind)
+        var kind = Float32(self.colorblind.code())
         var strength = Float32(self.colorblind_strength) / 100.0
-        var simulate = Float32(1.0 if self.colorblind_mode == CB_SIMULATE else 0.0)
+        var simulate = Float32(1.0 if self.colorblind_simulate else 0.0)
         return SIMD[DType.float32, 4](kind, strength, simulate, self.flash_step_for(dt))
 
     # ---- setters with the ranges -----------------------------------------------------------------------------------
@@ -177,18 +161,16 @@ struct Access(Copyable, Movable):
         elif key == "flash_step":
             self.flash_step = _parse_int(value, FLASH_STEP_MIN, FLASH_STEP_MAX, key)
         elif key == "colorblind":
-            var kind = -1
-            for k in range(4):
-                if _cb_name(k) == value:
-                    kind = k
-            if kind < 0:
-                raise Error(key + ": expected off, protanopia, deuteranopia or tritanopia, got `" + value + "`")
-            self.colorblind = kind
+            for kind in ColorVision.all():
+                if kind.key() == value:
+                    self.colorblind = kind
+                    return
+            raise Error(key + ": expected off, protanopia, deuteranopia or tritanopia, got `" + value + "`")
         elif key == "colorblind_mode":
             if value == "correct":
-                self.colorblind_mode = CB_CORRECT
+                self.colorblind_simulate = False
             elif value == "simulate":
-                self.colorblind_mode = CB_SIMULATE
+                self.colorblind_simulate = True
             else:
                 raise Error(key + ": expected `correct` or `simulate`, got `" + value + "`")
         elif key == "colorblind_strength":
@@ -238,9 +220,9 @@ struct Access(Copyable, Movable):
         if self.flash_step != d.flash_step:
             out += "access flash_step " + String(self.flash_step) + "\n"
         if self.colorblind != d.colorblind:
-            out += "access colorblind " + _cb_name(self.colorblind) + "\n"
-        if self.colorblind_mode != d.colorblind_mode:
-            out += "access colorblind_mode " + String("simulate" if self.colorblind_mode == CB_SIMULATE else "correct") + "\n"
+            out += "access colorblind " + self.colorblind.key() + "\n"
+        if self.colorblind_simulate != d.colorblind_simulate:
+            out += "access colorblind_mode " + String("simulate" if self.colorblind_simulate else "correct") + "\n"
         if self.colorblind_strength != d.colorblind_strength:
             out += "access colorblind_strength " + String(self.colorblind_strength) + "\n"
         for b in range(ACCESS_BUSES):

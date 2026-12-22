@@ -9,7 +9,7 @@
 `pixi run -e wasm test-spawn`."""
 from embed.world import EmbedWorld
 from game.draw_item import DrawItem
-from game.spawn import NO_HANDLE, Prefab, SHAPE_BOX, SHAPE_NONE, SHAPE_SPHERE, Spawner
+from game.spawn import NO_HANDLE, Prefab, SpawnShape, Spawner
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from std.time import perf_counter_ns
@@ -40,8 +40,8 @@ def _world() raises -> EmbedWorld:
 def test_handles(mut c: Check) raises:
     var w = _world()
     var s = Spawner()
-    var crate = s.add_prefab(Prefab("crate", SHAPE_BOX, Vec3(0.5, 0.5, 0.5, 0.0), cue=3), 2)
-    var mark = s.add_prefab(Prefab("mark", SHAPE_NONE, Vec3(0.2, 0.2, 0.2, 0.0)), 1)
+    var crate = s.add_prefab(Prefab("crate", SpawnShape.box, Vec3(0.5, 0.5, 0.5, 0.0), cue=3), 2)
+    var mark = s.add_prefab(Prefab("mark", SpawnShape.none, Vec3(0.2, 0.2, 0.2, 0.0)), 1)
     c.ok(s.find("mark") == mark and s.find("x") == -1, "find by name")
     var a = s.spawn(w, crate, Vec3(0.0, 2.0, 0.0, 0.0))
     var b = s.spawn(w, crate, Vec3(2.0, 2.0, 0.0, 0.0))
@@ -69,7 +69,7 @@ def test_handles(mut c: Check) raises:
 def test_lifetime(mut c: Check) raises:
     var w = _world()
     var s = Spawner()
-    var shot = s.add_prefab(Prefab("shot", SHAPE_SPHERE, Vec3(0.1, 0.0, 0.0, 0.0), mass=0.1, lifetime=3), 8)
+    var shot = s.add_prefab(Prefab("shot", SpawnShape.sphere, Vec3(0.1, 0.0, 0.0, 0.0), mass=0.1, lifetime=3), 8)
     var h1 = s.spawn(w, shot, Vec3(0.0, 1.0, 0.0, 0.0), vel=Vec3(10.0, 0.0, 0.0, 0.0))
     _ = s.tick(w)
     var h2 = s.spawn(w, shot, Vec3(0.0, 1.0, 1.0, 0.0))
@@ -83,12 +83,12 @@ def test_lifetime(mut c: Check) raises:
 def _run(seed: Int) raises -> Tuple[UInt64, UInt64, UInt64]:
     var w = _world()
     var s = Spawner()
-    var shot = s.add_prefab(Prefab("shot", SHAPE_SPHERE, Vec3(0.1, 0.0, 0.0, 0.0), mass=0.1, lifetime=40), 64)
-    var crate = s.add_prefab(Prefab("crate", SHAPE_BOX, Vec3(0.3, 0.3, 0.3, 0.0), mass=1.0), 16)
+    var shot = s.add_prefab(Prefab("shot", SpawnShape.sphere, Vec3(0.1, 0.0, 0.0, 0.0), mass=0.1, lifetime=40), 64)
+    var crate = s.add_prefab(Prefab("crate", SpawnShape.box, Vec3(0.3, 0.3, 0.3, 0.0), mass=1.0), 16)
     var live = List[UInt64]()
     var last = UInt64(0)
     var x = UInt64(seed)
-    for t in range(300):
+    for _ in range(300):
         x = x * 6364136223846793005 + 1442695040888963407
         var r = Int(x >> 33)
         if r % 3 == 0:
@@ -118,7 +118,7 @@ def test_cost(mut c: Check) raises:
     """10 000 spawns and despawns a second at 60 Hz: 167 a tick, each living 60 ticks (about 10 000 live)."""
     var w = _world()
     var s = Spawner()
-    var shot = s.add_prefab(Prefab("shot", SHAPE_SPHERE, Vec3(0.05, 0.0, 0.0, 0.0), mass=0.01, lifetime=60, category=2, mask=0), 12000)
+    var shot = s.add_prefab(Prefab("shot", SpawnShape.sphere, Vec3(0.05, 0.0, 0.0, 0.0), mass=0.01, lifetime=60, category=2, mask=0), 12000)
     comptime TICKS = 180
     var spawn_ns = Int(0)
     var tick_ns = Int(0)

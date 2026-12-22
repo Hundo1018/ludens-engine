@@ -36,7 +36,9 @@ from game.draw_item import DrawItem
 from game.lights2d import LIGHTS2D_MAX, LIGHTS2D_VEC4S, Lights2D, SHADOW_BASE
 from game.scene2d import Scene2D
 from game.sprite_atlas import SpriteAtlas
-from game.sprites import BLEND_ADD, DrawLayers, MESH_FLOATS, Sprite, SpriteBatch, SpriteDraw, SpriteMeshes, SPRITE_FLOATS, snap
+from game.sprites import (
+    Blend, DrawLayers, MESH_FLOATS, Sprite, SpriteBatch, SpriteDraw, SpriteMeshes, SPRITE_FLOATS, snap,
+)
 from game.tilemap import TileMap, build_scene
 from wgpu import (
     WGPUBufferUsage, WGPUShaderStage, WGPU_WHOLE_SIZE, WGPUBufferBindingType, WGPUTextureFormat, WGPUTextureUsage,
@@ -53,7 +55,7 @@ from wgpu.sampler import Sampler
 from wgpu.texture import Texture, TextureView
 from app.mesh_data import MeshRegistry
 from app.gpu_mesh import GpuMeshCache
-from app.gpu_blend import pulled_pipeline, BLEND_ALPHA as GPU_BLEND_ALPHA, BLEND_ADD as GPU_BLEND_ADD, DEPTH_ALWAYS
+from app.gpu_blend import pulled_pipeline, BlendMode, DepthTest
 from app.render_res import RenderResources, RenderCaps
 from app.render_pass import RenderPass, DrawCounts
 from app.textures import TextureArray
@@ -347,10 +349,10 @@ struct SpritePass(RenderPass):
         self.bgl = device.create_bind_group_layout(entries)
         var layout = device.create_pipeline_layout(self.bgl, "sprites_layout")
         self.alpha_pipeline = pulled_pipeline(
-            device, alpha_shader, layout, color_format, depth_format, 4, GPU_BLEND_ALPHA, 0, False, DEPTH_ALWAYS, samples,
+            device, alpha_shader, layout, color_format, depth_format, .triangles, BlendMode.alpha, .none, False, DepthTest.always, samples,
         )
         self.add_pipeline = pulled_pipeline(
-            device, add_shader, layout, color_format, depth_format, 4, GPU_BLEND_ADD, 0, False, DEPTH_ALWAYS, samples,
+            device, add_shader, layout, color_format, depth_format, .triangles, BlendMode.add, .none, False, DepthTest.always, samples,
         )
         self.lit_pipelines = List[RenderPipeline]()
         for i in range(8):
@@ -362,7 +364,7 @@ struct SpritePass(RenderPass):
             var src = consts + (String(MESH_LIT_WGSL) if i & 4 else String(SPRITE_LIT_WGSL))
             var sh = device.create_shader_module_wgsl(src, "sprites_lit_" + String(i))
             self.lit_pipelines.append(pulled_pipeline(
-                device, sh, layout, color_format, depth_format, 4, GPU_BLEND_ADD if i & 1 else GPU_BLEND_ALPHA, 0, False, DEPTH_ALWAYS, samples,
+                device, sh, layout, color_format, depth_format, .triangles, BlendMode.add if i & 1 else BlendMode.alpha, .none, False, DepthTest.always, samples,
             ))
         self.has_normals = List[Bool]()
         self.atlas_bytes = 0
@@ -372,10 +374,10 @@ struct SpritePass(RenderPass):
         self.light_staging = List[Float32]()
         self.lights = Lights2D()
         self.mesh_alpha_pipeline = pulled_pipeline(
-            device, mesh_alpha, layout, color_format, depth_format, 4, GPU_BLEND_ALPHA, 0, False, DEPTH_ALWAYS, samples,
+            device, mesh_alpha, layout, color_format, depth_format, .triangles, BlendMode.alpha, .none, False, DepthTest.always, samples,
         )
         self.mesh_add_pipeline = pulled_pipeline(
-            device, mesh_add, layout, color_format, depth_format, 4, GPU_BLEND_ADD, 0, False, DEPTH_ALWAYS, samples,
+            device, mesh_add, layout, color_format, depth_format, .triangles, BlendMode.add, .none, False, DepthTest.always, samples,
         )
         self.buffer = device.create_buffer(
             UInt64((MESH_BASE + MESH_VERTS * MESH_FLOATS // 4) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="sprites",
@@ -522,7 +524,7 @@ struct SpritePass(RenderPass):
 
     def record_color(self, mut rpass: FrameRenderPass, meshes: MeshRegistry, gpu: GpuMeshCache):
         for d in self.draws:
-            var add = d.blend == BLEND_ADD
+            var add = d.blend == Blend.add
             if d.lit:
                 var li = (4 if d.mesh else 0) + (2 if self.has_normals[d.atlas] else 0) + (1 if add else 0)
                 rpass.set_pipeline(self.lit_pipelines[li])

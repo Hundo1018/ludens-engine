@@ -38,7 +38,7 @@ from std.memory import bitcast
 
 from geometry.trig import cos as tcos, sin as tsin
 from game.sprite_atlas import SpriteAtlas
-from game.sprites import Sprite, SpriteMeshes
+from game.sprites import Blend, Sprite, SpriteMeshes
 
 comptime LSKEL_VERSION = 1
 comptime LSKEL_VERSION_MESH = 2
@@ -75,7 +75,7 @@ struct Slot2D(Copyable, Movable):
     var g: Float32
     var b: Float32
     var a: Float32
-    var blend: Int
+    var blend: Blend
 
 
 @fieldwise_init
@@ -767,7 +767,7 @@ def parse_lskel(b: List[UInt8]) raises -> SkeletonData:
         var att = r.i32(b)
         if bone >= nb:
             raise Error("lskel: slot '" + name + "' names bone " + String(bone))
-        d.slots.append(Slot2D(name^, bone, att, r.f32(b), r.f32(b), r.f32(b), r.f32(b), r.u32(b)))
+        d.slots.append(Slot2D(name^, bone, att, r.f32(b), r.f32(b), r.f32(b), r.f32(b), Blend.from_code(r.u32(b))))
     var na = r.u32(b)
     for _ in range(na):
         var name = r.name(b)

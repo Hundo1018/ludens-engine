@@ -4,7 +4,8 @@ radial dead zone and a response curve, physical key codes, rebinding with confli
 and restored by a fresh map, the input buffer window, and prompt keys. Standard library plus the game's own files; native only:
 `pixi run -e wasm test-game`."""
 from game.action_map import (
-    ActionMap, DEV_KEY, DEV_PAD, DEV_VPAD, InputBuffer, InputFrame, SLOT_MAIN, SLOT_UP, SLOT_X, VPAD_DEVICE, key_code, key_name, pad_button_key, parse_source, shape_stick, label_key,
+    ActionMap, InputDevice, InputBuffer, InputFrame, Slot, VPAD_DEVICE, key_code, key_name, pad_button_key,
+    parse_source, shape_stick, label_key,
 )
 from game.controls import Controls
 from game.demo_actions import DEMO_ACTIONS_TEXT
@@ -179,7 +180,7 @@ def main() raises:
     # --- rebinding with conflicts
     var r = demo()
     var key_k = parse_source("key:KeyK")
-    var none = r.rebind("jump", SLOT_MAIN, key_k)
+    var none = r.rebind("jump", Slot.main, key_k)
     c.ok(len(none) == 0, "jump to K: no conflict")
     var f2 = InputFrame()
     f2.press(key_code("KeyK"))
@@ -193,24 +194,24 @@ def main() raises:
     f2.press(pad_button_key(0, 0))
     r.update(f2)
     c.ok(r.pressed("jump"), "the gamepad binding of jump is untouched")
-    var clash = r.rebind("restart", SLOT_MAIN, parse_source("key:KeyK"))
+    var clash = r.rebind("restart", Slot.main, parse_source("key:KeyK"))
     c.ok(len(clash) == 1 and clash[0] == "jump.main", "restart to K reports the conflict with jump.main")
-    c.ok(r.prompt_source("restart", SLOT_MAIN, DEV_KEY) == "input.key.key_r", "a refused rebind changes nothing: restart keeps R")
+    c.ok(r.prompt_source("restart", Slot.main, InputDevice.key) == "input.key.key_r", "a refused rebind changes nothing: restart keeps R")
     f2 = InputFrame()
     f2.press(key_code("KeyR"))
     r.update(f2)
     c.ok(r.pressed("restart"), "R still restarts after the refused rebind")
-    var taken = r.rebind("restart", SLOT_MAIN, parse_source("key:KeyK"), True)
+    var taken = r.rebind("restart", Slot.main, parse_source("key:KeyK"), True)
     c.ok(len(taken) == 0, "with take = True restart gets K")
     f2 = InputFrame()
     f2.press(key_code("KeyK"))
     r.update(f2)
-    c.ok(r.pressed("restart") and not r.pressed("jump") and not r.has_binding("jump", SLOT_MAIN, DEV_KEY), "K now restarts and no longer jumps; jump has no keyboard key")
-    var inside = r.rebind("move", SLOT_UP, parse_source("key:KeyS"))
+    c.ok(r.pressed("restart") and not r.pressed("jump") and not r.has_binding("jump", Slot.main, InputDevice.key), "K now restarts and no longer jumps; jump has no keyboard key")
+    var inside = r.rebind("move", Slot.up, parse_source("key:KeyS"))
     c.ok(len(inside) == 1 and inside[0] == "move.down", "up to S conflicts with the same action's down slot")
     var wrong = False
     try:
-        _ = r.rebind("move", SLOT_X, parse_source("key:KeyJ"))
+        _ = r.rebind("move", Slot.x, parse_source("key:KeyJ"))
     except e:
         wrong = True
     c.ok(wrong, "a key on the analog slot x raises")
@@ -223,8 +224,8 @@ def main() raises:
     # --- a profile: rebind, save to a file, start over, load, check
     var p = demo()
     c.ok(p.profile() == "ludens-profile 1\n", "a map on its defaults has an empty profile")
-    _ = p.rebind("jump", SLOT_MAIN, parse_source("key:KeyJ"))
-    _ = p.rebind("move", SLOT_UP, parse_source("key:KeyI"))
+    _ = p.rebind("jump", Slot.main, parse_source("key:KeyJ"))
+    _ = p.rebind("move", Slot.up, parse_source("key:KeyI"))
     var text = p.profile()
     with open("build/test_actions_profile.txt", "w") as out:
         out.write(text)
@@ -249,20 +250,20 @@ def main() raises:
     c.ok(len(bad) == 3, "three bad rows are reported (unknown action, a taken key, an unknown key name); got " + String(len(bad)))
     var ok_rows = demo()
     _ = ok_rows.load_profile("ludens-profile 1\nset jump.main key:KeyQ\nset nothing.main key:KeyX\nset restart key:KeyT\n")
-    c.ok(ok_rows.prompt_source("jump", SLOT_MAIN, DEV_KEY) == "input.key.key_q" and ok_rows.prompt_source("restart", SLOT_MAIN, DEV_KEY) == "input.key.key_t", "the good rows around a bad one still apply")
+    c.ok(ok_rows.prompt_source("jump", Slot.main, InputDevice.key) == "input.key.key_q" and ok_rows.prompt_source("restart", Slot.main, InputDevice.key) == "input.key.key_t", "the good rows around a bad one still apply")
     var garbage_map = demo()
     c.ok(len(garbage_map.load_profile("garbage\n")) == 1, "a file with the wrong header is one problem and changes nothing")
 
     # --- take, save, restart: a profile whose row takes a control from a slot whose own row follows it
     var tk = demo()
-    var took = tk.rebind("jump", SLOT_MAIN, parse_source("key:KeyP"), True)  # KeyP is pause's default key
+    var took = tk.rebind("jump", Slot.main, parse_source("key:KeyP"), True)  # KeyP is pause's default key
     c.ok(len(took) == 0, "jump takes KeyP from pause")
     var tk_text = tk.profile()
     var tk_fresh = demo()
     var tk_problems = tk_fresh.load_profile(tk_text)
     c.ok(len(tk_problems) == 0, "the profile after a take loads with no problems (" + String(len(tk_problems)) + ")")
-    c.ok(tk_fresh.prompt_source("jump", SLOT_MAIN, DEV_KEY) == "input.key.key_p", "after the restart jump is on P")
-    c.ok(tk_fresh.prompt_source("pause", SLOT_MAIN, DEV_KEY) == "input.key.escape", "and pause keeps Escape, without P")
+    c.ok(tk_fresh.prompt_source("jump", Slot.main, InputDevice.key) == "input.key.key_p", "after the restart jump is on P")
+    c.ok(tk_fresh.prompt_source("pause", Slot.main, InputDevice.key) == "input.key.escape", "and pause keeps Escape, without P")
     var tk_f = InputFrame()
     tk_f.press(key_code("KeyP"))
     tk_fresh.update(tk_f)
@@ -270,15 +271,15 @@ def main() raises:
     c.ok(tk_fresh.profile() == tk_text, "and saves back to the same text")
     # a swap: two takes in a row, then a restart
     var sw = demo()
-    _ = sw.rebind("jump", SLOT_MAIN, parse_source("key:KeyR"), True)  # jump takes R from restart
-    _ = sw.rebind("restart", SLOT_MAIN, parse_source("key:Space"), True)  # restart takes Space from nothing (jump left it)
+    _ = sw.rebind("jump", Slot.main, parse_source("key:KeyR"), True)  # jump takes R from restart
+    _ = sw.rebind("restart", Slot.main, parse_source("key:Space"), True)  # restart takes Space from nothing (jump left it)
     var sw_fresh = demo()
     c.ok(len(sw_fresh.load_profile(sw.profile())) == 0 and sw_fresh.profile() == sw.profile(), "two takes in a row restore too")
     # a hand-edited profile that really conflicts: two rows set the same key; the later row loses and its slot is back to its defaults
     var clash_map = demo()
     var clash_problems = clash_map.load_profile("ludens-profile 1\nset jump.main key:KeyJ\nset restart.main key:KeyJ\n")
     c.ok(len(clash_problems) == 1 and clash_problems[0].startswith("3:"), "two rows with one key: the later is named and skipped")
-    c.ok(clash_map.prompt_source("jump", SLOT_MAIN, DEV_KEY) == "input.key.key_j" and clash_map.prompt_source("restart", SLOT_MAIN, DEV_KEY) == "input.key.key_r", "the first keeps J and the second is back on R")
+    c.ok(clash_map.prompt_source("jump", Slot.main, InputDevice.key) == "input.key.key_j" and clash_map.prompt_source("restart", Slot.main, InputDevice.key) == "input.key.key_r", "the first keeps J and the second is back on R")
 
     # --- a button bound to an axis reads every gamepad, like a stick does
     var trig = ActionMap.parse("ludens-actions 1\naction fire button\nbind fire pad:a4\n")
@@ -313,15 +314,15 @@ def main() raises:
     # --- prompts: the key to show per device, and its text from a string table
     var loc = input_localizer()
     var pm = demo()
-    c.ok(prompt_text(pm, loc, "jump", SLOT_MAIN, DEV_KEY) == "Space", "prompt(jump, keyboard) = Space")
-    c.ok(prompt_text(pm, loc, "jump", SLOT_MAIN, DEV_PAD) == "A", "prompt(jump, gamepad) = A")
-    c.ok(prompt_text(pm, loc, "jump", SLOT_MAIN, DEV_VPAD) == "Jump", "prompt(jump, on-screen pad) = Jump")
-    c.ok(prompt_text(pm, loc, "move", SLOT_UP, DEV_KEY) == "W", "prompt(move up, keyboard) = W")
-    _ = pm.rebind("jump", SLOT_MAIN, parse_source("key:KeyJ"))
-    c.ok(prompt_text(pm, loc, "jump", SLOT_MAIN, DEV_KEY) == "J", "after a rebind the prompt shows J")
+    c.ok(prompt_text(pm, loc, "jump", Slot.main, InputDevice.key) == "Space", "prompt(jump, keyboard) = Space")
+    c.ok(prompt_text(pm, loc, "jump", Slot.main, InputDevice.pad) == "A", "prompt(jump, gamepad) = A")
+    c.ok(prompt_text(pm, loc, "jump", Slot.main, InputDevice.vpad) == "Jump", "prompt(jump, on-screen pad) = Jump")
+    c.ok(prompt_text(pm, loc, "move", Slot.up, InputDevice.key) == "W", "prompt(move up, keyboard) = W")
+    _ = pm.rebind("jump", Slot.main, parse_source("key:KeyJ"))
+    c.ok(prompt_text(pm, loc, "jump", Slot.main, InputDevice.key) == "J", "after a rebind the prompt shows J")
     pm.key_labels.append("KeyJ=Ü")
-    c.ok(prompt_text(pm, loc, "jump", SLOT_MAIN, DEV_KEY) == "Ü", "a layout label from the shell replaces the position name")
-    c.ok(prompt_text(pm, loc, "pause", SLOT_MAIN, DEV_PAD) == "Start", "prompt(pause, gamepad) = Start")
+    c.ok(prompt_text(pm, loc, "jump", Slot.main, InputDevice.key) == "Ü", "a layout label from the shell replaces the position name")
+    c.ok(prompt_text(pm, loc, "pause", Slot.main, InputDevice.pad) == "Start", "prompt(pause, gamepad) = Start")
     c.ok(loc.missing_keys == 0, "no string key was missing")
     c.ok(len(loc.validate()) == 0, "the string table validates (context notes, maximum lengths)")
     c.ok(label_key(parse_source("-pad:a1")) == "input.pad.a1n", "a negated axis has its own label key")

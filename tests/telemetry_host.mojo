@@ -7,21 +7,11 @@ from gameplay.blackbox import unpack
 from game.intent import Intent
 from game.telemetry_host import CONSENT_READ_ID, INPUT_RECORD_BYTES, MAX_INPUT_FRAMES, TelemetryHost
 from platform.cloud_save import CloudSave, MemoryCloudSave
-from platform.crash_report import CRASH_SLOT, UP_CORRUPT, UP_DISCARDED, UP_NONE, UP_SENT, CrashFrame, decode_crash, encode_crash
+from platform.crash_report import CRASH_SLOT, UploadState, CrashFrame, decode_crash, encode_crash
 from platform.packets import KIND_SAVE_READ, PACKET_HEADER, STATUS_OK
 from platform.save_store import get_uint
 from platform.telemetry import (
-    CONSENT_GRANTED,
-    CONSENT_SLOT,
-    CONSENT_UNSET,
-    CONSENT_WITHDRAWN,
-    EV_DEATH,
-    EV_GAME_FIRST,
-    EV_LEVEL_START,
-    EV_PURCHASE,
-    TEL_MAGIC,
-    TelEvent,
-    Telemetry,
+    Consent, CONSENT_SLOT, EV_DEATH, EV_GAME_FIRST, EV_LEVEL_START, EV_PURCHASE, TEL_MAGIC, TelEvent, Telemetry,
     install_id_from,
 )
 from platform.transport import NET_NO_PEER, poll_bytes
@@ -106,17 +96,17 @@ def main() raises:
     var rx = pipe.end(1)
     h.start()
     run(h, 3, 0, 5)
-    c.ok(h.record_state == 1 and h.state() == CONSENT_UNSET, "no record: read, state unset")
+    c.ok(h.record_read and h.state() == Consent.unset, "no record: read, state unset")
     c.ok(h.wants_prompt() and not h.wants_prompt(), "the prompt is asked for once")
     c.ok(h.queued == 0 and h.refused == 15 and h.tel.pending() == 0, "15 events before the answer: refused, none queued")
     c.ok(len(batches(rx)) == 0, "nothing sent before the answer")
-    c.ok(h.upload_state() == UP_NONE, "no crash report: upload none")
+    c.ok(h.upload_state() == UploadState.none, "no crash report: upload none")
 
     # 2. opt in: the record is written, events go out each second, the queue caps at 1024 and counts the rest
     c.ok(h.grant(id), "grant")
     var rec = get_slot(h.save, CONSENT_SLOT)
     var t2 = Telemetry("x", 1)
-    c.ok(len(rec) == 31 and t2.apply_consent(rec) and t2.state() == CONSENT_GRANTED, "record written: 31 bytes, granted")
+    c.ok(len(rec) == 31 and t2.apply_consent(rec) and t2.state() == Consent.granted, "record written: 31 bytes, granted")
     run(h, 1, 3, 2000)  # 2000 events in one frame into a queue of 1024
     c.ok(h.queued == 1024 and h.dropped == 976, "2000 in one frame: 1024 queued, 976 dropped (" + String(h.queued) + ", " + String(h.dropped) + ")")
     var bs = batches(rx)
@@ -163,7 +153,7 @@ def main() raises:
     h.withdraw()
     rec = get_slot(h.save, CONSENT_SLOT)
     var t3 = Telemetry("x", 1)
-    c.ok(t3.apply_consent(rec) and t3.state() == CONSENT_WITHDRAWN, "record: withdrawn")
+    c.ok(t3.apply_consent(rec) and t3.state() == Consent.withdrawn, "record: withdrawn")
     c.ok(h.tel.pending() == 0 and h.rep.context_len() == 0 and not h.rep.enabled(), "withdraw empties queue and context")
     var r0 = h.refused
     h.frame(5001, 901000, 16.0, Intent.idle(), ev, List[String](), List[UInt8]())
@@ -183,8 +173,8 @@ def main() raises:
     var rx2 = pipe2.end(1)
     h2.start()
     run(h2, 3, 0)
-    c.ok(h2.state() == CONSENT_GRANTED and not h2.wants_prompt(), "granted record: no prompt")
-    c.ok(h2.upload_state() == UP_SENT, "crash report sent on launch (state " + String(h2.upload_state()) + ")")
+    c.ok(h2.state() == Consent.granted and not h2.wants_prompt(), "granted record: no prompt")
+    c.ok(h2.upload_state() == UploadState.sent, "crash report sent on launch (state " + String(h2.upload_state()) + ")")
     var got = batches(rx2)
     var crash_seen = False
     for b in got:
@@ -203,7 +193,7 @@ def main() raises:
     var rx3 = pipe3.end(1)
     h3.start()
     run(h3, 2, 0)
-    c.ok(h3.upload_state() == UP_DISCARDED and len(batches(rx3)) == 0 and len(get_slot(h3.save, CRASH_SLOT)) == 0, "withdrawn: report deleted, nothing sent")
+    c.ok(h3.upload_state() == UploadState.discarded and len(batches(rx3)) == 0 and len(get_slot(h3.save, CRASH_SLOT)) == 0, "withdrawn: report deleted, nothing sent")
     var save4 = MemoryCloudSave()
     var bad = granted.encode_consent()
     bad[10] ^= 0xFF
@@ -215,8 +205,8 @@ def main() raises:
     var h4 = Host(save4^, pipe4.end(0), "b", 1, True)
     h4.start()
     run(h4, 2, 0)
-    c.ok(not h4.record_valid and h4.state() == CONSENT_UNSET and h4.wants_prompt(), "damaged record: unset, prompt again")
-    c.ok(h4.upload_state() == UP_CORRUPT and len(get_slot(h4.save, CRASH_SLOT)) == 0, "no consent, damaged report: corrupt, deleted unsent (" + String(h4.upload_state()) + ")")
+    c.ok(not h4.record_valid and h4.state() == Consent.unset and h4.wants_prompt(), "damaged record: unset, prompt again")
+    c.ok(h4.upload_state() == UploadState.corrupt and len(get_slot(h4.save, CRASH_SLOT)) == 0, "no consent, damaged report: corrupt, deleted unsent (" + String(h4.upload_state()) + ")")
 
     # 9. no collector: never a prompt
     var pipe5 = MemoryPipe()
@@ -233,7 +223,7 @@ def main() raises:
     var h6 = Host(save6^, pipe6.end(0), "b", 1, True)
     h6.start()
     run(h6, 2, 0)
-    c.ok(h6.upload_state() == UP_CORRUPT and len(get_slot(h6.save, CRASH_SLOT)) == 0, "granted + damaged report: corrupt, deleted (" + h6.up.reason + ")")
+    c.ok(h6.upload_state() == UploadState.corrupt and len(get_slot(h6.save, CRASH_SLOT)) == 0, "granted + damaged report: corrupt, deleted (" + h6.up.reason + ")")
 
     # 11. game kinds and the 6-value limit: 7 values refused
     var pipe7 = MemoryPipe()
@@ -258,8 +248,8 @@ def main() raises:
     c.ok(h8.grant(id), "grant before the record is read")
     run(h8, 2, 0, 3)
     var t8 = Telemetry("x", 1)
-    c.ok(h8.state() == CONSENT_GRANTED and not h8.wants_prompt() and h8.queued == 6, "stored withdrawn, granted early: granted, 6 of 6 queued, no prompt (" + String(h8.state()) + ", " + String(h8.queued) + ")")
-    c.ok(t8.apply_consent(get_slot(h8.save, CONSENT_SLOT)) and t8.state() == CONSENT_GRANTED, "the record now says granted")
+    c.ok(h8.state() == Consent.granted and not h8.wants_prompt() and h8.queued == 6, "stored withdrawn, granted early: granted, 6 of 6 queued, no prompt (" + String(h8.state().code()) + ", " + String(h8.queued) + ")")
+    c.ok(t8.apply_consent(get_slot(h8.save, CONSENT_SLOT)) and t8.state() == Consent.granted, "the record now says granted")
     var save9 = MemoryCloudSave()
     put_slot(save9, CONSENT_SLOT, granted.encode_consent())
     var pipe9 = MemoryPipe()
@@ -268,7 +258,7 @@ def main() raises:
     h9.start()
     h9.withdraw()
     run(h9, 70, 0, 2)
-    c.ok(h9.state() == CONSENT_WITHDRAWN and h9.refused == 140 and len(batches(rx9)) == 0, "stored granted, withdrawn early: 140 events refused, nothing sent")
+    c.ok(h9.state() == Consent.withdrawn and h9.refused == 140 and len(batches(rx9)) == 0, "stored granted, withdrawn early: 140 events refused, nothing sent")
 
     print("telemetry_host:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:

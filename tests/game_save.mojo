@@ -8,15 +8,7 @@ from game.mode import GameMode
 from geometry.vec import Real
 from platform.cloud_save import MemoryCloudSave
 from platform.save_store import (
-    AUTOSAVE_SLOT,
-    HEADER_BYTES,
-    SAVE_NEEDS_MIGRATION,
-    SAVE_NOT_FOUND,
-    SAVE_OK,
-    migrate_payload,
-    put_uint,
-    SaveEvent,
-    SaveStore,
+    AUTOSAVE_SLOT, HEADER_BYTES, SaveStatus, migrate_payload, put_uint, SaveEvent, SaveStore,
 )
 from std.time import perf_counter_ns
 
@@ -49,7 +41,7 @@ def play(mut m: DemoMode, from_frame: Int, to_frame: Int) raises:
 
 def one(var events: List[SaveEvent]) -> SaveEvent:
     if len(events) != 1:
-        return SaveEvent(-1, True, String(""), 3)
+        return SaveEvent(-1, True, String(""), .corrupt)
     return events[0].copy()
 
 
@@ -83,7 +75,7 @@ def round_trip(mut c: Check, seed: UInt64, scene: String, split: Int, total: Int
     _ = store.save("one", first.save_version(), payload)
     var saved = one(store.poll())
     var t_store_save = perf_counter_ns() - t0
-    c.ok(saved.status == SAVE_OK, label + ": the save is written (" + String(len(payload)) + " payload bytes, " + String(len(payload) + HEADER_BYTES) + " in the file)")
+    c.ok(saved.status == SaveStatus.ok, label + ": the save is written (" + String(len(payload)) + " payload bytes, " + String(len(payload) + HEADER_BYTES) + " in the file)")
 
     # a new store over the same storage: what a restart sees
     store.forget()
@@ -92,7 +84,7 @@ def round_trip(mut c: Check, seed: UInt64, scene: String, split: Int, total: Int
     _ = after.begin_load("one", DEMO_SAVE_VERSION)
     var e = one(after.poll())
     var t_store_load = perf_counter_ns() - t0
-    c.ok(e.status == SAVE_OK and e.version == DEMO_SAVE_VERSION and same(e.payload, payload), label + ": the store returns the same payload")
+    c.ok(e.status == SaveStatus.ok and e.version == DEMO_SAVE_VERSION and same(e.payload, payload), label + ": the store returns the same payload")
 
     var second = DemoMode()
     t0 = perf_counter_ns()
@@ -187,7 +179,7 @@ def main() raises:
     except err:
         raised_cut = "truncated" in String(err)
     c.ok(raised_cut, "a truncated version 1 payload raises `truncated` in the migration")
-    # through the store: a file written as version 1 reports SAVE_NEEDS_MIGRATION, the chain brings it to 2
+    # through the store: a file written as version 1 reports SaveStatus.needs_migration, the chain brings it to 2
     var old_store = SaveStore[MemoryCloudSave](MemoryCloudSave())
     _ = old_store.begin_load("old", 1)
     _ = old_store.poll()
@@ -197,7 +189,7 @@ def main() raises:
     var reopened = old_store^
     _ = reopened.begin_load("old", DEMO_SAVE_VERSION)
     var oe = one(reopened.poll())
-    c.ok(oe.status == SAVE_NEEDS_MIGRATION and oe.version == 1, "the store reports a version 1 file as SAVE_NEEDS_MIGRATION")
+    c.ok(oe.status == SaveStatus.needs_migration and oe.version == 1, "the store reports a version 1 file as SaveStatus.needs_migration")
     var via_store = DemoMode()
     c.ok(via_store.load_state(migrate_payload(DemoMigrator(), oe.payload, oe.version, DEMO_SAVE_VERSION)) and via_store.hash() == old_game.hash(), "migrated from the store's payload, it loads to the same hash")
 
@@ -256,7 +248,7 @@ def main() raises:
     c.ok(ra.load_state(ea.payload) and ra.hash() == h30, "the autosave slot restores the frame-30 state")
     c.ok(rm.load_state(em.payload) and rm.hash() == h90, "the manual slot restores the frame-90 state")
     _ = store.begin_load("empty", DEMO_SAVE_VERSION)
-    c.ok(one(store.poll()).status == SAVE_NOT_FOUND, "a slot never written reports SAVE_NOT_FOUND")
+    c.ok(one(store.poll()).status == SaveStatus.not_found, "a slot never written reports SaveStatus.not_found")
 
     print("game_save: " + String(c.passed) + " passed, " + String(c.failed) + " failed")
     if c.failed > 0:

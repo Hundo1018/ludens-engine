@@ -4,8 +4,7 @@ the CPU side of the filters (game/access_filters.mojo): colour-blind matrices ag
 flash limiter against a synthetic flashing scene. Each expected value is worked out from the model in the comment beside it,
 not read back from the code under test. `pixi run -e wasm test-access`."""
 from game.access import Access, access_rows, join_profile, without_access_rows
-from game.access import CB_DEUTAN, CB_PROTAN, CB_TRITAN
-from game.access_filters import Rgb, cb_matrix, colorblind_apply, flash_count, flash_limit, linear_to_srgb, luminance, simulate_linear, srgb_to_linear
+from game.access_filters import ColorVision, Rgb, cb_matrix, colorblind_apply, flash_count, flash_limit, linear_to_srgb, luminance, simulate_linear, srgb_to_linear
 from game.camera_shake import CameraShake, shake_noise
 from game.captions import Captions, MAX_LINES
 from geometry.quat import Quat
@@ -83,7 +82,7 @@ def test_profile(mut c: Check) raises:
     c.ok(text == want, "rows: only what differs, in table order: " + text)
     var b = Access()
     var problems = b.load_rows(text)
-    c.ok(len(problems) == 0 and b.rows() == text and b.text_scale == 150 and b.colorblind == CB_DEUTAN and b.volume[5] == 80 and b.mono and b.captions and b.caption_background == 0, "rows read back give the same settings")
+    c.ok(len(problems) == 0 and b.rows() == text and b.text_scale == 150 and b.colorblind == ColorVision.deutan and b.volume[5] == 80 and b.mono and b.captions and b.caption_background == 0, "rows read back give the same settings")
     # a profile file holds input rows and access rows; each loader sees only its own
     var file = join_profile(String("ludens-profile 1\nset jump.main key:KeyJ\n"), a)
     c.ok(access_rows(file) == text, "access_rows takes exactly the access rows out of the file")
@@ -160,34 +159,37 @@ def test_shake(mut c: Check) raises:
 
 def test_colorblind(mut c: Check) raises:
     # Machado et al. 2009, severity 1.0, protanopia, applied to linear (1, 0, 0): the first column of the published matrix.
-    var red = simulate_linear(CB_PROTAN, 1.0, 0.0, 0.0)
+    var red = simulate_linear(ColorVision.protan, 1.0, 0.0, 0.0)
     c.near(Float64(red[0]), 0.152286, 1e-6, "protanopia of linear red: R = 0.152286 (published first column)")
     c.near(Float64(red[1]), 0.114503, 1e-6, "protanopia of linear red: G = 0.114503")
     c.near(Float64(red[2]), 0.0, 1e-6, "protanopia of linear red: B = -0.003882 clamps to 0")
-    var green = simulate_linear(CB_DEUTAN, 0.0, 1.0, 0.0)
+    var green = simulate_linear(ColorVision.deutan, 0.0, 1.0, 0.0)
     c.near(Float64(green[0]), 0.860646, 1e-6, "deuteranopia of linear green: R = 0.860646 (second column)")
     c.near(Float64(green[1]), 0.672501, 1e-6, "deuteranopia of linear green: G = 0.672501")
-    var blue = simulate_linear(CB_TRITAN, 0.0, 0.0, 1.0)
+    var blue = simulate_linear(ColorVision.tritan, 0.0, 0.0, 1.0)
     c.near(Float64(blue[1]), 0.147602, 1e-6, "tritanopia of linear blue: G = 0.147602 (third column)")
     c.near(Float64(blue[2]), 0.3039, 1e-6, "tritanopia of linear blue: B = 0.303900")
     # invariant: each row sums to 1, so white and every grey are unchanged
-    for k in range(1, 4):
-        var m = cb_matrix(k)
+    for kind in ColorVision.all():
+        if kind == .typical:
+            continue
+        var k = kind.code()
+        var m = cb_matrix(kind)
         for r in range(3):
             c.near(Float64(m[3 * r] + m[3 * r + 1] + m[3 * r + 2]), 1.0, 2e-6, "matrix " + String(k) + " row " + String(r) + " sums to 1")
         for g in [Float32(0.0), 0.2, 0.5, 0.8, 1.0]:
-            var out = colorblind_apply(k, True, 1.0, Rgb(g, g, g, 1.0))
+            var out = colorblind_apply(kind, True, 1.0, Rgb(g, g, g, 1.0))
             c.near(Float64(out[0]), Float64(g), 2e-4, "grey " + String(g) + " is a grey in simulation " + String(k))
             c.near(Float64(out[1]), Float64(g), 2e-4, "grey " + String(g) + " (G) in simulation " + String(k))
             c.near(Float64(out[2]), Float64(g), 2e-4, "grey " + String(g) + " (B) in simulation " + String(k))
     # off, and strength 0, change nothing; strength 0.5 is halfway in linear light
     var px = Rgb(0.8, 0.3, 0.1, 1.0)
-    var same = colorblind_apply(0, True, 1.0, px)
+    var same = colorblind_apply(.typical, True, 1.0, px)
     c.ok(same[0] == px[0] and same[1] == px[1] and same[2] == px[2], "kind off returns the colour")
-    var zero = colorblind_apply(CB_PROTAN, True, 0.0, px)
+    var zero = colorblind_apply(ColorVision.protan, True, 0.0, px)
     c.ok(zero[0] == px[0] and zero[1] == px[1] and zero[2] == px[2], "strength 0 returns the colour")
-    var full = colorblind_apply(CB_PROTAN, True, 1.0, px)
-    var half = colorblind_apply(CB_PROTAN, True, 0.5, px)
+    var full = colorblind_apply(ColorVision.protan, True, 1.0, px)
+    var half = colorblind_apply(ColorVision.protan, True, 0.5, px)
     var lin0 = srgb_to_linear(px[0])
     var lin1 = srgb_to_linear(full[0])
     c.near(Float64(srgb_to_linear(half[0])), Float64(lin0 + lin1) / 2.0, 1e-4, "strength 0.5 is halfway in linear light")
@@ -197,39 +199,39 @@ def test_colorblind(mut c: Check) raises:
     # A dark-ish red and a green of about the same luminance (the pair a protanope cannot separate).
     var a = Rgb(0.60, 0.30, 0.20, 1.0)
     var b = Rgb(0.35, 0.50, 0.20, 1.0)
-    var before = _distance(colorblind_apply(CB_PROTAN, True, 1.0, a), colorblind_apply(CB_PROTAN, True, 1.0, b))
-    var ca = colorblind_apply(CB_PROTAN, False, 1.0, a)
-    var cb = colorblind_apply(CB_PROTAN, False, 1.0, b)
-    var after = _distance(colorblind_apply(CB_PROTAN, True, 1.0, ca), colorblind_apply(CB_PROTAN, True, 1.0, cb))
+    var before = _distance(colorblind_apply(ColorVision.protan, True, 1.0, a), colorblind_apply(ColorVision.protan, True, 1.0, b))
+    var ca = colorblind_apply(ColorVision.protan, False, 1.0, a)
+    var cb = colorblind_apply(ColorVision.protan, False, 1.0, b)
+    var after = _distance(colorblind_apply(ColorVision.protan, True, 1.0, ca), colorblind_apply(ColorVision.protan, True, 1.0, cb))
     print("protanope distance between a red and a green: uncorrected", before, "corrected", after)
     c.ok(after > before * 1.2, "protanopia correction: the confusable pair is at least 1.2x further apart in simulation (" + String(before) + " -> " + String(after) + ")")
     var da = Rgb(0.60, 0.30, 0.20, 1.0)
     var db = Rgb(0.35, 0.50, 0.20, 1.0)
-    var d_before = _distance(colorblind_apply(CB_DEUTAN, True, 1.0, da), colorblind_apply(CB_DEUTAN, True, 1.0, db))
+    var d_before = _distance(colorblind_apply(ColorVision.deutan, True, 1.0, da), colorblind_apply(ColorVision.deutan, True, 1.0, db))
     var d_after = _distance(
-        colorblind_apply(CB_DEUTAN, True, 1.0, colorblind_apply(CB_DEUTAN, False, 1.0, da)),
-        colorblind_apply(CB_DEUTAN, True, 1.0, colorblind_apply(CB_DEUTAN, False, 1.0, db)),
+        colorblind_apply(ColorVision.deutan, True, 1.0, colorblind_apply(ColorVision.deutan, False, 1.0, da)),
+        colorblind_apply(ColorVision.deutan, True, 1.0, colorblind_apply(ColorVision.deutan, False, 1.0, db)),
     )
     print("deuteranope distance:", d_before, "->", d_after)
     c.ok(d_after > d_before * 1.2, "deuteranopia correction: the pair is at least 1.2x further apart (" + String(d_before) + " -> " + String(d_after) + ")")
     # tritan: a blue and a green
     var ta = Rgb(0.20, 0.45, 0.65, 1.0)
     var tb = Rgb(0.20, 0.60, 0.55, 1.0)
-    var t_before = _distance(colorblind_apply(CB_TRITAN, True, 1.0, ta), colorblind_apply(CB_TRITAN, True, 1.0, tb))
+    var t_before = _distance(colorblind_apply(ColorVision.tritan, True, 1.0, ta), colorblind_apply(ColorVision.tritan, True, 1.0, tb))
     var t_after = _distance(
-        colorblind_apply(CB_TRITAN, True, 1.0, colorblind_apply(CB_TRITAN, False, 1.0, ta)),
-        colorblind_apply(CB_TRITAN, True, 1.0, colorblind_apply(CB_TRITAN, False, 1.0, tb)),
+        colorblind_apply(ColorVision.tritan, True, 1.0, colorblind_apply(ColorVision.tritan, False, 1.0, ta)),
+        colorblind_apply(ColorVision.tritan, True, 1.0, colorblind_apply(ColorVision.tritan, False, 1.0, tb)),
     )
     print("tritanope distance:", t_before, "->", t_after)
     c.ok(t_after > t_before * 1.2, "tritanopia correction: the pair is at least 1.2x further apart (" + String(t_before) + " -> " + String(t_after) + ")")
     # worked value: protanopia correction of pure red. Linear (1, 0, 0): simulated = (0.152286, 0.114503, -0.003882 -> 0);
     # error = (0.847714, -0.114503, 0); corrected G = 0 + 0.7 * 0.847714 + (-0.114503) = 0.478896, B = 0 + 0.7 * 0.847714 = 0.593400
-    var red_fixed = colorblind_apply(CB_PROTAN, False, 1.0, Rgb(1.0, 0.0, 0.0, 1.0))
+    var red_fixed = colorblind_apply(ColorVision.protan, False, 1.0, Rgb(1.0, 0.0, 0.0, 1.0))
     c.near(Float64(red_fixed[0]), 1.0, 1e-5, "protanopia correction of red: R stays 1")
     c.near(Float64(red_fixed[1]), Float64(linear_to_srgb(0.478896)), 2e-4, "protanopia correction of red: G = encode(0.478896)")
     c.near(Float64(red_fixed[2]), Float64(linear_to_srgb(0.5934)), 2e-4, "protanopia correction of red: B = encode(0.593400)")
     # a colour the viewer already sees right (a grey) is not changed by correction
-    var gray = colorblind_apply(CB_PROTAN, False, 1.0, Rgb(0.5, 0.5, 0.5, 1.0))
+    var gray = colorblind_apply(ColorVision.protan, False, 1.0, Rgb(0.5, 0.5, 0.5, 1.0))
     c.near(Float64(gray[0]), 0.5, 2e-4, "correction leaves a grey alone")
 
 

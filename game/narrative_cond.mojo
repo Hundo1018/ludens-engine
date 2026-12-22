@@ -8,35 +8,61 @@ length-prefixed UTF-8 strings, read back with a position that moves on, raising 
 Standard library and ludens-core's `Flags`."""
 from gameplay.flow import Flags
 
-comptime OP_EQ = 0
-comptime OP_NE = 1
-comptime OP_LT = 2
-comptime OP_LE = 3
-comptime OP_GT = 4
-comptime OP_GE = 5
+
+enum Cmp(Equatable, ImplicitlyCopyable, Writable):
+    """A comparison of two integers, written `==`, `!=`, `<`, `<=`, `>` or `>=` in storylets and event sheets."""
+
+    case eq
+    case ne
+    case lt
+    case le
+    case gt
+    case ge
+
+    def holds(self, a: Int, b: Int) -> Bool:
+        """`a <op> b`."""
+        match self:
+            case .eq:
+                return a == b
+            case .ne:
+                return a != b
+            case .lt:
+                return a < b
+            case .le:
+                return a <= b
+            case .gt:
+                return a > b
+            case .ge:
+                return a >= b
+
+    @staticmethod
+    def parse(text: String) -> Optional[Cmp]:
+        """The comparison written `text`, or None."""
+        if text == "==":
+            return Cmp.eq
+        if text == "!=":
+            return Cmp.ne
+        if text == "<":
+            return Cmp.lt
+        if text == "<=":
+            return Cmp.le
+        if text == ">":
+            return Cmp.gt
+        if text == ">=":
+            return Cmp.ge
+        return None
 
 
 @fieldwise_init
 struct Cond(Copyable, ImplicitlyCopyable, Movable):
     var flag: Int
-    var op: Int
+    var op: Cmp
     var value: Int
 
     def holds(self, flags: Flags) -> Bool:
         if self.flag < 0 or self.flag >= len(flags.values):
             return False
-        var v = flags.get(self.flag)
-        if self.op == OP_EQ:
-            return v == self.value
-        if self.op == OP_NE:
-            return v != self.value
-        if self.op == OP_LT:
-            return v < self.value
-        if self.op == OP_LE:
-            return v <= self.value
-        if self.op == OP_GT:
-            return v > self.value
-        return v >= self.value
+        return self.op.holds(flags.get(self.flag), self.value)
 
 
 def all_hold(conds: List[Cond], flags: Flags) -> Bool:

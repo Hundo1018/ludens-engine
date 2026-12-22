@@ -19,7 +19,7 @@ from ui.image import IMAGE_VERT_FLOATS, ImageAtlas
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont
 from ui.draw import DrawList
 from game.mode import GameMode
-from app.gpu_blend import pulled_pipeline, BLEND_ALPHA, DEPTH_ALWAYS
+from app.gpu_blend import pulled_pipeline, BlendMode, DepthTest
 from wgpu import (
     WGPUBufferUsage, WGPUShaderStage, WGPU_WHOLE_SIZE, WGPUBufferBindingType,
     WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
@@ -172,8 +172,8 @@ struct Hud(Movable):
         # Drawn in the scene pass, which has a depth attachment: same depth format, always passes, writes nothing.
         # Alpha blended (#320): a fill with alpha 1 writes its colour unchanged, a translucent one dims what is behind it.
         self.pipeline = pulled_pipeline(
-            device, shader, layout, color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BLEND_ALPHA,
-            depth_write=False, depth_compare=DEPTH_ALWAYS,
+            device, shader, layout, color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BlendMode.alpha,
+            depth_write=False, depth_compare=DepthTest.always,
         )
         var bytes = UInt64((4 + MAX_VERTS * FLOATS_PER_VERTEX) * 4)
         self.buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud")
@@ -282,8 +282,8 @@ struct Hud(Movable):
         var layout = device.create_pipeline_layout(bgl, "hud_image_layout")
         var shader = device.create_shader_module_wgsl(IMAGE_WGSL, "hud_image")
         self.image_pipeline = pulled_pipeline(
-            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BLEND_ALPHA,
-            depth_write=False, depth_compare=DEPTH_ALWAYS,
+            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BlendMode.alpha,
+            depth_write=False, depth_compare=DepthTest.always,
         )
         var bytes = UInt64((4 + MAX_IMAGE_VERTS * IMAGE_VERT_FLOATS) * 4)
         self.image_buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_image_verts")
@@ -327,8 +327,8 @@ struct Hud(Movable):
         var layout = device.create_pipeline_layout(bgl, "hud_glyph_layout")
         var shader = device.create_shader_module_wgsl(GLYPH_WGSL, "hud_glyph")
         self.glyph_pipeline = pulled_pipeline(
-            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BLEND_ALPHA,
-            depth_write=False, depth_compare=DEPTH_ALWAYS,
+            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BlendMode.alpha,
+            depth_write=False, depth_compare=DepthTest.always,
         )
         var gbytes = UInt64((GLYPH_HEADER + MAX_GLYPH_VERTS * GLYPH_VERT_FLOATS) * 4)
         self.glyph_buffer = device.create_buffer(gbytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_glyphs")

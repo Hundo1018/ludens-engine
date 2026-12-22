@@ -30,19 +30,24 @@ from geometry.vec import Real, Vec3
 from gameplay.flow import FLAG_INT, Flags
 from procedural.sequence import SeqCursor, Sequence
 
-comptime CUE_SHOT = 0
-comptime CUE_ANIM = 1
-comptime CUE_SOUND = 2
-comptime CUE_SEQUENCE = 3
-comptime CUE_WAIT = 4
-comptime CUE_SET = 5
+
+enum CueKind(Equatable, ImplicitlyCopyable, Writable):
+    """What a cue of a scene does."""
+
+    case shot
+    case anim
+    case sound
+    case sequence
+    case wait
+    case set_flag
+
 
 comptime TICK_DT = Real(1.0 / 60.0)
 
 
 @fieldwise_init
 struct Cue(Copyable, Movable):
-    var kind: Int
+    var kind: CueKind
     var target: String  # shot, actor, sound, sequence or flag name
     var arg: String  # anim: the clip
     var value: Int  # anim: ticks; set: the value
@@ -87,13 +92,13 @@ def parse_scenes(text: String) raises -> List[Scene]:
         if k == "end":
             open = False
         elif k == "shot" and len(w) == 2:
-            cues.append(Cue(CUE_SHOT, String(w[1]), String(), 0, line_no))
+            cues.append(Cue(.shot, String(w[1]), String(), 0, line_no))
         elif k == "sound" and len(w) == 2:
-            cues.append(Cue(CUE_SOUND, String(w[1]), String(), 0, line_no))
+            cues.append(Cue(.sound, String(w[1]), String(), 0, line_no))
         elif k == "sequence" and len(w) == 2:
-            cues.append(Cue(CUE_SEQUENCE, String(w[1]), String(), 0, line_no))
+            cues.append(Cue(.sequence, String(w[1]), String(), 0, line_no))
         elif k == "wait" and len(w) == 1:
-            cues.append(Cue(CUE_WAIT, String(), String(), 0, line_no))
+            cues.append(Cue(.wait, String(), String(), 0, line_no))
         elif k == "anim" and len(w) == 4:
             var n: Int
             try:
@@ -102,14 +107,14 @@ def parse_scenes(text: String) raises -> List[Scene]:
                 raise Error("staging:" + String(line_no) + ": anim ticks `" + String(w[3]) + "` is not a number")
             if n <= 0:
                 raise Error("staging:" + String(line_no) + ": anim needs ticks > 0")
-            cues.append(Cue(CUE_ANIM, String(w[1]), String(w[2]), n, line_no))
+            cues.append(Cue(.anim, String(w[1]), String(w[2]), n, line_no))
         elif k == "set" and len(w) == 3:
             var v: Int
             try:
                 v = Int(String(w[2]))
             except:
                 raise Error("staging:" + String(line_no) + ": `" + String(w[2]) + "` is not a number")
-            cues.append(Cue(CUE_SET, String(w[1]), String(), v, line_no))
+            cues.append(Cue(.set_flag, String(w[1]), String(), v, line_no))
         else:
             raise Error("staging:" + String(line_no) + ": unknown cue `" + l + "`")
     if open:
@@ -140,7 +145,7 @@ struct _Seq(Copyable, Movable):
 @fieldwise_init
 struct StageEvent(Copyable, ImplicitlyCopyable, Movable):
     var cue: Int
-    var kind: Int  # CUE_SOUND or CUE_SEQUENCE
+    var kind: CueKind  # sound or sequence
     var event: Int  # the sequence's event id; 0 for a sound
     var tick: Int  # ticks since the scene started
 
@@ -238,7 +243,7 @@ struct SceneRun(Movable):
         self.actor_of = List[Int](length=n, fill=-1)
         for i in range(n):
             ref c = scene.cues[i]
-            if c.kind == CUE_SEQUENCE:
+            if c.kind == .sequence:
                 var s = stage.find_sequence(c.target)
                 if s < 0:
                     raise Error("SceneRun " + scene.name + ": line " + String(c.line) + ": no sequence " + c.target)
@@ -246,7 +251,7 @@ struct SceneRun(Movable):
                 self.cursors.append(SeqCursor(stage.seqs[s].seq))
             else:
                 self.cursors.append(SeqCursor(Sequence(Real(0))))
-            if c.kind == CUE_ANIM:
+            if c.kind == .anim:
                 self.actor_of[i] = stage.actor(c.target)
         self.scene = scene^
         self.next = 0
@@ -264,17 +269,17 @@ struct SceneRun(Movable):
     def _end_state(mut self, i: Int, mut stage: Stage, mut flags: Flags) raises:
         """Cue i's lasting effect, without its sounds or events."""
         ref c = self.scene.cues[i]
-        if c.kind == CUE_SHOT:
+        if c.kind == .shot:
             stage.shot = c.target
-        elif c.kind == CUE_ANIM:
+        elif c.kind == .anim:
             stage.clips[self.actor_of[i]] = c.arg
             stage.frames[self.actor_of[i]] = c.value
-        elif c.kind == CUE_SEQUENCE:
+        elif c.kind == .sequence:
             var s = self.seq_of[i]
             var fired = List[Int]()
             self.cursors[i].advance(stage.seqs[s].seq, stage.seqs[s].seq.length, fired)  # to the end
             stage._pose_at_cursor(s, self.cursors[i])
-        elif c.kind == CUE_SET:
+        elif c.kind == .set_flag:
             var f = flags.find(c.target)
             if f < 0:
                 f = flags.declare(c.target, FLAG_INT)
@@ -286,16 +291,16 @@ struct SceneRun(Movable):
     def _start(mut self, i: Int, mut stage: Stage, mut flags: Flags) raises:
         ref c = self.scene.cues[i]
         self.started[i] = True
-        if c.kind == CUE_ANIM:
+        if c.kind == .anim:
             stage.clips[self.actor_of[i]] = c.arg
             stage.frames[self.actor_of[i]] = 0
             self.left[i] = c.value
-        elif c.kind == CUE_SEQUENCE:
+        elif c.kind == .sequence:
             self.left[i] = stage.seqs[self.seq_of[i]].ticks
-        elif c.kind == CUE_SOUND:
-            self.events.append(StageEvent(i, CUE_SOUND, 0, self.tick_no))
+        elif c.kind == .sound:
+            self.events.append(StageEvent(i, .sound, 0, self.tick_no))
             self.ended[i] = True
-        elif c.kind == CUE_WAIT:
+        elif c.kind == .wait:
             self.ended[i] = True
         else:
             self._end_state(i, stage, flags)
@@ -304,7 +309,7 @@ struct SceneRun(Movable):
         """One tick: start the cues that may start, then advance the running ones."""
         while self.next < len(self.scene.cues):
             var i = self.next
-            if self.scene.cues[i].kind == CUE_WAIT:
+            if self.scene.cues[i].kind == .wait:
                 var busy = False
                 for j in range(i):
                     if self.started[j] and not self.ended[j]:
@@ -317,16 +322,16 @@ struct SceneRun(Movable):
             if not self.started[i] or self.ended[i]:
                 continue
             ref c = self.scene.cues[i]
-            if c.kind == CUE_ANIM:
+            if c.kind == .anim:
                 stage.frames[self.actor_of[i]] += 1
-            elif c.kind == CUE_SEQUENCE:
+            elif c.kind == .sequence:
                 var s = self.seq_of[i]
                 var fired = List[Int]()
                 var step = TICK_DT if self.left[i] > 1 else stage.seqs[s].seq.length  # the last tick lands on the end
                 self.cursors[i].advance(stage.seqs[s].seq, step, fired)
                 stage._pose_at_cursor(s, self.cursors[i])
                 for e in fired:
-                    self.events.append(StageEvent(i, CUE_SEQUENCE, e, self.tick_no))
+                    self.events.append(StageEvent(i, .sequence, e, self.tick_no))
             self.left[i] -= 1
             if self.left[i] <= 0:
                 self.ended[i] = True
@@ -342,7 +347,7 @@ struct SceneRun(Movable):
         """End the scene: every cue not yet ended applies its end state, in cue order."""
         for i in range(len(self.scene.cues)):
             if not self.ended[i]:
-                if self.scene.cues[i].kind == CUE_SOUND or self.scene.cues[i].kind == CUE_WAIT:
+                if self.scene.cues[i].kind == .sound or self.scene.cues[i].kind == .wait:
                     self.started[i] = True
                     self.ended[i] = True
                 else:

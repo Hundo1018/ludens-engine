@@ -32,9 +32,7 @@ from app.render_pass import Then
 from app.render_res import COOKIE_SIZE
 from app.shadow_pass import ShadowPass
 from app.lights import PointLight, SpotLight, DirLight, AreaLight, uniform_environment, rect_form_factor, sun_shadow_vp
-from app.photometry import (
-    Exposure, IesProfile, kelvin_rgb, baked_lookup, spot_solid_angle, UNITS_CANDELA, UNITS_LUMEN, UNITS_LUX, UNITS_NIT,
-)
+from app.photometry import Exposure, IesProfile, kelvin_rgb, baked_lookup, spot_solid_angle, LightUnit
 
 comptime W: UInt32 = 480
 comptime H: UInt32 = 270
@@ -337,16 +335,16 @@ def main() raises:
     var ev5 = Exposure.from_ev100(5.0)
     g.r.set_exposure(g.device, ev5)
     var scale = ev5.scale()
-    g.r.set_spot_lights(g.device, [SpotLight(_v(0, 4, 0), _v(0, -1, 0), 20.0, 0.6, 0.7, _v(1, 1, 1), 1000.0, units=UNITS_CANDELA)])
+    g.r.set_spot_lights(g.device, [SpotLight(_v(0, 4, 0), _v(0, -1, 0), 20.0, 0.6, 0.7, _v(1, 1, 1), 1000.0, units=LightUnit.candela)])
     g.shoot()
     near(s, g.at(0, 0), grey(1000.0 * inv_square(4.0, 20.0) / pi * scale), "spot, 1000 cd, 4 m: 62.5 lx, a white floor shows 62.5 / pi / 38.4")
     var d2 = sqrt(20.0)
     near(s, g.at(2, 0), grey(1000.0 * inv_square(d2, 20.0) * 4.0 / d2 / pi * scale), "spot, 1000 cd, 2 m off its axis: I cos / d^2")
-    g.r.set_spot_lights(g.device, [SpotLight(_v(0, 4, 0), _v(0, -1, 0), 20.0, 0.6, 0.7, _v(1, 1, 1), Float32(1000.0 * spot_solid_angle(0.6, 0.7)), units=UNITS_LUMEN)])
+    g.r.set_spot_lights(g.device, [SpotLight(_v(0, 4, 0), _v(0, -1, 0), 20.0, 0.6, 0.7, _v(1, 1, 1), Float32(1000.0 * spot_solid_angle(0.6, 0.7)), units=LightUnit.lumen)])
     g.shoot()
     near(s, g.at(0, 0), grey(1000.0 * inv_square(4.0, 20.0) / pi * scale), "spot in lumens: 1000 cd times its cone's solid angle is the same light")
     g.r.set_spot_lights(g.device, List[SpotLight]())
-    g.r.set_lights(g.device, [PointLight(_v(0, 4, 0), 20.0, _v(1, 1, 1), Float32(4.0 * pi * 1000.0), units=UNITS_LUMEN)])
+    g.r.set_lights(g.device, [PointLight(_v(0, 4, 0), 20.0, _v(1, 1, 1), Float32(4.0 * pi * 1000.0), units=LightUnit.lumen)])
     g.shoot()
     near(s, g.at(0, 0), grey(1000.0 * inv_square(4.0, 20.0) / pi * scale), "point light, 12 566 lm (1000 cd): the same")
     g.r.set_exposure(g.device, Exposure.from_ev100(6.0))
@@ -354,29 +352,29 @@ def main() raises:
     near(s, g.at(0, 0), grey(0.5 * 1000.0 * inv_square(4.0, 20.0) / pi * scale), "one EV more: half", tol=0.008)
     g.dark()
     g.r.set_exposure(g.device, Exposure())
-    g.r.set_sun(g.device, _v(0, 1, sqrt(3.0)), _v(1, 1, 1), 100000.0, units=UNITS_LUX)
+    g.r.set_sun(g.device, _v(0, 1, sqrt(3.0)), _v(1, 1, 1), 100000.0, units=LightUnit.lux)
     g.shoot()
     near(s, g.at(1, 1), grey(100000.0 / pi * Exposure().scale() * 0.5), "the sun, 100 000 lx at 30 degrees, sunny 16: 1.036 * 0.5")
     g.dark()
     g.r.set_exposure(g.device, ev5)
     var ff = rect_form_factor(1.0, 1.0, 2.0)
-    g.r.set_area_lights(g.device, [AreaLight(_v(0, 2, 0), _v(1, 0, 0), _v(0, 0, 1), _v(1, 1, 1), 30.0, units=UNITS_NIT)])
+    g.r.set_area_lights(g.device, [AreaLight(_v(0, 2, 0), _v(1, 0, 0), _v(0, 0, 1), _v(1, 1, 1), 30.0, units=LightUnit.nit)])
     g.shoot()
     near(s, g.at(0, 0), grey(30.0 * scale * ff), "area light, 30 nit, 2 x 2 m at 2 m: L * scale * the form factor")
-    g.r.set_area_lights(g.device, [AreaLight(_v(0, 2, 0), _v(1, 0, 0), _v(0, 0, 1), _v(1, 1, 1), Float32(pi * 4.0 * 30.0), units=UNITS_LUMEN)])
+    g.r.set_area_lights(g.device, [AreaLight(_v(0, 2, 0), _v(1, 0, 0), _v(0, 0, 1), _v(1, 1, 1), Float32(pi * 4.0 * 30.0), units=LightUnit.lumen)])
     g.shoot()
     near(s, g.at(0, 0), grey(30.0 * scale * ff), "area light, 377 lm over 4 m^2: 30 nit")
     var wrong = 0
     try:
-        g.r.set_lights(g.device, [PointLight(_v(0, 4, 0), 20.0, _v(1, 1, 1), 10.0, units=UNITS_LUX)])
+        g.r.set_lights(g.device, [PointLight(_v(0, 4, 0), 20.0, _v(1, 1, 1), 10.0, units=LightUnit.lux)])
     except:
         wrong += 1
     try:
-        g.r.set_dir_lights(g.device, [DirLight(_v(0, 1, 0), _v(1, 1, 1), 10.0, units=UNITS_CANDELA)])
+        g.r.set_dir_lights(g.device, [DirLight(_v(0, 1, 0), _v(1, 1, 1), 10.0, units=LightUnit.candela)])
     except:
         wrong += 1
     try:
-        g.r.set_area_lights(g.device, [AreaLight(_v(0, 2, 0), _v(1, 0, 0), _v(0, 0, 1), _v(1, 1, 1), 1.0, units=UNITS_LUX)])
+        g.r.set_area_lights(g.device, [AreaLight(_v(0, 2, 0), _v(1, 0, 0), _v(0, 0, 1), _v(1, 1, 1), 1.0, units=LightUnit.lux)])
     except:
         wrong += 1
     s.eqi(wrong, 3, "lux on a point light, candela on a directional one, lux on an area light: each raises")
@@ -427,7 +425,7 @@ def main() raises:
     s.check(bad, "an IES slot with no profile raises")
     var lm = 1200.0
     g.r.set_exposure(g.device, ev5)
-    g.r.set_lights(g.device, [PointLight(_v(0, 4, 0), 30.0, _v(1, 1, 1), Float32(lm), units=UNITS_LUMEN, ies=0)])
+    g.r.set_lights(g.device, [PointLight(_v(0, 4, 0), 30.0, _v(1, 1, 1), Float32(lm), units=LightUnit.lumen, ies=0)])
     g.shoot()
     var cd0 = lm * downlight.peak() / downlight.lumens()
     near(s, g.at(0, 0), grey(cd0 * inv_square(4.0, 30.0) / pi * scale), "1200 lm through the downlight profile: its peak is 1200 * peak / the file's flux cd")

@@ -13,7 +13,7 @@ the same id. Answers nobody asked for (a pending purchase paid later, one bought
     var b = shop.purchase("coins_100")                          # -> KIND_STORE_PURCHASE, r.purchases()
     shop.consume(token) / shop.acknowledge(token)               # -> KIND_STORE_FINISH (after the server checked the token)
     shop.subscribe("vip_monthly", offer_token)                  # an offer token from the products answer
-    shop.load_ad(AD_REWARDED, TEST_UNIT_REWARDED); shop.show_ad(AD_REWARDED)   # r.ad_event(): shown, reward, closed
+    shop.load_ad(.rewarded, TEST_UNIT_REWARDED); shop.show_ad(.rewarded)   # r.ad_event(): shown, reward, closed
     shop.sign_in(); shop.unlock("CgkI..."); shop.submit_score("CgkI...", 1200); shop.review()
     shop.share("I scored 1200", url="https://example.com/game")  # -> KIND_SHARE
     shop.notify("energy", 2 * 3600, "Energy is full", "Come back and play")   # -> KIND_NOTIFY
@@ -26,7 +26,7 @@ its events in order, and the requests with no answer (`manage_subscription`, `hi
 `ServiceStatus` says per service whether the platform has it (AVAIL_* of platform/device.mojo). It is AVAIL_UNSUPPORTED
 for a service until the game's first request to it, so a game that sells nothing never starts Play Billing or the ad
 SDK. Standard library and platform/ only."""
-from platform.ads import AD_INTERSTITIAL, AD_REWARDED, unit_ok
+from platform.ads import AdFormat, unit_ok
 from platform.achievements import MAX_NAME
 from platform.device import AVAIL_UNSUPPORTED
 from platform.packets import KIND_ADS_SHOW, KIND_LOCATION, PACKET_HEADER, REQ_INVALID, STATUS_ERROR, text_bytes
@@ -369,15 +369,13 @@ struct Services(Movable):
     def ad_consent(mut self) -> Int:
         return self._push(SVC_ADS, ADS_OP_CONSENT, String(""))
 
-    def load_ad(mut self, format: Int, unit: String) -> Int:
-        if (format != AD_INTERSTITIAL and format != AD_REWARDED) or not unit_ok(unit):
+    def load_ad(mut self, format: AdFormat, unit: String) -> Int:
+        if not unit_ok(unit):
             return self._refuse()
-        return self._push(SVC_ADS, ADS_OP_LOAD, String(format) + "\t" + unit)
+        return self._push(SVC_ADS, ADS_OP_LOAD, String(format.code()) + "\t" + unit)
 
-    def show_ad(mut self, format: Int) -> Int:
-        if format != AD_INTERSTITIAL and format != AD_REWARDED:
-            return self._refuse()
-        return self._push(SVC_ADS, ADS_OP_SHOW, String(format))
+    def show_ad(mut self, format: AdFormat) -> Int:
+        return self._push(SVC_ADS, ADS_OP_SHOW, String(format.code()))
 
     def banner(mut self, unit: String, top: Bool) -> Int:
         if not unit_ok(unit):

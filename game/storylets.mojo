@@ -26,7 +26,7 @@ game/narrative_walk.mojo."""
 from gameplay.flow import FLAG_INT, Flags
 from scheduler.rng import SplitMix64
 from game.narrative_cond import (
-    Cond, OP_EQ, OP_GE, OP_GT, OP_LE, OP_LT, OP_NE, all_hold, fnv, fnv_str, get_int, get_str, put_int, put_str,
+    Cmp, Cond, all_hold, fnv, fnv_str, get_int, get_str, put_int, put_str,
 )
 from game.narrative_walk import FlagRange
 
@@ -53,32 +53,17 @@ struct Storylet(Copyable, Movable):
         self.last = -1
 
 
-def _op(s: String) -> Int:
-    if s == "==":
-        return OP_EQ
-    if s == "!=":
-        return OP_NE
-    if s == "<":
-        return OP_LT
-    if s == "<=":
-        return OP_LE
-    if s == ">":
-        return OP_GT
-    if s == ">=":
-        return OP_GE
-    return -1
-
-
 def _parse_cond(s: String, mut flags: Flags, line_no: Int) raises -> Cond:
     var parts = s.split()
-    if len(parts) != 3 or _op(String(parts[1])) < 0:
+    var op = Cmp.parse(String(parts[1])) if len(parts) == 3 else Optional[Cmp](None)
+    guard case .some(cmp) = op else:
         raise Error("storylets:" + String(line_no) + ": a condition is `flag op number`, got `" + s + "`")
     var name = String(parts[0])
     var f = flags.find(name)
     if f < 0:
         f = flags.declare(name, FLAG_INT)
     try:
-        return Cond(f, _op(String(parts[1])), Int(String(parts[2])))
+        return Cond(f, cmp, Int(String(parts[2])))
     except:
         raise Error("storylets:" + String(line_no) + ": `" + String(parts[2]) + "` is not a number")
 

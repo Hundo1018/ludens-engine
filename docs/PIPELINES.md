@@ -30,7 +30,7 @@ exist to put different things into them.
 | part | what it adds | example (numbers are from the gallery test) |
 |---|---|---|
 | `Material` | the shading terms before they are combined (normal, light, shadow, world position per fragment), a vertex hook, blend / cull / depth-write state | `radiograph`: additive, no depth write, so surfaces behind others add up; 45198 pixels denser than one surface could make them |
-| a pass in `P` | geometry that is not in the frame | `blueprint`: a second wire pass with `DEPTH_GREATER` draws the edges behind surfaces, dashed; 2187 hidden-edge pixels next to 2115 visible ones |
+| a pass in `P` | geometry that is not in the frame | `blueprint`: a second wire pass with `DepthTest.greater` draws the edges behind surfaces, dashed; 2187 hidden-edge pixels next to 2115 visible ones |
 | `Aux[G]` | a second render of the scene with other materials | `one_bit`, `pencil_sketch`: per-pixel normals; `risograph`, `de_stijl`: unlit colour |
 | `SceneSize` | the scene itself rasterised at a fixed size | `spectrum`: 256 x 192, then 0 of 768 cells hold more than 2 colours |
 | `Stereo` | the scene from a second eye | `anaglyph`: 13539 pixels differ between the eyes |
@@ -54,7 +54,7 @@ comptime Rings = MeshPassOf[MatRings, MatSky]   # a mesh pass over a pack of mat
 ```
 
 `BODY` is the body of a WGSL function that returns the fragment colour; `s` holds the surface's terms. Optional
-members, read from the first material of the pack: `BLEND` (`BLEND_NONE / ALPHA / ADD / MULTIPLY`), `CULL`,
+members, read from the first material of the pack: `BLEND` (`BlendMode.replace / alpha / add / multiply`), `CULL`,
 `DEPTH_WRITE`, and the vertex hooks `VERT_WORLD` (moves the world position, e.g. the hull's extrusion) and `VERT_CLIP`
 (moves the clip position, e.g. `console_32bit`'s snap to a pixel grid).
 

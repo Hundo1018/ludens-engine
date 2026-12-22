@@ -11,7 +11,7 @@ game's fixed step, so a replay shows the same letters on the same tick on native
     tw.start("Hello, world.", RevealConfig())   # 40 code points a second
     tw.step(80)                                  # each fixed step: 25 ms a code point here
     var shown = tw.visible_text()                # "Hel"
-    tw.press()                                   # ADV_REVEALED: the whole line shows; a second press gives ADV_NEXT
+    tw.press()                                   # Advance.revealed: the whole line shows; a second press gives Advance.next
 
 Spaces cost no time. After a pause character the next one waits `pause_short_ms` (`, ; :` and `、，；：`) or
 `pause_long_ms` (`. ! ?`, `。！？` and `…`). `add_pause(at, ms)` and `set_speed(from_cp, percent)` add pauses and speed
@@ -30,25 +30,40 @@ than in one save slot.
 
 `DialogueView` puts the three together with a play mode:
 
-- `PLAY_MANUAL`: a press reveals the line, the next press asks for the next line.
-- `PLAY_AUTO`: once the line is shown, the next line is asked for after `auto_base_ms + auto_per_char_ms * code points`.
-- `PLAY_SKIP`: a line already in the `ReadSet` shows at once and the next is asked for after `skip_ms`; an unread line,
-  or a line followed by choices, stops skipping (the mode falls back to `PLAY_MANUAL`).
+- `PlayMode.manual`: a press reveals the line, the next press asks for the next line.
+- `PlayMode.auto_play`: once the line is shown, the next line is asked for after `auto_base_ms + auto_per_char_ms * code points`.
+- `PlayMode.skip`: a line already in the `ReadSet` shows at once and the next is asked for after `skip_ms`; an unread line,
+  or a line followed by choices, stops skipping (the mode falls back to `PlayMode.manual`).
 
-`step` and `press` return `VIEW_NEXT` when the game should advance the graph; the view marks the line read and adds it
+`step` and `press` return `ViewStep.next` when the game should advance the graph; the view marks the line read and adds it
 to the backlog when it is left. Standard library and game/rich_text.mojo."""
 from game.rich_text import RichText
 
-comptime ADV_NONE = 0
-comptime ADV_REVEALED = 1  # the press showed the rest of the line
-comptime ADV_NEXT = 2  # the line was already whole: go to the next one
 
-comptime PLAY_MANUAL = 0
-comptime PLAY_AUTO = 1
-comptime PLAY_SKIP = 2
+enum Advance(Equatable, ImplicitlyCopyable, Writable):
+    """What a press of the advance button did to the line."""
 
-comptime VIEW_NONE = 0
-comptime VIEW_NEXT = 1  # the game should advance the dialogue graph and call `show` with the next line
+    case none
+    case revealed  # the press showed the rest of the line
+    case next  # the line was already whole: go to the next one
+
+
+
+enum PlayMode(Equatable, ImplicitlyCopyable, Writable):
+    """How lines advance."""
+
+    case manual
+    case auto_play
+    case skip
+
+
+
+enum ViewStep(Equatable, ImplicitlyCopyable, Writable):
+    """What the game does after `step` or `press`."""
+
+    case none
+    case next  # the game should advance the dialogue graph and call `show` with the next line
+
 
 comptime NO_CHOICE = -1
 
@@ -227,12 +242,12 @@ struct LineReveal(Copyable, Movable):
         self.shown = len(self.ends)
         self.whole = True
 
-    def press(mut self) -> Int:
-        """The advance button: ADV_REVEALED when the line was still being revealed (it is now whole), else ADV_NEXT."""
+    def press(mut self) -> Advance:
+        """The advance button: Advance.revealed when the line was still being revealed (it is now whole), else Advance.next."""
         if self.whole:
-            return ADV_NEXT
+            return .next
         self.reveal_all()
-        return ADV_REVEALED
+        return .revealed
 
     def count(self) -> Int:
         """Code points in the line."""
@@ -436,7 +451,7 @@ struct DialogueView(Copyable, Movable):
     var backlog: Backlog
     var read: ReadSet
     var config: RevealConfig
-    var mode: Int
+    var mode: PlayMode
     var auto_base_ms: Int
     var auto_per_char_ms: Int
     var skip_ms: Int
@@ -451,7 +466,7 @@ struct DialogueView(Copyable, Movable):
         self.backlog = Backlog(backlog_capacity)
         self.read = ReadSet()
         self.config = RevealConfig()
-        self.mode = PLAY_MANUAL
+        self.mode = .manual
         self.auto_base_ms = 1000
         self.auto_per_char_ms = 50
         self.skip_ms = 50
@@ -485,11 +500,11 @@ struct DialogueView(Copyable, Movable):
         self.wait_ms = 0
 
     def _skip_check(mut self):
-        if self.mode == PLAY_SKIP:
+        if self.mode == .skip:
             if self.read.contains(self.line) and not self.has_choices:
                 self.reveal.reveal_all()
             else:
-                self.mode = PLAY_MANUAL
+                self.mode = .manual
 
     def _leave(mut self):
         self.read.mark(self.line)
@@ -507,47 +522,47 @@ struct DialogueView(Copyable, Movable):
         if self.active:
             self._leave()
 
-    def set_mode(mut self, mode: Int):
+    def set_mode(mut self, mode: PlayMode):
         self.mode = mode
         self.wait_ms = 0
-        if mode == PLAY_SKIP and self.active:
+        if mode == .skip and self.active:
             if self.read.contains(self.line) and not self.has_choices:
                 self.reveal.reveal_all()
             else:
-                self.mode = PLAY_MANUAL
+                self.mode = .manual
 
     def hold_ms(self) -> Int:
         """How long auto play keeps the current line once it is whole."""
         return self.auto_base_ms + self.auto_per_char_ms * self.reveal.count()
 
-    def step(mut self, dt_ms: Int) -> Int:
-        """One fixed step. VIEW_NEXT when auto play or skipping asks for the next line."""
+    def step(mut self, dt_ms: Int) -> ViewStep:
+        """One fixed step. ViewStep.next when auto play or skipping asks for the next line."""
         if not self.active:
-            return VIEW_NONE
+            return .none
         if not self.reveal.whole:
             self.reveal.step(dt_ms)
-            return VIEW_NONE
-        if self.has_choices or self.mode == PLAY_MANUAL:
-            return VIEW_NONE
+            return .none
+        if self.has_choices or self.mode == .manual:
+            return .none
         self.wait_ms += dt_ms
-        var limit = self.skip_ms if self.mode == PLAY_SKIP else self.hold_ms()
+        var limit = self.skip_ms if self.mode == .skip else self.hold_ms()
         if self.wait_ms >= limit:
             self._leave()
-            return VIEW_NEXT
-        return VIEW_NONE
+            return .next
+        return .none
 
-    def press(mut self) -> Int:
-        """The advance button. A press while auto or skip runs stops it (back to manual). VIEW_NEXT when the line was
+    def press(mut self) -> ViewStep:
+        """The advance button. A press while auto or skip runs stops it (back to manual). ViewStep.next when the line was
         already whole and no choices follow it."""
         if not self.active:
-            return VIEW_NONE
-        if self.mode != PLAY_MANUAL:
-            self.mode = PLAY_MANUAL
+            return .none
+        if self.mode != .manual:
+            self.mode = .manual
             self.wait_ms = 0
             if self.reveal.whole:
-                return VIEW_NONE
+                return .none
         var r = self.reveal.press()
-        if r == ADV_NEXT and not self.has_choices:
+        if r == .next and not self.has_choices:
             self._leave()
-            return VIEW_NEXT
-        return VIEW_NONE
+            return .next
+        return .none

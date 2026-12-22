@@ -7,7 +7,7 @@ in the web app (app_sprites_request)."""
 from game.camera_view import View
 from game.lights2d import Light2D
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
-from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteMeshes
+from game.sprites import Blend, DrawLayers, Sprite, SpriteMeshes
 from game.tilemap import Tile, TileLayer, TileMap, TileSet
 from geometry.trig import cos as tcos, sin as tsin
 from geometry.vec import Real, Vec3
@@ -149,7 +149,7 @@ def sprite_frame_setup(mut p: SpritePass, plain: Int, bumpy: Int) raises:
     # additive glows
     for i in range(3):
         var g = Sprite(40 + i, -6.0 + Float64(i) * 4.0, 3.0, world, plain, 2)
-        g.blend = BLEND_ADD
+        g.blend = Blend.add
         g.scale_x = 3.0
         g.scale_y = 3.0
         g.order = 2

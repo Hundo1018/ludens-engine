@@ -7,9 +7,9 @@ sprite count. Same functions as game/sprites.mojo; `main` prints for native (and
 from std.time import perf_counter_ns
 
 from game.flipbook import Flipbook
-from game.sprite_atlas import ANIM_LOOP, ANIM_PING_PONG, AtlasAnim, AtlasFrame, SpriteAtlas
-from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteBatch, ids_hash
-from game.tilemap import AUTOTILE_4, Tile, TileLayer, TileMap, TileSet, autotile, build_scene
+from game.sprite_atlas import AnimMode, AtlasAnim, AtlasFrame, SpriteAtlas
+from game.sprites import Blend, DrawLayers, Sprite, SpriteBatch, ids_hash
+from game.tilemap import AutoTile, Tile, TileLayer, TileMap, TileSet, autotile, build_scene
 from ui.testing import STREAM_VALUES, ParityStream
 
 comptime N = 10000
@@ -20,8 +20,8 @@ def atlas(cells: Int, size: Int) -> SpriteAtlas:
     var fr = List[Int]()
     for i in range(cells):
         fr.append(a.add_frame("f" + String(i), AtlasFrame(i * size, 0, size, size, size // 2, size, 50 + 25 * (i % 3))))
-    a.anims.append(AtlasAnim("loop", ANIM_LOOP, fr.copy()))
-    a.anims.append(AtlasAnim("pp", ANIM_PING_PONG, fr^))
+    a.anims.append(AtlasAnim("loop", AnimMode.loop, fr.copy()))
+    a.anims.append(AtlasAnim("pp", AnimMode.ping_pong, fr^))
     return a^
 
 
@@ -37,7 +37,7 @@ def scene() -> List[Sprite]:
         var sp_i = Sprite((i * 7919) % N, x, y, layer, (r >> 7) % 2, 0, (r >> 9) % 3)
         sp_i.flip_x = (r >> 3) % 2 == 1
         sp_i.angle = Float64((r >> 5) % 8) * 0.25
-        sp_i.blend = BLEND_ADD if layer == 2 and (r >> 11) % 2 == 1 else 0
+        sp_i.blend = Blend.add if layer == 2 and (r >> 11) % 2 == 1 else Blend.alpha
         sp_i.a = Float32((r >> 13) % 256) / 255.0
         sp.append(sp_i)
     return sp^
@@ -47,7 +47,7 @@ def tiles(a: SpriteAtlas, layers: DrawLayers) raises -> TileMap:
     """Frames f0..f7 as 16-mask autotiles of terrain 1 (masks 0..7, then 8..15 reuse f0..f7)."""
     var ts = TileSet(16, 16)
     for m in range(16):
-        _ = ts.add(Tile("f" + String(m % 8), 1, AUTOTILE_4, m))
+        _ = ts.add(Tile("f" + String(m % 8), 1, AutoTile.four, m))
     ts.bind(0, a)
     var map = TileMap(ts^)
     var ground = TileLayer("ground", 128, 64, layers.index("world"), 0)

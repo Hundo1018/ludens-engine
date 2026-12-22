@@ -2,7 +2,7 @@
 purchase states, consume versus acknowledge, the refusals, the order of an ad's show events, and MemoryReview.
 
 Standard library only: `pixi run -e wasm test-transport` builds and runs it with the other platform tests."""
-from platform.ads import AD_BANNER, AD_INTERSTITIAL, AD_REWARDED, CONSENT_NOT_REQUIRED, MemoryAds, TEST_UNIT_INTERSTITIAL, TEST_UNIT_REWARDED
+from platform.ads import AdFormat, MemoryAds, TEST_UNIT_INTERSTITIAL, TEST_UNIT_REWARDED
 from platform.packets import (
     KIND_ADS_CONSENT,
     KIND_ADS_LOAD,
@@ -20,17 +20,8 @@ from platform.packets import (
 )
 from platform.review import MemoryReview
 from platform.store import (
-    MemoryStore,
-    PURCHASE_PENDING,
-    PURCHASE_PURCHASED,
-    STATUS_CANCELLED,
-    STATUS_OWNED,
-    STATUS_PENDING,
-    SUB_REPLACE_DEFERRED,
-    SUB_REPLACE_WITH_TIME_PRORATION,
-    parse_products,
-    parse_purchases,
-    product_id_ok,
+    MemoryStore, PurchaseState, STATUS_CANCELLED, STATUS_OWNED, STATUS_PENDING, SUB_REPLACE_DEFERRED,
+    SUB_REPLACE_WITH_TIME_PRORATION, parse_products, parse_purchases, product_id_ok,
 )
 
 
@@ -126,7 +117,7 @@ def main() raises:
     g = next_store(s, buf)
     var bought = parse_purchases(g.text())
     c.check(g.is_(KIND_STORE_PURCHASE, 4, STATUS_OK) and len(bought) == 1, "purchase ok with one purchase line")
-    c.check(len(bought) == 1 and bought[0].state == PURCHASE_PURCHASED and not bought[0].acknowledged and bought[0].token.byte_length() > 0, "purchased, not acknowledged, a token")
+    c.check(len(bought) == 1 and bought[0].state == PurchaseState.purchased and not bought[0].acknowledged and bought[0].token.byte_length() > 0, "purchased, not acknowledged, a token")
     _ = s.purchase(5, "coins_100")
     g = next_store(s, buf)
     c.check(g.is_(KIND_STORE_PURCHASE, 5, STATUS_OWNED), "bought again before consuming: STATUS_OWNED")
@@ -169,13 +160,13 @@ def main() raises:
     _ = t.purchase(22, "gem")
     g = next_store(t, buf)
     var pend = parse_purchases(g.text())
-    c.check(g.is_(KIND_STORE_PURCHASE, 22, STATUS_PENDING) and len(pend) == 1 and pend[0].state == PURCHASE_PENDING, "pending")
+    c.check(g.is_(KIND_STORE_PURCHASE, 22, STATUS_PENDING) and len(pend) == 1 and pend[0].state == PurchaseState.pending, "pending")
     _ = t.finish(23, pend[0].token, True)
     c.check(next_store(t, buf).is_(KIND_STORE_FINISH, 23, STATUS_ERROR), "a pending purchase cannot be finished")
     c.check(t.complete_pending() == 1, "one pending purchase paid")
     g = next_store(t, buf)
     var paid = parse_purchases(g.text())
-    c.check(g.is_(KIND_STORE_PURCHASE, 0, STATUS_OK) and len(paid) == 1 and paid[0].state == PURCHASE_PURCHASED, "it arrives as an id 0 purchase, purchased")
+    c.check(g.is_(KIND_STORE_PURCHASE, 0, STATUS_OK) and len(paid) == 1 and paid[0].state == PurchaseState.purchased, "it arrives as an id 0 purchase, purchased")
 
     print("subscriptions")
     var u = MemoryStore()
@@ -232,29 +223,29 @@ def main() raises:
     var a = MemoryAds()
     _ = a.consent(30)
     g = next_ads(a, buf)
-    c.check(g.is_(KIND_ADS_CONSENT, 30, STATUS_OK) and g.text() == "1\t" + String(CONSENT_NOT_REQUIRED), "consent: may request, not required")
-    _ = a.show(31, AD_INTERSTITIAL)
+    c.check(g.is_(KIND_ADS_CONSENT, 30, STATUS_OK) and g.text() == "1\t1", "consent: may request, not required")
+    _ = a.show(31, AdFormat.interstitial)
     g = next_ads(a, buf)
     c.check(g.is_(KIND_ADS_SHOW, 31, STATUS_ERROR) and g.text() == "not loaded", "show before load: not loaded")
-    _ = a.load(32, AD_INTERSTITIAL, TEST_UNIT_INTERSTITIAL)
+    _ = a.load(32, AdFormat.interstitial, TEST_UNIT_INTERSTITIAL)
     c.check(next_ads(a, buf).is_(KIND_ADS_LOAD, 32, STATUS_OK), "interstitial loaded")
-    _ = a.show(33, AD_INTERSTITIAL)
+    _ = a.show(33, AdFormat.interstitial)
     var e1 = next_ads(a, buf).text()
     var e2 = next_ads(a, buf).text()
     c.check(e1 == "shown" and e2 == "closed", "interstitial: shown, closed (" + e1 + ", " + e2 + ")")
-    _ = a.show(34, AD_INTERSTITIAL)
+    _ = a.show(34, AdFormat.interstitial)
     c.check(next_ads(a, buf).is_(KIND_ADS_SHOW, 34, STATUS_ERROR), "used up after one show")
-    _ = a.load(35, AD_REWARDED, TEST_UNIT_REWARDED)
+    _ = a.load(35, AdFormat.rewarded, TEST_UNIT_REWARDED)
     _ = next_ads(a, buf)
-    _ = a.show(36, AD_REWARDED)
+    _ = a.show(36, AdFormat.rewarded)
     var r1 = next_ads(a, buf).text()
     var r2 = next_ads(a, buf)
     var r3 = next_ads(a, buf).text()
     c.check(r1 == "shown" and r2.is_(KIND_ADS_SHOW, 36, STATUS_OK) and r2.text() == "reward\t10\tcoins" and r3 == "closed", "rewarded: shown, reward 10 coins, closed")
     a.fail_next()
-    _ = a.load(37, AD_REWARDED, TEST_UNIT_REWARDED)
+    _ = a.load(37, AdFormat.rewarded, TEST_UNIT_REWARDED)
     c.check(next_ads(a, buf).is_(KIND_ADS_LOAD, 37, STATUS_ERROR), "a failed load is an error")
-    c.check(a.load(38, AD_BANNER, TEST_UNIT_INTERSTITIAL) == REQ_INVALID and a.load(38, AD_REWARDED, "") == REQ_INVALID, "load refuses the banner format and an empty unit")
+    c.check(a.load(38, AdFormat.rewarded, "") == REQ_INVALID, "load refuses an empty unit")
     c.check(a.banner(39, TEST_UNIT_INTERSTITIAL, False) == REQ_QUEUED and a.banner_shown, "banner shown")
     a.hide_banner()
     c.check(not a.banner_shown, "banner hidden")

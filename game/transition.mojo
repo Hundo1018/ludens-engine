@@ -3,21 +3,21 @@ circle wipe. This module keeps the progress and is the CPU model of the post sta
 tests/transition_native.mojo compares with it pixel by pixel.
 
     var tr = Transition()
-    tr.begin(TRANSITION_FADE_OUT, 400)           # 400 ms to black
+    tr.begin(TransitionKind.fade_out, 400)           # 400 ms to black
     ... every frame: tr.step(dt_ms)
-    if tr.done(): load the next level, then tr.begin(TRANSITION_FADE_IN, 400)
+    if tr.done(): load the next level, then tr.begin(TransitionKind.fade_in, 400)
     # GameMode.transition() returns tr.uniforms(); the host applies it when its pipeline has TransitionPost
 
 Kinds and what a pixel becomes at progress p (0 .. 1, linear in time; ease it with `eased` or core tweens if wanted):
 
 | kind | pixel |
 |---|---|
-| `TRANSITION_NONE` | the frame unchanged |
-| `TRANSITION_FADE_OUT` | mix(frame, colour, p) |
-| `TRANSITION_FADE_IN` | mix(colour, frame, p) |
-| `TRANSITION_CROSS` | mix(prev, frame, a): `prev` is the stage's own output a frame ago, `a = (p - p_last) / (1 - p_last)`, so a still new scene shows exactly mix(old frame, new frame, p) |
-| `TRANSITION_WIPE` | the new frame where `dot(uv - 0.5, dir)` normalised to 0 .. 1 is below p, else `prev` (the old frame, never overwritten) |
-| `TRANSITION_CIRCLE` | the new frame within p times the half-diagonal (in pixels) of the centre, else `prev` |
+| `TransitionKind.none` | the frame unchanged |
+| `TransitionKind.fade_out` | mix(frame, colour, p) |
+| `TransitionKind.fade_in` | mix(colour, frame, p) |
+| `TransitionKind.cross` | mix(prev, frame, a): `prev` is the stage's own output a frame ago, `a = (p - p_last) / (1 - p_last)`, so a still new scene shows exactly mix(old frame, new frame, p) |
+| `TransitionKind.wipe` | the new frame where `dot(uv - 0.5, dir)` normalised to 0 .. 1 is below p, else `prev` (the old frame, never overwritten) |
+| `TransitionKind.circle` | the new frame within p times the half-diagonal (in pixels) of the centre, else `prev` |
 
 Reduced motion (`Access.reduce_motion`): `Transition.uniforms(reduce_motion)` sends a wipe or circle as a cross-fade of the
 same progress, so only fades are shown. The host also passes every frame's uniforms through `for_access`, so a game that
@@ -26,16 +26,54 @@ forgets still shows no moving edge (the old frame is held, then the new one cut 
 from std.math import cos, sin, sqrt
 from game.access_filters import Rgb
 
-comptime TRANSITION_NONE = 0
-comptime TRANSITION_FADE_OUT = 1
-comptime TRANSITION_FADE_IN = 2
-comptime TRANSITION_CROSS = 3
-comptime TRANSITION_WIPE = 4
-comptime TRANSITION_CIRCLE = 5
+
+enum TransitionKind(Equatable, ImplicitlyCopyable, Writable):
+    """The stage's effect; `code()` is what its shader reads."""
+
+    case none
+    case fade_out
+    case fade_in
+    case cross
+    case wipe
+    case circle
+
+    def code(self) -> Int:
+        match self:
+            case .none:
+                return 0
+            case .fade_out:
+                return 1
+            case .fade_in:
+                return 2
+            case .cross:
+                return 3
+            case .wipe:
+                return 4
+            case .circle:
+                return 5
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .none
+            case 1:
+                return .fade_out
+            case 2:
+                return .fade_in
+            case 3:
+                return .cross
+            case 4:
+                return .wipe
+            case 5:
+                return .circle
+            case _:
+                raise Error(String("transition ", code))
+
 
 
 struct Transition(Copyable, Movable):
-    var kind: Int
+    var kind: TransitionKind
     var duration_ms: Float32
     var elapsed_ms: Float32
     var color: Rgb
@@ -44,7 +82,7 @@ struct Transition(Copyable, Movable):
     var shown_p: Float32
 
     def __init__(out self):
-        self.kind = TRANSITION_NONE
+        self.kind = .none
         self.duration_ms = 0
         self.elapsed_ms = 0
         self.color = Rgb(0, 0, 0, 1)
@@ -52,10 +90,8 @@ struct Transition(Copyable, Movable):
         self.last_p = 0
         self.shown_p = 0
 
-    def begin(mut self, kind: Int, duration_ms: Float32, color: Rgb = Rgb(0, 0, 0, 1), angle: Float32 = 0) raises:
+    def begin(mut self, kind: TransitionKind, duration_ms: Float32, color: Rgb = Rgb(0, 0, 0, 1), angle: Float32 = 0) raises:
         """Start `kind` lasting `duration_ms` (0 = at once)."""
-        if kind < TRANSITION_NONE or kind > TRANSITION_CIRCLE:
-            raise Error("Transition.begin: unknown kind " + String(kind))
         if duration_ms < 0:
             raise Error("Transition.begin: duration must be >= 0")
         self.kind = kind
@@ -67,12 +103,12 @@ struct Transition(Copyable, Movable):
         self.shown_p = 0
 
     def step(mut self, dt_ms: Float32):
-        if self.kind == TRANSITION_NONE:
+        if self.kind == .none:
             return
         self.elapsed_ms += dt_ms
 
     def progress(self) -> Float32:
-        if self.kind == TRANSITION_NONE:
+        if self.kind == .none:
             return 0
         if self.duration_ms <= 0:
             return 1
@@ -80,14 +116,14 @@ struct Transition(Copyable, Movable):
         return Float32(0) if p < 0 else (Float32(1) if p > 1 else p)
 
     def done(self) -> Bool:
-        return self.kind != TRANSITION_NONE and self.progress() >= 1
+        return self.kind != .none and self.progress() >= 1
 
     def active(self) -> Bool:
-        return self.kind != TRANSITION_NONE and not (self.done() and self.kind != TRANSITION_FADE_OUT)
+        return self.kind != .none and not (self.done() and self.kind != .fade_out)
 
     def end(mut self):
         """Back to no transition (after a fade-in or a cross-fade has finished). A finished fade-out stays on its colour until this."""
-        self.kind = TRANSITION_NONE
+        self.kind = .none
 
     def uniforms(mut self, reduce_motion: Bool = False) -> SIMD[DType.float32, 8]:
         """What the stage reads, for this frame: kind, progress, the cross-fade's step, unused, colour rgb, angle. Call once a
@@ -95,13 +131,13 @@ struct Transition(Copyable, Movable):
         var p = self.progress()
         var a = Float32(1)
         var k = self.kind
-        if reduce_motion and (k == TRANSITION_WIPE or k == TRANSITION_CIRCLE):
-            k = TRANSITION_CROSS
-        if k == TRANSITION_CROSS:
+        if reduce_motion and (k == .wipe or k == .circle):
+            k = .cross
+        if k == .cross:
             a = step_alpha(self.last_p, p)
             self.last_p = p
         self.shown_p = p
-        return SIMD[DType.float32, 8](Float32(k), p, a, 0, self.color[0], self.color[1], self.color[2], self.angle)
+        return SIMD[DType.float32, 8](Float32(k.code()), p, a, 0, self.color[0], self.color[1], self.color[2], self.angle)
 
 
 def step_alpha(last_p: Float32, p: Float32) -> Float32:
@@ -123,10 +159,10 @@ def for_access(u: SIMD[DType.float32, 8], reduce_motion: Bool) -> SIMD[DType.flo
     if not reduce_motion:
         return u
     var k = Int(u[0] + 0.5)
-    if k != TRANSITION_WIPE and k != TRANSITION_CIRCLE:
+    if k != TransitionKind.wipe.code() and k != TransitionKind.circle.code():
         return u
     var out = u
-    out[0] = Float32(TRANSITION_CROSS)
+    out[0] = Float32(TransitionKind.cross.code())
     out[2] = Float32(1) if u[1] >= 1 else Float32(0)
     return out
 
@@ -154,17 +190,17 @@ def circle_covered(p: Float32, px: Float32, py: Float32, w: Float32, h: Float32)
 
 def transition_pixel(u: SIMD[DType.float32, 8], px: Float32, py: Float32, w: Float32, h: Float32, frame: Rgb, prev: Rgb) -> Rgb:
     """The stage's output for one pixel centre (px, py) of a w x h frame: the CPU model of TransitionStyle's WGSL."""
-    var k = Int(u[0] + 0.5)
     var p = u[1]
     var col = Rgb(u[4], u[5], u[6], 1)
-    if k == TRANSITION_FADE_OUT:
+    var k = Int(u[0] + 0.5)
+    if k == TransitionKind.fade_out.code():
         return _mix(frame, col, p)
-    if k == TRANSITION_FADE_IN:
+    if k == TransitionKind.fade_in.code():
         return _mix(col, frame, p)
-    if k == TRANSITION_CROSS:
+    if k == TransitionKind.cross.code():
         return _mix(prev, frame, u[2])
-    if k == TRANSITION_WIPE:
+    if k == TransitionKind.wipe.code():
         return frame if wipe_covered(u[7], p, px / w, py / h) else prev
-    if k == TRANSITION_CIRCLE:
+    if k == TransitionKind.circle.code():
         return frame if circle_covered(p, px, py, w, h) else prev
     return frame

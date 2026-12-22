@@ -27,8 +27,8 @@ in a later one:
                            `finish(..., consume=False)` like any purchase that is not consumed
     manage(product)        opens the store's page where the player cancels or changes the subscription (no result)
 
-A purchase line is `product \\t token \\t order \\t state \\t acknowledged \\t auto_renewing` (state PURCHASE_PURCHASED or
-PURCHASE_PENDING; acknowledged and auto_renewing 0 or 1; auto_renewing is 1 only for a subscription the player has not
+A purchase line is `product \\t token \\t order \\t state \\t acknowledged \\t auto_renewing` (state 1 purchased,
+2 pending; acknowledged and auto_renewing 0 or 1; auto_renewing is 1 only for a subscription the player has not
 cancelled). The client does not know when a subscription ends: a cancelled one stays owned until the period it paid for
 is over, then leaves `owned`; the game server reads the expiry with the Developer API `purchases.subscriptionsv2.get`. The token is what a game server checks with the store before granting anything paid for
 (Google Play Developer API `purchases.products.get`): the client's word alone can be forged. Purchases that complete
@@ -54,9 +54,6 @@ from platform.packets import (
 comptime STATUS_CANCELLED = 3
 comptime STATUS_PENDING = 4
 comptime STATUS_OWNED = 5
-
-comptime PURCHASE_PURCHASED = 1
-comptime PURCHASE_PENDING = 2
 
 comptime MAX_PRODUCT_ID = 128
 comptime MAX_PRODUCTS = 64
@@ -185,15 +182,37 @@ def product_line(c: Product) -> String:
     return line
 
 
+enum PurchaseState(Equatable, ImplicitlyCopyable, Writable):
+    """Whether the money has arrived. Deliver only `purchased`."""
+
+    case purchased
+    case pending  # cash or a slow card: the store reports it again when it is paid
+    case unspecified  # a number this build does not know
+
+    def code(self) -> Int:
+        """The number in a purchase line (Google Play's)."""
+        match self:
+            case .purchased:
+                return 1
+            case .pending:
+                return 2
+            case .unspecified:
+                return 0
+
+    @staticmethod
+    def from_code(code: Int) -> PurchaseState:
+        return PurchaseState.purchased if code == 1 else PurchaseState.pending if code == 2 else PurchaseState.unspecified
+
+
 struct Purchase(Copyable, Movable):
     var product: String
     var token: String
     var order: String
-    var state: Int
+    var state: PurchaseState
     var acknowledged: Bool
     var auto_renewing: Bool
 
-    def __init__(out self, product: String, token: String, order: String, state: Int, acknowledged: Bool, auto_renewing: Bool = False):
+    def __init__(out self, product: String, token: String, order: String, state: PurchaseState, acknowledged: Bool, auto_renewing: Bool = False):
         self.product = product
         self.token = token
         self.order = order
@@ -239,13 +258,13 @@ def parse_purchases(text: String) -> List[Purchase]:
     for line in text.split("\n"):
         var f = _fields(line)
         if len(f) >= 5:
-            out.append(Purchase(f[0], f[1], f[2], _int(f[3]), f[4] == "1", len(f) >= 6 and f[5] == "1"))
+            out.append(Purchase(f[0], f[1], f[2], PurchaseState.from_code(_int(f[3])), f[4] == "1", len(f) >= 6 and f[5] == "1"))
     return out^
 
 
 def purchase_line(p: Purchase) -> String:
     return (
-        p.product + "\t" + p.token + "\t" + p.order + "\t" + String(p.state) + "\t" + ("1" if p.acknowledged else "0") + "\t"
+        p.product + "\t" + p.token + "\t" + p.order + "\t" + String(p.state.code()) + "\t" + ("1" if p.acknowledged else "0") + "\t"
         + ("1" if p.auto_renewing else "0")
     )
 
@@ -314,8 +333,8 @@ struct MemoryStore(Store):
         """Pay every pending purchase: each arrives as an id 0 KIND_STORE_PURCHASE packet. Returns how many."""
         var n = 0
         for i in range(len(self._owned)):
-            if self._owned[i].state == PURCHASE_PENDING:
-                self._owned[i].state = PURCHASE_PURCHASED
+            if self._owned[i].state == PurchaseState.pending:
+                self._owned[i].state = PurchaseState.purchased
                 _ = self._q.push(packet(KIND_STORE_PURCHASE, 0, STATUS_OK, text_bytes(purchase_line(self._owned[i]))))
                 n += 1
         return n
@@ -363,7 +382,7 @@ struct MemoryStore(Store):
             var why = "USER_CANCELED" if status == STATUS_CANCELLED else "ERROR"
             return self._q.push(packet(KIND_STORE_PURCHASE, id, status, text_bytes(why)))
         self._tokens += 1
-        var state = PURCHASE_PENDING if status == STATUS_PENDING else PURCHASE_PURCHASED
+        var state = PurchaseState.pending if status == STATUS_PENDING else PurchaseState.purchased
         var p = Purchase(product, "mem-" + String(self._tokens), "MEM." + String(self._tokens), state, False, subscription)
         self._owned.append(p.copy())
         return self._q.push(packet(KIND_STORE_PURCHASE, id, status, text_bytes(purchase_line(p))))
@@ -398,7 +417,7 @@ struct MemoryStore(Store):
         if token.byte_length() == 0 or not text_ok(token):
             return REQ_INVALID
         for i in range(len(self._owned)):
-            if self._owned[i].token == token and self._owned[i].state == PURCHASE_PURCHASED:
+            if self._owned[i].token == token and self._owned[i].state == PurchaseState.purchased:
                 var j = self._find(self._owned[i].product)
                 if consume and j >= 0 and self._consumable[j]:
                     _ = self._owned.pop(i)

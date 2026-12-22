@@ -50,7 +50,7 @@ Standard library, ludens-core gameplay/flow.mojo, game/intent.mojo, game/game_in
 ui/gesture.mojo."""
 from std.math import isfinite, pi
 
-from game.action_map import KIND_LOOK
+from game.action_map import ActionKind
 from game.game_input import GameInput
 from game.intent import Intent
 from gameplay.flow import FlowStack, TICK_SIM
@@ -289,7 +289,7 @@ struct InputLatch(Copyable, Movable):
     var released: List[Bool]
     var press_ms: List[Float64]  # the first waiting press's ms into its frame's window; -1 = none
     var presses: List[Int]  # presses waiting, counted (a mash faster than the tick rate)
-    var look_x: List[Float64]  # summed look deltas (KIND_LOOK) no tick has taken
+    var look_x: List[Float64]  # summed look deltas (ActionKind.look) no tick has taken
     var look_y: List[Float64]
     var p_pressed: Bool  # the pointer's waiting edges
     var p_released: Bool
@@ -346,7 +346,7 @@ struct InputLatch(Copyable, Movable):
             presses.append((self.presses[j] if j >= 0 else 0) + (1 if a.pressed else 0))
             var lx = self.look_x[j] if j >= 0 else 0.0
             var ly = self.look_y[j] if j >= 0 else 0.0
-            if a.kind == KIND_LOOK:
+            if a.kind == ActionKind.look:
                 lx += a.x
                 ly += a.y
             look_x.append(lx)
@@ -390,7 +390,7 @@ struct InputLatch(Copyable, Movable):
             out.actions[i].released = self.released[i]
             out.actions[i].press_ms = self.press_ms[i] if self.pressed[i] else -1.0
             out.actions[i].presses = self.presses[i]
-            if out.actions[i].kind == KIND_LOOK:
+            if out.actions[i].kind == ActionKind.look:
                 out.actions[i].x = self.look_x[i]
                 out.actions[i].y = self.look_y[i]
                 out.actions[i].down = self.look_x[i] != 0.0 or self.look_y[i] != 0.0

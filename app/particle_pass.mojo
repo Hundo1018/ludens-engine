@@ -34,7 +34,7 @@ from wgpu.bind_group import BindGroup
 from wgpu.render_pass import FrameRenderPass
 from app.mesh_data import MeshRegistry
 from app.gpu_mesh import GpuMeshCache, cam_floats
-from app.gpu_blend import pulled_pipeline, BLEND_ALPHA, BLEND_ADD, DEPTH_LESS_EQUAL
+from app.gpu_blend import pulled_pipeline, BlendMode, DepthTest
 from app.render_res import RenderResources, RenderCaps
 from app.render_pass import RenderPass
 from app.textures import TextureArray
@@ -146,10 +146,10 @@ struct ParticlePass(RenderPass):
         var bgl = device.create_bind_group_layout(entries)
         var layout = device.create_pipeline_layout(bgl, "particles_layout")
         self.alpha_pipeline = pulled_pipeline(
-            device, alpha_shader, layout, color_format, depth_format, 4, BLEND_ALPHA, 0, False, DEPTH_LESS_EQUAL, samples,
+            device, alpha_shader, layout, color_format, depth_format, .triangles, BlendMode.alpha, .none, False, DepthTest.less_equal, samples,
         )
         self.add_pipeline = pulled_pipeline(
-            device, add_shader, layout, color_format, depth_format, 4, BLEND_ADD, 0, False, DEPTH_LESS_EQUAL, samples,
+            device, add_shader, layout, color_format, depth_format, .triangles, BlendMode.add, .none, False, DepthTest.less_equal, samples,
         )
         self.buffer = device.create_buffer(
             UInt64((5 + 3 * PARTICLE_RECORDS) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="particles",

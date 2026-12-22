@@ -6,7 +6,7 @@ standard mapping: A, B, X, Y ...), `input.vpad.b0` (the on-screen button's own l
 `prompt_text(map, loc, action, slot, device)` is the HUD's query: the name of the control that does `action` on `device`, "" when
 that device has no binding for it. A layout label from the shell (`ActionMap.key_labels`, "KeyW=Z" pairs filled from
 `navigator.keyboard.getLayoutMap()`) replaces the position name, so an AZERTY player sees Z where the key is at W's place."""
-from game.action_map import ActionMap, DEV_KEY, key_name
+from game.action_map import ActionMap, InputDevice, Slot, key_name
 from ui.loc import Localizer, PLURAL_ONE_OTHER, PLURAL_OTHER, StringTable
 
 
@@ -68,16 +68,16 @@ def input_localizer() -> Localizer:
     return loc^
 
 
-def prompt_text(map: ActionMap, mut loc: Localizer, action: String, slot: Int, device: Int) -> String:
+def prompt_text(map: ActionMap, mut loc: Localizer, action: String, slot: Slot, device: InputDevice) -> String:
     var key = map.prompt_source(action, slot, device)
     if key.byte_length() == 0:
         return ""
-    if device == DEV_KEY:
+    if device == InputDevice.key:
         # the first binding of the slot on the keyboard names the position; a layout label may rename it
         var ai = map.index(action)
         for s in range(len(map.actions[ai].bindings)):
             var sb = map.actions[ai].bindings[s]
-            if sb.slot == slot and sb.b.device == DEV_KEY:
+            if sb.slot == slot and sb.b.device == InputDevice.key:
                 var pos = key_name(sb.b.code)
                 for i in range(len(map.key_labels)):
                     var eq = map.key_labels[i].find("=").or_else(-1)

@@ -31,8 +31,8 @@ MUTATIONS = {
     "sort-near-first": ("game/particles.mojo", "if key[ia] > key[ib] or (key[ia] == key[ib] and ia < ib):", "if key[ia] < key[ib] or (key[ia] == key[ib] and ia < ib):", "particles", "alpha particles are packed near to far"),
     "frame-index-fixed": ("game/particles.mojo", "var frame = min(Int(t * Float64(cols * rows)), cols * rows - 1)", "var frame = 0", "particles", "the flipbook never advances"),
     "sort-near-first-gpu": ("game/particles.mojo", "if key[ia] > key[ib] or (key[ia] == key[ib] and ia < ib):", "if key[ia] < key[ib] or (key[ia] == key[ib] and ia < ib):", "particles_native", "alpha particles are drawn near to far"),
-    "depth-test-off": ("app/particle_pass.mojo", "device, alpha_shader, layout, color_format, depth_format, 4, BLEND_ALPHA, 0, False, DEPTH_LESS_EQUAL,", "device, alpha_shader, layout, color_format, depth_format, 4, BLEND_ALPHA, 0, False, 8,", "particles_native", "alpha particles ignore the depth buffer"),
-    "additive-as-alpha": ("app/particle_pass.mojo", "device, add_shader, layout, color_format, depth_format, 4, BLEND_ADD, 0, False, DEPTH_LESS_EQUAL,", "device, add_shader, layout, color_format, depth_format, 4, BLEND_ALPHA, 0, False, DEPTH_LESS_EQUAL,", "particles_native", "the additive pipeline blends as alpha"),
+    "depth-test-off": ("app/particle_pass.mojo", "device, alpha_shader, layout, color_format, depth_format, .triangles, BlendMode.alpha, .none, False, DepthTest.less_equal,", "device, alpha_shader, layout, color_format, depth_format, .triangles, BlendMode.alpha, .none, False, DepthTest.always,", "particles_native", "alpha particles ignore the depth buffer"),
+    "additive-as-alpha": ("app/particle_pass.mojo", "device, add_shader, layout, color_format, depth_format, .triangles, BlendMode.add, .none, False, DepthTest.less_equal,", "device, add_shader, layout, color_format, depth_format, .triangles, BlendMode.alpha, .none, False, DepthTest.less_equal,", "particles_native", "the additive pipeline blends as alpha"),
 }
 
 

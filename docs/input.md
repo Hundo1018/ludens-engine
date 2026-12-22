@@ -235,8 +235,8 @@ Every button action with `buffer_ms` now has its own buffer in the map: a press 
 
 ## Prompts
 
-`prompt_text(map, loc, action, slot, device)` returns the name of the control that does the action on a device (`DEV_KEY`, `DEV_MOUSE`,
-`DEV_PAD`, `DEV_VPAD`), "" when that device has none. Names come from `input_localizer()` (en and zh-TW; keys such as `input.key.space`,
+`prompt_text(map, loc, action, slot, device)` returns the name of the control that does the action on a device (`InputDevice.key`, `InputDevice.mouse`,
+`InputDevice.pad`, `InputDevice.vpad`), "" when that device has none. Names come from `input_localizer()` (en and zh-TW; keys such as `input.key.space`,
 `input.pad.b0`). The shell can fill `ActionMap.key_labels` with `"KeyW=Z"` pairs (from `navigator.keyboard.getLayoutMap()`) so an
 AZERTY player sees Z; the shell does not do that yet.
 

@@ -7,7 +7,7 @@ from std.memory import Layout, alloc
 from os_router import OsRouter
 from game_services import GameServiceHost
 from game.services import ServiceResult, ServiceStatus, Services
-from platform.ads import AD_REWARDED, TEST_UNIT_REWARDED
+from platform.ads import AdFormat, TEST_UNIT_REWARDED
 from platform.packets import (
     KIND_ADS_LOAD,
     KIND_ADS_SHOW,
@@ -111,7 +111,7 @@ struct ShopGame(Movable):
                         self.yearly = p.offer_token
             elif r.kind == KIND_STORE_PURCHASE or r.kind == KIND_STORE_OWNED:
                 for p in r.purchases():
-                    if p.state != 1:
+                    if p.state != .purchased:
                         continue
                     if p.product == "coins_100":
                         self.coins += 100
@@ -122,7 +122,7 @@ struct ShopGame(Movable):
                         if not p.acknowledged:
                             _ = self.svc.acknowledge(p.token)
             elif r.kind == KIND_ADS_LOAD:
-                _ = self.svc.show_ad(AD_REWARDED)
+                _ = self.svc.show_ad(AdFormat.rewarded)
             elif r.kind == KIND_ADS_SHOW:
                 self.ad_events += r.ad_event() + ","
                 self.coins += r.reward()
@@ -159,7 +159,7 @@ struct ShopGame(Movable):
             _ = self.svc.owned()
         elif action == ACT_REWARDED_AD:
             _ = self.svc.ad_consent()
-            _ = self.svc.load_ad(AD_REWARDED, TEST_UNIT_REWARDED)
+            _ = self.svc.load_ad(AdFormat.rewarded, TEST_UNIT_REWARDED)
         elif action == ACT_PLAY_GAMES:
             _ = self.svc.sign_in()
             _ = self.svc.unlock("CgkI_first_win")

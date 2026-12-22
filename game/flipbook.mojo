@@ -8,13 +8,13 @@ integer arithmetic only: elapsed time in units of 1 / (1000 * tick_hz) s is `tic
     fb.tick()                    # once per fixed step
     sprite.frame = fb.frame()    # the atlas frame index to draw
 """
-from game.sprite_atlas import ANIM_LOOP, ANIM_ONCE, ANIM_PING_PONG, AtlasAnim, SpriteAtlas
+from game.sprite_atlas import AnimMode, AtlasAnim, SpriteAtlas
 
 
 struct Flipbook(Copyable, Movable):
     var frames: List[Int]  # atlas frame indices, in order
     var ends: List[Int]  # cumulative end time of each frame, in 1 / (1000 * tick_hz) s
-    var mode: Int
+    var mode: AnimMode
     var tick_hz: Int
     var ticks: Int
     var speed_num: Int  # playback speed as a fraction speed_num / speed_den (1 / 1 = as authored)
@@ -49,8 +49,8 @@ struct Flipbook(Copyable, Movable):
         return self.ends[len(self.ends) - 1]
 
     def done(self) -> Bool:
-        """An ANIM_ONCE flipbook that has reached its last frame's end; the others never finish."""
-        return self.mode == ANIM_ONCE and self._t() >= self.cycle()
+        """An AnimMode.once flipbook that has reached its last frame's end; the others never finish."""
+        return self.mode == AnimMode.once and self._t() >= self.cycle()
 
     def _t(self) -> Int:
         return self.ticks * 1000 * self.speed_num // self.speed_den
@@ -72,9 +72,9 @@ struct Flipbook(Copyable, Movable):
         var n = len(self.frames)
         var c = self.cycle()
         var t = self._t()
-        if self.mode == ANIM_ONCE:
+        if self.mode == AnimMode.once:
             return n - 1 if t >= c else self._at(t)
-        if self.mode == ANIM_PING_PONG and n > 1:
+        if self.mode == AnimMode.ping_pong and n > 1:
             # forward through all frames, then back through the inner ones: 0 1 2 1 | 0 1 2 1 ...
             var back = c - self.ends[0] - (c - self.ends[n - 2])  # the inner frames' time, 1 .. n-2
             var period = c + back

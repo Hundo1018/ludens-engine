@@ -2,7 +2,7 @@
 screen_to_world. Native: `pixi run -e wasm test-2d`; the same bits on wasm64: `pixi run -e wasm sprites-same`."""
 from std.math import exp
 
-from game.camera2d import Camera2D, ROOM_CUT, ROOM_SMOOTH, Spring1, exp_neg, in_grid
+from game.camera2d import Camera2D, RoomChange, Spring1, exp_neg, in_grid
 from game.camera_shake import CameraShake
 from game.sprites import PixelGrid
 
@@ -46,7 +46,7 @@ def run_hash(ticks: Int) -> UInt64:
         tx += vx / 60.0
         ty = max(ty + vy / 60.0, 0.0)
         if t == 300:
-            c.set_room(60.0, -10.0, 120.0, 20.0, ROOM_SMOOTH)
+            c.set_room(60.0, -10.0, 120.0, 20.0, RoomChange.smooth)
         c.step(tx, ty, vx, vy)
         h = (h ^ bits(c.view_x())) * UInt64(0x100000001B3)
         h = (h ^ bits(c.view_y())) * UInt64(0x100000001B3)
@@ -167,12 +167,12 @@ def main() raises:
     var rc = Camera2D(5.0, 2.0, 60, 0.3, 0.0)
     rc.set_room(0.0, 0.0, 40.0, 30.0)
     rc.reset(38.0, 10.0)
-    rc.set_room(40.0, 0.0, 80.0, 30.0, ROOM_CUT)
-    ck.ok(rc.x == 50.0 and rc.vx == 0.0, "ROOM_CUT: camera at the new room's clamped goal in the same call")
+    rc.set_room(40.0, 0.0, 80.0, 30.0, RoomChange.cut)
+    ck.ok(rc.x == 50.0 and rc.vx == 0.0, "RoomChange.cut: camera at the new room's clamped goal in the same call")
     var rs = Camera2D(5.0, 2.0, 60, 0.3, 0.0)
     rs.set_room(0.0, 0.0, 40.0, 30.0)
     rs.reset(38.0, 10.0)
-    rs.set_room(40.0, 0.0, 80.0, 30.0, ROOM_SMOOTH)
+    rs.set_room(40.0, 0.0, 80.0, 30.0, RoomChange.smooth)
     var before = rs.x
     rs.step(42.0, 10.0)
     var jump = rs.x - before
@@ -180,9 +180,9 @@ def main() raises:
     while rs.entering and ticks < 600:
         rs.step(42.0, 10.0)
         ticks += 1
-    print("    ROOM_SMOOTH: first tick moved", jump, "; inside after", ticks, "ticks")
-    ck.ok(jump > 0.0 and jump < 1.0, "ROOM_SMOOTH: first tick moves less than 1 unit (no jump)")
-    ck.ok(not rs.entering and rs.x >= 50.0 - 1e-9, "ROOM_SMOOTH: ends inside the new room, clamp back on")
+    print("    RoomChange.smooth: first tick moved", jump, "; inside after", ticks, "ticks")
+    ck.ok(jump > 0.0 and jump < 1.0, "RoomChange.smooth: first tick moves less than 1 unit (no jump)")
+    ck.ok(not rs.entering and rs.x >= 50.0 - 1e-9, "RoomChange.smooth: ends inside the new room, clamp back on")
 
     # pixel snapping and shake
     var p = Camera2D(5.0, 1.6, 60, 0.15, 0.0)

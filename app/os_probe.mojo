@@ -5,6 +5,8 @@ from os_crash import os_crash_arm
 from os_router import OsRouter
 from os_service import OsAchievements, OsAds, OsIdentity, OsReview, OsSavedGames, OsStore, os_svc_available, os_svc_request
 from os_cloud_save import OsCloudSave
+from platform.ads import AdFormat
+from platform.packets import REQ_INVALID
 from os import os_clipboard_read_request, os_clipboard_write, os_file_read_request, os_file_write, os_poll
 
 
@@ -156,12 +158,16 @@ def p_ad_consent(h: UInt64, id: Int32) abi("C") -> Int32:
 
 @export
 def p_ad_load(h: UInt64, id: Int32, format: Int32, ptr: UInt64, length: UInt64) abi("C") -> Int32:
-    return Int32(_sv(h)[].ads.load(Int(id), Int(format), _str(ptr, Int(length))))
+    guard case .some(f) = AdFormat.from_code(Int(format)) else:
+        return Int32(REQ_INVALID)
+    return Int32(_sv(h)[].ads.load(Int(id), f, _str(ptr, Int(length))))
 
 
 @export
 def p_ad_show(h: UInt64, id: Int32, format: Int32) abi("C") -> Int32:
-    return Int32(_sv(h)[].ads.show(Int(id), Int(format)))
+    guard case .some(f) = AdFormat.from_code(Int(format)) else:
+        return Int32(REQ_INVALID)
+    return Int32(_sv(h)[].ads.show(Int(id), f))
 
 
 @export

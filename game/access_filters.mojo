@@ -21,9 +21,42 @@ change whenever the series has moved `threshold` away from the last turning poin
 opposite to the one before, and reports the largest number of flashes (two changes make one) inside any window of `fps` frames.
 It measures swings between turning points, not single frame steps, so a slow ramp up and down counts and a 1 % wobble does not."""
 
-comptime CB_PROTAN = 1
-comptime CB_DEUTAN = 2
-comptime CB_TRITAN = 3
+
+enum ColorVision(Equatable, ImplicitlyCopyable, Writable):
+    """The kind of colour blindness a filter is for; `code()` is what the stage's shader reads."""
+
+    case typical  # no filter
+    case protan
+    case deutan
+    case tritan
+
+    def code(self) -> Int:
+        match self:
+            case .typical:
+                return 0
+            case .protan:
+                return 1
+            case .deutan:
+                return 2
+            case .tritan:
+                return 3
+
+    def key(self) -> String:
+        """Its word in a settings row."""
+        match self:
+            case .typical:
+                return "off"
+            case .protan:
+                return "protanopia"
+            case .deutan:
+                return "deuteranopia"
+            case .tritan:
+                return "tritanopia"
+
+    @staticmethod
+    def all() -> List[ColorVision]:
+        return [ColorVision.typical, ColorVision.protan, ColorVision.deutan, ColorVision.tritan]
+
 
 comptime Rgb = SIMD[DType.float32, 4]  # r, g, b, and a lane that is carried through unchanged
 
@@ -44,18 +77,20 @@ def _clamp01(x: Float32) -> Float32:
     return 0.0 if x < 0.0 else (1.0 if x > 1.0 else x)
 
 
-def cb_matrix(kind: Int) -> List[Float32]:
+def cb_matrix(kind: ColorVision) -> List[Float32]:
     """Row-major 3 x 3 simulation matrix (linear RGB) of protanopia, deuteranopia or tritanopia."""
-    if kind == CB_PROTAN:
-        return [Float32(0.152286), 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998]
-    if kind == CB_DEUTAN:
-        return [Float32(0.367322), 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881]
-    if kind == CB_TRITAN:
-        return [Float32(1.255528), -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.303900]
-    return [Float32(1.0), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    match kind:
+        case .protan:
+            return [Float32(0.152286), 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998]
+        case .deutan:
+            return [Float32(0.367322), 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881]
+        case .tritan:
+            return [Float32(1.255528), -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.303900]
+        case .typical:
+            return [Float32(1.0), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 
 
-def simulate_linear(kind: Int, r: Float32, g: Float32, b: Float32) -> Rgb:
+def simulate_linear(kind: ColorVision, r: Float32, g: Float32, b: Float32) -> Rgb:
     """What a viewer with this kind of colour blindness sees of a linear colour (clamped to 0 .. 1)."""
     var m = cb_matrix(kind)
     return Rgb(
@@ -66,9 +101,9 @@ def simulate_linear(kind: Int, r: Float32, g: Float32, b: Float32) -> Rgb:
     )
 
 
-def colorblind_apply(kind: Int, simulate: Bool, strength: Float32, c: Rgb) -> Rgb:
+def colorblind_apply(kind: ColorVision, simulate: Bool, strength: Float32, c: Rgb) -> Rgb:
     """The colour-blind stage on one pixel: `c` is an encoded display colour; the result is too."""
-    if kind < CB_PROTAN or kind > CB_TRITAN or strength <= 0.0:
+    if kind == .typical or strength <= 0.0:
         return c
     var r = srgb_to_linear(c[0])
     var g = srgb_to_linear(c[1])
@@ -81,7 +116,7 @@ def colorblind_apply(kind: Int, simulate: Bool, strength: Float32, c: Rgb) -> Rg
         var er = r - s[0]
         var eg = g - s[1]
         var eb = b - s[2]
-        if kind == CB_TRITAN:
+        if kind == .tritan:
             out_r = r + er + 0.7 * eb
             out_g = g + eg + 0.7 * eb
             out_b = b

@@ -2,7 +2,7 @@
 with the true normal, the shadow map and the item's own colour, before any stage sees the frame."""
 from game.draw_item import MAT_COLOR, MAT_SKY
 from app.material import Material
-from app.gpu_blend import BLEND_ADD
+from app.gpu_blend import BlendMode
 
 
 struct MatFlat(Material):

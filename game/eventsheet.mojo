@@ -41,55 +41,37 @@ one, a parent that does not exist or comes later, a duplicate event id."""
 from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
 
-comptime C_TICK_MOD = 0
-comptime C_VAR = 1
-comptime C_EXISTS = 2
-comptime C_BELOW = 3
-comptime C_ON = 4
-comptime C_KEY = 5  # n = 0: held, 1: went down this tick
-comptime C_TOUCHING = 6  # handle = body a, n = body b
-
-comptime A_ADD = 0
-comptime A_SET = 1
-comptime A_VELOCITY = 2
-comptime A_IMPULSE = 3
-comptime A_REMOVE = 4
-comptime A_EMIT = 5
-comptime A_SPAWN_BOX = 6
-comptime A_SPAWN_SPHERE = 7
-comptime A_SOUND = 8  # n = the host's cue number
-comptime A_SCENE = 9  # name = the scene asked for
+from game.narrative_cond import Cmp
 
 comptime MAX_SPAWNS = 1000  # per sheet; further spawns are dropped and counted in `spawn_cut`
 comptime MAX_PENDING_SOUNDS = 64  # cues not yet taken by the host; further ones are dropped and counted in `sound_cut`
 
-comptime OP_EQ = 0
-comptime OP_NE = 1
-comptime OP_LT = 2
-comptime OP_LE = 3
-comptime OP_GT = 4
-comptime OP_GE = 5
+
+union Cond(Copyable, Movable):
+    """One `when` line with the data its kind needs. Variables are indices into `Sheet.var_values`, bodies are handles."""
+
+    case tick_mod(Int)  # divisor
+    case compare(Int, Cmp, Int)  # variable, comparison, value
+    case exists(Int64)  # body
+    case below(Int64, Real)  # body, y
+    case on(String)  # signal
+    case key(String, Bool)  # input, True: only on the tick it went down
+    case touching(Int64, Int64)  # two bodies
 
 
-@fieldwise_init
-struct Cond(Copyable, Movable):
-    var kind: Int
-    var name: String  # variable or signal name
-    var handle: Int64
-    var n: Int  # tick_mod divisor, or the integer to compare with
-    var op: Int
-    var y: Real
+union Act(Copyable, Movable):
+    """One `do` line with the data its kind needs."""
 
-
-@fieldwise_init
-struct Act(Copyable, Movable):
-    var kind: Int
-    var name: String
-    var handle: Int64
-    var n: Int
-    var v: Vec3
-    var h: Vec3  # spawn_box half extents (x), spawn_sphere radius (x)
-    var m: Real  # spawn mass
+    case add(Int, Int)  # variable, amount
+    case assign(Int, Int)  # variable, value
+    case velocity(Int64, Vec3)  # body, linear velocity
+    case impulse(Int64, Vec3)  # body, impulse
+    case remove(Int64)  # body
+    case emit(String)  # signal
+    case spawn_box(Int, Vec3, Vec3, Real)  # variable that gets the handle, position, half extents, mass
+    case spawn_sphere(Int, Vec3, Real, Real)  # variable that gets the handle, position, radius, mass
+    case sound(Int)  # the host's cue number
+    case scene(String)  # the scene asked for
 
 
 @fieldwise_init
@@ -212,9 +194,11 @@ struct Sheet(Movable):
                     if len(w) < 2:
                         raise Error("`" + w[0] + "` needs a name")
                     if w[0] == "when":
-                        s.events[cur].conds.append(Sheet._cond(w))
+                        var cond = s._cond(w)
+                        s.events[cur].conds.append(cond^)
                     else:
-                        s.events[cur].acts.append(Sheet._act(w))
+                        var act = s._act(w)
+                        s.events[cur].acts.append(act^)
                 else:
                     raise Error("unknown line start `" + w[0] + "` (event, when, do)")
             except e:
@@ -226,56 +210,40 @@ struct Sheet(Movable):
             s.ran.append(False)
             s.held.append(False)
             s.fired_once.append(False)
-        s._resolve()
         return s^
 
-    @staticmethod
-    def _cond(w: List[String]) raises -> Cond:
+    def _cond(mut self, w: List[String]) raises -> Cond:
         var k = w[1]
-        var none = Vec3(0, 0, 0, 0)
-        _ = none
         if k == "tick_mod":
             if len(w) != 3:
                 raise Error("tick_mod needs one number")
             var n = _int(w[2], "divisor")
             if n < 1:
                 raise Error("tick_mod divisor must be >= 1")
-            return Cond(C_TICK_MOD, String(), 0, n, 0, 0)
+            return Cond.tick_mod(n)
         if k == "var":
             if len(w) != 5:
                 raise Error("var needs <name> <op> <number>")
-            var op = -1
-            if w[3] == "==":
-                op = OP_EQ
-            elif w[3] == "!=":
-                op = OP_NE
-            elif w[3] == "<":
-                op = OP_LT
-            elif w[3] == "<=":
-                op = OP_LE
-            elif w[3] == ">":
-                op = OP_GT
-            elif w[3] == ">=":
-                op = OP_GE
-            else:
+            guard case .some(op) = Cmp.parse(w[3]) else:
                 raise Error("unknown comparison `" + w[3] + "`")
-            return Cond(C_VAR, w[2], 0, _int(w[4], "value"), op, 0)
+            var value = _int(w[4], "value")
+            return Cond.compare(self._slot(w[2]), op, value)
         if k == "exists":
             if len(w) != 3:
                 raise Error("exists needs a body handle")
-            return Cond(C_EXISTS, String(), Int64(_int(w[2], "handle")), 0, 0, 0)
+            return Cond.exists(Int64(_int(w[2], "handle")))
         if k == "below":
             if len(w) != 4:
                 raise Error("below needs <handle> <y>")
-            return Cond(C_BELOW, String(), Int64(_int(w[2], "handle")), 0, 0, _num(w[3], "y"))
+            return Cond.below(Int64(_int(w[2], "handle")), _num(w[3], "y"))
         if k == "on":
             if len(w) != 3:
                 raise Error("on needs a signal name")
-            return Cond(C_ON, w[2], 0, 0, 0, 0)
+            return Cond.on(w[2])
         if k == "key" or k == "pressed":
             if len(w) != 3:
                 raise Error(k + " needs an input name")
-            return Cond(C_KEY, w[2], 0, 0 if k == "key" else 1, 0, 0)
+            return Cond.key(w[2], k == "pressed")
         if k == "touching":
             if len(w) != 4:
                 raise Error("touching needs two body handles")
@@ -283,29 +251,31 @@ struct Sheet(Movable):
             var b = _int(w[3], "handle")
             if a == b:
                 raise Error("touching needs two different bodies")
-            return Cond(C_TOUCHING, String(), Int64(a), b, 0, 0)
+            return Cond.touching(Int64(a), Int64(b))
         raise Error("unknown condition `" + k + "` (tick_mod, var, exists, below, on, key, pressed, touching)")
 
-    @staticmethod
-    def _act(w: List[String]) raises -> Act:
+    def _act(mut self, w: List[String]) raises -> Act:
         var k = w[1]
-        var zero = Vec3(0, 0, 0, 0)
         if k == "add" or k == "set":
             if len(w) != 4:
                 raise Error(k + " needs <name> <number>")
-            return Act(A_ADD if k == "add" else A_SET, w[2], 0, _int(w[3], "value"), zero, zero, 0)
+            var value = _int(w[3], "value")
+            var slot = self._slot(w[2])
+            return Act.add(slot, value) if k == "add" else Act.assign(slot, value)
         if k == "velocity" or k == "impulse":
             if len(w) != 6:
                 raise Error(k + " needs <handle> <x> <y> <z>")
-            return Act(A_VELOCITY if k == "velocity" else A_IMPULSE, String(), Int64(_int(w[2], "handle")), 0, Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0), zero, 0)
+            var body = Int64(_int(w[2], "handle"))
+            var v = Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0)
+            return Act.velocity(body, v) if k == "velocity" else Act.impulse(body, v)
         if k == "remove":
             if len(w) != 3:
                 raise Error("remove needs a body handle")
-            return Act(A_REMOVE, String(), Int64(_int(w[2], "handle")), 0, zero, zero, 0)
+            return Act.remove(Int64(_int(w[2], "handle")))
         if k == "emit":
             if len(w) != 3:
                 raise Error("emit needs a signal name")
-            return Act(A_EMIT, w[2], 0, 0, zero, zero, 0)
+            return Act.emit(w[2])
         if k == "spawn_box":
             if len(w) != 10:
                 raise Error("spawn_box needs <var> <x> <y> <z> <hx> <hy> <hz> <mass>")
@@ -315,7 +285,8 @@ struct Sheet(Movable):
             var m = _num(w[9], "mass")
             if not (hx > 0 and hy > 0 and hz > 0) or not (m > 0):
                 raise Error("spawn_box: half extents and mass must be > 0")
-            return Act(A_SPAWN_BOX, w[2], 0, 0, Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0), Vec3(hx, hy, hz, 0), m)
+            var at = Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0)
+            return Act.spawn_box(self._slot(w[2]), at, Vec3(hx, hy, hz, 0), m)
         if k == "spawn_sphere":
             if len(w) != 8:
                 raise Error("spawn_sphere needs <var> <x> <y> <z> <radius> <mass>")
@@ -323,14 +294,15 @@ struct Sheet(Movable):
             var m = _num(w[7], "mass")
             if not (r > 0) or not (m > 0):
                 raise Error("spawn_sphere: radius and mass must be > 0")
-            return Act(A_SPAWN_SPHERE, w[2], 0, 0, Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0), Vec3(r, 0, 0, 0), m)
+            var at = Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0)
+            return Act.spawn_sphere(self._slot(w[2]), at, r, m)
         if k == "sound":
             if len(w) != 3:
                 raise Error("sound needs a cue number")
             var cue = _int(w[2], "cue")
             if cue < 0:
                 raise Error("sound: the cue number must be >= 0")
-            return Act(A_SOUND, String(), 0, cue, zero, zero, 0)
+            return Act.sound(cue)
         if k == "scene":
             if len(w) != 3:
                 raise Error("scene needs a scene name")
@@ -338,7 +310,7 @@ struct Sheet(Movable):
                 var ok = (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 or b == 45
                 if not ok:
                     raise Error("scene: the name `" + w[2] + "` may only have letters, digits, `_` and `-`")
-            return Act(A_SCENE, w[2], 0, 0, zero, zero, 0)
+            return Act.scene(w[2])
         raise Error("unknown action `" + k + "` (add, set, velocity, impulse, remove, emit, spawn_box, spawn_sphere, sound, scene)")
 
     # ------------------------------------------------------------ running
@@ -350,27 +322,14 @@ struct Sheet(Movable):
         return out^
 
     def _slot(mut self, name: String) -> Int:
-        """The index of a variable, registered at 0 if new."""
+        """The index of a variable, registered at 0 if new. Parsing puts it in the condition or action, so a tick does no
+        name lookups (they made a sheet with one variable per event quadratic)."""
         for i in range(len(self.var_names)):
             if self.var_names[i] == name:
                 return i
         self.var_names.append(name)
         self.var_values.append(0)
         return len(self.var_names) - 1
-
-    def _resolve(mut self):
-        """After parsing: every variable a condition or an action names gets its index, kept in the otherwise unused
-        `handle` field, so a tick does no name lookups (they made a sheet with one variable per event quadratic)."""
-        for e in range(len(self.events)):
-            for k in range(len(self.events[e].conds)):
-                if self.events[e].conds[k].kind == C_VAR:
-                    var name = self.events[e].conds[k].name.copy()
-                    self.events[e].conds[k].handle = Int64(self._slot(name))
-            for k in range(len(self.events[e].acts)):
-                var kind = self.events[e].acts[k].kind
-                if kind == A_ADD or kind == A_SET or kind == A_SPAWN_BOX or kind == A_SPAWN_SPHERE:
-                    var name = self.events[e].acts[k].name.copy()
-                    self.events[e].acts[k].handle = Int64(self._slot(name))
 
     def take_scene(mut self) -> String:
         """The scene a `scene` action asked for since the last call, or an empty string."""
@@ -407,36 +366,35 @@ struct Sheet(Movable):
         return False
 
     def _holds(self, c: Cond, world: EmbedWorld) raises -> Bool:
-        if c.kind == C_TICK_MOD:
-            return self.tick % c.n == 0
-        if c.kind == C_VAR:
-            var v = self.var_values[Int(c.handle)]
-            if c.op == OP_EQ:
-                return v == c.n
-            if c.op == OP_NE:
-                return v != c.n
-            if c.op == OP_LT:
-                return v < c.n
-            if c.op == OP_LE:
-                return v <= c.n
-            if c.op == OP_GT:
-                return v > c.n
-            return v >= c.n
-        if c.kind == C_EXISTS:
-            return world.is_alive(c.handle)
-        if c.kind == C_BELOW:
-            return world.is_alive(c.handle) and world.state(c.handle).pos[1] < c.y
-        if c.kind == C_KEY:
-            return self._input(c.name, c.n == 1)
-        if c.kind == C_TOUCHING:
-            return world.touching(c.handle, Int64(c.n))
-        return self._signalled(c.name)
+        match c:
+            case .tick_mod(n):
+                return self.tick % n == 0
+            case .compare(slot, op, value):
+                return op.holds(self.var_values[slot], value)
+            case .exists(body):
+                return world.is_alive(body)
+            case .below(body, y):
+                return world.is_alive(body) and world.state(body).pos[1] < y
+            case .on(signal):
+                return self._signalled(signal)
+            case .key(name, edge):
+                return self._input(name, edge)
+            case .touching(a, b):
+                return world.touching(a, b)
 
     def _is_target_of(self, name: String, idx: Int) -> Bool:
         for c in self.events[idx].conds:
-            if c.kind == C_ON and c.name == name:
-                return True
+            if case .on(signal) = c:
+                if signal == name:
+                    return True
         return False
+
+    def _may_spawn(mut self) -> Bool:
+        if self.spawned >= MAX_SPAWNS:
+            self.spawn_cut += 1
+            return False
+        self.spawned += 1
+        return True
 
     def step(mut self, mut world: EmbedWorld) raises:
         """One tick of the sheet: every event once, in order. Call once per physics tick, before or after the step."""
@@ -461,44 +419,39 @@ struct Sheet(Movable):
             self.ran[i] = True
             self.fired_once[i] = True
             for a in ev.acts:
-                if a.kind == A_ADD:
-                    self.var_values[Int(a.handle)] += a.n
-                elif a.kind == A_SET:
-                    self.var_values[Int(a.handle)] = a.n
-                elif a.kind == A_VELOCITY:
-                    if world.is_alive(a.handle):
-                        var st = world.state(a.handle)
-                        world.set_velocity(a.handle, a.v, st.omega)
-                elif a.kind == A_IMPULSE:
-                    if world.is_alive(a.handle):
-                        world.apply_impulse(a.handle, a.v)
-                elif a.kind == A_REMOVE:
-                    if world.is_alive(a.handle):
-                        world.remove(a.handle)
-                elif a.kind == A_SPAWN_BOX or a.kind == A_SPAWN_SPHERE:
-                    if self.spawned >= MAX_SPAWNS:
-                        self.spawn_cut += 1
-                    else:
-                        var h: Int64
-                        if a.kind == A_SPAWN_BOX:
-                            h = world.add_box(a.v, a.h, a.m, False)
+                match a:
+                    case .add(slot, amount):
+                        self.var_values[slot] += amount
+                    case .assign(slot, value):
+                        self.var_values[slot] = value
+                    case .velocity(body, v):
+                        if world.is_alive(body):
+                            world.set_velocity(body, v, world.state(body).omega)
+                    case .impulse(body, j):
+                        if world.is_alive(body):
+                            world.apply_impulse(body, j)
+                    case .remove(body):
+                        if world.is_alive(body):
+                            world.remove(body)
+                    case .spawn_box(slot, at, half, mass):
+                        if self._may_spawn():
+                            self.var_values[slot] = Int(world.add_box(at, half, mass, False))
+                    case .spawn_sphere(slot, at, radius, mass):
+                        if self._may_spawn():
+                            self.var_values[slot] = Int(world.add_sphere(at, radius, mass, False))
+                    case .sound(cue):
+                        if len(self.sounds) >= MAX_PENDING_SOUNDS:
+                            self.sound_cut += 1
                         else:
-                            h = world.add_sphere(a.v, a.h[0], a.m, False)
-                        self.spawned += 1
-                        self.var_values[Int(a.handle)] = Int(h)
-                elif a.kind == A_SOUND:
-                    if len(self.sounds) >= MAX_PENDING_SOUNDS:
-                        self.sound_cut += 1
-                    else:
-                        self.sounds.append(a.n)
-                elif a.kind == A_SCENE:
-                    self.next_scene = a.name.copy()
-                else:
-                    # a signal reaches events later in the sheet; for one that already ran this tick it is cut
-                    for j in range(len(self.events)):
-                        if self._is_target_of(a.name, j) and self.ran[j]:
-                            self.cut += 1
-                    self.signals.append(a.name)
+                            self.sounds.append(cue)
+                    case .scene(name):
+                        self.next_scene = name.copy()
+                    case .emit(signal):
+                        # a signal reaches events later in the sheet; for one that already ran this tick it is cut
+                        for j in range(len(self.events)):
+                            if self._is_target_of(signal, j) and self.ran[j]:
+                                self.cut += 1
+                        self.signals.append(signal.copy())
         for i in range(len(self.input_down)):
             self.input_prev[i] = self.input_down[i]
         self.tick += 1

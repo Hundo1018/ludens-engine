@@ -41,7 +41,7 @@ from ui.geom import Rect
 from ui.immediate import KEY_NONE, Theme, Ui
 from geometry.vec import Real
 from game.camera_view import View
-from game.action_map import GAMEPADS, pad_button_key, parse_source, slot_of
+from game.action_map import GAMEPADS, InputDevice, pad_button_key, parse_source, slot_of
 from game.controls import Controls
 from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
@@ -55,7 +55,7 @@ from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
 from os_cloud_save import OsCloudSave
 from platform.save_meta import SlotMeta, THUMB_H, THUMB_W, make_thumbnail
-from platform.save_store import AUTOSAVE_SLOT, SAVE_OK, SAVE_WHAT_META, SaveStore
+from platform.save_store import AUTOSAVE_SLOT, SaveStatus, SavePart, SaveStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf, DefaultPasses
 from app.render_pass import RenderPass, AuxTarget, NoAux
@@ -95,7 +95,7 @@ from game.telemetry_host import TelemetryHost
 from game.telemetry_out import TelemetryOut
 from os_crash import os_crash_arm
 from os_telemetry import CollectorTransport, collector_name, random_bytes
-from platform.telemetry import CONSENT_GRANTED, CONSENT_WITHDRAWN, EV_SETTING_CHANGED, TelEvent, install_id_from
+from platform.telemetry import Consent, EV_SETTING_CHANGED, TelEvent, install_id_from
 from ui.licenses import (
     LicensesView, NAV_CLOSE, NAV_END, NAV_HOME, NAV_LINE_DOWN, NAV_LINE_UP, NAV_NEXT_SECTION, NAV_NONE, NAV_PAGE_DOWN, NAV_PAGE_UP,
     NAV_PREV_SECTION,
@@ -649,16 +649,16 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _poll_saves(mut self):
         """Take the save store's results; a load of the autosave asked for by app_load_autosave goes into the game."""
         for ev in self.saves.poll():
-            if ev.what == SAVE_WHAT_META:
+            if ev.what == SavePart.meta:
                 # the autosave's metadata, read when the game starts: the run's play time goes on from it
-                if ev.status == SAVE_OK and ev.meta.present:
+                if ev.status == SaveStatus.ok and ev.meta.present:
                     self.autosave_meta = ev.meta.copy()
                     if not self.play_restored:
                         self.play_ms += Float64(ev.meta.play_ms)
                         self.play_restored = True
                 continue
             if not ev.is_load:
-                if ev.status == SAVE_OK and ev.key == String("run/") + String(AUTOSAVE_SLOT):
+                if ev.status == SaveStatus.ok and ev.key == String("run/") + String(AUTOSAVE_SLOT):
                     self.autosave_meta.generation = ev.generation
                 continue
             if self.load_state != 1:
@@ -1073,7 +1073,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
 
     def _consent_state(self) -> Int:
         var st = self.telem.state()
-        return STATE_SENDING if st == CONSENT_GRANTED else (STATE_NOT_SENDING if st == CONSENT_WITHDRAWN else STATE_UNSET)
+        return STATE_SENDING if st == Consent.granted else (STATE_NOT_SENDING if st == Consent.withdrawn else STATE_UNSET)
 
     def _consent_nav(self) -> Int:
         """This frame's keys and gamepad buttons as the consent screen's CNAV_*: Left / Right, the d-pad and the shoulder
@@ -1124,7 +1124,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """Send: a new random install id, the record written, the crash context armed on the next frame (already
         sending: nothing changes, the id stays). Don't send: the queue, the id and the context dropped, the host's
         crash capture disarmed."""
-        if choice == CHOICE_SEND and self.telem.state() != CONSENT_GRANTED:
+        if choice == CHOICE_SEND and self.telem.state() != Consent.granted:
             var r = random_bytes(16)
             if len(r) == 16:
                 var a = UInt64(0)
@@ -2432,8 +2432,7 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
             a[].controls.actions.set_option(name, sn, words[1])  # a player setting (docs/input.md "Triggers")
             _ = a[].profile.save(a[].controls.actions.profile())
             return 0
-        var slot = slot_of(a[].controls.actions.actions[ai].kind, sn)
-        if slot < 0:
+        guard case .some(slot) = slot_of(a[].controls.actions.actions[ai].kind, sn) else:
             raise Error("no such slot in `" + words[0] + "`")
         var clash = a[].controls.actions.rebind(name, slot, parse_source(words[1]), len(words) == 3)
         if len(clash) > 0:
@@ -2469,11 +2468,15 @@ def app_prompt(app: UInt64, ptr: UInt64, length: UInt64, device: Int32) abi("C")
     var ai = a[].controls.actions.index(an)
     if ai < 0:
         return -1
-    var slot = slot_of(a[].controls.actions.actions[ai].kind, "main" if dot < 0 else String(name[byte = dot + 1 :]))
-    if slot < 0:
+    guard case .some(slot) = slot_of(a[].controls.actions.actions[ai].kind, "main" if dot < 0 else String(name[byte = dot + 1 :])) else:
         return -1
+    var dev: InputDevice
+    try:
+        dev = InputDevice.from_code(Int(device))
+    except:
+        return 0
     _ = a[].input_loc.set_locale("zh-TW" if a[].ui_env.locale == 1 else "en")
-    a[].out_text = prompt_text(a[].controls.actions, a[].input_loc, an, slot, Int(device))
+    a[].out_text = prompt_text(a[].controls.actions, a[].input_loc, an, slot, dev)
     return Int32(a[].out_text.byte_length())
 
 
@@ -2757,7 +2760,7 @@ def app_telemetry(app: UInt64, op: Int32) abi("C") -> Int32:
         a[].consent.close()
     elif op == 2 and not a[].consent.is_open:
         a[].consent.open(a[]._consent_state())
-    return Int32(a[].telem.state())
+    return Int32(a[].telem.state().code())
 
 
 @export

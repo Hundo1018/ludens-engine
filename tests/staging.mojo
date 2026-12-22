@@ -11,9 +11,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from gameplay.flow import Flags
 from procedural.sequence import Sequence
-from game.staging import (
-    CUE_SEQUENCE, CUE_SOUND, CUE_WAIT, PropBinding, SceneRun, Stage, parse_scenes,
-)
+from game.staging import CueKind, PropBinding, SceneRun, Stage, parse_scenes
 
 
 struct Check:
@@ -89,7 +87,7 @@ def main() raises:
     var scenes = parse_scenes(text)
     var waits = 0
     for cue in scenes[0].cues:
-        if cue.kind == CUE_WAIT:
+        if cue.kind == CueKind.wait:
             waits += 1
     c.ok(len(scenes) == 1 and len(scenes[0].cues) == 11 and waits == 2, "one scene, 11 cues, 2 waits")
     var full = _play(text, -1, -1)

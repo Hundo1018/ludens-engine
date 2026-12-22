@@ -12,9 +12,7 @@ from wgpu.device import Device
 from game.access_filters import Rgb
 from game.draw_item import DrawItem, MAT_COLOR
 from game.camera_view import View
-from game.transition import (
-    TRANSITION_CIRCLE, TRANSITION_CROSS, TRANSITION_FADE_IN, TRANSITION_FADE_OUT, TRANSITION_WIPE, Transition, transition_pixel,
-)
+from game.transition import TransitionKind, Transition, transition_pixel
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
 from hud import Hud
@@ -123,16 +121,16 @@ def main() raises:
     var a0 = show(r, 0, none, device, target.handle().raw, hud, cap, view)
     s.eqi(diff_pixels(a0, frames[0]), 0, "kind 0: the frame is the renderer's without the stage, pixel for pixel")
 
-    for k in [TRANSITION_FADE_OUT, TRANSITION_FADE_IN]:
+    for k in [TransitionKind.fade_out, TransitionKind.fade_in]:
         for p in [Float32(0.25), Float32(0.75)]:
-            var u = SIMD[DType.float32, 8](Float32(k), p, 1, 0, 0.05, 0.1, 0.2, 0)
+            var u = SIMD[DType.float32, 8](Float32(k.code()), p, 1, 0, 0.05, 0.1, 0.2, 0)
             var got = show(r, 0, u, device, target.handle().raw, hud, cap, view)
-            compare(s, ("fade out " if k == TRANSITION_FADE_OUT else "fade in ") + String(p), got, u, frames[0], frames[0], 0)
+            compare(s, ("fade out " if k == TransitionKind.fade_out else "fade in ") + String(p), got, u, frames[0], frames[0], 0)
 
     # cross-fade A -> B over four frames, each against the model fed with the frame shown before it
     var last = show(r, 0, none, device, target.handle().raw, hud, cap, view)
     var cf = Transition()
-    cf.begin(TRANSITION_CROSS, 4 * 1000.0 / 60.0)
+    cf.begin(TransitionKind.cross, 4 * 1000.0 / 60.0)
     for f in range(4):
         cf.step(1000.0 / 60.0)
         var u = cf.uniforms()
@@ -145,8 +143,8 @@ def main() raises:
     var angles = [Float32(0), Float32(1.5707964)]
     for i in range(3):
         var prev = show(r, 0, none, device, target.handle().raw, hud, cap, view)
-        var kind = TRANSITION_CIRCLE if i == 2 else TRANSITION_WIPE
-        var u = SIMD[DType.float32, 8](Float32(kind), 0.5, 1, 0, 0, 0, 0, angles[i] if i < 2 else Float32(0))
+        var kind = TransitionKind.circle if i == 2 else TransitionKind.wipe
+        var u = SIMD[DType.float32, 8](Float32(kind.code()), 0.5, 1, 0, 0, 0, 0, angles[i] if i < 2 else Float32(0))
         var got = show(r, 1, u, device, target.handle().raw, hud, cap, view)
         var name = "circle 0.5" if i == 2 else ("wipe left to right 0.5" if i == 0 else "wipe top to bottom 0.5")
         compare(s, name, got, u, frames[1], prev, Int(H) if i != 2 else 64)

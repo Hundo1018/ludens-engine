@@ -8,7 +8,7 @@ Format (little-endian, no padding except before the page):
     magic b"LATL", u32 version (1, or 2 with a normal map), u32 page width, u32 page height, u32 frame count, u32 animation count
     each frame:      u32 name length, name (UTF-8), i32 x, y, w, h (pixels in the page, y down),
                      i32 pivot x, pivot y (pixels from the frame's top-left), u32 duration in ms
-    each animation:  u32 name length, name, u32 mode (ANIM_LOOP, ANIM_ONCE, ANIM_PING_PONG), u32 n, n x u32 frame index
+    each animation:  u32 name length, name, u32 mode (AnimMode.loop, AnimMode.once, AnimMode.ping_pong), u32 n, n x u32 frame index
     the page:        starts on a 16-byte boundary, width * height * 4 bytes of RGBA8, rows top to bottom
     v2 only:         the normal map page, width * height * 4 bytes right after the page: r, g, b = the surface normal
                      * 0.5 + 0.5 (x right, y up, z out of the page, as image-space normal maps are drawn), a unused;
@@ -17,9 +17,35 @@ Format (little-endian, no padding except before the page):
 Frame names: an image packed alone is named after its file stem; a cell of a sprite sheet is `<stem>/<index>`, row by
 row. A frame's duration is the time it shows in a flipbook (`game/flipbook.mojo`)."""
 
-comptime ANIM_LOOP = 0  # 0 1 2 0 1 2 ...
-comptime ANIM_ONCE = 1  # 0 1 2 2 2 ...
-comptime ANIM_PING_PONG = 2  # 0 1 2 1 0 1 2 ...
+
+enum AnimMode(Equatable, ImplicitlyCopyable, Writable):
+    """How a flipbook runs through its frames; `code()` is the number in a .latlas file."""
+
+    case loop  # 0 1 2 0 1 2 ...
+    case once  # 0 1 2 2 2 ...
+    case ping_pong  # 0 1 2 1 0 1 2 ...
+
+    def code(self) -> Int:
+        match self:
+            case .loop:
+                return 0
+            case .once:
+                return 1
+            case .ping_pong:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .loop
+            case 1:
+                return .once
+            case 2:
+                return .ping_pong
+            case _:
+                raise Error(String("animation mode ", code))
+
 
 comptime LATLAS_VERSION = 1
 comptime LATLAS_VERSION_NORMALS = 2
@@ -40,10 +66,10 @@ struct AtlasFrame(Copyable, ImplicitlyCopyable, Movable):
 
 struct AtlasAnim(Copyable, Movable):
     var name: String
-    var mode: Int
+    var mode: AnimMode
     var frames: List[Int]
 
-    def __init__(out self, var name: String, mode: Int, var frames: List[Int]):
+    def __init__(out self, var name: String, mode: AnimMode, var frames: List[Int]):
         self.name = name^
         self.mode = mode
         self.frames = frames^
@@ -155,9 +181,9 @@ def parse_latlas(b: List[UInt8]) raises -> SpriteAtlas:
                 raise Error("latlas: animation '" + name + "' names frame " + String(k) + " of " + String(nf))
             fr.append(k)
         pos += 4 * n
-        if mode > ANIM_PING_PONG or n == 0:
+        if mode > AnimMode.ping_pong.code() or n == 0:
             raise Error("latlas: animation '" + name + "' has mode " + String(mode) + " and " + String(n) + " frames")
-        atlas.anims.append(AtlasAnim(name^, mode, fr^))
+        atlas.anims.append(AtlasAnim(name^, AnimMode.from_code(mode), fr^))
     pos = (pos + 15) & ~15
     var nbytes = w * h * 4
     var pages = 2 if ver == LATLAS_VERSION_NORMALS else 1

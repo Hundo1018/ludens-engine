@@ -1,8 +1,8 @@
 """Run-time asset streaming (ludens-engine #154): what to load next by distance and visibility, a placeholder until the
 full asset arrives, per-tick byte budgets, a memory cap with eviction, and results applied only at tick boundaries.
 
-`StreamSet` keeps, per asset, two levels: a small placeholder (`LEVEL_LOW`: a low mip, a low LOD) and the full asset
-(`LEVEL_FULL`). Each frame the game says which assets it would draw and how far they are (`want`), then:
+`StreamSet` keeps, per asset, two levels: a small placeholder (`StreamLevel.low`: a low mip, a low LOD) and the full asset
+(`StreamLevel.full`). Each frame the game says which assets it would draw and how far they are (`want`), then:
 
 1. `plan()` returns the requests to send now: placeholders before full assets, visible before hidden, near before far,
    lower id first on a tie; at most `inflight_cap` bytes in flight (one request may exceed it when nothing is in
@@ -22,16 +22,42 @@ cannot change the game's numbers; with `LatencyLoader` the whole sequence is rep
 
 Standard library only."""
 
-comptime LEVEL_NONE = 0
-comptime LEVEL_LOW = 1
-comptime LEVEL_FULL = 2
+
+enum StreamLevel(Equatable, ImplicitlyCopyable, Writable):
+    """How much of an asset is loaded."""
+
+    case none
+    case low
+    case full
+
+    def code(self) -> Int:
+        match self:
+            case .none:
+                return 0
+            case .low:
+                return 1
+            case .full:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .none
+            case 1:
+                return .low
+            case 2:
+                return .full
+            case _:
+                raise Error(String("stream level ", code))
+
 
 
 @fieldwise_init
 struct StreamRequest(Copyable, ImplicitlyCopyable, Movable):
     var seq: Int  # request order; delivery is applied in this order
     var id: Int
-    var level: Int
+    var level: StreamLevel
     var bytes: Int  # the expected size
 
 
@@ -39,8 +65,8 @@ struct _Asset(Copyable, Movable):
     var name: String
     var low_bytes: Int
     var full_bytes: Int
-    var level: Int
-    var pending: Int  # level requested and not yet applied, LEVEL_NONE = none
+    var level: StreamLevel
+    var pending: StreamLevel  # level requested and not yet applied
     var pending_seq: Int
     var requested_tick: Int
     var low_data: List[UInt8]
@@ -54,8 +80,8 @@ struct _Asset(Copyable, Movable):
         self.name = name
         self.low_bytes = low_bytes
         self.full_bytes = full_bytes
-        self.level = LEVEL_NONE
-        self.pending = LEVEL_NONE
+        self.level = .none
+        self.pending = .none
         self.pending_seq = -1
         self.requested_tick = -1
         self.low_data = List[UInt8]()
@@ -69,10 +95,10 @@ struct _Asset(Copyable, Movable):
 struct _Delivery(Copyable, Movable):
     var seq: Int
     var id: Int
-    var level: Int
+    var level: StreamLevel
     var data: List[UInt8]
 
-    def __init__(out self, seq: Int, id: Int, level: Int, var data: List[UInt8]):
+    def __init__(out self, seq: Int, id: Int, level: StreamLevel, var data: List[UInt8]):
         self.seq = seq
         self.id = id
         self.level = level
@@ -106,9 +132,9 @@ struct StreamStats(Copyable, Movable):
         self.skipped_memory = 0
 
 
-def _key(visible: Bool, level: Int, distance: Int) -> Int:
+def _key(visible: Bool, level: StreamLevel, distance: Int) -> Int:
     """Smaller first: placeholders before full, visible before hidden, near before far."""
-    return (0 if level == LEVEL_LOW else 2) * (1 << 50) + (0 if visible else 1) * (1 << 49) + max(0, distance)
+    return (0 if level == .low else 2) * (1 << 50) + (0 if visible else 1) * (1 << 49) + max(0, distance)
 
 
 def _before(keys: List[Int], a: Int, b: Int) -> Bool:
@@ -188,13 +214,13 @@ struct StreamSet(Movable):
         a.distance = distance
         a.visible = visible
 
-    def level(self, id: Int) -> Int:
+    def level(self, id: Int) -> StreamLevel:
         return self.assets[id].level
 
     def data(self, id: Int) -> List[UInt8]:
         """The bytes of the level `level(id)` shows."""
         ref a = self.assets[id]
-        return a.full_data.copy() if a.level == LEVEL_FULL else a.low_data.copy()
+        return a.full_data.copy() if a.level == .full else a.low_data.copy()
 
     def name(self, id: Int) -> String:
         return self.assets[id].name
@@ -202,18 +228,18 @@ struct StreamSet(Movable):
     def plan(mut self) -> List[StreamRequest]:
         """Requests to send now (see the module docstring); each is pending until delivered and applied."""
         var cand = List[Int]()  # asset ids
-        var lv = List[Int]()  # per asset: the level to request, LEVEL_NONE = none
+        var lv = List[StreamLevel]()  # per asset: the level to request
         var keys = List[Int](length=len(self.assets), fill=0)
         for i in range(len(self.assets)):
             ref a = self.assets[i]
-            var want_level = LEVEL_NONE
-            if a.wanted_tick == self.tick_now and a.pending == LEVEL_NONE:
-                if a.level == LEVEL_NONE:
-                    want_level = LEVEL_LOW
-                elif a.level == LEVEL_LOW and a.distance <= a.full_within:
-                    want_level = LEVEL_FULL
+            var want_level = StreamLevel.none
+            if a.wanted_tick == self.tick_now and a.pending == .none:
+                if a.level == .none:
+                    want_level = .low
+                elif a.level == .low and a.distance <= a.full_within:
+                    want_level = .full
             lv.append(want_level)
-            if want_level != LEVEL_NONE:
+            if want_level != .none:
                 keys[i] = _key(a.visible, want_level, a.distance)
                 cand.append(i)
         _sort_by_key(cand, keys)
@@ -229,10 +255,10 @@ struct StreamSet(Movable):
         var out = List[StreamRequest]()
         for i in cand:
             ref a = self.assets[i]
-            var b = a.low_bytes if lv[i] == LEVEL_LOW else a.full_bytes
+            var b = a.low_bytes if lv[i] == .low else a.full_bytes
             if self.inflight + b > self.inflight_cap and self.inflight > 0:
                 break
-            if b > (room_low if lv[i] == LEVEL_LOW else room):
+            if b > (room_low if lv[i] == .low else room):
                 self.stats.skipped_memory += 1
                 continue  # a smaller placeholder further on may still fit
             room -= b
@@ -246,7 +272,7 @@ struct StreamSet(Movable):
             self.stats.requests += 1
         return out^
 
-    def deliver(mut self, seq: Int, id: Int, level: Int, var data: List[UInt8]):
+    def deliver(mut self, seq: Int, id: Int, level: StreamLevel, var data: List[UInt8]):
         """The loader has the bytes of request `seq`; they are applied at the next `apply`. Call it from the thread
         that runs the ticks (the page's event loop, between ticks), never from a worker."""
         self.queue.append(_Delivery(seq, id, level, data^))
@@ -276,8 +302,8 @@ struct StreamSet(Movable):
                 keep.append(_Delivery(d.seq, d.id, d.level, d.data.copy()))
                 continue
             used += n
-            self.inflight -= a.low_bytes if d.level == LEVEL_LOW else a.full_bytes
-            if d.level == LEVEL_LOW:
+            self.inflight -= a.low_bytes if d.level == .low else a.full_bytes
+            if d.level == .low:
                 a.low_data = d.data.copy()
                 self.stats.latency_low.append(tick - a.requested_tick)
             else:
@@ -285,7 +311,7 @@ struct StreamSet(Movable):
                 self.stats.latency_full.append(tick - a.requested_tick)
             self.resident += n
             a.level = d.level
-            a.pending = LEVEL_NONE
+            a.pending = .none
             a.pending_seq = -1
             self.stats.applied += 1
         self.queue = keep^
@@ -302,26 +328,26 @@ struct StreamSet(Movable):
         var keys = List[Int](length=len(self.assets), fill=0)
         for i in range(len(self.assets)):
             ref a = self.assets[i]
-            if a.level != LEVEL_NONE and a.wanted_tick < self.tick_now:
+            if a.level != .none and a.wanted_tick < self.tick_now:
                 cand.append(i)
                 keys[i] = a.wanted_tick
         _sort_by_key(cand, keys)
-        for pass_level in [LEVEL_FULL, LEVEL_LOW]:
+        for pass_level in [StreamLevel.full, StreamLevel.low]:
             for i in cand:
                 if self.resident <= self.memory_cap:
                     return
                 ref a = self.assets[i]
                 if a.level != pass_level:
                     continue
-                if pass_level == LEVEL_FULL:
+                if pass_level == .full:
                     self.resident -= len(a.full_data)
                     a.full_data = List[UInt8]()
-                    a.level = LEVEL_LOW
+                    a.level = .low
                     self.stats.evicted_full += 1
                 else:
                     self.resident -= len(a.low_data)
                     a.low_data = List[UInt8]()
-                    a.level = LEVEL_NONE
+                    a.level = .none
                     self.stats.evicted_low += 1
         if self.resident <= self.memory_cap:
             return
@@ -330,9 +356,9 @@ struct StreamSet(Movable):
         var wkeys = List[Int](length=len(self.assets), fill=0)
         for i in range(len(self.assets)):
             ref a = self.assets[i]
-            if a.level == LEVEL_FULL and a.wanted_tick >= self.tick_now:
+            if a.level == .full and a.wanted_tick >= self.tick_now:
                 wanted.append(i)
-                wkeys[i] = -_key(a.visible, LEVEL_FULL, a.distance)
+                wkeys[i] = -_key(a.visible, .full, a.distance)
         _sort_by_key(wanted, wkeys)
         for i in wanted:
             if self.resident <= self.memory_cap:
@@ -340,7 +366,7 @@ struct StreamSet(Movable):
             ref a = self.assets[i]
             self.resident -= len(a.full_data)
             a.full_data = List[UInt8]()
-            a.level = LEVEL_LOW
+            a.level = .low
             self.stats.evicted_full += 1
         if self.resident > self.memory_cap:
             self.stats.over_cap_ticks += 1
@@ -348,7 +374,7 @@ struct StreamSet(Movable):
     def hash(self) -> UInt64:
         var h = UInt64(0xCBF29CE484222325)
         for i in range(len(self.assets)):
-            h = (h ^ UInt64(self.assets[i].level * 4 + self.assets[i].pending)) * 0x100000001B3
+            h = (h ^ UInt64(self.assets[i].level.code() * 4 + self.assets[i].pending.code())) * 0x100000001B3
         h = (h ^ UInt64(self.resident)) * 0x100000001B3
         h = (h ^ UInt64(self.seq)) * 0x100000001B3
         return h
@@ -396,7 +422,7 @@ struct LatencyLoader(Movable):
         for i in range(len(self.reqs)):
             ref r = self.reqs[i]
             if self.done_at[i] >= 0 and tick - self.done_at[i] >= self.latency:
-                var b = UInt8((r.id * 7 + r.level) & 0xFF)
+                var b = UInt8((r.id * 7 + r.level.code()) & 0xFF)
                 set.deliver(r.seq, r.id, r.level, List[UInt8](length=r.bytes, fill=b))
             else:
                 keep.append(r)

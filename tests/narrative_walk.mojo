@@ -12,7 +12,7 @@ from gameplay.dialogue import CMP_EQ, CMP_GE, DialogueGraph, EFF_SET
 from gameplay.flow import FLAG_INT, Flags
 from gameplay.loc_keys import loc_id
 from game.dialogue_text import parse
-from game.narrative_cond import Cond, OP_EQ
+from game.narrative_cond import Cond, Cmp
 from game.narrative_walk import FlagRange, coverage_text, walk_dialogue, walk_quests
 from game.quest import QuestDef, QuestLog, StageDef
 
@@ -118,7 +118,7 @@ def test_quests(mut c: Check) raises:
     var esc = QuestDef("escort", "q.escort")
     var e0 = StageDef("q.escort.s0")
     _ = e0.objective(EV_TALK, 2, "q.escort.arrive")
-    e0.fail_conds.append(Cond(alarm, OP_EQ, 1))
+    e0.fail_conds.append(Cond(alarm, Cmp.eq, 1))
     _ = esc.stage(e0^)
     _ = log.add(esc^)
     var gem = QuestDef("gem", "q.gem")
@@ -145,7 +145,7 @@ def test_quests(mut c: Check) raises:
     c.ok(w.can_finish[0] and w.dead[0] == 0, "hunt completes and never gets stuck")
     c.ok(w.can_finish[1] and w.can_fail[1], "escort can finish and can fail by the alarm flag")
     c.ok(not w.can_finish[2] and w.stages_reached[2][1] and w.dead[2] > 0, "gem reaches stage 1 and then can never end")
-    c.ok(log.status(0) == 0, "the log is back in its starting state")
+    c.ok(log.status(0) == .inactive, "the log is back in its starting state")
 
 
 def main() raises:

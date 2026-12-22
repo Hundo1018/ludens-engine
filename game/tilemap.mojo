@@ -12,7 +12,7 @@ where tw, th are the tile size in world units (tile pixels / ppu).
 
 Autotiling: a tile can carry a terrain id and a neighbour mask. `autotile` rewrites the cells of a layer from a grid of
 terrain ids: each cell gets the tile of its terrain whose mask matches its same-terrain neighbours. Two rule kinds:
-`AUTOTILE_4` (bits N=1, E=2, S=4, W=8; 16 tiles) and `AUTOTILE_BLOB` (the 8 neighbours, N=1 NE=2 E=4 SE=8 S=16 SW=32
+`AutoTile.four` (bits N=1, E=2, S=4, W=8; 16 tiles) and `AutoTile.blob` (the 8 neighbours, N=1 NE=2 E=4 SE=8 S=16 SW=32
 W=64 NW=128, a corner counting only when both of its edges are set: 47 distinct masks). A mask with no tile falls back
 to the terrain's tile with mask 0... then to the first tile of the terrain.
 
@@ -35,16 +35,42 @@ from geometry.vec import Real, Vec3
 from std.math import floor
 
 from game.sprite_atlas import SpriteAtlas
-from game.sprites import BLEND_ALPHA, DrawLayers, Sprite, SpriteBatch, SpriteMeshes, draw_order, snap
+from game.sprites import Blend, DrawLayers, Sprite, SpriteBatch, SpriteMeshes, draw_order, snap
 
 comptime EMPTY = -1
 comptime FLIP_X = 1 << 29  # cell bits above the tile index
 comptime FLIP_Y = 1 << 30
 comptime TILE_MASK = (1 << 29) - 1
 
-comptime AUTOTILE_NONE = 0
-comptime AUTOTILE_4 = 1
-comptime AUTOTILE_BLOB = 2
+
+enum AutoTile(Equatable, ImplicitlyCopyable, Writable):
+    """How a tile's neighbours select it; `code()` is the number in a .ltilemap file."""
+
+    case none
+    case four
+    case blob
+
+    def code(self) -> Int:
+        match self:
+            case .none:
+                return 0
+            case .four:
+                return 1
+            case .blob:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .none
+            case 1:
+                return .four
+            case 2:
+                return .blob
+            case _:
+                raise Error(String("autotile rule ", code))
+
 
 comptime LTILEMAP_VERSION = 1
 
@@ -63,11 +89,11 @@ struct Tile(Copyable, Movable):
     var name: String  # the atlas frame
     var frame: Int  # its index in the bound atlas (TileSet.bind), -1 before
     var terrain: Int
-    var rule: Int
+    var rule: AutoTile
     var mask: Int
     var rects: List[TileRect]  # collision, tile pixels, y down
 
-    def __init__(out self, var name: String, terrain: Int = 0, rule: Int = AUTOTILE_NONE, mask: Int = 0):
+    def __init__(out self, var name: String, terrain: Int = 0, rule: AutoTile = .none, mask: Int = 0):
         self.name = name^
         self.frame = -1
         self.terrain = terrain
@@ -175,7 +201,7 @@ def blob_reduce(mask8: Int) -> Int:
     return m
 
 
-def _neighbour_mask(terrain: List[Int], cols: Int, rows: Int, c: Int, r: Int, rule: Int) -> Int:
+def _neighbour_mask(terrain: List[Int], cols: Int, rows: Int, c: Int, r: Int, rule: AutoTile) -> Int:
     var t = terrain[r * cols + c]
 
     def same(dc: Int, dr: Int) {imm terrain, imm cols, imm rows, imm c, imm r, imm t} -> Bool:
@@ -185,7 +211,7 @@ def _neighbour_mask(terrain: List[Int], cols: Int, rows: Int, c: Int, r: Int, ru
             return True  # the map's edge continues the terrain, so a filled border has no seam
         return terrain[rr * cols + cc] == t
 
-    if rule == AUTOTILE_4:
+    if rule == .four:
         return (1 if same(0, -1) else 0) | (2 if same(1, 0) else 0) | (4 if same(0, 1) else 0) | (8 if same(-1, 0) else 0)
     var m = 0
     if same(0, -1):
@@ -220,7 +246,7 @@ def autotile(mut layer: TileLayer, terrain: List[Int], tileset: TileSet) raises:
             var first = -1
             var zero = -1
             var hit = -1
-            var rule = AUTOTILE_NONE
+            var rule = AutoTile.none
             for i in range(len(tileset.tiles)):
                 ref tl = tileset.tiles[i]
                 if tl.terrain != t:
@@ -232,7 +258,7 @@ def autotile(mut layer: TileLayer, terrain: List[Int], tileset: TileSet) raises:
                     zero = i
             if first < 0:
                 raise Error("autotile: no tile has terrain " + String(t))
-            var want = _neighbour_mask(terrain, layer.cols, layer.rows, c, r, rule) if rule != AUTOTILE_NONE else 0
+            var want = _neighbour_mask(terrain, layer.cols, layer.rows, c, r, rule) if rule != .none else 0
             for i in range(len(tileset.tiles)):
                 ref tl = tileset.tiles[i]
                 if tl.terrain == t and tl.mask == want:
@@ -363,7 +389,7 @@ def parse_ltilemap(b: List[UInt8], layers: DrawLayers, ppu: Float64) raises -> T
     var ts = TileSet(_u32(b, 16), _u32(b, 20))
     var pos = 24
     for _ in range(nt):
-        var t = Tile(_name(b, pos), _u32(b, pos), _u32(b, pos + 4), _u32(b, pos + 8))
+        var t = Tile(_name(b, pos), _u32(b, pos), AutoTile.from_code(_u32(b, pos + 4)), _u32(b, pos + 8))
         var nr = _u32(b, pos + 12)
         pos += 16
         for _ in range(nr):
@@ -457,7 +483,7 @@ def push_tiles(
                 v0, v1 = v1, v0
             batch.push_record(
                 x, y, Float64(f.w) * 0.5 / ppu, Float64(f.h) * 0.5 / ppu, u0, v0, u1, v1, 1.0, 1.0, 1.0, 1.0,
-                0.0, 0.0, 0.0, ts.atlas, BLEND_ALPHA, -1, layers.lit[l.layer],
+                0.0, 0.0, 0.0, ts.atlas, Blend.alpha, -1, layers.lit[l.layer],
             )
 
 

@@ -21,34 +21,22 @@ with `platform/telemetry.mojo` and `platform/crash_report.mojo`, in one place a 
   2 pause, 4 restart: the intent layout of game/bug_report.mojo plus the frame's dt), so the recording replays from the
   snapshot to the armed tick. The counters are COUNTER_NAMES in that order.
 - **Upload.** `CrashUpload.step` runs each frame once the record is read; a report found on launch is sent when the
-  player has opted in and deleted otherwise (`upload_state()`, UP_*).
+  player has opted in and deleted otherwise (`upload_state()`).
 
 Standard library, platform/ and ludens-core `gameplay/blackbox`."""
 from gameplay.blackbox import BlackBox, pack
 from game.intent import Intent
 from platform.cloud_save import CloudSave
-from platform.crash_report import UP_IDLE, UP_WAITING, CrashReporter, CrashUpload
+from platform.crash_report import UploadState, CrashReporter, CrashUpload
 from platform.packets import KIND_SAVE_READ, PACKET_HEADER, STATUS_OK
 from platform.save_store import get_uint, put_uint
-from platform.telemetry import (
-    CONSENT_GRANTED,
-    CONSENT_SLOT,
-    CONSENT_UNSET,
-    CONSENT_WITHDRAWN,
-    TEL_DROPPED,
-    TEL_QUEUED,
-    TelEvent,
-    Telemetry,
-)
+from platform.telemetry import Consent, CONSENT_SLOT, Recorded, TelEvent, Telemetry
 from platform.transport import NET_OK, Transport
 
 comptime CONSENT_READ_ID = 118
 """The request id of the consent record's read (app/os_router.mojo sends ids 118 and 119 to the telemetry queue)."""
 comptime CRASH_READ_ID = 119
 comptime CONSENT_WRITE_ID = 120
-
-comptime REC_WAITING = 0
-comptime REC_READ = 1
 
 comptime INPUT_RECORD_BYTES = 6 * 8 + 1
 comptime MAX_INPUT_FRAMES = 1200
@@ -80,7 +68,7 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
     var sink: Self.T
     var has_collector: Bool
     var period_ms: Int
-    var record_state: Int  # REC_*
+    var record_read: Bool  # the consent record's read has answered
     var record_status: Int  # the consent read's packet status (STATUS_*), -1 before it arrives
     var record_valid: Bool  # the record parsed
     var prompt_due: Bool
@@ -112,7 +100,7 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
         self.sink = sink^
         self.has_collector = has_collector
         self.period_ms = 1000
-        self.record_state = REC_WAITING
+        self.record_read = False
         self.record_status = -1
         self.record_valid = False
         self.prompt_due = False
@@ -138,10 +126,10 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
 
     def start(mut self):
         """Ask for the consent record; the rest waits for it."""
-        self.record_state = REC_WAITING
+        self.record_read = False
         _ = self.save.read_request(CONSENT_READ_ID, CONSENT_SLOT)
 
-    def state(self) -> Int:
+    def state(self) -> Consent:
         return self.tel.state()
 
     def wants_prompt(mut self) -> Bool:
@@ -151,7 +139,7 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
             return True
         return False
 
-    def upload_state(self) -> Int:
+    def upload_state(self) -> UploadState:
         return self.up.state
 
     def armed(self) -> Bool:
@@ -163,7 +151,7 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
     def grant(mut self, id: List[UInt8]) -> Bool:
         if not self.tel.grant(id):
             return False
-        if self.record_state == REC_WAITING:
+        if not self.record_read:
             self.answered_early = True
         self.rep.set_install_id(self.tel.install_id())
         self._write_record()
@@ -171,7 +159,7 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
         return True
 
     def withdraw(mut self):
-        if self.record_state == REC_WAITING:
+        if not self.record_read:
             self.answered_early = True
         self.tel.withdraw()
         self.rep.clear()
@@ -205,8 +193,8 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
                 self.record_valid = self.tel.apply_consent(data)
             if self.tel.granted():
                 self.rep.set_install_id(self.tel.install_id())
-            self.record_state = REC_READ
-            self.prompt_due = self.has_collector and self.tel.state() == CONSENT_UNSET and not self.answered_early
+            self.record_read = True
+            self.prompt_due = self.has_collector and self.tel.state() == Consent.unset and not self.answered_early
             self._rx = List[UInt8]()
             _ = self.up.start(self.save, CRASH_READ_ID)
             return
@@ -219,20 +207,20 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
         game's save_state() bytes, used only on a frame that arms (pass an empty list on others, see `arm_due`)."""
         self.armed_now = False
         self.frames += 1
-        if self.record_state == REC_WAITING:
+        if not self.record_read:
             self._take_record()
-            if self.record_state == REC_WAITING:
+            if not self.record_read:
                 return
-        if self.up.state == UP_WAITING:
+        if self.up.state == UploadState.waiting:
             _ = self.up.step(self.save, self.sink, self.tel.granted())
         if not self.tel.granted():
             self.refused += len(events)
             return
         for e in events:
             var r = self.tel.record(e.kind, tick, time_ms, e.key, e.values)
-            if r == TEL_QUEUED:
+            if r == Recorded.queued:
                 self.queued += 1
-            elif r == TEL_DROPPED:
+            elif r == Recorded.dropped:
                 self.dropped += 1
             else:
                 self.refused += 1
@@ -252,7 +240,7 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
 
     def arm_due(self, time_ms: Int) -> Bool:
         """This frame will arm (so the shell takes the game's save_state() for it)."""
-        return self.tel.granted() and self.record_state == REC_READ and time_ms - self.last_arm_ms >= self.period_ms
+        return self.tel.granted() and self.record_read and time_ms - self.last_arm_ms >= self.period_ms
 
     def _arm(mut self, tick: Int, time_ms: Int, state_now: List[UInt8]):
         var log = String()
@@ -282,7 +270,7 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
         """JSON for the shells' checks: {"state","record","recordStatus","recordValid","prompted","queued","pending","dropped",
         "refused","sentEvents","batches","flushFailures","lastFlush","arms","context","blackbox","upload","uploadReason",
         "uploadBytes","logLines","inputCut","writes"}."""
-        var s = String('{"state":') + String(self.tel.state()) + ',"record":' + String(self.record_state)
+        var s = String('{"state":') + String(self.tel.state().code()) + ',"record":' + String(Int(self.record_read))
         s += ',"recordStatus":' + String(self.record_status) + ',"recordValid":' + ("true" if self.record_valid else "false")
         s += ',"prompted":' + ("true" if self.prompted else "false") + ',"queued":' + String(self.queued)
         s += ',"pending":' + String(self.tel.pending()) + ',"dropped":' + String(self.tel.dropped())
@@ -290,7 +278,7 @@ struct TelemetryHost[C: CloudSave & Deinitable, T: Transport & Deinitable](Movab
         s += ',"batches":' + String(self.tel.sent_batches()) + ',"flushFailures":' + String(self.flush_failures)
         s += ',"lastFlush":' + String(self.last_flush) + ',"arms":' + String(self.arms)
         s += ',"context":' + String(self.rep.context_len()) + ',"blackbox":' + String(self.blackbox_bytes)
-        s += ',"upload":' + String(self.up.state) + ',"uploadReason":"' + _json_text(self.up.reason) + '"'
+        s += ',"upload":' + String(self.up.state.code()) + ',"uploadReason":"' + _json_text(self.up.reason) + '"'
         s += ',"uploadBytes":' + String(self.up.report_bytes) + ',"logLines":' + String(self.log_lines)
         s += ',"inputCut":' + String(self.input_cut) + ',"writes":' + String(self.record_writes) + "}"
         return s^

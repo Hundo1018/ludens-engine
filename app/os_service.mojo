@@ -36,7 +36,7 @@ MAX_GAMES_SAVE bytes). Their router must be made with a cap of at least PACKET_H
 be read back."""
 from std.ffi import external_call
 from os_router import OsRouter
-from platform.ads import AD_INTERSTITIAL, AD_REWARDED, Ads, unit_ok
+from platform.ads import AdFormat, Ads, unit_ok
 from platform.achievements import Achievements, MAX_NAME
 from platform.cloud_save import CloudSave
 from platform.identity import Identity
@@ -194,15 +194,13 @@ struct OsAds(Ads):
     def consent(mut self, id: Int) -> Int:
         return svc_request(SVC_ADS, ADS_OP_CONSENT, id, String(""))
 
-    def load(mut self, id: Int, format: Int, unit: String) -> Int:
-        if (format != AD_INTERSTITIAL and format != AD_REWARDED) or not unit_ok(unit):
+    def load(mut self, id: Int, format: AdFormat, unit: String) -> Int:
+        if not unit_ok(unit):
             return REQ_INVALID
-        return svc_request(SVC_ADS, ADS_OP_LOAD, id, String(format) + "\t" + unit)
+        return svc_request(SVC_ADS, ADS_OP_LOAD, id, String(format.code()) + "\t" + unit)
 
-    def show(mut self, id: Int, format: Int) -> Int:
-        if format != AD_INTERSTITIAL and format != AD_REWARDED:
-            return REQ_INVALID
-        return svc_request(SVC_ADS, ADS_OP_SHOW, id, String(format))
+    def show(mut self, id: Int, format: AdFormat) -> Int:
+        return svc_request(SVC_ADS, ADS_OP_SHOW, id, String(format.code()))
 
     def banner(mut self, id: Int, unit: String, top: Bool) -> Int:
         if not unit_ok(unit):

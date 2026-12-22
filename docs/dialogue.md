@@ -20,7 +20,7 @@ draw spoken lines through `game/captions.mojo` (`Captions.say`) to use the playe
   glyphs' own times, without the punctuation pauses above. Draw the first `visible()` glyphs of `rt` with
   `rich_text.layout`. `tests/game_dialogue_view.mojo` checks a line with a 400 ms pause and a speed change.
 - `rich_text.Typewriter` is the smaller reveal for text outside a dialogue box: no press, no auto play, no backlog.
-- `press()`: `ADV_REVEALED` (the rest of the line shows) or, when the line is already whole, `ADV_NEXT`.
+- `press()`: `Advance.revealed` (the rest of the line shows) or, when the line is already whole, `Advance.next`.
 
 Times are integer microseconds from the line's start, so the same steps show the same letters on native and wasm64.
 
@@ -32,16 +32,16 @@ Times are integer microseconds from the line's start, so the same steps show the
 var view = DialogueView()
 view.show(node.speaker, node.line, loc.text(node.line), has_choices=node.count > 0)
 # each fixed step and on the advance action:
-if view.step(16) == VIEW_NEXT or (pressed and view.press() == VIEW_NEXT):
+if view.step(16) == ViewStep.next or (pressed and view.press() == ViewStep.next):
     ...  # advance the dialogue graph, then view.show(...) the next line, or view.end()
 # after a choice: view.pick(choice.text)
 ```
 
 | Mode | What happens once a line is whole |
 |---|---|
-| `PLAY_MANUAL` | nothing until a press |
-| `PLAY_AUTO` | `VIEW_NEXT` after `auto_base_ms + auto_per_char_ms * code points` (default 1000 + 50 ms each) |
-| `PLAY_SKIP` | a line already in the read set shows at once and is left after `skip_ms` (50); an unread line, or one followed by choices, sets the mode back to `PLAY_MANUAL` |
+| `PlayMode.manual` | nothing until a press |
+| `PlayMode.auto_play` | `ViewStep.next` after `auto_base_ms + auto_per_char_ms * code points` (default 1000 + 50 ms each) |
+| `PlayMode.skip` | a line already in the read set shows at once and is left after `skip_ms` (50); an unread line, or one followed by choices, sets the mode back to `PlayMode.manual` |
 
 A press while auto or skip runs stops it. A line that is left is marked read and added to the backlog.
 

@@ -12,6 +12,7 @@ the action map (`game/action_map.mojo`) the game named with `GameMode.actions_te
 `press_ms` is measured from the start of the window of input this frame consumes (the previous frame's start): a rhythm game
 compares it with its beat, an input buffer subtracts it from its window. Sources with no event time (an axis crossing its
 threshold, a gamepad polled once per frame without one) give 0 for a press the frame saw."""
+from game.action_map import ActionKind
 from game.rhythm import AudioClock
 from game.intent import Intent
 from ui.gesture import TouchEvent
@@ -21,7 +22,7 @@ from ui.gesture import TouchEvent
 struct ActionState(Copyable, ImplicitlyCopyable, Movable):
     """One action of the map as this frame left it."""
     var name: String
-    var kind: Int  # game/action_map.mojo KIND_BUTTON, KIND_STICK, KIND_LOOK
+    var kind: ActionKind
     var down: Bool
     var pressed: Bool
     var released: Bool
@@ -164,7 +165,7 @@ struct GameInput(Copyable, Movable):
 
     # ------------------------------------------------------------------ building one by hand (tests)
     def set_button(mut self, name: String, down: Bool, pressed: Bool, released: Bool = False, press_ms: Float64 = -1.0):
-        var i = self._slot(name, 0)
+        var i = self._slot(name, .button)
         self.actions[i].down = down
         self.actions[i].pressed = pressed
         self.actions[i].released = released
@@ -173,16 +174,16 @@ struct GameInput(Copyable, Movable):
         self.actions[i].presses = 1 if pressed else 0
 
     def set_buffered(mut self, name: String, pending: Bool):
-        var i = self._slot(name, 0)
+        var i = self._slot(name, .button)
         self.actions[i].buffered = pending
 
     def set_axes(mut self, name: String, x: Float64, y: Float64):
-        var i = self._slot(name, 1)
+        var i = self._slot(name, .stick)
         self.actions[i].x = x
         self.actions[i].y = y
         self.actions[i].down = x != 0.0 or y != 0.0
 
-    def _slot(mut self, name: String, kind: Int) -> Int:
+    def _slot(mut self, name: String, kind: ActionKind) -> Int:
         var i = self.index(name)
         if i < 0:
             self.actions.append(ActionState(name, kind, False, False, False, 0.0, 0.0, 0.0, -1.0, False, 0))

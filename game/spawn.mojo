@@ -25,9 +25,14 @@ from game.draw_item import DrawItem, MAT_COLOR
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 
-comptime SHAPE_NONE = 0  # no body: drawn at the pose given to spawn, moved with `set_pose`
-comptime SHAPE_BOX = 1  # size = half extents
-comptime SHAPE_SPHERE = 2  # size[0] = radius
+
+enum SpawnShape(Equatable, ImplicitlyCopyable, Writable):
+    """The physics body of a prefab's copies."""
+
+    case none  # no body: drawn at the pose given to spawn, moved with `set_pose`
+    case box  # size = half extents
+    case sphere  # size[0] = radius
+
 
 comptime NO_HANDLE = UInt64(0)
 comptime _GEN_BITS = 24
@@ -36,7 +41,7 @@ comptime _SLOT_BITS = 24
 
 struct Prefab(Copyable, Movable):
     var name: String
-    var shape: Int
+    var shape: SpawnShape
     var size: Vec3
     var mass: Real  # 0 = static
     var category: UInt32  # collision layer bits (EmbedWorld.set_layer); 0 keeps the world's default
@@ -50,7 +55,7 @@ struct Prefab(Copyable, Movable):
     def __init__(
         out self,
         name: String,
-        shape: Int,
+        shape: SpawnShape,
         size: Vec3,
         mass: Real = 1.0,
         color: Vec3 = Vec3(0.8, 0.8, 0.8, 0.0),
@@ -78,9 +83,9 @@ struct Prefab(Copyable, Movable):
 struct _Slot(Copyable, Movable):
     var alive: Bool
     var gen: Int  # 1 .. 2^24 - 1, moves on at every despawn
-    var body: Int64  # -1 for SHAPE_NONE
+    var body: Int64  # -1 for SpawnShape.none
     var left: Int  # lifetime ticks left (0 = none)
-    var pos: Vec3  # SHAPE_NONE only
+    var pos: Vec3  # SpawnShape.none only
     var rot: Quat
 
 
@@ -121,8 +126,6 @@ struct Spawner(Movable):
         """Register a prefab with a pool of `capacity` slots (1 .. 2^24 - 1); returns its id for `spawn`."""
         if capacity < 1 or capacity >= (1 << _SLOT_BITS):
             raise Error("Spawner.add_prefab " + prefab.name + ": capacity must be 1 .. 16777215")
-        if prefab.shape != SHAPE_NONE and prefab.shape != SHAPE_BOX and prefab.shape != SHAPE_SPHERE:
-            raise Error("Spawner.add_prefab " + prefab.name + ": unknown shape")
         self.pools.append(_Pool(prefab^, capacity))
         return len(self.pools) - 1
 
@@ -170,9 +173,9 @@ struct Spawner(Movable):
         self.pools[prefab].low = slot + 1
         ref p = self.pools[prefab].prefab
         var body = Int64(-1)
-        if p.shape == SHAPE_BOX:
+        if p.shape == .box:
             body = world.add_box(pos, p.size, p.mass, p.mass == 0)
-        elif p.shape == SHAPE_SPHERE:
+        elif p.shape == .sphere:
             body = world.add_sphere(pos, p.size[0], p.mass, p.mass == 0)
         if body >= 0:
             if rot.w != 1.0 or rot.x != 0.0 or rot.y != 0.0 or rot.z != 0.0:
@@ -214,14 +217,14 @@ struct Spawner(Movable):
         return True
 
     def body(self, h: UInt64) -> Int64:
-        """The world body of a live copy; -1 for SHAPE_NONE or a stale handle."""
+        """The world body of a live copy; -1 for SpawnShape.none or a stale handle."""
         if not self.is_live(h):
             return -1
         var u = self._unpack(h)
         return self.pools[u[0]].slots[u[1]].body
 
     def set_pose(mut self, h: UInt64, pos: Vec3, rot: Quat) -> Bool:
-        """Move a SHAPE_NONE copy (a body-less one is drawn where this puts it). False otherwise."""
+        """Move a SpawnShape.none copy (a body-less one is drawn where this puts it). False otherwise."""
         if not self.is_live(h):
             return False
         var u = self._unpack(h)
@@ -258,8 +261,8 @@ struct Spawner(Movable):
         """One DrawItem per live copy, in (prefab, slot) order."""
         for p in range(len(self.pools)):
             ref pf = self.pools[p].prefab
-            var kind = 1 if pf.shape == SHAPE_SPHERE else 0
-            var half = Vec3(pf.size[0], 0.0, 0.0, 0.0) if pf.shape == SHAPE_SPHERE else pf.size
+            var kind = 1 if pf.shape == .sphere else 0
+            var half = Vec3(pf.size[0], 0.0, 0.0, 0.0) if pf.shape == .sphere else pf.size
             for i in range(len(self.pools[p].slots)):
                 ref sl = self.pools[p].slots[i]
                 if not sl.alive:

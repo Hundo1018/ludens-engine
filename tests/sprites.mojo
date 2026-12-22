@@ -2,8 +2,8 @@
 and the .latlas reader (game/sprite_atlas.mojo). Native: `pixi run -e wasm test-2d`; the same order and records on
 wasm64: `pixi run -e wasm sprites-same`."""
 from game.flipbook import Flipbook
-from game.sprite_atlas import ANIM_LOOP, ANIM_ONCE, ANIM_PING_PONG, AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas
-from game.sprites import BLEND_ADD, DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteMeshes, draw_order, ids_hash, snap
+from game.sprite_atlas import AnimMode, AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas
+from game.sprites import Blend, DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteMeshes, draw_order, ids_hash, snap
 
 
 struct Check:
@@ -42,9 +42,9 @@ def atlas4() -> SpriteAtlas:
     var fr = List[Int]()
     for i in range(4):
         fr.append(i)
-    a.anims.append(AtlasAnim("walk", ANIM_LOOP, fr.copy()))
-    a.anims.append(AtlasAnim("die", ANIM_ONCE, fr.copy()))
-    a.anims.append(AtlasAnim("idle", ANIM_PING_PONG, fr^))
+    a.anims.append(AtlasAnim("walk", AnimMode.loop, fr.copy()))
+    a.anims.append(AtlasAnim("die", AnimMode.once, fr.copy()))
+    a.anims.append(AtlasAnim("idle", AnimMode.ping_pong, fr^))
     return a^
 
 
@@ -77,7 +77,7 @@ def latlas_bytes() -> List[UInt8]:
     for v in [2, 0, 2, 2, 1, 2, 120]:
         put_u32(b, v)
     put_name(b, "hero")
-    put_u32(b, ANIM_LOOP)
+    put_u32(b, AnimMode.loop.code())
     put_u32(b, 2)
     put_u32(b, 0)
     put_u32(b, 1)
@@ -165,9 +165,9 @@ def main() raises:
     batch.build(bs, layers, atlases, 0.0, 0.0, 16.0)
     c.ok(len(batch.draws) == 3, "one sprite of a second atlas in the middle: 3 draws (" + String(len(batch.draws)) + ")")
     bs[4].atlas = 0
-    bs[9].blend = BLEND_ADD
+    bs[9].blend = Blend.add
     batch.build(bs, layers, atlases, 0.0, 0.0, 16.0)
-    c.ok(len(batch.draws) == 2 and batch.draws[1].blend == BLEND_ADD and batch.draws[1].first == 9, "an additive sprite at the end: its own draw")
+    c.ok(len(batch.draws) == 2 and batch.draws[1].blend == Blend.add and batch.draws[1].first == 9, "an additive sprite at the end: its own draw")
     c.ok(len(batch.records) == 16 * 10, "16 floats per record")
 
     # record contents: frame b of a 64 x 32 page, pivot bottom centre, 16 ppu -> 1 x 1 world units
@@ -269,7 +269,7 @@ def main() raises:
     var t0 = 4 * (h2.y * pa.width + h2.x)
     c.ok(pa.pixels[t0] == 120 and pa.pixels[t0 + 1] == 0 and pa.pixels[t0 + 3] == 255, "packer output: hero/2's first texel is the sheet's (120, 0, 7)")
     var walk = pa.anims[pa.anim_index("walk")].copy()
-    c.ok(walk.mode == ANIM_LOOP and len(walk.frames) == 4 and pa.names[walk.frames[2]] == "hero/2", "packer output: the walk animation names hero/0 .. hero/3")
+    c.ok(walk.mode == AnimMode.loop and len(walk.frames) == 4 and pa.names[walk.frames[2]] == "hero/2", "packer output: the walk animation names hero/0 .. hero/3")
 
     # a mesh sprite between two quads of the same atlas splits their run and keeps its place
     var ms = SpriteMeshes()
