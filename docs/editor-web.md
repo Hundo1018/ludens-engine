@@ -67,9 +67,9 @@ Corners, gaps, colours and texts follow the module's own pages (`editor/skin.moj
 
 `scripts/editor_panel_check.mjs` plays `tests/data/editor_props_taps.txt` with real touches in headless Chrome: 116 taps
 with the 66 lines they send, recorded from the 屬性 tab the module drew until then, and compares the scene hash after each
-tap with a page that got only the lines. It measures every control at six window sizes, and again with larger text and with
-the tools at the right (at least 48 dp, none cut, none on another), and checks the shape rules (corners only on buttons that
-stand alone, no sentences). It flicks and stops the list, uses two fingers at once, a mouse, the console and photo mode,
+tap with a page that got only the lines. It measures every control at six window sizes, and again with larger text, with a
+font of wide digits (each phone has its own) and with the tools at the right (at least 48 dp, none cut, none on another), and
+checks the shape rules (corners only on buttons that stand alone, no sentences). It flicks and stops the list, uses two fingers at once, a mouse, the console and photo mode,
 taps 4200 times in one session, and fails when the panel costs over 0.5 ms of CPU per frame with 413 bodies selected (0.2 ms
 measured). It takes about 30 s and runs in `build-pages --check`; its first lines list the parts.
 

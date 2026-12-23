@@ -6,9 +6,9 @@
 // Exit 0 = every check passed. The parts run side by side, each in its own Chrome:
 //   taps    every row of tests/data/editor_props_taps.txt: the tap sends that row's lines and no others. A second page gets
 //           only the lines, and its scene hash is the same after every row
-//   sizes   window sizes from 568 x 320 up, the tools at the right, larger text, long names and numbers: each control is at
-//           least 48 dp, inside the panel and on no other; no name or number is cut. Corners, gaps and texts are those of the
-//           module's own pages (editor/skin.mojo)
+//   sizes   window sizes from 568 x 320 up, the tools at the right, larger text, a wider font, long names and numbers: each
+//           control is at least 48 dp, inside the panel and on no other; no name or number is cut. Corners, gaps and texts
+//           are those of the module's own pages (editor/skin.mojo)
 //   hands   a menu over the panel, fingers that roll, scroll or come in twos, Ctrl+Z after a tap, what is off while playing,
 //           the scene's selection box, ms per frame, 4200 taps in one session
 //   glide   the list after a flick: a finger that stops it presses nothing. Pulled while another finger turns the camera.
@@ -100,7 +100,9 @@ const LAYOUT = `(() => {
     const range = document.createRange();
     range.selectNodeContents(t);
     const r = range.getBoundingClientRect(), b = (box.closest('button, .cell, .now') ?? box).getBoundingClientRect(), own = box.getBoundingClientRect();
-    const right = getComputedStyle(box).overflow === 'hidden' ? own.right : b.right;
+    const right = getComputedStyle(box).overflow === 'hidden' ? own.right : b.right, w = parseFloat(box.style.getPropertyValue('--w'));
+    const real = r.width / parseFloat(getComputedStyle(box).fontSize);
+    if (w < real || w > real + 0.05) out.push('measured wrong: ' + t.data + ' is ' + real.toFixed(2) + ' font sizes wide, not ' + w);
     if (r.left < b.left - 0.5 || r.right > right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5) out.push('cut: ' + t.data + ' (' + Math.round((r.right - right) / dp) + ' dp too wide, ' + Math.round((r.bottom - b.bottom) / dp) + ' too low)');
   }
   return out;
@@ -122,8 +124,8 @@ const SHAPE = `(() => {
 })()`;
 
 async function sizes() {
-  const run = async (label, { query, mirror, list }) => {
-    const p = await open({ query });
+  const run = async (label, { mirror, list, ...page }) => {
+    const p = await open(page);
     if (mirror) { // 更多 > 工具列放右邊
       const s = await p.state(), m = s.ui.rects.top[3];
       await p.tapAt((m[0] + m[2] / 2) / p.density, (m[1] + m[3] / 2) / p.density);
@@ -163,6 +165,7 @@ async function sizes() {
   await run('tools at the right, ', { mirror: true, list: [[844, 390], [568, 320]] });
   await run('text at 130 %, ', { query: '&textscale=1.3', list: [[844, 390], [568, 320]] });
   await run('text at 200 %, ', { query: '&textscale=2', list: [[844, 390]] });
+  await run('a font with wide digits, ', { style: '.props { font-family: "DejaVu Sans", monospace !important; }', query: '&textscale=1.3', density: 1, list: [[844, 390], [568, 320]] });
 }
 
 async function hands() {

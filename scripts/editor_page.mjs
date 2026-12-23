@@ -27,8 +27,9 @@ const FREEZE = `(async () => {
  *  `mouse`: as a computer's: the page's media queries see a mouse and no touch screen (`point` moves and presses it; `tap` still
  *  is a finger).
  *  `draw: false`: `step`, `tap` and `drag` run frames that draw nothing, for a check that looks at no picture. `block`: files
- *  (URL patterns) that do not load; a page that fails to start then ends the wait at once and is one of the `problems`. */
-export async function openPage({ chrome, url, width = 844, height = 390, density = 1, phone = false, mouse = false, draw = true, block = [] }) {
+ *  (URL patterns) that do not load; a page that fails to start then ends the wait at once and is one of the `problems`.
+ *  `style`: CSS added to the page before its scripts run. */
+export async function openPage({ chrome, url, width = 844, height = 390, density = 1, phone = false, mouse = false, draw = true, block = [], style = '' }) {
   const profile = mkdtempSync(join(tmpdir(), 'editor-page-'));
   const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-sandbox', `--user-data-dir=${profile}`,
     '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader',
@@ -64,6 +65,7 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
   await resize(width, height);
   if (!mouse) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
   if (block.length) { await send('Network.enable'); await send('Network.setBlockedURLs', { urls: block }); }
+  if (style) await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('readystatechange', () => document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(style)} })), { once: true })` });
   await send('Page.navigate', { url });
   for (let i = 0; i < 240 && !(await js('!!(window.shell && (window.shell.error || (window.game && window.shell.app)))')); i++) await sleep(250);
   if (!(await js('!!(window.game && window.shell && window.shell.app)'))) { problems.push('the page never started: ' + (await js('window.shell && window.shell.error'))); }

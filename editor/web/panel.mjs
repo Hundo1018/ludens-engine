@@ -18,8 +18,6 @@ export function fixed(v) {
 
 const shown = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)); // linear colour -> sRGB byte
 const setText = (el, text) => { if (el.textContent === text) return false; el.textContent = text; return true; };
-/** A number or a name: a long one gets smaller (panel.css). */
-const setNumber = (el, text) => { if (setText(el, text)) el.style.setProperty("--n", text.length); };
 /** A clip path that leaves out what the module draws over the panel: the first `top` px, and a rectangle with corners of `r`. */
 const without = (top, [x, y, w, h] = [], r = 0) => {
   const to = (dx, dy) => `a ${r} ${r} 0 0 1 ${dx} ${dy}`, y0 = Math.max(y, top), v = h + y - y0 - 2 * r;
@@ -58,6 +56,14 @@ export function mountPanel({ game, canvas }) {
     return { b, name: make("small", "", b), value: make("b", "", b) };
   };
   const line = (text) => { try { game.pageLine(text); } catch (e) { console.error(String(e)); } };
+  /** A number or a name: one too long for its box gets smaller (panel.css). Its width, in font sizes, depends on the phone's
+   *  font: measured once for all numbers that differ in their digits only, which are equally wide (tabular-nums). */
+  const setNumber = (el, text) => {
+    if (!setText(el, text)) return;
+    const like = text.replace(/\d/g, "0");
+    if (!widths.has(like)) { ruler.textContent = like; widths.set(like, (ruler.getBoundingClientRect().width / 16 + 0.02).toFixed(2)); }
+    el.style.setProperty("--w", widths.get(like));
+  };
 
   const root = make("section", "props");
   root.hidden = true;
@@ -109,6 +115,7 @@ export function mountPanel({ game, canvas }) {
     held.delete(e.pointerId);
   });
   root.addEventListener("click", (e) => { if (e.detail === 0) acts.get(e.target.closest("button"))?.(); }); // no pointer made it: a screen reader, a script
+  const ruler = make("b", "ruler", root), widths = new Map();
   const title = make("h2", "", list);
 
   const cells = [];
