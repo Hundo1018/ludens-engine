@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TEMPORARY (#439): what takes a touch at the Send button, sampled after the frozen home app is stopped."""
+"""TEMPORARY (#439): starts the app over and over; is its window drawn and does it take touches?"""
 import json
 import re
 import subprocess
@@ -12,90 +12,64 @@ import android_apk as A  # noqa: E402
 
 ADB = str(A.SDK / "platform-tools/adb") if (A.SDK / "platform-tools/adb").is_file() else "adb"
 OUT = A.BUILD / "anr_watch"
-WIN = re.compile(r"^\s*\d+: name='?(.*?)'?, id=.*?inputConfig=([^,]*),.*?touchableRegion=(\S.*?), (?:ownerPid|dispatching)", re.M)
-RECT = re.compile(r"\[(-?\d+), ?(-?\d+)\]\[(-?\d+), ?(-?\d+)\]")
 
 
 def run(*c: str) -> str:
     return subprocess.run([ADB, *c], capture_output=True, text=True, errors="replace", check=False).stdout
 
 
-def target(dump: str, x: int, y: int) -> str:
-    for name, cfg, region in WIN.findall(dump):
-        if re.search(r"NOT_VISIBLE|NOT_TOUCHABLE|SPY", cfg):
-            continue
-        if any(int(a) <= x < int(c) and int(b) <= y < int(d) for a, b, c, d in RECT.findall(region)):
-            return f"{name} [{cfg}]"
-    return "none"
+def drawn() -> bool:
+    return bool(re.search(r"Output Layer 0x\w+\(.*dev\.ludens\.shell", run("shell", "dumpsys", "SurfaceFlinger")))
 
 
 def main() -> int:
-    rounds, mode = int(sys.argv[1]), sys.argv[2]  # end: tap 15 s after the stop; home: tap when HOME starts
+    shard, minutes = int(sys.argv[1]), float(sys.argv[2])
+    frozen = shard <= 5
     OUT.mkdir(parents=True, exist_ok=True)
     A.sh([ADB, "install", "-r", str(A.BUILD / "ludens-debug.apk")])
     A.sh([ADB, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
-    srv = A.collector_server(A.BUILD / "telemetry_probe")
-    A.sh([ADB, "reverse", f"tcp:{A.TEL_PORT}", f"tcp:{A.TEL_PORT}"])
-
-    def tel(pred, secs):
-        t0 = time.time()
-        while time.time() - t0 < secs:
-            for m in re.finditer(r"LUDENS_TEL (\{.*\})", A.dump_logcat(ADB, "-s", "ludens:*")):
-                d = json.loads(m.group(1))
-                if pred(d):
-                    return d
-            time.sleep(0.5)
-        return None
-
-    fails = 0
-    for i in range(rounds):
+    A.sh([ADB, "shell", "settings", "put", "global", "hide_error_dialogs", "1"])
+    home = A.home_package(ADB)
+    t0, n, bad = time.time(), 0, 0
+    while time.time() - t0 < minutes * 60 and bad < 6:
         A.sh([ADB, "shell", "am", "force-stop", A.APP_ID])
-        A.sh([ADB, "shell", "run-as", A.APP_ID, "rm", "-rf", "files/ludens/saves/telemetry"])
-        frozen = A.make_anr(ADB)
-        A.sh([ADB, "shell", "settings", "put", "global", "hide_error_dialogs", "1"])
-        A.sh([ADB, "logcat", "-c"])
-        A.sh([ADB, "shell", "am", "start", "-W", "-n", A.ACTIVITY, "--es", "ludens_collector", f"http://127.0.0.1:{A.TEL_PORT}/collect"])
-        asked = tel(lambda d: d["consentOpen"] and d["consentSend"][2] > 0, 90)
-        if not asked or not frozen:
-            print(f"round {i}: skipped asked={bool(asked)} frozen={frozen}", flush=True)
-            continue
-        x, y, w, h = asked["consentSend"]
-        x, y = x + w // 2, y + h // 2
-        tag = f"{mode}_{i}"
-        dumps = {}
-
-        def dump(name, dumps=dumps):
-            t = time.time()
-            dumps[name + "_input.txt"] = run("shell", "dumpsys", "input")
-            dumps[name + "_sf.txt"] = run("shell", "dumpsys", "SurfaceFlinger")
-            dumps[name + "_window.txt"] = run("shell", "dumpsys", "window")
-            dumps[name + ".png"] = subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
-            return round(time.time() - t, 2)
-
-        took = dump("a_before")
-        notes = []
-        A.own_focus(ADB, "Send", notes)
-        before = target(run("shell", "dumpsys", "input"), x, y)
-        A.sh([ADB, "shell", "input", "tap", str(x), str(y)])
-        on = tel(lambda d: d["state"] == 1, 12)
-        row = {"round": i, "ok": bool(on), "dumpS": took, "targetBeforeTap": before, "targetFirst": target(dumps["a_before_input.txt"], x, y)}
-        if not on:
-            fails += 1
-            dump("b_after")
-            A.sh([ADB, "shell", "input", "tap", str(x), str(y)])
-            row["secondTap"] = bool(tel(lambda d: d["state"] == 1, 12))
-            dump("c_later")
-            row["targetAfter"] = target(dumps["b_after_input.txt"], x, y)
-            dumps["logcat.txt"] = A.dump_logcat(ADB)
-            for k, v in dumps.items():
-                (OUT / f"{tag}_{k}").write_bytes(v if isinstance(v, bytes) else v.encode())
-        elif i == 0:
-            dumps["logcat.txt"] = A.dump_logcat(ADB)
-            for k, v in dumps.items():
-                (OUT / f"good_{tag}_{k}").write_bytes(v if isinstance(v, bytes) else v.encode())
-        print("WATCH " + json.dumps(row), flush=True)
-    srv.shutdown()
-    print(f"watch {mode}: {fails} failed of {rounds}")
+        pid = run("shell", "pidof", home).split()
+        if frozen and pid:
+            run("shell", "input", "keyevent", "KEYCODE_HOME")
+            time.sleep(1)
+            run("shell", "su", "0", "kill", "-STOP", pid[0])
+        run("logcat", "-c")
+        run("shell", "am", "start", "-W", "-n", A.ACTIVITY)
+        end, ok = time.time() + (14 if frozen else 8), False
+        while time.time() < end and not ok:
+            time.sleep(0.5)
+            focus = A.APP_ID in A.current_focus(ADB)
+            # the display turned to landscape: the start animation and the rotation are over
+            turned = "Finish Transition" in run("logcat", "-d", "-s", "WindowManager:V")
+            ok = focus and turned and drawn()
+        time.sleep(1.0)
+        still = drawn()
+        n += 1
+        if not ok or not still:
+            tag = f"s{shard}_{n}"
+            size = []
+            for k in range(3):
+                p = subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
+                size.append(len(p))
+                (OUT / f"{tag}_{k}.png").write_bytes(p)
+                time.sleep(2)
+            if max(size) < 5000:
+                bad += 1
+            for name, cmd in (("input", ["input"]), ("window", ["window"]), ("sf", ["SurfaceFlinger"]), ("front", ["SurfaceFlinger", "--frontend"])):
+                (OUT / f"{tag}_{name}.txt").write_text(run("shell", "dumpsys", *cmd))
+            (OUT / f"{tag}_logcat.txt").write_text(A.dump_logcat(ADB))
+            print("START " + json.dumps({"shard": shard, "round": n, "drawn": ok, "still": still, "png": size, "focus": A.current_focus(ADB)}), flush=True)
+        elif n == 1:
+            (OUT / f"good_s{shard}_front.txt").write_text(run("shell", "dumpsys", "SurfaceFlinger", "--frontend"))
+            (OUT / f"good_s{shard}_logcat.txt").write_text(A.dump_logcat(ADB))
+        if frozen and pid:
+            run("shell", "su", "0", "kill", "-CONT", pid[0])
+    print(f"STARTS shard {shard} frozen {frozen}: {n} starts, {bad} black", flush=True)
     return 0
 
 
