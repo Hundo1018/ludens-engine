@@ -223,13 +223,17 @@ async function boot(canvas: HTMLCanvasElement) {
   // Safe-area insets from the browser (CSS px -> canvas px), text scale and language from ?textscale=, ?lang=, ?pseudo and
   // ?safe=l,t,r,b (CSS px, for testing). setUi() changes them at run time.
   const ui = { textScale: Number(params.get("textscale") ?? 1), lang: params.get("lang") ?? navigator.language, pseudo: params.has("pseudo") };
+  // Two hidden boxes, as large as the insets of one corner each. A phone reports its camera cut-out on its own, after the resize
+  // to fullscreen, and moves it to the other side with no resize when it is turned over, so the boxes are watched.
+  const insetBox = (across: string, down: string) => {
+    const e = document.createElement("div");
+    e.style.cssText = `position:fixed;left:0;top:0;visibility:hidden;width:env(safe-area-inset-${across},0px);height:env(safe-area-inset-${down},0px)`;
+    document.body.append(e);
+    return e;
+  };
+  const insets = [insetBox("left", "top"), insetBox("right", "bottom")];
   const applyUi = () => {
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
-    document.body.append(probe);
-    const cs = getComputedStyle(probe);
-    let [l, t, r, b] = [cs.paddingLeft, cs.paddingTop, cs.paddingRight, cs.paddingBottom].map(parseFloat);
-    probe.remove();
+    let [l, t, r, b] = insets.flatMap((e) => { const cs = getComputedStyle(e); return [parseFloat(cs.width), parseFloat(cs.height)]; });
     const forced = params.get("safe");
     if (forced) [l, t, r, b] = forced.split(",").map(Number);
     const k = canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1;
@@ -237,6 +241,8 @@ async function boot(canvas: HTMLCanvasElement) {
   };
   applyUi();
   addEventListener("resize", applyUi);
+  const insetWatch = new ResizeObserver(applyUi);
+  for (const e of insets) insetWatch.observe(e);
   // A game that fills the window (GameMode.fills_window, the editor): the canvas is the window, drawn at the screen's
   // pixel density, and follows rotation and resizing; the game hears the density (app_set_density) to size its controls
   // in dp. The page's help text is hidden (html.fill).
@@ -566,6 +572,36 @@ function showUnsupported(w: Explained) {
   document.body.append(box);
 }
 
+// The start screen goes at the first drawn frame (#215). For a program that fills the window it waits for one tap on a
+// touch screen (docs/editor-web.md, "On a phone"): fullscreen and the landscape lock both need a tap, and without them the
+// browser's bars take about 80 of a phone's 360 px of height. Out of fullscreen again (the back gesture) it returns in
+// portrait only: in landscape the program fits between the bars. A browser that refuses fullscreen is asked once.
+function endSplash(fill: boolean) {
+  const splash = document.getElementById("splash");
+  if (!splash) return;
+  if (!fill || !document.fullscreenEnabled || !matchMedia("(pointer: coarse)").matches) { splash.classList.add("gone"); return; }
+  const root = document.documentElement, go = document.createElement("button");
+  const [startText, resumeText] = /^zh/i.test(params.get("lang") ?? navigator.language) ? ["開始", "繼續"] : ["Start", "Resume"];
+  let first = !matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches; // an installed page has no bars
+  let refused = false;
+  const update = () => {
+    const portrait = innerHeight > innerWidth;
+    go.textContent = first ? startText : resumeText;
+    splash.classList.toggle("gone", refused || !!document.fullscreenElement || !(first || portrait));
+  };
+  splash.addEventListener("click", async () => {
+    first = false;
+    // the whole page, not the canvas: the page's own panels (?panel=html) are beside it
+    try { await root.requestFullscreen({ navigationUI: "hide" }); } catch { refused = true; }
+    update();
+    try { await (screen.orientation as any).lock("landscape"); } catch { /* not in this browser: the program asks for the turn */ }
+  });
+  document.addEventListener("fullscreenchange", update);
+  addEventListener("resize", update);
+  document.getElementById("splash-text")?.replaceWith(go);
+  update();
+}
+
 async function main() {
   const canvas = document.getElementById("canvas") as HTMLCanvasElement;
   const why = whyUnsupported();
@@ -598,8 +634,10 @@ async function main() {
       canvas.width = w; canvas.height = h;
       x.app_resize(app, w, h);
     }
+    const was = wantFullscreen;
     wantFullscreen = d.window === "fullscreen";
-    if (!wantFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    // only the fullscreen this setting asked for: the start screen's tap (endSplash) has its own
+    if (was && !wantFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   };
   // the Fullscreen API needs a user gesture: a fullscreen setting is applied on the next key or tap
   const toFullscreen = () => { if (wantFullscreen && !document.fullscreenElement) canvas.requestFullscreen().catch(() => {}); };
@@ -698,7 +736,7 @@ async function main() {
       takeExport();
       takePhoto();
       if (r === 1) {
-        if (stats.frames === 0) document.getElementById("splash")?.classList.add("gone"); // #215: the first drawn frame ends the splash
+        if (stats.frames === 0) endSplash(fill);
         stats.frames++;
         if (SELFTEST) stats.boundary = { exports: 1, imports: calls.imports, webgpu: calls.webgpu, names: { ...calls.names } };
       }
