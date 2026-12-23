@@ -4,10 +4,13 @@
 sizes in dp (`px_per_dp` window pixels per dp: the web shell's devicePixelRatio, Android's density / 160):
 
 - the rail at the left edge, inside the safe area (the camera cut-out): 選取, 畫筆, 框選, 復原, 重做, 試玩, one under
-  the other, `TARGET_DP` square, `RAIL_PITCH_DP` apart. A window too short for six (less than 366 dp) shrinks the pitch,
-  then the buttons, down to `MIN_TARGET_DP` (Android's 48 dp). Below 318 dp (a phone browser's bars leave about 280 of
-  360 dp) the last ones, 試玩 first of all, start the top row; `fits` is False when there is no room there either;
-- the top row right of the rail (step 3b): 顯示與鎖定 (the eye), 更多, the status chip and, while playing, 暫停 (`TOP_*`).
+  the other, `TARGET_DP` tall and as wide as the rail (試玩 square), `RAIL_PITCH_DP` apart; the first one goes up to the
+  window's edge, as every control of the top row does, so that all of them are in one line. A window too short for six
+  (less than 366 dp) shrinks the pitch, then the buttons, down to `MIN_TARGET_DP` (Android's 48 dp). Below 318 dp (a
+  phone browser's bars leave about 280 of 360 dp) the last ones, 試玩 first of all, start the top row; `fits` is False
+  when there is no room there either;
+- the top row right of the rail (step 3b): 顯示與鎖定 (the eye), 更多, the status chip and, while playing, 暫停 (`TOP_*`),
+  side by side on one `bar` that joins the rail and the window's top edge.
   Where the row does not fit between the rail and the panel or the strip, items are left out in the order 暫停, status,
   the eye; 更多 goes last;
 - the panel along the right edge when it is open (`panel_dp` wide: `PANEL_W_DP` for the tabs, more for the editing pages, the three tabs and a close button on its top row,
@@ -34,7 +37,6 @@ comptime RAIL_PITCH_DP = Float32(60)
 comptime EDGE_DP = Float32(6)  # space above the first control
 comptime GAP_DP = Float32(8)
 comptime STATUS_W_DP = Float32(128)
-comptime TOP_GAP_DP = Float32(4)
 comptime STRIP_W_DP = Float32(76)
 comptime PANEL_W_DP = Float32(347)
 comptime SHEET_W_DP = Float32(428)  # the event sheet and the dialogue
@@ -84,22 +86,23 @@ def _flip(r: Rect, width: Float32) -> Rect:
 
 
 def _column(top: Float32, height: Float32, x: Float32, col_w: Float32, k: Float32, count: Int, mut out: List[Rect]) -> Float32:
-    """`count` square buttons one under the other in a column `col_w` wide from `top`, `height` tall: `TARGET_DP` side
-    and `RAIL_PITCH_DP` apart, the pitch then the side shrunk to fit, never under `MIN_TARGET_DP`; a button that does not
-    fit gets w = 0. Returns the side."""
+    """`count` buttons one under the other, as wide as their column (`col_w`) from `top`, `height` tall: `TARGET_DP` tall
+    and `RAIL_PITCH_DP` apart, the pitch then the height shrunk to fit, never under `MIN_TARGET_DP`; the first also takes
+    the `EDGE_DP` above it; a button that does not fit gets w = 0. Returns the height."""
     var avail = height - EDGE_DP * k
     var pitch = min(RAIL_PITCH_DP * k, avail / Float32(count))
     var side = min(TARGET_DP * k, pitch - 4 * k)
     if side < MIN_TARGET_DP * k:
         side = MIN_TARGET_DP * k
         pitch = side + 4 * k
-    var bx = x + (col_w - side) / 2
     for i in range(count):
         var by = top + EDGE_DP * k + Float32(i) * pitch
         if by + side > top + height + Float32(0.001):
-            out.append(Rect(bx, by, 0, 0))
+            out.append(Rect(x, by, 0, 0))
+        elif i == 0:
+            out.append(Rect(x, top, col_w, by - top + side))
         else:
-            out.append(Rect(bx, by, side, side))
+            out.append(Rect(x, by, col_w, side))
     return side
 
 
@@ -109,12 +112,13 @@ struct A2Layout(Copyable, Movable):
     var k: Float32  # window pixels per dp
     var portrait: Bool
     var fits: Bool  # every rail button is inside the window, in the rail or in the top row
-    var target: Float32  # the side of a rail button, window pixels
+    var target: Float32  # the height of a rail button, window pixels
     var safe: Rect
     var rail: Rect
     var rail_buttons: List[Rect]  # RAIL_COUNT; the ones the rail has no room for are in the top row, or have w = 0
     var status: Rect  # the chip, = top[TOP_STATUS]
     var top: List[Rect]  # TOP_COUNT; an item left out has w = 0
+    var bar: Rect  # behind the top row, from the window's top edge; w = 0: the row is empty
     var panel: Rect  # w = 0: closed
     var strip: Rect  # w = 0: closed
     var strip_buttons: List[Rect]  # STRIP_COUNT when open
@@ -143,6 +147,7 @@ struct A2Layout(Copyable, Movable):
         self.rail_buttons = List[Rect]()
         self.status = Rect(0, 0, 0, 0)
         self.top = List[Rect]()
+        self.bar = Rect(0, 0, 0, 0)
         self.panel = Rect(0, 0, 0, 0)
         self.strip = Rect(0, 0, 0, 0)
         self.strip_buttons = List[Rect]()
@@ -164,6 +169,9 @@ struct A2Layout(Copyable, Movable):
         # the rail: full height (its background reaches the window's edges), buttons inside the safe area
         self.rail = Rect(0, 0, self.safe.x + RAIL_W_DP * k, self.height)
         self.target = _column(self.safe.y, self.safe.h, self.safe.x, RAIL_W_DP * k, k, RAIL_COUNT, self.rail_buttons)
+        ref go = self.rail_buttons[RAIL_PLAY]
+        if go.w > 0:  # an action, not a tool: a square button with the rail around it
+            go = Rect(go.x + (go.w - go.h) / 2, go.y, go.h, go.h)
         var right = self.safe.x + self.safe.w
         var x0 = self.rail.w + GAP_DP * k
         if panel_open:
@@ -172,10 +180,10 @@ struct A2Layout(Copyable, Movable):
                 pw = self.width - self.rail.w
             self.panel = Rect(self.width - pw, 0, pw, self.height)
             var px = self.panel.x + 10 * k  # in line with the content below
-            var ty = self.safe.y + EDGE_DP * k
+            var th = (EDGE_DP + TARGET_DP) * k
             for i in range(TAB_COUNT):
-                self.tabs.append(Rect(px + Float32(i) * TAB_PITCH_DP * k, ty, TARGET_DP * k, TARGET_DP * k))
-            self.close = Rect(max(px + Float32(TAB_COUNT) * TAB_PITCH_DP * k, right - 60 * k), ty, TARGET_DP * k, TARGET_DP * k)
+                self.tabs.append(Rect(px + Float32(i) * TAB_PITCH_DP * k, self.safe.y, TARGET_DP * k, th))
+            self.close = Rect(max(px + Float32(TAB_COUNT) * TAB_PITCH_DP * k, right - 60 * k), self.safe.y, TARGET_DP * k, th)
             var cx = self.panel.x + 10 * k
             var cy = self.safe.y + CONTENT_TOP_DP * k
             self.content = Rect(cx, cy, max(right - cx - 10 * k, Float32(0)), max(min(self.safe.y + self.safe.h, self.height - EDGE_DP * k) - cy, Float32(0)))
@@ -190,33 +198,37 @@ struct A2Layout(Copyable, Movable):
             scene_right = self.strip.x
         self.scene = Rect(self.rail.w, 0, max(scene_right - self.rail.w, Float32(0)), self.height)
         # the top row starts with the rail's buttons that do not fit; without room for all of them, 試玩 is the last to go
-        var ty = self.safe.y + EDGE_DP * k
-        var tx = x0
-        var avail_w = scene_right - x0 - GAP_DP * k
-        var slot = (TARGET_DP + TOP_GAP_DP) * k
-        var tall = self.safe.h >= (EDGE_DP + TARGET_DP) * k
+        var tx = self.rail.w
+        var bar_h = (EDGE_DP + TARGET_DP) * k
+        var avail_w = scene_right - tx - GAP_DP * k
+        var slot = TARGET_DP * k
+        var tall = self.safe.h >= bar_h
+        var moved = List[Int]()  # the rail's buttons that are up here
         for i in range(RAIL_COUNT):
             if self.rail_buttons[i].w > 0:
                 continue
-            if tall and tx - x0 + Float32(RAIL_COUNT - i) * slot - TOP_GAP_DP * k <= avail_w:  # room for it and for those after it
-                self.rail_buttons[i] = Rect(tx, ty, TARGET_DP * k, TARGET_DP * k)
-                tx += slot
+            if tall and tx - self.rail.w + Float32(RAIL_COUNT - i) * slot + 2 * GAP_DP * k <= avail_w:  # room for it and for those after it
+                if i == RAIL_PLAY:  # the bar shows on every side of it
+                    tx += GAP_DP * k
+                    bar_h += EDGE_DP * k
+                self.rail_buttons[i] = Rect(tx, self.safe.y + EDGE_DP * k, slot, slot)
+                tx += slot + (GAP_DP * k if i == RAIL_PLAY else Float32(0))
+                moved.append(i)
             else:
                 self.fits = False
+        for i in moved:
+            if i != RAIL_PLAY:
+                self.rail_buttons[i] = Rect(self.rail_buttons[i].x, self.safe.y, slot, bar_h)
         # then: drop items in this order until the rest fit between them and the panel or strip
         var widths: List[Float32] = [TARGET_DP, TARGET_DP, STATUS_W_DP, TARGET_DP]
         var keep: List[Bool] = [True, playing, True, True]
-        avail_w -= tx - x0
+        avail_w -= tx - self.rail.w
         var order: List[Int] = [TOP_FREEZE, TOP_STATUS, TOP_FILTER, TOP_MORE]
         for d in range(len(order) + 1):
             var need = Float32(0)
-            var n = 0
             for i in range(TOP_COUNT):
                 if keep[i]:
                     need += widths[i] * k
-                    n += 1
-            if n > 0:
-                need += Float32(n - 1) * TOP_GAP_DP * k
             if need <= avail_w or d == len(order):
                 break
             keep[order[d]] = False
@@ -224,9 +236,11 @@ struct A2Layout(Copyable, Movable):
         var place: List[Int] = [TOP_FILTER, TOP_MORE, TOP_STATUS, TOP_FREEZE]  # 暫停 last: nothing moves when play starts
         for i in place:
             if keep[i]:
-                self.top[i] = Rect(tx, ty, widths[i] * k, TARGET_DP * k)
-                tx += widths[i] * k + TOP_GAP_DP * k
+                self.top[i] = Rect(tx, self.safe.y, widths[i] * k, bar_h)
+                tx += widths[i] * k
         self.status = self.top[TOP_STATUS]
+        if tx > self.rail.w:
+            self.bar = Rect(self.rail.w, 0, tx - self.rail.w, self.safe.y + bar_h)
         if playing:
             var tl = x0
             var tr = scene_right - GAP_DP * k
@@ -241,6 +255,7 @@ struct A2Layout(Copyable, Movable):
             for i in range(len(self.top)):
                 self.top[i] = _flip(self.top[i], w)
             self.status = _flip(self.status, w)
+            self.bar = _flip(self.bar, w)
             self.panel = _flip(self.panel, w)
             for i in range(len(self.tabs)):
                 self.tabs[i] = _flip(self.tabs[i], w)
@@ -273,6 +288,8 @@ struct A2Layout(Copyable, Movable):
         for i in range(len(self.top)):
             if _in(self.top[i], x, y):
                 return HIT_TOP + i
+        if _in(self.bar, x, y):
+            return HIT_PANEL  # the bar's background
         for i in range(len(self.strip_buttons)):
             if _in(self.strip_buttons[i], x, y):
                 return HIT_STRIP + i

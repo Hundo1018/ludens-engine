@@ -36,7 +36,7 @@ async function open(html) {
   let chosen = 0;
   const bar = (ui, way) => (chosen < FIELDS ? ui.rects.fields[2 * chosen + way] : ui.rects.material[4 + 2 * (chosen - RED) + way]);
   const css = { minus: '.bar .sq:first-child', plus: '.bar .now + .sq', step: '.bar .step', static: '.kind button:first-child', dynamic: '.kind button:last-child',
-    prev: '.use .sq:first-child', next: '.use .sq:last-child', add: '.use + .grid button:nth-child(1)', kind: '.use + .grid button:nth-child(2)', del: '.use + .grid button:nth-child(3)' };
+    prev: '.use .sq:first-child', next: '.use .sq:last-child', add: '.acts button:nth-child(1)', kind: '.acts button:nth-child(2)', del: '.acts button:nth-child(3)' };
   const cellAt = [0, 1, 2, null, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]; // order of .cell buttons in the page's list
   async function tap(name, i = 0) {
     if (html) {

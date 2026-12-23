@@ -5,14 +5,16 @@
 .props[hidden], .props [hidden] { display: none !important; }
 .props * { box-sizing: border-box; }
 .props .list { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scrollbar-width: none;
-  padding-bottom: calc(8 * var(--dp)); }
+  padding: calc(8 * var(--dp)) calc(10 * var(--dp)) calc(6 * var(--dp)); }
 .props .list::-webkit-scrollbar { display: none; }
-.props h2 { margin: 0 0 calc(6 * var(--dp)); font-size: calc(17 * var(--t)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.props h3 { margin: calc(8 * var(--dp)) calc(2 * var(--dp)) calc(4 * var(--dp)); font-size: calc(12 * var(--t)); font-weight: 400; color: #b8bbc1; }
-.props .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(4 * var(--dp)) calc(6 * var(--dp)); }
-.props .grid + .grid, .props .use + .grid { margin-top: calc(4 * var(--dp)); }
+.props h2 { margin: 0 calc(2 * var(--dp)) calc(4 * var(--dp)); font-size: calc(17 * var(--t)); line-height: calc(24 * var(--dp)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.props h3 { margin: calc(10 * var(--dp)) calc(2 * var(--dp)) calc(2 * var(--dp)); font-size: calc(12 * var(--t)); line-height: calc(22 * var(--dp)); font-weight: 700; color: #b8bbc1; }
+.props .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(2 * var(--dp)); }
+.props .grid + .grid { margin-top: calc(2 * var(--dp)); }
+.props .acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(6 * var(--dp)); margin: calc(8 * var(--dp)) 0; }
+.props .acts button { border-radius: calc(4 * var(--dp)); } /* what does something; a cell shows or changes a value and is square */
 .props button { font: inherit; color: inherit; margin: 0; padding: 0; border: calc(2 * var(--dp)) solid transparent; height: calc(56 * var(--dp));
-  min-width: 0; border-radius: calc(10 * var(--dp)); background: #2b2d31; touch-action: manipulation; }
+  min-width: 0; border-radius: 0; background: #32353a; touch-action: manipulation; }
 .props button:active:not(:disabled) { background: #3a3d44; }
 .props button:disabled { color: #777b84; }
 .props svg { width: calc(22 * var(--dp)); height: calc(22 * var(--dp)); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -31,18 +33,18 @@
   height: calc(14 * var(--dp)); color: #b8bbc1; }
 .props.playing svg.pin { display: block; }
 .props .cell.pinned svg.pin { color: #9cc2ff; }
-.props .track { display: flex; background: #16171a; border-radius: calc(10 * var(--dp)); }
-.props .track button { flex: 1; background: none; }
-.props .track button.on { background: #2f6fd6; font-weight: 700; color: #ecedee; }
+.props .track { display: flex; background: linear-gradient(#3a3d44, #3a3d44) center / calc(1 * var(--dp)) 60% no-repeat #16171a; } /* a line between the two */
+.props .track button { flex: 1 1 0; background: none; }
+.props .track button.on { background: #3a3d44; font-weight: 700; color: #9cc2ff; }
 .props .kind { grid-column: span 2; }
-.props .use { display: flex; gap: calc(6 * var(--dp)); }
-.props .use .cell { flex: 1; }
+.props .use { display: flex; gap: calc(2 * var(--dp)); }
+.props .use .cell { flex: 1; background: #32353a; }
 .props .use span { position: absolute; right: calc(48 * var(--dp)); font-size: calc(12 * var(--t)); color: #b8bbc1; }
 .props .use i { position: absolute; right: calc(12 * var(--dp)); width: calc(28 * var(--dp)); height: calc(28 * var(--dp));
-  border-radius: calc(8 * var(--dp)); border: 1px solid #b8bbc1; }
+  border: 1px solid #b8bbc1; }
 .props .sq { flex: 0 0 calc(56 * var(--dp)); display: grid; place-items: center; }
-.props .bar { flex: none; display: flex; gap: calc(8 * var(--dp)); padding-top: calc(7 * var(--dp)); border-top: 1px solid #4a4d54; }
-.props .bar .now { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.props .bar { flex: none; display: flex; gap: calc(2 * var(--dp)); padding: calc(7 * var(--dp)) calc(10 * var(--dp)) 0; border-top: calc(1 * var(--dp)) solid #3a3d44; }
+.props .bar .now { background: #32353a; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; text-align: center; }
 .props .bar .now small { font-size: calc(12 * var(--t)); }
 .props .bar .now small:not([class]), .props .bar .now small[class=""] { color: #b8bbc1; }
 .props .bar .now b { font-size: calc(16 * var(--t)); }
