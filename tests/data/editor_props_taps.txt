@@ -1,0 +1,119 @@
+# Taps on the 屬性 tab of the 413-body hall (scripts/editor_panel_check.mjs), one after another. `> line` is a console line;
+# `name = lines` is a tap on that control and what it must send, nothing when a tap only chooses or the control is off.
+# Recorded from the tab the module drew before the page did (#10).
+> select 396
+增加 = nudge_body x 0.50
+增加 = nudge_body x 0.50
+減少 = nudge_body x -0.50
+y =
+步距 =
+增加 = nudge_body y 0.10
+z =
+步距 =
+減少 = nudge_body z -1.00
+質量 =
+減少 = nudge_body mass -1.00
+靜態 = set_body static 1
+動態 = set_body static 0
+摩擦 =
+減少 = nudge_body friction -0.05
+步距 =
+增加 = nudge_body friction 0.01
+彈性 =
+增加 = nudge_body restitution 0.01
+減少 = nudge_body restitution -0.01
+重力 =
+減少 = nudge_body gravity_scale -0.01
+線性阻尼 =
+增加 = nudge_body lin_damping 0.01
+角阻尼 =
+增加 = nudge_body ang_damping 0.01
+減少 = nudge_body ang_damping -0.01
+下一個材質 = body_material iron selection
+上一個材質 = body_material hero selection
+上一個材質 = body_material gold selection
+新增 = material_new mat1 pbr selection
+材質種類 = material_set mat1 kind color
+紅 =
+減少 = material_set mat1 color 0.79 0.80 0.80
+減少 = material_set mat1 color 0.78 0.80 0.80
+綠 =
+增加 = material_set mat1 color 0.78 0.81 0.80
+藍 =
+減少 = material_set mat1 color 0.78 0.81 0.79
+粗糙度 =
+增加 = material_set mat1 roughness 0.51
+金屬度 =
+增加 = material_set mat1 metallic 0.01
+貼圖層 =
+增加 = material_set mat1 layer 2
+增加 = material_set mat1 layer 3
+減少 = material_set mat1 layer 2
+刪除 = material_delete mat1
+> select 395
+x =
+增加 = nudge_body x 1.00
+減少 = nudge_body x -1.00
+質量 =
+增加 = nudge_body x 1.00
+> select 396
+> select 397 add
+> select 398 add
+> select 0 add
+x =
+增加 = nudge_body x 1.00
+摩擦 =
+增加 = nudge_body friction 0.01
+下一個材質 = body_material barrel selection
+> select 396
+> set_body friction 0
+摩擦 =
+減少 =
+增加 = nudge_body friction 0.01
+減少 = nudge_body friction -0.01
+減少 =
+> set_body restitution 1
+彈性 =
+增加 =
+減少 = nudge_body restitution -0.01
+> set_body lin_damping 0
+線性阻尼 =
+減少 =
+> set_body mass 0.5
+質量 =
+減少 =
+步距 =
+減少 =
+> material_new edge pbr selection
+> material_set edge color 0 1 0.5
+紅 =
+減少 =
+增加 = material_set edge color 0.01 1.00 0.50
+綠 =
+增加 =
+減少 = material_set edge color 0.01 0.99 0.50
+> material_set edge layer 0
+貼圖層 =
+減少 =
+增加 = material_set edge layer 1
+> body_material none selection
+下一個材質 = body_material barrel selection
+上一個材質 = body_material none selection
+> select 397
+x =
+> play
+x =
+增加 = nudge_body x 0.50
+增加 = nudge_body x 0.50
+y =
+增加 = nudge_body y 0.50
+y =
+增加 =
+質量 =
+增加 =
+靜態 =
+材質種類 =
+新增 =
+下一個材質 =
+刪除 =
+> stop

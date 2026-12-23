@@ -274,6 +274,9 @@ def main() raises:
     c.ok(len(empty.machines[0].states) == 0 and empty.machines[0].state() == "", "a machine with no state yet parses and does nothing (the page adds the head first)")
     c.ok(parse_fails("state a\n", "outside a `machine`") and parse_fails("machine m\n  state a\n  when tick_mod 1\n", "inside a machine"), "lines in the wrong block")
     c.ok(parse_fails("event 1\n  when in boss x\n", "no machine `boss`") and parse_fails("event 1\n  when in m z\nmachine m\n  state a\n", "not a state of m"), "`in` names a machine and one of its states; a machine may come after its use")
+    var three = String("machine m\n  state a\n  state b\n  go a b when in m a\nevent 1\n  do enter m b\n  when in m a\n")
+    c.ok(parse_fails(three + "event 2\n  when in m z\n", "line 9") and parse_fails(three + "event 2\n  do enter q a\n", "line 9"),
+        "a wrong reference after correct ones in a `go`, a `do` and a `when` is reported on its own line")
     c.ok(parse_fails("machine m\n  state a\n  state b\n  go a b tick_mod 1\n", "<from> <to> when") and parse_fails("machine m\n  state a\n  go a a when tick_mod 1\n", "same state"), "a `go` line without `when`, or to itself")
     c.ok(parse_fails("machine m\n  state a\n  state b\n  go a b when sometimes\n", "line 4") and parse_fails("machine m\n  state a\n  state b\n  go a b when sometimes\n", "machine m"), "errors in a machine name the line and the machine")
 

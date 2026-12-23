@@ -116,11 +116,11 @@ tests/light_profiles_native.mojo (lavapipe), both in `pixi run -e wasm test-ligh
 
 ```mojo
 r.set_exposure(device, Exposure(16.0, 1.0 / 100.0, 100.0))           # f/16, 1/100 s, ISO 100: EV100 14.64
-r.set_sun(device, to_sun, white, 100000.0, kelvin=5800.0, units=UNITS_LUX)
+r.set_sun(device, to_sun, white, 100000.0, kelvin=5800.0, units=LightUnit.lux)
 r.set_ies(device, 0, IesProfile.parse(open("assets/lights/downlight_cos8.ies", "r").read()))
 r.set_cookie(device, 0, rgba)                                        # 256 x 256 sRGB rgba8
-r.set_lights(device, [PointLight(pos, 12.0, white, 800.0, kelvin=2700.0, units=UNITS_LUMEN, ies=0)])
-r.set_spot_lights(device, [SpotLight(pos, dir, 20.0, 0.3, 0.4, white, 1000.0, units=UNITS_CANDELA, cookie=0)])
+r.set_lights(device, [PointLight(pos, 12.0, white, 800.0, kelvin=2700.0, units=LightUnit.lumen, ies=0)])
+r.set_spot_lights(device, [SpotLight(pos, dir, 20.0, 0.3, 0.4, white, 1000.0, units=LightUnit.candela, cookie=0)])
 r.set_sun_light(device, DirLight(to_sun, white, 0.8, cookie=1, cookie_size=40.0, cookie_u=t * 0.01))  # cloud shadows
 ```
 
@@ -143,9 +143,9 @@ A spot light through a window cookie and the sun through a cloud cookie:
   from 2000 to 15000 K (0.0033 at 1800 K); 2856 K is CIE illuminant A within 0.0005. 6504 K gives rgb
   (1.042, 0.984, 1.036), not exactly white, because D65 lies off the black-body curve. It is done on the CPU: the
   shaders see the tinted colour.
-- **Units.** `units` on every light: `UNITS_RELATIVE` (as before: colour times intensity is what a white matte
-  surface facing the light reflects), `UNITS_CANDELA` and `UNITS_LUMEN` (point and spot), `UNITS_LUX` (directional
-  and the sun), `UNITS_NIT` and `UNITS_LUMEN` (area). The renderer turns them into its value through the camera's
+- **Units.** `units` on every light: `LightUnit.relative` (as before: colour times intensity is what a white matte
+  surface facing the light reflects), `LightUnit.candela` and `LightUnit.lumen` (point and spot), `LightUnit.lux` (directional
+  and the sun), `LightUnit.nit` and `LightUnit.lumen` (area). The renderer turns them into its value through the camera's
   exposure (`set_exposure`, default f/16 1/100 s ISO 100): display = luminance / (1.2 * 2^EV100) (Lagarde and
   de Rousiers 2014). A point light sends lm / 4 pi cd; a spot light sends its flux into its cone only, whose solid
   angle with the smoothstep edge is 2 pi (1 - (cos inner + cos outer) / 2) (checked against the integral to 1e-10);

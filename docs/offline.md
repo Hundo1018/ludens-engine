@@ -25,9 +25,9 @@ reloading leaves one cache with the new version, and with the server stopped aga
 ## Local and cloud copies of a save
 
 `platform/save_sync.mojo` `compare_saves(local, cloud)` takes the two files of one slot (both in the `encode_save` format of
-`platform/save_store.mojo`) and returns `SYNC_SAME`, `SYNC_LOCAL_ONLY`, `SYNC_CLOUD_ONLY`, `SYNC_NONE` or
-`SYNC_CONFLICT`. On a conflict (both valid, payload or version differ) it hands both decoded copies to the game with their
-generations and a `newer` hint, and merges nothing; the game shows both, as it does for `SAVE_BACKUP_OFFERED`, with
+`platform/save_store.mojo`) and returns `SyncState.same`, `SyncState.local_only`, `SyncState.cloud_only`, `SyncState.none` or
+`SyncState.conflict`. On a conflict (both valid, payload or version differ) it hands both decoded copies to the game with their
+generations and a `newer` hint, and merges nothing; the game shows both, as it does for `SaveStatus.backup_offered`, with
 `platform/save_meta.mojo` slot metadata for each. A generation counts writes on one device, so it is a hint: two devices
 that both continued from generation 5 are both at 6.
 

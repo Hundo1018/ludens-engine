@@ -7,7 +7,7 @@ from app.render_pass import Then
 from app.shadow_pass import ShadowPass
 from app.mesh_pass import MeshPassOf
 from app.material import Material
-from app.gpu_blend import BLEND_ADD
+from app.gpu_blend import BlendMode
 from app.gbuffer import MatNothing
 from app.styles_material import MatSkyDark
 from app.styles_display import MatHidden, MatBlackSky
@@ -365,7 +365,7 @@ struct MatXray(Material):
 
     comptime ID: Int = MAT_COLOR
     comptime NAME: StaticString = "absorption, added, depth not written"
-    comptime BLEND: Int = BLEND_ADD
+    comptime BLEND: BlendMode = BlendMode.add
     comptime DEPTH_WRITE: Bool = False
     comptime BODY: StaticString = """
   let f = 1.0 - abs(dot(normalize(s.wnrm), normalize(cam.eye.xyz - s.wpos)));

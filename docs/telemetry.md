@@ -37,8 +37,8 @@ Tests:
 
 ## Consent and identity
 
-- **Not asked yet** (`CONSENT_UNSET`, the default) and **withdrawn** (`CONSENT_WITHDRAWN`): `record` returns
-  `TEL_NO_CONSENT`, nothing is queued, `flush` sends nothing, and `CrashReporter` keeps no lines, black box or context.
+- **Not asked yet** (`Consent.unset`, the default) and **withdrawn** (`Consent.withdrawn`): `record` returns
+  `Recorded.no_consent`, nothing is queued, `flush` sends nothing, and `CrashReporter` keeps no lines, black box or context.
 - **Opt in:** `tel.grant(id)` with 16 random bytes. The caller supplies them: `crypto.getRandomValues` on the web,
   `/dev/urandom` natively. `install_id_from(a, b)` sets the version 4 and variant bits of RFC 9562, so the id prints as a
   UUID. Pass the same id to `CrashReporter.set_install_id`.
@@ -106,7 +106,7 @@ snapshot, 6 input frames and 8 counters. The consent screen draws 841 glyph byte
 | 8-255 | reserved | | |
 | 256-65535 | the game's own | | up to 6 |
 
-- The queue holds `capacity` events (default 1024). When it is full, the new event is dropped and counted (`TEL_DROPPED`,
+- The queue holds `capacity` events (default 1024). When it is full, the new event is dropped and counted (`Recorded.dropped`,
   `dropped()`). The count since the previous batch goes into the next batch header.
 - `flush(t)` encodes the oldest events that fit in one message: at most `min(MAX_BATCH_BYTES = 64 KiB, t.max_message())`.
   It removes them only when `send` returned `NET_OK`. On `NET_NO_PEER` or `NET_FULL` they stay queued for the next
@@ -168,12 +168,12 @@ latest black box, which is ludens-core `gameplay/blackbox` `pack` output or any 
 - **Next launch.** `CrashUpload.start(save, id)` reads the slot, and `step(save, t, granted)` is called each frame. A valid
   report is sent as one Transport message if the player has opted in, and then the slot is cleared by writing an empty
   file. Results:
-  - `UP_SENT`: sent, then the slot cleared.
-  - `UP_DISCARDED`: no consent; the report is deleted without being sent.
-  - `UP_CORRUPT`: bad checksum, magic or length, or larger than `max_message()`; the report is deleted and `reason`
+  - `UploadState.sent`: sent, then the slot cleared.
+  - `UploadState.discarded`: no consent; the report is deleted without being sent.
+  - `UploadState.corrupt`: bad checksum, magic or length, or larger than `max_message()`; the report is deleted and `reason`
     says why.
-  - `UP_SEND_FAILED`: no peer, or the send queue was full; the report is kept for the next launch.
-  - `UP_NONE`: no report, or an empty file.
+  - `UploadState.send_failed`: no peer, or the send queue was full; the report is kept for the next launch.
+  - `UploadState.none`: no report, or an empty file.
 
   A newer crash replaces a report that was never sent.
 

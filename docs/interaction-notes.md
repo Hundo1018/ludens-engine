@@ -111,7 +111,7 @@ route, which the player may take or ignore. Helps: `GameInput.push_context` (inp
 game's side. Does not apply: a game that is fully scripted or fully free.
 
 **Adjustable autonomy.** The player sets how much the game does for them. Example: auto-aim strength; auto-play in a
-dialogue (`DialogueView` `PLAY_AUTO`). Helps: `game/access.mojo`, `game/action_map.mojo` look settings. Does not apply:
+dialogue (`DialogueView` `PlayMode.auto_play`). Helps: `game/access.mojo`, `game/action_map.mojo` look settings. Does not apply:
 competitive modes where every player must have the same help.
 
 **Trust calibration.** The player trusts an automatic system as much as it deserves. Example: a hit chance shown as 95 %

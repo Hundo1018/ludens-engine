@@ -69,7 +69,7 @@ def _inner(address: UInt64) -> UInt8:
 
 @export
 def c_upload_start(h: UInt64) abi("C") -> Int32:
-    return Int32(_p(h)[].up.start(_p(h)[].save, 1))
+    return Int32(_p(h)[].up.start(_p(h)[].save, 1).code())
 
 
 @export
@@ -81,7 +81,7 @@ def c_upload_step(h: UInt64, granted: Int32) abi("C") -> Int32:
         _p(h)[].sent = List[UInt8](capacity=n)
         for i in range(n):
             _p(h)[].sent.append(buf[i])
-    return Int32(st)
+    return Int32(st.code())
 
 
 @export

@@ -8,24 +8,29 @@ the lights' colour, brightness and shape (app/lights.mojo holds the light types,
     ies.candela(theta, phi)                 # cd at an angle from the light's axis
 
 Units of a light's `intensity` (the `units` field of each light type):
-    UNITS_RELATIVE   what the renderer had before: colour times intensity is what a white matte surface facing the light
+    LightUnit.relative   what the renderer had before: colour times intensity is what a white matte surface facing the light
                      reflects (at the light for a point or spot light, at 1 m when it falls off by the inverse square)
-    UNITS_CANDELA    luminous intensity (cd) of a point or spot light: the light on a surface 1 m away is that many lux
-    UNITS_LUMEN      luminous flux (lm) of a point, spot or area light: spread over the sphere, the spot's cone or the
+    LightUnit.candela    luminous intensity (cd) of a point or spot light: the light on a surface 1 m away is that many lux
+    LightUnit.lumen      luminous flux (lm) of a point, spot or area light: spread over the sphere, the spot's cone or the
                      panel's hemisphere
-    UNITS_LUX        illuminance (lx) of a directional light or the sun on a surface facing it
-    UNITS_NIT        luminance (cd/m^2) of an area light's panel
+    LightUnit.lux        illuminance (lx) of a directional light or the sun on a surface facing it
+    LightUnit.nit        luminance (cd/m^2) of an area light's panel
 The photometric units are turned into the renderer's value through the exposure: a white matte surface under E lux
 reflects E / pi cd/m^2, and the camera turns L cd/m^2 into the display value L * Exposure.scale().
 """
 from std.math import sqrt, exp, log2, pi, cos, sin, atan2, acos
 from geometry.vec import Real, Vec3
 
-comptime UNITS_RELATIVE = 0
-comptime UNITS_CANDELA = 1
-comptime UNITS_LUMEN = 2
-comptime UNITS_LUX = 3
-comptime UNITS_NIT = 4
+
+enum LightUnit(Equatable, ImplicitlyCopyable, Writable):
+    """What a light's intensity is given in (module docstring)."""
+
+    case relative
+    case candela
+    case lumen
+    case lux
+    case nit
+
 
 # the IES table on the GPU (RenderResources.ies_tex): IES_THETA samples from 0 to 180 degrees (both ends) along a row,
 # IES_PHI rows from 0 to 360 degrees (the last one wraps to the first), MAX_IES_PROFILES profiles one above the other

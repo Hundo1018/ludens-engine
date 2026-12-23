@@ -6,7 +6,7 @@ ludens-core's `ecs/pool.mojo` pools ECS entities; this module pools what a host 
 
 ```mojo
 var spawner = Spawner()
-var shot = spawner.add_prefab(Prefab("shot", SHAPE_SPHERE, Vec3(0.1, 0, 0, 0), mass=0.1, lifetime=90, cue=CUE_FIRE), 256)
+var shot = spawner.add_prefab(Prefab("shot", SpawnShape.sphere, Vec3(0.1, 0, 0, 0), mass=0.1, lifetime=90, cue=CUE_FIRE), 256)
 # in a tick:
 var h = spawner.spawn(world, shot, muzzle, vel=aim * 30.0)   # NO_HANDLE when the 256 are all live
 _ = spawner.tick(world)                                      # lifetimes
@@ -23,7 +23,7 @@ cues.extend(spawner.take_cues())                             # GameMode.position
 | handles | (prefab, slot, generation) in a `UInt64`; a despawn moves the slot's generation on, so a stale handle is refused, also after the slot is reused |
 | capacity | per prefab; a spawn into a full pool returns `NO_HANDLE` and counts `dropped` (drop the newest) |
 | order | the lowest free slot; lifetimes expire in (prefab, slot) order; no clock, no hash map, so the same calls give the same handles |
-| shapes | `SHAPE_BOX`, `SHAPE_SPHERE` (an `EmbedWorld` body), `SHAPE_NONE` (drawn only, moved by `set_pose`) |
+| shapes | `SpawnShape.box`, `SpawnShape.sphere` (an `EmbedWorld` body), `SpawnShape.none` (drawn only, moved by `set_pose`) |
 | collision layer | `category` and `mask` go to `EmbedWorld.set_layer` when `category` is not 0 |
 
 ## Measured

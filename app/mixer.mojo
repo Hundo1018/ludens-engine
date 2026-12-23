@@ -274,11 +274,11 @@ struct Mixer(Movable):
         self.streams.append(AudioStream(self.lib, name, data^, self.rate))
         return len(self.streams) - 1
 
-    def stream_id(self, name: String) -> Int:
+    def stream_id(self, name: String) -> Optional[Int]:
         for i in range(len(self.streams)):
             if self.streams[i].name == name:
                 return i
-        return -1
+        return None
 
     def play_stream(mut self, id: Int, bus: Int = BUS_MUSIC, gain: Float32 = 1.0, loop: Bool = False, loop_start: Int = 0) raises:
         """Start stream `id` from its first frame on `bus`; `loop_start` is the output-rate frame a loop goes back to."""
@@ -298,46 +298,45 @@ struct Mixer(Movable):
             n += len(c) * 4
         return n
 
-    def clip_id(self, name: String) -> Int:
+    def clip_id(self, name: String) -> Optional[Int]:
         for i in range(len(self.clip_names)):
             if self.clip_names[i] == name:
                 return i
-        return -1
+        return None
 
     def add_event(mut self, var event: AudioEvent) raises -> Int:
         """Register an event; every clip name it uses must already be registered."""
         var ids = List[Int]()
         for n in event.clip_names:
-            var c = self.clip_id(n)
-            if c < 0:
+            guard case .some(c) = self.clip_id(n) else:
                 raise Error("event `" + event.name + "`: unknown clip `" + n + "`")
             ids.append(c)
         self.events.append(event^)
         self.event_clips.append(ids^)
         return len(self.events) - 1
 
-    def add_event_later(mut self, var event: AudioEvent) raises -> Int:
+    def add_event_later(mut self, var event: AudioEvent) raises -> Optional[Int]:
         """Register an event now if every clip it names is registered (returns its id, like `add_event`), else keep it
-        waiting and return -1: it is registered, in the order it came, by the `add_clip` that brings its last clip (#390:
+        waiting and return None: it is registered, in the order it came, by the `add_clip` that brings its last clip (#390:
         a game's events are known when it starts, its clip files arrive later). `waiting_text` names what is missing."""
-        if self._missing(event) >= 0:
+        if self._missing(event) is not None:
             self.waiting.append(event^)
-            return -1
+            return None
         return self.add_event(event^)
 
-    def _missing(self, event: AudioEvent) -> Int:
-        """The index in `event.clip_names` of the first clip not registered, -1 when all are."""
+    def _missing(self, event: AudioEvent) -> Optional[Int]:
+        """The index in `event.clip_names` of the first clip not registered, None when all are."""
         for i in range(len(event.clip_names)):
-            if self.clip_id(event.clip_names[i]) < 0:
+            if self.clip_id(event.clip_names[i]) is None:
                 return i
-        return -1
+        return None
 
     def _admit_waiting(mut self) raises:
         if len(self.waiting) == 0:
             return
         var still = List[AudioEvent]()
         for ev in self.waiting:
-            if self._missing(ev) >= 0:
+            if self._missing(ev) is not None:
                 still.append(ev.copy())
             else:
                 _ = self.add_event(ev.copy())
@@ -355,22 +354,22 @@ struct Mixer(Movable):
         for ev in self.waiting:
             out += ev.name + ":"
             for n in ev.clip_names:
-                if self.clip_id(n) < 0:
+                if self.clip_id(n) is None:
                     out += " " + n
             out += "\n"
         return out
 
-    def track_id(self, name: String) -> Int:
+    def track_id(self, name: String) -> Optional[Int]:
         for i in range(len(self.track_names)):
             if self.track_names[i] == name:
                 return i
-        return -1
+        return None
 
-    def event_id(self, name: String) -> Int:
+    def event_id(self, name: String) -> Optional[Int]:
         for i in range(len(self.events)):
             if self.events[i].name == name:
                 return i
-        return -1
+        return None
 
     # ---- buses --------------------------------------------------------------------------------------------------
 
@@ -475,8 +474,8 @@ struct Mixer(Movable):
     def play_event(
         mut self, event: Int, x: Float32 = 0.0, y: Float32 = 0.0, z: Float32 = 0.0, gain_db: Float32 = 0.0, flat: Bool = False,
         vx: Float32 = 0.0, vy: Float32 = 0.0, vz: Float32 = 0.0,
-    ) raises -> Int:
-        """Start `event`; returns the voice id, or -1 when the play is dropped (limit or priority). The position is used
+    ) raises -> Optional[Int]:
+        """Start `event`; returns the voice id, or None when the play is dropped (limit or priority). The position is used
         when the event is spatial and `flat` is False (a cue that carries no position plays flat); the velocity (m/s) Doppler-shifts
         its playback rate by the speed toward the listener, c / (c - v) with c = SPEED_OF_SOUND, re-read every block."""
         if event < 0 or event >= len(self.events):
@@ -499,7 +498,7 @@ struct Mixer(Movable):
             if count >= limit:
                 if priority < self.voices[oldest].priority:
                     self.dropped += 1
-                    return -1
+                    return None
                 slot = oldest
         if slot < 0:
             for i in range(len(self.voices)):
@@ -515,7 +514,7 @@ struct Mixer(Movable):
                     victim = i
             if priority < self.voices[victim].priority:
                 self.dropped += 1
-                return -1
+                return None
             slot = victim
         self.plays += 1
         var v = Voice()
@@ -714,13 +713,13 @@ def map_cue_events(mut mixer: Mixer, names: List[String], count: Int) raises -> 
     for i in range(count):
         var named = i < len(names) and names[i].byte_length() > 0
         var name = names[i] if named else "cue" + String(i + 1)
-        if not named and mixer.event_id(name) < 0 and not mixer.is_waiting(name) and mixer.clip_id(name) >= 0:
+        if not named and mixer.event_id(name) is None and not mixer.is_waiting(name) and mixer.clip_id(name) is not None:
             var ev = AudioEvent(name)
             ev.clip_names.append(name)
             ev.spatial = True
             ev.min_distance = 8.0
             _ = mixer.add_event(ev^)
-        ids.append(mixer.event_id(name))
+        ids.append(mixer.event_id(name).or_else(-1))
     return ids^
 
 

@@ -64,18 +64,43 @@ comptime MAX_BATCH_BYTES: Int = 64 * 1024
 comptime DEFAULT_CAPACITY: Int = 1024
 comptime INSTALL_ID_BYTES: Int = 16
 
-comptime CONSENT_UNSET: Int = 0
-"""The player has not been asked: nothing is queued or sent."""
-comptime CONSENT_GRANTED: Int = 1
-comptime CONSENT_WITHDRAWN: Int = 2
 
-comptime TEL_QUEUED: Int = 0
-comptime TEL_NO_CONSENT: Int = 1
-"""Refused: the player has not opted in, or has withdrawn. Not counted as dropped."""
-comptime TEL_DROPPED: Int = 2
-"""The queue was full: this (the newest) event is dropped and counted."""
-comptime TEL_INVALID: Int = 3
-"""Refused: a kind outside 1..65535 or more than MAX_VALUES values."""
+enum Consent(Equatable, ImplicitlyCopyable, Writable):
+    """The player's answer to the telemetry question."""
+
+    case unset  # not asked yet: nothing is queued or sent
+    case granted
+    case withdrawn
+
+    def code(self) -> Int:
+        """The number in the consent record and in the JSON."""
+        match self:
+            case .unset:
+                return 0
+            case .granted:
+                return 1
+            case .withdrawn:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Consent]:
+        if code == 0:
+            return Consent.unset
+        if code == 1:
+            return Consent.granted
+        if code == 2:
+            return Consent.withdrawn
+        return None
+
+
+enum Recorded(Equatable, ImplicitlyCopyable, Writable):
+    """What `Telemetry.record` did with an event."""
+
+    case queued
+    case no_consent  # refused: the player has not opted in, or has withdrawn; not counted as dropped
+    case dropped  # the queue was full: this (the newest) event is dropped and counted
+    case invalid  # refused: a kind outside 1..65535 or more than MAX_VALUES values
+
 
 comptime NET_FULL_LATER = 1
 """flush: `max_batches` batches went out and events are still pending; call again on a later frame."""
@@ -141,7 +166,7 @@ struct Telemetry(Movable):
     var _head: Int  # index of the oldest unsent event in _events
     var _dropped: Int  # since the last batch that was sent
     var _dropped_total: Int
-    var _state: Int
+    var _state: Consent
     var _install_id: List[UInt8]
     var _session_id: UInt64
     var _seq: Int
@@ -158,7 +183,7 @@ struct Telemetry(Movable):
         self._head = 0
         self._dropped = 0
         self._dropped_total = 0
-        self._state = CONSENT_UNSET
+        self._state = Consent.unset
         self._install_id = _zero_id()
         self._session_id = session_id
         self._seq = 0
@@ -174,11 +199,11 @@ struct Telemetry(Movable):
 
     # consent
 
-    def state(self) -> Int:
+    def state(self) -> Consent:
         return self._state
 
     def granted(self) -> Bool:
-        return self._state == CONSENT_GRANTED
+        return self._state == Consent.granted
 
     def install_id(self) -> List[UInt8]:
         """All zero unless the player has opted in."""
@@ -194,12 +219,12 @@ struct Telemetry(Movable):
         if not any:
             return False
         self._install_id = install_id.copy()
-        self._state = CONSENT_GRANTED
+        self._state = Consent.granted
         return True
 
     def withdraw(mut self):
         """Opt out: the queue is emptied, the install id forgotten, every later event refused."""
-        self._state = CONSENT_WITHDRAWN
+        self._state = Consent.withdrawn
         self._install_id = _zero_id()
         self._events = List[TelEvent]()
         self._head = 0
@@ -234,41 +259,41 @@ struct Telemetry(Movable):
     def sent_batches(self) -> Int:
         return self._sent_batches
 
-    def record(mut self, kind: Int, tick: Int, time_ms: Int, key: Int, values: List[Int] = List[Int]()) -> Int:
-        """TEL_QUEUED, TEL_NO_CONSENT, TEL_DROPPED (full: this event is dropped and counted) or TEL_INVALID."""
-        if self._state != CONSENT_GRANTED:
-            return TEL_NO_CONSENT
+    def record(mut self, kind: Int, tick: Int, time_ms: Int, key: Int, values: List[Int] = List[Int]()) -> Recorded:
+        """Queue one event, or say why not."""
+        if self._state != Consent.granted:
+            return Recorded.no_consent
         if kind < 1 or kind > 0xFFFF or len(values) > MAX_VALUES:
-            return TEL_INVALID
+            return Recorded.invalid
         if self.pending() >= self._capacity:
             self._dropped += 1
             self._dropped_total += 1
-            return TEL_DROPPED
+            return Recorded.dropped
         if self._head > 0 and self._head == len(self._events):
             self._events.clear()
             self._head = 0
         self._events.append(TelEvent(kind, tick, max(time_ms, 0), key, values.copy()))
-        return TEL_QUEUED
+        return Recorded.queued
 
-    def level_start(mut self, tick: Int, time_ms: Int, level: Int) -> Int:
+    def level_start(mut self, tick: Int, time_ms: Int, level: Int) -> Recorded:
         return self.record(EV_LEVEL_START, tick, time_ms, level)
 
-    def level_end(mut self, tick: Int, time_ms: Int, level: Int, outcome: Int, seconds: Int) -> Int:
+    def level_end(mut self, tick: Int, time_ms: Int, level: Int, outcome: Int, seconds: Int) -> Recorded:
         return self.record(EV_LEVEL_END, tick, time_ms, level, [outcome, seconds])
 
-    def death(mut self, tick: Int, time_ms: Int, level: Int, cause: Int, x: Int, y: Int, z: Int) -> Int:
+    def death(mut self, tick: Int, time_ms: Int, level: Int, cause: Int, x: Int, y: Int, z: Int) -> Recorded:
         return self.record(EV_DEATH, tick, time_ms, level, [cause, x, y, z])
 
-    def purchase(mut self, tick: Int, time_ms: Int, item: Int, price: Int, currency: Int) -> Int:
+    def purchase(mut self, tick: Int, time_ms: Int, item: Int, price: Int, currency: Int) -> Recorded:
         return self.record(EV_PURCHASE, tick, time_ms, item, [price, currency])
 
-    def setting_changed(mut self, tick: Int, time_ms: Int, setting: Int, old: Int, new: Int) -> Int:
+    def setting_changed(mut self, tick: Int, time_ms: Int, setting: Int, old: Int, new: Int) -> Recorded:
         return self.record(EV_SETTING_CHANGED, tick, time_ms, setting, [old, new])
 
-    def position(mut self, tick: Int, time_ms: Int, level: Int, x: Int, y: Int, z: Int) -> Int:
+    def position(mut self, tick: Int, time_ms: Int, level: Int, x: Int, y: Int, z: Int) -> Recorded:
         return self.record(EV_POSITION, tick, time_ms, level, [x, y, z])
 
-    def feedback(mut self, tick: Int, time_ms: Int, prompt: Int, answer: Int) -> Int:
+    def feedback(mut self, tick: Int, time_ms: Int, prompt: Int, answer: Int) -> Recorded:
         return self.record(EV_FEEDBACK, tick, time_ms, prompt, [answer])
 
     # batches
@@ -321,7 +346,7 @@ struct Telemetry(Movable):
         """Send up to `max_batches` batches. Returns NET_OK when the queue is empty afterwards (or nothing was pending, or
         the player has not opted in), else the first send result that was not NET_OK (the unsent events stay queued).
         NET_INVALID means one event does not fit in `t.max_message()`; that event is dropped and counted."""
-        if self._state != CONSENT_GRANTED:
+        if self._state != Consent.granted:
             return NET_OK
         for _ in range(max_batches):
             if self.pending() == 0 and self._dropped == 0:
@@ -351,7 +376,7 @@ struct Telemetry(Movable):
         var out = List[UInt8](capacity=CONSENT_BYTES)
         put_uint(out, UInt64(CONSENT_MAGIC), 4)
         put_uint(out, UInt64(CONSENT_FORMAT), 2)
-        put_uint(out, UInt64(self._state), 1)
+        put_uint(out, UInt64(self._state.code()), 1)
         for b in self._install_id:
             out.append(b)
         put_uint(out, fnv1a64(out, 0, len(out), FNV_BASIS), 8)
@@ -366,18 +391,18 @@ struct Telemetry(Movable):
             return False
         if Int(get_uint(data, 4, 2)) > CONSENT_FORMAT:
             return False
-        var st = Int(data[6])
+        guard case .some(st) = Consent.from_code(Int(data[6])) else:
+            return False
         var id = List[UInt8]()
         for i in range(7, 7 + INSTALL_ID_BYTES):
             id.append(data[i])
-        if st == CONSENT_GRANTED:
-            return self.grant(id)
-        if st == CONSENT_WITHDRAWN:
-            self.withdraw()
-            return True
-        if st == CONSENT_UNSET:
-            self._state = CONSENT_UNSET
-            self._install_id = _zero_id()
-            return True
-        return False
+        match st:
+            case .granted:
+                return self.grant(id)
+            case .withdrawn:
+                self.withdraw()
+            case .unset:
+                self._state = .unset
+                self._install_id = _zero_id()
+        return True
 

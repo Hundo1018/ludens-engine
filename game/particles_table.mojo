@@ -6,8 +6,28 @@ comptime PARTICLES_SIGNATURE = "rate:real burst_count:integer burst_every:real l
 comptime PARTICLES_SCHEMA_TEXT = "ludens-schema 1\n# Particle emitters (game/particles.mojo, docs/particles.md). One entry is one emitter asset; the scene component\n# `particles` (docs/scene-format.md 8a) names an entry and sets where it is and its seed.\nparticles.schema.version = 1\nparticles.schema.rate.kind = real\nparticles.schema.rate.default = 0\nparticles.schema.rate.min = 0\nparticles.schema.rate.max = 1000000\nparticles.schema.rate.doc = \"particles per second while playing\"\nparticles.schema.burst_count.kind = integer\nparticles.schema.burst_count.default = 0\nparticles.schema.burst_count.min = 0\nparticles.schema.burst_count.max = 1000000\nparticles.schema.burst_count.doc = \"particles in each burst; the first burst is at time 0\"\nparticles.schema.burst_every.kind = real\nparticles.schema.burst_every.default = 0\nparticles.schema.burst_every.min = 0\nparticles.schema.burst_every.max = 3600\nparticles.schema.burst_every.doc = \"seconds between bursts; 0 = one burst\"\nparticles.schema.lifetime_min.kind = real\nparticles.schema.lifetime_min.default = 1\nparticles.schema.lifetime_min.min = 0.01\nparticles.schema.lifetime_min.max = 600\nparticles.schema.lifetime_max.kind = real\nparticles.schema.lifetime_max.default = 1\nparticles.schema.lifetime_max.min = 0.01\nparticles.schema.lifetime_max.max = 600\nparticles.schema.speed_min.kind = real\nparticles.schema.speed_min.default = 1\nparticles.schema.speed_min.min = 0\nparticles.schema.speed_min.max = 1000\nparticles.schema.speed_max.kind = real\nparticles.schema.speed_max.default = 1\nparticles.schema.speed_max.min = 0\nparticles.schema.speed_max.max = 1000\nparticles.schema.direction.kind = vector\nparticles.schema.direction.size = 3\nparticles.schema.direction.default = 0 1 0\nparticles.schema.direction.doc = \"axis of the velocity cone, in the emitter's frame; normalised on load\"\nparticles.schema.cone_deg.kind = real\nparticles.schema.cone_deg.default = 0\nparticles.schema.cone_deg.min = 0\nparticles.schema.cone_deg.max = 180\nparticles.schema.cone_deg.doc = \"half angle of the velocity cone, degrees\"\nparticles.schema.gravity.kind = vector\nparticles.schema.gravity.size = 3\nparticles.schema.gravity.default = 0 -9.81 0\nparticles.schema.drag.kind = real\nparticles.schema.drag.default = 0\nparticles.schema.drag.min = 0\nparticles.schema.drag.max = 100\nparticles.schema.drag.doc = \"velocity is divided by 1 + drag * dt each step\"\nparticles.schema.size_curve.kind = list\nparticles.schema.size_curve.of = real\nparticles.schema.size_curve.min = 0\nparticles.schema.size_curve.max = 1000\nparticles.schema.size_curve.min_count = 1\nparticles.schema.size_curve.max_count = 16\nparticles.schema.size_curve.required = true\nparticles.schema.size_curve.doc = \"size in metres at equal steps of life, linear between\"\nparticles.schema.size_jitter.kind = real\nparticles.schema.size_jitter.default = 0\nparticles.schema.size_jitter.min = 0\nparticles.schema.size_jitter.max = 1\nparticles.schema.size_jitter.doc = \"each particle's size is scaled by a random factor in 1 - jitter .. 1\"\nparticles.schema.color_start.kind = vector\nparticles.schema.color_start.size = 4\nparticles.schema.color_start.default = 1 1 1 1\nparticles.schema.color_start.min = 0\nparticles.schema.color_start.doc = \"r g b a at the start of life\"\nparticles.schema.color_mid.kind = vector\nparticles.schema.color_mid.size = 4\nparticles.schema.color_mid.default = 1 1 1 1\nparticles.schema.color_mid.min = 0\nparticles.schema.color_end.kind = vector\nparticles.schema.color_end.size = 4\nparticles.schema.color_end.default = 1 1 1 0\nparticles.schema.color_end.min = 0\nparticles.schema.blend.kind = enumeration\nparticles.schema.blend.values = alpha add\nparticles.schema.blend.default = alpha\nparticles.schema.layer.kind = integer\nparticles.schema.layer.default = 0\nparticles.schema.layer.min = 0\nparticles.schema.layer.max = 255\nparticles.schema.layer.doc = \"texture array layer; 0 is the engine's white layer and draws a soft disc\"\nparticles.schema.flipbook_cols.kind = integer\nparticles.schema.flipbook_cols.default = 1\nparticles.schema.flipbook_cols.min = 1\nparticles.schema.flipbook_cols.max = 16\nparticles.schema.flipbook_rows.kind = integer\nparticles.schema.flipbook_rows.default = 1\nparticles.schema.flipbook_rows.min = 1\nparticles.schema.flipbook_rows.max = 16\nparticles.schema.max_particles.kind = integer\nparticles.schema.max_particles.default = 1000\nparticles.schema.max_particles.min = 1\nparticles.schema.max_particles.max = 1000000\nparticles.schema.max_particles.doc = \"budget of this emitter; a spawn past it is dropped and counted\"\nparticles.schema.lod_near.kind = real\nparticles.schema.lod_near.default = 0\nparticles.schema.lod_near.min = 0\nparticles.schema.lod_near.max = 100000\nparticles.schema.lod_near.doc = \"metres: the emission rate is full up to this camera distance\"\nparticles.schema.lod_far.kind = real\nparticles.schema.lod_far.default = 0\nparticles.schema.lod_far.min = 0\nparticles.schema.lod_far.max = 100000\nparticles.schema.lod_far.doc = \"metres: at and past this distance the rate is lod_min of full; 0 = no LOD\"\nparticles.schema.lod_min.kind = real\nparticles.schema.lod_min.default = 0\nparticles.schema.lod_min.min = 0\nparticles.schema.lod_min.max = 1\n"
 comptime PARTICLES_TABLE_TEXT = "ludens-table 1 schema 1\n# Sample emitters. `spark` is the fixed burst of the parity row (tests/particles_native.mojo, app/particles_parity.mojo).\nparticles.spark.burst_count = 400\nparticles.spark.lifetime_min = 0.5\nparticles.spark.lifetime_max = 1.2\nparticles.spark.speed_min = 2\nparticles.spark.speed_max = 6\nparticles.spark.cone_deg = 35\nparticles.spark.drag = 0.5\nparticles.spark.size_curve.0 = 0.12\nparticles.spark.size_curve.1 = 0.02\nparticles.spark.size_jitter = 0.3\nparticles.spark.color_start = 1 0.9 0.4 1\nparticles.spark.color_mid = 1 0.5 0.1 0.8\nparticles.spark.color_end = 0.6 0.1 0 0\nparticles.spark.blend = add\nparticles.spark.max_particles = 1000\nparticles.smoke.rate = 40\nparticles.smoke.lifetime_min = 2\nparticles.smoke.lifetime_max = 3\nparticles.smoke.speed_min = 0.4\nparticles.smoke.speed_max = 0.9\nparticles.smoke.cone_deg = 15\nparticles.smoke.gravity = 0 0.3 0\nparticles.smoke.drag = 1\nparticles.smoke.size_curve.0 = 0.3\nparticles.smoke.size_curve.1 = 0.9\nparticles.smoke.size_curve.2 = 1.4\nparticles.smoke.color_start = 0.35 0.35 0.35 0.6\nparticles.smoke.color_mid = 0.3 0.3 0.3 0.35\nparticles.smoke.color_end = 0.25 0.25 0.25 0\nparticles.smoke.max_particles = 300\nparticles.smoke.lod_near = 20\nparticles.smoke.lod_far = 60\nparticles.smoke.lod_min = 0.25\nparticles.dust.rate = 12\nparticles.dust.lifetime_min = 1\nparticles.dust.lifetime_max = 2\nparticles.dust.speed_min = 0.2\nparticles.dust.speed_max = 0.8\nparticles.dust.cone_deg = 80\nparticles.dust.gravity = 0 -0.2 0\nparticles.dust.drag = 2\nparticles.dust.size_curve.0 = 0.08\nparticles.dust.size_curve.1 = 0.12\nparticles.dust.color_start = 0.8 0.7 0.5 0.5\nparticles.dust.color_mid = 0.8 0.7 0.5 0.3\nparticles.dust.color_end = 0.8 0.7 0.5 0\nparticles.dust.max_particles = 200\n"
 
-comptime PARTICLES_BLEND_ALPHA = 0
-comptime PARTICLES_BLEND_ADD = 1
+
+enum ParticlesBlend(Equatable, ImplicitlyCopyable, Writable):
+    """The words of `blend`."""
+
+    case alpha
+    case add
+
+    def word(self) -> String:
+        """The word in the table file."""
+        match self:
+            case .alpha:
+                return "alpha"
+            case .add:
+                return "add"
+
+    @staticmethod
+    def from_word(word: StringSpan) -> Optional[ParticlesBlend]:
+        if word == "alpha":
+            return ParticlesBlend.alpha
+        if word == "add":
+            return ParticlesBlend.add
+        return None
 
 
 struct ParticlesRow(Copyable, Movable):
@@ -28,7 +48,7 @@ struct ParticlesRow(Copyable, Movable):
     var color_start: List[Float64]
     var color_mid: List[Float64]
     var color_end: List[Float64]
-    var blend: Int
+    var blend: ParticlesBlend
     var layer: Int
     var flipbook_cols: Int
     var flipbook_rows: Int
@@ -55,7 +75,7 @@ struct ParticlesRow(Copyable, Movable):
         self.color_start = List[Float64]()
         self.color_mid = List[Float64]()
         self.color_end = List[Float64]()
-        self.blend = 0
+        self.blend = ParticlesBlend.alpha
         self.layer = 0
         self.flipbook_cols = 0
         self.flipbook_rows = 0
@@ -65,12 +85,10 @@ struct ParticlesRow(Copyable, Movable):
         self.lod_min = 0.0
 
 
-def _word_index(t: Table, field: String, word: String) raises -> Int:
-    var f = t.schema.find(field.lower())
-    for i in range(len(t.schema.fields[f].values)):
-        if t.schema.fields[f].values[i] == word:
-            return i
-    raise Error(t.file + ": `" + word + "` is not a word of " + field.lower())
+def _blend_of(t: Table, word: String) raises -> ParticlesBlend:
+    guard case .some(v) = ParticlesBlend.from_word(word) else:
+        raise Error(t.file + ": `" + word + "` is not a word of blend")
+    return v
 
 
 def particles_rows(t: Table) raises -> List[ParticlesRow]:
@@ -96,7 +114,7 @@ def particles_rows(t: Table) raises -> List[ParticlesRow]:
         r.color_start = t.entries[e].values[13].nums.copy()
         r.color_mid = t.entries[e].values[14].nums.copy()
         r.color_end = t.entries[e].values[15].nums.copy()
-        r.blend = _word_index(t, "BLEND", t.entries[e].values[16].strs[0])
+        r.blend = _blend_of(t, t.entries[e].values[16].strs[0])
         r.layer = Int(t.entries[e].values[17].nums[0])
         r.flipbook_cols = Int(t.entries[e].values[18].nums[0])
         r.flipbook_rows = Int(t.entries[e].values[19].nums[0])

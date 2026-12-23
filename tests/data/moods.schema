@@ -1,0 +1,15 @@
+ludens-schema 1
+# Awkward enumeration words for scripts/gen_table.py (tests/table_enums.mojo): Mojo keywords, a hyphen, a leading digit,
+# a name the generated enum uses itself, an optional enumeration and a list of them.
+moods.schema.version = 1
+moods.schema.state.kind = enumeration
+moods.schema.state.values = in out match word half-asleep 2nd
+moods.schema.state.default = half-asleep
+moods.schema.next.kind = enumeration
+moods.schema.next.values = none-yet while True
+moods.schema.next.optional = true
+moods.schema.seen.kind = list
+moods.schema.seen.of = enumeration
+moods.schema.seen.values = in from_word 9
+moods.schema.weight.kind = real
+moods.schema.weight.optional = true

@@ -19,7 +19,8 @@ from wgpu.capture import FrameCapture, padded_row_pitch
 from wgpu.texture import Texture
 from wgpu.device import Device
 from game.camera_view import View
-from game.trails import TrailStyle, TRAIL_BLEND_ALPHA
+from game.sprites import Blend
+from game.trails import TrailStyle
 from geometry.vec import Real, Vec3
 from hud import Hud
 from ui.draw import DrawList
@@ -55,7 +56,7 @@ def read_back(device: Device, mut cap: FrameCapture, target: Texture, w: UInt32,
 
 
 def cross_style(r: Float64, g: Float64, b: Float64) raises -> TrailStyle:
-    return TrailStyle(10.0, 0.1, 256, [0.8], [r, g, b, 0.7], [r, g, b, 0.7], [r, g, b, 0.7], TRAIL_BLEND_ALPHA)
+    return TrailStyle(10.0, 0.1, 256, [0.8], [r, g, b, 0.7], [r, g, b, 0.7], [r, g, b, 0.7], Blend.alpha)
 
 
 def frame(

@@ -9,7 +9,7 @@
   hand from Harlowe's rules, no Harlowe runtime runs outside a browser here). The imported `.ldlg` is played with the same
   choices on ludens-core's `DialogueGraph` and must show the same lines.
 `pixi run -e wasm test-dialogue`."""
-from gameplay.dialogue import CMP_GE, CMP_LT, EFF_ADD, EFF_SET
+from gameplay.dialogue import FlagTest, FlagWrite
 from gameplay.flow import Flags
 from game.dialogue_text import CONTINUE_KEY, DialogueScript, parse, same, write
 from gameplay.loc_keys import loc_id
@@ -60,12 +60,12 @@ def test_parse(mut c: Check) raises:
     c.ok(s.key_of(g.nodes[3].speaker) == "speaker.narrator" and s.text_of(g.nodes[3].line) == "Dark times.", "a line without a speaker is the narrator's")
     c.ok(g.nodes[0].count == 1 and s.key_of(g.choices[g.nodes[0].first].text) == CONTINUE_KEY and g.choices[g.nodes[0].first].next == 1, "line 1 continues to line 2")
     var buy = g.choices[g.nodes[1].first]
-    c.ok(buy.cmp == CMP_GE and buy.cmp_value == 10 and buy.eff == EFF_ADD and buy.eff_value == -10 and buy.next == 2, "gold > 9 is gold >= 10; += -10; to 'bought'")
+    c.ok(buy.cmp == FlagTest.ge and buy.cmp_value == 10 and buy.eff == FlagWrite.add and buy.eff_value == -10 and buy.next == 2, "gold > 9 is gold >= 10; += -10; to 'bought'")
     var haggle = g.choices[g.nodes[1].first + 1]
-    c.ok(haggle.cmp == CMP_LT and haggle.cmp_value == 6 and haggle.next == -1, "gold <= 5 is gold < 6; END")
+    c.ok(haggle.cmp == FlagTest.lt and haggle.cmp_value == 6 and haggle.next == -1, "gold <= 5 is gold < 6; END")
     c.ok(s.key_of(g.choices[g.nodes[1].first].text) == "shop.ask.c1" and s.key_of(g.choices[g.nodes[1].first + 2].text) == "shop.war", "choice keys: line key + .cN, or explicit")
     var step = g.choices[g.nodes[2].first]
-    c.ok(g.nodes[2].count == 1 and step.eff == EFF_SET and step.eff_value == 1 and step.next == -1, "'~ sold = 1' then '-> END' is one step")
+    c.ok(g.nodes[2].count == 1 and step.eff == FlagWrite.set and step.eff_value == 1 and step.next == -1, "'~ sold = 1' then '-> END' is one step")
     c.ok(flags.get(flags.find("gold")) == 12 and flags.find("sold") >= 0, "var gold = 12; sold declared")
     c.ok(s.text_of(g.nodes[2].line) == "A [em]fine[/em] choice.", "markup stays in the source text")
     c.ok(g.nodes[4].count == 0, "the last line of a section ends")
@@ -106,7 +106,7 @@ def _round(mut c: Check, src: String, label: String) raises:
 
 def _play(s: DialogueScript, mut flags: Flags, start: String, picks: List[Int]) raises -> List[String]:
     var out = List[String]()
-    var st = s.graph.start(s.start_of(start))
+    var st = s.graph.start(s.start_of(start).value())
     var used = 0
     var turns = 0
     while not st.done and turns < 1000:

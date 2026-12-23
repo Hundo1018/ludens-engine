@@ -9,7 +9,7 @@ Scenes, BVH broadphase, no sleeping, 30 settling steps then `steps` timed ones:
 - 0 box piles: n boxes in columns of 1-4 on a floor (cheap box-box pairs);
 - 1 terrain: n hulls / spheres / boxes on a 33 x 33 heightfield (each body against a few dozen triangles).
 
-Dispatchers (`mode`): 0 = `Dispatch.serial()`; 1 = on wasm64 (`-D LUDENS_WASM_POOL`) `Dispatch.from_host` over
+Dispatchers (`mode`): 0 = `Dispatch.serial()`; 1 = on wasm64 (`-D LUDENS_WASM_POOL`) `Dispatch.host` over
 ludens-wasm-rt's `rt_parallel_for` (the worker pool of a `--threads` build, a loop otherwise), natively
 `Dispatch.parallel()` capped at `workers` threads. Every dispatcher must give the same pose hash (core's dispatch
 contract: the items write disjoint state)."""
@@ -17,7 +17,7 @@ from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
-from scheduler.dispatch import Dispatch, Opaque, TaskFn
+from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
 from std.ffi import external_call
 from std.sys import get_defined_bool
 from std.time import perf_counter_ns
@@ -125,7 +125,7 @@ def run(scene: Int, n: Int, steps: Int, mode: Int, workers: Int) raises -> Tuple
         cfg.dispatch = Dispatch.serial()
     else:
         comptime if WASM_POOL:
-            cfg.dispatch = Dispatch.from_host(wasm_parallel_for, None)
+            cfg.dispatch = Dispatch.host(HostPool(wasm_parallel_for, None))
         else:
             cfg.dispatch = Dispatch.parallel()
     for _ in range(30):

@@ -16,11 +16,12 @@ Each check prints its own findings under its line. The checks (ported from luden
   gen-actions  game/demo_actions.mojo is what scripts/gen_actions.py writes from game/data/demo.actions (#117)
   gen-strings  game/demo_strings.mojo is what scripts/loc.py writes from game/data/strings/*.po (#158)
   gen-particles game/particles_table.mojo is what scripts/gen_table.py writes from game/data/particles.schema (#121)
+  gen-icons    editor/icon_lines.mojo and editor/web/icons.mjs are what scripts/assets/make_editor_icons.py writes (#10)
   features     scripts/features.py runs, and docs/FEATURES.md, docs/features.json and llms.txt are main's version (main's
                CI writes them, .github/workflows/features.yml); exports
                build/deps/ludens-core through scripts/deps.sh first when it is missing)
   doc-links    every docs/*.md is named in README.md or AGENTS.md (scripts/doc_links.py)
-  external-skills docs/external-skills.toml against docs/features.json, and its route cases (#257)
+  external-skills docs/external-skills.toml against the feature index of this tree, and its route cases (#257)
   third-party  shell/android/licenses/wgpu-native.txt is for the pinned wgpu-native (scripts/third_party.py)
   selftests    the selftests of code_rules, stale_refs, features, doc_links, external_skills, hooks, third_party,
                play_policy, main_ci and merge_train
@@ -31,6 +32,7 @@ CI runs it in the `directory rules` job (.github/workflows/editor.yml), next to 
 import argparse
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,6 +53,7 @@ CHECKS = {
     "gen-actions": lambda: [PY, "scripts/gen_actions.py", "--check"],
     "gen-particles": lambda: [PY, "scripts/gen_table.py", "game/data/particles.schema", "--table", "game/data/particles.table", "-o", "game/particles_table.mojo", "--check"],
     "gen-strings": lambda: [PY, "scripts/loc.py", "gen", "game/data/strings", "--func", "demo_localizer", "-o", "game/demo_strings.mojo", "--check"],
+    "gen-icons": lambda: [PY, "scripts/assets/make_editor_icons.py", "--check"],
     "features": lambda: [PY, "scripts/features.py", "--check-main"],
     "doc-links": lambda: [PY, "scripts/doc_links.py"],
     "external-skills": lambda: [PY, "scripts/external_skills.py", "check"],
@@ -72,6 +75,14 @@ def run_check(name: str) -> tuple[bool, str]:
         ok, out = run(["bash", "scripts/deps.sh"])
         if not ok:
             return False, out
+    if name == "external-skills":  # against this tree, not main's committed index: a pin move may move a module
+        ok, out = run(["bash", "scripts/deps.sh"])
+        if not ok:
+            return False, out
+        with tempfile.TemporaryDirectory() as d:
+            index = str(Path(d) / "features.json")
+            ok, out = run([PY, "scripts/features.py", "--json", index])
+            return run([PY, "scripts/external_skills.py", "--features", index, "check"]) if ok else (ok, out)
     if name == "selftests":
         outs, ok = [], True
         for s in ("scripts/code_rules.py", "scripts/stale_refs.py", "scripts/features.py", "scripts/doc_links.py",

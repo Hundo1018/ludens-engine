@@ -19,22 +19,31 @@ from ui.immediate import Theme, Ui
 from ui.sdf_font import FontMetrics
 from ui.text import GlyphMetrics, Line, break_lines, is_wide
 
-comptime CNAV_NONE = 0
-comptime CNAV_LEFT = 1
-comptime CNAV_RIGHT = 2
-comptime CNAV_PRESS = 3
-comptime CNAV_CLOSE = 4
 
-comptime CHOICE_NONE = 0
-"""No answer this frame."""
-comptime CHOICE_SEND = 1
-comptime CHOICE_DONT_SEND = 2
-comptime CHOICE_NOT_NOW = 3
-"""Closed without an answer (Escape, B, "Not now")."""
+enum ConsentNav(Equatable, ImplicitlyCopyable, Writable):
+    """One navigation step of the consent screen."""
 
-comptime STATE_UNSET = 0
-comptime STATE_SENDING = 1
-comptime STATE_NOT_SENDING = 2
+    case left
+    case right
+    case press
+    case close
+
+
+enum ConsentChoice(Equatable, ImplicitlyCopyable, Writable):
+    """The player's answer; `None` in a frame without one. `not_now` closes without an answer (Escape, B, "Not now")."""
+
+    case send
+    case dont_send
+    case not_now
+
+
+enum ConsentState(Equatable, ImplicitlyCopyable, Writable):
+    """What the consent screen shows as the current setting."""
+
+    case unset
+    case sending
+    case not_sending
+
 
 comptime MAX_COLUMN_EM = 34
 comptime LINE_GAP = 1.4
@@ -51,8 +60,8 @@ struct _Mono(GlyphMetrics, ImplicitlyCopyable):
         return self.advance(cp)
 
 
-def consent_body(state: Int, collector: String) -> List[String]:
-    """The screen's paragraphs for the current `state` (STATE_*) and the collector's host (shown as is, cut to 80 bytes)."""
+def consent_body(state: ConsentState, collector: String) -> List[String]:
+    """The screen's paragraphs for the current `state` and the collector's host (shown as is, cut to 80 bytes)."""
     var out = List[String]()
     out.append(
         "This game can send play data and crash reports to its developers, to find bugs and see which parts are too"
@@ -72,9 +81,9 @@ def consent_body(state: Int, collector: String) -> List[String]:
     var host = collector if collector.byte_length() <= 80 else String(collector[byte=0:80])
     if host.byte_length() > 0:
         out.append("Sent to: " + host)
-    if state == STATE_SENDING:
+    if state == ConsentState.sending:
         out.append("Now: sending.")
-    elif state == STATE_NOT_SENDING:
+    elif state == ConsentState.not_sending:
         out.append("Now: not sending.")
     else:
         out.append("Now: not sending (no answer yet).")
@@ -83,10 +92,10 @@ def consent_body(state: Int, collector: String) -> List[String]:
 
 struct ConsentView(Movable):
     var is_open: Bool
-    var state: Int  # STATE_*: what the shell says the current choice is (shown, and where the focus starts)
+    var state: ConsentState  # what the shell says the current choice is (shown, and where the focus starts)
     var collector: String  # where reports go, as the host named it (shown to the player)
     var focus: Int  # 0 = Send, 1 = Don't send
-    var choice: Int  # CHOICE_* of the last frame
+    var choice: Optional[ConsentChoice]  # of the last frame
     var opened: Int  # times opened (counted for the checks)
     var last_glyphs: Int  # bytes of text drawn in the last frame
     var send_rect: Rect  # where the last frame drew the Send button (a shell's check taps it); zero before the first
@@ -94,21 +103,21 @@ struct ConsentView(Movable):
 
     def __init__(out self):
         self.is_open = False
-        self.state = STATE_UNSET
+        self.state = ConsentState.unset
         self.collector = String()
         self.focus = 0
-        self.choice = CHOICE_NONE
+        self.choice = None
         self.opened = 0
         self.last_glyphs = 0
         self.send_rect = Rect(0, 0, 0, 0)
         self.ui = Ui(Theme.dark())
 
-    def open(mut self, state: Int):
+    def open(mut self, state: ConsentState):
         """Show the screen for the current `state`; the focus starts on the button that changes it (Send when not sending)."""
         self.is_open = True
         self.state = state
-        self.focus = 1 if state == STATE_SENDING else 0
-        self.choice = CHOICE_NONE
+        self.focus = 1 if state == ConsentState.sending else 0
+        self.choice = None
         self.opened += 1
 
     def close(mut self):
@@ -116,14 +125,14 @@ struct ConsentView(Movable):
 
     def frame(
         mut self, area: Rect, size_px: Float32, metrics: Optional[FontMetrics], mx: Float32, my: Float32, down: Bool,
-        nav: Int, dt_ms: Float32,
+        nav: Optional[ConsentNav], dt_ms: Float32,
     ) -> DrawList:
         """One frame inside `area` (the safe area) with body text of `size_px` px. Sets `choice`; the screen closes on any
         choice other than CHOICE_NONE."""
-        self.choice = CHOICE_NONE
+        self.choice = None
         if not self.is_open:
             return DrawList()
-        if self.navigate(nav) != CHOICE_NONE:
+        if self.navigate(nav) is not None:
             return DrawList()
         # the text shrinks until it fits the area's height (a phone held sideways is about 390 dp high)
         var size = max(size_px, Float32(8))
@@ -154,7 +163,7 @@ struct ConsentView(Movable):
         var y = area.y + max((area.h - total) / 2, Float32(0))
         self.ui.dt_ms = Float64(dt_ms)
         self.ui.theme.font_size = size
-        self.ui.begin_frame_input(mx, my, down, 0, List[Int](), 0)
+        self.ui.begin_frame_input(mx, my, down, None, List[Int](), 0)
         var list = DrawList()
         list.fill(area, Color(0.05, 0.06, 0.08, 0.96))
         var glyphs = 0
@@ -177,39 +186,39 @@ struct ConsentView(Movable):
         # the focused button gets a ring, so a keyboard or gamepad player sees which one Enter / A presses
         var ring = send_r if self.focus == 0 else dont_r
         self.ui.list.fill(Rect(ring.x - 3, ring.y - 3, ring.w + 6, ring.h + 6), Color(1.0, 0.85, 0.45, 1))
-        var picked = CHOICE_NONE
+        var picked: Optional[ConsentChoice] = None
         if self.ui.button(send_r, "Send"):
-            picked = CHOICE_SEND
+            picked = ConsentChoice.send
         if self.ui.button(dont_r, "Don't send"):
-            picked = CHOICE_DONT_SEND
+            picked = ConsentChoice.dont_send
         if self.ui.button(later_r, "Not now"):
-            picked = CHOICE_NOT_NOW
+            picked = ConsentChoice.not_now
         glyphs += 4 + 10 + 7
         self.ui.end_frame()
         list.extend(self.ui.list)
         self.ui.list = DrawList()
         self.last_glyphs = glyphs
-        if picked != CHOICE_NONE:
-            _ = self._choose(picked)
+        if case .some(c) = picked:
+            _ = self._choose(c)
         return list^
 
-    def navigate(mut self, nav: Int) -> Int:
-        """A key or gamepad step (CNAV_*) without drawing: the shell applies them in the game step, so a choice made with
+    def navigate(mut self, nav: Optional[ConsentNav]) -> Optional[ConsentChoice]:
+        """A key or gamepad step without drawing: the shell applies them in the game step, so a choice made with
         keys takes effect on a frame that is not drawn (a hidden or headless page). Returns and sets `choice`."""
-        self.choice = CHOICE_NONE
+        self.choice = None
         if not self.is_open:
-            return CHOICE_NONE
-        if nav == CNAV_LEFT:
+            return None
+        if nav == ConsentNav.left:
             self.focus = 0
-        elif nav == CNAV_RIGHT:
+        elif nav == ConsentNav.right:
             self.focus = 1
-        elif nav == CNAV_PRESS:
-            _ = self._choose(CHOICE_SEND if self.focus == 0 else CHOICE_DONT_SEND)
-        elif nav == CNAV_CLOSE:
-            _ = self._choose(CHOICE_NOT_NOW)
+        elif nav == ConsentNav.press:
+            _ = self._choose(ConsentChoice.send if self.focus == 0 else ConsentChoice.dont_send)
+        elif nav == ConsentNav.close:
+            _ = self._choose(ConsentChoice.not_now)
         return self.choice
 
-    def _choose(mut self, c: Int) -> DrawList:
+    def _choose(mut self, c: ConsentChoice) -> DrawList:
         self.choice = c
         self.is_open = False
         return DrawList()

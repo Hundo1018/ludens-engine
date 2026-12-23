@@ -8,7 +8,7 @@ same draw list hash twice.
 
 Build and run: `pixi run -e wasm test-ui`."""
 from ui.geom import Rect
-from ui.immediate import KEY_NONE, Theme, Ui
+from ui.immediate import EditKey, Theme, Ui
 from ui.scroll import ScrollState, ScrollState2
 
 comptime FRAME = Float32(1000.0 / 60.0)
@@ -57,7 +57,7 @@ struct Area:
 
 def area_frame(mut ui: Ui, mut a: Area, mx: Float32, my: Float32, down: Bool, wheel: Float32 = 0):
     """A 200 x 100 scroll area over 20 buttons of 30 px (600 px of content)."""
-    ui.begin_frame_input(mx, my, down, KEY_NONE, List[Int](), wheel)
+    ui.begin_frame_input(mx, my, down, None, List[Int](), wheel)
     var top = ui.begin_scroll(Rect(0, 0, 200, 100), a.s, 600)
     for i in range(20):
         ui.push_id(UInt64(i))
@@ -213,6 +213,20 @@ def main() raises:
     area_frame(ui, ar, 50, 150, False)
     var hot_outside = ui.hot
     c.ok(hot_outside == -1, "a row scrolled below the area's bottom takes no pointer")
+    # the area goes away under the finger that drags it (its page was closed): another one, with another id, scrolls after that
+    area_frame(ui, ar, 50, 80, True)
+    area_frame(ui, ar, 50, 40, True)
+    for held in [True, False, False]:
+        ui.begin_frame(50, 40, held, None)
+        ui.end_frame()
+    var other = Area()
+    for y in [80, 80, 40]:
+        ui.begin_frame(50, Float32(y), True, None)
+        _ = ui.button(Rect(300, 0, 20, 20), "first")
+        _ = ui.begin_scroll(Rect(0, 0, 200, 100), other.s, 600)
+        ui.end_scroll()
+        ui.end_frame()
+    c.ok(other.s.pos == 40, "an area that went away while it was dragged: the next one still scrolls (" + String(other.s.pos) + ")")
     # determinism
     var u1 = Ui(Theme.dark())
     var u2 = Ui(Theme.dark())

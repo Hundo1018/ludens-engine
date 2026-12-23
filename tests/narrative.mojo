@@ -9,13 +9,10 @@
 - Barks: the same seed gives the same barks over 2 000 random events; a line inside its cooldown or past its repeat
   limit is never chosen; a higher priority interrupts a busy speaker, an equal one does not.
 `pixi run -e wasm test-narrative`."""
-from gameplay.flow import FLAG_INT, Flags
+from gameplay.flow import FlagKind, Flags
 from game.barks import BarkDirector
-from game.narrative_cond import Cond, OP_GE, OP_EQ
-from game.quest import (
-    FAIL_COND, FAIL_EVENT, FAIL_TIME, Q_ACTIVE, Q_DONE, Q_FAILED, Q_INACTIVE, QE_BRANCH, QE_DONE, QE_FAILED,
-    QuestDef, QuestLog, StageDef,
-)
+from game.narrative_cond import Cond, Cmp
+from game.quest import QuestFail, QuestStatus, QuestEventKind, QuestDef, QuestLog, StageDef
 from game.standing import FX, Standing
 
 comptime EV_KILL = 1
@@ -73,7 +70,7 @@ def _quests(alarm_flag: Int) raises -> QuestLog:
     var esc = QuestDef("escort", "q.escort")
     var e0 = StageDef("q.escort.s0", time_limit=100)
     _ = e0.objective(EV_TALK, 1, "q.escort.arrive")
-    e0.fail_conds.append(Cond(alarm_flag, OP_EQ, 1))
+    e0.fail_conds.append(Cond(alarm_flag, Cmp.eq, 1))
     _ = esc.stage(e0^)
     _ = log.add(esc^)
     return log^
@@ -81,14 +78,14 @@ def _quests(alarm_flag: Int) raises -> QuestLog:
 
 def test_quests(mut c: Check) raises:
     var flags = Flags()
-    var alarm = flags.declare("alarm", FLAG_INT)
+    var alarm = flags.declare("alarm", FlagKind.int)
     var log = _quests(alarm)
-    var hunt = log.find("hunt")
-    var gate = log.find("gate")
-    var esc = log.find("escort")
-    c.ok(log.status(hunt) == Q_INACTIVE, "not started")
+    var hunt = log.find("hunt").value()
+    var gate = log.find("gate").value()
+    var esc = log.find("escort").value()
+    c.ok(log.status(hunt) == QuestStatus.inactive, "not started")
     log.on_event(EV_KILL)
-    c.ok(log.status(hunt) == Q_INACTIVE, "an inactive quest counts nothing")
+    c.ok(log.status(hunt) == QuestStatus.inactive, "an inactive quest counts nothing")
     _ = log.start(hunt)
     _ = log.start(gate)
     c.ok(not log.start(hunt), "start twice: refused")
@@ -101,7 +98,7 @@ def test_quests(mut c: Check) raises:
     var ev = log.take_events()
     var branch_ev = 0
     for e in ev:
-        if e.kind == QE_BRANCH and e.quest == gate and e.b == 1:
+        if e.kind == QuestEventKind.branch and e.quest == gate and e.b == 1:
             branch_ev += 1
     c.ok(branch_ev == 1, "one branch event, to stage 1")
 
@@ -117,45 +114,45 @@ def test_quests(mut c: Check) raises:
     other.on_event(EV_KILL)
     c.ok(other.hash() == h_after, "loaded log + the same event = the same hash")
     log.on_event(EV_TALK)
-    c.ok(log.status(hunt) == Q_DONE and log.status(gate) == Q_DONE, "one talk completes hunt's last stage and gate's fought stage")
+    c.ok(log.status(hunt) == QuestStatus.done and log.status(gate) == QuestStatus.done, "one talk completes hunt's last stage and gate's fought stage")
 
     # fail by event
     var f = _quests(alarm)
-    _ = f.start(f.find("hunt"))
+    _ = f.start(f.find("hunt").value())
     f.on_event(EV_KILL)
     f.on_event(EV_ALARM)
-    c.ok(f.status(hunt) == Q_FAILED, "an alarm event fails hunt in stage 0")
+    c.ok(f.status(hunt) == QuestStatus.failed, "an alarm event fails hunt in stage 0")
     var fe = f.take_events()
-    c.ok(fe[len(fe) - 1].kind == QE_FAILED and fe[len(fe) - 1].a == FAIL_EVENT, "failed: FAIL_EVENT")
+    c.ok(fe[len(fe) - 1].kind == QuestEventKind.failed and fe[len(fe) - 1].a == QuestFail.event.code(), "failed: QuestFail.event")
 
     # time-out
     var t = _quests(alarm)
     _ = t.start(esc)
     for _ in range(99):
         t.tick()
-    c.ok(t.status(esc) == Q_ACTIVE, "escort: alive after 99 of 100 ticks")
+    c.ok(t.status(esc) == QuestStatus.active, "escort: alive after 99 of 100 ticks")
     t.tick()
-    c.ok(t.status(esc) == Q_FAILED, "escort: failed on tick 100")
+    c.ok(t.status(esc) == QuestStatus.failed, "escort: failed on tick 100")
     var te = t.take_events()
-    c.ok(te[len(te) - 1].a == FAIL_TIME, "failed: FAIL_TIME")
+    c.ok(te[len(te) - 1].a == QuestFail.time.code(), "failed: QuestFail.time")
     var t2 = _quests(alarm)
     _ = t2.start(esc)
     for _ in range(99):
         t2.tick()
     t2.on_event(EV_TALK)
     t2.tick()
-    c.ok(t2.status(esc) == Q_DONE, "escort: talk on tick 99 completes it")
+    c.ok(t2.status(esc) == QuestStatus.done, "escort: talk on tick 99 completes it")
 
     # fail condition
     var k = _quests(alarm)
     _ = k.start(esc)
     k.check(flags)
-    c.ok(k.status(esc) == Q_ACTIVE, "alarm 0: escort goes on")
+    c.ok(k.status(esc) == QuestStatus.active, "alarm 0: escort goes on")
     flags.set(alarm, 1)
     k.check(flags)
-    c.ok(k.status(esc) == Q_FAILED, "alarm 1: escort fails at check")
+    c.ok(k.status(esc) == QuestStatus.failed, "alarm 1: escort fails at check")
     var ke = k.take_events()
-    c.ok(ke[len(ke) - 1].a == FAIL_COND, "failed: FAIL_COND")
+    c.ok(ke[len(ke) - 1].a == QuestFail.cond.code(), "failed: QuestFail.cond")
 
     # journal
     var j = _quests(alarm)
@@ -208,7 +205,7 @@ def test_standing(mut c: Check) raises:
     c.ok(s.history_dropped > 0 and len(s.history) == 4, "history capped at 4, drops counted")
     var flags = Flags()
     s.to_flags(flags)
-    var cond = Cond(flags.find("standing.mira.tier"), OP_GE, 1)
+    var cond = Cond(flags.find("standing.mira.tier"), Cmp.ge, 1)
     c.ok(cond.holds(flags) and flags.get(flags.find("standing.guild")) == 44 * FX, "flags: tier and value readable by a Cond")
     var bytes = s.to_bytes()
     var h = s.hash()

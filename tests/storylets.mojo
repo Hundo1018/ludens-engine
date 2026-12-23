@@ -33,14 +33,14 @@ struct Check:
             print("  [FAIL]", label)
 
 
-def _run(seed: UInt64, text: String, n: Int, save_at: Int = -1) raises -> List[Int]:
+def _run(seed: UInt64, text: String, n: Int, save_at: Int = -1) raises -> List[Optional[Int]]:
     """n evenings: rep walks -6 .. 8 and back, the hunt is done from evening 100; one pick per evening."""
     var flags = Flags()
     _ = parse(text, "dlg.tavern", flags)
     var d = StoryDirector(parse_storylets(text, flags), seed)
     var rep = flags.find("rep")
     var hunt = flags.find("quest_hunt")
-    var out = List[Int]()
+    var out = List[Optional[Int]]()
     for t in range(n):
         flags.set(rep, (t % 29) - 6 if (t // 29) % 2 == 0 else 22 - (t % 29) - 6)
         flags.set(hunt, 2 if t >= 100 else 0)
@@ -74,8 +74,7 @@ def main() raises:
     var last = List[Int](length=5, fill=-100)
     var rules_ok = True
     for t in range(300):
-        var id = a[t]
-        if id < 0:
+        guard case .some(id) = a[t] else:
             continue
         counts[id] += 1
         var rep = (t % 29) - 6 if (t // 29) % 2 == 0 else 22 - (t % 29) - 6

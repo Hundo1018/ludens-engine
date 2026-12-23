@@ -2,7 +2,7 @@
 (Google AdMob on Android). Steam forbids ads as a source of income (rewarded ones too): a desktop build has none.
 
     consent(id)                  KIND_ADS_CONSENT: STATUS_OK with `can_request \\t status` (can_request 0 or 1; status
-                                 CONSENT_*). Ask once at start, before any load: in the EEA, the UK and Switzerland the
+                                 0 unknown, 1 not required, 2 required, 3 obtained). Ask once at start, before any load: in the EEA, the UK and Switzerland the
                                  player is shown the consent form here (Google's User Messaging Platform)
     load(id, format, unit)       KIND_ADS_LOAD: STATUS_OK when the ad is ready, STATUS_ERROR with the network's reason.
                                  One loaded ad per format; a load replaces the one waiting
@@ -17,18 +17,9 @@ The game pauses its sound and its clock between `shown` and `closed`: the ad cov
 which always fill and never pay (a real unit clicked in development can close the account).
 
 MemoryAds answers at once (or fails with `fail_next`), for tests and a build without ads. Standard library only."""
-from platform.device import AVAIL_GRANTED
+from platform.device import Availability
 from platform.packets import KIND_ADS_CONSENT, KIND_ADS_LOAD, KIND_ADS_SHOW, PacketQueue, REQ_INVALID, STATUS_ERROR, STATUS_OK, packet, text_bytes
 from platform.store import text_ok
-
-comptime AD_INTERSTITIAL = 1
-comptime AD_REWARDED = 2
-comptime AD_BANNER = 3
-
-comptime CONSENT_UNKNOWN = 0
-comptime CONSENT_NOT_REQUIRED = 1
-comptime CONSENT_REQUIRED = 2
-comptime CONSENT_OBTAINED = 3
 
 comptime MAX_UNIT = 128
 
@@ -37,18 +28,41 @@ comptime TEST_UNIT_REWARDED = "ca-app-pub-3940256099942544/5224354917"
 comptime TEST_UNIT_BANNER = "ca-app-pub-3940256099942544/9214589741"
 
 
+enum AdFormat(Equatable, ImplicitlyCopyable, Writable):
+    """The ads `load` and `show` take; a banner has its own calls."""
+
+    case interstitial
+    case rewarded
+
+    def code(self) -> Int:
+        """The number in the request to the host."""
+        match self:
+            case .interstitial:
+                return 1
+            case .rewarded:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[AdFormat]:
+        if code == 1:
+            return AdFormat.interstitial
+        if code == 2:
+            return AdFormat.rewarded
+        return None
+
+
 trait Ads(Movable):
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         ...
 
     def consent(mut self, id: Int) -> Int:
         ...
 
-    def load(mut self, id: Int, format: Int, unit: String) -> Int:
-        """REQ_QUEUED, or REQ_INVALID (a format other than AD_INTERSTITIAL / AD_REWARDED, an empty or bad unit)."""
+    def load(mut self, id: Int, format: AdFormat, unit: String) -> Int:
+        """REQ_QUEUED, or REQ_INVALID (an empty or bad unit)."""
         ...
 
-    def show(mut self, id: Int, format: Int) -> Int:
+    def show(mut self, id: Int, format: AdFormat) -> Int:
         ...
 
     def banner(mut self, id: Int, unit: String, top: Bool) -> Int:
@@ -89,30 +103,28 @@ struct MemoryAds(Ads):
     def fail_next(mut self):
         self._fail = True
 
-    def availability(self) -> Int:
-        return AVAIL_GRANTED
+    def availability(self) -> Availability:
+        return Availability.granted
 
     def consent(mut self, id: Int) -> Int:
-        return self._q.push(packet(KIND_ADS_CONSENT, id, STATUS_OK, text_bytes("1\t" + String(CONSENT_NOT_REQUIRED))))
+        return self._q.push(packet(KIND_ADS_CONSENT, id, STATUS_OK, text_bytes("1\t1")))
 
-    def load(mut self, id: Int, format: Int, unit: String) -> Int:
-        if (format != AD_INTERSTITIAL and format != AD_REWARDED) or not unit_ok(unit):
+    def load(mut self, id: Int, format: AdFormat, unit: String) -> Int:
+        if not unit_ok(unit):
             return REQ_INVALID
         if self._fail:
             self._fail = False
             return self._q.push(packet(KIND_ADS_LOAD, id, STATUS_ERROR, text_bytes("no fill")))
-        self._loaded[format] = True
+        self._loaded[format.code()] = True
         return self._q.push(packet(KIND_ADS_LOAD, id, STATUS_OK, List[UInt8]()))
 
-    def show(mut self, id: Int, format: Int) -> Int:
-        if format != AD_INTERSTITIAL and format != AD_REWARDED:
-            return REQ_INVALID
-        if not self._loaded[format]:
+    def show(mut self, id: Int, format: AdFormat) -> Int:
+        if not self._loaded[format.code()]:
             return self._q.push(packet(KIND_ADS_SHOW, id, STATUS_ERROR, text_bytes("not loaded")))
-        self._loaded[format] = False
+        self._loaded[format.code()] = False
         self.shows += 1
         _ = self._q.push(packet(KIND_ADS_SHOW, id, STATUS_OK, text_bytes("shown")))
-        if format == AD_REWARDED:
+        if format == .rewarded:
             _ = self._q.push(packet(KIND_ADS_SHOW, id, STATUS_OK, text_bytes("reward\t" + String(self.reward) + "\tcoins")))
         return self._q.push(packet(KIND_ADS_SHOW, id, STATUS_OK, text_bytes("closed")))
 

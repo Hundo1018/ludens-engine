@@ -2,9 +2,7 @@
 # frame rates (none missed or repeated), tap calibration on synthetic taps, the offset rows and the chart format. The
 # beat probe's hash is the one tests/test_rhythm.mjs reads from the wasm64 build.
 from harness.runner import Suite
-from game.rhythm import (
-    CHART_HOLD, CHART_TAP, AudioClock, BeatGrid, Chart, RhythmOffsets, SongClock, TapCalibration, beat_probe,
-)
+from game.rhythm import NoteKind, AudioClock, BeatGrid, Chart, RhythmOffsets, SongClock, TapCalibration, beat_probe
 
 comptime PROBE_HASH: UInt64 = 17474192215274666454
 
@@ -81,8 +79,8 @@ def main() raises:
     var chart = Chart.parse("ludens-chart 1\nbpm 120\noffset 250\nnote 4 lane=1\nnote 6.5 lane=2 kind=hold len=2\nnote 1500ms lane=0  # ms\nnote 2 lane=3 kind=flick\n")
     s.check(len(chart.notes) == 4, "4 notes")
     s.check(chart.notes[0].ms == 1250 and chart.notes[1].ms == 1500 and chart.notes[1].lane == 0 and chart.notes[2].ms == 2250, "sorted: 1250 (beat 2), 1500 ms, 2250 (beat 4)")
-    s.check(chart.notes[3].kind == CHART_HOLD and chart.notes[3].ms == 3500 and chart.notes[3].hold_ms == 1000, "beat 6.5 hold of 2 beats: 3500 ms, 1000 ms long")
-    s.check(chart.notes[2].kind == CHART_TAP, "kind defaults to tap")
+    s.check(chart.notes[3].kind == NoteKind.hold and chart.notes[3].ms == 3500 and chart.notes[3].hold_ms == 1000, "beat 6.5 hold of 2 beats: 3500 ms, 1000 ms long")
+    s.check(chart.notes[2].kind == NoteKind.tap, "kind defaults to tap")
     var errors = 0
     for bad_text in ["bpm 120\n", "ludens-chart 1\nnote 1 lane=1 kind=hold\n", "ludens-chart 1\nnote 1 lane=99\n", "ludens-chart 1\nnote x\n", "ludens-chart 1\nnote 1 len=2\n", "ludens-chart 1\ntempo 3\n"]:
         try:

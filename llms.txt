@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENTS.md](AGENTS.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (325 engine, 334 ludens-core at `af84e61dc884`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (326 engine, 338 ludens-core at `c3c0296a6a1f`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -33,7 +33,7 @@ Read first:
 - [docs/difficulty-hints.md](docs/difficulty-hints.md): Difficulty, assists, hints and the dialogue validator
 - [docs/display.md](docs/display.md): Display settings (issue #215)
 - [docs/drafts.md](docs/drafts.md): Drafts, merge and the autosave
-- [docs/editor-web.md](docs/editor-web.md): The editor in a browser: site, scene files, the 屬性 tab as HTML
+- [docs/editor-web.md](docs/editor-web.md): The editor in a browser: site, scene files, HTML panels
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/game-feel.md](docs/game-feel.md): Game feel: hitstop, time scale, screen shake, rumble
 - [docs/game-loop.md](docs/game-loop.md): Game loop: fixed step, interpolation, pause

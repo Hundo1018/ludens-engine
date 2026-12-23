@@ -5,7 +5,7 @@ giving the quads and pixels it gave before, and baseline alignment in ui/layout.
 from ui.batch import build_batch_font
 from ui.draw import Color, DrawList, TextStyle
 from ui.geom import Insets, Rect
-from ui.layout import ALIGN_BASELINE, ROW, Node, Tree
+from ui.layout import Align, Axis, Node, Tree
 from ui.sdf_font import FontMetrics, Glyph, GLYPH_QUAD_VERTS, GLYPH_VERT_FLOATS, SdfFont, append_text, hash_bytes, render_text
 from ui.text import TEXT_KERN, TEXT_TABULAR
 
@@ -174,8 +174,8 @@ def main() raises:
     # baseline alignment: a 16 px and a 32 px label in one row share a baseline
     var tree = Tree()
     var row = Node()
-    row.direction = ROW
-    row.align = ALIGN_BASELINE
+    row.direction = Axis.row
+    row.align = Align.baseline
     row.padding = Insets(4, 4, 4, 4)
     var root = tree.add(row^)
     var sizes = [Float32(16), Float32(32), Float32(24)]

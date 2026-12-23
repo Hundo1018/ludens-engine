@@ -19,10 +19,6 @@ it."""
 from platform.save_store import FNV_BASIS, fnv1a64
 
 comptime CONFIG_HEADER = "ludens-config 1"
-comptime CONFIG_OK = 0
-comptime CONFIG_NOT_SIGNED = 1  # the host found no valid signature: built-in values
-comptime CONFIG_BAD = 2  # the text does not parse: built-in values
-comptime CONFIG_OLD = 3  # version not above the last applied one: keep what is applied
 
 
 @fieldwise_init

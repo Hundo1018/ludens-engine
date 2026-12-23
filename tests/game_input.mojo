@@ -176,7 +176,7 @@ def main() raises:
     var c = Check()
     var g = Brawl.create()
     var ctl = Controls.for_game(g.actions_text())
-    c.ok(ctl.actions.index("attack") >= 0 and ctl.actions.index("jump") < 0, "the game's map replaces the demo's: attack is there, jump is not")
+    c.ok(ctl.actions.index("attack") is not None and ctl.actions.index("jump") is None, "the game's map replaces the demo's: attack is there, jump is not")
     var none = PointerState()
 
     # a scripted sequence: J down (7.5 ms into the frame), J held, J up, E and the pad's A in one frame, a gamepad attack
@@ -233,7 +233,7 @@ def main() raises:
     # an `Intent` game behind the default `step_input`, with the demo map
     var old = OldStyle.create()
     var demo = Controls.for_game(old.actions_text())
-    c.ok(demo.actions.index("jump") >= 0, "no actions_text: the demo map")
+    c.ok(demo.actions.index("jump") is not None, "no actions_text: the demo map")
     var j = InputFrame()
     j.press(key_code("Space"))
     j.hold(key_code("KeyW"))

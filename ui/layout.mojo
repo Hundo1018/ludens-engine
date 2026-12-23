@@ -19,45 +19,57 @@ parent (`baseline_of`). In a column it acts as `ALIGN_START`.
 from std.math import isfinite
 from ui.geom import Insets, Rect
 
-comptime ROW = 0
-comptime COLUMN = 1
 
-comptime ALIGN_START = 0
-comptime ALIGN_CENTER = 1
-comptime ALIGN_END = 2
-comptime ALIGN_STRETCH = 3
-comptime ALIGN_BASELINE = 4  # rows: children share a baseline (#198)
+enum Axis(Equatable, ImplicitlyCopyable, Writable):
+    """The direction a node lays its children out in."""
 
-comptime JUSTIFY_START = 0
-comptime JUSTIFY_CENTER = 1
-comptime JUSTIFY_END = 2
-comptime JUSTIFY_SPACE_BETWEEN = 3
+    case row
+    case column
+
+
+enum Align(Equatable, ImplicitlyCopyable, Writable):
+    """Where a child sits across its parent's direction."""
+
+    case start
+    case center
+    case end
+    case stretch
+    case baseline  # rows: children share a baseline (#198)
+
+
+enum Justify(Equatable, ImplicitlyCopyable, Writable):
+    """How the free space along the direction is used."""
+
+    case start
+    case center
+    case end
+    case space_between
 
 
 struct Node(Copyable, Movable):
-    var direction: Int
+    var direction: Axis
     var width: Float32
     var height: Float32
     var grow: Float32
     var padding: Insets
     var gap: Float32
-    var align: Int
-    var justify: Int
+    var align: Align
+    var justify: Justify
     var content_w: Float32
     var content_h: Float32
-    var baseline: Float32  # from the top to the first baseline, < 0 = none (ALIGN_BASELINE)
+    var baseline: Float32  # from the top to the first baseline, < 0 = none (Align.baseline)
     var children: List[Int]
     var rect: Rect
 
     def __init__(out self):
-        self.direction = ROW
+        self.direction = Axis.row
         self.width = -1
         self.height = -1
         self.grow = 0
         self.padding = Insets.none()
         self.gap = 0
-        self.align = ALIGN_STRETCH
-        self.justify = JUSTIFY_START
+        self.align = Align.stretch
+        self.justify = Justify.start
         self.content_w = 0
         self.content_h = 0
         self.baseline = -1
@@ -77,8 +89,6 @@ struct Tree(Movable):
             raise Error("layout: sizes, grow and gap must be finite")
         if node.grow < 0 or node.gap < 0:
             raise Error("layout: grow and gap must be >= 0")
-        if node.direction != ROW and node.direction != COLUMN:
-            raise Error("layout: unknown direction " + String(node.direction))
         if parent >= len(self.nodes):
             raise Error("layout: parent " + String(parent) + " does not exist")
         var id = len(self.nodes)
@@ -93,7 +103,7 @@ struct Tree(Movable):
     # ------------------------------------------------------------ measure
 
     def _baseline_row(self, id: Int) -> Bool:
-        return self.nodes[id].direction == ROW and self.nodes[id].align == ALIGN_BASELINE and len(self.nodes[id].children) > 0
+        return self.nodes[id].direction == Axis.row and self.nodes[id].align == Align.baseline and len(self.nodes[id].children) > 0
 
     def baseline_of(self, id: Int) -> Float32:
         """From the top of node `id` to its baseline: its own `baseline` when set, the shared baseline of a baseline-aligned
@@ -129,8 +139,8 @@ struct Tree(Movable):
             var cross = Float32(0)
             for k in range(len(n.children)):
                 var m = self.measure(n.children[k])
-                var cm = m[0] if n.direction == ROW else m[1]
-                var cc = m[1] if n.direction == ROW else m[0]
+                var cm = m[0] if n.direction == Axis.row else m[1]
+                var cc = m[1] if n.direction == Axis.row else m[0]
                 main += cm
                 if cc > cross:
                     cross = cc
@@ -145,7 +155,7 @@ struct Tree(Movable):
                     asc = b if b > asc else asc
                     desc = (ch - b) if ch - b > desc else desc
                 cross = asc + desc
-            if n.direction == ROW:
+            if n.direction == Axis.row:
                 w = main + n.padding.horizontal()
                 h = cross + n.padding.vertical()
             else:
@@ -171,7 +181,7 @@ struct Tree(Movable):
         if count == 0:
             return
         var inner = r.inset(self.nodes[id].padding)
-        var row = self.nodes[id].direction == ROW
+        var row = self.nodes[id].direction == Axis.row
         var gap = self.nodes[id].gap
         var inner_main = inner.w if row else inner.h
         var inner_cross = inner.h if row else inner.w
@@ -214,31 +224,31 @@ struct Tree(Movable):
         var between = gap
         var j = self.nodes[id].justify
         if grow_sum == 0 and left > 0:
-            if j == JUSTIFY_CENTER:
+            if j == Justify.center:
                 start = left * 0.5
-            elif j == JUSTIFY_END:
+            elif j == Justify.end:
                 start = left
-            elif j == JUSTIFY_SPACE_BETWEEN and count > 1:
+            elif j == Justify.space_between and count > 1:
                 between = gap + left / Float32(count - 1)
 
         var pos = start
         var a = self.nodes[id].align
         var shared = Float32(0)
-        if a == ALIGN_BASELINE and row:
+        if a == Align.baseline and row:
             shared = self._ascent(id)
         for k in range(count):
             var c = self.nodes[id].children[k]
             var cross = cross_want[k]
             var off = Float32(0)
-            if a == ALIGN_STRETCH:
+            if a == Align.stretch:
                 var fixed = self.nodes[c].height >= 0 if row else self.nodes[c].width >= 0
                 if not fixed:
                     cross = inner_cross
-            elif a == ALIGN_CENTER:
+            elif a == Align.center:
                 off = (inner_cross - cross) * 0.5
-            elif a == ALIGN_END:
+            elif a == Align.end:
                 off = inner_cross - cross
-            elif a == ALIGN_BASELINE and row:
+            elif a == Align.baseline and row:
                 off = shared - self._child_baseline(c, cross)
             var cr: Rect
             if row:

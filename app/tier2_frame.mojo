@@ -8,7 +8,8 @@ from game.camera_view import View
 from game.draw_item import DrawItem, MAT_COLOR, MAT_SKY
 from game.terrain import TerrainField
 from game.decals import Decal, DecalMesh
-from game.trails import TrailStyle, TRAIL_BLEND_ALPHA, TRAIL_BLEND_ADD
+from game.sprites import Blend
+from game.trails import TrailStyle
 from collision.trimesh import HeightField
 from procedural.terrain_gen import TerrainParams, height_tile
 from geometry.vec import Real, Vec3
@@ -99,10 +100,10 @@ def tier2_setup(
     # a swing: an arc of 2 s at 60 steps a second, camera-facing, orange fading to clear; a tyre mark: flat, additive
     ref tp = r.passes.second.second.second
     var swing = tp.trails.add(TrailStyle(
-        2.5, 0.05, 256, [0.7, 0.4, 0.0], [1.0, 0.7, 0.2, 1.0], [1.0, 0.4, 0.1, 0.7], [0.8, 0.2, 0.1, 0.0], TRAIL_BLEND_ALPHA,
+        2.5, 0.05, 256, [0.7, 0.4, 0.0], [1.0, 0.7, 0.2, 1.0], [1.0, 0.4, 0.1, 0.7], [0.8, 0.2, 0.1, 0.0], Blend.alpha,
     ))
     var tyre = tp.trails.add(TrailStyle(
-        5.0, 0.2, 256, [0.5], [0.1, 0.5, 0.9, 0.9], [0.1, 0.4, 0.8, 0.6], [0.1, 0.3, 0.6, 0.2], TRAIL_BLEND_ADD, True,
+        5.0, 0.2, 256, [0.5], [0.1, 0.5, 0.9, 0.9], [0.1, 0.4, 0.8, 0.6], [0.1, 0.3, 0.6, 0.2], Blend.add, True,
     ))
     for i in range(120 if trails_on else 0):
         var t = Float64(i) / 60.0

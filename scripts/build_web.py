@@ -59,9 +59,14 @@ def build(OUT: Path, module: Path, *, music: bool, offline: bool) -> None:  # no
     import check_font_asset
     check_font_asset.write_built_license(OUT)  # the OFL requires the license and copyright with every copy
     import check_audio_asset
-    if module.name == "editor.wasm":  # the 屬性 tab as HTML (?panel=html) and the scene ?scenefile=hall.scene opens
-        for f in ("panel.mjs", "panel.css"):
-            shutil.copy(ROOT / "editor/web" / f, OUT / f)
+    if module.name == "editor.wasm":  # the panels the page draws (docs/editor-web.md) and the scene ?scenefile=hall.scene opens
+        links = '<link rel="stylesheet" href="./panel.css">\n<link rel="modulepreload" id="page-panel" href="./panel.mjs">\n'  # shell/web/app.ts imports what #page-panel names
+        for f in sorted((ROOT / "editor/web").iterdir()):
+            shutil.copy(f, OUT / f.name)
+            if f.suffix == ".mjs" and f.name != "panel.mjs":
+                links += f'<link rel="modulepreload" href="./{f.name}">\n'
+        page = OUT / "index.html"
+        page.write_text(page.read_text().replace("<style>", links + "<style>", 1))
         import editor_hall
         editor_hall.write_scene(OUT / "hall.scene")
     if music:

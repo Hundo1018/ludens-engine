@@ -6,7 +6,8 @@ from std.math import sqrt
 from harness.runner import Suite
 from game.decals import Decal, DecalMesh, DecalSet, DECAL_VERTEX_FLOATS, DECAL_LIFT
 from game.terrain import TerrainField
-from game.trails import TrailStyle, Trail, TrailSystem, TRAIL_SEGMENT_FLOATS, TRAIL_BLEND_ALPHA, TRAIL_BLEND_ADD
+from game.sprites import Blend
+from game.trails import TrailStyle, Trail, TrailSystem, TRAIL_SEGMENT_FLOATS
 from game.particles import float_hash
 from app.mesh_pass import unit_cube_arrays
 
@@ -31,7 +32,7 @@ def area(m: DecalMesh) -> Float64:
     return a
 
 
-def style(lifetime: Float64, min_step: Float64, max_points: Int, blend: Int) raises -> TrailStyle:
+def style(lifetime: Float64, min_step: Float64, max_points: Int, blend: Blend) raises -> TrailStyle:
     return TrailStyle(lifetime, min_step, max_points, [0.4, 0.0], [1.0, 0.5, 0.0, 1.0], [0.6, 0.3, 0.2, 0.5], [0.2, 0.1, 0.4, 0.0], blend)
 
 
@@ -119,7 +120,7 @@ def main() raises:
     s.eqi(ds.add(empty^), -1, "a decal that caught nothing is not kept")
 
     # --- trails
-    var tr = Trail(style(1.0, 0.5, 64, TRAIL_BLEND_ALPHA))
+    var tr = Trail(style(1.0, 0.5, 64, Blend.alpha))
     for i in range(5):  # 0, 0.25, 0.5, 0.75, 1.0 m at t = 0, 0.1, ...
         tr.move_to(Float64(i) * 0.1, Float64(i) * 0.25, 0.0, 0.0)
     s.eqi(tr.points(), 3, "min_step 0.5 over 1 m in steps of 0.25: points at 0, 0.5 and 1.0")
@@ -128,7 +129,7 @@ def main() raises:
     s.almost(tr.width_at(0, 0.5), 0.2, "width curve 0.4 -> 0 at age 0.5: 0.2")
     tr.expire(1.05)
     s.eqi(tr.points(), 2, "at t = 1.05 the point born at 0 (lifetime 1) is gone")
-    var capped = Trail(style(10.0, 0.1, 4, TRAIL_BLEND_ALPHA))
+    var capped = Trail(style(10.0, 0.1, 4, Blend.alpha))
     for i in range(10):
         capped.move_to(Float64(i), Float64(i), 0.0, 0.0)
     s.eqi(capped.points(), 4, "max_points 4")
@@ -136,9 +137,9 @@ def main() raises:
     s.almost(capped.px[0], 6.0, "the oldest went first")
 
     var ts = TrailSystem()
-    var near = ts.add(style(2.0, 0.2, 64, TRAIL_BLEND_ALPHA))
-    var far_t = ts.add(style(2.0, 0.2, 64, TRAIL_BLEND_ALPHA))
-    var add = ts.add(style(2.0, 0.2, 64, TRAIL_BLEND_ADD))
+    var near = ts.add(style(2.0, 0.2, 64, Blend.alpha))
+    var far_t = ts.add(style(2.0, 0.2, 64, Blend.alpha))
+    var add = ts.add(style(2.0, 0.2, 64, Blend.add))
     for i in range(4):
         var t = Float64(i) * 0.25
         ts.trails[near].move_to(t, Float64(i) * 0.5, 1.0, 2.0)

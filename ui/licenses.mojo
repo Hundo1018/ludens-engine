@@ -43,21 +43,28 @@ comptime MAX_COLUMN_EM = Float32(40)  # the text column's widest measure, in em 
 comptime LINE_GAP = Float32(1.4)  # line height / text size
 comptime MAX_VIEW_LINES = Float32(90)  # the text size is at least the area's height / this (see `frame`)
 
-comptime NAV_NONE = 0
-comptime NAV_LINE_UP = 1
-comptime NAV_LINE_DOWN = 2
-comptime NAV_PAGE_UP = 3
-comptime NAV_PAGE_DOWN = 4
-comptime NAV_HOME = 5
-comptime NAV_END = 6
-comptime NAV_PREV_SECTION = 7
-comptime NAV_NEXT_SECTION = 8
-comptime NAV_CLOSE = 9
 
-comptime ROW_HEADING = 0  # a component's name
-comptime ROW_META = 1  # License:, Source:, Used for:
-comptime ROW_BODY = 2  # the license text
-comptime ROW_RULE = 3  # the thin line between sections
+enum NoticeNav(Equatable, ImplicitlyCopyable, Writable):
+    """One navigation step of the licenses screen."""
+
+    case line_up
+    case line_down
+    case page_up
+    case page_down
+    case home
+    case end
+    case prev_section
+    case next_section
+    case close
+
+
+enum _RowKind(Equatable, ImplicitlyCopyable, Writable):
+    """What a line of the licenses screen is."""
+
+    case heading  # a component's name
+    case meta  # License:, Source:, Used for:
+    case body  # the license text
+    case rule  # the thin line between sections
 
 
 struct NoticeSection(Copyable, Movable):
@@ -199,7 +206,7 @@ def _cut_line(text: String, ln: Line, mut cut: Int) -> String:
 
 @fieldwise_init
 struct _Row(Copyable, Movable):
-    var kind: Int
+    var kind: _RowKind
     var section: Int
     var y: Float32  # top, in content pixels
     var text: String
@@ -290,20 +297,20 @@ struct LicensesView(Movable):
             var title = self.sections[s].title
             var meta = self.sections[s].meta.copy()
             if s > 0:
-                rows.append(_Row(ROW_RULE, s, y + lh * 0.5, String()))
+                rows.append(_Row(_RowKind.rule, s, y + lh * 0.5, String()))
                 y += lh
             heads.append(y)
             for ln in self._wrap(title, hs, width, metrics):
-                rows.append(_Row(ROW_HEADING, s, y, _cut_line(title, ln, cut)))
+                rows.append(_Row(_RowKind.heading, s, y, _cut_line(title, ln, cut)))
                 y += hs * LINE_GAP
             for m in meta:
                 for ln in self._wrap(m, size * 0.9, width, metrics):
-                    rows.append(_Row(ROW_META, s, y, _cut_line(m, ln, cut)))
+                    rows.append(_Row(_RowKind.meta, s, y, _cut_line(m, ln, cut)))
                     y += size * 0.9 * LINE_GAP
             y += lh * 0.5
             ref body = self.sections[s].body
             for ln in self._wrap(body, size, width, metrics):
-                rows.append(_Row(ROW_BODY, s, y, _cut_line(body, ln, cut)))
+                rows.append(_Row(_RowKind.body, s, y, _cut_line(body, ln, cut)))
                 y += lh
         self.rows = rows^
         self.section_y = heads^
@@ -328,7 +335,7 @@ struct LicensesView(Movable):
 
     def frame(
         mut self, area: Rect, size_px: Float32, metrics: Optional[FontMetrics], mx: Float32, my: Float32, down: Bool,
-        wheel: Float32, nav: Int, dt_ms: Float32,
+        wheel: Float32, nav: Optional[NoticeNav], dt_ms: Float32,
     ) -> DrawList:
         """One frame of the screen inside `area` (the safe area) with body text of `size_px` px (raised to area.h / 90). Returns its draw list;
         `is_open` is False after a close (NAV_CLOSE, or the Close button)."""
@@ -346,24 +353,24 @@ struct LicensesView(Movable):
         var page = max(view.h - size * LINE_GAP * 2, size * LINE_GAP)
         var cur = self.section_at(self.scroll.pos)
         self.scroll.set_extent(self.content_h, view.h)
-        if nav == NAV_LINE_UP:
+        if nav == NoticeNav.line_up:
             self._jump(self.scroll.pos - size * LINE_GAP * 3)
-        elif nav == NAV_LINE_DOWN:
+        elif nav == NoticeNav.line_down:
             self._jump(self.scroll.pos + size * LINE_GAP * 3)
-        elif nav == NAV_PAGE_UP:
+        elif nav == NoticeNav.page_up:
             self._jump(self.scroll.pos - page)
-        elif nav == NAV_PAGE_DOWN:
+        elif nav == NoticeNav.page_down:
             self._jump(self.scroll.pos + page)
-        elif nav == NAV_HOME:
+        elif nav == NoticeNav.home:
             self._jump(0)
-        elif nav == NAV_END:
+        elif nav == NoticeNav.end:
             self._jump(self.content_h)
-        elif nav == NAV_PREV_SECTION and cur >= 0:
+        elif nav == NoticeNav.prev_section and cur >= 0:
             # back to this section's heading, or to the one before when already there
             self._section(cur - 1 if self.scroll.pos <= self.section_y[cur] + 0.5 else cur)
-        elif nav == NAV_NEXT_SECTION:
+        elif nav == NoticeNav.next_section:
             self._section(cur + 1)
-        elif nav == NAV_CLOSE:
+        elif nav == NoticeNav.close:
             self.is_open = False
             return DrawList()
         self.ui.dt_ms = Float64(dt_ms)
@@ -373,7 +380,7 @@ struct LicensesView(Movable):
         if wheel != 0:
             self.scroll.settling = False
             self.scroll.wheel(wheel * 40)
-        self.ui.begin_frame_input(mx, my, down, 0, List[Int](), 0)
+        self.ui.begin_frame_input(mx, my, down, None, List[Int](), 0)
         var list = DrawList()
         list.fill(area, Color(0.06, 0.07, 0.09, 0.97))
         # the bar: title and position, previous / next section, close
@@ -398,12 +405,12 @@ struct LicensesView(Movable):
             var y = top + r.y
             if y > view.y + view.h:
                 break
-            if r.kind == ROW_RULE:
+            if r.kind == _RowKind.rule:
                 self.ui.list.fill(Rect(x, y, col_w, 1), Color(0.35, 0.38, 0.44, 1))
-            elif r.kind == ROW_HEADING:
+            elif r.kind == _RowKind.heading:
                 self.ui.list.text(Rect(x, y, col_w, size * 1.25 * LINE_GAP), r.text, Color(1.0, 0.85, 0.45, 1), size * 1.25)
                 glyphs += r.text.byte_length()
-            elif r.kind == ROW_META:
+            elif r.kind == _RowKind.meta:
                 self.ui.list.text(Rect(x, y, col_w, size * 0.9 * LINE_GAP), r.text, Color(0.62, 0.68, 0.76, 1), size * 0.9)
                 glyphs += r.text.byte_length()
             else:

@@ -20,7 +20,7 @@ from a game (another `scene`) is refused: the editor's play runs the physics and
 
 Standard library, ludens-core and game/bug_report.mojo."""
 from diag.counters import NAN_QUARANTINED
-from editor.state import BODY_FIELDS, Editor, KeptValue, MARK_NAN, MARK_OVERLAP, PlayTune, ReplayMark, with_field
+from editor.state import BODY_FIELDS, Editor, KeptValue, MarkKind, PlayTune, ReplayMark, with_field
 from embed.scene_io import SceneBody
 from embed.world import pack_body
 from game.bug_report import BugReport, decode_report
@@ -185,7 +185,7 @@ def frame_errors(
             if open_pairs[i] == a and open_pairs[i + 1] == b:
                 was = True
         if not was:
-            out.append(ReplayMark(frame, MARK_OVERLAP, a, b, deepest))
+            out.append(ReplayMark(frame, MarkKind.overlap, a, b, deepest))
     open_pairs = now^
     var q = scene.counters.get(NAN_QUARANTINED)
     var park = _parked(ed)
@@ -193,10 +193,10 @@ def frame_errors(
         var named = 0
         for i in range(len(park)):
             if park[i] and (i >= len(parked) or not parked[i]):
-                out.append(ReplayMark(frame, MARK_NAN, pack_body(scene.bset.id_of(i)), -1, 0.0))
+                out.append(ReplayMark(frame, MarkKind.non_finite, pack_body(scene.bset.id_of(i)), -1, 0.0))
                 named += 1
         if named == 0:
-            out.append(ReplayMark(frame, MARK_NAN, -1, -1, 0.0))
+            out.append(ReplayMark(frame, MarkKind.non_finite, -1, -1, 0.0))
     quarantined = q
     parked = park^
     return out^

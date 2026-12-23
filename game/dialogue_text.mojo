@@ -38,8 +38,8 @@ keys and texts (`same(a, b)` checks it). Importers from Ink, Yarn Spinner and Tw
 (`scripts/dialogue_import.py`, docs/dialogue-format.md).
 
 Standard library and ludens-core's `gameplay/dialogue.mojo`, `gameplay/flow.mojo`, `gameplay/loc_keys.mojo`."""
-from gameplay.dialogue import CMP_EQ, CMP_GE, CMP_LT, CMP_NE, CMP_NONE, DialogueGraph, EFF_ADD, EFF_NONE, EFF_SET
-from gameplay.flow import FLAG_INT, Flags
+from gameplay.dialogue import FlagTest, DialogueGraph, FlagWrite
+from gameplay.flow import FlagKind, Flags
 from gameplay.loc_keys import loc_id
 
 comptime CONTINUE_KEY = "dlg.continue"
@@ -51,10 +51,10 @@ struct _Choice(Copyable, Movable):
     var key: String
     var explicit: Bool
     var target: String  # section, "END", or "" = next line
-    var cmp: Int
+    var cmp: FlagTest
     var cmp_flag: String
     var cmp_value: Int
-    var eff: Int
+    var eff: FlagWrite
     var eff_flag: String
     var eff_value: Int
     var line_no: Int
@@ -104,11 +104,11 @@ struct DialogueScript(Movable):
         self.vars = List[String]()
         self.var_values = List[Int]()
 
-    def start_of(self, section: String) -> Int:
+    def start_of(self, section: String) -> Optional[Int]:
         for i in range(len(self.sections)):
             if self.sections[i] == section:
                 return self.section_node[i]
-        return -1
+        return None
 
     def text_of(self, id: Int) -> String:
         """The source text of a key id (a node's `line` or a choice's `text`)."""
@@ -178,11 +178,11 @@ def _effect(s: String, mut ch: _Choice, line_no: Int) raises:
     var add = e.find("+=").or_else(-1)
     var eq = e.find("=").or_else(-1)
     if add > 0:
-        ch.eff = EFF_ADD
+        ch.eff = FlagWrite.add
         ch.eff_flag = String(String(e[byte=0:add]).strip())
         ch.eff_value = _int(String(e[byte=add + 2:]), line_no)
     elif eq > 0:
-        ch.eff = EFF_SET
+        ch.eff = FlagWrite.set
         ch.eff_flag = String(String(e[byte=0:eq]).strip())
         ch.eff_value = _int(String(e[byte=eq + 1:]), line_no)
     else:
@@ -200,18 +200,18 @@ def _condition(s: String, mut ch: _Choice, line_no: Int) raises:
             ch.cmp_flag = String(String(c[byte=0:i]).strip())
             var v = _int(String(c[byte=i + o.byte_length():]), line_no)
             if o == "==":
-                ch.cmp = CMP_EQ
+                ch.cmp = FlagTest.eq
             elif o == "!=":
-                ch.cmp = CMP_NE
+                ch.cmp = FlagTest.ne
             elif o == ">=":
-                ch.cmp = CMP_GE
+                ch.cmp = FlagTest.ge
             elif o == "<":
-                ch.cmp = CMP_LT
+                ch.cmp = FlagTest.lt
             elif o == ">":
-                ch.cmp = CMP_GE
+                ch.cmp = FlagTest.ge
                 v += 1
             else:
-                ch.cmp = CMP_LT
+                ch.cmp = FlagTest.lt
                 v += 1
             ch.cmp_value = v
             if not _ident(ch.cmp_flag):
@@ -221,7 +221,7 @@ def _condition(s: String, mut ch: _Choice, line_no: Int) raises:
 
 
 def _choice(body: String, line_no: Int) raises -> _Choice:
-    var ch = _Choice(String(), String(), False, String(), CMP_NONE, String(), 0, EFF_NONE, String(), 0, line_no, False)
+    var ch = _Choice(String(), String(), False, String(), FlagTest.always, String(), 0, FlagWrite.none, String(), 0, line_no, False)
     var rest = body
     var arrow = rest.rfind("->").or_else(-1)
     if arrow >= 0:
@@ -261,7 +261,7 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
             if not _ident(name):
                 raise Error("dialogue line " + String(line_no) + ": expected 'var name = n'")
             var v = _int(String(l[byte=eq + 1:]), line_no)
-            var fi = flags.declare(name, FLAG_INT, v)
+            var fi = flags.declare(name, FlagKind.int, v)
             flags.values[fi] = v
             s.vars.append(name)
             s.var_values.append(v)
@@ -297,7 +297,7 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
             if len(last.choices) > 0 and not last.choices[0].auto:
                 raise Error("dialogue line " + String(line_no) + ": a line has either '->' / '~' steps or '*' choices")
             if len(last.choices) == 0:
-                last.choices.append(_Choice(String(), CONTINUE_KEY, True, String(), CMP_NONE, String(), 0, EFF_NONE, String(), 0, line_no, True))
+                last.choices.append(_Choice(String(), CONTINUE_KEY, True, String(), FlagTest.always, String(), 0, FlagWrite.none, String(), 0, line_no, True))
             if l.startswith("->"):
                 last.choices[0].target = String(String(l[byte=2:]).strip())
             else:
@@ -327,7 +327,7 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
         s._key("speaker." + sp, sp, "speaker name", no)
         s._key(key, txt, "speaker " + sp + ", section " + sec, no)
         if len(s.lines[i].choices) == 0 and i + 1 < len(s.lines) and s.lines[i + 1].section == sec:
-            s.lines[i].choices.append(_Choice(String(), CONTINUE_KEY, True, String(), CMP_NONE, String(), 0, EFF_NONE, String(), 0, no, True))
+            s.lines[i].choices.append(_Choice(String(), CONTINUE_KEY, True, String(), FlagTest.always, String(), 0, FlagWrite.none, String(), 0, no, True))
         for c in range(len(s.lines[i].choices)):
             var ch = s.lines[i].choices[c].copy()
             if ch.auto:
@@ -343,15 +343,15 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
             if ch.target.byte_length() == 0:
                 next = i + 1 if (i + 1 < len(s.lines) and s.lines[i + 1].section == ln.section) else -1
             elif ch.target != "END":
-                next = s.start_of(ch.target)
-                if next < 0:
+                guard case .some(start) = s.start_of(ch.target) else:
                     raise Error("dialogue line " + String(ch.line_no) + ": no section '" + ch.target + "'")
+                next = start
             var cf = -1
             var ef = -1
-            if ch.cmp != CMP_NONE:
-                cf = flags.declare(ch.cmp_flag, FLAG_INT)
-            if ch.eff != EFF_NONE:
-                ef = flags.declare(ch.eff_flag, FLAG_INT)
+            if ch.cmp != FlagTest.always:
+                cf = flags.declare(ch.cmp_flag, FlagKind.int)
+            if ch.eff != FlagWrite.none:
+                ef = flags.declare(ch.eff_flag, FlagKind.int)
             s.graph.choice(i, loc_id(ch.key), next, ch.cmp, cf, ch.cmp_value, ch.eff, ef, ch.eff_value)
     for i in range(len(flags.names)):
         s.flag_names.append(flags.names[i])
@@ -360,18 +360,23 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
 
 
 def _cmp_text(ch: _Choice) -> String:
-    var op = String("==")
-    if ch.cmp == CMP_NE:
-        op = "!="
-    elif ch.cmp == CMP_GE:
-        op = ">="
-    elif ch.cmp == CMP_LT:
-        op = "<"
+    var op: String
+    match ch.cmp:
+        case .always:
+            return String()
+        case .eq:
+            op = "=="
+        case .ne:
+            op = "!="
+        case .ge:
+            op = ">="
+        case .lt:
+            op = "<"
     return " ? " + ch.cmp_flag + " " + op + " " + String(ch.cmp_value)
 
 
 def _eff_text(ch: _Choice) -> String:
-    return ch.eff_flag + (" += " if ch.eff == EFF_ADD else " = ") + String(ch.eff_value)
+    return ch.eff_flag + (" += " if ch.eff == FlagWrite.add else " = ") + String(ch.eff_value)
 
 
 def write(s: DialogueScript) -> String:
@@ -388,15 +393,15 @@ def write(s: DialogueScript) -> String:
         out += ln.speaker + ": " + ln.text + (" #" + ln.key if ln.explicit else String()) + "\n"
         for ch in ln.choices:
             if ch.auto:
-                if ch.eff != EFF_NONE:
+                if ch.eff != FlagWrite.none:
                     out += "~ " + _eff_text(ch) + "\n"
                 if ch.target.byte_length() > 0:
                     out += "-> " + ch.target + "\n"
                 continue
             out += "* " + ch.text + (" #" + ch.key if ch.explicit else String())
-            if ch.cmp != CMP_NONE:
+            if ch.cmp != FlagTest.always:
                 out += _cmp_text(ch)
-            if ch.eff != EFF_NONE:
+            if ch.eff != FlagWrite.none:
                 out += " ~ " + _eff_text(ch)
             out += (" -> " + ch.target if ch.target.byte_length() > 0 else String()) + "\n"
     return out

@@ -13,17 +13,8 @@ mixer (docs/audio.md) is the game's job: this seam only delivers them.
 
 MemoryMicrophone takes samples from `push`. Standard library only."""
 from platform.device import (
-    AVAIL_DENIED,
-    AVAIL_UNSUPPORTED,
-    DEV_BUSY,
-    DEV_INVALID,
-    DEV_MICROPHONE,
-    DEV_NOT_GRANTED,
-    DEV_UNSUPPORTED,
-    KIND_DEV_MIC,
-    PermissionGate,
-    u32_bytes,
-    write_f32,
+    Availability, DEV_BUSY, DEV_INVALID, Device, DEV_NOT_GRANTED, DEV_UNSUPPORTED, KIND_DEV_MIC, PermissionGate,
+    u32_bytes, write_f32,
 )
 from platform.packets import PacketQueue, REQ_QUEUED, STATUS_ERROR, STATUS_OK, packet
 
@@ -33,7 +24,7 @@ comptime MIC_RING_SECONDS = 1
 
 
 trait Microphone(Movable):
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         ...
 
     def request_permission(mut self, id: Int) -> Int:
@@ -74,8 +65,8 @@ struct MemoryMicrophone(Microphone):
     var _overruns: Int
     var _q: PacketQueue
 
-    def __init__(out self, state: Int = AVAIL_UNSUPPORTED, answer: Bool = True, device_rate: Int = 0):
-        self.gate = PermissionGate(DEV_MICROPHONE, state, answer)
+    def __init__(out self, state: Availability = Availability.unsupported, answer: Bool = True, device_rate: Int = 0):
+        self.gate = PermissionGate(Device.microphone, state, answer)
         self.device_rate = device_rate
         self._open = False
         self._rate = 0
@@ -83,16 +74,16 @@ struct MemoryMicrophone(Microphone):
         self._overruns = 0
         self._q = PacketQueue()
 
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         return self.gate.state
 
     def request_permission(mut self, id: Int) -> Int:
         return self.gate.request(id, self._q)
 
     def open(mut self, id: Int, sample_rate: Int) -> Int:
-        if self.gate.state == AVAIL_UNSUPPORTED:
+        if self.gate.state == Availability.unsupported:
             return DEV_UNSUPPORTED
-        if self.gate.state == AVAIL_DENIED:
+        if self.gate.state == Availability.denied:
             return DEV_NOT_GRANTED
         if sample_rate < MIC_MIN_RATE or sample_rate > MIC_MAX_RATE:
             return DEV_INVALID
@@ -106,7 +97,7 @@ struct MemoryMicrophone(Microphone):
             self._ring = List[Float32]()
             payload = u32_bytes(self._rate)
         else:
-            payload.append(UInt8(self.gate.state))
+            payload.append(UInt8(self.gate.state.code()))
         _ = self._q.push(packet(KIND_DEV_MIC, id, STATUS_OK if ok else STATUS_ERROR, payload))
         return REQ_QUEUED
 

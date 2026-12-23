@@ -5,7 +5,7 @@ other copy, and `make_thumbnail` crops and averages a padded BGRA frame. `pixi r
 from platform.cloud_save import CloudSave, MemoryCloudSave
 from platform.packets import PACKET_HEADER, STATUS_OK
 from platform.save_meta import META_HEADER, SlotMeta, THUMB_H, THUMB_W, decode_meta, encode_meta, make_thumbnail
-from platform.save_store import SAVE_NOT_FOUND, SAVE_OK, SAVE_WHAT_META, SAVE_WHAT_THUMB, SaveEvent, SaveStore
+from platform.save_store import SaveStatus, SavePart, SaveEvent, SaveStore
 
 
 struct Check:
@@ -66,7 +66,7 @@ def read_file(mut store: SaveStore[CutCloudSave], path: String) -> List[UInt8]:
 
 def one(var events: List[SaveEvent]) -> SaveEvent:
     if len(events) != 1:
-        var e = SaveEvent(-1, True, String(""), -1)
+        var e = SaveEvent(-1, True, String(""), .refused)
         e.message = String("no event: ") + String(len(events))
         return e^
     return events[0].copy()
@@ -106,10 +106,10 @@ def main() raises:
     _ = store.poll()
     _ = store.begin_load_meta("old")
     var e = one(store.poll())
-    c.check(e.what == SAVE_WHAT_META and e.status == SAVE_NOT_FOUND and not e.meta.present and e.meta.summary.byte_length() == 0, "a save without metadata lists as SAVE_NOT_FOUND with an empty meta")
+    c.check(e.what == SavePart.meta and e.status == SaveStatus.not_found and not e.meta.present and e.meta.summary.byte_length() == 0, "a save without metadata lists as SaveStatus.not_found with an empty meta")
     _ = store.begin_load("old", 1)
     e = one(store.poll())
-    c.check(e.status == SAVE_OK and len(e.payload) == 40, "and it still loads")
+    c.check(e.status == SaveStatus.ok and len(e.payload) == 40, "and it still loads")
 
     # 2. The save file is the same bytes with and without metadata and thumbnail
     var plain = SaveStore[CutCloudSave](CutCloudSave())
@@ -124,7 +124,7 @@ def main() raises:
     var px = pixels(THUMB_W, THUMB_H, 1)
     _ = rich.save_with_meta("s", 1, payload(200), m, px, THUMB_W, THUMB_H)
     e = one(rich.poll())
-    c.check(e.status == SAVE_OK and e.generation == 1, "save_with_meta: one event, generation 1")
+    c.check(e.status == SaveStatus.ok and e.generation == 1, "save_with_meta: one event, generation 1")
     var a0 = read_file(plain, "run/s.0")
     var b0 = read_file(rich, "run/s.0")
     c.check(len(a0) > 0 and same(a0, b0), "save file bytes are identical with metadata and a thumbnail (" + String(len(a0)) + " bytes)")
@@ -135,18 +135,18 @@ def main() raises:
     # 3. Metadata round trip and thumbnail
     _ = rich.begin_load_meta("s")
     e = one(rich.poll())
-    c.check(e.status == SAVE_OK and e.meta.present and e.meta.generation == 1, "begin_load_meta: SAVE_OK, generation 1")
+    c.check(e.status == SaveStatus.ok and e.meta.present and e.meta.generation == 1, "begin_load_meta: SaveStatus.ok, generation 1")
     c.check(e.meta.saved_at_ms == 1765180800000 and e.meta.play_ms == 3723000 and e.meta.summary == "Chapter 2 - The mill", "time, play time and summary round-trip")
     c.check(e.meta.thumb_w == THUMB_W and e.meta.thumb_h == THUMB_H and e.meta.thumb_hash != 0, "the metadata names a 320x180 thumbnail")
     var listed = e.meta.copy()
     _ = rich.begin_load_thumbnail("s", listed)
     e = one(rich.poll())
-    c.check(e.what == SAVE_WHAT_THUMB and e.status == SAVE_OK and same(e.payload, px), "begin_load_thumbnail returns the same 230400 RGBA bytes")
+    c.check(e.what == SavePart.thumb and e.status == SaveStatus.ok and same(e.payload, px), "begin_load_thumbnail returns the same 230400 RGBA bytes")
     var stale = listed.copy()
     stale.thumb_hash ^= 1
     _ = rich.begin_load_thumbnail("s", stale)
     e = one(rich.poll())
-    c.check(e.status == SAVE_NOT_FOUND and len(e.payload) == 0 and e.message.byte_length() > 0, "a thumbnail from another write is refused")
+    c.check(e.status == SaveStatus.not_found and len(e.payload) == 0 and e.message.byte_length() > 0, "a thumbnail from another write is refused")
 
     # 4. A second save goes to the other file number; listing takes the newer metadata
     var m2 = SlotMeta(1765180900000, 3800000, String("Chapter 3"))
@@ -157,7 +157,7 @@ def main() raises:
     c.check(e.meta.generation == 2 and e.meta.summary == "Chapter 3", "second save: listing shows generation 2")
     _ = rich.begin_load_thumbnail("s", e.meta)
     e = one(rich.poll())
-    c.check(e.status == SAVE_OK and same(e.payload, pixels(THUMB_W, THUMB_H, 2)), "and its thumbnail")
+    c.check(e.status == SaveStatus.ok and same(e.payload, pixels(THUMB_W, THUMB_H, 2)), "and its thumbnail")
 
     # 5. A metadata write cut short: the other copy is listed
     rich.cloud.cut = 20
@@ -166,10 +166,10 @@ def main() raises:
     _ = rich.poll()
     _ = rich.begin_load_meta("s")
     e = one(rich.poll())
-    c.check(e.status == SAVE_OK and e.meta.generation == 2 and e.meta.summary == "Chapter 3", "cut metadata write: the older copy (generation 2) is listed")
+    c.check(e.status == SaveStatus.ok and e.meta.generation == 2 and e.meta.summary == "Chapter 3", "cut metadata write: the older copy (generation 2) is listed")
     _ = rich.begin_load("s", 1)
     e = one(rich.poll())
-    c.check(e.status == SAVE_OK and e.generation == 3, "the save itself is generation 3")
+    c.check(e.status == SaveStatus.ok and e.generation == 3, "the save itself is generation 3")
     var cut_meta = decode_meta(read_file(rich, "run/s.m0"))
     c.check(not cut_meta.present, "the cut file decodes as no metadata")
 
@@ -189,7 +189,7 @@ def main() raises:
     var events = ten.poll()
     var listed_ok = len(events) == 10
     for i in range(len(events)):
-        listed_ok = listed_ok and events[i].status == SAVE_OK and events[i].meta.summary == String("Slot ") + String(i)
+        listed_ok = listed_ok and events[i].status == SaveStatus.ok and events[i].meta.summary == String("Slot ") + String(i)
     var read = ten.bytes_read - before
     print("  listing 10 slots read", read, "bytes; their saves are", save_bytes, "bytes; thumbnails", 10 * (THUMB_W * THUMB_H * 4 + 16), "bytes")
     c.check(listed_ok, "ten metadata events, in order, with their summaries")

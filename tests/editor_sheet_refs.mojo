@@ -5,7 +5,7 @@ moves the later ones up. Each world step that moves a number rewrites the sheet 
 A word naming a deleted body becomes `@-1`, which the 問題 page lists."""
 
 from std.time import perf_counter_ns
-from editor.checks import GO_SHEET, SceneIssue, scene_issues, table_views
+from editor.checks import SceneIssue, scene_issues, table_views
 from editor.command import Standard
 from editor.journal import run_line
 from editor.scene_text import sheet_renumber, sheet_with_handles
@@ -56,7 +56,7 @@ def resolved(ed: Editor) raises -> List[Int64]:
 def sheet_errors(ed: Editor) raises -> List[SceneIssue]:
     var out = List[SceneIssue]()
     for s in scene_issues(ed, table_views(ed)):
-        if s.go == GO_SHEET:
+        if s.go.page() == "sheet":
             out.append(s.copy())
     return out^
 
@@ -91,7 +91,7 @@ def main() raises:
         "body 1 deleted: @1 became @-1, the other two still name their bodies: " + ed.sheet_text.replace("\n", " | "))
     c.ok("@2" in ed.sheet_text and "@3" in ed.sheet_text and "@4" not in ed.sheet_text, "@3 -> @2, @4 -> @3")
     var errs = sheet_errors(ed)
-    c.ok(len(errs) == 1 and errs[0].line == 1 and "已刪除" in errs[0].text, "檢查 lists the one line: " + (errs[0].text if len(errs) > 0 else String("none")))
+    c.ok(len(errs) == 1 and errs[0].go.line() == 1 and "已刪除" in errs[0].text, "檢查 lists the one line: " + (errs[0].text if len(errs) > 0 else String("none")))
     c.ok(ed.undo_name() == "delete_body", "the undo button says delete_body, not sheet: " + ed.undo_name())
     _ = ed.undo()
     c.ok(ed.sheet_text == before and len(ed.world.bodies()) == 5 and resolved(ed) == want, "one undo: body back and the sheet as written")

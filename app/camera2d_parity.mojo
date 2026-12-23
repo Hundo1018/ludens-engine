@@ -2,7 +2,7 @@
 tick 300) with dead zone, look-ahead, framing offset, smoothing and pixel snapping on. Returns a `ParityStream` of every
 tick's position and view (presentation output: bit for bit or within scripts/parity_tol.py's tolerance) and the tick count. `main` prints for native, `camera2d_parity_run` is exported for
 wasm64; scripts/sprites_same.py compares them."""
-from game.camera2d import Camera2D, ROOM_SMOOTH
+from game.camera2d import Camera2D, RoomChange
 from ui.testing import STREAM_VALUES, ParityStream
 
 
@@ -27,7 +27,7 @@ def run() -> List[UInt64]:
         tx += vx / 60.0
         ty = max(ty + vy / 60.0, 0.0)
         if t == 300:
-            c.set_room(60.0, -10.0, 120.0, 20.0, ROOM_SMOOTH)
+            c.set_room(60.0, -10.0, 120.0, 20.0, RoomChange.smooth)
         c.step(tx, ty, vx, vy)
         view.add64(Float64(c.x))
         view.add64(Float64(c.y))

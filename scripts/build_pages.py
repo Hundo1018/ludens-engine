@@ -3,15 +3,15 @@
 
 `ludens build --target web`, then a copy of build/web without the files only the self-tests read, plus `.nojekyll`
 (Pages must serve every file as it is) and `build.txt` (the commit). `editor/` holds the editor module's own site
-(`build_web.py --editor`); `editor/?scenefile=hall.scene` opens it on a hall of 413 bodies, `&panel=html` with the 屬性
-tab drawn by the page (docs/editor-web.md). The site needs no server-side headers: without
-COOP/COEP the page posts audio blocks to the worklet instead of sharing a buffer with it (shell/web/app.ts).
+(`build_web.py --editor`); `editor/?scenefile=hall.scene` opens it on a hall of 413 bodies (docs/editor-web.md). The site
+needs no server-side headers: without COOP/COEP the page posts audio blocks to the worklet instead of sharing a buffer with
+it (shell/web/app.ts).
 
 Run: pixi run -e wasm build-pages [--check]
   --check   also serve build/pages the way Pages does (no COOP/COEP) and play it in headless Chrome on a software
             WebGPU adapter: frames, reaction to keys, and sound through the posted-block path must all work;
-            then again by touch only on an emulated phone, through the virtual pad; then the editor's 屬性 tab, module
-            against page, tap by tap (scripts/editor_panel_check.mjs), and the editor's start on a phone
+            then again by touch only on an emulated phone, through the virtual pad; then the editor's bars and 屬性 tab, tap
+            by tap against what was recorded (scripts/editor_panel_check.mjs), and the editor's start on a phone
             (scripts/editor_start_check.mjs)."""
 import os
 import shutil

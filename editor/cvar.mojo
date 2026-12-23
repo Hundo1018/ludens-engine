@@ -11,18 +11,23 @@ applied with `EmbedWorld.set_solver`) and `physics.gravity_y` (float, applied wi
 from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
 
-comptime CV_INT = 0
-comptime CV_FLOAT = 1
+
+
+enum CVarKind(Equatable, ImplicitlyCopyable, Writable):
+    """The values a variable takes."""
+
+    case whole
+    case real
 
 
 struct CVar(Copyable, Movable):
     var name: String
-    var kind: Int
+    var kind: CVarKind
     var value: Float64
     var lo: Float64
     var hi: Float64
 
-    def __init__(out self, name: String, kind: Int, default: Float64, lo: Float64, hi: Float64):
+    def __init__(out self, name: String, kind: CVarKind, default: Float64, lo: Float64, hi: Float64):
         self.name = name
         self.kind = kind
         self.value = default
@@ -39,9 +44,9 @@ struct CVarSet(Movable):
         self.vars = List[CVar]()
         self.queue_names = List[String]()
         self.queue_values = List[Float64]()
-        self.vars.append(CVar("physics.iterations", CV_INT, 8, 1, 64))
-        self.vars.append(CVar("physics.substeps", CV_INT, 1, 1, 16))
-        self.vars.append(CVar("physics.gravity_y", CV_FLOAT, -9.81, -1000, 1000))
+        self.vars.append(CVar("physics.iterations", CVarKind.whole, 8, 1, 64))
+        self.vars.append(CVar("physics.substeps", CVarKind.whole, 1, 1, 16))
+        self.vars.append(CVar("physics.gravity_y", CVarKind.real, -9.81, -1000, 1000))
 
     def find(self, name: String) -> Int:
         for i in range(len(self.vars)):
@@ -66,7 +71,7 @@ struct CVarSet(Movable):
             raise Error("cvar " + name + ": `" + text + "` is not a number")
         if v != v or v > 1.0e300 or v < -1.0e300:
             raise Error("cvar " + name + ": `" + text + "` is not finite")
-        if self.vars[i].kind == CV_INT and Float64(Int(v)) != v:
+        if self.vars[i].kind == CVarKind.whole and Float64(Int(v)) != v:
             raise Error("cvar " + name + ": `" + text + "` is not a whole number")
         if v < self.vars[i].lo:
             raise Error("cvar " + name + ": " + text + " is below the minimum " + String(self.vars[i].lo))

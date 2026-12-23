@@ -37,9 +37,14 @@ fifth).
 in ms computed from the chart's grid."""
 from std.math import floor
 
-comptime CHART_TAP = 0
-comptime CHART_HOLD = 1
-comptime CHART_FLICK = 2
+
+enum NoteKind(Equatable, ImplicitlyCopyable, Writable):
+    """How a note is played."""
+
+    case tap
+    case hold
+    case flick
+
 
 
 @fieldwise_init
@@ -233,7 +238,7 @@ struct TapCalibration(Copyable, Movable):
 struct ChartNote(Copyable, ImplicitlyCopyable, Movable):
     var ms: Float64
     var lane: Int
-    var kind: Int  # CHART_TAP, CHART_HOLD, CHART_FLICK
+    var kind: NoteKind
     var hold_ms: Float64  # 0 unless a hold
 
 
@@ -305,7 +310,7 @@ struct Chart(Copyable, Movable):
         var at = String(p[1])
         var ms = Chart._time(grid, at)
         var lane = 0
-        var kind = CHART_TAP
+        var kind = NoteKind.tap
         var hold = 0.0
         var length = String()
         for k in range(2, len(p)):
@@ -321,18 +326,18 @@ struct Chart(Copyable, Movable):
                     raise Error("lane out of range")
             elif key == "kind":
                 if val == "tap":
-                    kind = CHART_TAP
+                    kind = .tap
                 elif val == "hold":
-                    kind = CHART_HOLD
+                    kind = .hold
                 elif val == "flick":
-                    kind = CHART_FLICK
+                    kind = .flick
                 else:
                     raise Error("unknown kind `" + val + "`")
             elif key == "len":
                 length = val
             else:
                 raise Error("unknown key `" + key + "`")
-        if kind == CHART_HOLD:
+        if kind == .hold:
             if length == "":
                 raise Error("a hold needs len=")
             if length.endswith("ms"):

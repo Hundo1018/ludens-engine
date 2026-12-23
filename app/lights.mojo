@@ -21,7 +21,7 @@ MAX_TILES in all, sized per frame by atlas_sizes and placed by atlas_place. Only
 """
 from std.math import sqrt, sin, cos, tan, pi
 from geometry.vec import Real, Vec3
-from app.photometry import UNITS_RELATIVE
+from app.photometry import LightUnit
 
 comptime MAX_POINT_LIGHTS = 16
 comptime MAX_SPOT_LIGHTS = 8
@@ -98,7 +98,7 @@ struct PointLight(Copyable, ImplicitlyCopyable, Movable):
     var intensity: Float32
     var shadow: Bool
     var kelvin: Float32
-    var units: Int
+    var units: LightUnit
     var inverse_square: Bool
     var ies: Int
     var axis: Vec3
@@ -106,7 +106,7 @@ struct PointLight(Copyable, ImplicitlyCopyable, Movable):
 
     def __init__(
         out self, pos: Vec3, range: Float32, color: Vec3, intensity: Float32, shadow: Bool = False,
-        kelvin: Float32 = 0.0, units: Int = UNITS_RELATIVE, inverse_square: Bool = False, ies: Int = -1,
+        kelvin: Float32 = 0.0, units: LightUnit = LightUnit.relative, inverse_square: Bool = False, ies: Int = -1,
         axis: Vec3 = Vec3(0, -1, 0, 0), spin: Float32 = 0.0,
     ):
         self.pos = pos
@@ -140,7 +140,7 @@ struct SpotLight(Copyable, ImplicitlyCopyable, Movable):
     var intensity: Float32
     var shadow: Bool
     var kelvin: Float32
-    var units: Int
+    var units: LightUnit
     var inverse_square: Bool
     var ies: Int
     var cookie: Int
@@ -148,7 +148,7 @@ struct SpotLight(Copyable, ImplicitlyCopyable, Movable):
 
     def __init__(
         out self, pos: Vec3, dir: Vec3, range: Float32, inner: Float32, outer: Float32, color: Vec3,
-        intensity: Float32, shadow: Bool = False, kelvin: Float32 = 0.0, units: Int = UNITS_RELATIVE,
+        intensity: Float32, shadow: Bool = False, kelvin: Float32 = 0.0, units: LightUnit = LightUnit.relative,
         inverse_square: Bool = False, ies: Int = -1, cookie: Int = -1, spin: Float32 = 0.0,
     ):
         self.pos = pos
@@ -172,7 +172,7 @@ struct DirLight(Copyable, ImplicitlyCopyable, Movable):
     atlas: a box of 2 half_extent across around `centre`, seen from `depth` metres toward the light (as
     sun_shadow_vp); nothing outside the box is shadowed.
 
-    `kelvin` and `units` (UNITS_RELATIVE or UNITS_LUX) as PointLight's. `cookie` is a layer of the cookie array or -1:
+    `kelvin` and `units` (LightUnit.relative or LightUnit.lux) as PointLight's. `cookie` is a layer of the cookie array or -1:
     the picture is projected along the light, one repeat every `cookie_size` metres across the light's right and up
     vectors (the axes of its shadow view, lights._basis of -dir), shifted by (cookie_u, cookie_v) repeats (move them
     each frame for drifting cloud shadows)."""
@@ -185,7 +185,7 @@ struct DirLight(Copyable, ImplicitlyCopyable, Movable):
     var half_extent: Float32
     var depth: Float32
     var kelvin: Float32
-    var units: Int
+    var units: LightUnit
     var cookie: Int
     var cookie_size: Float32
     var cookie_u: Float32
@@ -194,7 +194,7 @@ struct DirLight(Copyable, ImplicitlyCopyable, Movable):
     def __init__(
         out self, dir: Vec3, color: Vec3, intensity: Float32, shadow: Bool = False,
         centre: Vec3 = Vec3(0, 0, 0, 0), half_extent: Float32 = 20.0, depth: Float32 = 40.0,
-        kelvin: Float32 = 0.0, units: Int = UNITS_RELATIVE, cookie: Int = -1, cookie_size: Float32 = 10.0,
+        kelvin: Float32 = 0.0, units: LightUnit = LightUnit.relative, cookie: Int = -1, cookie_size: Float32 = 10.0,
         cookie_u: Float32 = 0.0, cookie_v: Float32 = 0.0,
     ):
         self.dir = dir
@@ -216,7 +216,7 @@ struct AreaLight(Copyable, ImplicitlyCopyable, Movable):
     """A rectangular panel: centre `pos`, half-edges `ex` and `ey` (perpendicular), emitting from the side
     cross(ex, ey) points to, evenly and by the cosine of its normal. With `shadow` it takes one tile of the atlas: a
     view from its centre along its normal, 120 degrees across and `shadow_range` metres deep; the shadow's edge is as
-    soft as the panel is large. `kelvin` and `units` (UNITS_RELATIVE, UNITS_NIT or UNITS_LUMEN) as PointLight's."""
+    soft as the panel is large. `kelvin` and `units` (LightUnit.relative, LightUnit.nit or LightUnit.lumen) as PointLight's."""
 
     var pos: Vec3
     var ex: Vec3
@@ -226,11 +226,11 @@ struct AreaLight(Copyable, ImplicitlyCopyable, Movable):
     var shadow: Bool
     var shadow_range: Float32
     var kelvin: Float32
-    var units: Int
+    var units: LightUnit
 
     def __init__(
         out self, pos: Vec3, ex: Vec3, ey: Vec3, color: Vec3, intensity: Float32, shadow: Bool = False,
-        shadow_range: Float32 = 30.0, kelvin: Float32 = 0.0, units: Int = UNITS_RELATIVE,
+        shadow_range: Float32 = 30.0, kelvin: Float32 = 0.0, units: LightUnit = LightUnit.relative,
     ):
         self.pos = pos
         self.ex = ex

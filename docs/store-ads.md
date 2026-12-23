@@ -62,7 +62,7 @@ struct Shop(GameMode):
 - Every call that returns an id gets exactly one answer (an ad's show gets its events). A request the platform
   refuses is answered at once with STATUS_ERROR and `refused <code>` (-5 where the platform has no such service: the
   web without `?services=fake`, the Linux probe), so a game needs no separate path for "no store here".
-- `status` (`ServiceStatus`) is AVAIL_* per service, and AVAIL_UNSUPPORTED until the game's first request to that
+- `status` (`ServiceStatus`) is `Availability` per service, and Availability.unsupported until the game's first request to that
   service: the host does not ask the platform before, so a game that sells nothing never starts Play Billing or the ad
   SDK on Android.
 - At most `MAX_PENDING_REQUESTS` (256) requests per frame; more are refused.
@@ -122,8 +122,8 @@ A purchase line is `product \t token \t order \t state \t acknowledged \t auto_r
 
 ```
 consent(id)                       -> KIND_ADS_CONSENT  can_request \t status (CONSENT_*): ask once at start
-load(id, AD_REWARDED, unit)       -> KIND_ADS_LOAD     OK when ready, ERROR with the network's reason
-show(id, AD_REWARDED)             -> KIND_ADS_SHOW     "shown", then "reward \t amount \t type" if earned, then "closed"
+load(id, .rewarded, unit)       -> KIND_ADS_LOAD     OK when ready, ERROR with the network's reason
+show(id, .rewarded)             -> KIND_ADS_SHOW     "shown", then "reward \t amount \t type" if earned, then "closed"
 banner(id, unit, top) / hide_banner()
 ```
 

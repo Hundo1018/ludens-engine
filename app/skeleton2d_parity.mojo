@@ -76,7 +76,7 @@ def make_skeleton() raises -> SkeletonData:
     var d = SkeletonData("chain")
     for i in range(BONES):
         d.bones.append(Bone2D("b" + String(i), i - 1, 1.0 if i > 0 else 0.0, 0.0, 0.1, 1.0, 1.0))
-        d.slots.append(Slot2D("s" + String(i), i, i * 2, 1.0, 1.0, 1.0, 1.0, 0))
+        d.slots.append(Slot2D("s" + String(i), i, i * 2, 1.0, 1.0, 1.0, 1.0, .alpha))
         d.attachments.append(Attachment2D("seg", i, 0.5, 0.0, 0.0, 1.0, 1.0, -1, -1))
         d.attachments.append(Attachment2D("seg_hot", i, 0.5, 0.0, 0.0, 1.0, 1.0, -1, -1))
     for a in range(2):

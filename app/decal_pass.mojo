@@ -24,7 +24,7 @@ from wgpu.bind_group import BindGroup
 from wgpu.render_pass import FrameRenderPass
 from app.mesh_data import MeshRegistry
 from app.gpu_mesh import GpuMeshCache, cam_floats
-from app.gpu_blend import pulled_pipeline, BLEND_ALPHA, CULL_NONE, DEPTH_LESS_EQUAL
+from app.gpu_blend import pulled_pipeline, BlendMode, CullMode, DepthTest
 from app.render_res import RenderResources, RenderCaps
 from app.render_pass import RenderPass, DrawCounts
 from app.textures import TextureArray
@@ -98,7 +98,7 @@ struct DecalPass(RenderPass):
         var bgl = device.create_bind_group_layout(entries)
         var layout = device.create_pipeline_layout(bgl, "decals_layout")
         self.pipeline = pulled_pipeline(
-            device, shader, layout, color_format, depth_format, 4, BLEND_ALPHA, CULL_NONE, False, DEPTH_LESS_EQUAL, samples,
+            device, shader, layout, color_format, depth_format, .triangles, BlendMode.alpha, CullMode.none, False, DepthTest.less_equal, samples,
         )
         self.buffer = device.create_buffer(
             UInt64((4 + 9 * DECAL_TRIANGLES) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="decals",

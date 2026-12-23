@@ -12,41 +12,87 @@ from wgpu.pipeline import RenderPipeline
 from wgpu.pipeline_layout import PipelineLayout
 from wgpu.shader import ShaderModule
 
-comptime TOPOLOGY_LINES = 2  # WGPUPrimitiveTopology.LineList
-comptime TOPOLOGY_TRIANGLES = 4
-comptime DEPTH_LESS_EQUAL = 4  # WGPUCompareFunction
-comptime DEPTH_GREATER = 5
-comptime DEPTH_ALWAYS = 8
 
-comptime BLEND_NONE = 0  # replace
-comptime BLEND_ALPHA = 1  # src * a + dst * (1 - a)
-comptime BLEND_ADD = 2  # src + dst: light adding up, order-independent
-comptime BLEND_MULTIPLY = 3  # src * dst: ink over ink, a filter in front of a light
+enum Topology(Equatable, ImplicitlyCopyable, Writable):
+    """What the vertices of a draw make."""
 
-comptime CULL_NONE = 0
-comptime CULL_FRONT = 1
-comptime CULL_BACK = 2
+    case lines  # WGPUPrimitiveTopology.LineList
+    case triangles
+
+    def wgpu(self) -> UInt32:
+        """WGPUPrimitiveTopology: LineList 2, TriangleList 4."""
+        match self:
+            case .lines:
+                return 2
+            case .triangles:
+                return 4
 
 
-def blend_state(mode: Int) -> WGPUBlendState:
+
+enum DepthTest(Equatable, ImplicitlyCopyable, Writable):
+    """When a fragment passes against the depth already there."""
+
+    case less_equal  # WGPUCompareFunction
+    case greater
+    case always
+
+    def wgpu(self) -> UInt32:
+        """WGPUCompareFunction: LessEqual 4, Greater 5, Always 8."""
+        match self:
+            case .less_equal:
+                return 4
+            case .greater:
+                return 5
+            case .always:
+                return 8
+
+
+
+
+enum BlendMode(Equatable, ImplicitlyCopyable, Writable):
+    """How a pass's fragments meet what is already in the target."""
+
+    case replace  # replace
+    case alpha  # src * a + dst * (1 - a)
+    case add  # src + dst: light adding up, order-independent
+    case multiply  # src * dst: ink over ink, a filter in front of a light
+
+
+
+enum CullMode(Equatable, ImplicitlyCopyable, Writable):
+    """The side of a triangle that is not drawn."""
+
+    case none
+    case front
+    case back
+
+    def wgpu(self) -> UInt32:
+        """WGPUCullMode, 0 (undefined, the same as None 1) for no culling, Front 2, Back 3."""
+        match self:
+            case .none:
+                return 0
+            case .front:
+                return 2
+            case .back:
+                return 3
+
+
+
+
+def blend_state(mode: BlendMode) -> WGPUBlendState:
     """The colour and alpha blend of a mode (WGPUBlendFactor: Zero 1, One 2, SrcAlpha 5, OneMinusSrcAlpha 6, Dst 7;
     operation Add 1)."""
-    if mode == BLEND_ADD:
+    if mode == .add:
         return WGPUBlendState(WGPUBlendComponent(1, 2, 2), WGPUBlendComponent(1, 2, 2))
-    if mode == BLEND_MULTIPLY:
+    if mode == .multiply:
         return WGPUBlendState(WGPUBlendComponent(1, 7, 1), WGPUBlendComponent(1, 7, 1))
     return WGPUBlendState(WGPUBlendComponent(1, 5, 6), WGPUBlendComponent(1, 2, 6))
 
 
-def cull_mode(cull: Int) -> UInt32:
-    """WGPUCullMode: None 1, Front 2, Back 3."""
-    return UInt32(cull + 1)
-
-
 def pulled_pipeline(
     device: Device, shader: ShaderModule, layout: PipelineLayout, color_format: UInt32, depth_format: UInt32 = 0,
-    topology: Int = TOPOLOGY_TRIANGLES, blend: Int = BLEND_NONE, cull: Int = CULL_NONE, depth_write: Bool = True,
-    depth_compare: Int = DEPTH_LESS_EQUAL, samples: UInt32 = 1,
+    topology: Topology = .triangles, blend: BlendMode = .replace, cull: CullMode = .none, depth_write: Bool = True,
+    depth_compare: DepthTest = .less_equal, samples: UInt32 = 1,
 ) raises -> RenderPipeline:
     """A pipeline with no vertex buffers (the vertex stage builds its geometry from the vertex and instance index),
     entry points vs_main and fs_main, one colour target. depth_format 0 is a pass without a depth attachment."""
@@ -61,20 +107,20 @@ def pulled_pipeline(
     blend_p[unsafe_offset=0] = blend_state(blend)
     var target_p = raw_alloc[WGPUColorTargetState](1)
     target_p[unsafe_offset=0] = WGPUColorTargetState(
-        None, color_format, blend_p if blend != BLEND_NONE else CPtr[WGPUBlendState](None), UInt64(0xF),
+        None, color_format, blend_p if blend != .replace else CPtr[WGPUBlendState](None), UInt64(0xF),
     )
     var fragment_p = raw_alloc[WGPUFragmentState](1)
     fragment_p[unsafe_offset=0] = WGPUFragmentState(
         None, shader.handle().raw, str_to_sv(fs_name), UInt(0), None, UInt(1), target_p,
     )
     var primitive = WGPUPrimitiveState(
-        None, UInt32(topology), UInt32(0), UInt32(1), cull_mode(cull) if cull != CULL_NONE else UInt32(0), UInt32(0),
+        None, topology.wgpu(), UInt32(0), UInt32(1), cull.wgpu(), UInt32(0),
     )
     var multisample = WGPUMultisampleState(None, samples, UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
     dp[unsafe_offset=0] = WGPUDepthStencilState(
-        None, depth_format, UInt32(1) if depth_write else UInt32(0), UInt32(depth_compare), face, face,
+        None, depth_format, UInt32(1) if depth_write else UInt32(0), depth_compare.wgpu(), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
     var desc = WGPURenderPipelineDescriptor(

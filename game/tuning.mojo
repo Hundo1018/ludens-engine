@@ -8,7 +8,7 @@ comments included, stays as it was, so the change reads as a few rows in a diff 
 
 The file is not read or written here: the caller passes the text in and writes the text out."""
 from game.table import (
-    K_LIST, Field, Table, Value, join_lines, parse_field_value, table_from_text, value_text,
+    FieldKind, Field, Table, Value, join_lines, parse_field_value, table_from_text, value_text,
 )
 
 
@@ -39,11 +39,9 @@ struct Tuner(Movable):
 
     def set(mut self, entry: String, field: String, text: String) raises:
         """Check an edit and queue it. The error names `table.entry.field`."""
-        var e = self.table.entry(entry)
-        if e < 0:
+        guard case .some(e) = self.table.entry(entry) else:
             raise Error(self.table.file + ": table `" + self.table.schema.table + "` has no entry `" + entry + "`")
-        var f = self.table.schema.find(field)
-        if f < 0:
+        guard case .some(f) = self.table.schema.find(field) else:
             raise Error(self.table.file + ": table `" + self.table.schema.table + "` has no field `" + field + "`")
         var at = self.table.schema.table + "." + entry + "." + field
         try:
@@ -162,4 +160,4 @@ def slider_range(f: Field) -> Tuple[Float64, Float64, Bool]:
 
 def is_tunable(f: Field) -> Bool:
     """A panel can edit every field except a list (its elements are rows of their own, edited in the file)."""
-    return f.kind != K_LIST
+    return f.kind != FieldKind.list

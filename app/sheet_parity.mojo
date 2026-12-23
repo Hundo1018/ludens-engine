@@ -63,7 +63,7 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     res[unsafe_offset=1] = UInt64(sheet.get("kicks"))
     res[unsafe_offset=2] = UInt64(sheet.get("fell"))
     res[unsafe_offset=3] = UInt64(sheet.cut)
-    var m = sheet.machine("mood")
+    var m = sheet.machine("mood").value()
     res[unsafe_offset=4] = UInt64(sheet.machines[m].current)
     res[unsafe_offset=5] = UInt64(sheet.machines[m].changed_tick)
     res[unsafe_offset=6] = UInt64(go_tick + 1)  # 0 = never

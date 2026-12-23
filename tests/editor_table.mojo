@@ -104,12 +104,12 @@ def main() raises:
     var ms = Float64(perf_counter_ns() - t0) / 1e6
     c.ok(len(v.ids) == 600 and v.fields() == 14 and len(v.cells) == 8400, "600 entries, 14 fields, 8400 cells (" + String(ms) + " ms)")
     c.ok(v.bad_cells == 3 and len(v.errors) == 3 and len(v.loose) == 0, "3 out-of-range cells, each named (" + String(v.bad_cells) + ", " + String(len(v.errors)) + " errors)")
-    var dmg = v.schema.find("damage")
+    var dmg = v.schema.find("damage").value()
     var c0 = v.cell(0, dmg)
     c.ok(c0.text == "250" and "250 is above the maximum 100" in c0.error and c0.error.find("weapons.table:").or_else(-1) == 0,
         "the bad cell shows 250 and `ludens check`'s message: " + c0.error)
-    c.ok(v.cell(4, v.schema.find("rarity")).text == "common" and v.cell(4, v.schema.find("note")).text == "none", "a missing row shows the default, an optional field `none`")
-    c.ok(v.cell(0, v.schema.find("tags")).text == "1 項" and v.cell(1, v.schema.find("tags")).text == "0 項", "a list shows its element count")
+    c.ok(v.cell(4, v.schema.find("rarity").value()).text == "common" and v.cell(4, v.schema.find("note").value()).text == "none", "a missing row shows the default, an optional field `none`")
+    c.ok(v.cell(0, v.schema.find("tags").value()).text == "1 項" and v.cell(1, v.schema.find("tags").value()).text == "0 項", "a list shows its element count")
 
     print("search, sort, out-of-range only")
     var sw = table_order(v, "劍", -1, False, False)
@@ -134,7 +134,7 @@ def main() raises:
     c.ok(asc_ok, "search and sort together: 86 swords by damage, smallest first, ties in file order")
     var bad = table_order(v, "", -1, False, True)
     c.ok(len(bad) == 3 and bad[0] == 0 and bad[2] == 2, "只看有問題的: the 3 entries")
-    var kind = v.schema.find("kind")
+    var kind = v.schema.find("kind").value()
     var byk = table_order(v, "", kind, False, False)
     c.ok(v.cell(byk[0], kind).text == "sword" and v.cell(byk[120], kind).text == "bow" and v.cell(byk[599], kind).text == "staff", "an enumeration sorts in the schema's order of its words (sword, bow, axe, spear, staff)")
 
@@ -148,7 +148,7 @@ def main() raises:
     var v2 = table_view("weapons", sch, tab, ek, ev)
     c.ok(v2.bad_cells == 2 and v2.cell(0, dmg).text == "99" and v2.cell(0, dmg).edited and v2.cell(0, dmg).error.byte_length() == 0,
         "an override fixes the cell: 2 bad cells left, the cell marked edited")
-    c.ok(v2.cell(5, v2.schema.find("note")).text == "\"from the editor\"", "a field with no row gets one")
+    c.ok(v2.cell(5, v2.schema.find("note").value()).text == "\"from the editor\"", "a field with no row gets one")
     var refused = 0
     for bad_text in [String("101"), String("-1"), String("12.5"), String("x"), String("none"), String("?")]:
         try:
@@ -196,7 +196,7 @@ def main() raises:
     run_line[Standard](ed, "table_set weapons w000 damage 99")
     run_line[Standard](ed, "table_set weapons w005 note \"two words\"")
     var cv = ed.table_view_of(0)
-    c.ok(cv.bad_cells == 2 and cv.cell(0, dmg).text == "99" and cv.cell(5, cv.schema.find("note")).text == "\"two words\"" and len(ed.order) == 3,
+    c.ok(cv.bad_cells == 2 and cv.cell(0, dmg).text == "99" and cv.cell(5, cv.schema.find("note").value()).text == "\"two words\"" and len(ed.order) == 3,
         "two cells: one undo step each, the bad cell fixed, a value with a space kept whole")
     var refusals = 0
     for line in [String("table_set weapons w000 damage 101"), String("table_set weapons w000 damage 99"), String("table_set weapons nope damage 1"),
@@ -214,7 +214,7 @@ def main() raises:
     var back = tables_from_text(text)
     c.ok(len(back) == 1 and back[0].keys == ed.tables[0].keys and back[0].values == ed.tables[0].values, "and reads them back")
     _ = ed.undo()
-    c.ok(ed.table_view_of(0).cell(5, cv.schema.find("note")).text == "none" and len(ed.tables[0].keys) == 1, "undo: the note edit goes")
+    c.ok(ed.table_view_of(0).cell(5, cv.schema.find("note").value()).text == "none" and len(ed.tables[0].keys) == 1, "undo: the note edit goes")
     _ = ed.redo()
     c.ok(len(ed.tables[0].keys) == 2, "redo: it comes back")
     try:

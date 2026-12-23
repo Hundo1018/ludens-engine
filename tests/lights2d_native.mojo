@@ -21,7 +21,7 @@ from game.camera_view import View
 from game.lights2d import Light2D, Lights2D, light_at
 from game.sprite_atlas import AtlasFrame, SpriteAtlas
 from game.sprite_atlas import parse_latlas
-from game.sprites import BLEND_ADD, DrawLayers, Sprite, SpriteMeshes
+from game.sprites import Blend, DrawLayers, Sprite, SpriteMeshes
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose
 from geometry.quat import Quat
@@ -193,7 +193,7 @@ def main() raises:
 
     var add = full.copy()
     var glow = Sprite(3, 3.0, 2.0, world, a0, 1)
-    glow.blend = BLEND_ADD
+    glow.blend = Blend.add
     glow.order = 1
     add.append(glow)
     var fa = frame(device, cap, target, hud, rig, add, lit_layers)

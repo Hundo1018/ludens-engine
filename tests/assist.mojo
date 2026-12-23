@@ -11,18 +11,13 @@ game/dialogue_check.mojo.
 - Dialogue validator: a clean graph gives no issue; an unreachable node, a loop with no exit, a node whose choices
   all have conditions, a missing key and a condition on a flag nothing sets each give their issue.
 `pixi run -e wasm test-assist`."""
-from gameplay.dialogue import CMP_EQ, CMP_GE, CMP_LT, CMP_NE, DialogueGraph, EFF_SET
-from gameplay.flow import FLAG_INT, Flags
+from gameplay.dialogue import FlagTest, DialogueGraph, FlagWrite
+from gameplay.flow import FlagKind, Flags
 from gameplay.loc_keys import loc_id
-from game.dialogue_check import (
-    DialogueIssue, ISSUE_MISSING_KEY, ISSUE_NO_END, ISSUE_STUCK, ISSUE_UNKNOWN_VAR, ISSUE_UNREACHABLE, check_dialogue,
-)
-from game.difficulty import (
-    DIFFICULTY_SCHEMA, Difficulty, DifficultyChange, F_AIM, F_AIM_CONE, F_DAMAGE_TAKEN, F_ENEMY_HEALTH, F_STEER,
-    assist_aim, assist_steer,
-)
+from game.dialogue_check import DialogueIssue, Issue, check_dialogue
+from game.difficulty import DIFFICULTY_SCHEMA, Difficulty, DifficultyChange, Tune, assist_aim, assist_steer
 from game.hints import HintBook
-from game.narrative_cond import Cond, OP_EQ, OP_GE
+from game.narrative_cond import Cond, Cmp
 from game.table import table_load
 
 
@@ -68,21 +63,21 @@ def _near(a: Float64, b: Float64) -> Bool:
 
 def test_difficulty(mut c: Check) raises:
     var d = _diff()
-    c.ok(d.name() == "normal" and d.scale_taken(40) == 40 and d.get(F_AIM) == 0, "normal is the schema defaults")
+    c.ok(d.name() == "normal" and d.scale_taken(40) == 40 and d.get(Tune.aim_assist) == 0, "normal is the schema defaults")
     d.set_profile("story", 10)
     c.ok(d.scale_taken(40) == 10 and d.scale_dealt(40) == 80 and d.enemy_health(300) == 150, "story scales damage and health")
     d.set_profile("hard", 20)
-    c.ok(d.scale_taken(40) == 60 and d.enemy_health(300) == 420 and d.get(F_AIM) == 0, "hard: unset fields take the defaults")
-    d.set_assist(F_AIM, 40, 30)
+    c.ok(d.scale_taken(40) == 60 and d.enemy_health(300) == 420 and d.get(Tune.aim_assist) == 0, "hard: unset fields take the defaults")
+    d.set_assist(Tune.aim_assist, 40, 30)
     d.set_profile("normal", 40)
-    c.ok(d.get(F_AIM) == 40, "an override stays across a profile switch")
-    d.set_assist(F_AIM, -1, 50)
-    c.ok(d.get(F_AIM) == 0, "-1 gives the profile's value back")
-    d.set_assist(F_DAMAGE_TAKEN, 300, 60)
+    c.ok(d.get(Tune.aim_assist) == 40, "an override stays across a profile switch")
+    d.set_assist(Tune.aim_assist, -1, 50)
+    c.ok(d.get(Tune.aim_assist) == 0, "-1 gives the profile's value back")
+    d.set_assist(Tune.damage_taken, 300, 60)
     c.ok(d.scale_taken(10) == 30, "damage override above 100 percent")
     var bad = False
     try:
-        d.set_assist(F_STEER, 101, 70)
+        d.set_assist(Tune.steer_assist, 101, 70)
     except:
         bad = True
     c.ok(bad, "an assist above 100 is refused")
@@ -144,14 +139,14 @@ def test_assists(mut c: Check) raises:
 
 def test_hints(mut c: Check) raises:
     var flags = Flags()
-    var near_door = flags.declare("near_door", FLAG_INT)
-    var low_hp = flags.declare("low_hp", FLAG_INT)
+    var near_door = flags.declare("near_door", FlagKind.int)
+    var low_hp = flags.declare("low_hp", FlagKind.int)
     var hb = HintBook(gap=10)
     var conds_door = List[Cond]()
-    conds_door.append(Cond(near_door, OP_EQ, 1))
+    conds_door.append(Cond(near_door, Cmp.eq, 1))
     var door = hb.add("hint.door", 1, conds_door^, delay=5)
     var conds_hp = List[Cond]()
-    conds_hp.append(Cond(low_hp, OP_GE, 1))
+    conds_hp.append(Cond(low_hp, Cmp.ge, 1))
     var heal = hb.add("hint.heal", 5, conds_hp^)
     var dup = False
     try:
@@ -166,8 +161,7 @@ def test_hints(mut c: Check) raises:
             flags.set(near_door, 1)
         if t == 4:
             flags.set(low_hp, 1)
-        var h = hb.tick(flags, t)
-        if h >= 0:
+        if case .some(h) = hb.tick(flags, t):
             shown.append(h)
             at.append(t)
     c.ok(len(shown) == 2, "two hints shown, got " + String(len(shown)))
@@ -178,47 +172,45 @@ def test_hints(mut c: Check) raises:
     # door held only 3 ticks: not shown
     var hb2 = HintBook(gap=0)
     var f2 = Flags()
-    var x = f2.declare("x", FLAG_INT)
+    var x = f2.declare("x", FlagKind.int)
     var cx = List[Cond]()
-    cx.append(Cond(x, OP_EQ, 1))
+    cx.append(Cond(x, Cmp.eq, 1))
     _ = hb2.add("hint.x", 0, cx^, delay=5)
     var got = -1
     for t in range(20):
         f2.set(x, 1 if (t >= 2 and t < 5) or t >= 10 else 0)
-        var h = hb2.tick(f2, t)
-        if h >= 0:
+        if hb2.tick(f2, t) is not None:
             got = t
     c.ok(got == 15, "shown after the conditions held 6 ticks in a row, at " + String(got))
     # save and load: seen hints stay seen
     var b = hb.to_bytes()
     var hb3 = HintBook(gap=10)
     var c1 = List[Cond]()
-    c1.append(Cond(near_door, OP_EQ, 1))
+    c1.append(Cond(near_door, Cmp.eq, 1))
     _ = hb3.add("hint.door", 1, c1^, delay=5)
     var c3 = List[Cond]()
-    c3.append(Cond(low_hp, OP_GE, 1))
+    c3.append(Cond(low_hp, Cmp.ge, 1))
     _ = hb3.add("hint.new", 0, c3^)
     hb3.load(b)
     c.ok(hb3.hints[0].seen and not hb3.hints[1].seen, "seen by key after load; a new hint is not seen")
     var later = -1
     for t in range(5):
-        var h = hb3.tick(flags, t)
-        if h >= 0:
+        if case .some(h) = hb3.tick(flags, t):
             later = h
     c.ok(later == 1, "only the new hint shows after load")
     var hb4 = HintBook(gap=0)
     var c4 = List[Cond]()
-    c4.append(Cond(low_hp, OP_GE, 1))
+    c4.append(Cond(low_hp, Cmp.ge, 1))
     _ = hb4.add("hint.heal", 0, c4^)
     hb4.disabled = True
     var any = False
     for t in range(5):
-        if hb4.tick(flags, t) >= 0:
+        if hb4.tick(flags, t) is not None:
             any = True
     c.ok(not any, "disabled shows nothing")
 
 
-def _count(issues: List[DialogueIssue], kind: Int) -> Int:
+def _count(issues: List[DialogueIssue], kind: Issue) -> Int:
     var n = 0
     for i in issues:
         if i.kind == kind:
@@ -235,8 +227,8 @@ def _keys(names: List[String]) -> List[Int]:
 
 def test_dialogue(mut c: Check) raises:
     var flags = Flags()
-    var paid = flags.declare("paid", FLAG_INT)
-    var rep = flags.declare("rep", FLAG_INT)
+    var paid = flags.declare("paid", FlagKind.int)
+    var rep = flags.declare("rep", FlagKind.int)
     var names = List[String]()
     for n in ["npc", "l.hi", "l.bye", "c.pay", "c.leave", "c.ok"]:
         names.append(n)
@@ -244,10 +236,10 @@ def test_dialogue(mut c: Check) raises:
     # clean: 0 -> pay (sets paid) -> 1 ; leave -> end ; 1: ok if paid -> end, leave -> end
     var g = DialogueGraph()
     var n0 = g.node(loc_id("npc"), loc_id("l.hi"))
-    g.choice(n0, loc_id("c.pay"), 1, eff=EFF_SET, eff_flag=paid, eff_value=1)
+    g.choice(n0, loc_id("c.pay"), 1, eff=FlagWrite.set, eff_flag=paid, eff_value=1)
     g.choice(n0, loc_id("c.leave"), -1)
     var n1 = g.node(loc_id("npc"), loc_id("l.bye"))
-    g.choice(n1, loc_id("c.ok"), -1, cmp=CMP_EQ, cmp_flag=paid, cmp_value=1)
+    g.choice(n1, loc_id("c.ok"), -1, cmp=FlagTest.eq, cmp_flag=paid, cmp_value=1)
     g.choice(n1, loc_id("c.leave"), -1)
     var starts = List[Int]()
     starts.append(0)
@@ -264,27 +256,27 @@ def test_dialogue(mut c: Check) raises:
     b.choice(m2, loc_id("c.ok"), 1)
     _ = b.node(loc_id("npc"), loc_id("l.hi"))
     var m4 = b.node(loc_id("npc"), loc_id("l.hi"))
-    b.choice(m4, loc_id("c.ok"), -1, cmp=CMP_GE, cmp_flag=rep, cmp_value=3)
+    b.choice(m4, loc_id("c.ok"), -1, cmp=FlagTest.ge, cmp_flag=rep, cmp_value=3)
     var issues = check_dialogue(b, flags, starts, keys, List[String]())
     for i in issues:
         print("assist: issue", i.kind, i.node, i.choice, i.detail)
-    c.ok(_count(issues, ISSUE_UNREACHABLE) == 1, "one unreachable node")
-    c.ok(_count(issues, ISSUE_NO_END) == 2, "two nodes that cannot end")
-    c.ok(_count(issues, ISSUE_STUCK) == 1, "one stuck node")
-    c.ok(_count(issues, ISSUE_MISSING_KEY) == 1, "one missing key")
-    c.ok(_count(issues, ISSUE_UNKNOWN_VAR) == 1, "one condition on a flag nothing sets")
+    c.ok(_count(issues, Issue.unreachable) == 1, "one unreachable node")
+    c.ok(_count(issues, Issue.no_end) == 2, "two nodes that cannot end")
+    c.ok(_count(issues, Issue.stuck) == 1, "one stuck node")
+    c.ok(_count(issues, Issue.missing_key) == 1, "one missing key")
+    c.ok(_count(issues, Issue.unknown_var) == 1, "one condition on a flag nothing sets")
     var game = List[String]()
     game.append("rep")
     var known = check_dialogue(b, flags, starts, keys, game)
-    c.ok(_count(known, ISSUE_UNKNOWN_VAR) == 0, "a flag the game names is known")
+    c.ok(_count(known, Issue.unknown_var) == 0, "a flag the game names is known")
     var pre = List[String]()
     pre.append("rep")
     var preset = check_dialogue(b, flags, starts, keys, List[String](), pre)
-    c.ok(_count(preset, ISSUE_UNKNOWN_VAR) == 0, "a flag with a starting value is known")
+    c.ok(_count(preset, Issue.unknown_var) == 0, "a flag with a starting value is known")
     test_cover(c, flags, rep, paid)
 
 
-def _stuck(flags: Flags, ops: List[Int], fl: List[Int], vals: List[Int]) raises -> Bool:
+def _stuck(flags: Flags, ops: List[FlagTest], fl: List[Int], vals: List[Int]) raises -> Bool:
     """One node with one choice per (op, flag, value): whether check_dialogue calls it stuck (#304)."""
     var g = DialogueGraph()
     var n0 = g.node(loc_id("npc"), loc_id("l.hi"))
@@ -295,7 +287,7 @@ def _stuck(flags: Flags, ops: List[Int], fl: List[Int], vals: List[Int]) raises 
     var game = List[String]()
     for n in flags.names:
         game.append(n)
-    return _count(check_dialogue(g, flags, starts, List[Int](), game), ISSUE_STUCK) == 1
+    return _count(check_dialogue(g, flags, starts, List[Int](), game), Issue.stuck) == 1
 
 
 def test_cover(mut c: Check, flags: Flags, a: Int, b: Int) raises:
@@ -306,17 +298,17 @@ def test_cover(mut c: Check, flags: Flags, a: Int, b: Int) raises:
     var AB = List[Int]()
     AB.append(a)
     AB.append(b)
-    c.ok(not _stuck(flags, [CMP_GE, CMP_LT], A, [2, 2]), ">= 2 with < 2 is not stuck")
-    c.ok(not _stuck(flags, [CMP_GE, CMP_LT], A, [1, 3]), ">= 1 with < 3 (overlap) is not stuck")
-    c.ok(_stuck(flags, [CMP_GE, CMP_LT], A, [3, 1]), ">= 3 with < 1 leaves 1 and 2: stuck")
-    c.ok(not _stuck(flags, [CMP_LT, CMP_EQ, CMP_GE], A, [2, 2, 3]), "< 2, == 2, >= 3 is not stuck")
-    c.ok(_stuck(flags, [CMP_LT, CMP_EQ, CMP_GE], A, [2, 2, 4]), "< 2, == 2, >= 4 leaves 3: stuck")
-    c.ok(not _stuck(flags, [CMP_EQ, CMP_NE], A, [5, 5]), "== 5 with != 5 is not stuck")
-    c.ok(not _stuck(flags, [CMP_NE, CMP_NE], A, [1, 2]), "!= 1 with != 2 is not stuck")
-    c.ok(_stuck(flags, [CMP_NE, CMP_NE], A, [1, 1]), "!= 1 twice misses 1: stuck")
-    c.ok(not _stuck(flags, [CMP_NE, CMP_GE], A, [4, 4]), "!= 4 with >= 4 is not stuck")
-    c.ok(_stuck(flags, [CMP_EQ, CMP_EQ], A, [0, 1]), "== 0 with == 1 is stuck")
-    c.ok(_stuck(flags, [CMP_GE, CMP_LT], AB, [2, 2]), "a >= 2 with b < 2 (different flags) is stuck")
+    c.ok(not _stuck(flags, [FlagTest.ge, FlagTest.lt], A, [2, 2]), ">= 2 with < 2 is not stuck")
+    c.ok(not _stuck(flags, [FlagTest.ge, FlagTest.lt], A, [1, 3]), ">= 1 with < 3 (overlap) is not stuck")
+    c.ok(_stuck(flags, [FlagTest.ge, FlagTest.lt], A, [3, 1]), ">= 3 with < 1 leaves 1 and 2: stuck")
+    c.ok(not _stuck(flags, [FlagTest.lt, FlagTest.eq, FlagTest.ge], A, [2, 2, 3]), "< 2, == 2, >= 3 is not stuck")
+    c.ok(_stuck(flags, [FlagTest.lt, FlagTest.eq, FlagTest.ge], A, [2, 2, 4]), "< 2, == 2, >= 4 leaves 3: stuck")
+    c.ok(not _stuck(flags, [FlagTest.eq, FlagTest.ne], A, [5, 5]), "== 5 with != 5 is not stuck")
+    c.ok(not _stuck(flags, [FlagTest.ne, FlagTest.ne], A, [1, 2]), "!= 1 with != 2 is not stuck")
+    c.ok(_stuck(flags, [FlagTest.ne, FlagTest.ne], A, [1, 1]), "!= 1 twice misses 1: stuck")
+    c.ok(not _stuck(flags, [FlagTest.ne, FlagTest.ge], A, [4, 4]), "!= 4 with >= 4 is not stuck")
+    c.ok(_stuck(flags, [FlagTest.eq, FlagTest.eq], A, [0, 1]), "== 0 with == 1 is stuck")
+    c.ok(_stuck(flags, [FlagTest.ge, FlagTest.lt], AB, [2, 2]), "a >= 2 with b < 2 (different flags) is stuck")
 
 
 def main() raises:

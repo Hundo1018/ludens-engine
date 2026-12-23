@@ -14,8 +14,8 @@ from nav.navmesh import bake_navmesh
 from nav.path import PolyFunnel
 from physics.rigid6 import QuatBody6, Inertia3
 from scheduler.timers import TimerHeap, TimerFire
-from ai.blackboard import Blackboard, CMP_TRUE
-from ai.bt import BehaviorTree, BtState, BtHost, bt_tick, SUCCESS, FAILURE, RUNNING
+from ai.blackboard import Blackboard, Cmp
+from ai.bt import BehaviorTree, BtState, BtHost, bt_tick, BtStatus
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -30,12 +30,12 @@ struct Host(BtHost):
         self.runs0 = 0
         self.runs1 = 0
 
-    def run(mut self, agent: Int, action: Int, mut bb: Blackboard) -> Int:
+    def run(mut self, agent: Int, action: Int, mut bb: Blackboard) -> BtStatus:
         if action == 0:
             self.runs0 += 1
-            return RUNNING
+            return BtStatus.running
         self.runs1 += 1
-        return SUCCESS
+        return BtStatus.success
 
     def abort(mut self, agent: Int, action: Int, mut bb: Blackboard):
         pass
@@ -86,7 +86,7 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     var sel = tree.selector()
     var seq = tree.sequence()
     tree.add_child(sel, seq)
-    tree.add_child(seq, tree.condition(0, CMP_TRUE))
+    tree.add_child(seq, tree.condition(0, Cmp.is_true))
     tree.add_child(seq, tree.action(0))
     tree.add_child(sel, tree.action(1))
     tree.set_root(sel)
@@ -95,7 +95,7 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     bb.set_flag(0, True)
     var st = BtState(tree)
     var host = Host()
-    var last = -1
+    var last = BtStatus.failure
     for _ in range(10):
         last = bt_tick(tree, st, host, 0, bb)
 
@@ -118,7 +118,7 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
 
     res[unsafe_offset=0] = w.hash()
     res[unsafe_offset=1] = UInt64(lost)
-    res[unsafe_offset=2] = UInt64(Int(last))
+    res[unsafe_offset=2] = UInt64(2 if last == .running else 1 if last == .failure else 0)  # the numbers tests compare
     res[unsafe_offset=3] = UInt64(host.runs0)
     res[unsafe_offset=4] = UInt64(mesh.poly_count())
     res[unsafe_offset=5] = UInt64(1 if path.found else 0)

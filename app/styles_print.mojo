@@ -9,7 +9,7 @@ from app.mesh_pass import MeshPassOf
 from app.material import Material
 from app.wire_pass import WireKind, WirePassOf
 from app.strokes import StrokeKind, Strokes
-from app.gpu_blend import BLEND_MULTIPLY, BLEND_ALPHA, DEPTH_GREATER, DEPTH_LESS_EQUAL
+from app.gpu_blend import BlendMode, DepthTest
 from app.gbuffer import HullPass, AlbedoPasses, MatNothing
 from app.styles_material import MatFlat, MatFlatShadow, MatSkyPale, MatSkyPaper, MatHullThick
 
@@ -64,7 +64,7 @@ struct CmyPlates(StrokeKind):
     comptime AFTER: StaticString = "four-colour comic-book printing with Ben-Day dots, as Roy Lichtenstein enlarged it"
     comptime CELL: Int = 6
     comptime LAYERS: Int = 3
-    comptime BLEND: Int = BLEND_MULTIPLY
+    comptime BLEND: BlendMode = BlendMode.multiply
     comptime CANVAS_R: Float64 = 0.97
     comptime CANVAS_G: Float64 = 0.95
     comptime CANVAS_B: Float64 = 0.88
@@ -261,7 +261,7 @@ struct VisibleEdges(WireKind):
 
 struct HiddenEdges(WireKind):
     comptime NAME: StaticString = "hidden edges, depth test reversed, dashed"
-    comptime DEPTH_COMPARE: Int = DEPTH_GREATER
+    comptime DEPTH_COMPARE: DepthTest = DepthTest.greater
     comptime FRAG: StaticString = """
   if fract(in.t / 0.24) > 0.5 { discard; }
   return vec4<f32>(0.45, 0.62, 0.90, 1.0);"""

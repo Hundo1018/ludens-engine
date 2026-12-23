@@ -141,22 +141,23 @@ struct Console(Movable):
         comptime if CONSOLE_BUILT:
             if spec.name.byte_length() == 0 or len(split_words(spec.name)) != 1:
                 raise Error("console: a name is one word, not `" + spec.name + "`")
-            if self.find(spec.name) >= 0:
+            if self.find(spec.name) is not None:
                 raise Error("console: `" + spec.name + "` is registered twice")
             if spec.kind != SPEC_COMMAND and not (spec.lo <= spec.value and spec.value <= spec.hi):
                 raise Error("console: the default of `" + spec.name + "` is outside its bounds")
             self.specs.append(spec^)
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.specs)):
             if self.specs[i].name == name:
                 return i
-        return -1
+        return None
 
     def value(self, name: String) -> Float64:
         """A cvar's applied value; 0 for an unknown name (or in a release build)."""
-        var i = self.find(name)
-        return self.specs[i].value if i >= 0 else 0.0
+        guard case .some(i) = self.find(name) else:
+            return 0.0
+        return self.specs[i].value
 
     def print_line(mut self, text: String):
         self.lines.append(text)
@@ -178,8 +179,7 @@ struct Console(Movable):
             var args = List[String]()
             for k in range(1, len(words)):
                 args.append(words[k])
-            var i = self.find(name)
-            if i < 0:
+            guard case .some(i) = self.find(name) else:
                 raise Error("console: unknown command `" + name + "` (help lists them)")
             if name == "help":
                 var out = String()
@@ -216,8 +216,9 @@ struct Console(Movable):
             for l in out:
                 if l.cheat:
                     self.cheats_run += 1
-                var i = self.find(l.name)
-                if i >= 0 and self.specs[i].kind != SPEC_COMMAND and len(l.args) == 1:
+                guard case .some(i) = self.find(l.name) else:
+                    continue
+                if self.specs[i].kind != SPEC_COMMAND and len(l.args) == 1:
                     try:
                         self.specs[i].value = l.number(0)
                     except:

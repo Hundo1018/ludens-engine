@@ -161,7 +161,8 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
    - `ui/` imports the standard library, `wgpu` and itself. It never imports engine packages, `app/` or `editor/`,
      so it can be split out as a library unchanged.
    - `editor/` and `ui/` hold Mojo (and Markdown) only: no TS, JS, HTML or CSS. The one exception is `editor/web/`
-     (`.mjs`, `.css`): editor panels drawn by the page, which send the same command lines ([docs/editor-web.md](docs/editor-web.md)).
+     (`.mjs`, `.css`): the editor's panels, HTML over the canvas that acts by sending lines to the module
+     ([docs/editor-web.md](docs/editor-web.md) "Panels are HTML").
    - Game-specific UI (HUD, menu flow, gamepad navigation, styling) is written by the game's author in `app/` on top
      of `ui/`. This repo provides `ui/` and the sample game's demo HUD.
 2. **Commands.** Every editing operation is a command in `editor/`: a name, text arguments and an inverse. The GUI and
@@ -406,12 +407,13 @@ same report for the touch script, its long press over open ground now opening em
 Step 4, properties and multi-select. 框選 on the rail: a finger dragged across the scene draws a box and selects every
 pickable body whose center lands in it (`select_many h...`, split into lines of at most 4000 bytes, the first replacing
 the selection, the rest `select_many add`), then opens 屬性; in this tool a tap on a body takes it out of the selection
-or adds it (`deselect h`, `select h add`), and so does a row of the entity list. 屬性 shows the selection's fields in
-three groups in a scroll area: 變換 (x, y, z), 剛體 (種類 靜態 / 動態, mass) and 物理材質 (friction, restitution,
-gravity scale, linear and angular damping). A field the bodies disagree on reads "—"; - and + add the step
+or adds it (`deselect h`, `select h add`), and so does a row of the entity list. 屬性 (HTML since 2026-12-23,
+[docs/editor-web.md](docs/editor-web.md)) shows the selection's fields as cells in a scroll area: x, y, z, 靜態 / 動態 and
+mass, then 物理材質 (friction, restitution, gravity scale, linear and angular damping). A tap on a cell chooses what the
+one pair of - and + changes. A field the bodies disagree on reads "—"; - and + add the step
 (1, 0.5 or 0.1 for x, y, z and mass, 0.1, 0.05 or 0.01 for the material fields) to every body's own value, and are disabled when
 one body would leave the field's range or while playing. An unset friction (-1 in the record) is shown and nudged as the
-world's default (0.5) and marked 預設. Commands: `select_many [add] h...`, `deselect [h]`, `set_body <field> <value>
+world's default (0.5). Commands: `select_many [add] h...`, `deselect [h]`, `set_body <field> <value>
 [h...]` and `nudge_body <field> <delta> [h...]` (on the selection when no handle is named; every value checked before
 the first body changes, one undo step; mass or static on a body a joint holds is refused; static 1 zeroes mass and
 velocities, static 0 gives mass 1). Search in the entity list is not built: typed text reaches a `GameMode` since step 10c-0 (below), but no field of the entity list takes it yet.
@@ -425,7 +427,7 @@ each per body before: 850 ms). `editor-web-check` in Chrome with real touches: �
 bodies and opens 屬性, + on x is one `nudge_body x 0.50` line, 復原 gives the hash before; the page's journal replayed
 natively gives the page's hash `2ad8c302dd5120a4`.
 
-Step 5a, play. While playing, -/+ change only the fields pinned beforehand (tap a field's name in 屬性: x, y, z and the
+Step 5a, play. While playing, -/+ change only the fields pinned beforehand (tap a field's cell in 屬性: x, y, z and the
 material fields; mass and 種類 are refused while playing). A change is kept with the frame it was made at: seeking back
 re-applies it at that frame, and a change made after seeking back drops the recording past that frame. 停止 restores
 the world as it was before play and, if a pinned field was changed, offers 保留試玩中改的 N 個值 (`keep_tuned`, one undo
@@ -575,7 +577,7 @@ after `@<i>` is turned into handles, and a line that does not parse changes noth
 (a template that names `@0` needs a scene with a body 0). Bodies are numbered in slot order, so deleting a body moves the
 later ones down and a new body in a freed slot moves them up: every world step that moves a number rewrites the sheet's `@<i>`
 words in a second step that undo and redo take with it, and a word naming the deleted body becomes `@-1` (#451;
-`editor_sheet_refs`: 400 random deletes, adds, undos and redos, no word naming another body). One edit is one undo step (a fifth history, `STEP_SHEET`), the scene file keeps the
+`editor_sheet_refs`: 400 random deletes, adds, undos and redos, no word naming another body). One edit is one undo step (a fifth history, `StepKind.sheet`), the scene file keeps the
 sheet as `sheet.<n>` rows, and nothing needs a drag. Measured: `editor_sheet` 26 checks (undo and redo byte for byte, a refused line
 leaves text and history, the 18 templates parse), `editor_layout` 453 checks, among them 300 events laid out and scrolled, and 1500 taps and
 drags on the page's own rows and buttons, then every step undone to an empty sheet. Not done: a condition or action picker with a form per
@@ -588,7 +590,7 @@ first free name). A section's page shows each line as a text field with a 56 dp 
 parse after a line, and put the chosen one at the end of the section; 刪除對話 takes the section and its lines. The commands
 `dialogue_insert`, `dialogue_replace` and `dialogue_delete` go through `Editor.dialogue_commit`, which runs the dialogue's own parser
 first: a choice with no line above it, a section twice, or a `->` to a section that does not exist changes nothing and adds no history,
-and the page shows the parser's message. Each edit is one undo step of a sixth history (`STEP_DIALOGUE`); the scene file keeps the
+and the page shows the parser's message. Each edit is one undo step of a sixth history (`StepKind.dialogue`); the scene file keeps the
 dialogue as `dialogue.<n>` rows (a `#key` inside a line stays), `ludens` loads them and refuses a scene whose dialogue does not parse, and
 a draft or `reload` reads them back. Measured: `editor_dialogue` 28 checks, `editor_layout` 468 checks, among them 1500 taps and drags on
 the dialogue page (308 steps, 64 refused, what is left parses) then every step undone to an empty dialogue. Not done: the material graph
@@ -603,7 +605,7 @@ up (▲), down (▼) and off (numbers as numbers, enumerations in the schema's w
 orange bar on an edited cell, 問題 N (only the entries with a problem) and 匯出 (the `.table` with the edits written into their rows, comments and order kept). Only
 the rows near the view are drawn. A cell's page shows its kind, range and error, a text field (Enter sends one `table_set`), the words
 of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); 重設 sends the file's value back
-when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`STEP_TABLE`); the
+when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`StepKind.table`); the
 scene file keeps `table.<name>` and `table_value.<name>.<entry>.<field>` rows, `ludens` and `reload` read the files back when their
 SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the status chip used to do nothing over the 事件表 or 曲線
 page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–18 ms, a sort 0.12 ms, `table_set` 10 ms a line),
@@ -669,7 +671,8 @@ and an `event` header hit at ticks 61 and 129 on native and wasm64). Not done: t
 data the editor edits and checks, and nothing runs one during play yet.
 
 The look (#10): every page is drawn after the A2 design at 844×390. `editor/skin.mojo` holds its colours and sizes,
-`editor/icons.mojo` its 83 icons (`assets/icon/editor_icons.json`, drawn by `scripts/assets/make_editor_icons.py`), and
+`editor/icons.mojo` its 83 icons (`assets/icon/editor_icons.json`; `scripts/assets/make_editor_icons.py` writes them for the
+module and, as `editor/web/icons.mjs`, for the page), and
 `ui/` got what it lacked: rounded rectangles, buttons with an icon, a label and a note (`Ui.face`), one line of text cut
 with …, smooth lines at any angle, and layers, so a menu covers the text under it. Corners have one radius, 4 dp, and
 only a box that stands alone has them (a button that does one thing, a menu, a node); what fills a bar, a list or a grid
@@ -681,7 +684,8 @@ one by one (`editor/line_fields.mojo`), staying open between edits; a line nobod
 `scripts/editor_look.mjs` walks the pages of `scripts/editor_tour.txt` in headless Chrome on the hall of
 `scripts/editor_hall.py` (413 bodies, 20 materials) and takes a picture of each.
 
-`?scenefile=` and `?panel=html` (the 屬性 tab as HTML, for comparison) are in [docs/editor-web.md](docs/editor-web.md).
+The bars of buttons and the 屬性 tab are HTML over the canvas (`editor/web/`), and the other panels follow; that and
+`?scenefile=` are in [docs/editor-web.md](docs/editor-web.md).
 
 ## Build and run
 
@@ -777,7 +781,7 @@ playground moves onto the loop.
 
 `pixi run -e wasm bench-pool` (`scripts/bench_pool.py`, `app/bench_pool.mojo`): the same scene with `cfg.parallel` and
 `cfg.parallel_collision` on. Native hands islands and contact chunks to `Dispatch.parallel()`. wasm64 is built with
-`--threads` and `-D LUDENS_WASM_POOL=True` and hands them to `Dispatch.from_host(wasm_parallel_for)`, which calls
+`--threads` and `-D LUDENS_WASM_POOL=True` and hands them to `Dispatch.host(wasm_parallel_for)`, which calls
 ludens-wasm-rt's `rt_parallel_for`. host.mjs runs it on N Workers plus the calling thread (ludens-wasm-rt README
 "Worker pool"). Measured 2026-12-08, 4-core container, node 24, median physics ms per frame of 3 runs:
 

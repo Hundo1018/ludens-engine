@@ -23,31 +23,48 @@ comptime MAX_SHELF_SOURCES = 1024  # sources one scene can import
 comptime MAX_SHELF_BYTES = 1024 * 1024 * 1024  # bytes of all kept sources together (blobs, undone ones included)
 comptime MAX_ASSET_PATH = 200  # bytes of a source path
 
-comptime KIND_MESH = 0
-comptime KIND_SOUND = 1
-comptime KIND_SIM = 2
-comptime KIND_OTHER = 3
 
 
-def asset_kind(path: String) -> Int:
-    """Which list an asset belongs to: KIND_MESH (glTF), KIND_SOUND (WAV, MP3, FLAC), KIND_SIM (simulation caches)."""
+enum AssetKind(Equatable, ImplicitlyCopyable, Writable):
+    """What an imported asset is, by its path."""
+
+    case mesh
+    case sound
+    case sim
+    case other
+
+    def code(self) -> Int:
+        """Its place in the asset list, and the number the editor's `state()` prints."""
+        match self:
+            case .mesh:
+                return 0
+            case .sound:
+                return 1
+            case .sim:
+                return 2
+            case .other:
+                return 3
+
+
+def asset_kind(path: String) -> AssetKind:
+    """Which list an asset belongs to: `mesh` (glTF), `sound` (WAV, MP3, FLAC), `sim` (simulation caches)."""
     var k = artifact_kind(path)
     if k == "lmesh":
-        return KIND_MESH
+        return AssetKind.mesh
     if k == "lsound" or k == "mp3" or k == "flac":
-        return KIND_SOUND
+        return AssetKind.sound
     if k == "cap" or k == "ldpc" or k == "vdb" or k == "abc":
-        return KIND_SIM
-    return KIND_OTHER
+        return AssetKind.sim
+    return AssetKind.other
 
 
 def asset_kind_label(path: String) -> String:
     var k = asset_kind(path)
-    if k == KIND_MESH:
+    if k == AssetKind.mesh:
         return "網格"
-    if k == KIND_SOUND:
+    if k == AssetKind.sound:
         return "音效"
-    if k == KIND_SIM:
+    if k == AssetKind.sim:
         return "模擬快取"
     return "其他"
 
@@ -167,7 +184,7 @@ struct Shelf(Movable):
     var db: AssetDb  # the artifacts, one entry per source
     var root: String  # natively: the project directory sources are read from (ends with `/`); empty in a page
     var sidecars: List[ShelfSource]  # natively: `<path>.import` texts read with the sources (sha unused)
-    var past: List[ShelfStep]  # undo steps (Editor.order holds STEP_ASSET for each)
+    var past: List[ShelfStep]  # undo steps (Editor.order holds StepKind.asset for each)
     var future: List[ShelfStep]
     var last_log: List[String]  # the paths the last build imported
     var keys: List[KnownKey]  # asset keys already computed, so a rebuild hashes only new bytes or settings

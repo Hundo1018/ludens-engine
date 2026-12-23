@@ -46,8 +46,8 @@ def edge_points(t: TerrainField, r: ChunkRecord, side: Int) -> List[String]:
 
 def main() raises:
     var s = Suite("terrain")
-    s.eqi(log2_exact(64), 6, "log2 64")
-    s.eqi(log2_exact(48), -1, "48 is not a power of two")
+    s.eqi(log2_exact(64).value(), 6, "log2 64")
+    s.check(log2_exact(48) is None, "48 is not a power of two")
 
     # level 0 is the collider's tessellation
     var hf = field_of(64, 16)

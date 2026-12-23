@@ -17,7 +17,7 @@ from game.intent import Intent
 from game.feedback import FeedbackPrompts
 from game.mode import GameMode
 from geometry.vec import Real
-from platform.telemetry import Telemetry, TEL_QUEUED, install_id_from
+from platform.telemetry import Telemetry, Recorded, install_id_from
 from platform.transport import NET_OK, poll_bytes
 from platform.transport_memory import MemoryPipe
 
@@ -100,19 +100,19 @@ def _playtest(mut c: Check) raises:
             var y = Int(Float64(p[1]) * 1000.0)
             var z = Int(Float64(p[2]) * 1000.0)
             if t % 30 == 0:
-                if tel.position(t, t * 1000 // 60, 1, x, y, z) == TEL_QUEUED:
+                if tel.position(t, t * 1000 // 60, 1, x, y, z) == Recorded.queued:
                     samples += 1
             if t % 73 == 40:  # where a jump comes down, as a stand-in for a death
-                if tel.death(t, t * 1000 // 60, 1, 2, x, y, z) == TEL_QUEUED:
+                if tel.death(t, t * 1000 // 60, 1, 2, x, y, z) == Recorded.queued:
                     deaths += 1
         fb.on_event(EV_SESSION_END)
         var id = fb.due(1200)
-        c.ok(id == rate and fb.due(1201) == -1, "one prompt at the session end, and only one open")
+        c.ok(id == rate and fb.due(1201) is None, "one prompt at the session end, and only one open")
         var pick = (session * 2) % 5
-        _ = fb.answer(id, pick, 1200, 20000, tel)
+        _ = fb.answer(id.value(), pick, 1200, 20000, tel)
         answers.append(pick)
         fb.on_event(EV_SESSION_END)
-        c.ok(fb.due(1300) == -1, "a prompt is asked once a session")
+        c.ok(fb.due(1300) is None, "a prompt is asked once a session")
         var pipe = MemoryPipe()
         var a = pipe.end(0)
         var rx = pipe.end(1)

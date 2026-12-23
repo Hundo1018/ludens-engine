@@ -6,19 +6,19 @@ be driven by synthetic events in tests and by any platform's touch API:
 
 - tap: one finger down and up within `tap_ms`, never further than `slop` from where it went down;
 - double tap (off unless `double_tap_ms` > 0): a second tap whose finger goes down within `double_tap_ms` of the first
-  lift-off and within 3 `slop` of it gives one `DOUBLE_TAP` and no `TAP`. With it on, a single tap is reported only once the
+  lift-off and within 3 `slop` of it gives one `double_tap` and no `tap`. With it on, a single tap is reported only once the
   window has passed (that is the price of telling the two apart), so it is off by default;
 - long press: one finger held for `long_ms` without leaving `slop`; reported once, and the lift-off is then not a tap;
-- drag: one finger that has left `slop`: `DRAG_START` once, `DRAG` with the movement since the last frame, `DRAG_END`
+- drag: one finger that has left `slop`: `drag_start` once, `drag` with the movement since the last frame, `drag_end`
   on lift-off;
 - cancel: `cancel(now_ms)` when the platform takes the touch away (`pointercancel`, a system gesture): a drag or pinch
-  ends with `DRAG_END` or `PINCH_END`, nothing becomes a tap, and a pending single tap is dropped.
+  ends with `drag_end` or `pinch_end`, nothing becomes a tap, and a pending single tap is dropped.
 
 The thresholds are a `GestureConfig`: `GestureConfig()` is 250 ms, 500 ms, 10 px and no double tap (the constants below);
 `GestureConfig.from_dp(...)` takes the slop in density-independent pixels and multiplies it by the screen density
 (`UiEnv`'s scale).
-- pinch: a second finger cancels any one-finger gesture; `PINCH_START`, then `PINCH` with `scale` (distance now over
-  distance at the start) and the movement of the midpoint since the last frame, only when the fingers moved, `PINCH_END`
+- pinch: a second finger cancels any one-finger gesture; `pinch_start`, then `pinch` with `scale` (distance now over
+  distance at the start) and the movement of the midpoint since the last frame, only when the fingers moved, `pinch_end`
   when either finger lifts.
   The remaining finger does not start a drag until it is lifted and put down again.
 
@@ -33,20 +33,71 @@ finger away and ends the gesture like `cancel`; the fingers still down then star
 
 from std.math import sqrt
 
-comptime TAP = 0
-comptime LONG_PRESS = 1
-comptime DRAG_START = 2
-comptime DRAG = 3
-comptime DRAG_END = 4
-comptime PINCH_START = 5
-comptime PINCH = 6
-comptime PINCH_END = 7
-comptime DOUBLE_TAP = 8
 
-comptime TOUCH_UP = 0  # TouchEvent.phase: the shells' ACTION codes (shell/web/keys.ts), with 2 a move
-comptime TOUCH_DOWN = 1
-comptime TOUCH_MOVE = 2
-comptime TOUCH_CANCEL = 3  # the platform took the finger away (pointercancel, ACTION_CANCEL): not a lift the player made
+enum GestureKind(Equatable, ImplicitlyCopyable, Writable):
+    """What `GestureRecognizer` reports."""
+
+    case tap
+    case long_press
+    case drag_start
+    case drag
+    case drag_end
+    case pinch_start
+    case pinch
+    case pinch_end
+    case double_tap
+
+    def code(self) -> Int:
+        """The number a hash or a log uses for it."""
+        match self:
+            case .tap:
+                return 0
+            case .long_press:
+                return 1
+            case .drag_start:
+                return 2
+            case .drag:
+                return 3
+            case .drag_end:
+                return 4
+            case .pinch_start:
+                return 5
+            case .pinch:
+                return 6
+            case .pinch_end:
+                return 7
+            case .double_tap:
+                return 8
+
+
+enum TouchPhase(Equatable, ImplicitlyCopyable, Writable):
+    """What happened to one finger. The hosts send `code()` (shell/web/keys.ts)."""
+
+    case up
+    case down
+    case move
+    case cancel  # the platform took the finger away (pointercancel, ACTION_CANCEL): not a lift the player made
+
+    def code(self) -> Int:
+        match self:
+            case .up:
+                return 0
+            case .down:
+                return 1
+            case .move:
+                return 2
+            case .cancel:
+                return 3
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[TouchPhase]:
+        """`None` for a number no host sends."""
+        for p in [TouchPhase.up, TouchPhase.down, TouchPhase.move, TouchPhase.cancel]:
+            if p.code() == code:
+                return p
+        return None
+
+
 comptime MAX_FINGERS = 10
 
 comptime TAP_MS = 250
@@ -72,12 +123,16 @@ struct GestureConfig(Copyable, ImplicitlyCopyable, Movable):
         """Thresholds with the slop in density-independent pixels: `slop_dp * density` screen pixels."""
         return GestureConfig(tap_ms, long_ms, slop_dp * (density if density > 0 else Float32(1)), double_tap_ms)
 
-comptime _IDLE = 0
-comptime _DOWN = 1  # one finger, undecided
-comptime _LONG = 2  # long press reported
-comptime _DRAGGING = 3
-comptime _PINCHING = 4
-comptime _WAIT_UP = 5  # a pinch ended; ignore the remaining finger until all fingers are up
+
+enum _State(Equatable, ImplicitlyCopyable, Writable):
+    """Where a gesture stands."""
+
+    case idle
+    case down  # one finger, undecided
+    case long  # long press reported
+    case dragging
+    case pinching
+    case wait_up  # a pinch ended; ignore the remaining finger until all fingers are up
 
 
 @fieldwise_init
@@ -92,7 +147,7 @@ struct TouchEvent(Copyable, ImplicitlyCopyable, Movable):
     position in canvas pixels and the time in ms."""
 
     var id: Int
-    var phase: Int
+    var phase: TouchPhase
     var x: Float32
     var y: Float32
     var t_ms: Int
@@ -100,12 +155,12 @@ struct TouchEvent(Copyable, ImplicitlyCopyable, Movable):
 
 @fieldwise_init
 struct GestureEvent(Copyable, ImplicitlyCopyable, Movable):
-    var kind: Int
+    var kind: GestureKind
     var x: Float32  # position (the midpoint for a pinch)
     var y: Float32
-    var dx: Float32  # movement since the last frame (DRAG, PINCH)
+    var dx: Float32  # movement since the last frame (GestureKind.drag, GestureKind.pinch)
     var dy: Float32
-    var scale: Float32  # PINCH: distance now / distance at the start
+    var scale: Float32  # GestureKind.pinch: distance now / distance at the start
 
 
 def _dist(a: Touch, b: Touch) -> Float32:
@@ -115,12 +170,12 @@ def _dist(a: Touch, b: Touch) -> Float32:
 
 
 struct GestureRecognizer(Movable):
-    var state: Int
+    var state: _State
     var t0: Int
     var start: Touch
     var last: Touch
     var d0: Float32
-    var d_last: Float32  # the pinch's distance at its last PINCH
+    var d_last: Float32  # the pinch's distance at its last GestureKind.pinch
     var mid: Touch
     var config: GestureConfig
     var pending: Bool  # a tap waiting to see whether a second one makes it a double tap
@@ -136,7 +191,7 @@ struct GestureRecognizer(Movable):
         self = Self(GestureConfig())
 
     def __init__(out self, config: GestureConfig):
-        self.state = _IDLE
+        self.state = _State.idle
         self.t0 = 0
         self.start = Touch(0, 0)
         self.last = Touch(0, 0)
@@ -172,30 +227,30 @@ struct GestureRecognizer(Movable):
         """One finger's event, in the order the platform gave them; the gestures it completes."""
         var i = self._find(e.id)
         var p = Touch(e.x, e.y)
-        if e.phase == TOUCH_DOWN:
+        if e.phase == TouchPhase.down:
             if i >= 0 or len(self.ids) >= MAX_FINGERS:
                 self.refused += 1
                 return List[GestureEvent]()
             self.ids.append(e.id)
             self.at.append(p)
-        elif e.phase == TOUCH_MOVE:
+        elif e.phase == TouchPhase.move:
             if i < 0:
                 self.refused += 1
                 return List[GestureEvent]()
             if self.at[i].x == p.x and self.at[i].y == p.y:
                 return self.tick(e.t_ms)
             self.at[i] = p
-        elif e.phase == TOUCH_UP or e.phase == TOUCH_CANCEL:
+        elif e.phase == TouchPhase.up or e.phase == TouchPhase.cancel:
             if i < 0:
                 self.refused += 1
                 return List[GestureEvent]()
             var out = List[GestureEvent]()
-            if e.phase == TOUCH_UP and (self.at[i].x != p.x or self.at[i].y != p.y):
+            if e.phase == TouchPhase.up and (self.at[i].x != p.x or self.at[i].y != p.y):
                 self.at[i] = p  # where it lifted is its last move: a drag reports it, a tap is placed there
                 out = self.feed(self._down(), e.t_ms)
             _ = self.ids.pop(i)
             _ = self.at.pop(i)
-            if e.phase == TOUCH_CANCEL:
+            if e.phase == TouchPhase.cancel:
                 out += self.cancel(e.t_ms)
                 self.cancelled = len(self.ids) > 0
                 return out^
@@ -204,9 +259,6 @@ struct GestureRecognizer(Movable):
                 return out^
             out += self.feed(self._down(), e.t_ms)
             return out^
-        else:
-            self.refused += 1
-            return List[GestureEvent]()
         return self.feed(self._down(), e.t_ms)
 
     def tick(mut self, now_ms: Int) -> List[GestureEvent]:
@@ -216,106 +268,106 @@ struct GestureRecognizer(Movable):
     def cancel(mut self, now_ms: Int) -> List[GestureEvent]:
         """The platform took the touches away: end a drag or pinch, make no tap, drop a pending tap."""
         var out = List[GestureEvent]()
-        if self.state == _DRAGGING:
-            out.append(GestureEvent(DRAG_END, self.last.x, self.last.y, 0, 0, 1))
-        elif self.state == _PINCHING:
-            out.append(GestureEvent(PINCH_END, self.mid.x, self.mid.y, 0, 0, 1))
-        self.state = _IDLE
+        if self.state == _State.dragging:
+            out.append(GestureEvent(GestureKind.drag_end, self.last.x, self.last.y, 0, 0, 1))
+        elif self.state == _State.pinching:
+            out.append(GestureEvent(GestureKind.pinch_end, self.mid.x, self.mid.y, 0, 0, 1))
+        self.state = _State.idle
         self.pending = False
         self.second = False
         return out^
 
     def _tap(mut self, mut out: List[GestureEvent], now_ms: Int):
-        """A finger lifted as a tap: a TAP now, or with double tap on, the first or second half of one."""
+        """A finger lifted as a tap: a `tap` now, or with double tap on, the first or second half of one."""
         if self.config.double_tap_ms <= 0:
-            out.append(GestureEvent(TAP, self.last.x, self.last.y, 0, 0, 1))
+            out.append(GestureEvent(GestureKind.tap, self.last.x, self.last.y, 0, 0, 1))
             return
         if self.second:
             self.second = False
             self.pending = False
-            out.append(GestureEvent(DOUBLE_TAP, self.last.x, self.last.y, 0, 0, 1))
+            out.append(GestureEvent(GestureKind.double_tap, self.last.x, self.last.y, 0, 0, 1))
             return
         self.pending = True
         self.pending_at = self.last
         self.pending_ms = now_ms
 
     def _flush(mut self, mut out: List[GestureEvent], now_ms: Int):
-        """A pending tap whose window has passed is a single TAP."""
+        """A pending tap whose window has passed is a single `tap`."""
         if self.pending and not self.second and now_ms - self.pending_ms > self.config.double_tap_ms:
             self.pending = False
-            out.append(GestureEvent(TAP, self.pending_at.x, self.pending_at.y, 0, 0, 1))
+            out.append(GestureEvent(GestureKind.tap, self.pending_at.x, self.pending_at.y, 0, 0, 1))
 
     def feed(mut self, touches: List[Touch], now_ms: Int) -> List[GestureEvent]:
         var out = List[GestureEvent]()
         var n = len(touches)
         self._flush(out, now_ms)
         if n == 0:
-            if self.state == _DOWN:
+            if self.state == _State.down:
                 if now_ms - self.t0 <= self.config.tap_ms:
                     self._tap(out, now_ms)
                 elif self.second:
                     self.second = False
                     self.pending = False
-                    out.append(GestureEvent(TAP, self.pending_at.x, self.pending_at.y, 0, 0, 1))  # the first tap stands alone
-            elif self.state == _DRAGGING:
-                out.append(GestureEvent(DRAG_END, self.last.x, self.last.y, 0, 0, 1))
-            elif self.state == _PINCHING:
-                out.append(GestureEvent(PINCH_END, self.mid.x, self.mid.y, 0, 0, 1))
-            if self.second and self.state != _DOWN:
+                    out.append(GestureEvent(GestureKind.tap, self.pending_at.x, self.pending_at.y, 0, 0, 1))  # the first tap stands alone
+            elif self.state == _State.dragging:
+                out.append(GestureEvent(GestureKind.drag_end, self.last.x, self.last.y, 0, 0, 1))
+            elif self.state == _State.pinching:
+                out.append(GestureEvent(GestureKind.pinch_end, self.mid.x, self.mid.y, 0, 0, 1))
+            if self.second and self.state != _State.down:
                 self.second = False  # the second touch became a drag or long press: the first tap stands alone
                 self.pending = False
-                out.append(GestureEvent(TAP, self.pending_at.x, self.pending_at.y, 0, 0, 1))
-            self.state = _IDLE
+                out.append(GestureEvent(GestureKind.tap, self.pending_at.x, self.pending_at.y, 0, 0, 1))
+            self.state = _State.idle
             return out^
         if n >= 2:
             var a = touches[0]
             var b = touches[1]
             var m = Touch((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
-            if self.state == _PINCHING:
+            if self.state == _State.pinching:
                 var d = _dist(a, b)
                 if d != self.d_last or m.x != self.mid.x or m.y != self.mid.y:  # the fingers stood still: nothing
-                    out.append(GestureEvent(PINCH, m.x, m.y, m.x - self.mid.x, m.y - self.mid.y, d / self.d0 if self.d0 > 0 else Float32(1)))
+                    out.append(GestureEvent(GestureKind.pinch, m.x, m.y, m.x - self.mid.x, m.y - self.mid.y, d / self.d0 if self.d0 > 0 else Float32(1)))
                 self.mid = m
                 self.d_last = d
-            elif self.state != _WAIT_UP:
-                if self.state == _DRAGGING:
-                    out.append(GestureEvent(DRAG_END, self.last.x, self.last.y, 0, 0, 1))
-                self.state = _PINCHING
+            elif self.state != _State.wait_up:
+                if self.state == _State.dragging:
+                    out.append(GestureEvent(GestureKind.drag_end, self.last.x, self.last.y, 0, 0, 1))
+                self.state = _State.pinching
                 self.d0 = _dist(a, b)
                 self.d_last = self.d0
                 self.mid = m
-                out.append(GestureEvent(PINCH_START, m.x, m.y, 0, 0, 1))
+                out.append(GestureEvent(GestureKind.pinch_start, m.x, m.y, 0, 0, 1))
             return out^
         # exactly one finger
         var p = touches[0]
-        if self.state == _PINCHING:
-            out.append(GestureEvent(PINCH_END, self.mid.x, self.mid.y, 0, 0, 1))
-            self.state = _WAIT_UP
+        if self.state == _State.pinching:
+            out.append(GestureEvent(GestureKind.pinch_end, self.mid.x, self.mid.y, 0, 0, 1))
+            self.state = _State.wait_up
             return out^
-        if self.state == _WAIT_UP:
+        if self.state == _State.wait_up:
             return out^
-        if self.state == _IDLE:
-            self.state = _DOWN
+        if self.state == _State.idle:
+            self.state = _State.down
             self.t0 = now_ms
             self.start = p
             self.last = p
             if self.pending and _dist(p, self.pending_at) <= self.config.slop * 3:
-                self.second = True  # within the window (else _flush has sent the TAP) and near the first tap
+                self.second = True  # within the window (else _flush has sent the GestureKind.tap) and near the first tap
             elif self.pending:
                 self.pending = False
-                out.append(GestureEvent(TAP, self.pending_at.x, self.pending_at.y, 0, 0, 1))
+                out.append(GestureEvent(GestureKind.tap, self.pending_at.x, self.pending_at.y, 0, 0, 1))
             return out^
         var moved = _dist(p, self.start)
-        if self.state == _DOWN:
+        if self.state == _State.down:
             if moved > self.config.slop:
-                self.state = _DRAGGING
-                out.append(GestureEvent(DRAG_START, self.start.x, self.start.y, 0, 0, 1))
-                out.append(GestureEvent(DRAG, p.x, p.y, p.x - self.start.x, p.y - self.start.y, 1))
+                self.state = _State.dragging
+                out.append(GestureEvent(GestureKind.drag_start, self.start.x, self.start.y, 0, 0, 1))
+                out.append(GestureEvent(GestureKind.drag, p.x, p.y, p.x - self.start.x, p.y - self.start.y, 1))
             elif now_ms - self.t0 >= self.config.long_ms:
-                self.state = _LONG
-                out.append(GestureEvent(LONG_PRESS, p.x, p.y, 0, 0, 1))
-        elif self.state == _DRAGGING:
+                self.state = _State.long
+                out.append(GestureEvent(GestureKind.long_press, p.x, p.y, 0, 0, 1))
+        elif self.state == _State.dragging:
             if p.x != self.last.x or p.y != self.last.y:
-                out.append(GestureEvent(DRAG, p.x, p.y, p.x - self.last.x, p.y - self.last.y, 1))
+                out.append(GestureEvent(GestureKind.drag, p.x, p.y, p.x - self.last.x, p.y - self.last.y, 1))
         self.last = p
         return out^

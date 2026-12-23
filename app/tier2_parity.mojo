@@ -6,7 +6,8 @@ heights are a polynomial of the corner indices, so only this repository's code i
 `tier2_parity_run` is exported for wasm64 (scripts/tier2_same.py)."""
 from game.terrain import TerrainField
 from game.decals import Decal, DecalMesh
-from game.trails import TrailSystem, TrailStyle, TRAIL_BLEND_ALPHA, TRAIL_BLEND_ADD
+from game.sprites import Blend
+from game.trails import TrailSystem, TrailStyle
 from ui.testing import STREAM_VALUES, ParityStream
 
 comptime TIER2_VALUES = 1 + 3 * STREAM_VALUES
@@ -56,9 +57,9 @@ def run() raises -> List[UInt64]:
         for i in range(len(d.verts)):
             dv.append(d.verts[i])
     var ts = TrailSystem()
-    var a = ts.add(TrailStyle(1.5, 0.07, 64, [0.6, 0.2, 0.0], [1.0, 0.7, 0.2, 1.0], [1.0, 0.4, 0.1, 0.7], [0.8, 0.2, 0.1, 0.0], TRAIL_BLEND_ALPHA))
-    var b = ts.add(TrailStyle(4.0, 0.2, 40, [0.5], [0.1, 0.5, 0.9, 0.9], [0.1, 0.4, 0.8, 0.6], [0.1, 0.3, 0.6, 0.2], TRAIL_BLEND_ADD, True))
-    var c = ts.add(TrailStyle(0.9, 0.03, 128, [0.3, 0.1], [0.9, 0.9, 0.9, 0.8], [0.6, 0.6, 0.9, 0.5], [0.2, 0.2, 0.9, 0.0], TRAIL_BLEND_ALPHA))
+    var a = ts.add(TrailStyle(1.5, 0.07, 64, [0.6, 0.2, 0.0], [1.0, 0.7, 0.2, 1.0], [1.0, 0.4, 0.1, 0.7], [0.8, 0.2, 0.1, 0.0], Blend.alpha))
+    var b = ts.add(TrailStyle(4.0, 0.2, 40, [0.5], [0.1, 0.5, 0.9, 0.9], [0.1, 0.4, 0.8, 0.6], [0.1, 0.3, 0.6, 0.2], Blend.add, True))
+    var c = ts.add(TrailStyle(0.9, 0.03, 128, [0.3, 0.1], [0.9, 0.9, 0.9, 0.8], [0.6, 0.6, 0.9, 0.5], [0.2, 0.2, 0.9, 0.0], Blend.alpha))
     var rec = List[Float32]()
     for i in range(240):
         var t = Float64(i) / 60.0
