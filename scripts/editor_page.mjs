@@ -76,12 +76,19 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
     const err = await js(`(() => { try { window.game.console(${JSON.stringify(text)}); return ''; } catch (e) { return String(e.message || e); } })()`);
     if (err) problems.push(`\`${text}\` refused: ${err}`);
   };
-  // `points`: [x, y] or [x, y, finger]. With a second finger down, touchEnd names the ones that lift; [] lifts all. `at`: the
-  // event's time in seconds, for a flick as fast on a slow machine. A list goes on moving after a finger only when the finger's
-  // number is below 32 (Chrome measures no speed for the others), so not after `drag`
-  const touch = (type, points, at) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, finger], i) => ({ x, y, id: finger ?? 40 + i, radiusX: 1, radiusY: 1, force: 1 })), ...(at ? { timestamp: at } : {}) });
-  /** The mouse: `type` is mouseMoved, mousePressed, mouseReleased or mouseWheel. */
-  const point = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...(/ed$/.test(type) && type !== 'mouseMoved' ? { button: 'left', clickCount: 1 } : {}), ...more });
+  // `points`: [x, y], [x, y, finger] or [x, y, finger, radius]; a thumb's radius is about 15 px. With a second finger down,
+  // touchEnd names the ones that lift; [] lifts all. `at`: the event's time in seconds, for a flick as fast on a slow machine.
+  // A list goes on moving after a finger only when the finger's number is below 32 (Chrome measures no speed for the others),
+  // so not after `drag`
+  const touch = (type, points, at) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, finger, r = 1], i) => ({ x, y, id: finger ?? 40 + i, radiusX: r, radiusY: r, force: 1 })), ...(at ? { timestamp: at } : {}) });
+  /** The mouse: `type` is mouseMoved, mousePressed, mouseReleased or mouseWheel. A move names the button that is held, as a real
+   *  one does: without it Chrome takes the button for lifted, and what had captured the mouse loses it. */
+  let button = null;
+  const point = (type, x, y, more = {}) => {
+    const now = more.button ?? 'left', held = type === 'mouseMoved' && button ? { button, buttons: button === 'left' ? 1 : 2 } : {};
+    if (type === 'mousePressed') button = now; else if (type === 'mouseReleased') button = null;
+    return send('Input.dispatchMouseEvent', { type, x, y, ...held, ...(/(Pressed|Released)$/.test(type) ? { button: now, clickCount: 1 } : {}), ...more });
+  };
   const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await step(); await touch('touchEnd', []); await step(25); };
   const drag = async (from, to, frames = 12) => {
     await touch('touchStart', [from]); await step();
@@ -98,5 +105,10 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
     if (!(await js(FREEZE))) { problems.push(`pixel ${x} ${y}: capture never completed`); return null; }
     return js(`(() => { const c = document.getElementById('still'), d = c.getContext('2d').getImageData(${Math.round(x * density)}, ${Math.round(y * density)}, 1, 1).data; c.remove(); return [d[0], d[1], d[2]]; })()`);
   };
-  return { js, send, step, state, line, tap, drag, shot, pixel, touch, point, sleep, resize, locks, problems, close, density };
+  const seen = async (x, y) => { // [r, g, b] of the window at a point, as a person sees it: with the page's HTML
+    if (!(await js(FREEZE))) { problems.push(`seen ${x} ${y}: capture never completed`); return null; }
+    const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } });
+    return js(`(async () => { document.getElementById('still').remove(); const c = new OffscreenCanvas(1, 1).getContext('2d'); c.drawImage(await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob()), 0, 0); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); })()`);
+  };
+  return { js, send, step, state, line, tap, drag, shot, pixel, seen, touch, point, sleep, resize, locks, problems, close, density };
 }

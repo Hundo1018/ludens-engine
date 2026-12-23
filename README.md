@@ -161,7 +161,7 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
    - `ui/` imports the standard library, `wgpu` and itself. It never imports engine packages, `app/` or `editor/`,
      so it can be split out as a library unchanged.
    - `editor/` and `ui/` hold Mojo (and Markdown) only: no TS, JS, HTML or CSS. The one exception is `editor/web/`
-     (`.mjs`, `.css`): the editor's panels, HTML over the canvas that acts by sending command lines
+     (`.mjs`, `.css`): the editor's panels, HTML over the canvas that acts by sending lines to the module
      ([docs/editor-web.md](docs/editor-web.md) "Panels are HTML").
    - Game-specific UI (HUD, menu flow, gamepad navigation, styling) is written by the game's author in `app/` on top
      of `ui/`. This repo provides `ui/` and the sample game's demo HUD.
@@ -671,7 +671,8 @@ and an `event` header hit at ticks 61 and 129 on native and wasm64). Not done: t
 data the editor edits and checks, and nothing runs one during play yet.
 
 The look (#10): every page is drawn after the A2 design at 844×390. `editor/skin.mojo` holds its colours and sizes,
-`editor/icons.mojo` its 83 icons (`assets/icon/editor_icons.json`, drawn by `scripts/assets/make_editor_icons.py`), and
+`editor/icons.mojo` its 83 icons (`assets/icon/editor_icons.json`; `scripts/assets/make_editor_icons.py` writes them for the
+module and, as `editor/web/icons.mjs`, for the page), and
 `ui/` got what it lacked: rounded rectangles, buttons with an icon, a label and a note (`Ui.face`), one line of text cut
 with …, smooth lines at any angle, and layers, so a menu covers the text under it. Corners have one radius, 4 dp, and
 only a box that stands alone has them (a button that does one thing, a menu, a node); what fills a bar, a list or a grid
@@ -683,8 +684,8 @@ one by one (`editor/line_fields.mojo`), staying open between edits; a line nobod
 `scripts/editor_look.mjs` walks the pages of `scripts/editor_tour.txt` in headless Chrome on the hall of
 `scripts/editor_hall.py` (413 bodies, 20 materials) and takes a picture of each.
 
-The 屬性 tab is HTML over the canvas (`editor/web/`), and the other panels follow; that and `?scenefile=` are in
-[docs/editor-web.md](docs/editor-web.md).
+The bars of buttons and the 屬性 tab are HTML over the canvas (`editor/web/`), and the other panels follow; that and
+`?scenefile=` are in [docs/editor-web.md](docs/editor-web.md).
 
 ## Build and run
 

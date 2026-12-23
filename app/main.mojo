@@ -227,6 +227,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var game_format: UInt32
     var ui_stress: Int  # > 0: that many ui/ buttons drawn over the HUD every frame (`app_ui_stress`, ?selftest=uicount)
     var perf_shown: Bool  # F3: the frame-time overlay (app/perf_overlay.mojo) is drawn over the HUD
+    var perf_rect: Rect  # where it was drawn last
     var perf_key_was: Bool
     var overlay_key_was: Bool  # the overlay key (F2) was down at the last draw: `toggle` is its rising edge as drawn
     var export_file: String  # a file the game asked the host to save and the host has not taken yet (app_take_export)
@@ -365,6 +366,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.export_file = String()
         self.overlay_key_was = False
         self.perf_shown = False
+        self.perf_rect = Rect(0, 0, 0, 0)
         self.ui_stress = 0
         self.perf_key_was = False
         self.console = Console()
@@ -508,6 +510,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.export_file = move.export_file^
         self.overlay_key_was = move.overlay_key_was
         self.perf_shown = move.perf_shown
+        self.perf_rect = move.perf_rect
         self.ui_stress = move.ui_stress
         self.perf_key_was = move.perf_key_was
         self.console = move.console^
@@ -1154,11 +1157,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         return CONSOLE_LINE * Float32(len(self.console.lines) + 1) + 12 if self.console.open else Float32(0)
 
     def page_panel(self, game: String) -> String:
-        """What the page draws over the canvas: `game` (GameMode.page_panel) and how much of the window's top the console
-        covers. "" when there is nothing to draw, and under a screen of the shell's own, which the page's HTML would hide."""
+        """What the page draws over the canvas: `game` (GameMode.page_panel), how much of the window's top the console covers,
+        and where the frame times (F3) lie, which the page's HTML lets through. "" when there is nothing to draw, and under a
+        screen of the shell's own, which that HTML would hide."""
         if not game or self.photo.active or self.licenses.is_open or self.consent.is_open:
             return String()
-        return String('{"above":') + String(self._console_height()) + ',"panel":' + game + "}"
+        ref r = self.perf_rect
+        var dim = String("[") + String(r.x) + "," + String(r.y) + "," + String(r.w) + "," + String(r.h) + "]" if self.perf_shown else String("null")
+        return String('{"above":') + String(self._console_height()) + ',"dim":' + dim + ',"panel":' + game + "}"
 
     def _console_list(self, width: Float32) -> DrawList:
         """The console panel: its last lines and the line being typed, across the top of the frame."""
@@ -1326,6 +1332,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             if self.perf_shown:
                 self._count_memory()
                 var pl = perf_overlay(self.stats, 8.0, 8.0, self.memory.lines())
+                self.perf_rect = pl.cmds[0].rect()  # its ground
                 for i in range(pl.count()):
                     list.cmds.append(pl.cmds[i].copy())
             self.hud.value().set(list, Float32(self.width), Float32(self.height))

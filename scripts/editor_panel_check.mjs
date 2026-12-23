@@ -1,21 +1,25 @@
-// The editor's 屬性 tab, HTML drawn by the page (editor/web/panel.mjs, docs/editor-web.md), used with real touches and keys in
-// headless Chrome on the hall of 413 bodies.
+// The parts of the editor that the page draws in HTML (editor/web/panel.mjs, docs/editor-web.md): the bars and the 屬性 tab.
+// Used with real touches and keys in headless Chrome on the hall of 413 bodies.
 //
 //   node scripts/editor_panel_check.mjs <chrome> <base url of build/editor-web> [<out-dir for pictures>]
 //
-// Exit 0 = every check passed. The parts run side by side, each in its own Chrome:
+// Exit 0 = every check passed. The parts run side by side, each in its own Chrome; PARTS=bars,sizes runs only those:
 //   taps    every row of tests/data/editor_props_taps.txt: the tap sends that row's lines and no others. A second page gets
 //           only the lines, and its scene hash is the same after every row
-//   sizes   window sizes from 568 x 320 up, the tools at the right, larger text, a wider font, long names and numbers: each
-//           control is at least 48 dp, inside the panel and on no other; no name or number is cut. Corners, gaps and texts
-//           are those of the module's own pages (editor/skin.mojo)
+//   bars    every step of tests/data/editor_bars_taps.txt, recorded when the module still drew the bars, changes the same
+//   sizes   window sizes from 568 x 320 up, the tools at the right, a camera cut-out, larger text, a wider font, long names and
+//           numbers: each control is at least 48 dp, inside the window or the panel and on no other; no name or number is cut.
+//           Corners, gaps and texts are those of the module's own pages (editor/skin.mojo)
 //   hands   a menu over the panel, fingers that roll, scroll or come in twos, Ctrl+Z after a tap, what is off while playing,
 //           the scene's selection box, ms per frame, 4200 taps in one session
+//   tools   the same for the bars: fingers that slide off one, onto one or from one into the scene, two hands, a button that
+//           is another one by the time the finger lifts, what is off, what a screen reader is told, ms per frame while playing
+//   frames  what one press opens and closes comes and goes in one frame
 //   glide   the list after a flick: a finger that stops it presses nothing. Pulled while another finger turns the camera.
 //           It stays put when a material comes back
-//   mouse   the same page on a computer: what it lights, what counts as a click, the scroll bar, the shell's console and photo
-//           mode over the panel, what a screen reader is told, forced colours
-//   broken  a panel script or style sheet that does not load: the page says so
+//   mouse   the same page on a computer: what it lights, what counts as a click, the scroll bar, the shell's own screens over
+//           the panel (console, photo mode, licences, consent), what a screen reader is told, forced colours
+//   broken  a script or style sheet of the panel that does not load: the page says so
 import { mkdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
 
@@ -29,14 +33,19 @@ const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`  [${
 const CELLS = ['x', 'y', 'z', '質量', '摩擦', '彈性', '重力', '線性阻尼', '角阻尼', '紅', '綠', '藍', '粗糙度', '金屬度', '貼圖層'];
 const OTHERS = { 減少: '.bar .sq:first-child', 增加: '.bar .now + .sq', 步距: '.bar .step', 靜態: '.kind button:first-child', 動態: '.kind button:last-child',
   上一個材質: '.use .sq:first-child', 下一個材質: '.use .sq:last-child', 新增: '.acts button:nth-child(1)', 材質種類: '.acts button:nth-child(2)', 刪除: '.acts button:nth-child(3)' };
+// a button of the bars, by the name a person sees, or where only an icon shows the one a screen reader says; the text of the
+// status chip changes: `status`
+const button = (bar, name) => `[...document.querySelectorAll('.${bar} button')].find((b) => b.getClientRects().length && ${name === 'status' ? "b.classList.contains('chip')" : `(b.textContent || b.getAttribute('aria-label')) === ${JSON.stringify(name)}`})`;
 const find = (name) => (CELLS.includes(name) ? `[...document.querySelectorAll('.props .list button.cell')][${CELLS.indexOf(name)}]` : `document.querySelector('.props ${OTHERS[name]}')`);
+
+const BODY = [378, 262]; // where body 396 is, in a window of 844 x 390
 
 /** The hall with the 屬性 tab up on body 396; `query` adds to the address. */
 async function open({ query = '', ...size } = {}) {
   const p = await openPage({ chrome, url: `${base}/index.html?offscreen&manual&nomusic&scenefile=hall.scene${query}`, density: 2, draw: false, ...size });
   for (let i = 0; i < 100 && (await p.state()).bodies.length < 400; i++) { await p.step(); await p.sleep(50); }
   await p.line('deselect 396');
-  await p.tap(378, 262); // a tap on it opens the tab
+  await p.tap(...BODY); // opens the tab
   await p.step(3);
   const lines = async () => (await p.state()).journal.filter((l) => !/^tick /.test(l));
   /** Taps a control where it is, scrolled into the list's view first; false: it is not on the page. */
@@ -72,6 +81,65 @@ async function taps() {
   }
   check(`taps: ${rows} rows, ${sent} lines, the scene hash after each as from the lines alone`, bad === 0, (await page.state()).hash);
   done('taps', page); done('taps', plain);
+}
+
+const BARS = ['tools', 'top', 'tabs', 'close', 'shapes'];
+const KEYS = ['tool', 'asset', 'panel', 'tab', 'mirror', 'strip', 'strip_hidden', 'frozen', 'filter_open', 'heat_open', 'help_open', 'merge_open', 'graph_open', 'sheet_open', 'table_open',
+  'check_open', 'table_mode', 'sheet_mode', 'sheet_doc', 'sheet_lines', 'dialogue_lines', 'graph_mode', 'graph_nodes', 'graph_edges', 'text_wants', 'pop']; // of state().ui
+/** What a step changed, as tests/data/editor_bars_taps.txt writes it; `a`, `b`: state() before and after. */
+function changes(a, b) {
+  const values = (s) => ({ playing: s.playing, undo: s.can_undo, redo: s.can_redo, sel: s.selection.length, ...Object.fromEntries(KEYS.map((k) => [k, s.ui[k]])) });
+  const was = values(a), is = values(b), lines = (s) => s.journal.filter((l) => !/^tick /.test(l)), out = Object.keys(is).filter((k) => was[k] !== is[k]).map((k) => `${k} ${is[k]}`);
+  out.push(...lines(b).slice(lines(a).length).map((l) => `"${l}"`));
+  if (JSON.stringify(a.ui.clicks) !== JSON.stringify(b.ui.clicks)) out.push(`(${b.ui.clicks.at(-1)})`);
+  if (!b.playing && a.hash !== b.hash) out.push(`#${b.hash.slice(-6)}`);
+  if (a.refused !== b.refused) out.push(`REFUSED ${b.messages.at(-1)}`);
+  return out.join(', ');
+}
+
+async function bars() {
+  const p = await open(), mid = ([x, y, w, h]) => [(x + w / 2) / p.density, (y + h / 2) / p.density];
+  let was = await p.state(), rows = 0, bad = 0;
+  for (const row of readFileSync(new URL('tests/data/editor_bars_taps.txt', root), 'utf8').split('\n')) {
+    if (!row || row[0] === '#') continue;
+    rows++;
+    const cut = row.search(/ =( |$)/), step = row.slice(0, cut), want = row.slice(cut + 3), [verb, ...rest] = step.split(' '), what = rest.join(' ');
+    let at = null; // where the tap goes; null for a step without one
+    if (BARS.includes(verb)) at = await p.js(`(() => { const r = ${button(verb, what)}?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : false; })()`);
+    else if (verb === 'menu') at = mid(was.ui.menu.find((m) => m[0] === what)[1]);
+    else if (/_rows$/.test(verb)) at = mid(was.ui.rects[verb][what]);
+    else if (verb === 'scene') at = rest.map(Number);
+    else if (verb === 'size') await p.fit(...rest.map(Number));
+    else if (verb === '>') await p.line(what);
+    else if (verb === 'wait-pick') await p.js(`window.showOpenFilePicker = () => new Promise((_, no) => { window.cancelPick = () => no(new DOMException('', 'AbortError')); }); 1`);
+    else if (verb === 'cancel-pick') { await p.js('window.cancelPick(); 1'); await p.sleep(50); }
+    if (at) await p.tapAt(...at);
+    await p.step(3);
+    const is = await p.state(), got = at === false ? 'no such button' : changes(was, is);
+    was = is;
+    if (got !== want) {
+      check(`bars: row ${rows} \`${step}\``, false, `${got}, not ${want}`);
+      if (++bad > 3) break; // one that went wrong takes the next ones with it
+    }
+  }
+  check(`bars: ${rows} steps change what they changed when the module drew the bars`, bad === 0, was.hash);
+  done('bars', p);
+}
+
+/** The page's own CPU ms for one run of `body` (JavaScript), whatever else the machine does. Chrome runs a new
+ *  wasm module 3 to 4 times slower until it has optimized what is called often, and on a busy machine that takes a while: up to
+ *  40 batches of 250 runs, until one costs at most `limit`; else the least. */
+async function cost(p, body, limit) {
+  await p.send('Performance.enable', { timeDomain: 'threadTicks' });
+  const busy = async () => (await p.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
+  let least = Infinity;
+  for (let k = 0; k < 40 && least > limit; k++) {
+    if (k) await p.sleep(250);
+    const t = await busy();
+    await p.js(`(() => { for (let i = 0; i < 250; i++) { ${body} } })()`);
+    least = Math.min(least, (await busy() - t) / 250);
+  }
+  return least;
 }
 
 // What is wrong with the panel as it stands: a list of messages
@@ -123,9 +191,40 @@ const SHAPE = `(() => {
   return out;
 })()`;
 
+// The same two for the bars, in one
+const BARS_LAYOUT = `(() => {
+  const root = document.querySelector('.panel'), out = [], dp = parseFloat(getComputedStyle(root).getPropertyValue('--dp'));
+  const seen = (e) => e.getClientRects().length > 0, box = (e) => e.getBoundingClientRect(), props = root.querySelector('.props');
+  const all = [...root.querySelectorAll('.buttons button')].filter(seen).map((e) => ({ e, r: box(e), n: e.getAttribute('aria-label') ?? e.textContent }));
+  const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+  if (!all.some(({ n }) => n === '試玩' || n === '停止')) out.push('no 試玩');
+  all.forEach(({ e, r, n }, i) => {
+    if (r.width < 48 * dp - 0.5 || r.height < 48 * dp - 0.5) out.push(n + ' is ' + Math.round(r.width / dp) + ' x ' + Math.round(r.height / dp) + ' dp');
+    if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) out.push(n + ' leaves the window');
+    for (const o of all.slice(i + 1)) if (meet(r, o.r)) out.push(n + ' lies on ' + o.n);
+    if (seen(props) && meet(r, box(props))) out.push(n + ' lies on the panel');
+    const on = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    if (e.disabled ? on?.tagName !== 'CANVAS' : on?.closest('button') !== e) out.push(n + ' is covered'); // one that is off lets the finger through
+    if (!e.querySelector('svg')?.childElementCount) out.push(n + ' has no icon');
+    const cut = SAFE, icon = box(e.querySelector('svg')), word = e.querySelector('span'), corner = getComputedStyle(e).borderRadius;
+    if (icon.left < cut[0] || icon.right > innerWidth - cut[2] || icon.bottom > innerHeight - cut[3]) out.push('the icon of ' + n + ' is behind the cut-out');
+    if (corner !== (/^(primary|stop)$/.test(e.dataset.tone) ? 4 * dp + 'px' : '0px')) out.push(n + ' has a corner of ' + corner);
+    for (const line of [...e.querySelectorAll('i')].filter(seen).map(box)) // one at each side of the status, as high up as its icon
+      if (line.height < 16 * dp || Math.abs(line.top + line.bottom - icon.top - icon.bottom) > 2 * dp) out.push('a line beside ' + n + ' goes from ' + Math.round(line.top / dp) + ' to ' + Math.round(line.bottom / dp) + ' dp');
+    if (!word) return;
+    const range = document.createRange();
+    range.selectNodeContents(word);
+    const w = box(range), size = parseFloat(getComputedStyle(word).fontSize) / dp;
+    if (w.left < r.left + 0.5 || w.right > r.right - 0.5 || w.bottom > r.bottom + 0.5 || meet(w, icon)) out.push('cut: ' + n);
+    if (size < 11) out.push(n + ' is written in ' + size.toFixed(1) + ' dp');
+    if (/[。，？！]|[\\u4e00-\\u9fff]{6}/.test(n)) out.push('a sentence: ' + n);
+  });
+  return out;
+})()`;
+
 async function sizes() {
-  const run = async (label, { mirror, list, ...page }) => {
-    const p = await open(page);
+  const run = async (label, { mirror, safe = [0, 0, 0, 0], list, ...page }) => {
+    const p = await open({ ...page, query: `${page.query ?? ''}&safe=${safe}` });
     if (mirror) { // 更多 > 工具列放右邊
       const s = await p.state(), m = s.ui.rects.top[3];
       await p.tapAt((m[0] + m[2] / 2) / p.density, (m[1] + m[3] / 2) / p.density);
@@ -157,15 +256,49 @@ async function sizes() {
       await look('playing');
       await p.line('stop');
       check(`sizes: ${label}${w} x ${h}`, wrong.length === 0, wrong.slice(0, 6).join('; '));
+      // the bars, in every state that has other buttons
+      const odd = [];
+      let count = 0;
+      const bars = async (what, ...lines) => {
+        for (const l of lines) { await p.js(`game.pageLine(${JSON.stringify(l)})`); await p.step(3); }
+        for (const t of await p.js(BARS_LAYOUT.replace('SAFE', JSON.stringify(safe)))) odd.push(`${what}: ${t}`);
+        count++;
+      };
+      await bars('屬性', 'select 396');
+      await bars('顯示與鎖定', 'press filter');
+      await bars('問題', 'press checks');
+      await bars('playing with a panel', 'press play');
+      await bars('playing, frozen', 'press close', 'press pause');
+      await bars('the scene alone', 'press stop', 'deselect');
+      await bars('畫筆', 'press box');
+      await bars('something to undo and a problem', 'press select', 'add_box 0 9 0 0.5 0.5 0.5 1', 'sheet_insert 0 event 0', 'sheet_insert 1 do remove @9999');
+      for (const page of ['事件表', '對話', '節點圖', '資料表']) {
+        await p.js(`game.pageLine('press more')`);
+        await p.step(3);
+        const { ui } = await p.state(), item = ui.menu.find((r) => r[0] === page)?.[1] ?? [0, 0, 0, 0];
+        await p.tapAt((item[0] + item[2] / 2) / p.density, (item[1] + item[3] / 2) / p.density);
+        await bars(page);
+        await bars(`${page}, playing`, 'press play');
+        await bars(`${page}, stopped`, 'press stop');
+      }
+      await p.line('undo');
+      await p.line('undo');
+      await p.line('undo');
+      await bars('back to the scene', 'press close');
+      await p.fit(844, 390);
+      await p.tapAt(...BODY); // 屬性 opens again, for the next size
+      await p.step(3);
+      check(`sizes: ${label}${w} x ${h}, the bars in ${count} states`, odd.length === 0, odd.slice(0, 6).join('; '));
       if (outDir) { await p.line('select 396'); await p.step(3); await p.shot(`${outDir}/panel_${label.replace(/\W+/g, '_')}${w}x${h}.png`); }
     }
     done(`sizes ${label}`, p);
   };
   await run('', { list: [[844, 390], [915, 412], [800, 360], [800, 280], [568, 320], [1280, 720]] });
   await run('tools at the right, ', { mirror: true, list: [[844, 390], [568, 320]] });
+  await run('a camera cut-out at both sides, ', { safe: [47, 0, 47, 21], list: [[844, 390], [780, 360]] });
   await run('text at 130 %, ', { query: '&textscale=1.3', list: [[844, 390], [568, 320]] });
   await run('text at 200 %, ', { query: '&textscale=2', list: [[844, 390]] });
-  await run('a font with wide digits, ', { style: '.props { font-family: "DejaVu Sans", monospace !important; }', query: '&textscale=1.3', density: 1, list: [[844, 390], [568, 320]] });
+  await run('a font with wide digits, ', { style: '.panel { font-family: "DejaVu Sans", monospace !important; }', query: '&textscale=1.3', density: 1, list: [[844, 390], [568, 320]] });
 }
 
 async function hands() {
@@ -180,7 +313,7 @@ async function hands() {
   };
   let o = await over();
   check('menu: 更多 reaches over the panel, which stays up around it', o.open && o.m[0] + o.m[2] > o.r[0] + 20 && o.up && o.under === 'CANVAS', JSON.stringify(o));
-  const clip = await p.js(`(() => { const c = getComputedStyle(document.querySelector('.props')).clipPath; return c; })()`);
+  const clip = await p.js(`getComputedStyle(document.querySelector('.panel')).clipPath`);
   check('menu: the panel leaves it free, round corners too', /^path\(evenodd.* a /i.test(clip), clip.slice(0, 160));
   // a tap on + beside the menu
   const plus = await p.js(`(() => { const r = ${find('增加')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -268,11 +401,7 @@ async function hands() {
   // ms per frame with every body selected: laying the tab out in the module is gone, asking and updating is what is left
   await p.js(`(() => { for (const h of game.state().bodies) game.console('select ' + h + ' add'); })()`);
   await p.step(3);
-  await p.send('Performance.enable', { timeDomain: 'threadTicks' }); // the page's own CPU time, whatever else the machine does
-  const busy = async () => (await p.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
-  const t = await busy();
-  await p.js(`(() => { for (let i = 0; i < 500; i++) window.shell.panel.poll(); })()`);
-  const ms = (await busy() - t) / 500;
+  const ms = await cost(p, 'window.shell.panel.poll();', 0.5);
   check('cost: the panel takes at most 0.5 ms per frame with every body selected', ms > 0 && ms <= 0.5, `${ms.toFixed(3)} ms, ${(await p.state()).selection.length} bodies`);
   // a long session: more taps than the shell's console keeps lines (4096, game/console.mojo)
   await p.line('select 396');
@@ -282,6 +411,256 @@ async function hands() {
   await p.tapAt(...plus);
   check('long: a tap on + counts after 4200 others', many > 4200 && (await journal()) === n1 + 1, `${many} lines, then ${(await journal()) - n1} more`);
   done('hands', p);
+}
+
+async function tools() { // fingers on the bars
+  const p = await open(), scene = [300, 330]; // on the scene, on no body
+  const at = (bar, name) => p.js(`(() => { const r = ${button(bar, name)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const now = async () => { const s = await p.state(); return { tool: s.ui.tool, tab: s.ui.tab, playing: s.playing, pop: s.ui.pop, cam: s.touch.cam.join(), all: JSON.stringify([s.ui.tool, s.playing, s.selection, s.journal.length, s.ui.clicks, s.touch.cam, s.ui.pop, s.refused]) }; };
+  const slide = async (...points) => { // one finger along these points
+    await p.touch('touchStart', [points[0]]);
+    await p.step();
+    for (let i = 1; i < points.length; i++) for (let k = 1; k <= 5; k++) { await p.touch('touchMove', [points[i].map((v, a) => points[i - 1][a] + (v - points[i - 1][a]) * k / 5)]); await p.step(); }
+    await p.touch('touchEnd', []);
+    await p.step(25);
+  };
+  const [select, brush, box, undo, redo, play] = await Promise.all(['選取', '畫筆', '框選', '復原', '重做', '試玩'].map((n) => at('tools', n)));
+  const lit = (name) => p.js(`getComputedStyle(${button('tools', name)}).backgroundImage !== 'none'`);
+  let was = await now();
+  await slide(brush, [brush[0] + 150, brush[1] + 60]);
+  let is = await now();
+  check('fingers: one that slides off 畫筆 presses nothing and leaves the camera', is.all === was.all, `${was.all}, then ${is.all}`);
+  await slide(play, scene, [scene[0] + 90, scene[1]]);
+  is = await now();
+  check('fingers: nor does one that goes on from 試玩 over the scene', is.all === was.all, is.all);
+  await slide(brush, box);
+  check('fingers: nor one that goes from 畫筆 to 框選', (await now()).all === was.all, (await now()).all);
+  await slide(brush, scene, brush);
+  is = await now();
+  check('fingers: one that comes back to 畫筆 does', is.tool === 1 && is.cam === was.cam, `tool ${is.tool}`);
+  await slide([brush[0] - 14, brush[1] - 10], [brush[0] + 14, brush[1] + 10]);
+  await slide([box[0] - 14, box[1] - 10], [box[0] + 14, box[1] + 10]);
+  is = await now();
+  check('fingers: rolling 28 px on a button is a tap', is.tool === 2 && is.cam === was.cam, `tool ${is.tool}`);
+  await p.tapAt(...select);
+  was = await now();
+  await slide(scene, [200, 300], brush);
+  is = await now();
+  check('fingers: one that comes from the scene onto 畫筆 turns the camera and presses nothing', is.cam !== was.cam && is.tool === 0, `tool ${is.tool}, camera ${was.cam} to ${is.cam}`);
+  // two hands
+  const list = await at('tabs', '物件');
+  was = await now();
+  await p.touch('touchStart', [[...scene, 1]]);
+  for (let i = 1; i <= 5; i++) { await p.touch('touchMove', [[scene[0] - 8 * i, scene[1], 1]]); await p.step(); }
+  const half = await now();
+  await p.touch('touchStart', [[scene[0] - 40, scene[1], 1], [...list, 2]]);
+  await p.step();
+  await p.touch('touchEnd', [[...list, 2]]);
+  await p.step(3);
+  const both = await now();
+  for (let i = 1; i <= 5; i++) { await p.touch('touchMove', [[scene[0] - 40 - 8 * i, scene[1], 1]]); await p.step(); }
+  await p.touch('touchEnd', []);
+  await p.step(25);
+  is = await now();
+  check('fingers: 物件 counts while another finger turns the camera, which goes on turning', was.cam !== half.cam && half.tab === 0 && both.tab === 1 && is.cam !== both.cam, `tabs ${[was, half, both, is].map((s) => s.tab)}, cameras ${[was, half, both, is].map((s) => s.cam)}`);
+  await p.tapAt(...await at('tabs', '屬性'));
+  await p.touch('touchStart', [[...select, 1]]);
+  await p.touch('touchStart', [[...select, 1], [...brush, 2]]);
+  const two = [await lit('選取'), await lit('畫筆')];
+  await p.touch('touchEnd', [[...select, 1]]);
+  await p.step(3);
+  const first = (await now()).tool;
+  await p.touch('touchEnd', []);
+  await p.step(25);
+  is = await now();
+  check('fingers: two on two buttons press both, as each lifts', `${two}` === 'true,true' && first === 0 && is.tool === 1 && !(await lit('選取')) && !(await lit('畫筆')), `lit ${two}, tools ${first}, ${is.tool}`);
+  await p.tapAt(...select);
+  await p.touch('touchStart', [[box[0] - 10, box[1], 1], [box[0] + 10, box[1], 2]]);
+  await p.step();
+  await p.touch('touchEnd', [[box[0] - 10, box[1], 1]]);
+  await p.step(3);
+  await p.touch('touchEnd', []);
+  await p.step(25);
+  check('fingers: two on 框選 press it once', (await now()).tool === 2, `tool ${(await now()).tool}`);
+  await p.tapAt(...select);
+  // a button that has become another one when the finger on it lifts: 暫停 in the 事件表, where 事件 is once play has stopped
+  await p.js(`game.pageLine('press more')`);
+  await p.step(3);
+  const row = (await p.state()).ui.menu.find((m) => m[0] === '事件表')[1].map((v) => v / p.density);
+  await p.tapAt(row[0] + row[2] / 2, row[1] + row[3] / 2);
+  await p.js(`game.pageLine('press play')`);
+  await p.step(3);
+  const [pause, stop] = [await at('tools', '暫停'), await at('tools', '停止')], lines = async () => (await p.lines()).length;
+  await p.touch('touchStart', [[...pause, 1]]);
+  await p.step();
+  await p.touch('touchStart', [[...pause, 1], [...stop, 2]]);
+  await p.step();
+  await p.touch('touchEnd', [[...stop, 2]]);
+  await p.step(3);
+  const [there, since, still] = [await p.js(`document.elementFromPoint(${pause}).closest('button').textContent`), await lines(), (await now()).playing];
+  await p.touch('touchEnd', []);
+  await p.step(25);
+  check('fingers: one still on 暫停 when play stops does not press 事件, which is there now', there === '事件' && !still && (await lines()) === since, `${there}, playing ${still}, ${(await lines()) - since} new lines: ${(await p.lines()).slice(since)}`);
+  await p.line('select 396');
+  for (const id of ['close', 'checks', 'checks']) { await p.js(`game.pageLine('press ${id}')`); await p.step(3); } // 問題 and back to the tabs
+  // what lights up
+  await p.touch('touchStart', [brush]);
+  const light = [await lit('畫筆')];
+  await p.touch('touchMove', [[brush[0] + 150, brush[1]]]);
+  await p.sleep(50);
+  light.push(await lit('畫筆'));
+  await p.touch('touchEnd', []);
+  await p.step(25);
+  check('fingers: a button is lit while one is on it and not once it slid off', `${light}` === 'true,false', `${light}`);
+  // what is off, and the bar between two buttons
+  was = await now();
+  const off = await p.js(`['復原', '重做'].map((n) => [...document.querySelectorAll('.tools button')].find((b) => b.textContent === n).disabled)`);
+  for (const to of [undo, redo, [redo[0], (undo[1] + redo[1]) / 2], [select[0], (select[1] + brush[1]) / 2]]) await p.tapAt(...to);
+  check('off: 復原 and 重做 with nothing to take back, and the bar between two buttons, do nothing', `${off}` === 'true,true' && (await now()).all === was.all, `${off}, ${(await now()).all}`);
+  await p.touch('touchStart', [undo]);
+  const dark = await lit('復原');
+  await p.touch('touchEnd', []);
+  await p.step(25);
+  check('off: nor do they light up', !dark);
+  // a thumb is wider than what is between two buttons: what lies under its middle gets it, also when that is the scene
+  await p.js(`(() => {
+    const canvas = document.querySelector('canvas'), name = (e) => e?.dataset.id ?? e?.getAttribute('aria-label') ?? (e?.textContent || e?.tagName);
+    const judge = (e, got) => { // the scene, the button that is lit, or nothing
+      const under = document.elementFromPoint(e.clientX, e.clientY), want = under === canvas ? canvas : under.closest('button');
+      thumbs.all++;
+      if (got !== want) thumbs.stray.push([Math.round(e.clientX), Math.round(e.clientY)] + ': ' + name(got) + ', not ' + name(want));
+    };
+    window.thumbs = { all: 0, stray: [] };
+    window.sift = (e) => { // the page lights a button; nothing comes to a press, and the module hears nothing
+      if (e.type === 'pointerdown' && e.target !== canvas) return;
+      e.stopImmediatePropagation();
+      if (e.type === 'pointerdown') judge(e, canvas);
+    };
+    window.sifted = (e) => judge(e, document.querySelector('.panel .held'));
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) addEventListener(type, sift, true);
+    addEventListener('pointerdown', sifted);
+  })()`);
+  for (let y = 3; y < 390; y += 9) {
+    let last;
+    for (let x = 3; x < 844; x += 9) { p.touch('touchStart', [[x, y, 1, 15]]); last = p.touch('touchEnd', []); }
+    await last;
+  }
+  const thumbs = await p.js(`(() => { for (const type of ['pointerdown', 'pointermove', 'pointerup']) removeEventListener(type, sift, true); removeEventListener('pointerdown', sifted); return thumbs; })()`);
+  check('fingers: a thumb presses what lies under its middle, in the whole window', thumbs.all === 43 * 94 && thumbs.stray.length === 0, `${thumbs.stray.length} of ${thumbs.all} went to another: ${thumbs.stray.slice(0, 3).join('; ')}`);
+  // a text field is open: a tap on a button that is off ends the edit, as one beside it does
+  const type = async (text) => { for (const c of text) for (const kind of ['keyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', { type: kind, key: c, code: `Key${c.toUpperCase()}`, windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0), ...(kind === 'keyDown' ? { text: c } : {}) }); await p.step(); } };
+  const spot = ([x, y, w, h]) => [(x + w / 2) / p.density, (y + h / 2) / p.density], wants = async () => (await p.state()).ui.text_wants;
+  await p.js(`game.pageLine('press more')`);
+  await p.step(3);
+  await p.tapAt(...spot((await p.state()).ui.menu.find((m) => m[0] === '對話')[1]));
+  await p.tapAt(...await at('tools', '對話')); // a new section
+  const field = spot((await p.state()).ui.rects.sheet_rows[0]), edits = [];
+  for (const text of ['kk', 'm']) {
+    await p.tapAt(...field);
+    edits.push(await wants());
+    await type(text);
+    await p.tapAt(...await at('tools', '重做'));
+    edits.push(await wants(), (await p.lines()).at(-1));
+  }
+  check('off: with a text field open, a tap on 重做 ends the edit, and the field opens again', `${edits}` === 'true,false,dialogue_replace 0 === s1kk,true,false,dialogue_replace 0 === s1kkm', `${edits}`);
+  await p.js(`while (game.state().can_undo) { game.console('undo'); game.step(1, false); }`);
+  for (const id of ['close', 'checks', 'checks']) { await p.js(`game.pageLine('press ${id}')`); await p.step(3); }
+  // beside an open menu
+  await p.tapAt(...await at('top', '更多'));
+  const menu = await now();
+  await p.tapAt(...play);
+  const shut = await now();
+  await p.tapAt(...await at('top', '更多'));
+  await p.tapAt(...await at('top', '更多'));
+  is = await now();
+  check('menu: a tap on 試玩 beside 更多 only closes it, and so does a second one on 更多', menu.pop !== 0 && shut.pop === 0 && !shut.playing && is.pop === 0, `${[menu, shut, is].map((s) => `${s.pop} ${s.playing}`)}`);
+  // the keyboard stays the scene's
+  await p.tapAt(...brush);
+  const focus = await p.js(`document.activeElement === document.body || document.activeElement.tagName === 'CANVAS'`);
+  await p.tapAt(...select);
+  await p.line('add_box 0 9 0 0.5 0.5 0.5 1');
+  was = await now();
+  await p.tapAt(...await at('tabs', '物件'));
+  await p.tapAt(...await at('tabs', '屬性'));
+  for (const [type, key, code, vk, modifiers] of [['rawKeyDown', 'Control', 'ControlLeft', 17, 2], ['rawKeyDown', 'z', 'KeyZ', 90, 2], ['keyUp', 'z', 'KeyZ', 90, 2], ['keyUp', 'Control', 'ControlLeft', 17, 0]]) {
+    await p.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, modifiers });
+    await p.step(2);
+  }
+  check('keys: a tapped button takes no keys, Ctrl+Z is still the undo', focus && (await p.lines()).at(-1) === 'undo', `${focus}, ${(await p.lines()).at(-1)}`);
+  // what a screen reader is told
+  const told = async () => p.js(`[...document.querySelectorAll('.buttons')].filter((e) => e.getClientRects().length).map((e) => e.getAttribute('role') + ' ' + e.getAttribute('aria-label') + ': ' + [...e.querySelectorAll('button')].filter((b) => b.getClientRects().length)
+    .map((b) => (b.getAttribute('role') === 'tab' ? 'tab ' : '') + (b.getAttribute('aria-label') ?? b.textContent) + ['aria-pressed', 'aria-selected', 'aria-expanded'].map((n) => (b.hasAttribute(n) ? ' ' + n.slice(5) + ' ' + b.getAttribute(n) : '')).join('') + (b.disabled ? ' off' : '')).join(', '))`);
+  const says = await told();
+  await p.line('play');
+  await p.step(3);
+  await p.tapAt(...await at('top', '暫停'));
+  const plays = (await told())[0].replace(/[\d.]+ ms/, 'N ms');
+  await p.line('stop');
+  await p.step(3);
+  const want = ['toolbar 編輯器: 顯示與鎖定 expanded false, 更多 expanded false, 未儲存 expanded false',
+    'toolbar 工具: 選取 pressed true, 畫筆 pressed false, 框選 pressed false, 復原 off, 重做, 試玩',
+    'tablist 分頁: tab 屬性 selected true, tab 物件 selected false, tab 素材 selected false', 'group 面板: 關閉'];
+  const wantPlays = 'toolbar 編輯器: 顯示與鎖定 expanded false, 更多 expanded false, 效能 暫停 N ms expanded false, 繼續';
+  check('told: the bars, their buttons, which is chosen, open or off', `${says}` === `${want}` && plays === wantPlays, [...says, plays].join(' | '));
+  // turned upright there is one page that asks to turn it back
+  await p.fit(390, 844);
+  const upright = await p.js(`document.querySelector('.panel').hidden`);
+  await p.fit(844, 390);
+  check('upright: no bar and no panel, and they come back', upright && !(await p.js(`document.querySelector('.panel').hidden`)));
+  await p.touch('touchStart', [play]);
+  await p.fit(390, 844);
+  await p.fit(844, 390);
+  const turned = await lit('試玩');
+  await p.touch('touchEnd', []);
+  await p.step(25);
+  check('upright: a finger on 試玩 while the phone turns there and back starts nothing', !turned && !(await now()).playing, `lit ${turned}, playing ${(await now()).playing}`);
+  // ms per frame while playing: the time in the status changes with every frame
+  await p.line('play');
+  await p.step(3);
+  await p.js(`(() => {
+    const real = game.pagePanel;
+    window.label = [...document.querySelectorAll('.chip span')].find((e) => e.getClientRects().length);
+    window.runs = window.changed = 0;
+    game.pagePanel = () => real().replace(/"[\\d.]+ ms"/, '"' + (10 + runs % 100 / 10).toFixed(1) + ' ms"');
+  })()`);
+  const ms = await cost(p, 'const was = label.textContent; runs++; window.shell.panel.poll(); label.getBoundingClientRect(); if (label.textContent !== was) changed++;', 0.5);
+  const [runs, changed] = await p.js('[runs, changed]');
+  check('cost: the bars take at most 0.5 ms per frame while playing', changed === runs && ms > 0 && ms <= 0.5, `${ms.toFixed(3)} ms, ${changed} of ${runs} frames changed the status`);
+  done('tools', p);
+}
+
+async function frames() { // the page shows the bars of the frame that the module has drawn, so both must be of one moment
+  const p = await open(), boxes = () => p.js(`[...document.querySelectorAll('.panel .ground, .panel button, .props')].filter((e) => e.getClientRects().length)
+    .map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.id ?? e.className, ...[r.x, r.y, r.width, r.height].map(Math.round)].join(' '); }).join(', ')`);
+  const press = (id) => () => p.js(`game.pageLine('press ${id}')`);
+  const row = (name) => async () => { // of the menu 更多, which this opens
+    await press('more')();
+    await p.step(3);
+    const [x, y, w, h] = (await p.state()).ui.menu.find((m) => m[0] === name)[1].map((v) => v / p.density);
+    await p.touch('touchStart', [[x + w / 2, y + h / 2]]);
+    await p.step();
+    await p.touch('touchEnd', []);
+  };
+  const wrong = [];
+  let steps = 0;
+  for (const [w, h] of [[844, 390], [800, 280]]) { // in the second 試玩 is in the top row
+    await p.fit(w, h);
+    await p.line('deselect');
+    await p.step(3);
+    for (const [what, act] of [['試玩', press('play')], ['停止', press('stop')], ['顯示與鎖定', press('filter')], ['closed again', press('filter')],
+      ['a tap on a body', async () => { await p.touch('touchStart', [[w / 2 + (BODY[0] - 422) * h / 390, h / 2 + (BODY[1] - 195) * h / 390]]); await p.step(); await p.touch('touchEnd', []); }],
+      ['問題', press('checks')], ['關閉', press('close')], ['工具列放右邊', row('工具列放右邊')], ['工具列放左邊', row('工具列放左邊')], ['隱藏形狀列', row('隱藏形狀列')], ['顯示形狀列', row('顯示形狀列')],
+      ['事件表', row('事件表')], ['試玩 in it', press('play')], ['停止 in it', press('stop')], ['back to the scene', press('to_scene')], ['資料表', row('資料表')], ['back from it', press('to_scene')]]) {
+      await act();
+      const seen = [await boxes()];
+      for (let i = 0; i < 6; i++) { await p.step(); seen.push(await boxes()); }
+      const turns = seen.filter((b, i) => i && b !== seen[i - 1]).length;
+      steps++;
+      if (turns !== 1) wrong.push(`${w} x ${h}, ${what}: ${turns}`);
+    }
+  }
+  check(`frames: ${steps} presses, each moves the bars and the panel once`, wrong.length === 0, wrong.join('; '));
+  done('frames', p);
 }
 
 async function glide() { // the list as a phone's browser scrolls it
@@ -374,35 +753,51 @@ async function glide() { // the list as a phone's browser scrolls it
 async function mouse() { // a computer's browser: a mouse, no touch screen
   const p = await open({ mouse: true, density: 1 });
   await p.fit(1280, 720);
+  await p.sleep(400); // the browser is done with a tap (the one that opened the panel) only a moment later; what the mouse is on is forgotten then
   const journal = async () => (await p.lines()).length, move = async (x, y) => { await p.point('mouseMoved', x, y); await p.step(2); };
   const at = (name) => p.js(`(() => { const r = ${find(name)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-  const [plus, x] = [await at('增加'), await at('x')], wrong = [...await p.js(LAYOUT.replace('CUT_OK', '"none-of-them"')), ...await p.js(SHAPE)];
+  const plus = await at('增加'), wrong = [...await p.js(LAYOUT.replace('CUT_OK', '"none-of-them"')), ...await p.js(SHAPE), ...await p.js(BARS_LAYOUT.replace('SAFE', '[0, 0, 0, 0]'))];
   check('mouse: 1280 x 720', wrong.length === 0, wrong.slice(0, 6).join('; '));
-  // from a tab (the module's) onto the panel (the page's): the tab is no longer under it
-  const tab = (await p.state()).ui.rects.tabs[1].map((v) => v / p.density), corner = [tab[0] + 4, tab[1] + 6];
-  await move(300, 200);
-  const plain = await p.pixel(...corner);
-  await move(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2);
-  const under = await p.pixel(...corner);
-  await move(...x);
-  const left = await p.pixel(...corner);
-  check('mouse: a tab is lit under it, and not once it is on the panel', `${under}` !== `${plain}` && `${left}` === `${plain}`, `${plain}, ${under}, ${left}`);
-  // what counts as a click on +
-  const back = () => p.js(`getComputedStyle(${find('增加')}).backgroundImage`);
-  const looks = [await back()], n = await journal(), lines = [];
-  await move(...plus);
-  looks.push(await back());
-  for (const [to, more] of [[plus], [[plus[0] - 200, plus[1]]], [plus, { button: 'right' }]]) { // lifted on it, beside it, the other button
-    await p.point('mousePressed', ...plus, more);
-    await p.step(2);
+  // what counts as a click, on the panel and on a bar; `count` goes up with each
+  const click = async (name, e, count) => {
+    const to = await p.js(`(() => { const r = ${e}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`), back = () => p.js(`getComputedStyle(${e}).backgroundImage`);
+    await move(300, 200);
+    const looks = [await back()], n = await count(), clicks = [];
+    await move(...to);
     looks.push(await back());
-    await p.point('mouseMoved', ...to, more);
-    await p.point('mouseReleased', ...to, more);
-    await p.step(25);
-    lines.push((await journal()) - n);
+    for (const [up, more] of [[to], [[to[0] < 640 ? to[0] + 200 : to[0] - 200, to[1]]], [to, { button: 'right' }]]) { // lifted on it, beside it, the other button
+      await p.point('mousePressed', ...to, more);
+      await p.step(2);
+      looks.push(await back());
+      await p.point('mouseMoved', ...up, more);
+      await p.point('mouseReleased', ...up, more);
+      await p.step(25);
+      clicks.push((await count()) - n);
+    }
+    check(`mouse: ${name} is lit under it and lighter while pressed`, looks[0] === 'none' && new Set(looks.slice(0, 3)).size === 3, looks.slice(0, 3).join(', '));
+    check(`mouse: a click on ${name} counts, one that ends beside it or with the other button does not`, `${clicks}` === '1,1,1', `counted after each: ${clicks}`);
+  };
+  await click('+', find('增加'), journal);
+  await click('畫筆', button('tools', '畫筆'), async () => (await p.state()).ui.clicks.length);
+  await click('物件', button('tabs', '物件'), async () => (await p.state()).ui.clicks.length);
+  { // the page never saw how a press ended: what follows does not finish it
+    const to = await p.js(`(() => { const r = ${button('tools', '框選')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`), n = (await p.state()).ui.clicks.length;
+    await p.point('mousePressed', ...to);
+    await p.point('mouseMoved', 300, 300, { button: 'none', buttons: 0 });
+    await p.point('mouseReleased', 300, 300);
+    for (const type of ['mousePressed', 'mouseReleased']) await p.point(type, ...to, { button: 'right' });
+    await p.step(3);
+    check('mouse: a press whose end the page never saw is over with the next one', (await p.state()).ui.clicks.length === n, JSON.stringify((await p.state()).ui.clicks.slice(n)));
   }
-  check('mouse: + is lit under it and lighter while pressed', looks[0] === 'none' && new Set(looks.slice(0, 3)).size === 3, looks.slice(0, 3).join(', '));
-  check('mouse: a click on + counts, one that ends beside it or with the other button does not', `${lines}` === '1,1,1', `lines after each: ${lines}`);
+  // from a button that the module draws onto one of the page's: the first is no longer under it
+  await p.js(`game.pageLine('press filter')`);
+  await p.step(3);
+  const eye = (await p.state()).ui.rects.filter[0].map((v) => v / p.density), corner = [eye[0] + 6, eye[1] + 6], shades = [];
+  const close = await p.js(`(() => { const r = ${button('close', '關閉')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  for (const to of [[300, 200], [eye[0] + eye[2] / 2, eye[1] + eye[3] / 2], close]) { await move(...to); shades.push(String(await p.pixel(...corner))); }
+  check('mouse: a button of the module is lit under it, and not once it is on one of the page', shades[1] !== shades[0] && shades[2] === shades[0], shades.join(', '));
+  await p.line('select 396');
+  for (const id of ['select', 'checks', 'checks', 'props']) { await p.js(`game.pageLine('press ${id}')`); await p.step(3); } // 問題 and back to the tabs
   // the list
   const top = () => p.js(`document.querySelector('.props .list').scrollTop`), wide = await p.js(`(() => { const l = document.querySelector('.props .list'); return l.offsetWidth - l.clientWidth; })()`);
   await p.fit(1280, 360);
@@ -415,40 +810,64 @@ async function mouse() { // a computer's browser: a mouse, no touch screen
   const key = async (name, code, vk) => {
     for (const type of ['keyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && name.length === 1 ? { text: name } : {}) }); await p.step(2); }
   };
+  const status = await p.js(`(() => { const r = ${button('top', 'status')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const over = (px, py) => p.js(`(() => { const e = document.elementFromPoint(${px}, ${py}); return (e.closest('button') ?? e).tagName; })()`), title = await p.js(`(() => { const r = document.querySelector('.props h2').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-  const seen = [await over(...title)];
+  const seen = [await over(...title)], bar = [await over(...status)];
   await key('`', 'Backquote', 192);
   for (let i = 0; i < 4; i++) { for (const c of 'tick') await key(c, `Key${c.toUpperCase()}`, c.toUpperCase().charCodeAt(0)); await key('Enter', 'Enter', 13); } // each leaves lines in it
   seen.push(await over(...title), await over(...plus));
+  bar.push(await over(...status));
   await key('`', 'Backquote', 192);
   seen.push(await over(...title));
-  check('screens: the console shows over the panel, the rest of the panel stays', seen[0] !== 'CANVAS' && seen[1] === 'CANVAS' && seen[2] === 'BUTTON' && seen[3] === seen[0], `at the title, with the console open, at +, closed again: ${seen}`);
-  const hidden = () => p.js(`document.querySelector('.props').hidden`), photo = [await hidden()];
+  bar.push(await over(...status));
+  check('screens: the console shows over the panel and the bars, the rest of the panel stays', seen[0] !== 'CANVAS' && seen[1] === 'CANVAS' && seen[2] === 'BUTTON' && seen[3] === seen[0] && `${bar}` === 'BUTTON,CANVAS,BUTTON', `at the title, with the console open, at +, closed again: ${seen}; at the status: ${bar}`);
+  const hidden = () => p.js(`document.querySelector('.panel').hidden`), photo = [await hidden()];
   await key('F9', 'F9', 120);
   photo.push(await hidden());
   await key('F9', 'F9', 120);
   photo.push(await hidden());
-  check('screens: photo mode hides the panel', `${photo}` === 'false,true,false', `${photo}`);
+  check('screens: photo mode hides the panel and the bars', `${photo}` === 'false,true,false', `${photo}`);
+  // the frame times (F3): over the bars, which show through and still work
+  const under = await p.js(`(() => { const r = ${button('tools', '選取')}.getBoundingClientRect(); return [r.x + 12, r.y + 12]; })()`), brush = await p.js(`(() => { const r = ${button('tools', '畫筆')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  await move(300, 400);
+  const plain = await p.seen(...under);
+  const times = async () => { for (const how of ['hold', 'release']) { await p.js(`game.${how}('F3')`); await p.pixel(...under); } }; // only a frame that is drawn takes the key
+  await times();
+  const [both, below] = [await p.seen(...under), await p.pixel(...under)];
+  for (const type of ['mousePressed', 'mouseReleased']) await p.point(type, ...brush);
+  await p.step(3);
+  const chosen = (await p.state()).ui.tool;
+  await times();
+  await p.js(`game.pageLine('press select')`);
+  await move(300, 400);
+  const after = await p.seen(...under), mixed = below.map((v, i) => 0.82 * v + 0.18 * plain[i]); // its ground lets that much through
+  check('screens: the frame times (F3) show over the bars, which shine through and still work', both.every((v, i) => Math.abs(v - mixed[i]) <= 2) && chosen === 1 && `${after}` === `${plain}`, `the bar ${plain}, with the times ${both}, the times alone ${below}, tool ${chosen}, closed again ${after}`);
+  const own = [];
+  for (const [open, close] of [['app_licenses', [1, 0]], ['app_telemetry', [2, 0]]].map(([f, ops]) => ops.map((op) => `window.shell.x.${f}(window.shell.app, ${op}); 1`))) {
+    for (const call of [open, close]) { await p.js(call); await p.step(2); own.push(await hidden()); }
+  }
+  check('screens: so do the licences and the question about telemetry', `${own}` === 'true,false,true,false', `${own}`);
   // what a screen reader is told, and a high-contrast theme
   const told = await p.js(`(() => { const on = (e) => e.getAttribute('aria-pressed'), cells = [...document.querySelectorAll('.props .list button.cell')];
     return { chosen: cells.filter((e) => on(e) === 'true').map((e) => e.innerText.replace(/\\s+/g, ' ')), not: cells.filter((e) => on(e) === 'false').length, kind: [...document.querySelectorAll('.props .kind button')].map(on), material: ${find('材質種類')}.ariaLabel }; })()`);
   check('told: which value is chosen, 靜態 or 動態, what the kind button is for', told.chosen.length === 1 && told.not === CELLS.length - 1 && `${told.kind}` === 'false,true' && /^材質種類 /.test(told.material), JSON.stringify(told));
   await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
   const [on, off] = await p.js(`['x', 'y'].map((n, i) => getComputedStyle(document.querySelectorAll('.props .list button.cell')[i]).borderColor)`);
-  check('forced colours: the chosen value still looks different', on !== off, `${on}, ${off}`);
+  const [tool, other] = await p.js(`[${button('tools', '選取')}, ${button('tools', '框選')}].map((e) => getComputedStyle(e).backgroundColor)`);
+  check('forced colours: the chosen value and the chosen tool still look different', on !== off && tool !== other, `${on}, ${off}; ${tool}, ${other}`);
   done('mouse', p);
 }
 
 async function broken() {
-  await Promise.all(['panel.mjs', 'panel.css'].map(async (file) => {
-    const p = await openPage({ chrome, url: `${base}/index.html?offscreen&nomusic`, block: [`*${file}`] });
+  for (const file of ['panel.css', 'panel.mjs', 'bars.mjs', 'props.mjs', 'icons.mjs']) { // the last three: panel.mjs, which needs them, does not start
+    const p = await openPage({ chrome, url: `${base}/index.html?offscreen&nomusic`, block: [`*/${file}`] });
     const text = await p.js(`(() => { const s = document.getElementById('splash'); return s && !s.classList.contains('gone') ? s.innerText : ''; })()`);
-    check(`broken: without ${file} the page says so`, text.includes(file), text.slice(0, 120));
+    check(`broken: without ${file} the page says so`, text.includes(file === 'panel.css' ? file : 'panel.mjs'), text.slice(0, 120));
     p.close();
-  }));
+  }
 }
 
-const parts = { taps, sizes, hands, glide, mouse, broken };
-await Promise.all(Object.entries(parts).map(([name, run]) => run().catch((e) => check(`${name}: ${e.message}`, false))));
+const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken };
+await Promise.all(Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)).map(([name, run]) => run().catch((e) => check(`${name}: ${e.message}`, false))));
 console.log(`editor_panel_check: ${failed} failed`);
 process.exit(failed ? 1 : 0);

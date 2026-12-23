@@ -590,6 +590,8 @@ struct Ui(Movable):
             self._end_drag(True)  # released last frame over no target
         if not down:
             self.drag_pending = -1
+            if not self.was_down:
+                self.scroll_drag = -1  # the area that a finger dragged was not there any more when it was lifted
         self.hot = -1
         self.counter = 0
         self.list = DrawList()
