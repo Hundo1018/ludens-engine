@@ -216,7 +216,7 @@ def touch_target(dump: str, at: tuple[int, int] | None = None) -> str:
     topmost window that is visible, touchable, not a spy, and has the point in its touchable region (InputDispatcher's
     rule). "" where the dump has no window of the game: its transform is what maps the point to the dump's coordinates.
     "a turning display" until the display is landscape for the input side and the game's window fills it: a frozen home
-    app holds the turn back, stopping it lets it through, and a tap in that moment is lost (15 of 626 rounds, #439).
+    app holds the turn back, stopping it lets it through, and a tap in that moment is lost (15 of 673 rounds, #439).
     "the splash screen" while Android has its window: the app shows it as a view over the game for its last moments."""
     dump = dump.split("Input Dispatcher State at time of last ANR")[0]  # an old copy of the same lists follows
     if f"Splash Screen {APP_ID}" in dump:
@@ -995,10 +995,11 @@ def anr_probe(rounds: int) -> dict:
     finally:
         srv.shutdown()
     made = [r for r in rows if r["dialogAtStart"]]
-    out = {"focusFix": FOCUS_FIX, "rounds": rounds, "dialogMade": len(made),
+    lost = sum(any(n.endswith(f"{APP_ID}.MainActivity") for n in r["revealLeashes"]) for r in rows)
+    out = {"focusFix": FOCUS_FIX, "gameUnderSplashExit": lost, "rounds": rounds, "dialogMade": len(made),
            "failed": sum(1 for r in made if not r["optedIn"]), "rows": rows}
     print(f"anr probe: focus fix {FOCUS_FIX}, dialog made in {len(made)}/{rounds} rounds, "
-          f"Send failed in {out['failed']}/{len(made)}")
+          f"Send failed in {out['failed']}/{len(made)}, the game under the splash exit's layer in {lost}/{rounds}")
     return out
 
 
@@ -1517,7 +1518,7 @@ def main() -> int:
         (BUILD / f"report_anr{tag}.json").write_text(json.dumps(rep, indent=1, default=str))
         if a.no_focus_fix:
             return 0  # the count before the fix: failures expected
-        return 1 if rep["anr"]["failed"] or not rep["anr"]["dialogMade"] else 0
+        return 1 if rep["anr"]["failed"] or rep["anr"]["gameUnderSplashExit"] or not rep["anr"]["dialogMade"] else 0
     if a.run and a.telemetry_only:
         if a.no_build:
             fetch_sdk()

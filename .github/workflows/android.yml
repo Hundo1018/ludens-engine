@@ -53,7 +53,6 @@ jobs:
             build/w2c/android/*/app_native
 
   arm64-linux:
-    if: false
     name: wasm2c on arm64 Linux, hashes against node
     needs: build
     runs-on: ubuntu-24.04-arm
@@ -72,7 +71,6 @@ jobs:
         run: python3 scripts/w2c_host.py --wasm build/app.wasm --expect build/w2c/report.json --frames 600 --reps 1
 
   android-emulator:
-    if: false
     name: NDK x86_64 executable on an Android emulator, hashes against node
     needs: build
     runs-on: ubuntu-latest
@@ -97,7 +95,6 @@ jobs:
           script: python3 scripts/w2c_host.py --adb x86_64 --expect build/w2c/report.json --frames 600 --reps 1
 
   apk:
-    if: false
     name: APK on an Android emulator (GameActivity, Vulkan), hashes against node, input, sound, background and back
     needs: build
     runs-on: ubuntu-latest
@@ -183,12 +180,8 @@ jobs:
     # the emulator (gradle 744-1287 s) and that step ran past 90 min. The APK is built before the emulator starts.
     name: Telemetry APK (debug module) on an Android emulator, consent and crash reports (#147)
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [new1, new2, new3, new4, new5, new6, new7, new8, new9, new10, new11, new12, new13, new14]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -213,7 +206,6 @@ jobs:
       - name: The debug module's APK
         run: |
           bash scripts/deps.sh
-          case ${{ matrix.shard }} in old*) git fetch --depth 1 origin main && git checkout FETCH_HEAD -- shell/android ;; esac
           pixi run -e wasm android-apk -- --wasm build/app.wasm
       - name: Enable KVM
         run: |
@@ -222,10 +214,11 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       # #425: another app's "isn't responding" dialog (the home app frozen on purpose) over the consent screen, then a
       # tap on Send, ANR_ROUNDS times (any failure fails). Measured on PR #426: without the fix 8/10 taps failed, with
-      # it 0/10; `--anr-probe N --no-focus-fix` counts the first again. A failed round keeps build/android/anr_fail_*
-      # (screenshot, logcat, the Send rect before and after, the focus after): #439, 1 failure in about 100 rounds.
+      # it 0/10; `--anr-probe N --no-focus-fix` counts the first again. It also fails when Android has put the game's
+      # window under the splash screen's exit animation layer, where it can get lost (#439). A failed round keeps
+      # build/android/anr_fail_* (screenshot, logcat, the input, window and SurfaceFlinger dumps).
       - uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 60
+        timeout-minutes: 35
         env:
           ANR_ROUNDS: 3
         with:
@@ -235,11 +228,12 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
-            pixi run -e wasm python3 scripts/anr_boots.py 52
+            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe "$ANR_ROUNDS"
+            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --telemetry-only
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: apk-telemetry-${{ matrix.shard }}
+          name: apk-telemetry
           path: |
             build/android/consent.png
             build/android/logcat_telemetry.txt
@@ -247,11 +241,9 @@ jobs:
             build/android/report_telemetry.json
             build/android/report_anr*.json
             build/android/anr_fail_*
-            build/android/anr_watch/*
           if-no-files-found: ignore
 
   apk-editor:
-    if: false
     # Its own job since 2026-12-15, for the same reason as apk-telemetry.
     name: Editor APK on an Android emulator, the touch script as MotionEvents (#10)
     needs: build
