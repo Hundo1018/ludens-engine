@@ -192,8 +192,8 @@ def test_limits(mut c: Check) raises:
     var low_id = m.add_event(low^)
     var high_id = m.add_event(high^)
     var a = m.play_event(low_id)
-    var b = m.play_event(low_id)
-    var third = m.play_event(low_id)  # equal priority: replaces the oldest of its own event
+    var b = m.play_event(low_id).value()
+    var third = m.play_event(low_id).value()  # equal priority: replaces the oldest of its own event
     c.ok(m.active_voices() == 2, "limit 2: two voices of the event play")
     var a_alive = False
     for v in m.voices:
@@ -203,10 +203,10 @@ def test_limits(mut c: Check) raises:
     var h1 = m.play_event(high_id)
     var h2 = m.play_event(high_id)
     var h3 = m.play_event(high_id)
-    c.ok(h1 > 0 and h2 > 0 and h3 > 0, "a higher-priority event is limited per event, not by other events")
+    c.ok(h1 is not None and h2 is not None and h3 is not None, "a higher-priority event is limited per event, not by other events")
     var dropped_before = m.dropped
     var lower = m.play_event(low_id)  # at its limit (2) with a lower... equal-priority voice present -> replaces
-    c.ok(lower > 0 and m.dropped == dropped_before, "an equal-priority play at the limit replaces, it is not dropped")
+    c.ok(lower is not None and m.dropped == dropped_before, "an equal-priority play at the limit replaces, it is not dropped")
     # a lower-priority play at the limit is dropped
     var weak = event("weak", "long")
     weak.limit = 1
@@ -226,7 +226,7 @@ def test_limits(mut c: Check) raises:
     var first = m2.play_event(e_id)
     m2.events[e_id].priority = 2
     var second = m2.play_event(e_id)
-    c.ok(first > 0 and second == -1 and m2.dropped == 1 and m2.active_voices() == 1, "a lower-priority play at the limit is dropped and counted")
+    c.ok(first is not None and second is None and m2.dropped == 1 and m2.active_voices() == 1, "a lower-priority play at the limit is dropped and counted")
     _ = weak_id
     _ = strong_id
     # all voices busy: the lowest priority, oldest voice is replaced by a higher one, and a lower one is dropped
@@ -244,7 +244,7 @@ def test_limits(mut c: Check) raises:
     for _ in range(MAX_VOICES):
         _ = m3.play_event(mid_id)
     c.ok(m3.active_voices() == MAX_VOICES, "MAX_VOICES voices are busy")
-    c.ok(m3.play_event(bottom_id) == -1 and m3.dropped == 1, "priority 1 against a full set of priority 3 is dropped")
+    c.ok(m3.play_event(bottom_id) is None and m3.dropped == 1, "priority 1 against a full set of priority 3 is dropped")
     var t = m3.play_event(top_id)
     var top_playing = False
     for v in m3.voices:
@@ -370,7 +370,7 @@ def test_3d(mut c: Check) raises:
 def test_moving_emitter(mut c: Check) raises:
     # an emitter walks from 8 m left to 8 m right in 1 s, 1.5 m in front; the energy goes from the left ear to the right
     var m = sources_mixer()
-    var id = m.play_event(0, -8, 0, -1.5)
+    var id = m.play_event(0, -8, 0, -1.5).value()
     var left = List[Float64]()
     var right = List[Float64]()
     var out = List[Float32]()
@@ -416,7 +416,7 @@ def test_doppler(mut c: Check) raises:
     for i in range(3):
         var m = sources_mixer()
         var id = m.play_event(0, 0, 0, -50, 0.0, False, 0.0, 0.0, speeds[i])
-        c.ok(id > 0, "a moving voice plays")
+        c.ok(id is not None, "a moving voice plays")
         var out = List[Float32]()
         m.render(out, 4800)
         rates.append(Float64(m.voices[0].pos) / 65536.0 / 4800.0)
@@ -438,7 +438,7 @@ def test_doppler(mut c: Check) raises:
     c.near(Float64(m2.voices[0].pos) / 65536.0 / 4800.0, 2.0 / 0.9, 2e-3, "pitch 2 and approaching at 0.1 c: 2.2222 x")
     # move_voice updates the velocity
     var m3 = sources_mixer()
-    var id3 = m3.play_event(0, 0, 0, -50)
+    var id3 = m3.play_event(0, 0, 0, -50).value()
     m3.move_voice(id3, 0, 0, -50, 0.0, 0.0, 34.33)
     m3.render(out2, 4800)
     c.near(Float64(m3.voices[0].pos) / 65536.0 / 4800.0, 1.0 / 0.9, 1e-3, "move_voice with a velocity shifts the rate")
@@ -591,7 +591,7 @@ def test_assets(mut c: Check) raises:
     with open("assets/audio/music.music", "r") as f:
         text = f.read()
     c.ok(load_music(m, text) == 2, "music.music defines two tracks")
-    c.ok(m.track_id("calm") == 0 and m.track_id("tense") == 1 and m.track_id("nope") == -1, "tracks are found by name")
+    c.ok(m.track_id("calm") == 0 and m.track_id("tense") == 1 and m.track_id("nope") is None, "tracks are found by name")
     c.ok(m.music.bar_frames(0) == 96000 and len(m.music.tracks[0].layers) == 2, "calm: 96000-frame bars, two layers")
     m.music.start(0)
     var first = render_blocks(m, 2000, 128)
@@ -856,7 +856,7 @@ def test_cue_names(mut c: Check) raises:
     var before = len(n.events)
     var unnamed = map_cue_events(n, List[String](), 7)
     c.ok(unnamed[6] == -1 and unnamed[4] == -1 and len(n.events) == before, "cue names: a cue with no name and no clip `cueN` maps to -1, no event made")
-    c.ok(n.event_id("nope") == -1 and n.event_id("cue4") == -1, "cue names: an unknown name gets no event and no `cueN` stand-in")
+    c.ok(n.event_id("nope") is None and n.event_id("cue4") is None, "cue names: an unknown name gets no event and no `cueN` stand-in")
     _ = n.add_clip("jump", constant_clip(100, 0.3))
     ids = map_cue_events(n, names, 5)
     c.ok(ids[1] == n.event_id("jump") and ids[1] >= 0, "cue names: the clip arrives, mapping again gives jump its event: " + ids_text(ids))
@@ -876,7 +876,7 @@ def test_cue_names(mut c: Check) raises:
     _ = p.add_clip("cue2", constant_clip(100, 0.1))
     _ = p.add_event_later(event("cue2", "cue2"))
     ids = map_cue_events(p, swap_names, 2)
-    c.ok(ids[1] == ids[2] and ids[1] == p.event_id("cue2") and p.event_id("cue1") == -1, "cue names: two cues on one event, no stand-in for cue1")
+    c.ok(ids[1] == ids[2] and ids[1] == p.event_id("cue2") and p.event_id("cue1") is None, "cue names: two cues on one event, no stand-in for cue1")
     var q = Mixer(RATE, 7)
     var many = List[String]()
     for i in range(2000):
@@ -893,15 +893,15 @@ def test_waiting(mut c: Check) raises:
     """#390: events that name clips not registered yet wait for them (add_event_later) instead of failing."""
     # events before clips: a two-clip event waits after the first clip and is registered by the second
     var m = Mixer(RATE, 7)
-    c.ok(m.add_event_later(two_clip_event("hit", "h1", "h2")) == -1, "waiting: an event with no clips yet waits")
-    c.ok(m.event_id("hit") == -1 and m.is_waiting("hit"), "waiting: a waiting event has no id")
+    c.ok(m.add_event_later(two_clip_event("hit", "h1", "h2")) is None, "waiting: an event with no clips yet waits")
+    c.ok(m.event_id("hit") is None and m.is_waiting("hit"), "waiting: a waiting event has no id")
     c.ok(m.waiting_text() == "hit: h1 h2\n", "waiting: the text names both missing clips: " + m.waiting_text())
     _ = m.add_clip("h1", constant_clip(400, 0.25))
-    c.ok(m.event_id("hit") == -1 and m.waiting_text() == "hit: h2\n", "waiting: one clip of two keeps it waiting")
+    c.ok(m.event_id("hit") is None and m.waiting_text() == "hit: h2\n", "waiting: one clip of two keeps it waiting")
     _ = m.add_clip("h2", constant_clip(400, 0.25))
     c.ok(m.event_id("hit") == 0 and not m.is_waiting("hit") and m.waiting_text() == "", "waiting: the last clip registers it")
     var out = List[Float32]()
-    _ = m.play_event(m.event_id("hit"), flat=True)
+    _ = m.play_event(m.event_id("hit").value(), flat=True)
     m.render(out, 256)
     var loud = 0.0
     for v in out:
@@ -918,7 +918,7 @@ def test_waiting(mut c: Check) raises:
     _ = m3.add_event_later(event("ghost", "never"))
     _ = m3.add_event_later(event("real", "here"))
     _ = m3.add_clip("here", constant_clip(100, 0.1))
-    c.ok(m3.event_id("real") == 0 and m3.event_id("ghost") == -1, "waiting: a missing clip holds only its own event")
+    c.ok(m3.event_id("real") == 0 and m3.event_id("ghost") is None, "waiting: a missing clip holds only its own event")
     c.ok(m3.waiting_text() == "ghost: never\n", "waiting: the missing clip is named: " + m3.waiting_text())
 
     # two events sharing one clip: one add_clip registers both, in the order they came

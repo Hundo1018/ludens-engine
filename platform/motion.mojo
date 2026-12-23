@@ -9,21 +9,12 @@ values). Layout, in f32 indices:
     6 7 8   orientation, degrees: alpha (about z), beta (about x), gamma (about y)
 
 A value the device does not report is 0; `capabilities()` says which groups exist (MOTION_ACCEL, MOTION_GYRO, MOTION_ORIENT).
-Web: the DeviceMotion and DeviceOrientation events, secure contexts only (an insecure page is AVAIL_UNSUPPORTED). iOS Safari asks the
-user: `availability()` is AVAIL_PROMPT until `request_permission(id)` is answered, and that call must be made from a tap.
+Web: the DeviceMotion and DeviceOrientation events, secure contexts only (an insecure page is Availability.unsupported). iOS Safari asks the
+user: `availability()` is Availability.prompt until `request_permission(id)` is answered, and that call must be made from a tap.
 `start()` never prompts: before the permission is granted it returns DEV_NOT_GRANTED.
 
 MemoryMotion takes samples from `feed`, for tests. Standard library only."""
-from platform.device import (
-    AVAIL_GRANTED,
-    AVAIL_UNSUPPORTED,
-    DEV_MOTION,
-    DEV_NOT_GRANTED,
-    DEV_OK,
-    DEV_UNSUPPORTED,
-    PermissionGate,
-    write_f32,
-)
+from platform.device import Availability, Device, DEV_NOT_GRANTED, DEV_OK, DEV_UNSUPPORTED, PermissionGate, write_f32
 from platform.packets import PacketQueue
 
 comptime MOTION_ACCEL = 1
@@ -33,7 +24,7 @@ comptime MOTION_SAMPLE_F32 = 9
 
 
 trait Motion(Movable):
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         ...
 
     def capabilities(self) -> Int:
@@ -67,8 +58,8 @@ struct MemoryMotion(Motion):
     var _read_seq: Int
     var _q: PacketQueue
 
-    def __init__(out self, caps: Int = MOTION_ACCEL | MOTION_GYRO | MOTION_ORIENT, state: Int = AVAIL_GRANTED, answer: Bool = True):
-        self.gate = PermissionGate(DEV_MOTION, state if caps != 0 else AVAIL_UNSUPPORTED, answer)
+    def __init__(out self, caps: Int = MOTION_ACCEL | MOTION_GYRO | MOTION_ORIENT, state: Availability = Availability.granted, answer: Bool = True):
+        self.gate = PermissionGate(Device.motion, state if caps != 0 else Availability.unsupported, answer)
         self.caps = caps
         self.running = False
         self._sample = List[Float32](length=MOTION_SAMPLE_F32, fill=0)
@@ -76,7 +67,7 @@ struct MemoryMotion(Motion):
         self._read_seq = 0
         self._q = PacketQueue()
 
-    def availability(self) -> Int:
+    def availability(self) -> Availability:
         return self.gate.state
 
     def capabilities(self) -> Int:
@@ -86,9 +77,9 @@ struct MemoryMotion(Motion):
         return self.gate.request(id, self._q)
 
     def start(mut self) -> Int:
-        if self.gate.state == AVAIL_UNSUPPORTED:
+        if self.gate.state == Availability.unsupported:
             return DEV_UNSUPPORTED
-        if self.gate.state != AVAIL_GRANTED:
+        if self.gate.state != Availability.granted:
             return DEV_NOT_GRANTED
         self.running = True
         self._read_seq = self._seq

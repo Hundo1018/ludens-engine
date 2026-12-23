@@ -7,7 +7,7 @@ shader from the two end points (vertex pulling, as the particle pass does).
     r.passes.second.advance(time)                             # expire old points; the time the ages are taken at
 
 What it shares with the particle pass (#121): the camera header (gpu_mesh.cam_floats), the blend pipelines
-(gpu_blend.pulled_pipeline with BLEND_ALPHA / BLEND_ADD, depth tested, not written), the split into a sorted
+(gpu_blend.pulled_pipeline with BlendMode.alpha / BlendMode.add, depth tested, not written), the split into a sorted
 alpha draw followed by an unsorted additive draw, and on the CPU side `curve_at`, `color3` and `merge_order`
 (game/particles.mojo). A separate pass because a particle is one point and a segment is two.
 
@@ -28,7 +28,7 @@ from wgpu.bind_group import BindGroup
 from wgpu.render_pass import FrameRenderPass
 from app.mesh_data import MeshRegistry
 from app.gpu_mesh import GpuMeshCache, cam_floats
-from app.gpu_blend import pulled_pipeline, BLEND_ALPHA, BLEND_ADD, CULL_NONE, DEPTH_LESS_EQUAL
+from app.gpu_blend import pulled_pipeline, BlendMode, CullMode, DepthTest
 from app.render_res import RenderResources, RenderCaps
 from app.render_pass import RenderPass, DrawCounts
 from app.textures import TextureArray
@@ -106,10 +106,10 @@ struct TrailPass(RenderPass):
         var bgl = device.create_bind_group_layout(entries)
         var layout = device.create_pipeline_layout(bgl, "trails_layout")
         self.alpha_pipeline = pulled_pipeline(
-            device, alpha_shader, layout, color_format, depth_format, 4, BLEND_ALPHA, CULL_NONE, False, DEPTH_LESS_EQUAL, samples,
+            device, alpha_shader, layout, color_format, depth_format, .triangles, BlendMode.alpha, CullMode.none, False, DepthTest.less_equal, samples,
         )
         self.add_pipeline = pulled_pipeline(
-            device, add_shader, layout, color_format, depth_format, 4, BLEND_ADD, CULL_NONE, False, DEPTH_LESS_EQUAL, samples,
+            device, add_shader, layout, color_format, depth_format, .triangles, BlendMode.add, CullMode.none, False, DepthTest.less_equal, samples,
         )
         self.buffer = device.create_buffer(
             UInt64((4 + 6 * TRAIL_SEGMENTS) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="trails",

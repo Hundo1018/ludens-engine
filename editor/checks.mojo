@@ -22,38 +22,66 @@ from editor.graph_view import problem_words
 from editor.scene_text import scene_asset_rows, sheet_with_handles
 from editor.state import Editor, sheet_lines
 from editor.table_edit import TableView
-from game.dialogue_check import ISSUE_NO_END, ISSUE_STUCK, ISSUE_UNKNOWN_VAR, check_dialogue
+from game.dialogue_check import Issue, check_dialogue
 from game.dialogue_text import parse as parse_dialogue
 from gameplay.flow import Flags
 
-comptime CHECK_ERROR = 0
-comptime CHECK_WARNING = 1
 
-comptime GO_NONE = 0
-comptime GO_BODY = 1  # `handle` (no check gives it yet; kept for the entity checks of step 11)
-comptime GO_SHEET = 2  # `line`, 0-based as `sheet_lines` counts
-comptime GO_DIALOGUE = 3  # `line`, 1-based as the dialogue text's own messages count
-comptime GO_GRAPH = 4
-comptime GO_TABLE = 5  # `table` (index into `Editor.tables`), `entry`, `field`
-comptime GO_ASSET = 6  # `entry` = the asset row's path
+union IssueTarget(Copyable, Movable):
+    """What a tap on a problem opens, with what that page needs to find the place."""
+
+    case none()
+    case sheet(Int)  # the line, 0-based as `sheet_lines` counts
+    case dialogue(Int)  # the line, 1-based as the dialogue text's own messages count; -1: the whole text
+    case graph()
+    case table(Int, String, String)  # index into `Editor.tables`, the entry, the field; both empty: the whole table
+    case asset(String)  # the asset row's path
+
+    def page(self) -> String:
+        """The page's name, as the tests and the log write it."""
+        match self:
+            case .none():
+                return "none"
+            case .sheet(_):
+                return "sheet"
+            case .dialogue(_):
+                return "dialogue"
+            case .graph():
+                return "graph"
+            case .table(_, _, _):
+                return "table"
+            case .asset(_):
+                return "asset"
+
+    def line(self) -> Optional[Int]:
+        """The line the page of lines opens at, counted as its case says; None for any other page."""
+        match self:
+            case .sheet(at):
+                return at
+            case .dialogue(at):
+                return at
+            case _:
+                return None
+
+
+enum Severity(Equatable, ImplicitlyCopyable, Writable):
+    """Whether a problem stops `ludens check`."""
+
+    case error
+    case warning
 
 
 @fieldwise_init
 struct SceneIssue(Copyable, Movable):
-    var severity: Int  # CHECK_ERROR or CHECK_WARNING
-    var go: Int  # GO_*: what a tap opens
+    var severity: Severity
+    var go: IssueTarget  # what a tap opens
     var text: String  # one line, Traditional Chinese, names the thing
-    var handle: Int64
-    var line: Int
-    var table: Int
-    var entry: String
-    var field: String
     var fix: String  # a command line that repairs it; empty when there is none
     var fix_label: String  # what the fix does, on its button
 
     @staticmethod
-    def at(severity: Int, go: Int, text: String) -> Self:
-        return Self(severity, go, text, -1, -1, -1, String(), String(), String(), String())
+    def at(severity: Severity, var go: IssueTarget, text: String) -> Self:
+        return Self(severity, go^, text, String(), String())
 
 
 def _sheet_issues(ed: Editor, mut out: List[SceneIssue]):
@@ -74,8 +102,7 @@ def _sheet_issues(ed: Editor, mut out: List[SceneIssue]):
             if idx >= 0 and idx < n:
                 continue
             var why = "指向的物件已刪除" if word == "@-1" else "沒有物件 " + word
-            var s = SceneIssue.at(CHECK_ERROR, GO_SHEET, "事件表第 " + String(i + 1) + " 行：" + why)
-            s.line = i
+            var s = SceneIssue.at(Severity.error, IssueTarget.sheet(i), "事件表第 " + String(i + 1) + " 行：" + why)
             s.fix = "sheet_delete " + String(i)
             s.fix_label = "刪除"
             out.append(s^)
@@ -94,26 +121,25 @@ def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
                 starts.append(s)
         var issues = check_dialogue(script.graph, flags, starts, List[Int](), List[String](), script.vars)
         for d in issues:
-            var sev: Int
+            var sev: Severity
             var what: String
-            if d.kind == ISSUE_NO_END:
-                sev = CHECK_ERROR
+            if d.kind == Issue.no_end:
+                sev = Severity.error
                 what = "走不到對話結束"
-            elif d.kind == ISSUE_STUCK:
-                sev = CHECK_ERROR
+            elif d.kind == Issue.stuck:
+                sev = Severity.error
                 what = "選項全都有條件，玩家可能卡住"
-            elif d.kind == ISSUE_UNKNOWN_VAR:
-                sev = CHECK_WARNING
+            elif d.kind == Issue.unknown_var:
+                sev = Severity.warning
                 var parts = d.detail.split("`")  # choice 0 tests `gold`, which nothing sets
                 what = "變數 " + String(parts[1]) + " 沒有設定過" if len(parts) > 2 else d.detail.copy()
             else:
                 continue
             var line = script.lines[d.node].line_no if d.node >= 0 and d.node < len(script.lines) else -1
-            var s = SceneIssue.at(sev, GO_DIALOGUE, "對話第 " + String(line) + " 行：" + what)
-            s.line = line
+            var s = SceneIssue.at(sev, IssueTarget.dialogue(line), "對話第 " + String(line) + " 行：" + what)
             out.append(s^)
     except e:
-        var s = SceneIssue.at(CHECK_ERROR, GO_DIALOGUE, "對話無法解析：" + String(e))
+        var s = SceneIssue.at(Severity.error, IssueTarget.dialogue(-1), "對話無法解析：" + String(e))
         out.append(s^)
 
 
@@ -122,9 +148,9 @@ def _graph_issues(ed: Editor, mut out: List[SceneIssue]):
         return
     try:
         for msg in StandardGraphs.problems(ed.graph):
-            out.append(SceneIssue.at(CHECK_ERROR, GO_GRAPH, "節點圖 " + ed.graph.name + "：" + problem_words(ed.graph, msg)))
+            out.append(SceneIssue.at(Severity.error, IssueTarget.graph(), "節點圖 " + ed.graph.name + "：" + problem_words(ed.graph, msg)))
     except e:
-        out.append(SceneIssue.at(CHECK_ERROR, GO_GRAPH, "節點圖 " + ed.graph.name + "：" + String(e)))
+        out.append(SceneIssue.at(Severity.error, IssueTarget.graph(), "節點圖 " + ed.graph.name + "：" + String(e)))
 
 
 def table_reason(msg: String) -> String:
@@ -165,14 +191,10 @@ def _table_issues(ed: Editor, views: List[TableView], mut out: List[SceneIssue])
                 ref c = v.cells[e * nf + f]
                 if c.error.byte_length() == 0:
                     continue
-                var s = SceneIssue.at(CHECK_ERROR, GO_TABLE, "資料表 " + v.name + " " + v.ids[e] + "." + v.schema.fields[f].name + "：" + table_reason(c.error))
-                s.table = t
-                s.entry = v.ids[e]
-                s.field = v.schema.fields[f].name
+                var s = SceneIssue.at(Severity.error, IssueTarget.table(t, v.ids[e], v.schema.fields[f].name), "資料表 " + v.name + " " + v.ids[e] + "." + v.schema.fields[f].name + "：" + table_reason(c.error))
                 out.append(s^)
         for m in v.loose:
-            var s = SceneIssue.at(CHECK_ERROR, GO_TABLE, "資料表 " + v.name + "：" + m)
-            s.table = t
+            var s = SceneIssue.at(Severity.error, IssueTarget.table(t, String(), String()), "資料表 " + v.name + "：" + m)
             out.append(s^)
 
 
@@ -183,20 +205,19 @@ def _asset_issues(ed: Editor, mut out: List[SceneIssue]):
         for r in scene_asset_rows(ed.asset_text):
             var path = r.text
             var what = String()
-            var sev = CHECK_ERROR
+            var sev = Severity.error
             if ed.shelf.find(path) < 0:
                 what = "沒有載入 " + path
-                sev = CHECK_WARNING
+                sev = Severity.warning
             else:
                 var e = ed.shelf.entry(path)
                 if e >= 0 and ed.shelf.db.entries[e].artifact_hash.byte_length() == 0:
                     what = path + " 匯入失敗：" + ed.shelf.db.entries[e].error
             if what.byte_length() > 0:
-                var s = SceneIssue.at(sev, GO_ASSET, r.path + "：" + what)
-                s.entry = path
+                var s = SceneIssue.at(sev, IssueTarget.asset(path), r.path + "：" + what)
                 out.append(s^)
     except e:
-        out.append(SceneIssue.at(CHECK_ERROR, GO_ASSET, "素材列無法解析：" + String(e)))
+        out.append(SceneIssue.at(Severity.error, IssueTarget.asset(String()), "素材列無法解析：" + String(e)))
 
 
 def table_views(ed: Editor) -> List[TableView]:
@@ -224,10 +245,10 @@ def scene_issues(ed: Editor, views: List[TableView]) raises -> List[SceneIssue]:
     _asset_issues(ed, all)
     var out = List[SceneIssue]()
     for s in all:
-        if s.severity == CHECK_ERROR:
+        if s.severity == Severity.error:
             out.append(s.copy())
     for s in all:
-        if s.severity != CHECK_ERROR:
+        if s.severity != Severity.error:
             out.append(s.copy())
     return out^
 
@@ -235,7 +256,7 @@ def scene_issues(ed: Editor, views: List[TableView]) raises -> List[SceneIssue]:
 def error_count(issues: List[SceneIssue]) -> Int:
     var n = 0
     for s in issues:
-        if s.severity == CHECK_ERROR:
+        if s.severity == Severity.error:
             n += 1
     return n
 
@@ -247,11 +268,13 @@ def group_issues(issues: List[SceneIssue]) -> List[SceneIssue]:
     var counts = List[Int]()
     for s in issues:
         var at = -1
-        if s.go == GO_TABLE and s.field.byte_length() > 0:
-            for i in range(len(out)):
-                if out[i].go == GO_TABLE and out[i].table == s.table and out[i].field == s.field and _problem(out[i].text) == _problem(s.text):
-                    at = i
-                    break
+        if case .table(t, _, field) = s.go:
+            if field.byte_length() > 0:
+                for i in range(len(out)):
+                    if case .table(t2, _, field2) = out[i].go:
+                        if t2 == t and field2 == field and _problem(out[i].text) == _problem(s.text):
+                            at = i
+                            break
         if at >= 0:
             counts[at] += 1
         else:
@@ -259,11 +282,14 @@ def group_issues(issues: List[SceneIssue]) -> List[SceneIssue]:
             counts.append(1)
     for i in range(len(out)):
         if counts[i] > 1:
+            var field = String()
+            if case .table(_, _, f) = out[i].go:
+                field = f.copy()
             var t = out[i].text
-            var cell = String(t[byte = : t.find("." + out[i].field)])
+            var cell = String(t[byte = : t.find("." + field)])
             var name = String(cell[byte = : cell.rfind(" ").or_else(-1)])
             var p = _problem(t)
-            out[i].text = String(name) + " 的 " + out[i].field + " 有 " + String(counts[i]) + " 格" + String(p.strip())
+            out[i].text = String(name) + " 的 " + field + " 有 " + String(counts[i]) + " 格" + String(p.strip())
     return out^
 
 

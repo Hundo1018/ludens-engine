@@ -74,10 +74,10 @@ struct Music(Movable):
         if self.current >= 0 and layer >= 0 and layer < len(self.pending_layer):
             self.pending_layer[layer] = 1 if on else 0
 
-    def frames_to_boundary(self) -> Int:
-        """Frames from the playback position to the next bar boundary (0 when on one); -1 when stopped."""
+    def frames_to_boundary(self) -> Optional[Int]:
+        """Frames from the playback position to the next bar boundary (0 when on one); None when stopped."""
         if self.current < 0:
-            return -1
+            return None
         var bar = self.bar_frames(self.current)
         var r = self.pos % bar
         return 0 if r == 0 else bar - r

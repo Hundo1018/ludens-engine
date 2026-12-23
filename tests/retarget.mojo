@@ -113,6 +113,13 @@ def main() raises:
     except:
         bad = True
     c.ok(bad, "an unknown joint name in a hand edit raises")
+    var ring = Rig([String("a"), String("b")], [1, 0], List[Float32](length=20, fill=0))
+    var refused = String()
+    try:
+        _ = retarget(ring, b, m, List[Float32](length=20, fill=0))
+    except e:
+        refused = String(e)
+    c.ok(ring.root() is None and leg_chain(ring, "l") is None and "source rig has no root" in refused, "a rig where every joint has a parent is refused: " + refused)
 
     var k = root_scale(a, b)
     c.ok(abs(k - 1.25) < 1e-5, "root scale: leg length ratio 1.25, got " + String(k))
@@ -158,7 +165,7 @@ def main() raises:
     var src_track = ankle_track(a, h.motion[1], 12)
     var path = contact_path(src_track, ankle_track(b, walk_b, 12), on, k)
     var before = contact_drift(ankle_track(b, walk_b, 12), path, on)
-    var leg = leg_chain(b, "l")
+    var leg = leg_chain(b, "l").value().copy()
     c.ok(leg[0] == 8 and leg[1] == 9 and leg[2] == 12, "B's left leg chain by canonical names")
     var changed = plant_feet(b, walk_b, leg, on, path)
     var after = contact_drift(ankle_track(b, walk_b, 12), path, on)

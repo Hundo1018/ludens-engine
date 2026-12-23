@@ -35,7 +35,7 @@ from stale_refs import strip_mojo  # noqa: E402  -- the one comment/docstring sp
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP = {".git", ".pixi", "build", "build64", "node_modules"}
-BARE_CASE = re.compile(r"^\s*case\s+([A-Z][A-Za-z0-9_]*)\b(?!\s*\()")
+BARE_CASE = re.compile(r"^\s*case\s+([A-Z][A-Za-z0-9_]*)\s*(?::|if\b)")  # `case Name` alone declares an enum case
 JSON_NEW = re.compile(r"/json/new\?\$\{([^}]*)\}")
 STRING = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 
@@ -81,6 +81,8 @@ def selftest() -> int:
             "        case _:\n"
             "            pass\n"
             "    # case IN_COMMENT:\n"
+            "enum E:\n"
+            "    case Declared\n"
         )
         (r / "scripts").mkdir()
         (r / "scripts/a.mjs").write_text(

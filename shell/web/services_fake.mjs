@@ -108,7 +108,7 @@ export function createFakeServices(push, { catalog = defaultCatalog(), overlay =
 
   const ads = (op, id, text) => {
     switch (op) {
-      case 1: say(KIND.CONSENT, id, STATUS.OK, "1\t1"); return 0; // can request, CONSENT_NOT_REQUIRED
+      case 1: say(KIND.CONSENT, id, STATUS.OK, "1\t1"); return 0; // can request, 1 = not required
       case 2: {
         const format = Number(text.split("\t")[0]);
         if (state.failNextLoad) { state.failNextLoad = false; say(KIND.LOAD, id, STATUS.ERROR, "no fill"); return 0; }

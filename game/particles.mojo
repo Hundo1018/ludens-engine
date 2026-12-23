@@ -17,7 +17,7 @@ Euler: velocity += gravity * dt, velocity /= 1 + drag * dt, position += velocity
 in that same step. A particle whose age reaches its life is removed by swapping the last particle into its place.
 """
 from std.math import sqrt
-from game.particles_table import ParticlesRow, PARTICLES_BLEND_ADD, PARTICLES_SCHEMA_TEXT, particles_row
+from game.particles_table import ParticlesRow, ParticlesBlend, PARTICLES_SCHEMA_TEXT, particles_row
 from game.table import table_load
 
 comptime PARTICLE_FLOATS = 12  # floats per particle in the GPU record: 3 x vec4
@@ -396,7 +396,7 @@ struct ParticleSystem(Movable):
         self.who.clear()
         for e in range(len(self.emitters)):
             ref em = self.emitters[e]
-            if em.row.blend == PARTICLES_BLEND_ADD:
+            if em.row.blend == ParticlesBlend.add:
                 continue
             for i in range(len(em.px)):
                 self.key.append((em.px[i] - cam_x) * fx + (em.py[i] - cam_y) * fy + (em.pz[i] - cam_z) * fz)
@@ -414,7 +414,7 @@ struct ParticleSystem(Movable):
             n_alpha += 1
         var n_add = 0
         for e in range(len(self.emitters)):
-            if self.emitters[e].row.blend != PARTICLES_BLEND_ADD:
+            if self.emitters[e].row.blend != ParticlesBlend.add:
                 continue
             for i in range(len(self.emitters[e].px)):
                 if n_alpha + n_add >= max_records:

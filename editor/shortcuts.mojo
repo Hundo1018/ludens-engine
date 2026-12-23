@@ -5,7 +5,7 @@ each action is one line a button of the A2 screen sends too, so the journal of a
 asked, in the order the keys were listed here; `SHORTCUTS` is what the 說明 panel shows. Left Ctrl or left Cmd is the
 modifier (the web shell's key table has no right-hand modifiers); Shift only changes Ctrl+Z into a redo."""
 from game.game_input import GameInput
-from ui.immediate import KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_ENTER, KEY_HOME, KEY_LEFT, KEY_NONE, KEY_RIGHT
+from ui.immediate import EditKey
 
 comptime EDITOR_ACTIONS = """ludens-actions 1
 action ctrl button
@@ -51,18 +51,22 @@ bind edit_end key:End
 bind edit_enter key:Enter
 """
 
-comptime SC_NONE = 0
-comptime SC_SELECT = 1
-comptime SC_BRUSH = 2
-comptime SC_MARQUEE = 3
-comptime SC_UNDO = 4
-comptime SC_REDO = 5
-comptime SC_PLAY = 6
-comptime SC_DELETE = 7
-comptime SC_COPY = 8
-comptime SC_PASTE = 9
-comptime SC_ESCAPE = 10
-comptime SC_HELP = 11
+
+
+enum EditorAction(Equatable, ImplicitlyCopyable, Writable):
+    """What a desktop key asks the editor for."""
+
+    case select
+    case brush
+    case marquee
+    case undo
+    case redo
+    case play
+    case delete
+    case copy_bodies  # `copy` is the method every copyable value has
+    case paste
+    case escape
+    case help
 
 
 @fieldwise_init
@@ -87,53 +91,53 @@ def shortcut_table() -> List[Shortcut]:
     return t^
 
 
-def shortcuts_of(input: GameInput) -> List[Int]:
+def shortcuts_of(input: GameInput) -> List[EditorAction]:
     """What the keys pressed this frame ask for, in a fixed order. A modifier alone asks for nothing; Ctrl or Cmd with V is
     a paste, a bare V the select tool."""
-    var out = List[Int]()
+    var out = List[EditorAction]()
     var mod = input.down("ctrl") or input.down("meta")
     if not mod:
         if input.pressed("key_v"):
-            out.append(SC_SELECT)
+            out.append(EditorAction.select)
         if input.pressed("tool_brush"):
-            out.append(SC_BRUSH)
+            out.append(EditorAction.brush)
         if input.pressed("tool_marquee"):
-            out.append(SC_MARQUEE)
+            out.append(EditorAction.marquee)
         if input.pressed("help"):
-            out.append(SC_HELP)
+            out.append(EditorAction.help)
     else:
         if input.pressed("key_z"):
-            out.append(SC_REDO if input.down("shift") else SC_UNDO)
+            out.append(EditorAction.redo if input.down("shift") else EditorAction.undo)
         if input.pressed("key_y"):
-            out.append(SC_REDO)
+            out.append(EditorAction.redo)
         if input.pressed("key_c"):
-            out.append(SC_COPY)
+            out.append(EditorAction.copy_bodies)
         if input.pressed("key_v"):
-            out.append(SC_PASTE)
+            out.append(EditorAction.paste)
     if input.pressed("play"):
-        out.append(SC_PLAY)
+        out.append(EditorAction.play)
     if input.pressed("delete"):
-        out.append(SC_DELETE)
+        out.append(EditorAction.delete)
     if input.pressed("escape"):
-        out.append(SC_ESCAPE)
+        out.append(EditorAction.escape)
     return out^
 
 
-def text_key_of(input: GameInput) -> Int:
-    """The editing key of a text field that went down this frame, as `Ui` names it (KEY_BACKSPACE ...), or KEY_NONE. The
+def text_key_of(input: GameInput) -> Optional[EditKey]:
+    """The editing key of a text field that went down this frame, as `Ui` names it (`EditKey.backspace` ...), or None. The
     shortcuts above stand still while a text field has focus, so a typed `b` is a letter and not the brush."""
     if input.pressed("edit_back"):
-        return KEY_BACKSPACE
+        return EditKey.backspace
     if input.pressed("edit_del"):
-        return KEY_DELETE
+        return EditKey.delete
     if input.pressed("edit_left"):
-        return KEY_LEFT
+        return EditKey.left
     if input.pressed("edit_right"):
-        return KEY_RIGHT
+        return EditKey.right
     if input.pressed("edit_home"):
-        return KEY_HOME
+        return EditKey.home
     if input.pressed("edit_end"):
-        return KEY_END
+        return EditKey.end
     if input.pressed("edit_enter"):
-        return KEY_ENTER
-    return KEY_NONE
+        return EditKey.enter
+    return None

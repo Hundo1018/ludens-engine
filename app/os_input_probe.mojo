@@ -6,9 +6,8 @@ from std.memory import Layout, alloc
 from os import os_dir_list_request, os_file_open_dialog, os_file_save_dialog, os_text_input_end, os_text_input_rect, os_text_input_start
 from os_router import OsRouter
 from os_text import OsTextInput
-from ui.draw import CMD_TEXT
 from ui.geom import Rect
-from ui.immediate import KEY_NONE, Theme, Ui
+from ui.immediate import EditKey, Theme, Ui
 
 
 @export
@@ -75,14 +74,14 @@ def p_tf_frame(h: UInt64, mx: Float32, my: Float32, down: Int32) abi("C") -> Int
     ref f = _f(h)[]
     f.ti.take(f.router)
     f.ui.compose(f.ti.preedit, f.ti.preedit_cursor)
-    f.ui.begin_frame_typed(mx, my, down != 0, KEY_NONE, f.ti.typed)
+    f.ui.begin_frame_typed(mx, my, down != 0, None, f.ti.typed)
     f.ti.typed.clear()
     f.text = f.ui.text_field(Rect(20, 40, 300, 32), f.text)
     if mx > 400:
         f.ui.focus = -1  # a click outside the field: the screen drops focus
     for i in range(f.ui.list.count()):
-        if f.ui.list.cmds[i].kind == CMD_TEXT:
-            f.shown = f.ui.list.cmds[i].text
+        if case .text(_, _, _, text, _) = f.ui.list.cmds[i]:
+            f.shown = text.copy()
     return Int32(f.ti.sync(f.ui.wants_text(), f.ui.text_input_rect()))
 
 

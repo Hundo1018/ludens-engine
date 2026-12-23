@@ -33,7 +33,7 @@ from wgpu.pipeline_layout import PipelineLayout
 from wgpu.render_pass import FrameRenderPass
 from app.mesh_data import MeshRegistry
 from app.gpu_mesh import GpuMeshCache, cam_floats
-from app.gpu_blend import pulled_pipeline, BLEND_NONE, CULL_NONE, DEPTH_LESS_EQUAL
+from app.gpu_blend import pulled_pipeline, BlendMode, CullMode, DepthTest
 from app.render_res import RenderResources, RenderCaps
 from app.render_pass import RenderPass, DrawCounts
 from app.textures import TextureArray
@@ -197,7 +197,7 @@ struct TerrainPass(RenderPass):
         var tex_bg: List[WGPUBindGroupEntry] = [view_bind(0, textures.view), sampler_bind(1, textures.main_sampler)]
         self.tex_group = device.create_bind_group(tex_bgl, tex_bg, "terrain_textures")
         self.pipeline = pulled_pipeline(
-            device, shader, layout, color_format, depth_format, 4, BLEND_NONE, CULL_NONE, True, DEPTH_LESS_EQUAL, samples,
+            device, shader, layout, color_format, depth_format, .triangles, BlendMode.replace, CullMode.none, True, DepthTest.less_equal, samples,
         )
         self.field = TerrainField(List[Float32](length=4, fill=0.0), 2, 2, 1.0, 0.0, 0.0, 1)
         self.on = False

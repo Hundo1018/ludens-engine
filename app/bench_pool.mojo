@@ -2,13 +2,13 @@
 on, run by a chosen dispatcher, on wasm64 and native from one source (ludens-wasm-rt #10).
 
 Islands and contact chunks are handed to `cfg.dispatch`:
-- wasm64 (`-D LUDENS_WASM_POOL`): mode 1 = `Dispatch.from_host(wasm_parallel_for)`, which calls ludens-wasm-rt's
+- wasm64 (`-D LUDENS_WASM_POOL`): mode 1 = `Dispatch.host(wasm_parallel_for)`, which calls ludens-wasm-rt's
   `rt_parallel_for` (the worker pool of a `--threads` build, a loop otherwise); mode 0 = `Dispatch.serial()`.
 - native: mode 1 = `Dispatch.parallel()` with `workers` threads; mode 0 = `Dispatch.serial()`.
 Every dispatcher must give the same pose hash (core's dispatch contract: items write disjoint state)."""
 from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
-from scheduler.dispatch import Dispatch, Opaque, TaskFn
+from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
 from std.ffi import external_call
 from std.sys import get_defined_bool
 from std.time import perf_counter_ns
@@ -34,7 +34,7 @@ def _build(n: Int, mode: Int, workers: Int) raises -> EmbedWorld:
         w.cfg.dispatch = Dispatch.serial()
     else:
         comptime if WASM_POOL:
-            w.cfg.dispatch = Dispatch.from_host(wasm_parallel_for, None)
+            w.cfg.dispatch = Dispatch.host(HostPool(wasm_parallel_for, None))
         else:
             w.cfg.dispatch = Dispatch.parallel()
     _ = w.add_box(Vec3(0.0, -1.0, 0.0, 0.0), Vec3(400.0, 1.0, 400.0, 0.0), 0.0, True)

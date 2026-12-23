@@ -55,9 +55,9 @@ def _read(root: Path, rel: str) -> str:
 def telemetry_opt_in(root: Path, t: dict) -> tuple[bool, str]:
     src = _read(root, "platform/telemetry.mojo")
     m = re.search(r"def record\(.*?\n(.*?)\n    def ", src, re.S)
-    gate = bool(m) and "if self._state != CONSENT_GRANTED:" in m.group(1).split("\n")[1]
+    gate = bool(m) and "if self._state != Consent.granted:" in m.group(1).split("\n")[1]
     test = _read(root, "tests/platform_telemetry.mojo")
-    tested = "tel.withdraw()" in test and "TEL_NO_CONSENT" in test
+    tested = "tel.withdraw()" in test and "Recorded.no_consent" in test
     if not gate:
         return False, "Telemetry.record does not refuse events before consent as its first statement"
     if not tested:

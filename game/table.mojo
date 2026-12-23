@@ -18,47 +18,52 @@ string, list (of one scalar kind). Defaults, `min` / `max`, `required` and `opti
 attributes of a field. Nothing here reads a file or the clock: callers pass text, so the same code runs natively and
 in the wasm64 module."""
 
-comptime K_BOOL = 0
-comptime K_INT = 1
-comptime K_REAL = 2
-comptime K_VEC = 3
-comptime K_ENUM = 4
-comptime K_REF = 5
-comptime K_ASSET = 6
-comptime K_STRING = 7
-comptime K_LIST = 8
-
 comptime SCHEMA_HEADER = "ludens-schema 1"
 comptime TABLE_HEADER = "ludens-table 1"
 
 
-def kind_name(k: Int) -> String:
-    if k == K_BOOL:
-        return "boolean"
-    if k == K_INT:
-        return "integer"
-    if k == K_REAL:
-        return "real"
-    if k == K_VEC:
-        return "vector"
-    if k == K_ENUM:
-        return "enumeration"
-    if k == K_REF:
-        return "ref"
-    if k == K_ASSET:
-        return "asset"
-    if k == K_STRING:
-        return "string"
-    if k == K_LIST:
-        return "list"
-    return "?"
+enum FieldKind(Equatable, ImplicitlyCopyable, Writable):
+    """What a field holds. A schema file writes the case's name (`kind = integer`)."""
 
+    case boolean
+    case integer
+    case real
+    case vector
+    case enumeration
+    case ref_
+    case asset
+    case string
+    case list
 
-def kind_from_name(s: String) -> Int:
-    for k in range(9):
-        if kind_name(k) == s:
-            return k
-    return -1
+    def word(self) -> String:
+        """The name a schema file uses."""
+        match self:
+            case .boolean:
+                return "boolean"
+            case .integer:
+                return "integer"
+            case .real:
+                return "real"
+            case .vector:
+                return "vector"
+            case .enumeration:
+                return "enumeration"
+            case .ref_:
+                return "ref"
+            case .asset:
+                return "asset"
+            case .string:
+                return "string"
+            case .list:
+                return "list"
+
+    @staticmethod
+    def from_word(s: String) -> Optional[Self]:
+        """The kind a schema file calls `s`."""
+        for k in [Self.boolean, Self.integer, Self.real, Self.vector, Self.enumeration, Self.ref_, Self.asset, Self.string, Self.list]:
+            if k.word() == s:
+                return k
+        return None
 
 
 def _words(s: String) -> List[String]:
@@ -168,8 +173,8 @@ def _unquote(t: String) raises -> String:
 
 struct Field(Copyable, Movable):
     var name: String
-    var kind: Int
-    var of_kind: Int  # list: the element kind; -1 otherwise
+    var kind: Optional[FieldKind]  # None only while the schema is read: a field without one is an error
+    var of_kind: Optional[FieldKind]  # list: the element kind
     var required: Bool
     var optional: Bool  # `none` is a legal value, and the default when none is given
     var has_default: Bool
@@ -187,8 +192,8 @@ struct Field(Copyable, Movable):
 
     def __init__(out self, name: String):
         self.name = name
-        self.kind = -1
-        self.of_kind = -1
+        self.kind = None
+        self.of_kind = None
         self.required = False
         self.optional = False
         self.has_default = False
@@ -204,8 +209,12 @@ struct Field(Copyable, Movable):
         self.max_count = -1
         self.line = 0
 
-    def elem_kind(self) -> Int:
-        return self.of_kind if self.kind == K_LIST else self.kind
+    def elem_kind(self) -> Optional[FieldKind]:
+        return self.of_kind if self.kind == FieldKind.list else self.kind
+
+
+def _word(k: Optional[FieldKind]) -> String:
+    return k.value().word() if k else "?"
 
 
 struct Schema(Copyable, Movable):
@@ -220,11 +229,12 @@ struct Schema(Copyable, Movable):
         self.file = String()
         self.fields = List[Field]()
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
+        """The index of field `name`."""
         for i in range(len(self.fields)):
             if self.fields[i].name == name:
                 return i
-        return -1
+        return None
 
     def signature(self) -> String:
         """`name:kind[:of]` per field, space separated: what generated accessors check before they read a table."""
@@ -232,9 +242,9 @@ struct Schema(Copyable, Movable):
         for i in range(len(self.fields)):
             if i > 0:
                 out += " "
-            out += self.fields[i].name + ":" + kind_name(self.fields[i].kind)
-            if self.fields[i].kind == K_LIST:
-                out += ":" + kind_name(self.fields[i].of_kind)
+            out += self.fields[i].name + ":" + _word(self.fields[i].kind)
+            if self.fields[i].kind == FieldKind.list:
+                out += ":" + _word(self.fields[i].of_kind)
         return out^
 
 
@@ -265,24 +275,24 @@ def _check_range(f: Field, v: Float64, shown: String) raises:
         raise Error(shown + " is above the maximum " + real_text(f.hi))
 
 
-def _parse_scalar(f: Field, kind: Int, text: String, mut v: Value) raises:
+def _parse_scalar(f: Field, kind: Optional[FieldKind], text: String, mut v: Value) raises:
     """Parse one scalar of `kind` under the attributes of `f` and append it to `v`. The error has no location."""
-    if kind == K_BOOL:
+    if kind == FieldKind.boolean:
         if text == "true":
             v.nums.append(1.0)
         elif text == "false":
             v.nums.append(0.0)
         else:
             raise Error("`" + text + "` is not a boolean (true or false)")
-    elif kind == K_INT:
+    elif kind == FieldKind.integer:
         var n = _parse_int(text)
         _check_range(f, Float64(n), text)
         v.nums.append(Float64(n))
-    elif kind == K_REAL:
+    elif kind == FieldKind.real:
         var r = _parse_real(text)
         _check_range(f, r, text)
         v.nums.append(r)
-    elif kind == K_VEC:
+    elif kind == FieldKind.vector:
         var parts = _words(text)
         if len(parts) != f.size:
             raise Error("`" + text + "` has " + String(len(parts)) + " numbers, the field is a vector of " + String(f.size))
@@ -290,7 +300,7 @@ def _parse_scalar(f: Field, kind: Int, text: String, mut v: Value) raises:
             var r = _parse_real(p)
             _check_range(f, r, p)
             v.nums.append(r)
-    elif kind == K_ENUM:
+    elif kind == FieldKind.enumeration:
         var found = False
         for w in f.values:
             if w == text:
@@ -301,11 +311,11 @@ def _parse_scalar(f: Field, kind: Int, text: String, mut v: Value) raises:
                 all += (" " if all.byte_length() > 0 else "") + w
             raise Error("`" + text + "` is not one of: " + all)
         v.strs.append(text)
-    elif kind == K_REF:
+    elif kind == FieldKind.ref_:
         if not _ident(text, True):
             raise Error("`" + text + "` is not an entry id (letters, digits, `_` and `-`)")
         v.strs.append(text)
-    elif kind == K_ASSET:
+    elif kind == FieldKind.asset:
         var ok = text.startswith("@") and text.byte_length() >= 17
         if ok:
             var b = text.as_bytes()
@@ -318,21 +328,21 @@ def _parse_scalar(f: Field, kind: Int, text: String, mut v: Value) raises:
         if not ok:
             raise Error("`" + text + "` is not an asset reference (`@` and 16 lowercase hex digits, optionally `:name`)")
         v.strs.append(text)
-    elif kind == K_STRING:
+    elif kind == FieldKind.string:
         v.strs.append(_unquote(text))
     else:
-        raise Error("internal: no scalar parser for kind " + kind_name(kind))
+        raise Error("internal: no scalar parser for kind " + _word(kind))
 
 
-def _is_scalar_kind(k: Int) -> Bool:
-    return k >= 0 and k <= K_STRING
+def _is_scalar_kind(k: Optional[FieldKind]) -> Bool:
+    return k is not None and k != FieldKind.list
 
 
 def parse_field_value(f: Field, text: String) raises -> Value:
     """A non-list field's value from its text: `none` (optional fields), a scalar or a vector. Used for rows, defaults
     and live edits. The error has no location."""
     var v = Value()
-    if f.kind == K_LIST:
+    if f.kind == FieldKind.list:
         raise Error("`" + f.name + "` is a list: its elements are rows `" + f.name + ".<index>`")
     if text == "none":
         if not f.optional:
@@ -350,31 +360,31 @@ def value_text(f: Field, v: Value) -> String:
     if v.is_none:
         return "none"
     var k = f.kind
-    if k == K_BOOL:
+    if k == FieldKind.boolean:
         return "true" if v.nums[0] != 0.0 else "false"
-    if k == K_INT:
+    if k == FieldKind.integer:
         return String(Int(v.nums[0]))
-    if k == K_REAL:
+    if k == FieldKind.real:
         return real_text(v.nums[0])
-    if k == K_VEC:
+    if k == FieldKind.vector:
         var out = String()
         for i in range(len(v.nums)):
             out += (" " if i > 0 else "") + real_text(v.nums[i])
         return out^
-    if k == K_STRING:
+    if k == FieldKind.string:
         return quote(v.strs[0])
     return v.strs[0]
 
 
 def _element_text(f: Field, v: Value, i: Int) -> String:
     var k = f.of_kind
-    if k == K_BOOL:
+    if k == FieldKind.boolean:
         return "true" if v.nums[i] != 0.0 else "false"
-    if k == K_INT:
+    if k == FieldKind.integer:
         return String(Int(v.nums[i]))
-    if k == K_REAL:
+    if k == FieldKind.real:
         return real_text(v.nums[i])
-    if k == K_STRING:
+    if k == FieldKind.string:
         return quote(v.strs[i])
     return v.strs[i]
 
@@ -476,21 +486,21 @@ def schema_from_text(text: String, file: String, mut errors: List[String]) raise
         if not _ident(fname, False):
             errors.append(_loc(file, ln, rows[r][1] + ": field name `" + fname + "` is not letters, digits and `_`"))
             continue
-        var fi = s.find(fname)
-        if fi < 0:
+        var known = s.find(fname)
+        if not known:
             var nf = Field(fname)
             nf.line = ln
             s.fields.append(nf^)
-            fi = len(s.fields) - 1
+        var fi = known.or_else(len(s.fields) - 1)
         try:
             if attr == "kind":
-                var k = kind_from_name(value)
-                if k < 0:
+                var k = FieldKind.from_word(value)
+                if k is None:
                     raise Error("`" + value + "` is not a kind (boolean integer real vector enumeration ref asset string list)")
                 s.fields[fi].kind = k
             elif attr == "of":
-                var k = kind_from_name(value)
-                if not _is_scalar_kind(k) or k == K_VEC:
+                var k = FieldKind.from_word(value)
+                if not _is_scalar_kind(k) or k == FieldKind.vector:
                     raise Error("a list holds boolean, integer, real, enumeration, ref, asset or string elements, not `" + value + "`")
                 s.fields[fi].of_kind = k
             elif attr == "default":
@@ -530,21 +540,21 @@ def schema_from_text(text: String, file: String, mut errors: List[String]) raise
     for i in range(len(s.fields)):
         ref f = s.fields[i]
         var at = file + ":" + String(f.line) + ": " + s.table + ".schema." + f.name + ": "
-        if f.kind < 0:
+        if f.kind is None:
             errors.append(at + "no `kind`")
             continue
-        if f.kind == K_LIST and not _is_scalar_kind(f.of_kind):
+        if f.kind == FieldKind.list and not _is_scalar_kind(f.of_kind):
             errors.append(at + "a list needs `of` (the element kind)")
             continue
-        if f.kind != K_LIST and f.of_kind >= 0:
+        if f.kind != FieldKind.list and f.of_kind is not None:
             errors.append(at + "`of` is only for lists")
-        if f.kind == K_VEC and (f.size < 2 or f.size > 16):
+        if f.kind == FieldKind.vector and (f.size < 2 or f.size > 16):
             errors.append(at + "a vector needs `size` between 2 and 16")
             continue
-        if f.elem_kind() == K_ENUM and len(f.values) == 0:
+        if f.elem_kind() == FieldKind.enumeration and len(f.values) == 0:
             errors.append(at + "an enumeration needs `values`")
             continue
-        if f.elem_kind() == K_REF and f.ref_table.byte_length() == 0:
+        if f.elem_kind() == FieldKind.ref_ and f.ref_table.byte_length() == 0:
             errors.append(at + "a ref needs `ref = <table>`")
             continue
         if f.has_min and f.has_max and f.lo > f.hi:
@@ -552,7 +562,7 @@ def schema_from_text(text: String, file: String, mut errors: List[String]) raise
         if f.required and f.has_default:
             errors.append(at + "a field is either `required` or has a `default`, not both")
             continue
-        if f.kind == K_LIST:
+        if f.kind == FieldKind.list:
             if f.has_default:
                 errors.append(at + "a list has no `default`; it is empty unless it is `required`")
             continue
@@ -602,46 +612,44 @@ struct Table(Copyable, Movable):
         self.entries = List[Entry]()
         self.by_id = Dict[String, Int]()
 
-    def entry(self, id: String) raises -> Int:
-        if id in self.by_id:
-            return self.by_id[id]
-        return -1
+    def entry(self, id: String) -> Optional[Int]:
+        """The index of entry `id`."""
+        return self.by_id.get(id)
 
-    def _at(self, id: String, field: String, kind: Int) raises -> Tuple[Int, Int]:
-        var e = self.entry(id)
-        if e < 0:
+    def _at(self, id: String, field: String, kind: FieldKind) raises -> Tuple[Int, Int]:
+        guard case .some(e) = self.entry(id) else:
             raise Error(self.file + ": table `" + self.schema.table + "` has no entry `" + id + "`")
-        var f = self.schema.find(field)
-        if f < 0:
+        guard case .some(f) = self.schema.find(field) else:
             raise Error(self.file + ": table `" + self.schema.table + "` has no field `" + field + "`")
         if self.schema.fields[f].kind != kind:
-            raise Error(self.schema.table + "." + id + "." + field + " is " + kind_name(self.schema.fields[f].kind) + ", not " + kind_name(kind))
+            raise Error(self.schema.table + "." + id + "." + field + " is " + _word(self.schema.fields[f].kind) + ", not " + kind.word())
         return (e, f)
 
     def get_bool(self, id: String, field: String) raises -> Bool:
-        var p = self._at(id, field, K_BOOL)
+        var p = self._at(id, field, FieldKind.boolean)
         return self.entries[p[0]].values[p[1]].nums[0] != 0.0
 
     def get_int(self, id: String, field: String) raises -> Int:
-        var p = self._at(id, field, K_INT)
+        var p = self._at(id, field, FieldKind.integer)
         return Int(self.entries[p[0]].values[p[1]].nums[0])
 
     def get_real(self, id: String, field: String) raises -> Float64:
-        var p = self._at(id, field, K_REAL)
+        var p = self._at(id, field, FieldKind.real)
         return self.entries[p[0]].values[p[1]].nums[0]
 
     def get_str(self, id: String, field: String) raises -> String:
-        var e = self.entry(id)
-        var f = self.schema.find(field)
-        if e < 0 or f < 0:
-            raise Error(self.file + ": no `" + id + "." + field + "` in table `" + self.schema.table + "`")
+        var missing = self.file + ": no `" + id + "." + field + "` in table `" + self.schema.table + "`"
+        guard case .some(e) = self.entry(id) else:
+            raise Error(missing)
+        guard case .some(f) = self.schema.find(field) else:
+            raise Error(missing)
         var k = self.schema.fields[f].kind
-        if k != K_STRING and k != K_ENUM and k != K_REF and k != K_ASSET:
-            raise Error(self.schema.table + "." + id + "." + field + " is " + kind_name(k) + ", not text")
+        if k != FieldKind.string and k != FieldKind.enumeration and k != FieldKind.ref_ and k != FieldKind.asset:
+            raise Error(self.schema.table + "." + id + "." + field + " is " + _word(k) + ", not text")
         return self.entries[e].values[f].strs[0]
 
     def get_vec(self, id: String, field: String) raises -> List[Float64]:
-        var p = self._at(id, field, K_VEC)
+        var p = self._at(id, field, FieldKind.vector)
         return self.entries[p[0]].values[p[1]].nums.copy()
 
 
@@ -690,28 +698,27 @@ def table_from_text(var schema: Schema, text: String, file: String, mut errors: 
         if not _ident(id, True):
             errors.append(_loc(file, ln, key + ": entry id `" + id + "` is not letters, digits, `_` and `-`"))
             continue
-        var ei = tbl.entry(id)
-        if ei < 0:
+        var seen = tbl.entry(id)
+        if not seen:
             var ent = Entry(id, ln)
             for _ in range(len(sch.fields)):
                 ent.values.append(Value())
             tbl.entries.append(ent^)
-            ei = len(tbl.entries) - 1
-            tbl.by_id[id] = ei
+            tbl.by_id[id] = len(tbl.entries) - 1
+        var ei = seen.or_else(len(tbl.entries) - 1)
         if len(parts) == 2:
             if value != "+":
                 errors.append(_loc(file, ln, key + ": an entry row is `" + key + " = +`"))
             continue
         # the field is parts[2]; a list element has more segments (the index may hold a `.`)
-        var fi = sch.find(parts[2])
-        if fi < 0:
+        guard case .some(fi) = sch.find(parts[2]) else:
             errors.append(_loc(file, ln, key + ": the schema " + sch.file + " has no field `" + parts[2] + "`"))
             continue
         ref f = sch.fields[fi]
         var at = sch.table + "." + id + "." + f.name
-        if f.kind != K_LIST:
+        if f.kind != FieldKind.list:
             if len(parts) != 3:
-                errors.append(_loc(file, ln, key + ": `" + f.name + "` is " + kind_name(f.kind) + ", not a list: the key ends at the field"))
+                errors.append(_loc(file, ln, key + ": `" + f.name + "` is " + _word(f.kind) + ", not a list: the key ends at the field"))
                 continue
             try:
                 var v = parse_field_value(f, value)
@@ -740,7 +747,7 @@ def table_from_text(var schema: Schema, text: String, file: String, mut errors: 
     for ei in range(len(tbl.entries)):
         for fi in range(len(sch.fields)):
             ref f = sch.fields[fi]
-            if f.kind != K_LIST:
+            if f.kind != FieldKind.list:
                 continue
             var lk = String(ei) + "/" + String(fi)
             var at = sch.table + "." + tbl.entries[ei].id + "." + f.name
@@ -791,7 +798,7 @@ def table_from_text(var schema: Schema, text: String, file: String, mut errors: 
             var at = sch.table + "." + tbl.entries[ei].id + "." + f.name
             var first = tbl.entries[ei].line
             if tbl.entries[ei].values[fi].explicit:
-                if f.kind == K_LIST:
+                if f.kind == FieldKind.list:
                     var n = len(tbl.entries[ei].values[fi].idx)
                     if f.min_count >= 0 and n < f.min_count:
                         errors.append(_loc(file, first, at + ": " + String(n) + " elements, the minimum is " + String(f.min_count)))
@@ -800,7 +807,7 @@ def table_from_text(var schema: Schema, text: String, file: String, mut errors: 
                 continue
             if f.required:
                 errors.append(_loc(file, first, at + ": required field has no row"))
-            elif f.kind == K_LIST:
+            elif f.kind == FieldKind.list:
                 if f.min_count > 0:
                     errors.append(_loc(file, first, at + ": 0 elements, the minimum is " + String(f.min_count)))
             elif f.has_default:
@@ -825,7 +832,7 @@ def check_refs(tables: List[Table], mut errors: List[String]) raises:
         ref tb = tables[t]
         for fi in range(len(tb.schema.fields)):
             ref f = tb.schema.fields[fi]
-            if f.elem_kind() != K_REF:
+            if f.elem_kind() != FieldKind.ref_:
                 continue
             var target = -1
             for u in range(len(tables)):
@@ -838,11 +845,11 @@ def check_refs(tables: List[Table], mut errors: List[String]) raises:
                 for k in range(len(v.strs)):
                     var at = tb.schema.table + "." + tb.entries[ei].id + "." + f.name
                     var ln = v.lines[k] if k < len(v.lines) else v.lines[0]
-                    if f.kind == K_LIST:
+                    if f.kind == FieldKind.list:
                         at += "." + v.idx[k]
                     if target < 0:
                         errors.append(_loc(tb.file, ln, at + ": refers to table `" + f.ref_table + "`, which is not loaded"))
-                    elif tables[target].entry(v.strs[k]) < 0:
+                    elif tables[target].entry(v.strs[k]) is None:
                         errors.append(_loc(tb.file, ln, at + ": `" + v.strs[k] + "` is not an entry of table `" + f.ref_table + "` (" + tables[target].file + ")"))
 
 
@@ -864,7 +871,7 @@ def check_assets(tables: List[Table], known: List[String], mut errors: List[Stri
         ref tb = tables[t]
         for fi in range(len(tb.schema.fields)):
             ref f = tb.schema.fields[fi]
-            if f.elem_kind() != K_ASSET:
+            if f.elem_kind() != FieldKind.asset:
                 continue
             for ei in range(len(tb.entries)):
                 ref v = tb.entries[ei].values[fi]

@@ -72,11 +72,11 @@ def build_mixer(seed: UInt64) raises -> Mixer:
     line_clips.append("line")
     _ = m.add_event(_event("line", line_clips, BUS_VOICE, False))
     var a = List[Int]()
-    a.append(m.clip_id("m_bass_a"))
-    a.append(m.clip_id("m_lead_a"))
+    a.append(m.clip_id("m_bass_a").value())
+    a.append(m.clip_id("m_lead_a").value())
     var b = List[Int]()
-    b.append(m.clip_id("m_bass_b"))
-    b.append(m.clip_id("m_lead_a"))
+    b.append(m.clip_id("m_bass_b").value())
+    b.append(m.clip_id("m_lead_a").value())
     _ = m.music.add_track(MusicTrack(120.0, 4, a^))
     _ = m.music.add_track(MusicTrack(120.0, 4, b^))
     m.set_bus_db(BUS_MUSIC, -9.0)
@@ -95,17 +95,17 @@ def parity_values() raises -> List[UInt64]:
     var h = ParityStream()
     var pos = Rng(3)
     var buf = List[Float32]()
-    var hit = m.event_id("hit")
-    var ui = m.event_id("ui")
-    var line = m.event_id("line")
-    var last_hit = -1
+    var hit = m.event_id("hit").value()
+    var ui = m.event_id("ui").value()
+    var line = m.event_id("line").value()
+    var last_hit = Optional[Int]()
     for block in range(1500):
         var t = Float32(block) / 1500.0
         m.set_listener(-10.0 + 20.0 * t, 0.0, 5.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0)
         if block % 40 == 0:
             last_hit = m.play_event(hit, pos.range(-30.0, 30.0), pos.range(0.0, 3.0), pos.range(-30.0, 30.0), 0.0, False, pos.range(-40.0, 40.0), 0.0, pos.range(-40.0, 40.0))
-        if last_hit > 0 and block % 5 == 0:
-            m.move_voice(last_hit, -20.0 + 40.0 * t, 1.0, -8.0, 30.0, 0.0, 0.0)
+        if block % 5 == 0 and last_hit is not None:
+            m.move_voice(last_hit.value(), -20.0 + 40.0 * t, 1.0, -8.0, 30.0, 0.0, 0.0)
         if block % 211 == 0:
             _ = m.play_event(ui)
         if block == 100:
@@ -154,14 +154,14 @@ def parity_values() raises -> List[UInt64]:
     zones.append(ReverbZone(3.0, -2.0, -5.0, 15.0, 6.0, 5.0, 1.0, 0.3, 0.7, 0.2))
     o.set_reverb_zones(zones^)
     var ho = ParityStream()
-    var held = -1
+    var held = Optional[Int]()
     for block in range(900):
         var t = Float32(block) / 900.0
         o.set_listener(-12.0 + 30.0 * t, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0)
         if block % 60 == 0:
             held = o.play_event(hit, 4.0, 0.0, -6.0)
-        if held > 0:
-            o.set_occlusion(held, occlusion_amount((block // 150) % 3))
+        if case .some(voice) = held:
+            o.set_occlusion(voice, occlusion_amount((block // 150) % 3))
         o.render(buf, SCENE_BLOCK)
         ho.add_all(buf)
     ho.emit(out)

@@ -40,12 +40,12 @@ from app.render_res import RenderResources, PointLight
 from app.contact_shadows import ContactShadows
 from app.ssao import Ssao
 from app.lights import SpotLight, DirLight, AreaLight, Environment, L_SUN_DIR
-from app.photometry import Exposure, IesProfile, UNITS_RELATIVE
+from app.photometry import Exposure, IesProfile, LightUnit
 from app.cull import MeshBounds, ShadowReach, visible_items
 from app.lens import coc_scale
 from app.skin_pass import build_palette, rot_y
 from app.textures import TextureArray, box_levels, checker_base
-from app.debug_view import DEBUG_NONE, DEBUG_SKY, debug_recolor
+from app.debug_view import DebugView, debug_recolor
 from geometry.mat import Mat4
 
 comptime DEPTH_FORMAT = WGPUTextureFormat.Depth32Float
@@ -89,8 +89,8 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var gpu: GpuMeshCache  # the GPU copies of `meshes`, shared by the mesh and skinned passes
     var cube: Int  # the unit cube's mesh id, for the centre probe and textured boxes
     var sphere: Int  # the unit sphere's mesh id, for textured spheres
-    var cylinder: Int  # the unit cylinder's mesh id, made with the first capsule; -1 before that
-    var debug_view: Int  # DEBUG_NONE / DEBUG_FLAT / DEBUG_SKY (app/debug_view.mojo), for visual tests
+    var cylinder: Optional[Int]  # the unit cylinder's mesh id, made with the first capsule
+    var debug_view: DebugView  # for visual tests
     var probe: Int  # 0 off; 1 a rigid cube at the view's centre; 2 / 3 a skinned cube at the centre, identity / joint turned 20 deg
     var skin_palette: List[Float32]
     var skin_ident: Int  # skinned mesh ids
@@ -215,10 +215,10 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.gpu = GpuMeshCache()
         self.cube = add_unit_cube(self.meshes)
         self.sphere = add_unit_sphere(self.meshes)
-        self.cylinder = -1
+        self.cylinder = None
         self.res.unit_cube = self.cube
         self.res.unit_sphere = self.sphere
-        self.debug_view = DEBUG_NONE
+        self.debug_view = DebugView.none
         self.probe = 0
         var c = unit_cube_arrays()
         var nv = len(c[0]) // 3
@@ -467,7 +467,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.res.set_area_lights(device, lights)
 
     def set_sun(mut self, device: Device, to_sun: Vec3, color: Vec3, intensity: Float32, kelvin: Float32 = 0.0,
-                units: Int = UNITS_RELATIVE) raises:
+                units: LightUnit = LightUnit.relative) raises:
         """The sun's direction, colour and intensity (RenderResources.set_sun); kelvin and units as a DirLight's."""
         self.res.set_sun(device, to_sun, color, intensity, kelvin, units)
 
@@ -548,7 +548,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.items.append(item^)
 
     def _push_capsule(mut self, it: DrawItem):
-        if self.cylinder < 0:
+        if self.cylinder is None:
             try:
                 self.cylinder = add_unit_cylinder(self.meshes)
             except:
@@ -561,7 +561,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         var h = it.half[1]
         var side = it.copy()
         side.kind = 0
-        side.mesh_id = self.cylinder
+        side.mesh_id = self.cylinder.value()
         side.half = Vec3(2 * r, 2 * h, 2 * r, Real(0.0))
         self.push(side)
         # the item's y axis in the world
@@ -813,7 +813,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
             var kept = visible_items(self.items, v, self.meshes, self.bounds, reach, pad)
             self.culled = len(self.items) - len(kept)
             self.items = kept^
-        self.res.debug_sky(device, self.debug_view == DEBUG_SKY)
+        self.res.debug_sky(device, self.debug_view == DebugView.sky)
         hud.upload(device)
         self._depth_view(device, width, height)
         comptime if Self.F.VIEWS == 2:  # the right eye first, in its own command buffer; then v is the left eye

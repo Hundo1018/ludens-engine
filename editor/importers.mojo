@@ -44,7 +44,7 @@ Simulation caches: `CaptureImporter` (`.cap`, below) and, in editor/importer_sim
 from std.math import floor, sqrt
 from std.math import pi
 from editor.ext import Importer, ImporterRegistry
-from editor.json_lite import J_ARR, J_NUM, J_OBJ, J_STR, JsonDoc, json_parse
+from editor.json_lite import JsonKind, JsonDoc, json_parse
 from editor.importer_settings import Setting, no_settings, parse_settings, setting_number
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter
 from physics.capture import CaptureReader

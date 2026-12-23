@@ -39,11 +39,11 @@ def bus_name(bus: Int) -> String:
     return "?"
 
 
-def bus_by_name(name: String) -> Int:
+def bus_by_name(name: String) -> Optional[Int]:
     for b in range(BUS_COUNT):
         if bus_name(b) == name:
             return b
-    return -1
+    return None
 
 
 struct AudioEvent(Copyable, Movable):
@@ -111,9 +111,10 @@ def parse_events(text: String) raises -> List[AudioEvent]:
             for i in range(1, len(toks)):
                 out[e].clip_names.append(toks[i])
         elif key == "bus":
-            if len(toks) != 2 or bus_by_name(toks[1]) < 0 or bus_by_name(toks[1]) == BUS_MASTER:
+            var bus = bus_by_name(toks[1]) if len(toks) == 2 else None
+            if bus is None or bus.value() == BUS_MASTER:
                 raise Error(where + ": `bus` is one of music sfx ambience ui voice (master is the final mix, not a bus to play on)")
-            out[e].bus = bus_by_name(toks[1])
+            out[e].bus = bus.value()
         elif key == "pitch":
             if len(toks) != 3:
                 raise Error(where + ": `pitch` takes a low and a high value")

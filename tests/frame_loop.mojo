@@ -22,7 +22,7 @@ only: `pixi run -e wasm test-game`.
 from game.demo_mode import DemoMode
 from game.draw_item import DrawItem
 from game.intent import Intent
-from game.action_map import KIND_LOOK
+from game.action_map import ActionKind
 from game.game_input import GameInput
 from game.game_loop import InputLatch, IntentLatch, PAUSE_DIALOG, PAUSE_MENU
 from game.loop import FrameLoop
@@ -234,7 +234,7 @@ def frame_input(attack_down: Bool, attack_pressed: Bool, attack_released: Bool, 
     var g = GameInput()
     g.set_button("attack", attack_down, attack_pressed, attack_released, ms)
     g.set_axes("aim", aim, 0.0)
-    g.actions[g.index("aim")].kind = KIND_LOOK
+    g.actions[g.index("aim").value()].kind = ActionKind.look
     return g^
 
 

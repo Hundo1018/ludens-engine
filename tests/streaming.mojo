@@ -11,7 +11,7 @@
   the same hash.
 `pixi run -e wasm test-streaming`."""
 from std.time import perf_counter_ns
-from game.streaming import LEVEL_FULL, LEVEL_LOW, LEVEL_NONE, LatencyLoader, StreamRequest, StreamSet
+from game.streaming import StreamLevel, LatencyLoader, StreamRequest, StreamSet
 
 
 struct Check:
@@ -41,16 +41,16 @@ def test_order(mut c: Check) raises:
     s.want(hidden, 1, False)
     var r = s.plan()
     c.ok(len(r) == 3 and r[0].id == near and r[1].id == far and r[2].id == hidden, "visible near, visible far, hidden")
-    c.ok(r[0].level == LEVEL_LOW and r[0].bytes == 10, "placeholders first")
+    c.ok(r[0].level == StreamLevel.low and r[0].bytes == 10, "placeholders first")
     for q in r:
         s.deliver(q.seq, q.id, q.level, List[UInt8](length=q.bytes, fill=1))
     s.apply(1)
-    c.ok(s.level(near) == LEVEL_LOW and s.level(far) == LEVEL_LOW, "placeholders applied at the tick boundary")
+    c.ok(s.level(near) == StreamLevel.low and s.level(far) == StreamLevel.low, "placeholders applied at the tick boundary")
     s.want(far, 60, True)
     s.want(near, 5, True)
     s.want(hidden, 1, False)
     var r2 = s.plan()
-    c.ok(len(r2) == 2 and r2[0].id == near and r2[1].id == hidden and r2[0].level == LEVEL_FULL, "full only within full_within")
+    c.ok(len(r2) == 2 and r2[0].id == near and r2[1].id == hidden and r2[0].level == StreamLevel.full, "full only within full_within")
     var again = s.plan()
     c.ok(len(again) == 0, "a pending request is not sent twice")
 
@@ -67,9 +67,9 @@ def test_budgets(mut c: Check) raises:
     for q in r:
         s.deliver(q.seq, q.id, q.level, List[UInt8](length=q.bytes, fill=1))
     s.apply(1)
-    c.ok(s.level(0) == LEVEL_LOW and s.level(1) == LEVEL_NONE, "150 a tick: one applied, one waits")
+    c.ok(s.level(0) == StreamLevel.low and s.level(1) == StreamLevel.none, "150 a tick: one applied, one waits")
     s.apply(2)
-    c.ok(s.level(1) == LEVEL_LOW and s.stats.max_applied_per_tick == 100, "the other on the next tick")
+    c.ok(s.level(1) == StreamLevel.low and s.stats.max_applied_per_tick == 100, "the other on the next tick")
     # one request larger than the cap still goes alone
     var big = StreamSet(inflight_cap=50, apply_cap=50, memory_cap=1000)
     _ = big.add("big", 300, 300, full_within=-1)
@@ -77,9 +77,9 @@ def test_budgets(mut c: Check) raises:
     big.want(0, 0, True)
     var rb = big.plan()
     c.ok(len(rb) == 1, "a request above the cap goes when nothing is in flight")
-    big.deliver(rb[0].seq, 0, LEVEL_LOW, List[UInt8](length=300, fill=1))
+    big.deliver(rb[0].seq, 0, StreamLevel.low, List[UInt8](length=300, fill=1))
     big.apply(1)
-    c.ok(big.level(0) == LEVEL_LOW, "and is applied alone")
+    c.ok(big.level(0) == StreamLevel.low, "and is applied alone")
 
 
 def test_evict(mut c: Check) raises:
@@ -93,7 +93,7 @@ def test_evict(mut c: Check) raises:
         s.want(1, 0, True)
         for q in s.plan():
             s.deliver(q.seq, q.id, q.level, List[UInt8](length=q.bytes, fill=1))
-    c.ok(s.level(0) == LEVEL_FULL and s.level(1) == LEVEL_FULL and s.resident == 220, "two full, 220 bytes")
+    c.ok(s.level(0) == StreamLevel.full and s.level(1) == StreamLevel.full and s.resident == 220, "two full, 220 bytes")
     s.apply(4)
     s.want(1, 0, True)
     s.want(2, 0, True)
@@ -105,7 +105,7 @@ def test_evict(mut c: Check) raises:
     for q in s.plan():
         s.deliver(q.seq, q.id, q.level, List[UInt8](length=q.bytes, fill=1))
     s.apply(6)
-    c.ok(s.level(2) == LEVEL_FULL and s.level(0) == LEVEL_LOW and s.level(1) == LEVEL_FULL, "the one not wanted drops to its placeholder")
+    c.ok(s.level(2) == StreamLevel.full and s.level(0) == StreamLevel.low and s.level(1) == StreamLevel.full, "the one not wanted drops to its placeholder")
     c.ok(s.resident <= 250 and s.stats.evicted_full == 1, "under the cap, one eviction; resident " + String(s.resident))
     # stale delivery: request a0's full, evict a0 before it arrives
     s.want(0, 0, True)
@@ -115,10 +115,10 @@ def test_evict(mut c: Check) raises:
         if q.id == 0:
             seq0 = q.seq
     s.apply(7)  # a0 not wanted at 7 -> it is evicted to NONE when over cap; force it:
-    s.assets[0].pending = LEVEL_NONE
-    s.deliver(seq0, 0, LEVEL_FULL, List[UInt8](length=100, fill=1))
+    s.assets[0].pending = StreamLevel.none
+    s.deliver(seq0, 0, StreamLevel.full, List[UInt8](length=100, fill=1))
     s.apply(8)
-    c.ok(s.stats.dropped == 1 and s.level(0) != LEVEL_FULL, "a delivery for a request no longer pending is dropped")
+    c.ok(s.stats.dropped == 1 and s.level(0) != StreamLevel.full, "a delivery for a request no longer pending is dropped")
 
 
 def _scene(mut c: Check, report: Bool) raises -> UInt64:
@@ -154,7 +154,7 @@ def _scene(mut c: Check, report: Bool) raises -> UInt64:
         if t > 120:
             for y in range(cy - 2, cy + 3):
                 for x in range(cx, min(N, cx + 3)):
-                    if s.level(y * N + x) == LEVEL_NONE:
+                    if s.level(y * N + x) == StreamLevel.none:
                         missing += 1
     c.ok(s.stats.max_applied_per_tick <= 1024 * 1024, "applied per tick <= 1 MB, max " + String(s.stats.max_applied_per_tick))
     c.ok(max_inflight <= 4 * 1024 * 1024, "in flight <= 4 MB, max " + String(max_inflight))

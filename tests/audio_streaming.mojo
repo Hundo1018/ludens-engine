@@ -180,7 +180,7 @@ def main() raises:
     # ---- through the mixer ------------------------------------------------------------------------------------
     var mixer = Mixer(RATE, 7)
     var id = mixer.add_stream("calm", read_file("tests/data/stream/calm.flac"))
-    c.ok(mixer.stream_id("calm") == id and mixer.stream_id("none") == -1, "stream ids by name")
+    c.ok(mixer.stream_id("calm") == id and mixer.stream_id("none") is None, "stream ids by name")
     mixer.play_stream(id, BUS_MUSIC, gain=0.5)
     var out = List[Float32]()
     var exact = True

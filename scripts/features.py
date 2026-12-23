@@ -254,11 +254,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--check-main", action="store_true", help="the files are main's version (the generator still runs)")
+    ap.add_argument("--json", type=Path, metavar="FILE", help="write only this tree's features.json, to FILE (lint checks external-skills against it)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
     outs = outputs(ROOT)
+    if a.json:
+        a.json.write_text(outs[OUT_JSON], encoding="utf-8")
+        return 0
     if a.check_main:
         return check_main(outs)
     stale = [p for p, t in outs.items() if not (ROOT / p).exists() or (ROOT / p).read_text(encoding="utf-8") != t]

@@ -1,7 +1,7 @@
 """A module with the input profile, the save seam and the clipboard all reading results through one `OsRouter`, so a test can have
 their requests in flight together (tests/test_os_router.mjs)."""
 from std.memory import Layout, alloc
-from game.action_map import ActionMap, DEV_KEY, SLOT_MAIN
+from game.action_map import ActionMap, InputDevice, Slot
 from game.demo_actions import DEMO_ACTIONS_TEXT
 from os import os_clipboard_read_request
 from os_cloud_save import OsCloudSave
@@ -78,7 +78,7 @@ def p_poll_clipboard(h: UInt64, buf: UInt64, cap: Int32) abi("C") -> Int32:
 
 @export
 def p_jump_key_is_j(h: UInt64) abi("C") -> Int32:
-    return 1 if _b(h)[].actions.prompt_source("jump", SLOT_MAIN, DEV_KEY) == "input.key.key_j" else 0
+    return 1 if _b(h)[].actions.prompt_source("jump", Slot.main, InputDevice.key) == "input.key.key_j" else 0
 
 
 @export

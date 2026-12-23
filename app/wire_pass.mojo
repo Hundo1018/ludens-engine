@@ -4,8 +4,8 @@ depth test and fragment colour from a WireKind:
 
     Then[SolidPasses, Then[WirePassOf[VisibleEdges], WirePassOf[HiddenEdges]]]
 
-A line pass with the depth test reversed (DEPTH_GREATER) draws exactly the edges that are behind something, which is
-how a drawing shows hidden lines; with BLEND_ADD and no solids at all it is a vector display, where every line shows
+A line pass with the depth test reversed (DepthTest.greater) draws exactly the edges that are behind something, which is
+how a drawing shows hidden lines; with BlendMode.add and no solids at all it is a vector display, where every line shows
 and crossings are brighter.
 
 An item on the unit cube or sphere mesh keeps its size (half extents halved, as SceneRendererOf.push doubled them);
@@ -28,7 +28,7 @@ from app.gpu_mesh import GpuMeshCache, cam_floats
 from app.render_res import RenderResources, RenderCaps
 from app.render_pass import RenderPass
 from app.textures import TextureArray
-from app.gpu_blend import pulled_pipeline, TOPOLOGY_LINES, BLEND_NONE, DEPTH_LESS_EQUAL
+from app.gpu_blend import pulled_pipeline, Topology, BlendMode, DepthTest
 
 comptime WIRE_VERTS = 288  # 3 rings x 48 segments x 2 ends; a box uses the first 24
 
@@ -102,8 +102,8 @@ trait WireKind:
     comptime FRAG: StaticString
     """The statements of `fn fs_main(in : WOut) -> @location(0) vec4<f32>`: in.color is the item's colour, in.t the
     distance along the line in metres."""
-    comptime BLEND: Int = BLEND_NONE
-    comptime DEPTH_COMPARE: Int = DEPTH_LESS_EQUAL
+    comptime BLEND: BlendMode = BlendMode.replace
+    comptime DEPTH_COMPARE: DepthTest = DepthTest.less_equal
     comptime DEPTH_WRITE: Bool = False
 
 
@@ -138,7 +138,7 @@ struct WirePassOf[K: WireKind](RenderPass):
         var bgl = device.create_bind_group_layout(entries)
         var layout = device.create_pipeline_layout(bgl, "wire_layout")
         self.pipeline = pulled_pipeline(
-            device, shader, layout, color_format, depth_format, TOPOLOGY_LINES, Self.K.BLEND, 0, Self.K.DEPTH_WRITE,
+            device, shader, layout, color_format, depth_format, Topology.lines, Self.K.BLEND, .none, Self.K.DEPTH_WRITE,
             Self.K.DEPTH_COMPARE, UInt32(caps.samples),
         )
         self.buffer = device.create_buffer(

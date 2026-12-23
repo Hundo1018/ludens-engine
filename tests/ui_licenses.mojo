@@ -7,12 +7,9 @@ phone size and in a 100 x 60 px area stays under the HUD's 8192 glyphs; the drag
 
 Build and run: `pixi run -e wasm test-ui` (or `python3 scripts/test_native.py ui_licenses`)."""
 from std.time import perf_counter_ns
-from ui.draw import CMD_TEXT, DrawList
+from ui.draw import DrawList
 from ui.geom import Rect
-from ui.licenses import (
-    LicensesView, NAV_CLOSE, NAV_END, NAV_HOME, NAV_LINE_DOWN, NAV_NEXT_SECTION, NAV_NONE, NAV_PAGE_DOWN, NAV_PAGE_UP,
-    NAV_PREV_SECTION, NOTICE_RULE_LEN, parse_notices,
-)
+from ui.licenses import LicensesView, NoticeNav, NOTICE_RULE_LEN, parse_notices
 from ui.sdf_font import FontMetrics
 
 comptime FRAME = Float32(1000.0 / 60.0)
@@ -57,14 +54,14 @@ def glyphs(dl: DrawList) -> Int:
     """Non-space bytes of every text command: at least the glyph quads the HUD makes of them."""
     var n = 0
     for c in dl.cmds:
-        if c.kind == CMD_TEXT:
-            for b in c.text.as_bytes():
+        if c.is_text():
+            for b in c.text_of().as_bytes():
                 if b != UInt8(32):
                     n += 1
     return n
 
 
-def frame(mut v: LicensesView, area: Rect, size: Float32, nav: Int = NAV_NONE, mx: Float32 = -1, my: Float32 = -1, down: Bool = False, wheel: Float32 = 0) -> DrawList:
+def frame(mut v: LicensesView, area: Rect, size: Float32, nav: Optional[NoticeNav] = None, mx: Float32 = -1, my: Float32 = -1, down: Bool = False, wheel: Float32 = 0) -> DrawList:
     var none = Optional[FontMetrics](None)
     return v.frame(area, size, none, mx, my, down, wheel, nav, FRAME)
 
@@ -145,7 +142,7 @@ def main() raises:
     c.ok(v.layouts == 2, "a narrower window wraps again")
     _ = frame(v, Rect(0, 0, 640, 720), 24)
     c.ok(v.layouts == 3, "a larger text size wraps again")
-    _ = frame(v, area, 16, NAV_CLOSE)
+    _ = frame(v, area, 16, NoticeNav.close)
     c.ok(not v.is_open, "NAV_CLOSE (Escape, Back) closes it")
 
     # ---- a 2 MB file: 160 sections of about 7.5 KB, one with a 200 KB line that has no break opportunity
@@ -187,16 +184,16 @@ def main() raises:
             var worst = 0
             var frames = 0
             var tf = perf_counter_ns()
-            _ = frame(w, areas[a], sz, NAV_HOME)
+            _ = frame(w, areas[a], sz, NoticeNav.home)
             var last = Float32(-1)
             while frames < 3000:
-                var d = frame(w, areas[a], sz, NAV_PAGE_DOWN)
+                var d = frame(w, areas[a], sz, NoticeNav.page_down)
                 worst = max(worst, glyphs(d))
                 frames += 1
                 if w.scroll.pos == last:
                     break
                 last = w.scroll.pos
-            var e = frame(w, areas[a], sz, NAV_END)  # past 3000 pages (the 100 x 60 area): the last one
+            var e = frame(w, areas[a], sz, NoticeNav.end)  # past 3000 pages (the 100 x 60 area): the last one
             worst = max(worst, glyphs(e))
             var per = Float64(perf_counter_ns() - tf) / 1e6 / Float64(frames)
             print("  area", areas[a].w, "x", areas[a].h, "size", sz, ":", frames, "pages, worst", worst, "glyphs, ", per, "ms per frame (with a layout per size)")
@@ -205,58 +202,58 @@ def main() raises:
 
     # keys: sections, lines, pages, start and end
     var big_area = Rect(0, 0, 1280, 720)
-    _ = frame(w, big_area, 16, NAV_HOME)
-    _ = frame(w, big_area, 16, NAV_NEXT_SECTION)
+    _ = frame(w, big_area, 16, NoticeNav.home)
+    _ = frame(w, big_area, 16, NoticeNav.next_section)
     c.ok(w.scroll.pos == w.section_y[1] and w.section_at(w.scroll.pos) == 1, "next section: at the second heading")
     for _ in range(10):
-        _ = frame(w, big_area, 16, NAV_NEXT_SECTION)
+        _ = frame(w, big_area, 16, NoticeNav.next_section)
     c.ok(w.section_at(w.scroll.pos) == 11, "ten more: section 12")
-    _ = frame(w, big_area, 16, NAV_LINE_DOWN)
-    _ = frame(w, big_area, 16, NAV_PREV_SECTION)
+    _ = frame(w, big_area, 16, NoticeNav.line_down)
+    _ = frame(w, big_area, 16, NoticeNav.prev_section)
     c.ok(w.scroll.pos == w.section_y[11], "previous from inside a section: back to its heading")
-    _ = frame(w, big_area, 16, NAV_PREV_SECTION)
+    _ = frame(w, big_area, 16, NoticeNav.prev_section)
     c.ok(w.scroll.pos == w.section_y[10], "previous again: the section before")
     var p0 = w.scroll.pos
-    _ = frame(w, big_area, 16, NAV_PAGE_DOWN)
-    _ = frame(w, big_area, 16, NAV_PAGE_UP)
+    _ = frame(w, big_area, 16, NoticeNav.page_down)
+    _ = frame(w, big_area, 16, NoticeNav.page_up)
     c.ok(w.scroll.pos == p0, "page down then up comes back")
-    _ = frame(w, big_area, 16, NAV_END)
+    _ = frame(w, big_area, 16, NoticeNav.end)
     c.ok(w.scroll.pos == w.scroll.hi and w.section_at(w.scroll.pos) == 161, "End: the last section")
-    _ = frame(w, big_area, 16, NAV_NEXT_SECTION)
+    _ = frame(w, big_area, 16, NoticeNav.next_section)
     c.ok(w.scroll.pos == w.scroll.hi, "next past the last section stays")
-    _ = frame(w, big_area, 16, NAV_HOME)
-    _ = frame(w, big_area, 16, NAV_PREV_SECTION)
+    _ = frame(w, big_area, 16, NoticeNav.home)
+    _ = frame(w, big_area, 16, NoticeNav.prev_section)
     c.ok(w.scroll.pos == 0, "previous before the first stays at the top")
 
     # the pointer: a drag of 300 px scrolls about 300 px (no inertia after a still hold), the wheel 40 px a notch
-    _ = frame(w, big_area, 16, NAV_HOME)
-    _ = frame(w, big_area, 16, NAV_NONE, 640, 600, True)
+    _ = frame(w, big_area, 16, NoticeNav.home)
+    _ = frame(w, big_area, 16, None, 640, 600, True)
     for k in range(30):
-        _ = frame(w, big_area, 16, NAV_NONE, 640, 600 - Float32(k + 1) * 10, True)
+        _ = frame(w, big_area, 16, None, 640, 600 - Float32(k + 1) * 10, True)
     for _ in range(10):
-        _ = frame(w, big_area, 16, NAV_NONE, 640, 300, True)  # held still: the release has no speed
-    _ = frame(w, big_area, 16, NAV_NONE, 640, 300, False)
+        _ = frame(w, big_area, 16, None, 640, 300, True)  # held still: the release has no speed
+    _ = frame(w, big_area, 16, None, 640, 300, False)
     for _ in range(30):
         _ = frame(w, big_area, 16)
     c.ok(w.scroll.pos > 290 and w.scroll.pos < 310, "a 300 px drag scrolls 300 px: " + String(w.scroll.pos))
     var before = w.scroll.pos
-    _ = frame(w, big_area, 16, NAV_NONE, 640, 400, False, 3)
+    _ = frame(w, big_area, 16, None, 640, 400, False, 3)
     c.ok(w.scroll.pos - before > 119 and w.scroll.pos - before < 121, "3 wheel notches: 120 px")
     before = w.scroll.pos
-    _ = frame(w, big_area, 16, NAV_NONE, 640, 10, False, 3)
+    _ = frame(w, big_area, 16, None, 640, 10, False, 3)
     c.ok(w.scroll.pos - before > 119 and w.scroll.pos - before < 121, "the wheel also scrolls with the pointer over the bar")
     # the Close button: press and release on it (bar height 48 px at 16 px text, the button at the right end)
-    _ = frame(w, big_area, 16, NAV_NONE, 1240, 24, True)
-    _ = frame(w, big_area, 16, NAV_NONE, 1240, 24, False)
+    _ = frame(w, big_area, 16, None, 1240, 24, True)
+    _ = frame(w, big_area, 16, None, 1240, 24, False)
     c.ok(not w.is_open, "the Close button closes it")
 
     # an empty view opens and closes without a section
     var e = LicensesView()
     e.open()
-    var ed = frame(e, big_area, 16, NAV_NEXT_SECTION)
+    var ed = frame(e, big_area, 16, NoticeNav.next_section)
     c.ok(ed.count() > 0 and len(e.rows) == 0, "no notices: the bar only, keys do nothing")
-    _ = frame(e, big_area, 16, NAV_PREV_SECTION)
-    _ = frame(e, big_area, 16, NAV_END)
+    _ = frame(e, big_area, 16, NoticeNav.prev_section)
+    _ = frame(e, big_area, 16, NoticeNav.end)
     c.ok(e.scroll.pos == 0, "and nothing to scroll")
 
     print("ui_licenses:", c.passed, "passed,", c.failed, "failed,", Float64(perf_counter_ns() - t0) / 1e9, "s")

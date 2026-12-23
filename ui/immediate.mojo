@@ -59,23 +59,37 @@ its own fill, text size and weight. `text_in` places one line of text in a recta
 Images (#210): `image`, `image_button` and `progress_bar` draw from the host's ImageAtlas (ui/image.mojo) by image id."""
 from std.math import sqrt
 from ui.draw import Color, DrawList, TextStyle
-from ui.focus import DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP, focus_next
+from ui.focus import Dir, focus_next
 from ui.geom import Insets, Rect
 from ui.scroll import ScrollState
 from ui.sdf_font import FontMetrics
 from ui.text import decode_utf8
 
-comptime KEY_NONE = 0
-comptime KEY_ENTER = 1
-comptime KEY_SPACE = 2
-comptime KEY_LEFT = 3
-comptime KEY_RIGHT = 4
-comptime KEY_UP = 5
-comptime KEY_DOWN = 6
-comptime KEY_BACKSPACE = 7
-comptime KEY_DELETE = 8
-comptime KEY_HOME = 9
-comptime KEY_END = 10
+
+enum EditKey(Equatable, ImplicitlyCopyable, Writable):
+    """A key a widget reacts to; `None` where a frame has none."""
+
+    case enter
+    case space
+    case left
+    case right
+    case up
+    case down
+    case backspace
+    case delete
+    case home
+    case end
+    case escape  # closes an open dropdown
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        """The key of a scripted frame: 1 = enter .. 11 = escape in the order above, any other number is no key."""
+        var all = [Self.enter, Self.space, Self.left, Self.right, Self.up, Self.down, Self.backspace, Self.delete, Self.home, Self.end, Self.escape]
+        if code < 1 or code > 11:
+            return None
+        return all[code - 1]
+
+
 comptime MIN_TOUCH_DP = Float32(48)  # Android's minimum touch target, 48 x 48 dp (ui/README.md cites the guideline)
 comptime CARET_EM_FALLBACK = Float32(0.6)  # caret step per character when no font metrics are set
 
@@ -126,11 +140,14 @@ def _color_to_hex(c: Color) -> String:
     if c.a < 1:
         out += _hex2(c.a)
     return out^
-comptime KEY_ESCAPE = 11  # closes an open dropdown
 comptime _DROPDOWN_LAYER = 0x7FFF0000  # the layer of an open dropdown's rows
-comptime DRAG_NONE = 0
-comptime DRAG_POINTER = 1
-comptime DRAG_KEYS = 2  # picked up with Enter, carried by moving focus
+
+enum DragMode(Equatable, ImplicitlyCopyable, Writable):
+    """How an item is carried; `None` while nothing is."""
+
+    case pointer
+    case keys  # picked up with Enter, carried by moving focus
+
 comptime _ROOT_SCOPE = UInt64(0xCBF29CE484222325)
 def _mix_key(scope: UInt64, key: UInt64) -> UInt64:
     """FNV-1a over the 16 bytes of (scope, key)."""
@@ -255,18 +272,23 @@ struct Theme(Copyable, Movable):
         return out^
 
 
-comptime ALIGN_LEFT = 0
-comptime ALIGN_CENTER = 1
-comptime ALIGN_RIGHT = 2
+enum TextAlign(Equatable, ImplicitlyCopyable, Writable):
+    """Where a line of text sits in its rectangle."""
+
+    case left
+    case center
+    case right
+
+
 comptime CLEAR = Color(0, 0, 0, 0)
 
 
 struct Look(Copyable, Movable, Defaultable):
     """How `Ui.face` draws a button. Lengths are window pixels; 0 takes the skin's value."""
-    var icon: Int  # an image id, -1 = none; drawn in `ink`
+    var icon: Optional[Int]  # an image id, drawn in `ink`
     var icon_px: Float32
     var column: Bool  # the icon over the label (a tool button); False: beside it
-    var align: Int  # of the label and icon when not `column`
+    var align: TextAlign  # of the label and icon when not `column`
     var fill: Color  # alpha 0: no background until pressed
     var ink: Color
     var size: Float32  # the label's text size
@@ -276,16 +298,16 @@ struct Look(Copyable, Movable, Defaultable):
     var over: Bool  # the note is a small caption above the label (a value cell)
     var note_ink: Color
     var note_size: Float32
-    var radius: Float32  # -1: the skin's
+    var radius: Optional[Float32]  # None: the skin's
     var edge: Color  # a border, alpha 0 = none
     var edge_px: Float32
     var pad: Float32  # inside, left and right
 
     def __init__(out self):
-        self.icon = -1
+        self.icon = None
         self.icon_px = 0
         self.column = False
-        self.align = ALIGN_CENTER
+        self.align = TextAlign.center
         self.fill = CLEAR
         self.ink = CLEAR
         self.size = 0
@@ -295,7 +317,7 @@ struct Look(Copyable, Movable, Defaultable):
         self.over = False
         self.note_ink = CLEAR
         self.note_size = 0
-        self.radius = -1
+        self.radius = None
         self.edge = CLEAR
         self.edge_px = 0
         self.pad = 0
@@ -304,7 +326,7 @@ struct Look(Copyable, Movable, Defaultable):
 struct Ui(Movable):
     var list: DrawList
     var skin: Bool  # draw widgets rounded and centred (`use_skin`)
-    var disc: Int  # the image id of a white disc for `DrawList.round_fill`
+    var disc: Optional[Int]  # the image id of a white disc for `DrawList.round_fill`
     var dp: Float32  # window pixels per dp, for the skin's lengths
     var corner: Float32  # the skin's corner radius, window pixels
     var keys_lead: Bool  # the focus was last moved by a key: the skin shows its ring
@@ -314,7 +336,7 @@ struct Ui(Movable):
     var my: Float32
     var down: Bool
     var was_down: Bool
-    var key: Int
+    var key: Optional[EditKey]
     var hot: Int
     var active: Int
     var focus: Int
@@ -368,7 +390,7 @@ struct Ui(Movable):
     var dropdown_open: Int  # the id of the dropdown whose list is open, -1 = none
     var dropdown_prev_modal: Int
     var tooltip_rect: Rect  # where the last tooltip was placed (w = 0: none this frame)
-    var drag_mode: Int  # DRAG_NONE, DRAG_POINTER, DRAG_KEYS
+    var drag_mode: Optional[DragMode]
     var drag_payload: Int
     var drag_from: Int  # the source widget's id
     var drag_pending: Int  # a source pressed but not yet moved past drag_slop
@@ -379,7 +401,7 @@ struct Ui(Movable):
         self.list = DrawList()
         self.theme = theme^
         self.skin = False
-        self.disc = -1
+        self.disc = None
         self.dp = 1
         self.corner = 4
         self.keys_lead = False
@@ -388,7 +410,7 @@ struct Ui(Movable):
         self.my = 0
         self.down = False
         self.was_down = False
-        self.key = KEY_NONE
+        self.key = None
         self.hot = -1
         self.active = -1
         self.focus = -1
@@ -442,7 +464,7 @@ struct Ui(Movable):
         self.dropdown_open = -1
         self.dropdown_prev_modal = -1
         self.tooltip_rect = Rect(0, 0, 0, 0)
-        self.drag_mode = DRAG_NONE
+        self.drag_mode = None
         self.drag_payload = -1
         self.drag_from = -1
         self.drag_pending = -1
@@ -515,18 +537,18 @@ struct Ui(Movable):
                 out.append(self.ids[i])
         return out^
 
-    def begin_frame_input(mut self, mx: Float32, my: Float32, down: Bool, key: Int, typed: List[Int], wheel: Float32):
+    def begin_frame_input(mut self, mx: Float32, my: Float32, down: Bool, key: Optional[EditKey], typed: List[Int], wheel: Float32):
         """`begin_frame_typed` plus the scroll wheel: notches since the last frame, positive = scroll down."""
         self.begin_frame_typed(mx, my, down, key, typed)
         self.wheel = wheel
 
-    def begin_frame_typed(mut self, mx: Float32, my: Float32, down: Bool, key: Int, typed: List[Int]):
+    def begin_frame_typed(mut self, mx: Float32, my: Float32, down: Bool, key: Optional[EditKey], typed: List[Int]):
         """`begin_frame` plus the code points the user typed since the last frame (what a text field inserts)."""
         self.begin_frame(mx, my, down, key)
         self.typed = typed.copy()
         self.wheel = 0
 
-    def begin_frame(mut self, mx: Float32, screen_y: Float32, down: Bool, key: Int):
+    def begin_frame(mut self, mx: Float32, screen_y: Float32, down: Bool, key: Optional[EditKey]):
         if self.pending_theme:
             self.theme = self.pending_theme.take()
         self.kb_shift = self._keyboard_shift()
@@ -558,13 +580,13 @@ struct Ui(Movable):
         self.my = my
         self.down = down
         self.key = key
-        if key != KEY_NONE:
+        if key is not None:
             self.keys_lead = True
         if down and not self.was_down:
             self.keys_lead = False
             self.press_x = mx
             self.press_y = my
-        if self.drag_mode == DRAG_POINTER and not down and not self.was_down:
+        if self.drag_mode == DragMode.pointer and not down and not self.was_down:
             self._end_drag(True)  # released last frame over no target
         if not down:
             self.drag_pending = -1
@@ -587,33 +609,33 @@ struct Ui(Movable):
         self.ids = List[Int]()
         self.hits = List[Rect]()
         self.sliders = List[Int]()
-        var dir = -1
-        if key == KEY_LEFT:
-            dir = DIR_LEFT
-        elif key == KEY_RIGHT:
-            dir = DIR_RIGHT
-        elif key == KEY_UP:
-            dir = DIR_UP
-        elif key == KEY_DOWN:
-            dir = DIR_DOWN
+        var dir: Optional[Dir] = None
+        if key == EditKey.left:
+            dir = Dir.left
+        elif key == EditKey.right:
+            dir = Dir.right
+        elif key == EditKey.up:
+            dir = Dir.up
+        elif key == EditKey.down:
+            dir = Dir.down
         var on_slider = False
         for i in range(len(self.prev_sliders)):
             if self.prev_sliders[i] == self.focus:
                 on_slider = True
-        if on_slider and (dir == DIR_LEFT or dir == DIR_RIGHT):
-            dir = -1  # a focused slider takes Left / Right as steps
+        if on_slider and (dir == Dir.left or dir == Dir.right):
+            dir = None  # a focused slider takes Left / Right as steps
         for i in range(len(self.prev_vlists)):
-            if self.prev_vlists[i] == self.focus and (dir == DIR_UP or dir == DIR_DOWN):
-                dir = -1  # a focused list box takes Up / Down to move its selection
-        if dir >= 0 and len(self.prev_rects) > 0 and self.modal_layer < 0:
+            if self.prev_vlists[i] == self.focus and (dir == Dir.up or dir == Dir.down):
+                dir = None  # a focused list box takes Up / Down to move its selection
+        if dir is not None and len(self.prev_rects) > 0 and self.modal_layer < 0:
             var at = -1
             for i in range(len(self.prev_ids)):
                 if self.prev_ids[i] == self.focus:
                     at = i
-            var to = focus_next(self.prev_rects, at, dir, self.wrap)
+            var to = focus_next(self.prev_rects, at, dir.value(), self.wrap)
             if to >= 0:
                 self.focus = self.prev_ids[to]
-        elif dir >= 0 and len(self.prev_rects) > 0:
+        elif dir is not None and len(self.prev_rects) > 0:
             # a modal layer: focus moves only among its own widgets of the last frame
             var rects = List[Rect]()
             var ids = List[Int]()
@@ -624,7 +646,7 @@ struct Ui(Movable):
                         at = len(ids)
                     rects.append(self.prev_rects[i])
                     ids.append(self.prev_ids[i])
-            var to = focus_next(rects, at, dir, self.wrap)
+            var to = focus_next(rects, at, dir.value(), self.wrap)
             if to >= 0:
                 self.focus = ids[to]
 
@@ -710,7 +732,7 @@ struct Ui(Movable):
         if self.released() and self.active == id:
             clicked = self.hot == id and not self.cancelled
             self.active = -1
-        if self.focus == id and (self.key == KEY_ENTER or self.key == KEY_SPACE):
+        if self.focus == id and (self.key == EditKey.enter or self.key == EditKey.space):
             clicked = True
         return clicked
 
@@ -776,7 +798,7 @@ struct Ui(Movable):
                 hi = mid - 1
         return (String(unsafe_from_utf8=b[: cps[lo - 1].end]) if lo > 0 else String()) + "…"
 
-    def text_in(mut self, rect: Rect, text: String, size: Float32, ink: Color, align: Int = ALIGN_LEFT, bold: Bool = False):
+    def text_in(mut self, rect: Rect, text: String, size: Float32, ink: Color, align: TextAlign = TextAlign.left, bold: Bool = False):
         """One line in `rect`: centred on its height by the capitals' and ideographs' middle, cut with … where too long.
         Takes no widget id."""
         if text.byte_length() == 0 or rect.w <= 0:
@@ -785,9 +807,9 @@ struct Ui(Movable):
         var k = size / self.theme.font_size if self.theme.font_size > 0 else Float32(1)
         var w = self.text_width(shown) * k
         var x = rect.x
-        if align == ALIGN_CENTER:
+        if align == TextAlign.center:
             x += (rect.w - w) / 2
-        elif align == ALIGN_RIGHT:
+        elif align == TextAlign.right:
             x += rect.w - w
         var base = self.metrics.value().baseline(size) if self.metrics else size * 1.16  # as the CJK fonts' ascent
         var y = rect.y + rect.h / 2 + 0.36 * size - base
@@ -804,7 +826,7 @@ struct Ui(Movable):
         """A button drawn as `look` says. Returns True on the frame it is clicked."""
         var id = self._begin_widget(rect, enabled)
         var clicked = self._clicked(id, rect, enabled)
-        var radius = look.radius if look.radius >= 0 else self.corner
+        var radius = look.radius.or_else(self.corner)
         self._plate(id, rect, enabled, look.fill, radius, look.edge, look.edge_px)
         var ink = Color(copy=look.ink if look.ink.a > 0 else self.theme.text)
         var quiet = Color(copy=look.note_ink if look.note_ink.a > 0 else self.theme.text_disabled)
@@ -818,21 +840,21 @@ struct Ui(Movable):
             var gap = 3 * self.dp
             var block = ipx + (gap + size if label.byte_length() > 0 else 0)
             var y = rect.y + (rect.h - block) / 2
-            if look.icon >= 0:
-                self.list.image(Rect(_whole(rect.x + (rect.w - ipx) / 2), _whole(y), ipx, ipx), look.icon, ink)
-            self.text_in(Rect(rect.x, y + ipx + gap, rect.w, size), label, size, ink, ALIGN_CENTER, look.bold)
+            if case .some(icon) = look.icon:
+                self.list.image(Rect(_whole(rect.x + (rect.w - ipx) / 2), _whole(y), ipx, ipx), icon, ink)
+            self.text_in(Rect(rect.x, y + ipx + gap, rect.w, size), label, size, ink, TextAlign.center, look.bold)
             return clicked
-        var pad = look.pad if look.pad > 0 else (6 * self.dp if look.align == ALIGN_CENTER else 12 * self.dp)
+        var pad = look.pad if look.pad > 0 else (6 * self.dp if look.align == TextAlign.center else 12 * self.dp)
         var x = rect.x + pad
         var w = rect.w - 2 * pad
-        if look.icon >= 0:
+        if case .some(icon) = look.icon:
             var gap = 8 * self.dp if label.byte_length() > 0 else Float32(0)
             var k = size / self.theme.font_size if self.theme.font_size > 0 else Float32(1)
-            if look.align == ALIGN_CENTER:
+            if look.align == TextAlign.center:
                 var tw = min(self.text_width(label) * k, max(w - ipx - gap, Float32(0)))
                 x = rect.x + (rect.w - ipx - gap - tw) / 2
                 w = ipx + gap + tw + 1
-            self.list.image(Rect(_whole(x), _whole(rect.y + (rect.h - ipx) / 2), ipx, ipx), look.icon, ink)
+            self.list.image(Rect(_whole(x), _whole(rect.y + (rect.h - ipx) / 2), ipx, ipx), icon, ink)
             x += ipx + gap
             w -= ipx + gap
         var has_note = look.note.byte_length() > 0
@@ -847,7 +869,7 @@ struct Ui(Movable):
             return clicked
         if has_note:
             var nw = min(self.text_width(look.note) * note_size / self.theme.font_size, w * 0.6)
-            self.text_in(Rect(x + w - nw, rect.y, nw + 1, rect.h), look.note, note_size, quiet, ALIGN_RIGHT)
+            self.text_in(Rect(x + w - nw, rect.y, nw + 1, rect.h), look.note, note_size, quiet, TextAlign.right)
             w -= nw + 8 * self.dp
         self.text_in(Rect(x, rect.y, w, rect.h), label, size, ink, look.align, look.bold)
         return clicked
@@ -888,9 +910,9 @@ struct Ui(Movable):
                 var t = (self.mx - rect.x) / rect.w
                 t = Float32(0) if t < 0 else (Float32(1) if t > 1 else t)
                 next = lo + t * (hi - lo)
-            elif self.focus == id and self.key == KEY_RIGHT:
+            elif self.focus == id and self.key == EditKey.right:
                 next = value + (hi - lo) / 20
-            elif self.focus == id and self.key == KEY_LEFT:
+            elif self.focus == id and self.key == EditKey.left:
                 next = value - (hi - lo) / 20
             next = lo if next < lo else (hi if next > hi else next)
         var t = (next - lo) / (hi - lo) if hi > lo else Float32(0)
@@ -901,7 +923,7 @@ struct Ui(Movable):
             self.list.round_fill(Rect(rect.x, mid - th / 2, rect.w, th), th / 2, self.theme.border, self.disc)
             if t > 0:
                 self.list.round_fill(Rect(rect.x, mid - th / 2, max(rect.w * t, th), th), th / 2, self.theme.accent, self.disc)
-            self.list.image(Rect(rect.x + rect.w * t - d / 2, mid - d / 2, d, d), self.disc, self.theme.text)
+            self.list.image(Rect(rect.x + rect.w * t - d / 2, mid - d / 2, d, d), self.disc.value(), self.theme.text)
         else:
             self._chrome(id, rect, enabled)
             self.list.fill(Rect(rect.x, rect.y, rect.w * t, rect.h), self.theme.accent)
@@ -932,7 +954,7 @@ struct Ui(Movable):
             var at = cps[self.caret].start if self.caret < len(cps) else len(bytes)
             if composing:
                 pass  # the IME owns the edit keys while it composes
-            elif self.key == KEY_BACKSPACE and self.caret > 0:
+            elif self.key == EditKey.backspace and self.caret > 0:
                 var from_b = cps[self.caret - 1].start
                 var out = List[UInt8]()
                 for i in range(len(bytes)):
@@ -940,20 +962,20 @@ struct Ui(Movable):
                         out.append(bytes[i])
                 bytes = out^
                 self.caret -= 1
-            elif self.key == KEY_DELETE and self.caret < len(cps):
+            elif self.key == EditKey.delete and self.caret < len(cps):
                 var to_b = cps[self.caret].end
                 var out = List[UInt8]()
                 for i in range(len(bytes)):
                     if i < at or i >= to_b:
                         out.append(bytes[i])
                 bytes = out^
-            elif self.key == KEY_LEFT and self.caret > 0:
+            elif self.key == EditKey.left and self.caret > 0:
                 self.caret -= 1
-            elif self.key == KEY_RIGHT and self.caret < len(cps):
+            elif self.key == EditKey.right and self.caret < len(cps):
                 self.caret += 1
-            elif self.key == KEY_HOME:
+            elif self.key == EditKey.home:
                 self.caret = 0
-            elif self.key == KEY_END:
+            elif self.key == EditKey.end:
                 self.caret = len(cps)
             if len(self.typed) > 0:
                 var ins = List[UInt8]()
@@ -970,7 +992,7 @@ struct Ui(Movable):
                     out.append(b)
                 for i in range(at, len(bytes)):
                     out.append(bytes[i])
-                if (self.key == KEY_BACKSPACE or self.key == KEY_DELETE) and not composing:
+                if (self.key == EditKey.backspace or self.key == EditKey.delete) and not composing:
                     pass  # an edit key and typed text in one frame: keep the edit, ignore the text
                 else:
                     bytes = out^
@@ -1037,13 +1059,13 @@ struct Ui(Movable):
                 var row = top + Int((self.my - rect.y) / row_h)
                 if row >= 0 and row < len(items):
                     next = row
-            elif self.focus == id and self.key == KEY_DOWN and next < len(items) - 1:
+            elif self.focus == id and self.key == EditKey.down and next < len(items) - 1:
                 next += 1
-            elif self.focus == id and self.key == KEY_UP and next > 0:
+            elif self.focus == id and self.key == EditKey.up and next > 0:
                 next -= 1
-            elif self.focus == id and self.key == KEY_HOME and len(items) > 0:
+            elif self.focus == id and self.key == EditKey.home and len(items) > 0:
                 next = 0
-            elif self.focus == id and self.key == KEY_END and len(items) > 0:
+            elif self.focus == id and self.key == EditKey.end and len(items) > 0:
                 next = len(items) - 1
         if next >= len(items):
             next = len(items) - 1
@@ -1071,7 +1093,7 @@ struct Ui(Movable):
                 if i == next:
                     self.list.round_fill(Rect(r.x + 4 * self.dp, r.y + 2 * self.dp, r.w - 8 * self.dp, r.h - 4 * self.dp), self.corner, self.theme.fill_active, self.disc)
                 var ink = Color(copy=self.theme.text if enabled else self.theme.text_disabled)
-                self.text_in(Rect(r.x + 16 * self.dp, r.y, r.w - 32 * self.dp, r.h), items[i], self.theme.font_size, ink, ALIGN_LEFT, i == next)
+                self.text_in(Rect(r.x + 16 * self.dp, r.y, r.w - 32 * self.dp, r.h), items[i], self.theme.font_size, ink, TextAlign.left, i == next)
                 continue
             if i == next:
                 self.list.fill(r, self.theme.accent)
@@ -1191,7 +1213,7 @@ struct Ui(Movable):
             self.list.text(Rect(r.x + 6, r.y, r.w - 12, r.h), items[i], self.theme.text, self.theme.font_size)
         self.end_layer()
         self._to_popup(start)
-        if not just_opened and ((self.pressed() and not any_hot) or self.key == KEY_ESCAPE):
+        if not just_opened and ((self.pressed() and not any_hot) or self.key == EditKey.escape):
             close = True
         if close:
             self.dropdown_open = -1
@@ -1235,12 +1257,12 @@ struct Ui(Movable):
         self.popup.text(Rect(x + 6, y, w - 12, h), text, self.theme.text, self.theme.font_size)
 
     def dragging(self) -> Bool:
-        return self.drag_mode != DRAG_NONE
+        return self.drag_mode is not None
 
     def _end_drag(mut self, cancelled: Bool):
         if cancelled:
             self.drag_cancels += 1
-        self.drag_mode = DRAG_NONE
+        self.drag_mode = None
         self.drag_payload = -1
         self.drag_from = -1
 
@@ -1250,32 +1272,32 @@ struct Ui(Movable):
         it back. True while this source's payload is being carried."""
         var id = self._begin_widget(rect, enabled)
         if enabled:
-            if self.pressed() and self.hot == id and self.drag_mode == DRAG_NONE:
+            if self.pressed() and self.hot == id and self.drag_mode is None:
                 self.drag_pending = id
                 self.focus = id
             if self.drag_pending == id and self.down:
                 var dx = self.mx - self.press_x
                 var dy = self.my - self.press_y
                 if dx * dx + dy * dy > self.drag_slop * self.drag_slop:
-                    self.drag_mode = DRAG_POINTER
+                    self.drag_mode = DragMode.pointer
                     self.drag_payload = payload
                     self.drag_from = id
                     self.drag_pending = -1
                     self.active = -1
-            if self.focus == id and self.key == KEY_ENTER:
-                if self.drag_mode == DRAG_KEYS and self.drag_from == id:
+            if self.focus == id and self.key == EditKey.enter:
+                if self.drag_mode == DragMode.keys and self.drag_from == id:
                     self._end_drag(True)
-                elif self.drag_mode == DRAG_NONE:
-                    self.drag_mode = DRAG_KEYS
+                elif self.drag_mode is None:
+                    self.drag_mode = DragMode.keys
                     self.drag_payload = payload
                     self.drag_from = id
         self._chrome(id, rect, enabled)
         if label.byte_length() > 0:
             self.list.text(Rect(rect.x + 6, rect.y, rect.w - 12, rect.h), label, self.theme.text if enabled else self.theme.text_disabled, self.theme.font_size)
-        var carried = self.drag_from == id and self.drag_mode != DRAG_NONE
+        var carried = self.drag_from == id and self.drag_mode is not None
         if carried:
             self.list.stroke(rect, self.theme.accent, 2)
-            if self.drag_mode == DRAG_POINTER:
+            if self.drag_mode == DragMode.pointer:
                 var g = Rect(self.mx - rect.w * 0.5, self.my - rect.h * 0.5, rect.w, rect.h)
                 self.popup.fill(g, Color(self.theme.fill.r, self.theme.fill.g, self.theme.fill.b, 0.8))
                 self.popup.stroke(g, self.theme.accent, 2)
@@ -1287,16 +1309,16 @@ struct Ui(Movable):
         """A place to drop on: returns the payload dropped on it this frame, -1 otherwise."""
         var id = self._begin_widget(rect, enabled)
         var got = -1
-        if enabled and self.drag_mode == DRAG_POINTER and self.released() and self.hot == id:
+        if enabled and self.drag_mode == DragMode.pointer and self.released() and self.hot == id:
             got = self.drag_payload
             self._end_drag(False)
-        elif enabled and self.drag_mode == DRAG_KEYS and self.focus == id and self.key == KEY_ENTER and self.drag_from != id:
+        elif enabled and self.drag_mode == DragMode.keys and self.focus == id and self.key == EditKey.enter and self.drag_from != id:
             got = self.drag_payload
             self._end_drag(False)
         if enabled and self.pressed() and self.hot == id:
             self.focus = id
         self._chrome(id, rect, enabled)
-        if enabled and self.drag_mode != DRAG_NONE and (self.hot == id or self.focus == id):
+        if enabled and self.drag_mode is not None and (self.hot == id or self.focus == id):
             self.list.stroke(rect, self.theme.accent, 2)
         return got
 

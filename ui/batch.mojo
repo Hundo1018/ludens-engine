@@ -19,7 +19,7 @@ before each start; a renderer draws a layer's ranges, then its glyphs, then the 
 `layer()` has no entry there and is drawn as before: every range, then all text.
 
 Standard library only, so a renderer other than wgpu (or a test) can use the same batches."""
-from ui.draw import CMD_CLIP_POP, CMD_CLIP_PUSH, CMD_FILL, CMD_IMAGE, CMD_LAYER, CMD_LINE, CMD_NINE, CMD_STROKE, CMD_TEXT, Color, DrawList, TextStyle
+from ui.draw import Color, DrawList, TextStyle
 from ui.geom import Rect
 from ui.image import IMAGE_VERT_FLOATS, ImageAtlas, image_line, image_quad, nine_slice_quads
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont, append_text
@@ -36,13 +36,16 @@ struct Segment(Copyable, Movable):
     var clipped: Bool  # False = the whole target
 
 
-comptime RANGE_SOLID = 0
-comptime RANGE_IMAGE = 1
+enum RangeKind(Equatable, ImplicitlyCopyable, Writable):
+    """Which vertices a range counts: `verts` or `image_verts`."""
+
+    case solid
+    case image
 
 
 @fieldwise_init
 struct DrawRange(Copyable, ImplicitlyCopyable, Movable):
-    var kind: Int  # RANGE_SOLID: vertices of `verts`; RANGE_IMAGE: vertices of `image_verts`
+    var kind: RangeKind
     var first: Int
     var count: Int
 
@@ -92,7 +95,7 @@ struct Batch(Movable):
     def image_vertex_count(self) -> Int:
         return len(self.image_verts) // IMAGE_VERT_FLOATS
 
-    def _extend(mut self, kind: Int, first: Int, count: Int):
+    def _extend(mut self, kind: RangeKind, first: Int, count: Int):
         if count <= 0:
             return
         var n = len(self.ranges)
@@ -152,7 +155,16 @@ def _add_quad(mut b: Batch, clips: List[Rect], mut seg_open: Bool, r: Rect, c: C
             seen = _intersect(r, clip)
     if _quad(b.verts, seen, c):
         b.segments[len(b.segments) - 1].vertex_count += VERTS_PER_QUAD
-        b._extend(RANGE_SOLID, first, VERTS_PER_QUAD)
+        b._extend(RangeKind.solid, first, VERTS_PER_QUAD)
+
+
+def _image_segment(mut b: Batch, clips: List[Rect], mut seg_open: Bool, images: ImageAtlas, id: Int) -> Bool:
+    """Opens the segment an image command draws in; False, and the image counted as missing, when the atlas lacks it."""
+    _segment(b, clips, seg_open)
+    if not images.has(id):
+        b.missing_images += 1
+        return False
+    return True
 
 
 def build_batch(list: DrawList, images: ImageAtlas = ImageAtlas()) -> Batch:
@@ -160,55 +172,52 @@ def build_batch(list: DrawList, images: ImageAtlas = ImageAtlas()) -> Batch:
     var clips = List[Rect]()
     var seg_open = False
     for i in range(len(list.cmds)):
-        ref c = list.cmds[i]
-        if c.kind == CMD_FILL:
-            _add_quad(b, clips, seg_open, c.rect, c.color)
-        elif c.kind == CMD_STROKE:
-            var w = c.value
-            var r = c.rect
-            if w > 0 and r.w > 0 and r.h > 0:
-                if w * 2 >= r.w or w * 2 >= r.h:
-                    _add_quad(b, clips, seg_open, r, c.color)  # thicker than half the rectangle: it is solid
-                else:
-                    _add_quad(b, clips, seg_open, Rect(r.x, r.y, r.w, w), c.color)
-                    _add_quad(b, clips, seg_open, Rect(r.x, r.y + r.h - w, r.w, w), c.color)
-                    _add_quad(b, clips, seg_open, Rect(r.x, r.y + w, w, r.h - 2 * w), c.color)
-                    _add_quad(b, clips, seg_open, Rect(r.x + r.w - w, r.y + w, w, r.h - 2 * w), c.color)
-        elif c.kind == CMD_IMAGE or c.kind == CMD_NINE or c.kind == CMD_LINE:
-            _segment(b, clips, seg_open)
-            if not images.has(c.image):
-                b.missing_images += 1
-                continue
-            var clipped = len(clips) > 0
-            var clip = clips[len(clips) - 1] if clipped else Rect(0, 0, 0, 0)
-            var first = b.image_vertex_count()
-            var n: Int
-            if c.kind == CMD_LINE:
-                n = image_line(b.image_verts, c.rect, images, c.image, c.value, c.color, clip, clipped)
-            elif c.kind == CMD_IMAGE:
-                ref ir = images.rects[c.image]
-                n = image_quad(
-                    b.image_verts, c.rect, images, c.image, c.src.x * ir.w, c.src.y * ir.h, (c.src.x + c.src.w) * ir.w,
-                    (c.src.y + c.src.h) * ir.h, c.color, clip, clipped,
-                )
-            else:
-                n = nine_slice_quads(b.image_verts, c.rect, images, c.image, c.insets, c.mode, c.color, clip, clipped)
-            b._extend(RANGE_IMAGE, first, n)
-        elif c.kind == CMD_TEXT:
-            _segment(b, clips, seg_open)
-            b.texts.append(TextRun(c.rect, c.text, c.color, c.value, len(b.segments) - 1, c.style))
-        elif c.kind == CMD_LAYER:
-            b.layers.append(LayerStart(len(b.ranges), b.vertex_count(), len(b.texts), 0))
-        elif c.kind == CMD_CLIP_PUSH:
-            var r = c.rect
-            if len(clips) > 0:
-                r = _intersect(r, clips[len(clips) - 1])
-            clips.append(r)
-            seg_open = False
-        elif c.kind == CMD_CLIP_POP:
-            if len(clips) > 0:
-                _ = clips.pop()
+        match list.cmds[i]:
+            case .fill(r, color):
+                _add_quad(b, clips, seg_open, r, color)
+            case .stroke(r, color, w):
+                if w > 0 and r.w > 0 and r.h > 0:
+                    if w * 2 >= r.w or w * 2 >= r.h:
+                        _add_quad(b, clips, seg_open, r, color)  # thicker than half the rectangle: it is solid
+                    else:
+                        _add_quad(b, clips, seg_open, Rect(r.x, r.y, r.w, w), color)
+                        _add_quad(b, clips, seg_open, Rect(r.x, r.y + r.h - w, r.w, w), color)
+                        _add_quad(b, clips, seg_open, Rect(r.x, r.y + w, w, r.h - 2 * w), color)
+                        _add_quad(b, clips, seg_open, Rect(r.x + r.w - w, r.y + w, w, r.h - 2 * w), color)
+            case .image(r, tint, id, src):
+                if _image_segment(b, clips, seg_open, images, id):
+                    var clip = clips[len(clips) - 1] if len(clips) > 0 else Rect(0, 0, 0, 0)
+                    var first = b.image_vertex_count()
+                    ref ir = images.rects[id]
+                    var n = image_quad(
+                        b.image_verts, r, images, id, src.x * ir.w, src.y * ir.h, (src.x + src.w) * ir.w, (src.y + src.h) * ir.h,
+                        tint, clip, len(clips) > 0,
+                    )
+                    b._extend(RangeKind.image, first, n)
+            case .nine(r, tint, id, insets, mode):
+                if _image_segment(b, clips, seg_open, images, id):
+                    var clip = clips[len(clips) - 1] if len(clips) > 0 else Rect(0, 0, 0, 0)
+                    var first = b.image_vertex_count()
+                    var n = nine_slice_quads(b.image_verts, r, images, id, insets, mode, tint, clip, len(clips) > 0)
+                    b._extend(RangeKind.image, first, n)
+            case .line(r, tint, width, id):
+                if _image_segment(b, clips, seg_open, images, id):
+                    var clip = clips[len(clips) - 1] if len(clips) > 0 else Rect(0, 0, 0, 0)
+                    var first = b.image_vertex_count()
+                    var n = image_line(b.image_verts, r, images, id, width, tint, clip, len(clips) > 0)
+                    b._extend(RangeKind.image, first, n)
+            case .layer():
+                b.layers.append(LayerStart(len(b.ranges), b.vertex_count(), len(b.texts), 0))
+            case .text(r, color, size, s, style):
+                _segment(b, clips, seg_open)
+                b.texts.append(TextRun(r, s, color, size, len(b.segments) - 1, style))
+            case .clip_push(r):
+                clips.append(_intersect(r, clips[len(clips) - 1]) if len(clips) > 0 else r)
                 seg_open = False
+            case .clip_pop():
+                if len(clips) > 0:
+                    _ = clips.pop()
+                    seg_open = False
     return b^
 
 

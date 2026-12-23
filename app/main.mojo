@@ -38,10 +38,10 @@ from photo import PhotoCapture, PhotoOf, apply_photo
 from platform.achievements import CheatGuard, LocalAchievements
 from ui.draw import Color, DrawList
 from ui.geom import Rect
-from ui.immediate import KEY_NONE, Theme, Ui
+from ui.immediate import EditKey, Theme, Ui
 from geometry.vec import Real
 from game.camera_view import View
-from game.action_map import GAMEPADS, pad_button_key, parse_source, slot_of
+from game.action_map import GAMEPADS, InputDevice, pad_button_key, parse_source, slot_of
 from game.controls import Controls
 from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
@@ -55,7 +55,7 @@ from platform.haptics import HAP_RUMBLE, HAP_VIBRATE, Haptics, pack_wave
 from profile import ProfileStore
 from os_cloud_save import OsCloudSave
 from platform.save_meta import SlotMeta, THUMB_H, THUMB_W, make_thumbnail
-from platform.save_store import AUTOSAVE_SLOT, SAVE_OK, SAVE_WHAT_META, SaveStore
+from platform.save_store import AUTOSAVE_SLOT, SaveStatus, SavePart, SaveStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf, DefaultPasses
 from app.render_pass import RenderPass, AuxTarget, NoAux
@@ -77,29 +77,14 @@ from app.ui_images import image_atlas_of
 from post_fx_frame import PostFxFrames
 from render import Renderer
 from sim import Sim, SAMPLE_RATE
-from ui.consent import (
-    CHOICE_DONT_SEND,
-    CHOICE_SEND,
-    CNAV_CLOSE,
-    CNAV_LEFT,
-    CNAV_NONE,
-    CNAV_PRESS,
-    CNAV_RIGHT,
-    ConsentView,
-    STATE_NOT_SENDING,
-    STATE_SENDING,
-    STATE_UNSET,
-)
+from ui.consent import ConsentChoice, ConsentNav, ConsentView, ConsentState
 from game.intent import Intent
 from game.telemetry_host import TelemetryHost
 from game.telemetry_out import TelemetryOut
 from os_crash import os_crash_arm
 from os_telemetry import CollectorTransport, collector_name, random_bytes
-from platform.telemetry import CONSENT_GRANTED, CONSENT_WITHDRAWN, EV_SETTING_CHANGED, TelEvent, install_id_from
-from ui.licenses import (
-    LicensesView, NAV_CLOSE, NAV_END, NAV_HOME, NAV_LINE_DOWN, NAV_LINE_UP, NAV_NEXT_SECTION, NAV_NONE, NAV_PAGE_DOWN, NAV_PAGE_UP,
-    NAV_PREV_SECTION,
-)
+from platform.telemetry import Consent, EV_SETTING_CHANGED, TelEvent, install_id_from
+from ui.licenses import LicensesView, NoticeNav
 from ui.loc import Localizer
 from ui.scale import UiEnv
 from ui.sdf_font import FontMetrics, SdfFont
@@ -257,7 +242,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var mesh_names: List[String]  # their asset names
     var meshes_told: Int  # how many of them the game has heard of (GameMode.on_mesh)
     var licenses: LicensesView  # the third-party licenses screen (ui/licenses.mojo, #370): the host loads the notices (app_load_notices)
-    var lic_nav: Int  # the NAV_* of this frame's keys and buttons, taken in the step and used when the screen is drawn
+    var lic_nav: Optional[NoticeNav]  # the step of this frame's keys and buttons, taken in the step and used when the screen is drawn
     var lic_dt_ms: Float32
     var lic_wheel: Float32  # wheel notches since the screen was last drawn, positive = down
     var ui_press: Bool  # a left press since the licenses or consent screen was last drawn (see `_pointer_down`)
@@ -393,7 +378,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.mesh_names = List[String]()
         self.meshes_told = 0
         self.licenses = LicensesView()
-        self.lic_nav = NAV_NONE
+        self.lic_nav = None
         self.lic_dt_ms = 1000.0 / 60.0
         self.lic_wheel = 0
         self.ui_press = False
@@ -649,16 +634,16 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _poll_saves(mut self):
         """Take the save store's results; a load of the autosave asked for by app_load_autosave goes into the game."""
         for ev in self.saves.poll():
-            if ev.what == SAVE_WHAT_META:
+            if ev.what == SavePart.meta:
                 # the autosave's metadata, read when the game starts: the run's play time goes on from it
-                if ev.status == SAVE_OK and ev.meta.present:
+                if ev.status == SaveStatus.ok and ev.meta.present:
                     self.autosave_meta = ev.meta.copy()
                     if not self.play_restored:
                         self.play_ms += Float64(ev.meta.play_ms)
                         self.play_restored = True
                 continue
             if not ev.is_load:
-                if ev.status == SAVE_OK and ev.key == String("run/") + String(AUTOSAVE_SLOT):
+                if ev.status == SaveStatus.ok and ev.key == String("run/") + String(AUTOSAVE_SLOT):
                     self.autosave_meta.generation = ev.generation
                 continue
             if self.load_state != 1:
@@ -879,7 +864,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.licenses.is_open:
             # kept until the screen is drawn: a host that draws only some frames (?offscreen) loses no key or wheel step
             var nav = self._licenses_nav()
-            if nav != NAV_NONE:
+            if nav is not None:
                 self.lic_nav = nav
             self.lic_wheel -= Float32(self.input.scroll_y)
         if self.input.is_key_just_pressed(KEY_GRAVE):
@@ -907,7 +892,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             input = GameInput()  # the press that closed it is not the game's
         elif lic_key:
             self.licenses.open()
-            self.lic_nav = NAV_NONE
+            self.lic_nav = None
         # the consent screen (#147): opened once on the first launch with a collector, then by the `privacy` action
         if self.telem.wants_prompt() and not self.consent.is_open:
             self.consent.open(self._consent_state())
@@ -962,7 +947,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.texts.sync(m)
         if m.licenses_request():
             self.licenses.open()
-            self.lic_nav = NAV_NONE
+            self.lic_nav = None
         self.controls.apply(input)
         self.game_frames += 1
         self.stats.add(SEG_PHYSICS, m.physics_ns())  # inside the step segment; -1 (not measured) records nothing
@@ -1015,44 +1000,44 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             if top > 0 and self.haptics.rumble(0, top, top // 2, max(1, min(total, 5000))) == 0:
                 self.haptics_played += 1
 
-    def _licenses_nav(self) -> Int:
+    def _licenses_nav(self) -> Optional[NoticeNav]:
         """This frame's keys and gamepad buttons as the licenses screen's NAV_*: Escape (Android's Back) or B closes it, the
         arrows and the d-pad scroll by lines (Up / Down) or move between sections (Left / Right, the shoulder buttons), Page
         Up / Down, Home and End."""
         if self.input.is_key_just_pressed(256):  # Escape
-            return NAV_CLOSE
+            return NoticeNav.close
         if self.input.is_key_just_pressed(266):
-            return NAV_PAGE_UP
+            return NoticeNav.page_up
         if self.input.is_key_just_pressed(267) or self.input.is_key_just_pressed(32):  # Page Down, Space
-            return NAV_PAGE_DOWN
+            return NoticeNav.page_down
         if self.input.is_key_just_pressed(268):
-            return NAV_HOME
+            return NoticeNav.home
         if self.input.is_key_just_pressed(269):
-            return NAV_END
+            return NoticeNav.end
         if self.input.is_key_just_pressed(263):
-            return NAV_PREV_SECTION
+            return NoticeNav.prev_section
         if self.input.is_key_just_pressed(262):
-            return NAV_NEXT_SECTION
+            return NoticeNav.next_section
         if self.input.is_key_pressed(265):  # held: keeps scrolling
-            return NAV_LINE_UP
+            return NoticeNav.line_up
         if self.input.is_key_pressed(264):
-            return NAV_LINE_DOWN
+            return NoticeNav.line_down
         for d in range(GAMEPADS + 1):  # the gamepads and the on-screen pad (VPAD_DEVICE)
             if self.input.is_key_just_pressed(Int32(pad_button_key(d, 1))):  # B / circle
-                return NAV_CLOSE
+                return NoticeNav.close
             if self.input.is_key_just_pressed(Int32(pad_button_key(d, 4))):  # left shoulder
-                return NAV_PREV_SECTION
+                return NoticeNav.prev_section
             if self.input.is_key_just_pressed(Int32(pad_button_key(d, 5))):
-                return NAV_NEXT_SECTION
+                return NoticeNav.next_section
             if self.input.is_key_just_pressed(Int32(pad_button_key(d, 6))):  # left trigger
-                return NAV_PAGE_UP
+                return NoticeNav.page_up
             if self.input.is_key_just_pressed(Int32(pad_button_key(d, 7))):
-                return NAV_PAGE_DOWN
+                return NoticeNav.page_down
             if self.input.is_key_pressed(Int32(pad_button_key(d, 12))):
-                return NAV_LINE_UP
+                return NoticeNav.line_up
             if self.input.is_key_pressed(Int32(pad_button_key(d, 13))):
-                return NAV_LINE_DOWN
-        return NAV_NONE
+                return NoticeNav.line_down
+        return None
 
     def _licenses_list(mut self, env: UiEnv, cancel: Bool) -> DrawList:
         """The licenses screen over the safe area, body text 16 dp at the player's text scale."""
@@ -1067,35 +1052,35 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             area, size, self.font_metrics, mx, my, self._pointer_down(), self.lic_wheel,
             self.lic_nav, self.lic_dt_ms,
         )
-        self.lic_nav = NAV_NONE
+        self.lic_nav = None
         self.lic_wheel = 0
         return dl^
 
-    def _consent_state(self) -> Int:
+    def _consent_state(self) -> ConsentState:
         var st = self.telem.state()
-        return STATE_SENDING if st == CONSENT_GRANTED else (STATE_NOT_SENDING if st == CONSENT_WITHDRAWN else STATE_UNSET)
+        return ConsentState.sending if st == Consent.granted else (ConsentState.not_sending if st == Consent.withdrawn else ConsentState.unset)
 
-    def _consent_nav(self) -> Int:
+    def _consent_nav(self) -> Optional[ConsentNav]:
         """This frame's keys and gamepad buttons as the consent screen's CNAV_*: Left / Right, the d-pad and the shoulder
         buttons move the focus; Enter, Space or A presses it; Escape (Android's Back) or B closes without an answer."""
         if self.input.is_key_just_pressed(256):
-            return CNAV_CLOSE
+            return ConsentNav.close
         if self.input.is_key_just_pressed(257) or self.input.is_key_just_pressed(335) or self.input.is_key_just_pressed(32):
-            return CNAV_PRESS
+            return ConsentNav.press
         if self.input.is_key_just_pressed(263):
-            return CNAV_LEFT
+            return ConsentNav.left
         if self.input.is_key_just_pressed(262):
-            return CNAV_RIGHT
+            return ConsentNav.right
         for g in range(GAMEPADS):
             if self.input.is_key_just_pressed(Int32(pad_button_key(g, 1))):
-                return CNAV_CLOSE
+                return ConsentNav.close
             if self.input.is_key_just_pressed(Int32(pad_button_key(g, 0))):
-                return CNAV_PRESS
+                return ConsentNav.press
             if self.input.is_key_just_pressed(Int32(pad_button_key(g, 14))) or self.input.is_key_just_pressed(Int32(pad_button_key(g, 4))):
-                return CNAV_LEFT
+                return ConsentNav.left
             if self.input.is_key_just_pressed(Int32(pad_button_key(g, 15))) or self.input.is_key_just_pressed(Int32(pad_button_key(g, 5))):
-                return CNAV_RIGHT
-        return CNAV_NONE
+                return ConsentNav.right
+        return None
 
     def _consent_list(mut self, env: UiEnv, cancel: Bool) -> DrawList:
         """The consent screen over the safe area, body text 16 dp at the player's text scale; applies the choice."""
@@ -1106,8 +1091,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var size = Float32(16) * env.px_per_dp * env.text_scale
         var mx = Float32(-1.0e6) if cancel else Float32(self.input.mouse_x)
         var my = Float32(-1.0e6) if cancel else Float32(self.input.mouse_y)
-        var dl = self.consent.frame(area, size, self.font_metrics, mx, my, self._pointer_down(), CNAV_NONE, self.lic_dt_ms)
-        self.apply_consent_choice(self.consent.choice)
+        var dl = self.consent.frame(area, size, self.font_metrics, mx, my, self._pointer_down(), None, self.lic_dt_ms)
+        var choice = self.consent.choice
+        self.apply_consent_choice(choice)
         return dl^
 
     def _pointer_down(self) -> Bool:
@@ -1120,11 +1106,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             or self.ui_press
         )
 
-    def apply_consent_choice(mut self, choice: Int):
+    def apply_consent_choice(mut self, choice: Optional[ConsentChoice]):
         """Send: a new random install id, the record written, the crash context armed on the next frame (already
         sending: nothing changes, the id stays). Don't send: the queue, the id and the context dropped, the host's
         crash capture disarmed."""
-        if choice == CHOICE_SEND and self.telem.state() != CONSENT_GRANTED:
+        if choice == ConsentChoice.send and self.telem.state() != Consent.granted:
             var r = random_bytes(16)
             if len(r) == 16:
                 var a = UInt64(0)
@@ -1133,7 +1119,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                     a |= UInt64(r[i]) << UInt64(8 * i)
                     b |= UInt64(r[8 + i]) << UInt64(8 * i)
                 _ = self.telem.grant(install_id_from(a, b))
-        elif choice == CHOICE_DONT_SEND:
+        elif choice == ConsentChoice.dont_send:
             self.telem.withdraw()
             _ = os_crash_arm(0, 0)
 
@@ -1885,7 +1871,7 @@ def ui_stress_list(n: Int, width: Float32) -> DrawList:
     """`n` labelled ui/ buttons, 56 x 20 px in rows across the window, from one `Ui` frame: the widget load of the per-frame
     `wgpu*` import count in ui/README.md (#17)."""
     var ui = Ui(Theme.dark())
-    ui.begin_frame(-1, -1, False, KEY_NONE)
+    ui.begin_frame(-1, -1, False, None)
     var per_row = max(Int(width / 60), 1)
     for i in range(n):
         _ = ui.button(Rect(Float32(i % per_row) * 60, Float32(i // per_row) * 22, 56, 20), "W" + String(i))
@@ -2351,8 +2337,7 @@ def app_music(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32
     var bytes = List[UInt8](length=Int(name_len), fill=0)
     for i in range(Int(name_len)):
         bytes[i] = src[unsafe_offset=i]
-    var id = a[].sim.mixer.track_id(String(unsafe_from_utf8=Span(bytes)))
-    if id < 0:
+    guard case .some(id) = a[].sim.mixer.track_id(String(unsafe_from_utf8=Span(bytes))) else:
         return -1
     a[].sim.mixer.music.request_track(id)
     return 0
@@ -2369,8 +2354,7 @@ def app_stream(app: UInt64, name_ptr: UInt64, name_len: UInt64, bus: Int32, gain
         var bytes = List[UInt8](length=Int(name_len), fill=0)
         for i in range(Int(name_len)):
             bytes[i] = src[unsafe_offset=i]
-        var id = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes)))
-        if id < 0:
+        guard case .some(id) = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes))) else:
             return -1
         if bus < 0:
             a[].sim.mixer.stop_stream(id)
@@ -2439,16 +2423,14 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
             raise Error("expected `<action>[.<slot>] <source> [take]`")
         var dot = words[0].find(".").or_else(-1)
         var name = words[0] if dot < 0 else String(words[0][byte=:dot])
-        var ai = a[].controls.actions.index(name)
-        if ai < 0:
+        guard case .some(ai) = a[].controls.actions.index(name) else:
             raise Error("no action `" + name + "`")
         var sn = "main" if dot < 0 else String(words[0][byte = dot + 1 :])
         if len(words) == 2 and (sn == "trigger" or sn == "toggle" or sn == "invert_x" or sn == "invert_y" or sn == "sensitivity"):
             a[].controls.actions.set_option(name, sn, words[1])  # a player setting (docs/input.md "Triggers")
             _ = a[].profile.save(a[].controls.actions.profile())
             return 0
-        var slot = slot_of(a[].controls.actions.actions[ai].kind, sn)
-        if slot < 0:
+        guard case .some(slot) = slot_of(a[].controls.actions.actions[ai].kind, sn) else:
             raise Error("no such slot in `" + words[0] + "`")
         var clash = a[].controls.actions.rebind(name, slot, parse_source(words[1]), len(words) == 3)
         if len(clash) > 0:
@@ -2481,14 +2463,17 @@ def app_prompt(app: UInt64, ptr: UInt64, length: UInt64, device: Int32) abi("C")
     var name = _text_of(ptr, length)
     var dot = name.find(".").or_else(-1)
     var an = name if dot < 0 else String(name[byte=:dot])
-    var ai = a[].controls.actions.index(an)
-    if ai < 0:
+    guard case .some(ai) = a[].controls.actions.index(an) else:
         return -1
-    var slot = slot_of(a[].controls.actions.actions[ai].kind, "main" if dot < 0 else String(name[byte = dot + 1 :]))
-    if slot < 0:
+    guard case .some(slot) = slot_of(a[].controls.actions.actions[ai].kind, "main" if dot < 0 else String(name[byte = dot + 1 :])) else:
         return -1
+    var dev: InputDevice
+    try:
+        dev = InputDevice.from_code(Int(device))
+    except:
+        return 0
     _ = a[].input_loc.set_locale("zh-TW" if a[].ui_env.locale == 1 else "en")
-    a[].out_text = prompt_text(a[].controls.actions, a[].input_loc, an, slot, Int(device))
+    a[].out_text = prompt_text(a[].controls.actions, a[].input_loc, an, slot, dev)
     return Int32(a[].out_text.byte_length())
 
 
@@ -2498,7 +2483,7 @@ def app_action_ms(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Float64:
     (`GameInput.press_ms`): -1 when it did not go down, -2 when there is no such action."""
     var a = _app(app)
     var name = _text_of(ptr, length)
-    if a[].controls.actions.index(name) < 0:
+    if a[].controls.actions.index(name) is None:
         return -2.0
     return a[].controls.actions.press_ms(name)
 
@@ -2768,11 +2753,11 @@ def app_telemetry(app: UInt64, op: Int32) abi("C") -> Int32:
     2 not sending. A choice closes the consent screen if it is open, as its buttons do."""
     var a = _app(app)
     if op == 1 or op == 0:
-        a[].apply_consent_choice(CHOICE_SEND if op == 1 else CHOICE_DONT_SEND)
+        a[].apply_consent_choice(ConsentChoice.send if op == 1 else ConsentChoice.dont_send)
         a[].consent.close()
     elif op == 2 and not a[].consent.is_open:
         a[].consent.open(a[]._consent_state())
-    return Int32(a[].telem.state())
+    return Int32(a[].telem.state().code())
 
 
 @export

@@ -10,21 +10,8 @@ from std.ffi import external_call
 from os_router import OsRouter
 from platform.camera import Camera, MAX_CAMERA_DIM
 from platform.device import (
-    AVAIL_DENIED,
-    AVAIL_UNSUPPORTED,
-    DEV_NOT_GRANTED,
-    DEV_CAMERA,
-    DEV_HAPTICS,
-    DEV_INVALID,
-    DEV_MICROPHONE,
-    DEV_MOTION,
-    DEV_UNSUPPORTED,
-    DEV_POINTER_LOCK,
-    DEV_SCREEN,
-    KIND_DEV_CAMERA,
-    KIND_DEV_MIC,
-    KIND_DEV_POINTER,
-    KIND_DEV_SCREEN,
+    Availability, DEV_NOT_GRANTED, Device, DEV_INVALID, DEV_UNSUPPORTED, KIND_DEV_CAMERA, KIND_DEV_MIC,
+    KIND_DEV_POINTER, KIND_DEV_SCREEN,
 )
 from platform.haptics import (
     HAP_AMPLITUDE,
@@ -40,19 +27,19 @@ from platform.haptics import (
 from platform.microphone import MIC_MAX_RATE, MIC_MIN_RATE, Microphone
 from platform.motion import Motion
 from platform.pointer_lock import PointerLock
-from platform.screen import ORIENT_ANY, ORIENT_PORTRAIT, SCREEN_ORIENT_LOCK, Screen, op_cap
+from platform.screen import Screen, ScreenOp
 
 
-def os_dev_state(dev: Int) -> Int:
-    return Int(external_call["os_dev_state", Int32](Int32(dev)))
+def os_dev_state(dev: Device) -> Availability:
+    return Availability.from_host(Int(external_call["os_dev_state", Int32](Int32(dev.code()))))
 
 
-def os_dev_caps(dev: Int) -> Int:
-    return Int(external_call["os_dev_caps", Int32](Int32(dev)))
+def os_dev_caps(dev: Device) -> Int:
+    return Int(external_call["os_dev_caps", Int32](Int32(dev.code())))
 
 
-def os_dev_permission_request(dev: Int, id: Int) -> Int:
-    return Int(external_call["os_dev_permission_request", Int32](Int32(dev), Int32(id)))
+def os_dev_permission_request(dev: Device, id: Int) -> Int:
+    return Int(external_call["os_dev_permission_request", Int32](Int32(dev.code()), Int32(id)))
 
 
 def os_dev_vibrate(ptr: UInt64, count: Int) -> Int:
@@ -145,14 +132,14 @@ struct WebHaptics(Haptics):
     def __init__(out self, router: OsRouter):
         self._router = router
 
-    def availability(self) -> Int:
-        return os_dev_state(DEV_HAPTICS)
+    def availability(self) -> Availability:
+        return os_dev_state(Device.haptics)
 
     def capabilities(self) -> Int:
-        return os_dev_caps(DEV_HAPTICS)
+        return os_dev_caps(Device.haptics)
 
     def request_permission(mut self, id: Int) -> Int:
-        return os_dev_permission_request(DEV_HAPTICS, id)
+        return os_dev_permission_request(Device.haptics, id)
 
     def vibrate(mut self, ms: Int) -> Int:
         if self.capabilities() & HAP_VIBRATE == 0:
@@ -203,7 +190,7 @@ struct WebHaptics(Haptics):
         return os_dev_vibrate(0, 0)
 
     def poll(mut self, buf: UInt64, cap: Int) -> Int:
-        return self._router.take_permission(DEV_HAPTICS, buf, cap)
+        return self._router.take_permission(Device.haptics, buf, cap)
 
     def dropped(self) -> Int:
         return self._router.device_dropped()
@@ -215,14 +202,14 @@ struct WebMotion(Motion):
     def __init__(out self, router: OsRouter):
         self._router = router
 
-    def availability(self) -> Int:
-        return os_dev_state(DEV_MOTION)
+    def availability(self) -> Availability:
+        return os_dev_state(Device.motion)
 
     def capabilities(self) -> Int:
-        return os_dev_caps(DEV_MOTION)
+        return os_dev_caps(Device.motion)
 
     def request_permission(mut self, id: Int) -> Int:
-        return os_dev_permission_request(DEV_MOTION, id)
+        return os_dev_permission_request(Device.motion, id)
 
     def start(mut self) -> Int:
         return os_dev_motion_start()
@@ -234,7 +221,7 @@ struct WebMotion(Motion):
         return os_dev_motion_read(ptr)
 
     def poll(mut self, buf: UInt64, cap: Int) -> Int:
-        return self._router.take_permission(DEV_MOTION, buf, cap)
+        return self._router.take_permission(Device.motion, buf, cap)
 
     def dropped(self) -> Int:
         return self._router.device_dropped()
@@ -246,19 +233,16 @@ struct WebScreen(Screen):
     def __init__(out self, router: OsRouter):
         self._router = router
 
-    def availability(self) -> Int:
-        return os_dev_state(DEV_SCREEN)
+    def availability(self) -> Availability:
+        return os_dev_state(Device.screen)
 
     def capabilities(self) -> Int:
-        return os_dev_caps(DEV_SCREEN)
+        return os_dev_caps(Device.screen)
 
-    def request(mut self, id: Int, op: Int, arg: Int) -> Int:
-        var need = op_cap(op)
-        if need == 0 or (op == SCREEN_ORIENT_LOCK and (arg < ORIENT_PORTRAIT or arg > ORIENT_ANY)):
-            return DEV_INVALID
-        if self.capabilities() & need == 0:
+    def request(mut self, id: Int, op: ScreenOp) -> Int:
+        if self.capabilities() & op.cap() == 0:
             return DEV_UNSUPPORTED
-        return os_dev_screen_request(id, op, arg)
+        return os_dev_screen_request(id, op.code(), op.arg())
 
     def state(self) -> Int:
         return os_dev_screen_state()
@@ -276,8 +260,8 @@ struct WebPointerLock(PointerLock):
     def __init__(out self, router: OsRouter):
         self._router = router
 
-    def availability(self) -> Int:
-        return os_dev_state(DEV_POINTER_LOCK)
+    def availability(self) -> Availability:
+        return os_dev_state(Device.pointer_lock)
 
     def request(mut self, id: Int, on: Bool) -> Int:
         return os_dev_pointer_request(id, on)
@@ -301,17 +285,17 @@ struct WebCamera(Camera):
     def __init__(out self, router: OsRouter):
         self._router = router
 
-    def availability(self) -> Int:
-        return os_dev_state(DEV_CAMERA)
+    def availability(self) -> Availability:
+        return os_dev_state(Device.camera)
 
     def request_permission(mut self, id: Int) -> Int:
-        return os_dev_permission_request(DEV_CAMERA, id)
+        return os_dev_permission_request(Device.camera, id)
 
     def open(mut self, id: Int, width: Int, height: Int) -> Int:
-        var state = os_dev_state(DEV_CAMERA)
-        if state == AVAIL_UNSUPPORTED:
+        var state = os_dev_state(Device.camera)
+        if state == Availability.unsupported:
             return DEV_UNSUPPORTED
-        if state == AVAIL_DENIED:
+        if state == Availability.denied:
             return DEV_NOT_GRANTED
         if width < 1 or width > MAX_CAMERA_DIM or height < 1 or height > MAX_CAMERA_DIM:
             return DEV_INVALID
@@ -337,7 +321,7 @@ struct WebCamera(Camera):
 
     def poll(mut self, buf: UInt64, cap: Int) -> Int:
         var n = self._router.take_device(KIND_DEV_CAMERA, buf, cap)
-        return n if n != 0 else self._router.take_permission(DEV_CAMERA, buf, cap)
+        return n if n != 0 else self._router.take_permission(Device.camera, buf, cap)
 
     def dropped(self) -> Int:
         return self._router.device_dropped()
@@ -349,17 +333,17 @@ struct WebMicrophone(Microphone):
     def __init__(out self, router: OsRouter):
         self._router = router
 
-    def availability(self) -> Int:
-        return os_dev_state(DEV_MICROPHONE)
+    def availability(self) -> Availability:
+        return os_dev_state(Device.microphone)
 
     def request_permission(mut self, id: Int) -> Int:
-        return os_dev_permission_request(DEV_MICROPHONE, id)
+        return os_dev_permission_request(Device.microphone, id)
 
     def open(mut self, id: Int, sample_rate: Int) -> Int:
-        var state = os_dev_state(DEV_MICROPHONE)
-        if state == AVAIL_UNSUPPORTED:
+        var state = os_dev_state(Device.microphone)
+        if state == Availability.unsupported:
             return DEV_UNSUPPORTED
-        if state == AVAIL_DENIED:
+        if state == Availability.denied:
             return DEV_NOT_GRANTED
         if sample_rate < MIC_MIN_RATE or sample_rate > MIC_MAX_RATE:
             return DEV_INVALID
@@ -382,7 +366,7 @@ struct WebMicrophone(Microphone):
 
     def poll(mut self, buf: UInt64, cap: Int) -> Int:
         var n = self._router.take_device(KIND_DEV_MIC, buf, cap)
-        return n if n != 0 else self._router.take_permission(DEV_MICROPHONE, buf, cap)
+        return n if n != 0 else self._router.take_permission(Device.microphone, buf, cap)
 
     def dropped(self) -> Int:
         return self._router.device_dropped()

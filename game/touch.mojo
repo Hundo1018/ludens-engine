@@ -15,7 +15,7 @@ arrive.
 
 from std.math import isfinite
 
-from ui.gesture import MAX_FINGERS, TOUCH_CANCEL, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP, TouchEvent
+from ui.gesture import MAX_FINGERS, TouchPhase, TouchEvent
 
 comptime MAX_QUEUED = 512  # events kept for one frame: 10 fingers moving at 240 Hz for 0.2 s
 
@@ -36,11 +36,15 @@ struct TouchQueue(Movable):
         self.total = 0
         self.clock = 0.0
 
-    def record(mut self, id: Int, phase: Int, x: Float64, y: Float64, t_ms: Float64):
-        """One finger change from the shell, `t_ms` into the coming frame's window (-1: not known)."""
-        if phase != TOUCH_UP and phase != TOUCH_DOWN and phase != TOUCH_MOVE and phase != TOUCH_CANCEL:
+    def record(mut self, id: Int, code: Int, x: Float64, y: Float64, t_ms: Float64):
+        """`record` with the host's number for the phase; a number no host sends is refused."""
+        guard case .some(phase) = TouchPhase.from_code(code) else:
             self.refused += 1
             return
+        self.record(id, phase, x, y, t_ms)
+
+    def record(mut self, id: Int, phase: TouchPhase, x: Float64, y: Float64, t_ms: Float64):
+        """One finger change from the shell, `t_ms` into the coming frame's window (-1: not known)."""
         if not isfinite(x) or not isfinite(y) or not isfinite(t_ms):
             self.refused += 1
             return
@@ -54,9 +58,9 @@ struct TouchQueue(Movable):
         for k in range(len(self.held)):
             if self.held[k] == id:
                 i = k
-        if phase == TOUCH_DOWN and i < 0 and len(self.held) < MAX_FINGERS * 4:
+        if phase == TouchPhase.down and i < 0 and len(self.held) < MAX_FINGERS * 4:
             self.held.append(id)
-        elif (phase == TOUCH_UP or phase == TOUCH_CANCEL) and i >= 0:
+        elif (phase == TouchPhase.up or phase == TouchPhase.cancel) and i >= 0:
             _ = self.held.pop(i)
 
     def copy_counts(self) -> Tuple[Int, Int, Int]:
@@ -67,7 +71,7 @@ struct TouchQueue(Movable):
         """Focus lost: a cancel for every finger still down."""
         var ids = self.held.copy()
         for id in ids:
-            self.record(id, TOUCH_CANCEL, 0, 0, t_ms)
+            self.record(id, TouchPhase.cancel, 0, 0, t_ms)
 
     def now_ms(self) -> Int:
         """The game clock in whole ms (the end of the last frame)."""

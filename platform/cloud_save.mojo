@@ -47,30 +47,28 @@ struct MemoryCloudSave(CloudSave):
         self._data = List[List[UInt8]]()
         self._q = PacketQueue()
 
-    def _find(self, slot: String) -> Int:
+    def _find(self, slot: String) -> Optional[Int]:
         for i in range(len(self._slots)):
             if self._slots[i] == slot:
                 return i
-        return -1
+        return None
 
     def write_request(mut self, id: Int, slot: String, ptr: UInt64, length: Int) -> Int:
         if slot.byte_length() == 0 or slot.byte_length() > MAX_SLOT or length < 0 or length > MAX_SAVE_BYTES:
             return REQ_INVALID
         var data = List[UInt8](length=length, fill=0)
         copy_bytes(UInt64(Int(data.unsafe_ptr())), ptr, length)
-        var i = self._find(slot)
-        if i < 0:
+        if case .some(i) = self._find(slot):
+            self._data[i] = data^
+        else:
             self._slots.append(slot)
             self._data.append(data^)
-        else:
-            self._data[i] = data^
         return self._q.push(packet(KIND_SAVE_WRITE, id, STATUS_OK, List[UInt8]()))
 
     def read_request(mut self, id: Int, slot: String) -> Int:
         if slot.byte_length() == 0 or slot.byte_length() > MAX_SLOT:
             return REQ_INVALID
-        var i = self._find(slot)
-        if i < 0:
+        guard case .some(i) = self._find(slot) else:
             return self._q.push(packet(KIND_SAVE_READ, id, STATUS_NOT_FOUND, List[UInt8]()))
         return self._q.push(packet(KIND_SAVE_READ, id, STATUS_OK, self._data[i]))
 

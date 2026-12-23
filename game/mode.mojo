@@ -150,7 +150,7 @@ trait GameMode(Movable, Deinitable):
         return List[ServiceRequest]()
 
     def service_results(mut self, status: ServiceStatus, results: List[ServiceResult]):
-        """Called every frame before `step`: which services the platform has (AVAIL_* per service; AVAIL_UNSUPPORTED
+        """Called every frame before `step`: which services the platform has (`Availability` per service; Availability.unsupported
         until the game's first request to it) and the answers that arrived, each with its request's id (0: a purchase
         nobody asked for right now). The default ignores them."""
         pass

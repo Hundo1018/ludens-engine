@@ -45,7 +45,7 @@ from wgpu.texture import Texture, TextureView
 from app.gpu_bytes import texture_bytes
 from app.post import PostEffect, PostInputs, Stage, Scaled, Style, _target, _target_bytes
 from app.strokes import StrokeKind, Strokes
-from app.gpu_blend import BLEND_ADD
+from app.gpu_blend import BlendMode
 
 
 def focal_length(v: View, sensor: Float32) -> Float64:
@@ -152,7 +152,7 @@ struct BokehSprites(StrokeKind):
     comptime WHAT: StaticString = "aperture-shaped sprites of the highlights"
     comptime AFTER: StaticString = ""
     comptime CELL: Int = 2
-    comptime BLEND: Int = BLEND_ADD
+    comptime BLEND: BlendMode = BlendMode.add
     comptime CANVAS_R: Float64 = 0.0
     comptime CANVAS_G: Float64 = 0.0
     comptime CANVAS_B: Float64 = 0.0

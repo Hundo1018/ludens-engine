@@ -12,7 +12,7 @@ from editor.demo_scene import demo
 from editor.journal import Journal, run_line
 from editor.report import MAX_REPORT_FRAMES, REPORT_SCENE, make_report, replay_load
 from editor.scene_file import scene_hash
-from editor.state import Editor, MARK_NAN, MARK_OVERLAP
+from editor.state import Editor, MarkKind
 from embed.world import EmbedWorld
 from game.bug_report import BugReport, decode_report
 from geometry.vec import Vec3
@@ -134,7 +134,7 @@ def main() raises:
     var found = False
     var at = -1
     for m in e2.marks:
-        if m.kind == MARK_OVERLAP and ((m.a == b[1] and m.b == b[2]) or (m.a == b[2] and m.b == b[1])):
+        if m.kind == MarkKind.overlap and ((m.a == b[1] and m.b == b[2]) or (m.a == b[2] and m.b == b[1])):
             found = True
             at = m.frame
             print("    overlap mark at frame", m.frame, "depth", m.depth)
@@ -162,7 +162,7 @@ def main() raises:
     var first = Int64(-2)
     var named = True
     for m in e3.marks:
-        if m.kind == MARK_NAN:
+        if m.kind == MarkKind.non_finite:
             nan_mark = True
             if first == -2:
                 first = m.a

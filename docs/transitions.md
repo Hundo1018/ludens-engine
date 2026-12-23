@@ -13,21 +13,21 @@ def transition(mut self, reduce_motion: Bool) -> SIMD[DType.float32, 8]:
 def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
     self.tr.step(Float32(frame_dt * 1000))
     if leaving and not self.tr.active():
-        self.tr.begin(TRANSITION_FADE_OUT, 400)        # black by default
-    if self.tr.done() and self.tr.kind == TRANSITION_FADE_OUT:
+        self.tr.begin(TransitionKind.fade_out, 400)        # black by default
+    if self.tr.done() and self.tr.kind == TransitionKind.fade_out:
         load_next_level()                             # e.g. core gameplay/level_flow.mojo's load request
-        self.tr.begin(TRANSITION_FADE_IN, 400)
+        self.tr.begin(TransitionKind.fade_in, 400)
 # in the app: the stage must be in the pipeline, last so that `prev` is the frame that was shown
 comptime App = AppOf[MyGame, DefaultPasses, TransitionPost]
 ```
 
 | kind | what a pixel becomes at progress p |
 |---|---|
-| `TRANSITION_FADE_OUT` | mix(frame, colour, p); a finished fade-out stays on the colour until `end()` or the next `begin` |
-| `TRANSITION_FADE_IN` | mix(colour, frame, p) |
-| `TRANSITION_CROSS` | mix(prev, frame, a) with `a = (p - p_last) / (1 - p_last)`: the old frame's share is exactly 1 - p (checked to 6e-8 over 20 frames) |
-| `TRANSITION_WIPE` | the new frame on the side of the line (angle in radians, 0 = left to right) that p has passed, the held old frame beyond it |
-| `TRANSITION_CIRCLE` | the new frame inside a circle of p times the half-diagonal, the held old frame outside |
+| `TransitionKind.fade_out` | mix(frame, colour, p); a finished fade-out stays on the colour until `end()` or the next `begin` |
+| `TransitionKind.fade_in` | mix(colour, frame, p) |
+| `TransitionKind.cross` | mix(prev, frame, a) with `a = (p - p_last) / (1 - p_last)`: the old frame's share is exactly 1 - p (checked to 6e-8 over 20 frames) |
+| `TransitionKind.wipe` | the new frame on the side of the line (angle in radians, 0 = left to right) that p has passed, the held old frame beyond it |
+| `TransitionKind.circle` | the new frame inside a circle of p times the half-diagonal, the held old frame outside |
 
 `prev` is the stage's own output a frame ago (`History`), so the old frame needs no extra target. Progress is linear in time;
 `eased(p)` or ludens-core's tweens shape it.

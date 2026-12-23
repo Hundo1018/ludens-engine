@@ -19,10 +19,9 @@ Determinism: + - * / and sqrt on Float64 only; the same calls give the same byte
 native and wasm64)."""
 from std.math import sqrt
 from game.particles import curve_at, color3, merge_order
+from game.sprites import Blend
 
 comptime TRAIL_SEGMENT_FLOATS = 24
-comptime TRAIL_BLEND_ALPHA = 0
-comptime TRAIL_BLEND_ADD = 1
 
 
 struct TrailStyle(Copyable, Movable):
@@ -33,12 +32,12 @@ struct TrailStyle(Copyable, Movable):
     var color_start: List[Float64]  # r g b a at age 0
     var color_mid: List[Float64]
     var color_end: List[Float64]
-    var blend: Int  # TRAIL_BLEND_ALPHA or TRAIL_BLEND_ADD
+    var blend: Blend
     var flat: Bool  # True: the strip lies flat (its width along tangent x up, a tyre mark); False: it faces the camera
 
     def __init__(
         out self, lifetime: Float64, min_step: Float64, max_points: Int, var width_curve: List[Float64],
-        var color_start: List[Float64], var color_mid: List[Float64], var color_end: List[Float64], blend: Int, flat: Bool = False,
+        var color_start: List[Float64], var color_mid: List[Float64], var color_end: List[Float64], blend: Blend, flat: Bool = False,
     ) raises:
         if lifetime <= 0.0 or min_step <= 0.0 or max_points < 2:
             raise Error("TrailStyle: lifetime > 0, min_step > 0 and max_points >= 2")
@@ -46,8 +45,6 @@ struct TrailStyle(Copyable, Movable):
             raise Error("TrailStyle: width_curve has 1 to 16 values")
         if len(color_start) != 4 or len(color_mid) != 4 or len(color_end) != 4:
             raise Error("TrailStyle: colours are r g b a")
-        if blend != TRAIL_BLEND_ALPHA and blend != TRAIL_BLEND_ADD:
-            raise Error("TrailStyle: blend is TRAIL_BLEND_ALPHA or TRAIL_BLEND_ADD")
         self.lifetime = lifetime
         self.min_step = min_step
         self.max_points = max_points
@@ -184,7 +181,7 @@ struct TrailSystem(Movable):
         self.who.clear()
         for e in range(len(self.trails)):
             ref tr = self.trails[e]
-            if tr.style.blend == TRAIL_BLEND_ADD:
+            if tr.style.blend == .add:
                 continue
             for i in range(tr.points() - 1):
                 var mx = (tr.px[i] + tr.px[i + 1]) * 0.5 - cam_x
@@ -208,7 +205,7 @@ struct TrailSystem(Movable):
         var n_add = 0
         for e in range(len(self.trails)):
             ref tr = self.trails[e]
-            if tr.style.blend != TRAIL_BLEND_ADD:
+            if tr.style.blend != .add:
                 continue
             for i in range(tr.points() - 1):
                 if n_alpha + n_add >= max_segments:

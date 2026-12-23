@@ -6,19 +6,17 @@ and no GPU; the host fills the table (from a sprite atlas: `app/ui_images.mojo`)
 indices into the table.
 
 Nine-slice: `insets` are pixels of the source image (left, top, right, bottom). The four corners are drawn at the
-image's own pixel size; the edges stretch along their length (or repeat, `NINE_TILE`), the centre fills the rest. The
+image's own pixel size; the edges stretch along their length (or repeat, `NineFill.tile`), the centre fills the rest. The
 insets must leave at least one source pixel between them on each axis, or the edges and centre have nothing to show. A
 rectangle smaller than the two corners together scales the corners down evenly so they still meet. Every quad is cut to
 the clip rectangle on the CPU with its texture coordinates cut by the same fraction, like the glyph quads.
 
 Vertex format: 8 floats, x y u v r g b a; u, v are normalised page coordinates."""
-from ui.draw import Color
+from ui.draw import Color, NineFill
 from ui.geom import Insets, Rect
 from std.math import sqrt
 
 comptime IMAGE_VERT_FLOATS = 8
-comptime NINE_STRETCH = 0
-comptime NINE_TILE = 1
 
 
 struct ImageAtlas(Copyable, Movable):
@@ -169,7 +167,7 @@ def _tiled(
 
 
 def nine_slice_quads(
-    mut out: List[Float32], dst: Rect, atlas: ImageAtlas, id: Int, insets: Insets, mode: Int, tint: Color, clip: Rect,
+    mut out: List[Float32], dst: Rect, atlas: ImageAtlas, id: Int, insets: Insets, mode: NineFill, tint: Color, clip: Rect,
     clipped: Bool,
 ) -> Int:
     """The quads of a nine-slice panel; returns the vertices written."""
@@ -194,7 +192,7 @@ def nine_slice_quads(
             if not (cell.w > 0 and cell.h > 0) or not (us[i + 1] > us[i] and vs[j + 1] > vs[j]):
                 continue
             var corner = i != 1 and j != 1
-            if mode == NINE_TILE and not corner:
+            if mode == NineFill.tile and not corner:
                 n += _tiled(out, cell, atlas, id, us[i], vs[j], us[i + 1], vs[j + 1], s, i == 1, j == 1, tint, clip, clipped)
             else:
                 n += image_quad(out, cell, atlas, id, us[i], vs[j], us[i + 1], vs[j + 1], tint, clip, clipped)

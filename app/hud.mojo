@@ -15,12 +15,12 @@ draw from it (alpha blended, `IMAGE_WGSL`; nearest or linear sampling as the atl
 then drawn as the batch's ranges in painter order, so a fill after an image covers it; text stays last. A HUD without
 image commands draws exactly as before: one draw of all rectangles. A list with layers (`DrawList.layer`) is drawn layer by
 layer, each one its ranges and then its text, so a menu covers the text under it. `app/ui_images.mojo` makes the atlas from a sprite atlas."""
-from ui.batch import FLOATS_PER_VERTEX, RANGE_IMAGE, RANGE_SOLID, DrawRange, LayerStart, build_batch, build_batch_font
+from ui.batch import FLOATS_PER_VERTEX, RangeKind, DrawRange, LayerStart, build_batch, build_batch_font
 from ui.image import IMAGE_VERT_FLOATS, ImageAtlas
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont
 from ui.draw import DrawList
 from game.mode import GameMode
-from app.gpu_blend import pulled_pipeline, BLEND_ALPHA, DEPTH_ALWAYS
+from app.gpu_blend import pulled_pipeline, BlendMode, DepthTest
 from wgpu import (
     WGPUBufferUsage, WGPUShaderStage, WGPU_WHOLE_SIZE, WGPUBufferBindingType,
     WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
@@ -174,8 +174,8 @@ struct Hud(Movable):
         # Drawn in the scene pass, which has a depth attachment: same depth format, always passes, writes nothing.
         # Alpha blended (#320): a fill with alpha 1 writes its colour unchanged, a translucent one dims what is behind it.
         self.pipeline = pulled_pipeline(
-            device, shader, layout, color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BLEND_ALPHA,
-            depth_write=False, depth_compare=DEPTH_ALWAYS,
+            device, shader, layout, color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BlendMode.alpha,
+            depth_write=False, depth_compare=DepthTest.always,
         )
         var bytes = UInt64((4 + MAX_VERTS * FLOATS_PER_VERTEX) * 4)
         self.buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud")
@@ -286,8 +286,8 @@ struct Hud(Movable):
         var layout = device.create_pipeline_layout(bgl, "hud_image_layout")
         var shader = device.create_shader_module_wgsl(IMAGE_WGSL, "hud_image")
         self.image_pipeline = pulled_pipeline(
-            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BLEND_ALPHA,
-            depth_write=False, depth_compare=DEPTH_ALWAYS,
+            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BlendMode.alpha,
+            depth_write=False, depth_compare=DepthTest.always,
         )
         var bytes = UInt64((4 + MAX_IMAGE_VERTS * IMAGE_VERT_FLOATS) * 4)
         self.image_buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_image_verts")
@@ -331,8 +331,8 @@ struct Hud(Movable):
         var layout = device.create_pipeline_layout(bgl, "hud_glyph_layout")
         var shader = device.create_shader_module_wgsl(GLYPH_WGSL, "hud_glyph")
         self.glyph_pipeline = pulled_pipeline(
-            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BLEND_ALPHA,
-            depth_write=False, depth_compare=DEPTH_ALWAYS,
+            device, shader, layout, self.color_format, UInt32(WGPUTextureFormat.Depth32Float), blend=BlendMode.alpha,
+            depth_write=False, depth_compare=DepthTest.always,
         )
         var gbytes = UInt64((GLYPH_HEADER + MAX_GLYPH_VERTS * GLYPH_VERT_FLOATS) * 4)
         self.glyph_buffer = device.create_buffer(gbytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_glyphs")
@@ -374,13 +374,13 @@ struct Hud(Movable):
             for i in range(self.image_verts * IMAGE_VERT_FLOATS):
                 self.image_staging.append(b.image_verts[i])
             for r in b.ranges:  # clipped to what was uploaded
-                var cap = self.image_verts if r.kind == RANGE_IMAGE else self.verts
+                var cap = self.image_verts if r.kind == RangeKind.image else self.verts
                 if r.first < cap or len(self.layers) > 0:  # with layers an empty range stays: the layers count ranges
                     self.ranges.append(DrawRange(r.kind, r.first, max(min(r.count, cap - r.first), 0)))
         elif len(self.layers) > 0:  # no image was drawn: the solid ranges alone, for the layers
             for r in b.ranges:
-                var solid = r.kind == RANGE_SOLID
-                self.ranges.append(DrawRange(RANGE_SOLID, r.first if solid else 0, max(min(r.count, self.verts - r.first), 0) if solid else 0))
+                var solid = r.kind == RangeKind.solid
+                self.ranges.append(DrawRange(RangeKind.solid, r.first if solid else 0, max(min(r.count, self.verts - r.first), 0) if solid else 0))
         self.glyph_staging.clear()
         self.glyph_verts = 0
         if self.font:
@@ -442,7 +442,7 @@ struct Hud(Movable):
                 var r = self.ranges[j]
                 if r.count <= 0:
                     continue
-                if r.kind == RANGE_IMAGE:
+                if r.kind == RangeKind.image:
                     rpass.set_pipeline(self.image_pipeline.value())
                     rpass.set_bind_group(UInt32(0), self.image_group.value())
                 else:
@@ -460,7 +460,7 @@ struct Hud(Movable):
             return
         if len(self.ranges) > 0:
             for r in self.ranges:
-                if r.kind == RANGE_IMAGE:
+                if r.kind == RangeKind.image:
                     rpass.set_pipeline(self.image_pipeline.value())
                     rpass.set_bind_group(UInt32(0), self.image_group.value())
                 else:

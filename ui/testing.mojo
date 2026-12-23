@@ -5,11 +5,11 @@ from ui.batch import build_batch
 from ui.geom import Insets, Rect
 from ui.draw import Color, TextStyle
 from ui.immediate import Ui
-from ui.layout import COLUMN, ROW, Node, Tree
+from ui.layout import Align, Axis, Justify, Node, Tree
 from ui.sdf_font import GLYPH_VERT_FLOATS, SdfFont, append_text, render_text
 
 
-def box(direction: Int = ROW, width: Float32 = -1, height: Float32 = -1, grow: Float32 = 0) -> Node:
+def box(direction: Axis = Axis.row, width: Float32 = -1, height: Float32 = -1, grow: Float32 = 0) -> Node:
     var n = Node()
     n.direction = direction
     n.width = width
@@ -114,7 +114,7 @@ struct Lcg:
 def random_tree(mut rng: Lcg, mut t: Tree, parent: Int, depth: Int) raises:
     var count = 1 + rng.below(4)
     for _ in range(count):
-        var n = box(ROW if rng.below(2) == 0 else COLUMN)
+        var n = box(Axis.row if rng.below(2) == 0 else Axis.column)
         if rng.below(3) == 0:
             n.width = Float32(20 + rng.below(80))
         if rng.below(3) == 0:
@@ -122,8 +122,8 @@ def random_tree(mut rng: Lcg, mut t: Tree, parent: Int, depth: Int) raises:
         n.grow = Float32(rng.below(3))
         n.gap = Float32(rng.below(4))
         n.padding = Insets.all(Float32(rng.below(4)))
-        n.align = rng.below(4)
-        n.justify = rng.below(4)
+        n.align = [Align.start, Align.center, Align.end, Align.stretch][rng.below(4)]
+        n.justify = [Justify.start, Justify.center, Justify.end, Justify.space_between][rng.below(4)]
         n.content_w = Float32(rng.below(40))
         n.content_h = Float32(rng.below(30))
         var id = t.add(n^, parent)
@@ -137,7 +137,7 @@ def layout_parity_values(seed: UInt64, trees: Int) raises -> List[UInt64]:
     var rects = ParityStream()
     for _ in range(trees):
         var t = Tree()
-        var rt = t.add(box(ROW, -1, -1))
+        var rt = t.add(box(Axis.row, -1, -1))
         random_tree(rng, t, rt, 2)
         t.layout(rt, Rect(0, 0, 500, 400))
         for i in range(len(t.nodes)):
@@ -202,7 +202,7 @@ def widget_parity_values() raises -> List[UInt64]:
     touch gestures: [the hash of the integer results (clicks, toggles, selection, caret, text length, segment counts,
     gesture kinds), then a `ParityStream` (STREAM_VALUES) of the floats: every frame's batched vertices, the slider
     value and the gestures' positions and scales]."""
-    from ui.immediate import Theme, Ui
+    from ui.immediate import EditKey, Theme, Ui
 
     var ui = Ui(Theme.dark())
     var music = False
@@ -215,7 +215,7 @@ def widget_parity_values() raises -> List[UInt64]:
                (600, 600, 0, 3), (600, 600, 0, 4), (600, 600, 0, 3), (130, 10, 0, 0)]
     for k in range(len(pts)):
         var p = pts[k]
-        ui.begin_frame(Float32(p[0]), Float32(p[1]), p[2] == 1, p[3])
+        ui.begin_frame(Float32(p[0]), Float32(p[1]), p[2] == 1, EditKey.from_code(p[3]))
         var clicked = 0
         if ui.button(Rect(0, 0, 100, 30), "A"):
             clicked |= 1
@@ -246,7 +246,7 @@ def widget_parity_values() raises -> List[UInt64]:
         var typed = List[Int]()
         if st[4] != 0:
             typed.append(st[4])
-        tf.begin_frame_typed(Float32(st[0]), Float32(st[1]), st[2] == 1, st[3], typed)
+        tf.begin_frame_typed(Float32(st[0]), Float32(st[1]), st[2] == 1, EditKey.from_code(st[3]), typed)
         text = tf.text_field(Rect(0, 0, 200, 24), text)
         sel = tf.list_box(Rect(0, 40, 100, 72), items, sel, top)
         var batch = build_batch(tf.list)
@@ -269,7 +269,7 @@ def widget_parity_values() raises -> List[UInt64]:
             touches.append(Touch(Float32(f[3]), Float32(f[4])))
         t += 16 if k < 12 else 700
         for e in gr.feed(touches, t):
-            acc = (acc ^ UInt64(e.kind)) * UInt64(0x100000001B3)
+            acc = (acc ^ UInt64(e.kind.code())) * UInt64(0x100000001B3)
             for v in [e.x, e.y, e.dx, e.dy, e.scale]:
                 floats.add(v)
     var out = List[UInt64]()

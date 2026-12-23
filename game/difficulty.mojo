@@ -63,21 +63,83 @@ difficulty.schema.auto_recover.max = 100
 comptime N_FIELDS = 8
 
 
-def field_names() -> List[String]:
-    """The table fields, in F_* order."""
-    var f = List[String]()
-    for n in ["damage_taken", "damage_dealt", "enemy_health", "ai_reaction_ms", "aim_assist", "aim_cone_deg", "steer_assist", "auto_recover"]:
-        f.append(n)
-    return f^
 
-comptime F_DAMAGE_TAKEN = 0
-comptime F_DAMAGE_DEALT = 1
-comptime F_ENEMY_HEALTH = 2
-comptime F_AI_REACTION = 3
-comptime F_AIM = 4
-comptime F_AIM_CONE = 5
-comptime F_STEER = 6
-comptime F_RECOVER = 7
+enum Tune(Equatable, ImplicitlyCopyable, Writable):
+    """One number of a difficulty profile; `word()` is its name in the table and `code()` its place in a save."""
+
+    case damage_taken
+    case damage_dealt
+    case enemy_health
+    case ai_reaction_ms
+    case aim_assist
+    case aim_cone_deg
+    case steer_assist
+    case auto_recover
+
+    def word(self) -> String:
+        match self:
+            case .damage_taken:
+                return "damage_taken"
+            case .damage_dealt:
+                return "damage_dealt"
+            case .enemy_health:
+                return "enemy_health"
+            case .ai_reaction_ms:
+                return "ai_reaction_ms"
+            case .aim_assist:
+                return "aim_assist"
+            case .aim_cone_deg:
+                return "aim_cone_deg"
+            case .steer_assist:
+                return "steer_assist"
+            case .auto_recover:
+                return "auto_recover"
+
+    def code(self) -> Int:
+        match self:
+            case .damage_taken:
+                return 0
+            case .damage_dealt:
+                return 1
+            case .enemy_health:
+                return 2
+            case .ai_reaction_ms:
+                return 3
+            case .aim_assist:
+                return 4
+            case .aim_cone_deg:
+                return 5
+            case .steer_assist:
+                return 6
+            case .auto_recover:
+                return 7
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .damage_taken
+            case 1:
+                return .damage_dealt
+            case 2:
+                return .enemy_health
+            case 3:
+                return .ai_reaction_ms
+            case 4:
+                return .aim_assist
+            case 5:
+                return .aim_cone_deg
+            case 6:
+                return .steer_assist
+            case 7:
+                return .auto_recover
+            case _:
+                raise Error(String("difficulty field ", code))
+
+    @staticmethod
+    def all() -> List[Tune]:
+        return [Tune.damage_taken, Tune.damage_dealt, Tune.enemy_health, Tune.ai_reaction_ms, Tune.aim_assist, Tune.aim_cone_deg, Tune.steer_assist, Tune.auto_recover]
+
 
 comptime _SAVE_MAGIC = 0x4646444C  # "LDFF"
 comptime _SAVE_VERSION = 1
@@ -87,8 +149,13 @@ comptime _SAVE_VERSION = 1
 struct DifficultyChange(Copyable, Movable):
     var tick: Int
     var profile: String  # "" = an assist override
-    var field: Int  # with profile "": which field
+    var field: Optional[Tune]  # with profile "": which field
     var value: Int
+
+
+def _code(field: Optional[Tune]) -> Int:
+    """The number of a change's field in a save and in the hash: -1 for a profile switch."""
+    return field.value().code() if field else -1
 
 
 struct Difficulty(Movable):
@@ -112,8 +179,8 @@ struct Difficulty(Movable):
         for e in range(len(table.entries)):
             var id = table.entries[e].id
             var row = List[Int]()
-            for f in field_names():
-                row.append(table.get_int(id, f))
+            for f in Tune.all():
+                row.append(table.get_int(id, f.word()))
             self.names.append(id)
             self.values.append(row^)
         self.profile = -1
@@ -136,42 +203,40 @@ struct Difficulty(Movable):
     def set_profile(mut self, name: String, tick: Int) raises:
         """Switch profile (player overrides stay); logged."""
         self._apply_profile(name)
-        self.log.append(DifficultyChange(tick, name, -1, 0))
+        self.log.append(DifficultyChange(tick, name, None, 0))
 
-    def set_assist(mut self, field: Int, value: Int, tick: Int) raises:
+    def set_assist(mut self, field: Tune, value: Int, tick: Int) raises:
         """Override one field (an assist slider); -1 goes back to the profile's value; logged."""
-        if field < 0 or field >= N_FIELDS:
-            raise Error("Difficulty.set_assist: no field " + String(field))
-        if value < -1 or (field != F_AI_REACTION and field != F_DAMAGE_TAKEN and field != F_DAMAGE_DEALT and field != F_ENEMY_HEALTH and value > 100):
-            raise Error("Difficulty.set_assist: " + field_names()[field] + " out of range")
-        self.overrides[field] = value
+        if value < -1 or (field != .ai_reaction_ms and field != .damage_taken and field != .damage_dealt and field != .enemy_health and value > 100):
+            raise Error("Difficulty.set_assist: " + field.word() + " out of range")
+        self.overrides[field.code()] = value
         self._refresh()
         self.log.append(DifficultyChange(tick, String(), field, value))
 
-    def get(self, field: Int) -> Int:
-        return self.current[field]
+    def get(self, field: Tune) -> Int:
+        return self.current[field.code()]
 
     def name(self) -> String:
         return self.names[self.profile]
 
     def scale_taken(self, damage: Int) -> Int:
         """Damage the player takes, scaled (integer, rounded down)."""
-        return damage * self.current[F_DAMAGE_TAKEN] // 100
+        return damage * self.get(.damage_taken) // 100
 
     def scale_dealt(self, damage: Int) -> Int:
-        return damage * self.current[F_DAMAGE_DEALT] // 100
+        return damage * self.get(.damage_dealt) // 100
 
     def enemy_health(self, base: Int) -> Int:
-        return max(1, base * self.current[F_ENEMY_HEALTH] // 100)
+        return max(1, base * self.get(.enemy_health) // 100)
 
     def replay_to(mut self, log: List[DifficultyChange], tick: Int) raises:
         """Apply the entries of a recorded `log` with this tick (call once per tick of a replay, before the tick runs)."""
         for i in range(len(log)):
             if log[i].tick == tick:
-                if log[i].profile.byte_length() > 0:
-                    self.set_profile(log[i].profile, tick)
+                if case .some(field) = log[i].field:
+                    self.set_assist(field, log[i].value, tick)
                 else:
-                    self.set_assist(log[i].field, log[i].value, tick)
+                    self.set_profile(log[i].profile, tick)
 
     def hash(self) -> UInt64:
         var h = fnv(UInt64(0xCBF29CE484222325), UInt64(self.profile))
@@ -182,7 +247,7 @@ struct Difficulty(Movable):
         for i in range(len(self.log)):
             h = fnv(h, UInt64(self.log[i].tick))
             h = fnv_str(h, self.log[i].profile)
-            h = fnv(h, UInt64(self.log[i].field))
+            h = fnv(h, UInt64(_code(self.log[i].field)))
             h = fnv(h, UInt64(self.log[i].value))
         return h
 
@@ -197,7 +262,7 @@ struct Difficulty(Movable):
         for i in range(len(self.log)):
             put_int(b, self.log[i].tick)
             put_str(b, self.log[i].profile)
-            put_int(b, self.log[i].field)
+            put_int(b, _code(self.log[i].field))
             put_int(b, self.log[i].value)
         return b^
 
@@ -216,7 +281,7 @@ struct Difficulty(Movable):
             var p = get_str(b, at)
             var f = get_int(b, at)
             var v = get_int(b, at)
-            self.log.append(DifficultyChange(t, p, f, v))
+            self.log.append(DifficultyChange(t, p, Optional(Tune.from_code(f)) if f >= 0 else None, v))
 
 
 def _norm(x: Float64, y: Float64, z: Float64) -> Tuple[Float64, Float64, Float64]:

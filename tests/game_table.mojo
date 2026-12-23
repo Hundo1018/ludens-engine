@@ -8,7 +8,7 @@ from game.demo_mode import DemoMode
 from game.demo_table import DEMO_SCHEMA_TEXT, DEMO_TABLE_TEXT, demo_default_table, demo_row, demo_rows
 from game.intent import Intent
 from game.table import (
-    K_REAL, Table, check_assets, check_refs, join_lines, schema_from_text, table_from_text, table_load, value_text,
+    FieldKind, Table, check_assets, check_refs, join_lines, schema_from_text, table_from_text, table_load, value_text,
 )
 from game.tuning import Tuner
 from game.tuning_panel import TuningPanel
@@ -99,9 +99,9 @@ def main() raises:
     c.ok(wp.get_str("bow", "style") == "ranged" and wp.get_str("sword", "style") == "melee", "enumeration value and default")
     c.ok(wp.get_vec("sword", "tint")[2] == 0.75 and wp.get_vec("bow", "tint")[0] == 1.0, "vector value and default")
     c.ok(wp.get_str("bow", "ammo") == "arrows", "a reference is its entry id")
-    c.ok(wp.entries[1].values[wp.schema.find("ammo")].is_none, "an optional field with no row is none")
+    c.ok(wp.entries[1].values[wp.schema.find("ammo").value()].is_none, "an optional field with no row is none")
     c.ok(wp.get_str("sword", "label") == "Short \"blade\"", "a string with an escaped quote")
-    var lv = wp.entries[1].values[wp.schema.find("levels")].nums.copy()
+    var lv = wp.entries[1].values[wp.schema.find("levels").value()].nums.copy()
     c.ok(len(lv) == 4 and lv[0] == 5 and lv[1] == 10 and lv[2] == 15 and lv[3] == 30, "list elements in numeric index order (1, 2, 2.5, 10), not text order")
     var tables = List[Table]()
     tables.append(wp.copy())

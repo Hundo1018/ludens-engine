@@ -16,8 +16,8 @@ Each `step(target_x, target_y, vel_x, vel_y)` is one game tick:
    clamped to the room once more. A critically damped spring does not overshoot a fixed goal; the second clamp keeps
    "the view never leaves the room" exact while the goal moves.
 
-Rooms: `set_room(min_x, min_y, max_x, max_y, ROOM_CUT)` puts the camera on the new goal in the same call (velocity 0).
-`ROOM_SMOOTH` lets the spring carry it there and lifts the clamp of step 4 until the position is within 1/1024 unit of
+Rooms: `set_room(min_x, min_y, max_x, max_y, RoomChange.cut)` puts the camera on the new goal in the same call (velocity 0).
+`RoomChange.smooth` lets the spring carry it there and lifts the clamp of step 4 until the position is within 1/1024 unit of
 the new room's range on both axes. `clear_room()` removes the bounds.
 
 Determinism: Float64 with + - * / and `floor` only. The spring's per-tick factor exp(-k dt) comes from `exp_neg` (halving
@@ -35,8 +35,13 @@ from std.math import floor
 
 from game.sprites import PixelGrid, snap
 
-comptime ROOM_CUT = 0  # set_room: the camera jumps to the new room
-comptime ROOM_SMOOTH = 1  # set_room: the spring carries it there
+
+enum RoomChange(Equatable, ImplicitlyCopyable, Writable):
+    """How the camera enters a new room."""
+
+    case cut  # set_room: the camera jumps to the new room
+    case smooth  # set_room: the spring carries it there
+
 
 
 def exp_neg(a: Float64) -> Float64:
@@ -135,7 +140,7 @@ struct Camera2D(Copyable, Movable):
     var room_min_y: Float64
     var room_max_x: Float64
     var room_max_y: Float64
-    var entering: Bool  # ROOM_SMOOTH under way: the final clamp waits until the camera is inside
+    var entering: Bool  # RoomChange.smooth under way: the final clamp waits until the camera is inside
     var ppu: Float64  # virtual pixels per world unit for view_x / view_y; 0 = no rounding
     var tick_hz: Int
     var spring: Spring1
@@ -222,15 +227,15 @@ struct Camera2D(Copyable, Movable):
         self.vx = 0.0
         self.vy = 0.0
 
-    def set_room(mut self, min_x: Float64, min_y: Float64, max_x: Float64, max_y: Float64, mode: Int = ROOM_CUT):
-        """Keep the view inside this rectangle from now on. ROOM_CUT jumps there now; ROOM_SMOOTH lets the spring move
+    def set_room(mut self, min_x: Float64, min_y: Float64, max_x: Float64, max_y: Float64, mode: RoomChange = .cut):
+        """Keep the view inside this rectangle from now on. RoomChange.cut jumps there now; RoomChange.smooth lets the spring move
         the camera and clamps only once it is inside."""
         self.has_room = True
         self.room_min_x = min(min_x, max_x)
         self.room_min_y = min(min_y, max_y)
         self.room_max_x = max(min_x, max_x)
         self.room_max_y = max(min_y, max_y)
-        if mode == ROOM_SMOOTH:
+        if mode == .smooth:
             self.entering = not self.inside_room()
         else:
             self.entering = False

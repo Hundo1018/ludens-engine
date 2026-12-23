@@ -34,12 +34,12 @@ refusal. A new format may add fields after offset 30 or change the payload encod
 
 `version` is the game's. A build declares its current version (`GameMode.save_version`). A load returns the stored version:
 
-- stored = current: `SAVE_OK`.
-- stored < current: `SAVE_NEEDS_MIGRATION`, and `needs_migration` is set on the event (it is also set on a `SAVE_BACKUP_OFFERED` event whose backup is older than the build). The game passes the payload through `migrate_payload(migrator, payload, stored,
+- stored = current: `SaveStatus.ok`.
+- stored < current: `SaveStatus.needs_migration`, and `needs_migration` is set on the event (it is also set on a `SaveStatus.backup_offered` event whose backup is older than the build). The game passes the payload through `migrate_payload(migrator, payload, stored,
   current)`, which calls the game's `Migrator.migrate(v, payload)` for v = stored, stored + 1, ..., current - 1. A missing
   step raises `save: no migration from version v to v+1`. Tested: a version 1 payload `[42]` becomes `[42, 3]` at version 2
   and `[42, 3, 7]` at version 3 (`tests/platform_save.mojo`).
-- stored > current: `SAVE_NEWER`, no payload, the message `save version 5 is newer than this build (4); update the game to
+- stored > current: `SaveStatus.newer`, no payload, the message `save version 5 is newer than this build (4); update the game to
   load it`. The slot is not marked writable, so this build cannot overwrite that save. A `format` greater than `SAVE_FORMAT`
   is refused the same way.
 
@@ -53,15 +53,15 @@ or extended), or the checksum does not match. Each case has its own message (`tr
 `not a save file (bad magic)`, `truncated or extended: ...`, `checksum mismatch`). The loader never returns a corrupt
 payload, and never throws away a file.
 
-- One file corrupt, the other valid: `SAVE_BACKUP_OFFERED`. The event carries the other file's payload, its version and
+- One file corrupt, the other valid: `SaveStatus.backup_offered`. The event carries the other file's payload, its version and
   generation, and a message naming the bad file and the fault. Nothing applies the backup by itself: the caller shows the
   message and decides.
-- No valid file and at least one corrupt: `SAVE_CORRUPT`, no payload. The next save writes both files, so no corrupt file
+- No valid file and at least one corrupt: `SaveStatus.corrupt`, no payload. The next save writes both files, so no corrupt file
   stays behind.
-- Neither file exists: `SAVE_NOT_FOUND`.
-- A file larger than `max_payload` (default 4 MiB; the poll buffer is sized from it): the backend drops the result, and every load then waiting ends with `SAVE_CORRUPT` and a message naming `max_payload`. Those slots are not marked writable, since the unread file may be the newest save.
+- Neither file exists: `SaveStatus.not_found`.
+- A file larger than `max_payload` (default 4 MiB; the poll buffer is sized from it): the backend drops the result, and every load then waiting ends with `SaveStatus.corrupt` and a message naming `max_payload`. Those slots are not marked writable, since the unread file may be the newest save.
 - Storage returns an error for a read: that file counts as corrupt with the message `the storage could not read it`.
-- Storage reports a failed write: `SAVE_WRITE_FAILED`, and the slot must be loaded again before the next save.
+- Storage reports a failed write: `SaveStatus.write_failed`, and the slot must be loaded again before the next save.
 
 ## Atomic write and backup
 
@@ -123,7 +123,7 @@ are the same with or without them:
 
 `SaveStore.save_with_meta(slot, version, payload, meta, thumb, w, h)` and `autosave_with_meta` write them with the save (one
 event once every file is written). `begin_load_meta(slot)` reads only the two metadata files; its event has `what ==
-SAVE_WHAT_META`, `status` SAVE_OK and `meta`, or SAVE_NOT_FOUND and an empty `meta` for a save written without metadata (every
+SavePart.meta`, `status` SaveStatus.ok and `meta`, or SaveStatus.not_found and an empty `meta` for a save written without metadata (every
 save from before #214, or a plain `save`). It does not count as a load: `save` still needs `begin_load`.
 `begin_load_thumbnail(slot, meta)` reads the pixels the metadata names; a thumbnail whose checksum is not `meta.thumb_hash`
 (from another write) is refused. A cut metadata write leaves the other copy, which is listed instead; a plain `save` after a

@@ -23,7 +23,7 @@ its owner asks. A packet larger than `cap` given to `OsRouter(cap)` (default 4 M
 An `OsRouter` is a handle: a copy shares the queues, so the app gives the same router to every consumer."""
 from std.memory import Layout, alloc
 from os import os_poll
-from platform.device import DEV_KIND_COUNT, DEV_KIND_FIRST, KIND_DEV_PERMISSION
+from platform.device import Device, DEV_KIND_COUNT, DEV_KIND_FIRST, KIND_DEV_PERMISSION
 from platform.packets import (
     KIND_ADS_SHOW,
     KIND_LOCATION,
@@ -169,12 +169,10 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
         self.pump()
         return self._p[].devices[kind - DEV_KIND_FIRST].poll(buf, cap)
 
-    def take_permission(self, device: Int, buf: UInt64, cap: Int) -> Int:
-        """The next KIND_DEV_PERMISSION result for `device` (DEV_*). Same return values as `take_file`."""
-        if device < 0 or device >= DEV_KIND_COUNT:
-            return 0
+    def take_permission(self, device: Device, buf: UInt64, cap: Int) -> Int:
+        """The next KIND_DEV_PERMISSION result for `device`. Same return values as `take_file`."""
         self.pump()
-        return self._p[].permissions[device].poll(buf, cap)
+        return self._p[].permissions[device.code()].poll(buf, cap)
 
     def take_service(self, kind: Int, buf: UInt64, cap: Int) -> Int:
         """The next service result of packet kind `kind` (`service_kind`). Same return values as `take_file`."""

@@ -15,7 +15,7 @@ shown, with its error, so it can be found and fixed (T35); `table_set` refuses a
 compared without case), sorted by one field (numbers as numbers, the rest as text; ties keep the file's order) or in
 file order; an enumeration sorts in the order its schema lists the words. Standard library only; nothing here reads a file."""
 from game.table import (
-    K_BOOL, K_ENUM, K_INT, K_LIST, K_REAL, K_STRING, K_VEC, Field, Schema, Table, TABLE_HEADER, parse_field_value,
+    FieldKind, Field, Schema, Table, TABLE_HEADER, parse_field_value,
     schema_from_text, table_from_text, value_text,
 )
 
@@ -61,11 +61,12 @@ struct TableView(Copyable, Movable):
     def cell(self, e: Int, f: Int) -> TableCell:
         return self.cells[e * len(self.schema.fields) + f].copy()
 
-    def entry(self, id: String) -> Int:
+    def entry(self, id: String) -> Optional[Int]:
+        """The index of entry `id`."""
         for i in range(len(self.ids)):
             if self.ids[i] == id:
                 return i
-        return -1
+        return None
 
 
 def override_key(entry: String, field: String) -> String:
@@ -161,11 +162,11 @@ def _cell_of(msg: String, table: String, view: TableView) -> Tuple[Int, Int]:
     var dot = key.find(".").or_else(-1)
     if dot <= 0:
         return (-1, -1)
-    var e = view.entry(String(key[byte=:dot]))
+    var e = view.entry(String(key[byte=:dot])).or_else(-1)
     var fname = String(key[byte = dot + 1 :])
     var fdot = fname.find(".").or_else(-1)
     var base = String(fname[byte=:fdot]) if fdot > 0 else fname  # a list element: the list's cell
-    var f = view.schema.find(base)
+    var f = view.schema.find(base).or_else(-1)
     return (e, f)
 
 
@@ -196,7 +197,7 @@ def table_view(name: String, schema_text: String, table_text: String, keys: List
             var c = TableCell()
             var key = tname + "." + tbl.entries[e].id + "." + fld.name
             var v = tbl.entries[e].values[f].copy()
-            if fld.kind == K_LIST:
+            if fld.kind == FieldKind.list:
                 c.text = String(len(v.idx)) + " 項"
             elif key in raw:
                 c.text = raw[key]
@@ -204,15 +205,15 @@ def table_view(name: String, schema_text: String, table_text: String, keys: List
                 c.text = "none"
             else:
                 c.text = value_text(fld, v)
-            if fld.kind != K_LIST and not v.is_none and len(v.nums) > 0:
+            if fld.kind != FieldKind.list and not v.is_none and len(v.nums) > 0:
                 c.num = v.nums[0]
                 c.has_num = True
-            elif fld.kind == K_ENUM:
+            elif fld.kind == FieldKind.enumeration:
                 for w in range(len(fld.values)):
                     if fld.values[w] == c.text:
                         c.num = Float64(w)  # sorted in the schema's order of the words (common, rare, epic)
                         c.has_num = True
-            elif fld.kind == K_INT or fld.kind == K_REAL:
+            elif fld.kind == FieldKind.integer or fld.kind == FieldKind.real:
                 try:
                     c.num = Float64(c.text)  # an out-of-range number is not in the value: sort it by its text
                     c.has_num = True
@@ -235,12 +236,11 @@ def table_view(name: String, schema_text: String, table_text: String, keys: List
 
 def check_cell_value(view: TableView, entry: String, field: String, text: String) raises:
     """Raise unless `text` is a legal value of the cell (the entry exists, the field is not a list, kind and range)."""
-    if view.entry(entry) < 0:
+    if view.entry(entry) is None:
         raise Error("table `" + view.name + "` has no entry `" + entry + "`")
-    var f = view.schema.find(field)
-    if f < 0:
+    guard case .some(f) = view.schema.find(field) else:
         raise Error("table `" + view.name + "` has no field `" + field + "`")
-    if view.schema.fields[f].kind == K_LIST:
+    if view.schema.fields[f].kind == FieldKind.list:
         raise Error("`" + field + "` is a list: the page does not edit lists yet")
     _ = parse_field_value(view.schema.fields[f], text)
 

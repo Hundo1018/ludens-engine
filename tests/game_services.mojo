@@ -4,8 +4,8 @@ store and ads (platform/store.mojo MemoryStore, platform/ads.mojo MemoryAds) the
 
     pixi run -e wasm test-transport     (with the platform tests)"""
 from game.services import MAX_PENDING_REQUESTS, ServiceRequest, ServiceResult, ServiceStatus, Services, refused_result
-from platform.ads import AD_BANNER, AD_REWARDED, MemoryAds, TEST_UNIT_REWARDED
-from platform.device import AVAIL_GRANTED, AVAIL_UNSUPPORTED
+from platform.ads import AdFormat, MemoryAds, TEST_UNIT_REWARDED
+from platform.device import Availability
 from platform.packets import (
     KIND_ADS_LOAD,
     KIND_LOCATION,
@@ -22,27 +22,7 @@ from platform.packets import (
     packet,
     text_bytes,
 )
-from platform.services import (
-    ADS_OP_HIDE,
-    ADS_OP_LOAD,
-    GAMES_OP_SAVE,
-    GAMES_OP_STAT,
-    STORE_OP_FINISH,
-    STORE_OP_MANAGE,
-    STORE_OP_OWNED,
-    STORE_OP_QUERY,
-    STORE_OP_SUBSCRIBE,
-    NOTIFY_OP_SCHEDULE,
-    LOCATION_OP_STOP,
-    SVC_ADS,
-    SVC_LOCATION,
-    SVC_NOTIFY,
-    SVC_SHARE,
-    SVC_GAMES,
-    SVC_STORE,
-    kind_service,
-    result_kind,
-)
+from platform.services import ServiceOp, Service, kind_service
 from platform.store import MemoryStore, SUB_REPLACE_DEFERRED
 
 
@@ -71,24 +51,24 @@ def result_of(var bytes: List[UInt8]) -> ServiceResult:
 def answer_store(mut store: MemoryStore, req: ServiceRequest) raises -> Int:
     """What a host does with a store request, on the in-memory store: the same texts the Android shell reads."""
     var t = req.text
-    if req.op == STORE_OP_QUERY:
+    if req.op == ServiceOp.store_query:
         var ids = List[String]()
         for p in t.split("\n"):
             ids.append(String(p))
         return store.query(req.id, ids)
-    if req.op == STORE_OP_FINISH:
+    if req.op == ServiceOp.store_finish:
         var f = t.split("\t")
         return store.finish(req.id, String(f[1]), f[0] == "consume")
-    if req.op == STORE_OP_SUBSCRIBE:
+    if req.op == ServiceOp.store_subscribe:
         var f = List[String]()
         for x in t.split("\t"):
             f.append(String(x))
         if len(f) != 5:
             return REQ_INVALID
         return store.subscribe(req.id, f[0], f[1], f[2], f[3], Int(f[4]))
-    if req.op == STORE_OP_MANAGE:
+    if req.op == ServiceOp.store_manage:
         return store.manage(t)
-    if req.op == STORE_OP_OWNED:
+    if req.op == ServiceOp.store_owned:
         return store.owned(req.id)
     return store.purchase(req.id, t)
 
@@ -127,23 +107,23 @@ def main() raises:
     c.check(m == 0 and h == 0, "requests with no answer get id 0")
     var reqs = s.take()
     c.check(len(reqs) == 7 and s.pending() == 0, "take returns the seven requests and empties the queue")
-    c.check(reqs[0].svc == SVC_STORE and reqs[0].op == STORE_OP_QUERY and reqs[0].text == "coins_100\nvip", "query: one product id per line")
-    c.check(reqs[2].op == STORE_OP_SUBSCRIBE and reqs[2].text == "vip\ttok-1\tvip_old\told-token\t" + String(SUB_REPLACE_DEFERRED), "subscribe: product, offer token, old product, old token, mode")
-    c.check(reqs[3].op == STORE_OP_MANAGE and reqs[3].answer_kind() == 0, "manage: no answer kind")
-    c.check(reqs[4].svc == SVC_ADS and reqs[4].op == ADS_OP_HIDE, "hide banner")
-    c.check(reqs[5].svc == SVC_GAMES and reqs[5].op == GAMES_OP_STAT and reqs[5].text == "board1\t1234", "score: leaderboard \\t score")
+    c.check(reqs[0].op.service() == Service.store and reqs[0].op == ServiceOp.store_query and reqs[0].text == "coins_100\nvip", "query: one product id per line")
+    c.check(reqs[2].op == ServiceOp.store_subscribe and reqs[2].text == "vip\ttok-1\tvip_old\told-token\t" + String(SUB_REPLACE_DEFERRED), "subscribe: product, offer token, old product, old token, mode")
+    c.check(reqs[3].op == ServiceOp.store_manage and reqs[3].answer_kind() == 0, "manage: no answer kind")
+    c.check(reqs[4].op.service() == Service.ads and reqs[4].op == ServiceOp.ads_hide, "hide banner")
+    c.check(reqs[5].op.service() == Service.games and reqs[5].op == ServiceOp.games_stat and reqs[5].text == "board1\t1234", "score: leaderboard \\t score")
     var pl = reqs[6].payload()
-    c.check(reqs[6].op == GAMES_OP_SAVE and len(pl) == 10 and pl[6] == 10 and pl[7] == 1 and pl[8] == 0 and pl[9] == 255, "cloud write: `slot-1\\n` then the bytes")
+    c.check(reqs[6].op == ServiceOp.games_save and len(pl) == 10 and pl[6] == 10 and pl[7] == 1 and pl[8] == 0 and pl[9] == 255, "cloud write: `slot-1\\n` then the bytes")
 
     print("refusals")
     var r = Services()
     c.check(r.purchase("Coins") == REQ_INVALID and r.query_products(List[String]()) == REQ_INVALID, "a bad product id, an empty query")
     c.check(r.subscribe("vip", "") == REQ_INVALID and r.subscribe("vip", "t", "old", "", 1) == REQ_INVALID, "no offer token; an old product without its token")
-    c.check(r.load_ad(AD_BANNER, TEST_UNIT_REWARDED) == REQ_INVALID and r.load_ad(AD_REWARDED, "") == REQ_INVALID, "load: banner format, empty unit")
+    c.check(r.load_ad(AdFormat.rewarded, "") == REQ_INVALID, "load: empty unit")
     c.check(r.consume("") == REQ_INVALID and r.acknowledge("a\tb") == REQ_INVALID, "an empty token, a token with a tab")
     c.check(r.cloud_write("bad slot", List[UInt8]()) == REQ_INVALID and r.cloud_read("") == REQ_INVALID, "a slot with a space, an empty slot")
     c.check(r.unlock("") == REQ_INVALID and r.show_leaderboard("") == REQ_INVALID, "an empty achievement or leaderboard")
-    c.check(r.pending() == 0 and r.refused == 12, "nothing queued, 12 refusals counted: " + String(r.refused))
+    c.check(r.pending() == 0 and r.refused == 11, "nothing queued, 11 refusals counted: " + String(r.refused))
     for _ in range(MAX_PENDING_REQUESTS):
         _ = r.owned()
     c.check(r.owned() == REQ_INVALID and r.pending() == MAX_PENDING_REQUESTS, "more than MAX_PENDING_REQUESTS in one frame is refused")
@@ -157,9 +137,9 @@ def main() raises:
     var ls = d.location_stop()
     var dr = d.take()
     c.check(sh == 1 and nt == 2 and np == 3 and lc == 4 and ls == 0, "ids: share, notify, permission, location; stop has none")
-    c.check(dr[0].svc == SVC_SHARE and dr[0].text == "Ludens\tI scored 1200\nbeat that\thttps://example.com/g" and dr[0].answer_kind() == KIND_SHARE, "share: title \\t text \\t url")
-    c.check(dr[1].svc == SVC_NOTIFY and dr[1].op == NOTIFY_OP_SCHEDULE and dr[1].text == "energy\t7200\tEnergy is full\tCome back" and dr[1].answer_kind() == KIND_NOTIFY, "notify: key \\t delay \\t title \\t body")
-    c.check(dr[3].svc == SVC_LOCATION and dr[3].text == "precise" and dr[3].answer_kind() == KIND_LOCATION and dr[4].op == LOCATION_OP_STOP, "location: precise, then stop")
+    c.check(dr[0].op.service() == Service.share and dr[0].text == "Ludens\tI scored 1200\nbeat that\thttps://example.com/g" and dr[0].answer_kind() == KIND_SHARE, "share: title \\t text \\t url")
+    c.check(dr[1].op.service() == Service.notify and dr[1].op == ServiceOp.notify_schedule and dr[1].text == "energy\t7200\tEnergy is full\tCome back" and dr[1].answer_kind() == KIND_NOTIFY, "notify: key \\t delay \\t title \\t body")
+    c.check(dr[3].op.service() == Service.location and dr[3].text == "precise" and dr[3].answer_kind() == KIND_LOCATION and dr[4].op == ServiceOp.location_stop, "location: precise, then stop")
     c.check(d.share("") == REQ_INVALID and d.share("a\tb") == REQ_INVALID, "share: nothing to share, a tab")
     c.check(d.notify("k", 0, "t", "b") == REQ_INVALID and d.notify("k", 31 * 86400, "t", "b") == REQ_INVALID and d.notify("", 10, "t", "b") == REQ_INVALID and d.notify("k", 10, "", "b") == REQ_INVALID, "notify: delay 0, more than 30 days, no key, no title")
     var fix = result_of(packet(KIND_LOCATION, 4, STATUS_OK, text_bytes("25.033\t121.5654\t12.5\t9\t1796700000000")))
@@ -167,23 +147,23 @@ def main() raises:
     c.check(loc.latitude == 25.033 and loc.longitude == 121.5654 and loc.accuracy == 12.5 and loc.altitude == 9.0 and loc.time_ms == 1796700000000, "a location fix parsed")
     c.check(result_of(packet(KIND_LOCATION, 4, STATUS_ERROR, text_bytes("denied"))).location().latitude == 0.0, "an error has no fix")
     var st2 = ServiceStatus()
-    st2.set(SVC_LOCATION, AVAIL_GRANTED)
-    c.check(st2.location == AVAIL_GRANTED and st2.of(SVC_LOCATION) == AVAIL_GRANTED and st2.of(SVC_SHARE) == AVAIL_UNSUPPORTED, "status of the new services")
+    st2.set(Service.location, Availability.granted)
+    c.check(st2.location == Availability.granted and st2.of(Service.location) == Availability.granted and st2.of(Service.share) == Availability.unsupported, "status of the new services")
 
     print("answers")
     var g = result_of(packet(KIND_ADS_SHOW, 0x01020304, STATUS_OK, text_bytes("reward\t25\tcoins")))
-    c.check(g.kind == KIND_ADS_SHOW and g.id == 0x01020304 and g.status == STATUS_OK and g.service() == SVC_ADS, "kind, id (u32 LE), status, service")
+    c.check(g.kind == KIND_ADS_SHOW and g.id == 0x01020304 and g.status == STATUS_OK and g.service() == Service.ads, "kind, id (u32 LE), status, service")
     c.check(g.ad_event() == "reward" and g.reward() == 25, "a reward event of 25")
     g = result_of(packet(KIND_ADS_SHOW, 7, STATUS_OK, text_bytes("closed")))
     c.check(g.ad_event() == "closed" and g.reward() == 0, "closed: no reward")
     var rr = refused_result(reqs[1], -5)
     c.check(rr.kind == KIND_STORE_PURCHASE and rr.id == 2 and rr.status == STATUS_ERROR and rr.text() == "refused -5", "a refusal answers with the request's kind and id")
-    c.check(result_kind(SVC_STORE, STORE_OP_SUBSCRIBE) == KIND_STORE_PURCHASE and result_kind(SVC_ADS, ADS_OP_LOAD) == KIND_ADS_LOAD and result_kind(SVC_GAMES, GAMES_OP_SAVE) == KIND_SAVE_WRITE, "result_kind")
-    c.check(kind_service(KIND_STORE_FINISH) == SVC_STORE and kind_service(KIND_SAVE_WRITE) == SVC_GAMES and kind_service(21) == 0, "kind_service (a lobby kind is none)")
+    c.check(ServiceOp.store_subscribe.result_kind() == KIND_STORE_PURCHASE and ServiceOp.ads_load.result_kind() == KIND_ADS_LOAD and ServiceOp.games_save.result_kind() == KIND_SAVE_WRITE, "result_kind")
+    c.check(kind_service(KIND_STORE_FINISH) == Service.store and kind_service(KIND_SAVE_WRITE) == Service.games and kind_service(21) is None, "kind_service (a lobby kind is none)")
     var none = ServiceStatus()
     var some = ServiceStatus()
-    some.store = AVAIL_GRANTED
-    c.check(none.of(SVC_STORE) == AVAIL_UNSUPPORTED and some.of(SVC_STORE) == AVAIL_GRANTED and none != some, "status by service")
+    some.store = Availability.granted
+    c.check(none.of(Service.store) == Availability.unsupported and some.of(Service.store) == Availability.granted and none != some, "status by service")
 
     print("a shop loop on the in-memory store")
     var store = MemoryStore()
@@ -227,8 +207,8 @@ def main() raises:
     print("ads loop on MemoryAds")
     var ads = MemoryAds()
     var reward = 0
-    _ = ads.load(1, AD_REWARDED, TEST_UNIT_REWARDED)
-    _ = ads.show(2, AD_REWARDED)
+    _ = ads.load(1, AdFormat.rewarded, TEST_UNIT_REWARDED)
+    _ = ads.show(2, AdFormat.rewarded)
     var abuf = List[UInt8](length=256, fill=0)
     var events = String("")
     while True:

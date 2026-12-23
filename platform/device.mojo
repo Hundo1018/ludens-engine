@@ -9,19 +9,70 @@ frame, microphone samples, pointer movement) are plain calls that copy into a bu
 Standard library only."""
 from platform.packets import PacketQueue, REQ_INVALID, STATUS_ERROR, STATUS_OK, packet
 
-comptime DEV_HAPTICS = 1
-comptime DEV_MOTION = 2
-comptime DEV_SCREEN = 3
-comptime DEV_POINTER_LOCK = 4
-comptime DEV_CAMERA = 5
-comptime DEV_MICROPHONE = 6
 
-comptime AVAIL_UNSUPPORTED = 0
-"""No such device or API here (no camera, iOS Safari's `navigator.vibrate`, an insecure page)."""
-comptime AVAIL_PROMPT = 1
-"""Usable after a request: the user has not been asked yet, or the platform asks on first use."""
-comptime AVAIL_GRANTED = 2
-comptime AVAIL_DENIED = 3
+enum Device(Equatable, ImplicitlyCopyable, Writable):
+    """The devices, numbered as the host counts them (shell/web/device_host.mjs)."""
+
+    case haptics
+    case motion
+    case screen
+    case pointer_lock
+    case camera
+    case microphone
+
+    def code(self) -> Int:
+        match self:
+            case .haptics:
+                return 1
+            case .motion:
+                return 2
+            case .screen:
+                return 3
+            case .pointer_lock:
+                return 4
+            case .camera:
+                return 5
+            case .microphone:
+                return 6
+
+
+enum Availability(Equatable, ImplicitlyCopyable, Writable):
+    """Whether a device or a service can be used."""
+
+    case unsupported  # no such device or API here (no camera, iOS Safari's `navigator.vibrate`, an insecure page)
+    case prompt  # usable after a request: the user has not been asked yet, or the platform asks on first use
+    case granted
+    case denied
+
+    def code(self) -> Int:
+        """The number the host and the packets use."""
+        match self:
+            case .unsupported:
+                return 0
+            case .prompt:
+                return 1
+            case .granted:
+                return 2
+            case .denied:
+                return 3
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Availability]:
+        if code == 0:
+            return Availability.unsupported
+        if code == 1:
+            return Availability.prompt
+        if code == 2:
+            return Availability.granted
+        if code == 3:
+            return Availability.denied
+        return None
+
+    @staticmethod
+    def from_host(code: Int) -> Availability:
+        """What a host import answered; a number no state has means the device cannot be used."""
+        return Availability.from_code(code).or_else(Availability.unsupported)
+
 
 comptime DEV_OK = 0
 comptime DEV_INVALID = REQ_INVALID
@@ -66,30 +117,30 @@ def read_f32(addr: UInt64, index: Int) -> Float32:
 
 struct PermissionGate(Movable):
     """The permission state of one in-memory device. `answer` is what the user will say when asked (`True`: allow). A
-    device that is AVAIL_UNSUPPORTED stays so. `resolve()` is the prompt: AVAIL_PROMPT becomes GRANTED or DENIED, and a
+    device that is Availability.unsupported stays so. `resolve()` is the prompt: Availability.prompt becomes GRANTED or DENIED, and a
     decision that was already made stays."""
-    var device: Int
-    var state: Int
+    var device: Device
+    var state: Availability
     var answer: Bool
     var asked: Int
 
-    def __init__(out self, device: Int, state: Int = AVAIL_PROMPT, answer: Bool = True):
+    def __init__(out self, device: Device, state: Availability = Availability.prompt, answer: Bool = True):
         self.device = device
         self.state = state
         self.answer = answer
         self.asked = 0
 
     def resolve(mut self) -> Bool:
-        """True when the device may be used now. Shows the prompt once if the state is AVAIL_PROMPT."""
-        if self.state == AVAIL_PROMPT:
+        """True when the device may be used now. Shows the prompt once if the state is Availability.prompt."""
+        if self.state == Availability.prompt:
             self.asked += 1
-            self.state = AVAIL_GRANTED if self.answer else AVAIL_DENIED
-        return self.state == AVAIL_GRANTED
+            self.state = Availability.granted if self.answer else Availability.denied
+        return self.state == Availability.granted
 
     def request(mut self, id: Int, mut q: PacketQueue) -> Int:
         """Queue a KIND_DEV_PERMISSION result for `request_permission(id)`."""
         var ok = self.resolve()
         var payload = List[UInt8]()
-        payload.append(UInt8(self.device))
-        payload.append(UInt8(self.state))
+        payload.append(UInt8(self.device.code()))
+        payload.append(UInt8(self.state.code()))
         return q.push(packet(KIND_DEV_PERMISSION, id, STATUS_OK if ok else STATUS_ERROR, payload))

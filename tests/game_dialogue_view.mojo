@@ -3,8 +3,7 @@
 # skipping read lines and stopping at unread ones and at choices; the backlog ring and its bytes; the read set's rows.
 from harness.runner import Suite
 from game.dialogue_view import (
-    ADV_NEXT, ADV_REVEALED, NO_CHOICE, PLAY_AUTO, PLAY_MANUAL, PLAY_SKIP, VIEW_NEXT, VIEW_NONE,
-    Backlog, BacklogEntry, DialogueView, ReadSet, RevealConfig, LineReveal,
+    Advance, NO_CHOICE, PlayMode, ViewStep, Backlog, BacklogEntry, DialogueView, ReadSet, RevealConfig, LineReveal,
 )
 from game.rich_text import RichStyle, Vars, parse
 from ui.loc import Localizer
@@ -25,7 +24,7 @@ def run_until_next(mut v: DialogueView, limit_ms: Int) -> Int:
     var t = 0
     while t < limit_ms:
         t += 10
-        if v.step(10) == VIEW_NEXT:
+        if v.step(10) == ViewStep.next:
             return t
     return -1
 
@@ -74,18 +73,18 @@ def main() raises:
     var pr = LineReveal()
     pr.start("Press me.", RevealConfig())
     pr.step(30)
-    s.check(pr.press() == ADV_REVEALED and pr.visible_text() == "Press me.", "a press mid-line shows the whole line")
-    s.check(pr.press() == ADV_NEXT, "the second press asks for the next line")
+    s.check(pr.press() == Advance.revealed and pr.visible_text() == "Press me.", "a press mid-line shows the whole line")
+    s.check(pr.press() == Advance.next, "the second press asks for the next line")
 
     # Manual view: press, press -> next; the line is read and in the backlog.
     var v = DialogueView()
     v.show(7, 100, "Hi there.")
-    s.check(v.press() == VIEW_NONE, "manual: the first press only reveals")
-    s.check(v.press() == VIEW_NEXT, "manual: the second press asks for the next line")
+    s.check(v.press() == ViewStep.none, "manual: the first press only reveals")
+    s.check(v.press() == ViewStep.next, "manual: the second press asks for the next line")
     s.check(v.read.contains(100) and len(v.backlog) == 1, "the line is read and in the backlog")
 
     # Auto: once the 9 code points are shown, the line is held 1000 + 50 * 9 ms.
-    v.set_mode(PLAY_AUTO)
+    v.set_mode(PlayMode.auto_play)
     v.show(7, 101, "Auto line")
     var reveal = v.reveal.total_ms()
     var t_auto = run_until_next(v, 5000)
@@ -96,27 +95,27 @@ def main() raises:
     var sk = DialogueView()
     sk.read.mark(200)
     sk.read.mark(201)
-    sk.set_mode(PLAY_SKIP)
+    sk.set_mode(PlayMode.skip)
     sk.show(1, 200, "Already seen, line one.")
     s.check(sk.reveal.whole, "a read line shows at once while skipping")
     s.check(run_until_next(sk, 1000) == 50, "a read line is left after 50 ms")
     sk.show(1, 201, "Already seen, line two.")
     s.check(run_until_next(sk, 1000) == 50, "the second read line too")
     sk.show(1, 202, "Never seen.")
-    s.check(sk.mode == PLAY_MANUAL and not sk.reveal.whole, "an unread line stops skipping and reveals letter by letter")
+    s.check(sk.mode == PlayMode.manual and not sk.reveal.whole, "an unread line stops skipping and reveals letter by letter")
     s.check(run_until_next(sk, 3000) == -1, "and waits for the player")
     var sc = DialogueView()
     sc.read.mark(300)
-    sc.set_mode(PLAY_SKIP)
+    sc.set_mode(PlayMode.skip)
     sc.show(1, 300, "Pick one.", True)
-    s.check(sc.mode == PLAY_MANUAL, "a read line followed by choices stops skipping")
+    s.check(sc.mode == PlayMode.manual, "a read line followed by choices stops skipping")
     sc.pick(901)
     s.check(sc.backlog.get(0).choice == 901 and sc.backlog.get(0).line == 300, "the pick is in the backlog with its line")
     var press_stop = DialogueView()
-    press_stop.set_mode(PLAY_AUTO)
+    press_stop.set_mode(PlayMode.auto_play)
     press_stop.show(1, 400, "x")
     _ = run_until_next(press_stop, 20)
-    s.check(press_stop.press() == VIEW_NONE and press_stop.mode == PLAY_MANUAL, "a press during auto play stops it")
+    s.check(press_stop.press() == ViewStep.none and press_stop.mode == PlayMode.manual, "a press during auto play stops it")
 
     # A markup line (#167) through the same view: the glyphs' times, no punctuation pauses added.
     var loc = Localizer()
@@ -132,14 +131,14 @@ def main() raises:
     s.check(rl.total_ms() == 513, "add_pause and set_speed do nothing to a rich line; last glyph at 512.5 ms, rounded up 513, got " + String(rl.total_ms()))
     rl.step(420)
     s.check(rl.visible_text() == "ab, c", "at 480 ms: the [pause=400] has passed and 'c' shows (475 ms)")
-    s.check(rl.press() == ADV_REVEALED and rl.whole and rl.press() == ADV_NEXT, "press: the rest, then next")
+    s.check(rl.press() == Advance.revealed and rl.whole and rl.press() == Advance.next, "press: the rest, then next")
     var rv = DialogueView()
     rv.read.mark(500)
-    rv.set_mode(PLAY_SKIP)
+    rv.set_mode(PlayMode.skip)
     rv.show_rich(1, 500, rt)
-    s.check(rv.reveal.whole and rv.mode == PLAY_SKIP, "skip shows a read rich line at once")
+    s.check(rv.reveal.whole and rv.mode == PlayMode.skip, "skip shows a read rich line at once")
     rv.show_rich(1, 501, rt)
-    s.check(not rv.reveal.whole and rv.mode == PLAY_MANUAL, "an unread rich line stops skipping")
+    s.check(not rv.reveal.whole and rv.mode == PlayMode.manual, "an unread rich line stops skipping")
 
     # Backlog ring and bytes.
     var bl = Backlog(3)

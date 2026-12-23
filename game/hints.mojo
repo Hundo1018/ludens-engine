@@ -2,7 +2,7 @@
 
 A hint is a localization key, a priority, the world-flag conditions under which it applies (`Cond`, game/narrative_cond.mojo)
 and how many ticks the conditions must hold before it shows (so a player who already does the right thing is not told).
-`HintBook.tick(flags, tick)` returns the hint to show now, or -1: the highest-priority hint not yet shown whose
+`HintBook.tick(flags, tick)` returns the hint to show now, or None: the highest-priority hint not yet shown whose
 conditions have held for its delay, at most one every `gap` ticks. `shown(id)` once the player has seen it (or
 `dismiss(id)` to mark it without showing); `disabled` turns all hints off (an options toggle).
 
@@ -55,25 +55,25 @@ struct HintBook(Movable):
         self.hints.append(Hint(key, priority, conds^, delay))
         return len(self.hints) - 1
 
-    def tick(mut self, flags: Flags, tick: Int) -> Int:
-        """The hint to show this tick, or -1."""
+    def tick(mut self, flags: Flags, tick: Int) -> Optional[Int]:
+        """The hint to show this tick, or None."""
         for i in range(len(self.hints)):
             if not self.hints[i].seen and all_hold(self.hints[i].conds, flags):
                 self.hints[i].held += 1
             else:
                 self.hints[i].held = 0
         if self.disabled or (self.last >= 0 and tick - self.last < self.gap):
-            return -1
-        var best = -1
+            return None
+        var best = Optional[Int]()
         for i in range(len(self.hints)):
             ref h = self.hints[i]
             if h.seen or h.held <= h.delay:
                 continue
-            if best < 0 or h.priority > self.hints[best].priority:
+            if best is None or h.priority > self.hints[best.value()].priority:
                 best = i
-        if best >= 0:
+        if case .some(shown) = best:
             self.last = tick
-            self.hints[best].seen = True
+            self.hints[shown].seen = True
         return best
 
     def dismiss(mut self, id: Int):

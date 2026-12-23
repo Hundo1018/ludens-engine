@@ -139,7 +139,7 @@ def test_rumble(mut c: Check) raises:
     var r = Rumbler()
     var hit = r.add("hit", [20, 255, 40, 80], delay=0, cooldown=5)
     var land = r.add("land", [60, 120], delay=3)
-    c.ok(r.find("land") == land and r.find("none") == -1, "find by name")
+    c.ok(r.find("land") == land and r.find("none") is None, "find by name")
     c.ok(r.trigger(hit), "hit accepted")
     var got = r.take()
     c.ok(len(got) == 1 and got[0] == [20, 255, 40, 80], "no delay: due at once")

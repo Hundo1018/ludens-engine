@@ -24,7 +24,7 @@ the left; every rect is the right-hand one reflected, laid out against the refle
 
 A window taller than wide is `portrait`: the editor then places nothing and shows only "請轉成橫向" (`notice`).
 
-`hit(x, y)` names the control under a window pixel (`HIT_*`, `HIT_RAIL + i`, `HIT_TAB + i`). A finger that goes down on
+`hit(x, y)` names the control under a window pixel (a `UiHit`). A finger that goes down on
 a control belongs to the controls until it lifts; anywhere else it belongs to the scene (editor/editor_mode.mojo).
 Nothing here depends on the world, so tests/editor_layout.mojo can lay out any window size without a module."""
 from ui.geom import Insets, Rect
@@ -56,24 +56,61 @@ comptime RAIL_MARQUEE = 2
 comptime RAIL_UNDO = 3
 comptime RAIL_REDO = 4
 comptime RAIL_PLAY = 5
-comptime TAB_PROPS = 0
-comptime TAB_ENTITIES = 1
-comptime TAB_ASSETS = 2
 comptime TOP_FILTER = 0
 comptime TOP_FREEZE = 1
 comptime TOP_STATUS = 2
 comptime TOP_MORE = 3
 
-comptime HIT_NONE = -1  # the scene
-comptime HIT_STATUS = 1
-comptime HIT_CLOSE = 2
-comptime HIT_PANEL = 3  # the panel's content area
-comptime HIT_TIMELINE = 5  # the play timeline along the scene's bottom (while playing)
-comptime HIT_POPUP = 4  # an open popup (the hit list): editor_mode places it, `hit` is told with `popup`
-comptime HIT_RAIL = 10  # + the button's index
-comptime HIT_TAB = 20  # + the tab's index
-comptime HIT_TOP = 30  # + the top row item's index (HIT_STATUS stays the chip's)
-comptime HIT_STRIP = 40  # + the strip button's index
+
+enum Tab(Equatable, ImplicitlyCopyable, Writable):
+    """The panel's tabs, in the order of `A2Layout.tabs`."""
+
+    case props
+    case entities
+    case assets
+
+    def code(self) -> Int:
+        """The tab's place in `A2Layout.tabs`, and the number `state()` prints."""
+        match self:
+            case .props:
+                return 0
+            case .entities:
+                return 1
+            case .assets:
+                return 2
+
+
+enum Tool(Equatable, ImplicitlyCopyable, Writable):
+    """What a finger on the scene does."""
+
+    case select
+    case brush  # places the asset of the strip
+    case marquee  # draws a box, selects what it holds
+
+    def code(self) -> Int:
+        """The rail button that picks the tool, and the number `state()` prints."""
+        match self:
+            case .select:
+                return RAIL_SELECT
+            case .brush:
+                return RAIL_BRUSH
+            case .marquee:
+                return RAIL_MARQUEE
+
+
+union UiHit(Equatable, ImplicitlyCopyable):
+    """The control under a window pixel."""
+
+    case scene()  # no control: the world
+    case status()  # the chip of the top row
+    case close()  # the panel's close button
+    case panel()  # the panel's content, and the background of the rail, the bar and the strip
+    case timeline()  # the play timeline along the scene's bottom (while playing)
+    case popup()  # an open popup: editor_mode places it, `hit` is told with `popup`
+    case rail(Int)  # a rail button, by its index
+    case tab(Int)
+    case top(Int)  # an item of the top row (the chip is `status`)
+    case strip(Int)
 
 
 def _in(r: Rect, x: Float32, y: Float32) -> Bool:
@@ -271,40 +308,40 @@ struct A2Layout(Copyable, Movable):
         """`v` dp in window pixels."""
         return v * self.k
 
-    def hit(self, x: Float32, y: Float32, popup: Rect = Rect(0, 0, 0, 0)) -> Int:
-        """The control under window pixel (x, y): `HIT_POPUP` inside `popup` first, then the rail, its buttons, the
-        status chip, the top row, the strip, the tabs, the close button and the panel; `HIT_NONE` for the scene (and everything in portrait)."""
+    def hit(self, x: Float32, y: Float32, popup: Rect = Rect(0, 0, 0, 0)) -> UiHit:
+        """The control under window pixel (x, y): `popup` inside `popup` first, then the rail, its buttons, the
+        status chip, the top row, the strip, the tabs, the close button and the panel; `scene` for the scene (and everything in portrait)."""
         if self.portrait:
-            return HIT_NONE
+            return UiHit.scene()
         if _in(popup, x, y):
-            return HIT_POPUP
+            return UiHit.popup()
         for i in range(len(self.rail_buttons)):
             if _in(self.rail_buttons[i], x, y):
-                return HIT_RAIL + i
+                return UiHit.rail(i)
         if _in(self.rail, x, y):
-            return HIT_PANEL  # the rail's background: a control area, not the scene
+            return UiHit.panel()  # the rail's background: a control area, not the scene
         if _in(self.status, x, y):
-            return HIT_STATUS
+            return UiHit.status()
         for i in range(len(self.top)):
             if _in(self.top[i], x, y):
-                return HIT_TOP + i
+                return UiHit.top(i)
         if _in(self.bar, x, y):
-            return HIT_PANEL  # the bar's background
+            return UiHit.panel()  # the bar's background
         for i in range(len(self.strip_buttons)):
             if _in(self.strip_buttons[i], x, y):
-                return HIT_STRIP + i
+                return UiHit.strip(i)
         if _in(self.strip, x, y):
-            return HIT_PANEL  # the strip's background
+            return UiHit.panel()  # the strip's background
         if _in(self.timeline, x, y):
-            return HIT_TIMELINE
+            return UiHit.timeline()
         for i in range(len(self.tabs)):
             if _in(self.tabs[i], x, y):
-                return HIT_TAB + i
+                return UiHit.tab(i)
         if _in(self.close, x, y):
-            return HIT_CLOSE
+            return UiHit.close()
         if _in(self.panel, x, y):
-            return HIT_PANEL
-        return HIT_NONE
+            return UiHit.panel()
+        return UiHit.scene()
 
     def popup_at(self, x: Float32, y: Float32, rows: Int, width_dp: Float32 = 300) -> Rect:
         """A list of `rows` rows (`ROW_DP`, at most what fits) next to the finger at (x, y): to its right, or to its left

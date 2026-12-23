@@ -19,7 +19,7 @@ and dead states: the quest is active and no explored path leads to it being done
 Standard library, ludens-core's `gameplay/dialogue.mojo`, `gameplay/flow.mojo`, and game/quest.mojo."""
 from gameplay.dialogue import DialogueGraph, DialogueState
 from gameplay.flow import Flags
-from game.quest import Q_ACTIVE, Q_DONE, Q_FAILED, QuestLog
+from game.quest import QuestStatus, QuestLog
 
 
 @fieldwise_init
@@ -180,7 +180,7 @@ struct _Explored(Movable):
     var bytes: List[List[UInt8]]
     var vals: List[List[Int]]
     var depth: List[Int]
-    var status: List[List[Int]]  # per state, per quest
+    var status: List[List[QuestStatus]]  # per state, per quest
     var edges: List[List[Int]]  # per state: successor states
     var seen: Dict[UInt64, Int]
 
@@ -188,7 +188,7 @@ struct _Explored(Movable):
         self.bytes = List[List[UInt8]]()
         self.vals = List[List[Int]]()
         self.depth = List[Int]()
-        self.status = List[List[Int]]()
+        self.status = List[List[QuestStatus]]()
         self.edges = List[List[Int]]()
         self.seen = Dict[UInt64, Int]()
 
@@ -202,7 +202,7 @@ struct _Explored(Movable):
         self.bytes.append(b.copy())
         self.vals.append(vals.copy())
         self.depth.append(depth)
-        var row = List[Int]()
+        var row = List[QuestStatus]()
         for q in range(len(l.defs)):
             row.append(l.status(q))
             if l.stage(q) >= 0 and l.stage(q) < len(out.stages_reached[q]):
@@ -267,11 +267,11 @@ def walk_quests(
     for q in range(nq):
         var ends = List[Bool](length=len(ex.bytes), fill=False)
         for s in range(len(ex.bytes)):
-            if ex.status[s][q] == Q_DONE:
+            if ex.status[s][q] == QuestStatus.done:
                 out.can_finish[q] = True
-            if ex.status[s][q] == Q_FAILED:
+            if ex.status[s][q] == QuestStatus.failed:
                 out.can_fail[q] = True
-            ends[s] = ex.status[s][q] == Q_DONE or ex.status[s][q] == Q_FAILED
+            ends[s] = ex.status[s][q] == QuestStatus.done or ex.status[s][q] == QuestStatus.failed
         var changed = True
         while changed:
             changed = False
@@ -284,7 +284,7 @@ def walk_quests(
                         changed = True
                         break
         for s in range(len(ex.bytes)):
-            if ex.status[s][q] == Q_ACTIVE and not ends[s] and ex.depth[s] < max_depth:
+            if ex.status[s][q] == QuestStatus.active and not ends[s] and ex.depth[s] < max_depth:
                 out.dead[q] += 1
     log.load(before)
     return out^

@@ -13,7 +13,7 @@ from procedural.camera_math import CameraPose, look_rotation
 from hud import Hud
 from ui.draw import Color, DrawList
 from ui.geom import Insets, Rect
-from ui.image import NINE_TILE
+from ui.draw import NineFill
 from ui.immediate import Theme, Ui
 from wgpu import WGPUTextureFormat, WGPUTextureUsage
 from wgpu.buffer import MapRequest
@@ -88,7 +88,7 @@ def hud_frame_list(a: SpriteAtlas) raises -> DrawList:
     var back = a.frame_index("bar_back")
     var fill = a.frame_index("bar_fill")
     var ui = Ui(Theme.dark())
-    ui.begin_frame(0, 0, False, 0)
+    ui.begin_frame(0, 0, False, None)
     var l = DrawList()
     # top-left: a stretched panel with a row of icons and gems
     l.fill(Rect(0, 0, 480, 22), Color(0, 0, 0, 0.45))
@@ -99,7 +99,7 @@ def hud_frame_list(a: SpriteAtlas) raises -> DrawList:
         var tint = Color(1, 1, 1, 1) if i == 0 else (Color(1, 0.5, 0.5, 1) if i == 1 else (Color(0.5, 1, 0.5, 1) if i == 2 else Color(1, 1, 1, 0.5)))
         l.image(Rect(Float32(16 + i * 50), 52, 48, 48), gem, tint)
     # top-right: a tiled panel, a squashed one, part of an image, an image cut by a clip
-    l.nine_slice(Rect(262, 26, 150, 100), panel, Insets(8, 8, 8, 8), Color(1, 1, 1, 1), NINE_TILE)
+    l.nine_slice(Rect(262, 26, 150, 100), panel, Insets(8, 8, 8, 8), Color(1, 1, 1, 1), NineFill.tile)
     l.nine_slice(Rect(420, 26, 12, 12), panel, Insets(8, 8, 8, 8))
     l.nine_slice(Rect(420, 44, 50, 12), panel, Insets(8, 8, 8, 8))
     l.image(Rect(420, 62, 48, 48), panel, Color(1, 1, 1, 1), Rect(0.5, 0.5, 0.5, 0.5))

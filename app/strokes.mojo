@@ -32,7 +32,7 @@ from wgpu.bind_group import BindGroup, BindGroupLayout
 from wgpu.sampler import Sampler
 from wgpu.texture import TextureView
 from app.post import PostEffect, PostInputs, POST_WGSL, FRAME_BYTES
-from app.gpu_blend import pulled_pipeline, TOPOLOGY_TRIANGLES, BLEND_ALPHA
+from app.gpu_blend import pulled_pipeline, Topology, BlendMode
 
 comptime STROKE_HEAD_WGSL = """
 struct Stroke {
@@ -89,7 +89,7 @@ trait StrokeKind:
     comptime CELL: Int
     """The grid's spacing in pixels: one stroke per cell per layer."""
     comptime LAYERS: Int = 1
-    comptime BLEND: Int = BLEND_ALPHA
+    comptime BLEND: BlendMode = BlendMode.alpha
     comptime CANVAS_R: Float64 = 1.0
     comptime CANVAS_G: Float64 = 1.0
     comptime CANVAS_B: Float64 = 1.0
@@ -154,7 +154,7 @@ struct Strokes[K: StrokeKind](PostEffect):
         ]
         self.layout = device.create_bind_group_layout(entries)
         var pl = device.create_pipeline_layout(self.layout, "strokes_layout")
-        self.pipeline = pulled_pipeline(device, shader, pl, color_format, 0, TOPOLOGY_TRIANGLES, Self.K.BLEND)
+        self.pipeline = pulled_pipeline(device, shader, pl, color_format, 0, Topology.triangles, Self.K.BLEND)
         self.ubo = device.create_buffer(UInt64(FRAME_BYTES), WGPUBufferUsage.UNIFORM | WGPUBufferUsage.COPY_DST, label="strokes_frame")
         self.sampler = device.create_sampler(mag_filter=2, min_filter=2, label="strokes_linear")
         self.group = None

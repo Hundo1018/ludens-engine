@@ -7,13 +7,13 @@ Google Play keeps both secret and shows the dialog at most a few times a year pe
 pause (after a won level, not at a loss or in the middle of play) and goes on the same way whatever the answer.
 
 MemoryReview answers STATUS_OK and counts the requests, for tests. Standard library only."""
-from platform.device import AVAIL_GRANTED
+from platform.device import Availability
 from platform.packets import KIND_REVIEW, PacketQueue, STATUS_OK, packet, text_bytes
 
 
 trait Review(Movable):
-    def availability(self) -> Int:
-        """AVAIL_UNSUPPORTED where there is no store (the web), AVAIL_GRANTED otherwise."""
+    def availability(self) -> Availability:
+        """Availability.unsupported where there is no store (the web), Availability.granted otherwise."""
         ...
 
     def request(mut self, id: Int) -> Int:
@@ -35,8 +35,8 @@ struct MemoryReview(Review):
         self.requests = 0
         self._q = PacketQueue()
 
-    def availability(self) -> Int:
-        return AVAIL_GRANTED
+    def availability(self) -> Availability:
+        return Availability.granted
 
     def request(mut self, id: Int) -> Int:
         self.requests += 1

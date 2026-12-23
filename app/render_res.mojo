@@ -26,9 +26,9 @@ from app.lights import (
     L_TILE_RECT, L_PROBE_ORG, L_PROBE_CELL, L_PROBE_DIM, atlas_sizes, atlas_place, cascade_splits, cascade_sphere, cascade_vp, L_PEXT, L_SEXT, L_DEXT, L_SUNEXT, L_IES_SYM,
 )
 from app.photometry import (
-    Exposure, IesProfile, tinted, relative_from_candela, relative_from_lux, relative_from_nit, candela_from_lumens_point,
-    candela_from_lumens_spot, nit_from_lumens_area, UNITS_RELATIVE, UNITS_CANDELA, UNITS_LUMEN, UNITS_LUX, UNITS_NIT,
-    IES_THETA, IES_PHI, MAX_IES_PROFILES,
+    Exposure, IesProfile, tinted, relative_from_candela, relative_from_lux, relative_from_nit,
+    candela_from_lumens_point, candela_from_lumens_spot, nit_from_lumens_area, LightUnit, IES_THETA, IES_PHI,
+    MAX_IES_PROFILES,
 )
 from wgpu import WGPUOrigin3D, WGPUTextureAspect
 
@@ -112,7 +112,7 @@ struct RenderResources(Movable):
     var ao_cells: Buffer  # the AO grid: AO_MAX_CELLS floats, all 1 (open) until set_ao
     var ao_ubo: Buffer  # AO extent, dims and the on-flag (48 bytes)
     var lights: Buffer  # the point lights (LIGHTS_BYTES): count, then MAX_POINT_LIGHTS records; none until set_lights
-    var atmo_fog: Bool  # the flags of the latest set_atmosphere, restored after a DEBUG_SKY frame (debug_sky)
+    var atmo_fog: Bool  # the flags of the latest set_atmosphere, restored after a DebugView.sky frame (debug_sky)
     var atmo_linear: Bool
     var atmo_exposure: Float32  # the latest set_atmosphere's exposure (the post stages undo and redo the tone curve with it)
     var sky_overridden: Bool
@@ -296,7 +296,7 @@ struct RenderResources(Movable):
         var off = List[Float32]()  # identity light matrix, shadow off
         for c in range(16):
             off.append(Float32(1.0) if c % 5 == 0 else Float32(0.0))
-        for c in range(16):  # params, then the atmosphere's three vec4: all off
+        for _ in range(16):  # params, then the atmosphere's three vec4: all off
             off.append(0.0)
         device.queue_write_data(self.shadow_ubo, UInt64(0), off)
 
@@ -430,8 +430,8 @@ struct RenderResources(Movable):
         for j in range(n):
             var kind = who[2 * j]
             var i = who[2 * j + 1]
-            var pos = Vec3(0, 0, 0, 0)
-            var reach = 1.0
+            var pos: Vec3
+            var reach: Float64
             if kind == 0:
                 pos = self.points[i].pos
                 reach = Float64(self.points[i].range)
@@ -652,34 +652,34 @@ struct RenderResources(Movable):
             m.append(self.rig[L_TILES + 16 * k + i])
         return m^
 
-    def _value(self, intensity: Float32, units: Int, ies: Int, kind: Int, inner: Float64 = 0.0, outer: Float64 = 0.0,
+    def _value(self, intensity: Float32, units: LightUnit, ies: Int, kind: Int, inner: Float64 = 0.0, outer: Float64 = 0.0,
                area: Float64 = 0.0) raises -> Float32:
-        """A light's intensity in the renderer's value (photometry: UNITS_RELATIVE passes through). kind: 0 point, 1
+        """A light's intensity in the renderer's value (photometry: LightUnit.relative passes through). kind: 0 point, 1
         spot, 2 directional or the sun, 3 area. With an IES profile the value is the light's at the profile's peak:
         lumens become the peak's candela by the profile's own ratio of peak to flux."""
         var v = Float64(intensity)
-        if units == UNITS_RELATIVE:
+        if units == LightUnit.relative:
             return intensity
         if kind <= 1:
             var cd = v
-            if units == UNITS_LUMEN:
+            if units == LightUnit.lumen:
                 if ies >= 0:
                     cd = v * self.ies_peak[ies] / self.ies_lumens[ies]
                 elif kind == 0:
                     cd = candela_from_lumens_point(v)
                 else:
                     cd = candela_from_lumens_spot(v, inner, outer)
-            elif units != UNITS_CANDELA:
+            elif units != LightUnit.candela:
                 raise Error("renderer: a point or spot light's units are relative, candela or lumen")
             return Float32(relative_from_candela(cd, self.exposure))
         if kind == 2:
-            if units != UNITS_LUX:
+            if units != LightUnit.lux:
                 raise Error("renderer: a directional light's or the sun's units are relative or lux")
             return Float32(relative_from_lux(v, self.exposure))
         var nit = v
-        if units == UNITS_LUMEN:
+        if units == LightUnit.lumen:
             nit = nit_from_lumens_area(v, area)
-        elif units != UNITS_NIT:
+        elif units != LightUnit.nit:
             raise Error("renderer: an area light's units are relative, nit or lumen")
         return Float32(relative_from_nit(nit, self.exposure))
 
@@ -714,7 +714,7 @@ struct RenderResources(Movable):
             self._put3(L_POINTS + 8 * i + 4, tinted(l.color, l.kelvin), self._value(l.intensity, l.units, l.ies, 0))
             var b = spun(l.axis, Float64(l.spin))
             self._put3(L_PEXT + 8 * i, unit(l.axis), Float32(l.ies + 1))
-            self._put3(L_PEXT + 8 * i + 4, b[0], Float32(1.0) if l.inverse_square or l.units != UNITS_RELATIVE else Float32(0.0))
+            self._put3(L_PEXT + 8 * i + 4, b[0], Float32(1.0) if l.inverse_square or l.units != LightUnit.relative else Float32(0.0))
         self.rig[1] = Float32(len(self.spots))
         for i in range(len(self.spots)):
             var l = self.spots[i]
@@ -728,7 +728,7 @@ struct RenderResources(Movable):
             var inv = Real(1.0 / tan(Float64(l.outer)))
             self.rig[e] = Float32(l.ies + 1)
             self.rig[e + 1] = Float32(l.cookie + 1)
-            self.rig[e + 2] = Float32(1.0) if l.inverse_square or l.units != UNITS_RELATIVE else Float32(0.0)
+            self.rig[e + 2] = Float32(1.0) if l.inverse_square or l.units != LightUnit.relative else Float32(0.0)
             self.rig[e + 3] = 0.0
             self._put3(e + 4, b[0] * inv, 0.0)
             self._put3(e + 8, b[1] * inv, 0.0)
@@ -824,7 +824,7 @@ struct RenderResources(Movable):
         self._upload(device)
 
     def set_sun(mut self, device: Device, to_sun: Vec3, color: Vec3, intensity: Float32, kelvin: Float32 = 0.0,
-                units: Int = UNITS_RELATIVE) raises:
+                units: LightUnit = LightUnit.relative) raises:
         """The sun's direction (toward it), colour and intensity, in place of the fixed (0.4, 1.0, 0.6) white at 0.6.
         The shadow map follows only if set_shadow is given a matching view (app/lights.mojo sun_shadow_vp)."""
         self.set_sun_light(device, DirLight(to_sun, color, intensity, kelvin=kelvin, units=units))
@@ -853,7 +853,7 @@ struct RenderResources(Movable):
 
     def set_exposure(mut self, device: Device, e: Exposure) raises:
         """The camera exposure the photometric units are seen through (app/photometry.mojo Exposure); lights in
-        UNITS_RELATIVE do not change."""
+        LightUnit.relative do not change."""
         e.check()
         self.exposure = e
         self._write_lights()
@@ -1018,7 +1018,7 @@ struct RenderResources(Movable):
         device.queue_write_data(self.shadow_ubo, UInt64(112), f)
 
     def debug_sky(mut self, device: Device, on: Bool) raises:
-        """For app/debug_view.mojo's DEBUG_SKY: with `on`, fog and the linear workflow off for this draw; on the first
+        """For app/debug_view.mojo's DebugView.sky: with `on`, fog and the linear workflow off for this draw; on the first
         draw without it, the flags of the latest set_atmosphere back (a host that sets the atmosphere once keeps it)."""
         if on:
             self.set_fog_linear(device, False, False)

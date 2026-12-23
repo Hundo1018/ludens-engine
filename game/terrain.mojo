@@ -31,10 +31,10 @@ comptime SIDE_S = 2  # iz = iz0 (smaller z)
 comptime SIDE_N = 3
 
 
-def log2_exact(n: Int) -> Int:
-    """log2 of a power of two, -1 otherwise."""
+def log2_exact(n: Int) -> Optional[Int]:
+    """log2 of a power of two, None otherwise."""
     if n < 1 or (n & (n - 1)) != 0:
-        return -1
+        return None
     var k = 0
     while (1 << k) < n:
         k += 1
@@ -88,7 +88,7 @@ struct TerrainField(Movable):
             raise Error("TerrainField: len(h) must equal nx * nz")
         if cell <= 0.0:
             raise Error("TerrainField: cell must be > 0")
-        if log2_exact(chunk) < 0:
+        if log2_exact(chunk) is None:
             raise Error("TerrainField: chunk must be a power of two")
         if nx < 2 or nz < 2 or (nx - 1) % chunk != 0 or (nz - 1) % chunk != 0:
             raise Error("TerrainField: nx - 1 and nz - 1 must be positive multiples of the chunk (" + String(chunk) + ")")
@@ -123,7 +123,7 @@ struct TerrainField(Movable):
         return Self(h^, hf.nx, hf.nz, Float32(hf.cell), Float32(hf.ox), Float32(hf.oz), chunk, lod_distance)
 
     def max_level(self) -> Int:
-        return log2_exact(self.chunk)
+        return log2_exact(self.chunk).value()  # `__init__` refuses any other chunk
 
     def height(self, ix: Int, iz: Int) -> Float32:
         return self.h[min(max(iz, 0), self.nz - 1) * self.nx + min(max(ix, 0), self.nx - 1)]

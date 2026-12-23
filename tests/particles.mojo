@@ -7,7 +7,7 @@ from harness.runner import Suite
 from game.particles import (
     ParticleSystem, ParticlesComponent, Emitter, particles_component, curve_at, lod_scale, cos_taylor, float_hash,
 )
-from game.particles_table import particles_default_table, particles_row, ParticlesRow, PARTICLES_BLEND_ADD
+from game.particles_table import particles_default_table, particles_row, ParticlesRow, ParticlesBlend
 
 comptime DT = 1.0 / 60.0
 
@@ -26,7 +26,7 @@ def plain(burst: Int, max_particles: Int = 1000) raises -> ParticlesRow:
     r.lifetime_min = 10.0
     r.lifetime_max = 10.0
     r.max_particles = max_particles
-    r.blend = 0  # alpha; `spark` is additive
+    r.blend = ParticlesBlend.alpha  # alpha; `spark` is additive
     return r^
 
 
@@ -259,7 +259,7 @@ def main() raises:
     var ad = plain(0)
     ad.speed_min = 0.0
     ad.speed_max = 0.0
-    ad.blend = PARTICLES_BLEND_ADD
+    ad.blend = ParticlesBlend.add
     ad.size_jitter = 0.0
     ad.size_curve = [9.0]
     var aj = po.add(ad^, 0.0, 0.0, 5.0, 9)
@@ -286,7 +286,7 @@ def main() raises:
 
     # scene component
     var comp = particles_component("particles.rate = 30\nparticles.size_curve.0 = 0.2\nparticles.seed = 42\nparticles.cone_deg = 10\nparticles.blend = add\n")
-    s.check(comp.row.rate == 30.0 and comp.seed == 42 and comp.row.blend == PARTICLES_BLEND_ADD and comp.playing, "the component's rows fill the emitter, its seed and playing")
+    s.check(comp.row.rate == 30.0 and comp.seed == 42 and comp.row.blend == ParticlesBlend.add and comp.playing, "the component's rows fill the emitter, its seed and playing")
     var bad = False
     try:
         _ = particles_component("particles.rate = 30\n")

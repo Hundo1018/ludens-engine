@@ -171,11 +171,11 @@ struct Rumbler(Movable):
         self.patterns.append(RumblePattern(name, wave^, delay, cooldown, -1))
         return len(self.patterns) - 1
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.patterns)):
             if self.patterns[i].name == name:
                 return i
-        return -1
+        return None
 
     def trigger(mut self, id: Int, extra_delay: Int = 0) -> Bool:
         """Queue pattern `id`, starting after its delay plus `extra_delay` real ticks (for example the hitstop just

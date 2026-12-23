@@ -91,8 +91,7 @@ def load_music(mut m: Mixer, text: String) raises -> Int:
     for s in specs:
         var ids = List[Int]()
         for name in s.layers:
-            var c = m.clip_id(name)
-            if c < 0:
+            guard case .some(c) = m.clip_id(name) else:
                 raise Error("track `" + s.name + "`: unknown clip `" + name + "`")
             if len(ids) > 0 and len(m.clips[c]) != len(m.clips[ids[0]]):
                 raise Error("track `" + s.name + "`: layer `" + name + "` is not as long as the first layer")

@@ -14,7 +14,7 @@ chosen one of a bar or a list is a band of its whole width.
 """
 from editor.icons import icon_id
 from ui.draw import Color
-from ui.immediate import ALIGN_LEFT, Look, Theme
+from ui.immediate import Look, TextAlign, Theme
 
 comptime BG = Color(0.0863, 0.0902, 0.1020, 1.0)  # #16171A: the rail and the strip
 comptime SURF = Color(0.1373, 0.1451, 0.1608, 1.0)  # #232529: the panel and menus
@@ -60,15 +60,16 @@ struct Skin(Copyable, ImplicitlyCopyable, Movable):
         self.t = k * max(text_scale, Float32(0.5))
 
 
-def _look(s: Skin, icon: Int, icon_dp: Float32, size: Float32) -> Look:
+def _look(s: Skin, icon: Optional[Int], icon_dp: Float32, size: Float32) -> Look:
     var l = Look()
     l.icon_px = icon_dp * s.k
-    l.icon = icon_id(icon, l.icon_px) if icon >= 0 else -1
+    if case .some(ic) = icon:
+        l.icon = icon_id(ic, l.icon_px)
     l.size = size * s.t
     l.note_size = TEXT_SMALL * s.t
     l.note_ink = MUTED
     l.ink = INK
-    l.radius = 0
+    l.radius = Float32(0)
     return l^
 
 
@@ -94,7 +95,7 @@ def bar_look(s: Skin, icon: Int, on: Bool = False) -> Look:
     return l^
 
 
-def button_look(s: Skin, icon: Int = -1, on: Bool = False, in_grid: Bool = False, chosen: Bool = False, lit: Bool = False) -> Look:
+def button_look(s: Skin, icon: Optional[Int] = None, on: Bool = False, in_grid: Bool = False, chosen: Bool = False, lit: Bool = False) -> Look:
     """A button on the panel. `on`: a page's main button, filled blue; `in_grid`: a cell of a grid of values; `chosen`:
     the value the row has, or something that is switched on; `lit`: it stands on a lit band."""
     var l = _look(s, icon, 20, TEXT_BODY)
@@ -109,16 +110,16 @@ def button_look(s: Skin, icon: Int = -1, on: Bool = False, in_grid: Bool = False
     return l^
 
 
-def plain_look(s: Skin, icon: Int = -1) -> Look:
+def plain_look(s: Skin, icon: Optional[Int] = None) -> Look:
     """No background: close, a link."""
     var l = _look(s, icon, 22, TEXT_BODY)
     return l^
 
 
-def row_look(s: Skin, icon: Int = -1, var note: String = String(), on: Bool = False) -> Look:
+def row_look(s: Skin, icon: Optional[Int] = None, var note: String = String(), on: Bool = False) -> Look:
     """A menu or list row: icon and name at the left, a muted note at the right end."""
     var l = _look(s, icon, 20, TEXT_ROW)
-    l.align = ALIGN_LEFT
+    l.align = TextAlign.left
     l.note = note^
     l.pad = 12 * s.k
     if on:
@@ -130,7 +131,7 @@ def row_look(s: Skin, icon: Int = -1, var note: String = String(), on: Bool = Fa
 
 def item_look(s: Skin, var note: String = String(), on: Bool = False) -> Look:
     """A list row of two lines: the name, what it says or does under it."""
-    var l = row_look(s, -1, note^, on)
+    var l = row_look(s, None, note^, on)
     l.under = True
     l.bold = True
     return l^
@@ -138,8 +139,8 @@ def item_look(s: Skin, var note: String = String(), on: Bool = False) -> Look:
 
 def card_look(s: Skin, var note: String = String(), on: Bool = False) -> Look:
     """A box of a diagram (a node, a state): the name, what it does under it."""
-    var l = _look(s, -1, 20, TEXT_ROW)
-    l.align = ALIGN_LEFT
+    var l = _look(s, None, 20, TEXT_ROW)
+    l.align = TextAlign.left
     l.note = note^
     l.under = True
     l.bold = True
@@ -158,8 +159,8 @@ def axis_ink(axis: Int) -> Color:
 
 def cell_look(s: Skin, var caption: String, lit: Bool = False) -> Look:
     """A value: its name small over the number. `lit`: the cell is on a lit band, so it has the panel's own colour."""
-    var l = _look(s, -1, 14, TEXT_VALUE)
-    l.align = ALIGN_LEFT
+    var l = _look(s, None, 14, TEXT_VALUE)
+    l.align = TextAlign.left
     l.note = caption^
     l.over = True
     l.bold = True
@@ -170,7 +171,7 @@ def cell_look(s: Skin, var caption: String, lit: Bool = False) -> Look:
 
 def segment_look(s: Skin, on: Bool) -> Look:
     """One part of a choice (its dark track is drawn behind)."""
-    var l = _look(s, -1, 20, TEXT_BODY)
+    var l = _look(s, None, 20, TEXT_BODY)
     if on:
         l.fill = SURF3
         l.ink = BLUE

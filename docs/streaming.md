@@ -15,11 +15,11 @@ s.apply(tick)                         # tick boundary: delivered data goes in, e
 for each asset the camera would draw:
     s.want(id, distance, visible)
 loader.submit(s.plan())               # requests to send now
-draw(id) with s.level(id) and s.data(id)   # LEVEL_NONE, LEVEL_LOW (placeholder) or LEVEL_FULL
+draw(id) with s.level(id) and s.data(id)   # StreamLevel.none, StreamLevel.low (placeholder) or StreamLevel.full
 ```
 
-Each asset has two levels. `LEVEL_LOW` is the stand-in: a low mip of a texture, a low LOD of a mesh
-(`game/mesh_lod.mojo` builds those), the first seconds of a sound. `LEVEL_FULL` is the asset. The full level is only
+Each asset has two levels. `StreamLevel.low` is the stand-in: a low mip of a texture, a low LOD of a mesh
+(`game/mesh_lod.mojo` builds those), the first seconds of a sound. `StreamLevel.full` is the asset. The full level is only
 requested within `full_within` (same unit as the distance the game passes).
 
 | rule | where |

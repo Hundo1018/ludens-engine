@@ -44,7 +44,7 @@ from wgpu.pipeline_layout import PipelineLayout
 from wgpu.shader import ShaderModule
 from app.mesh_data import MeshData, SkinnedMeshData, MeshRegistry
 from app.render_pass import RenderPass, DrawCounts
-from app.gpu_blend import blend_state, cull_mode, BLEND_NONE, CULL_NONE
+from app.gpu_blend import blend_state, BlendMode, CullMode
 from app.material import Material, Materials, MatColor, MatUv, MatTriplanar, MatSky, MatPbr, PBR_WGSL
 from app.gpu_mesh import GpuMeshCache, MeshBatches, cam_floats, STATIC_BUFFERS, S_POS, S_NRM, S_UV
 
@@ -654,7 +654,7 @@ comptime MeshPass = MeshPassOf[MatColor, MatUv, MatTriplanar, MatSky, MatPbr]
 
 def _build_pipeline(
     device: Device, shader: ShaderModule, layout: PipelineLayout,
-    color_format: UInt32, depth_format: UInt32, blend: Int = BLEND_NONE, cull: Int = CULL_NONE, depth_write: Bool = True,
+    color_format: UInt32, depth_format: UInt32, blend: BlendMode = BlendMode.replace, cull: CullMode = CullMode.none, depth_write: Bool = True,
     samples: UInt32 = 1,
 ) raises -> RenderPipeline:
     """The mesh pipeline: vertex buffers 0-2 per vertex, 3 per instance, the scene's depth state; blend, cull and
@@ -690,7 +690,7 @@ def _build_pipeline(
     var blend_p = raw_alloc[WGPUBlendState](1)
     blend_p[unsafe_offset=0] = blend_state(blend)
     target_p[unsafe_offset=0] = WGPUColorTargetState(
-        None, color_format, blend_p if blend != BLEND_NONE else CPtr[WGPUBlendState](None), UInt64(0xF),
+        None, color_format, blend_p if blend != BlendMode.replace else CPtr[WGPUBlendState](None), UInt64(0xF),
     )
     var fragment_p = raw_alloc[WGPUFragmentState](1)
     fragment_p[unsafe_offset=0] = WGPUFragmentState(
@@ -699,7 +699,7 @@ def _build_pipeline(
         UInt(1), target_p,
     )
     var primitive = WGPUPrimitiveState(
-        None, 4, UInt32(0), UInt32(1), cull_mode(cull) if cull != CULL_NONE else UInt32(0), UInt32(0),
+        None, 4, UInt32(0), UInt32(1), cull.wgpu(), UInt32(0),
     )
     var multisample = WGPUMultisampleState(None, samples, UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))

@@ -13,7 +13,7 @@ from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUTextureHandle
 from wgpu.capture import FrameCapture, padded_row_pitch
 from wgpu.device import Device
 from game.access import Access
-from game.access_filters import Rgb, colorblind_apply, flash_count, flash_limit, luminance
+from game.access_filters import ColorVision, Rgb, colorblind_apply, flash_count, flash_limit, luminance
 from game.draw_item import DrawItem, MAT_COLOR
 from game.camera_view import View
 from geometry.vec import Real, Vec3
@@ -113,7 +113,7 @@ def main() raises:
                 var off_by_more_than_1 = 0
                 var changed = 0
                 for i in range(Int(W) * Int(H)):
-                    var want = colorblind_apply(kind, mode == 1, strength, px(base, i))
+                    var want = colorblind_apply(ColorVision.all()[kind], mode == 1, strength, px(base, i))
                     for ch in range(3):
                         var w = Int(want[ch] * 255.0 + 0.5)
                         var d = abs(Int(got[4 * i + ch]) - w)
@@ -205,7 +205,7 @@ def main() raises:
     # the previous frame was the same picture, so the limiter has nothing to limit: the result is the correction alone
     var worst_both = 0
     for i in range(Int(W) * Int(H)):
-        var want = colorblind_apply(1, False, 1.0, px(base, i))
+        var want = colorblind_apply(.protan, False, 1.0, px(base, i))
         for ch in range(3):
             worst_both = max(worst_both, abs(Int(one[4 * i + ch]) - Int(want[ch] * 255.0 + 0.5)))
     s.check(worst_both <= 2, "AccessPost with correction and the limiter on, nothing to limit: within 2 of 255 of the CPU correction (" + String(worst_both) + ")")

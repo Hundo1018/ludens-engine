@@ -305,36 +305,50 @@ def save_crash[C: CloudSave](mut save: C, id: Int, report: List[UInt8]) -> Int:
     return save.write_request(id, CRASH_SLOT, UInt64(Int(report.unsafe_ptr())), len(report))
 
 
-comptime UP_IDLE: Int = 0
-comptime UP_WAITING: Int = 1
-"""The read of CRASH_SLOT has not answered yet."""
-comptime UP_NONE: Int = 2
-"""No report was waiting (no file, or an empty one)."""
-comptime UP_SENT: Int = 3
-"""The report was sent and the slot cleared."""
-comptime UP_DISCARDED: Int = 4
-"""The player has not opted in: the report was deleted unsent."""
-comptime UP_CORRUPT: Int = 5
-"""The file was not a valid report: it was deleted."""
-comptime UP_SEND_FAILED: Int = 6
-"""The transport refused the report (no peer, full): it stays in the slot for the next launch."""
+enum UploadState(Equatable, ImplicitlyCopyable, Writable):
+    """Where the upload of a waiting crash report is; `code()` is its number in the shells' JSON."""
+
+    case idle
+    case waiting  # the read of CRASH_SLOT has not answered yet
+    case none  # no report was waiting (no file, or an empty one)
+    case sent  # the report was sent and the slot cleared
+    case discarded  # the player has not opted in: the report was deleted unsent
+    case corrupt  # the file was not a valid report: it was deleted
+    case send_failed  # the transport refused the report (no peer, full): it stays in the slot for the next launch
+
+    def code(self) -> Int:
+        match self:
+            case .idle:
+                return 0
+            case .waiting:
+                return 1
+            case .none:
+                return 2
+            case .sent:
+                return 3
+            case .discarded:
+                return 4
+            case .corrupt:
+                return 5
+            case .send_failed:
+                return 6
 
 
 struct CrashUpload(Movable):
     """On launch: `start(save, id)`, then `step(save, t, granted)` each frame until it returns something other than
-    UP_WAITING. The packets of the save seam that are not this upload's are dropped and counted in `foreign()`, so a
+    UploadState.waiting. The packets of the save seam that are not this upload's are dropped and counted in `foreign()`, so a
     game with other save traffic starts the upload before its own loads (or routes the packets itself)."""
 
     var _id: Int
-    var state: Int
-    var reason: String  # why a report was UP_CORRUPT
+    var state: UploadState
+    var reason: String  # why a report was UploadState.corrupt
     var report_bytes: Int
     var _foreign: Int
     var _buf: List[UInt8]
 
     def __init__(out self):
         self._id = 0
-        self.state = UP_IDLE
+        self.state = .idle
         self.reason = String()
         self.report_bytes = 0
         self._foreign = 0
@@ -343,14 +357,14 @@ struct CrashUpload(Movable):
     def foreign(self) -> Int:
         return self._foreign
 
-    def start[C: CloudSave](mut self, mut save: C, id: Int) -> Int:
+    def start[C: CloudSave](mut self, mut save: C, id: Int) -> UploadState:
         self._id = id
-        self.state = UP_WAITING
+        self.state = .waiting
         _ = save.read_request(id, CRASH_SLOT)
         return self.state
 
-    def step[C: CloudSave, T: Transport](mut self, mut save: C, mut t: T, granted: Bool) -> Int:
-        if self.state != UP_WAITING:
+    def step[C: CloudSave, T: Transport](mut self, mut save: C, mut t: T, granted: Bool) -> UploadState:
+        if self.state != .waiting:
             return self.state
         if len(self._buf) == 0:
             self._buf = List[UInt8](length=PACKET_HEADER + MAX_REPORT_BYTES, fill=0)
@@ -365,7 +379,7 @@ struct CrashUpload(Movable):
                 continue
             var st = Int(self._buf[5])
             if st != STATUS_OK or n == PACKET_HEADER:
-                self.state = UP_NONE
+                self.state = .none
                 self._buf = List[UInt8]()
                 return self.state
             var data = List[UInt8](capacity=n - PACKET_HEADER)
@@ -377,23 +391,23 @@ struct CrashUpload(Movable):
                 _ = decode_crash(data)
             except e:
                 self.reason = String(e)
-                self.state = UP_CORRUPT
+                self.state = .corrupt
                 self._clear(save)
                 return self.state
             if not granted:
-                self.state = UP_DISCARDED
+                self.state = .discarded
                 self._clear(save)
                 return self.state
             var r = send_bytes(t, data)
             if r == NET_OK:
-                self.state = UP_SENT
+                self.state = .sent
                 self._clear(save)
             elif r == NET_INVALID:
                 self.reason = String("larger than the transport's max_message()")
-                self.state = UP_CORRUPT
+                self.state = .corrupt
                 self._clear(save)
             else:
-                self.state = UP_SEND_FAILED
+                self.state = .send_failed
             return self.state
 
     def _clear[C: CloudSave](mut self, mut save: C):

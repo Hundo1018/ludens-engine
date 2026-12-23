@@ -11,7 +11,7 @@ from app.primitive_pass import PrimitivePass
 from app.mesh_pass import MeshPassOf
 from app.material import Material, MatSky
 from app.wire_pass import WireKind, WirePassOf
-from app.gpu_blend import BLEND_ADD, DEPTH_ALWAYS
+from app.gpu_blend import BlendMode, DepthTest
 from app.gbuffer import NormalPasses, MatNothing
 from app.styles_util import Blur13, AddGlow
 
@@ -369,8 +369,8 @@ comptime CrtTelevision = ThenPost[Stage[CompositeBleed], History[Stage[CrtTube]]
 # ---------------------------------------------------------------- 9. vector display
 struct BeamLines(WireKind):
     comptime NAME: StaticString = "beam, additive, no depth test"
-    comptime BLEND: Int = BLEND_ADD
-    comptime DEPTH_COMPARE: Int = DEPTH_ALWAYS
+    comptime BLEND: BlendMode = BlendMode.add
+    comptime DEPTH_COMPARE: DepthTest = DepthTest.always
     comptime FRAG: StaticString = """
   return vec4<f32>(0.22, 0.62, 0.46, 1.0);"""
 

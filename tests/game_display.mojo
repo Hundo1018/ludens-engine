@@ -3,8 +3,8 @@
 from harness.runner import Suite
 from game.access import without_access_rows
 from game.display import (
-    BORDERLESS, DISPLAY_CAP_ALL, DISPLAY_CAP_FPS, DISPLAY_CAP_FULLSCREEN, DISPLAY_CAP_SCALE, FULLSCREEN, WINDOWED,
-    DisplaySettings, FrameCap, display_rows,
+    WindowMode, DISPLAY_CAP_ALL, DISPLAY_CAP_FPS, DISPLAY_CAP_FULLSCREEN, DISPLAY_CAP_SCALE, DisplaySettings,
+    FrameCap, display_rows,
 )
 from platform.device import DEV_INVALID, DEV_OK, DEV_UNSUPPORTED
 
@@ -34,7 +34,7 @@ def main() raises:
     s.check(d.rows() == "", "defaults write no rows")
     s.check(d.set("scale", "100") == DEV_OK and d.set("vsync", "on") == DEV_OK and d.set("fps", "0") == DEV_OK and d.set("window", "windowed") == DEV_OK, "every default is accepted with no caps")
     s.check(d.set("scale", "75") == DEV_UNSUPPORTED and d.set("window", "fullscreen") == DEV_UNSUPPORTED and d.set("fps", "60") == DEV_UNSUPPORTED and d.set("vsync", "off") == DEV_UNSUPPORTED, "with no caps every other value is DEV_UNSUPPORTED")
-    s.check(d.scale == 100 and d.window == WINDOWED and d.fps == 0 and d.vsync, "and nothing changed")
+    s.check(d.scale == 100 and d.window == WindowMode.windowed and d.fps == 0 and d.vsync, "and nothing changed")
     d.caps = DISPLAY_CAP_FULLSCREEN | DISPLAY_CAP_SCALE | DISPLAY_CAP_FPS
     s.check(d.set("scale", "49") == DEV_INVALID and d.set("scale", "101") == DEV_INVALID and d.set("scale", "x") == DEV_INVALID, "scale outside 50 .. 100: DEV_INVALID")
     s.check(d.set("fps", "45") == DEV_INVALID and d.set("window", "tiny") == DEV_INVALID and d.set("gamma", "2") == DEV_INVALID and d.set_line("scale") == DEV_INVALID, "unknown values, keys and lines: DEV_INVALID")
@@ -49,11 +49,11 @@ def main() raises:
     s.check(len(probs) == 0 and back.rows() == rows, "rows round-trip through load_rows; other rows are ignored")
     var full = DisplaySettings()
     full.caps = DISPLAY_CAP_ALL
-    s.check(full.set_line("window borderless") == DEV_OK and full.set_line("vsync off") == DEV_OK and full.window == BORDERLESS and not full.vsync, "all caps: borderless and vsync off apply")
+    s.check(full.set_line("window borderless") == DEV_OK and full.set_line("vsync off") == DEV_OK and full.window == WindowMode.borderless and not full.vsync, "all caps: borderless and vsync off apply")
     var web = DisplaySettings()
     web.caps = d.caps
     var p2 = web.load_rows(full.rows() + "display fps 30\ndisplay scale 300\n")
-    s.check(len(p2) == 3 and web.window == WINDOWED and web.vsync and web.fps == 30 and web.scale == 100, "a desktop profile on the web: borderless, vsync off and a bad scale are reported (3), fps 30 applies")
+    s.check(len(p2) == 3 and web.window == WindowMode.windowed and web.vsync and web.fps == 30 and web.scale == 100, "a desktop profile on the web: borderless, vsync off and a bad scale are reported (3), fps 30 applies")
     s.check(p2[0] == "1: display window borderless: unsupported here", "the message names the row: " + p2[0])
     s.check(display_rows("a\ndisplay fps 30\naccess x 1\n") == "display fps 30\n", "display_rows keeps only display rows")
     s.check(without_access_rows("jump key:KeyJ\naccess shake 30\ndisplay fps 30\n") == "jump key:KeyJ\n", "the bindings never see display rows")

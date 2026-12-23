@@ -5,19 +5,24 @@ the indices of their children, objects also the keys in file order. Numbers are 
 offsets are integers well under 2^53). Strings are decoded for the escapes JSON has, `\\uXXXX` included (surrogate
 pairs joined). An error names the byte offset. Standard library only."""
 
-comptime J_NULL = 0
-comptime J_BOOL = 1
-comptime J_NUM = 2
-comptime J_STR = 3
-comptime J_ARR = 4
-comptime J_OBJ = 5
 
 comptime MAX_DEPTH = 64
 
 
+enum JsonKind(Equatable, ImplicitlyCopyable, Writable):
+    """What a JSON value is."""
+
+    case null
+    case boolean
+    case number
+    case string
+    case array
+    case object
+
+
 @fieldwise_init
 struct JsonNode(Copyable, Movable):
-    var kind: Int
+    var kind: JsonKind
     var num: Float64
     var text: String
     var kids: List[Int]
@@ -30,12 +35,12 @@ struct JsonDoc(Movable):
     def __init__(out self):
         self.nodes = List[JsonNode]()
 
-    def kind(self, n: Int) -> Int:
+    def kind(self, n: Int) -> JsonKind:
         return self.nodes[n].kind
 
     def get(self, n: Int, key: String) -> Int:
         """The child of object `n` named `key`, or -1 (also when `n` is -1 or not an object)."""
-        if n < 0 or self.nodes[n].kind != J_OBJ:
+        if n < 0 or self.nodes[n].kind != JsonKind.object:
             return -1
         ref node = self.nodes[n]
         for i in range(len(node.keys)):
@@ -45,12 +50,12 @@ struct JsonDoc(Movable):
 
     def at(self, n: Int, i: Int) -> Int:
         """Element i of array `n`, or -1."""
-        if n < 0 or self.nodes[n].kind != J_ARR or i < 0 or i >= len(self.nodes[n].kids):
+        if n < 0 or self.nodes[n].kind != JsonKind.array or i < 0 or i >= len(self.nodes[n].kids):
             return -1
         return self.nodes[n].kids[i]
 
     def length(self, n: Int) -> Int:
-        if n < 0 or (self.nodes[n].kind != J_ARR and self.nodes[n].kind != J_OBJ):
+        if n < 0 or (self.nodes[n].kind != JsonKind.array and self.nodes[n].kind != JsonKind.object):
             return 0
         return len(self.nodes[n].kids)
 
@@ -59,7 +64,7 @@ struct JsonDoc(Movable):
         var c = self.get(n, key)
         if c < 0:
             return default
-        if self.nodes[c].kind != J_NUM:
+        if self.nodes[c].kind != JsonKind.number:
             raise Error("`" + key + "` must be a number")
         var v = self.nodes[c].num
         # 2^53: past it a JSON number no longer holds every whole number, and Int(v) of 2^63 or more is undefined
@@ -69,7 +74,7 @@ struct JsonDoc(Movable):
 
     def str_of(self, n: Int, key: String) -> String:
         var c = self.get(n, key)
-        if c < 0 or self.nodes[c].kind != J_STR:
+        if c < 0 or self.nodes[c].kind != JsonKind.string:
             return String()
         return self.nodes[c].text
 
@@ -190,9 +195,9 @@ struct _Parser:
             raise self.err("unexpected end")
         var c = self.b[self.i]
         var me = len(doc.nodes)
-        doc.nodes.append(JsonNode(J_NULL, 0.0, String(), List[Int](), List[String]()))
+        doc.nodes.append(JsonNode(JsonKind.null, 0.0, String(), List[Int](), List[String]()))
         if c == 123:  # {
-            doc.nodes[me].kind = J_OBJ
+            doc.nodes[me].kind = JsonKind.object
             self.i += 1
             self.ws()
             if self.i < len(self.b) and self.b[self.i] == 125:
@@ -219,7 +224,7 @@ struct _Parser:
                     return me
                 raise self.err("expected `,` or `}`")
         elif c == 91:  # [
-            doc.nodes[me].kind = J_ARR
+            doc.nodes[me].kind = JsonKind.array
             self.i += 1
             self.ws()
             if self.i < len(self.b) and self.b[self.i] == 93:
@@ -237,19 +242,19 @@ struct _Parser:
                     return me
                 raise self.err("expected `,` or `]`")
         elif c == 34:
-            doc.nodes[me].kind = J_STR
+            doc.nodes[me].kind = JsonKind.string
             doc.nodes[me].text = self.string()
         elif c == 116:
             self.lit("true")
-            doc.nodes[me].kind = J_BOOL
+            doc.nodes[me].kind = JsonKind.boolean
             doc.nodes[me].num = 1.0
         elif c == 102:
             self.lit("false")
-            doc.nodes[me].kind = J_BOOL
+            doc.nodes[me].kind = JsonKind.boolean
         elif c == 110:
             self.lit("null")
         else:
-            doc.nodes[me].kind = J_NUM
+            doc.nodes[me].kind = JsonKind.number
             doc.nodes[me].num = self.number()
         return me
 

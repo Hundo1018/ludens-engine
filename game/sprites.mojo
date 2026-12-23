@@ -36,8 +36,30 @@ from game.sprite_atlas import SpriteAtlas
 comptime SPRITE_FLOATS = 16
 comptime MESH_FLOATS = 8  # per mesh vertex in SpriteBatch.mesh_verts
 
-comptime BLEND_ALPHA = 0  # premultiplied-free alpha blending: src * a + dst * (1 - a)
-comptime BLEND_ADD = 1  # additive: glows, sparks
+
+enum Blend(Equatable, ImplicitlyCopyable, Writable):
+    """How a sprite or a trail meets the picture under it; `code()` is the number in a .lskel file."""
+
+    case alpha  # premultiplied-free alpha blending: src * a + dst * (1 - a)
+    case add  # additive: glows, sparks
+
+    def code(self) -> Int:
+        match self:
+            case .alpha:
+                return 0
+            case .add:
+                return 1
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .alpha
+            case 1:
+                return .add
+            case _:
+                raise Error(String("blend mode ", code))
+
 
 
 struct DrawLayers(Copyable, Movable):
@@ -122,7 +144,7 @@ struct Sprite(Copyable, ImplicitlyCopyable, Movable):
     var g: Float32
     var b: Float32
     var a: Float32
-    var blend: Int
+    var blend: Blend
     var visible: Bool
     var use_sort_y: Bool  # a y-sorted layer sorts by sort_y instead of y (the parts of one skeleton share their root's)
     var sort_y: Float64
@@ -146,7 +168,7 @@ struct Sprite(Copyable, ImplicitlyCopyable, Movable):
         self.g = 1.0
         self.b = 1.0
         self.a = 1.0
-        self.blend = BLEND_ALPHA
+        self.blend = .alpha
         self.visible = True
         self.use_sort_y = False
         self.sort_y = 0.0
@@ -273,13 +295,13 @@ struct SpriteDraw(Copyable, ImplicitlyCopyable, Movable):
     `first` of `SpriteBatch.mesh_verts`."""
 
     var atlas: Int
-    var blend: Int
+    var blend: Blend
     var first: Int
     var count: Int
     var lit: Bool
     var mesh: Bool
 
-    def __init__(out self, atlas: Int, blend: Int, first: Int, count: Int, lit: Bool = False, mesh: Bool = False):
+    def __init__(out self, atlas: Int, blend: Blend, first: Int, count: Int, lit: Bool = False, mesh: Bool = False):
         self.atlas = atlas
         self.blend = blend
         self.first = first
@@ -358,7 +380,7 @@ struct SpriteBatch(Movable):
 
     def push_record(
         mut self, px: Float64, py: Float64, hw: Float64, hh: Float64, u0: Float32, v0: Float32, u1: Float32, v1: Float32,
-        r: Float32, g: Float32, b: Float32, a: Float32, ox: Float64, oy: Float64, angle: Float64, atlas: Int, blend: Int, id: Int,
+        r: Float32, g: Float32, b: Float32, a: Float32, ox: Float64, oy: Float64, angle: Float64, atlas: Int, blend: Blend, id: Int,
         lit: Bool = False,
     ):
         """Appends one record (layout in the module docstring) and extends the last draw or starts a new one."""

@@ -5,8 +5,8 @@ from geometry.vec import Real, Vec3
 from game.sprite_atlas import AtlasFrame, SpriteAtlas, parse_latlas
 from game.sprites import DrawLayers, Sprite, SpriteBatch
 from game.tilemap import (
-    AUTOTILE_4, AUTOTILE_BLOB, EMPTY, FLIP_X, TILE_MASK, Tile, TileLayer, TileMap, TileRect, TileSet, add_to_world,
-    autotile, blob_reduce, build_scene, parse_ltilemap, solid_rects,
+    AutoTile, EMPTY, FLIP_X, TILE_MASK, Tile, TileLayer, TileMap, TileRect, TileSet, add_to_world, autotile,
+    blob_reduce, build_scene, parse_ltilemap, solid_rects,
 )
 
 
@@ -57,7 +57,7 @@ def main() raises:
     # --- autotile, 4-neighbour: a plus sign of terrain 1 in a 3 x 3 grid ---
     var ts = TileSet(8, 8)
     for m in range(16):
-        _ = ts.add(Tile("t/" + String(m), 1, AUTOTILE_4, m))
+        _ = ts.add(Tile("t/" + String(m), 1, AutoTile.four, m))
     var plus = TileLayer("plus", 3, 3, 1)
     var terrain = List[Int](length=9, fill=0)
     for i in [1, 3, 4, 5, 7]:
@@ -69,8 +69,8 @@ def main() raises:
     c.ok(plus.get(0, 1) == 2 | 8 or plus.get(0, 1) == 10, "autotile 4: the left arm sees the edge and the centre (mask 10): " + String(plus.get(0, 1)))
     c.ok(plus.get(0, 0) == EMPTY, "autotile: terrain 0 leaves the cell empty")
     var blobset = TileSet(8, 8)
-    _ = blobset.add(Tile("t/0", 2, AUTOTILE_BLOB, 0))
-    _ = blobset.add(Tile("t/1", 2, AUTOTILE_BLOB, 255))
+    _ = blobset.add(Tile("t/0", 2, AutoTile.blob, 0))
+    _ = blobset.add(Tile("t/1", 2, AutoTile.blob, 255))
     var solid = TileLayer("solid", 3, 3, 1)
     var t2 = List[Int](length=9, fill=2)
     autotile(solid, t2, blobset)
@@ -182,7 +182,7 @@ def main() raises:
     var fl = lm.layer_index("floor")
     c.ok(lm.layers[fl].origin_y == -0.5, "converter output: offsety 8 px moves the floor down half a unit")
     c.ok(lm.layers[fl].get(0, 3) == 1 and lm.layers[fl].get(5, 2) == (2 | FLIP_X), "converter output: cells and the flip bit")
-    c.ok(lm.tileset.tiles[2].terrain == 1 and lm.tileset.tiles[2].rule == AUTOTILE_4 and lm.tileset.tiles[2].mask == 5, "converter output: autotile properties")
+    c.ok(lm.tileset.tiles[2].terrain == 1 and lm.tileset.tiles[2].rule == AutoTile.four and lm.tileset.tiles[2].mask == 5, "converter output: autotile properties")
     c.ok(lm.tileset.is_full(1) and len(lm.tileset.tiles[2].rects) == 1 and lm.tileset.tiles[2].rects[0].y0 == 4.0, "converter output: collision rectangles")
     var f2 = la.frames[lm.tileset.tiles[2].frame]
     var o = 4 * (f2.y * la.width + f2.x)

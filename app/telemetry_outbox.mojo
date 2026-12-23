@@ -6,7 +6,7 @@ time at the drain. An outbox record kind below 1 or above 65535 is not an event 
 outbox's own drop count (records refused because it was full) is added to `outbox_dropped`, since telemetry counts only
 what its own queue dropped."""
 from diag.outbox import Outbox
-from platform.telemetry import TEL_DROPPED, TEL_INVALID, TEL_QUEUED, Telemetry
+from platform.telemetry import Recorded, Telemetry
 
 
 struct OutboxForward(Movable):
@@ -29,11 +29,11 @@ struct OutboxForward(Movable):
         var n = 0
         for r in box.drain():
             var st = tel.record(r.kind, r.tick, time_ms, r.key, [r.a, r.b])
-            if st == TEL_QUEUED:
+            if st == Recorded.queued:
                 n += 1
-            elif st == TEL_DROPPED:
+            elif st == Recorded.dropped:
                 self.dropped += 1
-            elif st == TEL_INVALID:
+            elif st == Recorded.invalid:
                 self.skipped += 1
             else:
                 self.refused += 1

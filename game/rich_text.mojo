@@ -107,14 +107,14 @@ struct Vars(Copyable, Movable):
         self.texts.append(text)
         self.numbers.append(n)
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.names)):
             if self.names[i] == name:
                 return i
-        return -1
+        return None
 
 
-def _hex(s: String) -> Int:
+def _hex(s: String) -> Optional[Int]:
     var v = 0
     for c in s.as_bytes():
         var d = Int(c)
@@ -125,7 +125,7 @@ def _hex(s: String) -> Int:
         elif d >= 65 and d <= 70:
             v = v * 16 + d - 55
         else:
-            return -1
+            return None
     return v
 
 
@@ -183,8 +183,7 @@ def _emit(mut rt: RichText, text: String, st: _State, mut t: Float32, ms_per_cha
 
 def _variable(body: String, vars: Vars, mut loc: Localizer, mut unknown: Int) -> String:
     var parts = _split(body, ":")
-    var v = vars.find(parts[0])
-    if v < 0:
+    guard case .some(v) = vars.find(parts[0]) else:
         unknown += 1
         return "{" + body + "}"
     if len(parts) == 1:
@@ -242,8 +241,8 @@ def parse(text: String, vars: Vars, mut loc: Localizer, style: RichStyle) -> Ric
             var known = True
             if body == "em":
                 st.colors.append(style.emphasis)
-            elif body.startswith("color=#") and body.byte_length() == 13 and _hex(String(body[byte=7:])) >= 0:
-                var h = _hex(String(body[byte=7:]))
+            elif body.startswith("color=#") and body.byte_length() == 13 and _hex(String(body[byte=7:])) is not None:
+                var h = _hex(String(body[byte=7:])).value()
                 st.colors.append(Color(Float32((h >> 16) & 255) / 255, Float32((h >> 8) & 255) / 255, Float32(h & 255) / 255, 1))
             elif body.startswith("size=") and _num(String(body[byte=5:])) > 0:
                 st.scales.append(_num(String(body[byte=5:])))

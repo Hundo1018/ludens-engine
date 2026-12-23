@@ -18,9 +18,14 @@ on the refresh nearest each slot, so a 60 fps cap on a 144 Hz display draws 60 f
 refreshes, and the cap never drifts. Standard library only."""
 from platform.device import DEV_INVALID, DEV_OK, DEV_UNSUPPORTED
 
-comptime WINDOWED = 0
-comptime FULLSCREEN = 1
-comptime BORDERLESS = 2
+
+enum WindowMode(Equatable, ImplicitlyCopyable, Writable):
+    """The window the player chose."""
+
+    case windowed
+    case fullscreen
+    case borderless
+
 
 comptime DISPLAY_CAP_FULLSCREEN = 1
 comptime DISPLAY_CAP_BORDERLESS = 2
@@ -33,23 +38,23 @@ comptime SCALE_MIN = 50
 comptime SCALE_MAX = 100
 
 
-def _window_name(m: Int) -> String:
-    if m == FULLSCREEN:
+def _window_name(m: WindowMode) -> String:
+    if m == .fullscreen:
         return "fullscreen"
-    if m == BORDERLESS:
+    if m == .borderless:
         return "borderless"
     return "windowed"
 
 
 struct DisplaySettings(Copyable, Movable):
-    var window: Int  # WINDOWED, FULLSCREEN, BORDERLESS
+    var window: WindowMode
     var scale: Int  # percent
     var vsync: Bool
     var fps: Int  # 0 = no cap
     var caps: Int  # DISPLAY_CAP_* of the platform; set by the shell
 
     def __init__(out self):
-        self.window = WINDOWED
+        self.window = .windowed
         self.scale = 100
         self.vsync = True
         self.fps = 0
@@ -59,20 +64,21 @@ struct DisplaySettings(Copyable, Movable):
         """Apply one setting from its text form. DEV_OK, DEV_INVALID (unknown key or value) or DEV_UNSUPPORTED (the
         platform cannot do it); nothing changes unless DEV_OK."""
         if key == "window":
-            var m = -1
-            for k in range(3):
+            var found = Optional[WindowMode](None)
+            for k in [WindowMode.windowed, WindowMode.fullscreen, WindowMode.borderless]:
                 if value == _window_name(k):
-                    m = k
-            if m < 0:
+                    found = k
+            guard case .some(m) = found else:
                 return DEV_INVALID
-            if m == FULLSCREEN and (self.caps & DISPLAY_CAP_FULLSCREEN) == 0:
+            if m == .fullscreen and (self.caps & DISPLAY_CAP_FULLSCREEN) == 0:
                 return DEV_UNSUPPORTED
-            if m == BORDERLESS and (self.caps & DISPLAY_CAP_BORDERLESS) == 0:
+            if m == .borderless and (self.caps & DISPLAY_CAP_BORDERLESS) == 0:
                 return DEV_UNSUPPORTED
             self.window = m
             return DEV_OK
         if key == "scale":
-            var v = _whole(value)
+            guard case .some(v) = _whole(value) else:
+                return DEV_INVALID
             if v < SCALE_MIN or v > SCALE_MAX:
                 return DEV_INVALID
             if v != 100 and (self.caps & DISPLAY_CAP_SCALE) == 0:
@@ -87,7 +93,8 @@ struct DisplaySettings(Copyable, Movable):
             self.vsync = value == "on"
             return DEV_OK
         if key == "fps":
-            var v = _whole(value)
+            guard case .some(v) = _whole(value) else:
+                return DEV_INVALID
             if v != 0 and v != 30 and v != 60 and v != 120:
                 return DEV_INVALID
             if v != 0 and (self.caps & DISPLAY_CAP_FPS) == 0:
@@ -149,16 +156,16 @@ struct DisplaySettings(Copyable, Movable):
         )
 
 
-def _whole(text: String) -> Int:
-    """A whole number of up to 4 digits; -1 for anything else."""
+def _whole(text: String) -> Optional[Int]:
+    """A whole number of up to 4 digits; None for anything else."""
     var n = text.byte_length()
     if n == 0 or n > 4:
-        return -1
+        return None
     var v = 0
     for b in text.as_bytes():
         var c = Int(b)
         if c < 48 or c > 57:
-            return -1
+            return None
         v = v * 10 + (c - 48)
     return v
 
