@@ -1,4 +1,4 @@
-// Screenshots of the editor's screens, to put beside their design boards (docs/editor-look.md).
+// Screenshots of the editor's screens, to put beside their design boards (README "Editor module").
 // usage: node scripts/editor_look.mjs <chrome> <url> <out-dir> <script> [density]
 // The script has one step per line (# starts a comment):
 //   clear                 delete every body but the floor
@@ -11,7 +11,7 @@
 //   pick <file> <name>    the next file dialog hands back this file under this name
 //   type <text>           text into the field that has the focus
 //   frames <n>            run n frames
-//   shot <name>           save <out-dir>/<name>.png
+//   shot <name>           save the window, with the panel the page draws, as <out-dir>/<name>.png
 import { mkdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
 

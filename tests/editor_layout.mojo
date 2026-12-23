@@ -13,17 +13,15 @@ asset strip, left-hand mode at every size (every control the mirror of the right
 the brush placing assets on the ground and on bodies, above the horizon, undone in one step; a body's menu (copy,
 paste as one `duplicate_body` keeping shape and rotation, delete, paste of a deleted body refused), empty space's menu;
 the filter (hidden bodies not drawn, locked ones not picked, a selected body let go); freeze; 更多 hiding the strip and
-mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time printed). Writes
-build/editor_layout_native.json for the browser check."""
+mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time printed). The 屬性 tab: what the module
+hands the page to draw (`page_panel`) and the lines the page sends back; its controls are HTML and are tested in a browser
+(scripts/editor_panel_check.mjs). Writes build/editor_layout_native.json for the browser check."""
 from editor.a2_layout import (
     EDGE_DP, GAP_DP, MIN_TARGET_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, TARGET_DP,
     TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
 from editor.hotspot import heat_report
-from editor.editor_mode import (
-    ADJ_LAYER, ADJ_RED, ADJ_ROUGH, MAT_BUTTONS, MAT_COLOR_MINUS, MAT_DELETE, MAT_KIND, MAT_LAYER_MINUS, MAT_NEW, MAT_NEXT, MAT_PREV, MAT_ROUGH_MINUS,
-)
-from editor.editor_mode import EditorMode, json_number, NO_VALUE, GraphMode, LineDoc, Popup, SheetMode, TableMode, Visibility
+from editor.editor_mode import EditorMode, json_number, GraphMode, LineDoc, Popup, SheetMode, TableMode, Visibility
 from editor.editor_mode import top_icon, top_label
 from editor.icon_lines import IC_EYE, IC_MORE, IC_PAUSE
 from editor.icons import DISC
@@ -1142,39 +1140,33 @@ def shown(r: Run, rect: Rect) -> Bool:
     return rect.w > 0 and inside(rect, Rect(lay.panel.x, y, lay.panel.w, lay.content.y + lay.content.h - y))
 
 
-def bring_value(mut r: Run, i: Int) raises -> Bool:
-    """Drag the 屬性 list until value cell `i` (ADJ_*) is whole between the tabs and the - / + bar."""
-    for _ in range(12):
-        var b = r.mode.pin_rects[i]
-        var c = r.mode.layout.content
-        var bottom = r.mode.step_rects[0].y
-        if b.w > 0 and b.y >= c.y and b.y + b.h <= bottom:
-            return True
-        var x = c.x + c.w / 2
-        if b.w > 0 and b.y < c.y:
-            drag(r, x, c.y + 40, x, c.y + 120)
-        else:
-            drag(r, x, bottom - 20, x, bottom - 100)
-        r.frames(60)  # the fling settles
-    return False
+def number_after(text: String, key: String, start: Int = 0) raises -> Float64:
+    """The number that follows `key` in JSON text, from byte `start` on."""
+    var at = text.find(key, start)
+    if not at:
+        raise Error("no " + key + " in " + text)
+    var i = at.value() + key.byte_length()
+    var bytes = text.as_bytes()
+    var word = String()
+    while i < len(bytes) and chr(Int(bytes[i])) not in ",]}":
+        word += chr(Int(bytes[i]))
+        i += 1
+    return atof(word)
 
 
-def choose(mut r: Run, i: Int) raises -> Bool:
-    """A tap on value cell `i`: the one - / + pair now changes it."""
-    if not bring_value(r, i):
-        return False
-    var at = center(r.mode.pin_rects[i])
-    r.tap(at[0], at[1])
+def field_range(r: Run, key: String) raises -> Tuple[Float64, Float64]:
+    """The smallest and the largest value of one field over the selection, as the page gets them."""
+    var text = r.mode.page_panel()
+    var at = text.find('"key":"' + key + '"')
+    if not at:
+        raise Error("no field " + key)
+    return (number_after(text, '"lo":', at.value()), number_after(text, '"hi":', at.value()))
+
+
+def send(mut r: Run, line: String) raises:
+    """A line from the page's 屬性 tab: queued, run at the end of the frame."""
+    r.mode.ed.request(line)
     r.frame()
-    return r.mode.adjust == i
-
-
-def nudge(mut r: Run, plus: Bool) raises:
-    """A tap on the bar's + or -, for whichever value is chosen."""
-    var a = r.mode.adjust
-    var b = r.mode.field_rects[2 * a + Int(plus)] if a < ADJ_RED else r.mode.mat_rects[MAT_COLOR_MINUS + 2 * (a - ADJ_RED) + Int(plus)]
-    var at = center(b)
-    r.tap(at[0], at[1])
 
 
 def multi_select(mut c: Check) raises:
@@ -1239,58 +1231,48 @@ def multi_select(mut c: Check) raises:
     r.mode.panel_open = True
     r.mode.tab = Tab.props
     r.frames(2)
-    c.ok(drawn_has(r, "已選 " + String(n) + " 個"), "the panel's title: 已選 " + String(n) + " 個")
-    c.ok(drawn_has(r, NO_VALUE), "x differs across the selection: the cell shows " + NO_VALUE)
-    c.ok(r.mode.pin_rects[4].w == 0, "the ground is static, the rest is not: the mass cell changes nothing")
-    # step 0.1, then + on x: each body 0.1 further
+    var page = r.mode.page_panel()
+    c.ok(has(page, '"count":' + String(n) + ",") and has(page, '"static":true'), "屬性: " + String(n) + " bodies, one of them static")
+    var x = field_range(r, "x")
+    c.ok(x[0] < x[1], "x differs across the selection: " + String(x[0]) + " to " + String(x[1]))
+    # + on x at step 0.1: each body 0.1 further
     var s0 = scene_hash(r.mode.ed)
     var xs = List[Float64]()
     for h in r.mode.ed.selection:
         xs.append(body_field(body_record(r.mode.ed.world, h), "x"))
-    c.ok(len(r.mode.step_rects) == 1, "one 步距 button")
-    for _ in range(3):  # a tap takes the next of 1, 0.5, 0.1
-        if r.mode.nudge_step != 0.1:
-            var st = center(r.mode.step_rects[0])
-            r.tap(st[0], st[1])
-            r.frame()
-    c.ok(r.mode.nudge_step == 0.1 and drawn_has(r, "0.1"), "步距 0.1")
-    c.ok(choose(r, 0), "a tap on the x cell chooses x")
-    nudge(r, True)
+    send(r, "nudge_body x 0.10")
     var each = True
     for i in range(len(r.mode.ed.selection)):
         each = each and abs(body_field(body_record(r.mode.ed.world, r.mode.ed.selection[i]), "x") - xs[i] - 0.1) < 1e-5
-    c.ok(each and has(r.mode.journal.lines[len(r.mode.journal.lines) - 1], "nudge_body x 0.10"), "+ on x: every selected body 0.1 further, one line (" + r.mode.journal.lines[len(r.mode.journal.lines) - 1] + ")")
+    c.ok(each and last_line(r) == "nudge_body x 0.10", "+ on x: every selected body 0.1 further, one line")
+    var after = field_range(r, "x")
+    c.ok(abs(after[0] - x[0] - 0.1) < 1e-5 and abs(after[1] - x[1] - 0.1) < 1e-5, "and the page gets the new range")
     var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
     r.tap(undo[0], undo[1])
     c.ok(scene_hash(r.mode.ed) == s0, "復原 once: all of them back")
     # 種類 靜態 on the mixed selection, then back
-    var kind_static = center(r.mode.field_rects[2 * 3])
-    r.tap(kind_static[0], kind_static[1])
+    var kinds = field_range(r, "static")
+    send(r, "set_body static 1")
     var all_static = True
     for h in r.mode.ed.selection:
         all_static = all_static and body_record(r.mode.ed.world, h).is_static
-    c.ok(all_static and len(r.mode.ed.selection) == n, "靜態: every selected body static, the same handles")
+    var now = field_range(r, "static")
+    c.ok(kinds[0] == 0 and kinds[1] == 1 and now[0] == 1 and now[1] == 1 and all_static and len(r.mode.ed.selection) == n, "靜態: every selected body static, the same handles")
     r.tap(undo[0], undo[1])
     c.ok(scene_hash(r.mode.ed) == s0, "復原: the kinds as they were")
-    # friction is below the fold: scroll the panel, then +
-    c.ok(choose(r, 5), "摩擦 scrolls into view and is chosen")
-    c.ok(not drawn_has(r, "預設"), "摩擦 unset on every body: the world's default, in the dim colour, with no word beside it")
     var fr = List[Float64]()
     for h in r.mode.ed.selection:
         fr.append(body_value(r.mode.ed.world, h, "friction"))
-    nudge(r, True)
+    send(r, "nudge_body friction 0.05")
     each = True
     for i in range(len(r.mode.ed.selection)):
         each = each and abs(body_value(r.mode.ed.world, r.mode.ed.selection[i], "friction") - fr[i] - 0.05) < 1e-5
     c.ok(each, "+ on 摩擦: every selected body 0.05 more")
-    # restitution at 1 on one body: + does nothing
-    _ = r.mode.line("set_body restitution 1 " + String(r.mode.ed.selection[0]))
-    r.frames(2)
-    c.ok(choose(r, 6), "彈性 chosen")
-    var lines_now = len(r.mode.journal.lines)
-    var h_now = scene_hash(r.mode.ed)
-    nudge(r, True)
-    c.ok(len(r.mode.journal.lines) == lines_now and scene_hash(r.mode.ed) == h_now, "彈性 + with one body at 1: disabled, nothing changes")
+    # restitution at 1 on one body: the page sees the end of the range, and turns + off
+    send(r, "set_body restitution 1 " + String(r.mode.ed.selection[0]))
+    page = r.mode.page_panel()
+    var rest = field_range(r, "restitution")
+    c.ok(rest[0] < 1 and rest[1] == 1 and number_after(page, '"most":', page.find('"key":"restitution"').value()) == 1, "彈性 with one body at 1: the range reaches the most a body may have")
     # a box over empty sky selects nothing
     r.mode.panel_open = False
     r.frames(2)
@@ -1306,30 +1288,20 @@ def play_module(mut c: Check) raises:
     var hs = r.mode.ed.world.bodies()
     var s0 = scene_hash(r.mode.ed)
     var w0 = r.mode.ed.world.hash()
-    # T18: pin x of the top box, play, + on x, stop, keep
+    # T18: play, + on x of the top box (the page pins it first), stop, keep
     var tp = r.screen_of(hs[4])
     r.tap(tp[0], tp[1])
     var picked = r.mode.ed.selection[0]
     c.ok(r.mode.panel_open and len(r.mode.ed.selection) == 1, "a tap on a box: selected, 屬性 open")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
-    c.ok(r.mode.ed.playing and r.mode.layout.timeline.w > 0 and r.mode.step_rects[0].w > 0, "試玩: playing, the timeline along the scene's bottom")
-    var lines0 = len(r.mode.journal.lines)
-    r.mode.adjust = 1  # y is the chosen value, not pinned
-    r.frame()
-    nudge(r, True)
-    var y_line = False
-    for i in range(lines0, len(r.mode.journal.lines)):
-        y_line = y_line or has(r.mode.journal.lines[i], "nudge_body y")
-    c.ok(not y_line and len(r.mode.ed.play_tunes) == 0, "while playing, + on y (not pinned) does nothing")
+    c.ok(r.mode.ed.playing and r.mode.layout.timeline.w > 0 and has(r.mode.page_panel(), '"playing":true'), "試玩: playing, the timeline along the scene's bottom, 屬性 told")
     var x_before = body_value(r.mode.ed.world, picked, "x")
-    c.ok(choose(r, 0) and r.mode.pinned[0], "a tap on x while playing chooses and pins it")
-    x_before = body_value(r.mode.ed.world, picked, "x")
-    nudge(r, True)
-    var tuned = False
+    send(r, "nudge_body x 0.50")
+    var tuned = 0
     for l in r.mode.journal.lines:
-        tuned = tuned or l == "nudge_body x 0.50"
-    c.ok(tuned and len(r.mode.ed.play_tunes) == 1, "+ on the pinned x while playing: one nudge_body x 0.50, kept as a play change")
+        tuned += Int(l == "nudge_body x 0.50")
+    c.ok(tuned == 1 and len(r.mode.ed.play_tunes) == 1, "+ on x while playing: one nudge_body x 0.50, kept as a play change")
     c.ok(abs(r.mode.ed.play_tunes[0].value - x_before - 0.5) < 0.05, "the running box moved 0.5 in x (" + String(x_before) + " -> " + String(r.mode.ed.play_tunes[0].value) + ")")
     r.tap(play[0], play[1])
     c.ok(not r.mode.ed.playing and r.mode.pop == Popup.keep and drawn_has(r, "保留 1 個改動"), "停止: the world back, 保留 1 個改動 offered")
@@ -1343,7 +1315,7 @@ def play_module(mut c: Check) raises:
     c.ok(scene_hash(r.mode.ed) == s0, "復原: the scene from before play")
     # 捨棄
     r.tap(play[0], play[1])
-    nudge(r, True)
+    send(r, "nudge_body x 0.50")
     r.tap(play[0], play[1])
     var drop = row_at(r, 1)
     r.tap(drop[0], drop[1])
@@ -1442,45 +1414,73 @@ def big_box(mut c: Check) raises:
     var t1 = perf_counter_ns()
     r.frames(10)
     print("    a frame with the 屬性 tab over", n, "selected bodies:", Float64(perf_counter_ns() - t1) / 1e6 / 10, "ms")
+    t1 = perf_counter_ns()
+    var page = r.mode.page_panel()
+    print("    and what the page gets:", page.byte_length(), "bytes in", Float64(perf_counter_ns() - t1) / 1e6, "ms")
     var t2 = perf_counter_ns()
     _ = r.mode.scene()
     print("    the scene's draw list with", n, "selected:", Float64(perf_counter_ns() - t2) / 1e6, "ms")
-    c.ok(drawn_has(r, "已選 " + String(n) + " 個"), "the 屬性 tab: 已選 " + String(n) + " 個")
+    c.ok(has(page, '"count":' + String(n) + ",") and page.byte_length() < 4096, "the 屬性 tab: " + String(n) + " bodies, a text no longer than for one")
 
 
 def page_panel_module(mut c: Check) raises:
-    print("module, ?panel=html: the 屬性 tab's content as JSON for the page")
+    print("module: the 屬性 tab's content, as JSON for the page")
     var r = Run()
     r.frames(2)
     var hs = r.mode.ed.world.bodies()
-    c.ok(r.mode.page_panel(True) == "", "nothing selected: no content, the page hides its panel")
+    c.ok(r.mode.page_panel() == "", "nothing selected: no content, the page hides its panel")
     r.mode.ed.request("select " + String(hs[2]))
     r.mode.panel_open = True
     r.mode.tab = Tab.props
     r.frames(2)
-    var one = r.mode.page_panel(True)
+    var one = r.mode.page_panel()
     c.ok(one.startswith('{"rect":[') and one.endswith("}}") and has(one, '"count":1,') and has(one, '"key":"x"'), "one body: its fields (" + String(one.byte_length()) + " bytes)")
-    r.frames(2)
-    c.ok(not drawn_has(r, "物理材質"), "the module leaves the tab's content to the page")
-    c.ok(r.mode.page_panel(False) == "", "off: no content")
-    r.frames(2)
-    c.ok(drawn_has(r, "物理材質"), "and the module draws the tab itself again")
+    c.ok(not drawn_has(r, "質量"), "the module draws none of it")
+    var lay = r.mode.layout.copy()
+    var at = String('{"rect":[') + String(lay.panel.x) + "," + String(lay.close.y + lay.close.h) + "," + String(lay.panel.w) + ","
+    c.ok(one.startswith(at), "it goes under the tabs, from the panel's edge: " + at)
+    # a menu over the panel: the page gets its rectangle and leaves it free
+    c.ok(has(one, '"cover":null'), "no menu: nothing covers it")
+    var more = center(lay.top[TOP_MORE])
+    r.tap(more[0], more[1])
+    var pop = r.mode.popup
+    var covered = r.mode.page_panel()
+    c.ok(r.mode.pop == Popup.more and has(covered, '"cover":[' + String(pop.x) + "," + String(pop.y) + "," + String(pop.w) + "," + String(pop.h) + "]"), "更多 open: its rectangle")
+    r.tap(lay.panel.x + lay.panel.w - 20, lay.panel.y + lay.panel.h - 20)
+    c.ok(r.mode.pop == Popup.closed and has(r.mode.page_panel(), '"cover":null') and len(r.mode.ed.selection) == 1, "a tap on the panel beside it: 更多 closed, nothing covers the panel, the body still selected")
     var all = String("select_many")
     for h in hs:
         all += " " + String(h)
     r.mode.ed.request(all)
     r.frames(2)
-    var many = r.mode.page_panel(True)
+    var many = r.mode.page_panel()
     c.ok(has(many, '"count":' + String(len(hs)) + ",") and has(many, '"static":'), "every body: count " + String(len(hs)))
     r.mode.tab = Tab.entities
     r.frames(2)
-    c.ok(r.mode.page_panel(True) == "", "another tab: no content")
+    c.ok(r.mode.page_panel() == "", "another tab: no content")
     r.mode.tab = Tab.props
     r.mode.ed.request("play")
     r.frames(3)
-    c.ok(has(r.mode.page_panel(True), '"playing":true'), "while playing: the content says so")
+    c.ok(has(r.mode.page_panel(), '"playing":true'), "while playing: the content says so")
     r.mode.ed.request("stop")
     r.frames(2)
+    # a tap on the panel comes back as a command line: it runs in the next step, and a refused one changes nothing
+    r.mode.ed.request("select " + String(hs[2]))
+    r.frames(2)
+    var x0 = body_record(r.mode.ed.world, hs[2]).pos[0]
+    var lines = len(r.mode.journal.lines)
+    r.mode.page_line("nudge_body x 0.50")
+    c.ok(body_record(r.mode.ed.world, hs[2]).pos[0] == x0, "a line of the page waits for the step")
+    r.frames(1)
+    c.ok(abs(body_record(r.mode.ed.world, hs[2]).pos[0] - x0 - 0.5) < 1e-5 and len(r.mode.journal.lines) == lines + 1 and last_line(r) == "nudge_body x 0.50",
+        "then it is one line of the journal: " + last_line(r))
+    var hash0 = scene_hash(r.mode.ed)
+    r.mode.page_line("nudge_body nowhere 0.50")
+    r.frames(1)
+    c.ok(scene_hash(r.mode.ed) == hash0 and len(r.mode.journal.lines) == lines + 1 and r.mode.journal.refused == 1, "a line that is refused leaves the scene as it was")
+    r.mode.page_line("undo")
+    r.frames(1)
+    c.ok(body_record(r.mode.ed.world, hs[2]).pos[0] == x0, "undo takes the tap back")
     var zero = Float64(0)
     c.ok(json_number(1.5) == "1.5" and json_number(1 / zero) == "null" and json_number(-1 / zero) == "null" and json_number(zero / zero) == "null",
         "infinity and NaN are null: JSON has neither")
@@ -1822,21 +1822,6 @@ def scroll_to_button(mut r: Run, i: Int) raises -> Bool:
 
 
 
-def scroll_to_mat(mut r: Run, i: Int) raises -> Bool:
-    """Drag the 屬性 list up until the 材質 group's button `i` is whole inside the content."""
-    for _ in range(10):
-        if i < len(r.mode.mat_rects) and shown(r, r.mode.mat_rects[i]) and r.mode.mat_rects[i].y + r.mode.mat_rects[i].h <= r.mode.step_rects[0].y:
-            return True
-        var c = r.mode.layout.content
-        var b = r.mode.mat_rects[i] if i < len(r.mode.mat_rects) else Rect(0, 0, 0, 0)
-        if b.w > 0 and b.y < c.y:  # scrolled past: drag the list down
-            drag(r, c.x + c.w / 2, c.y + 40, c.x + c.w / 2, c.y + 120)
-        else:
-            drag(r, c.x + c.w / 2, r.mode.step_rects[0].y - 20, c.x + c.w / 2, r.mode.step_rects[0].y - 100)
-        r.frames(60)
-    return i < len(r.mode.mat_rects) and shown(r, r.mode.mat_rects[i])
-
-
 def item_of(mut r: Run, h: Int64) raises -> Int:
     """Index of body `h`'s item in the scene's draw list (bodies in `world.bodies()` order, none hidden here)."""
     var hs = r.mode.ed.world.bodies()
@@ -1855,67 +1840,36 @@ def material_module(mut c: Check) raises:
     var tp = r.screen_of(hs[4])
     r.tap(tp[0], tp[1])
     var a = r.mode.ed.selection[0]
-    c.ok(scroll_to_mat(r, MAT_NEW), "屬性 of a box scrolls to the 材質 group's 新增")
-    c.ok(drawn_has(r, "無") and r.mode.mat_rects[MAT_KIND].w == 0, "a body with no material: 無, no kind or colour rows")
-    var nw = center(r.mode.mat_rects[MAT_NEW])
-    r.tap(nw[0], nw[1])
-    c.ok(last_line(r) == "material_new mat1 pbr selection", "新增: " + last_line(r))
+    c.ok(has(r.mode.page_panel(), '"material":{"at":-1,') and has(r.mode.page_panel(), '"names":[]}'), "a body with no material: none, and none to choose from")
+    send(r, "material_new mat1 pbr selection")
     var items = r.mode.scene()
     var ia = item_of(r, a)
-    c.ok(items[ia].material == MAT_PBR, "the box is drawn pbr")
-    _ = scroll_to_mat(r, MAT_DELETE)
-    var k = r.mode.layout.k
-    var big_enough = True
-    for i in range(MAT_BUTTONS):
-        var b = r.mode.mat_rects[i]
-        if b.w > 0 and (b.w < MIN_TARGET_DP * k - 0.01 or b.h < MIN_TARGET_DP * k - 0.01):
-            big_enough = False
-    c.ok(big_enough, "every 材質 button at least 48 dp")
-    _ = scroll_to_mat(r, MAT_KIND)
-    var kd = center(r.mode.mat_rects[MAT_KIND])
-    r.tap(kd[0], kd[1])
-    c.ok(last_line(r) == "material_set mat1 kind color" and r.mode.scene()[ia].material == MAT_COLOR, "種類 pbr -> color: " + last_line(r))
-    c.ok(choose(r, ADJ_RED), "紅 chosen")
-    nudge(r, True)
-    c.ok(last_line(r) == "material_set mat1 color 0.85 0.80 0.80", "紅 +: " + last_line(r))
-    c.ok(choose(r, ADJ_ROUGH), "粗糙度 chosen")
-    nudge(r, False)
-    c.ok(last_line(r) == "material_set mat1 roughness 0.45", "粗糙度 -: " + last_line(r))
-    c.ok(choose(r, ADJ_LAYER), "貼圖層 chosen")
-    nudge(r, True)
-    c.ok(last_line(r) == "material_set mat1 layer 2" and r.mode.scene()[ia].layer == 2, "貼圖層 +: " + last_line(r))
+    var page = r.mode.page_panel()
+    c.ok(items[ia].material == MAT_PBR and has(page, '"at":0,') and has(page, '"names":["mat1"],"users":1,') and has(page, '"next_kind":"color"'), "新增: the box is drawn pbr, the page gets mat1")
+    send(r, "material_set mat1 kind color")
+    c.ok(r.mode.scene()[ia].material == MAT_COLOR and has(r.mode.page_panel(), '"next_kind":"uv"'), "種類 pbr -> color")
+    send(r, "material_set mat1 color 0.85 0.80 0.80")
+    send(r, "material_set mat1 roughness 0.45")
+    send(r, "material_set mat1 layer 2")
+    page = r.mode.page_panel()
+    var values = page.find('"values":[')
+    c.ok(abs(number_after(page, '"values":[') - 0.85) < 1e-6 and has(page, ",2]}") and r.mode.scene()[ia].layer == 2 and values, "紅, 粗糙度 and 貼圖層: " + page[byte=values.or_else(0):])
     # a second box takes mat1 with >
     r.mode.panel_open = False
     r.frames(2)
     var tq = r.screen_of(hs[3])
     r.tap(tq[0], tq[1])
-    _ = scroll_to_mat(r, MAT_NEXT)
-    var nx = center(r.mode.mat_rects[MAT_NEXT])
-    r.tap(nx[0], nx[1])
-    c.ok(last_line(r) == "body_material mat1 selection" and r.mode.ed.materials.of_body(r.mode.ed.selection[0]) >= 0, "> on another box: " + last_line(r))
-    _ = scroll_to_mat(r, MAT_DELETE)
-    c.ok(drawn_has(r, "×2"), "two bodies show it: ×2")
-    var pv = center(r.mode.mat_rects[MAT_PREV]) if shown(r, r.mode.mat_rects[MAT_PREV]) else center(r.mode.mat_rects[MAT_DELETE])
-    _ = pv
-    var dl = center(r.mode.mat_rects[MAT_DELETE])
-    r.tap(dl[0], dl[1])
-    c.ok(last_line(r) == "material_delete mat1" and len(r.mode.ed.materials.defs) == 0, "刪除材質: " + last_line(r))
+    c.ok(has(r.mode.page_panel(), '"material":{"at":-1,'), "another box: no material yet")
+    send(r, "body_material mat1 selection")
+    c.ok(r.mode.ed.materials.of_body(r.mode.ed.selection[0]) >= 0 and has(r.mode.page_panel(), '"users":2,'), "> on it: two bodies show mat1")
+    send(r, "select " + String(hs[2]) + " add")
+    c.ok(has(r.mode.page_panel(), '"material":{"at":-2,'), "with a body that has none: the materials differ")
+    send(r, "select " + String(hs[3]))
+    send(r, "material_delete mat1")
+    c.ok(len(r.mode.ed.materials.defs) == 0 and has(r.mode.page_panel(), '"names":[]}'), "刪除: " + last_line(r))
     var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
     r.tap(undo[0], undo[1])
     c.ok(len(r.mode.ed.materials.defs) == 1 and r.mode.ed.materials.of_body(a) >= 0, "復原: mat1 back on both boxes")
-    # while playing the group is shown but does nothing
-    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
-    r.tap(play[0], play[1])
-    var n_lines = len(r.mode.journal.lines)
-    _ = scroll_to_mat(r, MAT_KIND)
-    if r.mode.mat_rects[MAT_KIND].w > 0:
-        var kp = center(r.mode.mat_rects[MAT_KIND])
-        r.tap(kp[0], kp[1])
-    var none_while = True
-    for i in range(n_lines, len(r.mode.journal.lines)):
-        none_while = none_while and not has(r.mode.journal.lines[i], "material")
-    r.tap(play[0], play[1])
-    c.ok(none_while, "while playing, 種類 sends nothing")
     var undone = 0
     while r.mode.ed.undo():
         undone += 1
@@ -2402,17 +2356,7 @@ def corners_module(mut c: Check) raises:
     _shut(r)
     var p = r.screen_of(hs[4])
     r.tap(p[0], p[1])
-    _page_corners(c, r, "屬性", 1)
-    var halves = [r.mode.field_rects[2 * 3], r.mode.field_rects[2 * 3 + 1]]  # 種類
-    c.ok(halves[0].w > 0 and abs(halves[0].w - halves[1].w) < 0.01 and abs(halves[1].x - halves[0].x - halves[0].w) < 0.01, "靜態 and 動態 are the two halves of one track")
-    _ = r.mode.line("material_new stone pbr " + String(hs[4]))
-    r.frames(2)
-    for _ in range(4):
-        var mid = r.mode.layout.content.x + r.mode.layout.content.w / 2
-        drag(r, mid, r.mode.step_rects[0].y - 20, mid, r.mode.layout.content.y + 20)
-        r.frames(60)
-    _page_corners(c, r, "屬性, with a material", 1 + 3)  # what makes, changes and deletes the material
-    _apart(c, r, "the material's three buttons", [r.mode.mat_rects[MAT_NEW], r.mode.mat_rects[MAT_KIND], r.mode.mat_rects[MAT_DELETE]])
+    _page_corners(c, r, "屬性, the module's part", 1)
     var tab = center(r.mode.layout.tabs[Tab.entities.code()])
     r.tap(tab[0], tab[1])
     _page_corners(c, r, "物件", 1)

@@ -152,6 +152,9 @@ change that adds the feature.
   tables, the feature index) and `pixi run -e wasm check-layout`. `pixi run -e wasm install-hooks` makes git run them.
 - Directory rules (`README.md` "Rules", `scripts/check_layout.py`): `ui/` and `platform/` stand alone, the renderer
   knows no game, no concrete game outside the shell.
+- A new or reworked editor panel is HTML in `editor/web/`, not `ui/` (decided 2026-12-23, `docs/editor-web.md` "Panels are
+  HTML"): it shows the JSON of `GameMode.page_panel` and acts by sending command lines. The panel the module drew is
+  deleted in the same change. Game HUDs stay on `ui/`.
 - The feature index (`docs/FEATURES.md`, `docs/features.json`, `llms.txt`) is written on main by CI after every push
   (`.github/workflows/features.yml`); a branch keeps main's version (lint checks it). Run `pixi run -e wasm features`
   locally to search, but do not commit the three files: `git checkout origin/main -- docs/FEATURES.md

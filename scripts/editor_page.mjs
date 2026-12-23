@@ -1,38 +1,39 @@
 // The editor page in headless Chrome, driven frame by frame (the page runs with ?manual): start it, run console lines,
-// tap controls by the rects the module reports, save frames as PNG. scripts/editor_look.mjs uses it.
+// tap controls by the rects the module reports, save the window as PNG. scripts/editor_look.mjs and the checks use it.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deflateSync } from 'node:zlib';
 
-const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-export function png(w, h, rgba) {
-  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-  const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(t, 4); d.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + d.length)), 8 + d.length); return b; };
-  const raw = Buffer.alloc((w * 4 + 1) * h);
-  for (let y = 0; y < h; y++) Buffer.from(rgba.buffer, rgba.byteOffset + y * w * 4, w * 4).copy(raw, y * (w * 4 + 1) + 1);
-  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-}
-
-const GRAB = `(async () => {
+// Reads the module's next frame back and shows it as a picture where its canvas is, under the page's HTML; false: no frame came.
+const FREEZE = `(async () => {
   const s = window.shell, x = s.x, app = s.app, c = document.querySelector('canvas');
   x.app_request_capture(app);
-  for (let i = 0; i < 400 && x.app_capture_ptr(app) === 0n; i++) { window.game.step(1); await new Promise((r) => setTimeout(r, 30)); }
-  const p = x.app_capture_ptr(app); if (p === 0n) return null;
-  const pitch = x.app_capture_pitch(app), w = c.width, h = c.height;
-  const d = s.rt.bytes(p, pitch * h).slice(); x.app_capture_release(app);
-  let bin = ''; for (let i = 0; i < d.length; i += 8192) bin += String.fromCharCode(...d.subarray(i, i + 8192));
-  return { w, h, pitch, b64: btoa(bin) };
+  for (let i = 0; i < 1200 && x.app_capture_ptr(app) === 0n; i++) { window.game.step(1); await new Promise((r) => setTimeout(r, 30)); }
+  const p = x.app_capture_ptr(app); if (p === 0n) return false;
+  const pitch = x.app_capture_pitch(app), w = c.width, h = c.height, d = s.rt.bytes(p, pitch * h).slice();
+  x.app_capture_release(app);
+  const still = Object.assign(document.createElement('canvas'), { id: 'still', width: w, height: h }), img = new ImageData(w, h), at = c.getBoundingClientRect();
+  for (let y = 0; y < h; y++) img.data.set(d.subarray(y * pitch, y * pitch + w * 4), y * w * 4);
+  for (let q = 3; q < img.data.length; q += 4) img.data[q] = 255;
+  still.getContext('2d').putImageData(img, 0, 0);
+  still.style.cssText = \`position:fixed;z-index:1;pointer-events:none;margin:0;left:\${at.left}px;top:\${at.top}px;width:\${at.width}px;height:\${at.height}px\`;
+  c.after(still);
+  return true;
 })()`;
 
 /** Start Chrome on `url` (with ?offscreen&manual) in a `width` x `height` CSS px window at `density`. `phone`: as a phone's
- *  browser (mobile viewport, and screen.orientation.lock answered as Android does, reported in `locks`, where this Chrome can). */
-export async function openPage({ chrome, url, width = 844, height = 390, density = 1, phone = false }) {
+ *  browser (mobile viewport, and screen.orientation.lock answered as Android does, reported in `locks`, where this Chrome can).
+ *  `mouse`: as a computer's: the page's media queries see a mouse and no touch screen (`point` moves and presses it; `tap` still
+ *  is a finger).
+ *  `draw: false`: `step`, `tap` and `drag` run frames that draw nothing, for a check that looks at no picture. `block`: files
+ *  (URL patterns) that do not load; a page that fails to start then ends the wait at once and is one of the `problems`.
+ *  `style`: CSS added to the page before its scripts run. */
+export async function openPage({ chrome, url, width = 844, height = 390, density = 1, phone = false, mouse = false, draw = true, block = [], style = '' }) {
   const profile = mkdtempSync(join(tmpdir(), 'editor-page-'));
   const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-sandbox', `--user-data-dir=${profile}`,
     '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader',
+    ...(mouse ? ['--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'] : []), // headless Chrome has no pointer of its own
     `--window-size=${width},${height}`, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const close = () => { proc.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch { /* Chrome may still write */ } };
   const port = await new Promise((res) => { let b = ''; proc.stderr.on('data', (d) => { b += d; const m = b.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//); if (m) res(m[1]); }); });
@@ -62,33 +63,40 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
   const resize = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: density, mobile: phone,
     ...(phone ? { screenOrientationLockEmulation: true, screenOrientation: w > h ? { type: 'landscapePrimary', angle: 90 } : { type: 'portraitPrimary', angle: 0 } } : {}) });
   await resize(width, height);
-  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
+  if (!mouse) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
+  if (block.length) { await send('Network.enable'); await send('Network.setBlockedURLs', { urls: block }); }
+  if (style) await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('readystatechange', () => document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(style)} })), { once: true })` });
   await send('Page.navigate', { url });
-  for (let i = 0; i < 240 && !(await js('!!(window.game && window.shell && window.shell.app)')); i++) await sleep(250);
+  for (let i = 0; i < 240 && !(await js('!!(window.shell && (window.shell.error || (window.game && window.shell.app)))')); i++) await sleep(250);
   if (!(await js('!!(window.game && window.shell && window.shell.app)'))) { problems.push('the page never started: ' + (await js('window.shell && window.shell.error'))); }
   if (/[?&]manual\b/.test(url)) await js(`document.getElementById('splash')?.classList.add('gone')`); // no frame of the page's own ends it
-  const step = (n = 1) => js(`window.game.step(${n})`);
+  const step = (n = 1) => js(`window.game.step(${n}, ${draw})`);
   const state = async () => JSON.parse(await js('JSON.stringify(window.game.state())'));
   const line = async (text) => {
     const err = await js(`(() => { try { window.game.console(${JSON.stringify(text)}); return ''; } catch (e) { return String(e.message || e); } })()`);
     if (err) problems.push(`\`${text}\` refused: ${err}`);
   };
-  const touch = (type, points) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], i) => ({ x, y, id: 40 + i, radiusX: 1, radiusY: 1, force: 1 })) });
+  // `points`: [x, y] or [x, y, finger]. With a second finger down, touchEnd names the ones that lift; [] lifts all. `at`: the
+  // event's time in seconds, for a flick as fast on a slow machine. A list goes on moving after a finger only when the finger's
+  // number is below 32 (Chrome measures no speed for the others), so not after `drag`
+  const touch = (type, points, at) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, finger], i) => ({ x, y, id: finger ?? 40 + i, radiusX: 1, radiusY: 1, force: 1 })), ...(at ? { timestamp: at } : {}) });
+  /** The mouse: `type` is mouseMoved, mousePressed, mouseReleased or mouseWheel. */
+  const point = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...(/ed$/.test(type) && type !== 'mouseMoved' ? { button: 'left', clickCount: 1 } : {}), ...more });
   const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await step(); await touch('touchEnd', []); await step(25); };
   const drag = async (from, to, frames = 12) => {
     await touch('touchStart', [from]); await step();
     for (let i = 1; i <= frames; i++) { await touch('touchMove', [[from[0] + (to[0] - from[0]) * i / frames, from[1] + (to[1] - from[1]) * i / frames]]); await step(); }
     await touch('touchEnd', []); await step(25);
   };
-  const shot = async (path) => {
-    const r = await js(GRAB);
-    if (!r) { problems.push(`${path}: capture never completed`); return; }
-    const bytes = Buffer.from(r.b64, 'base64'), rgba = new Uint8Array(r.w * r.h * 4);
-    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
-      const o = y * r.pitch + x * 4, q = (y * r.w + x) * 4;
-      rgba[q] = bytes[o]; rgba[q + 1] = bytes[o + 1]; rgba[q + 2] = bytes[o + 2]; rgba[q + 3] = 255;
-    }
-    writeFileSync(path, png(r.w, r.h, rgba));
+  const shot = async (path) => { // the window as a person sees it
+    if (!(await js(FREEZE))) { problems.push(`${path}: capture never completed`); return; }
+    const { data } = await send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(path, Buffer.from(data, 'base64'));
+    await js(`document.getElementById('still').remove()`);
   };
-  return { js, send, step, state, line, tap, drag, shot, touch, sleep, resize, locks, problems, close, density };
+  const pixel = async (x, y) => { // [r, g, b] of what the module draws at a point (CSS px)
+    if (!(await js(FREEZE))) { problems.push(`pixel ${x} ${y}: capture never completed`); return null; }
+    return js(`(() => { const c = document.getElementById('still'), d = c.getContext('2d').getImageData(${Math.round(x * density)}, ${Math.round(y * density)}, 1, 1).data; c.remove(); return [d[0], d[1], d[2]]; })()`);
+  };
+  return { js, send, step, state, line, tap, drag, shot, pixel, touch, point, sleep, resize, locks, problems, close, density };
 }

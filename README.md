@@ -161,7 +161,8 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
    - `ui/` imports the standard library, `wgpu` and itself. It never imports engine packages, `app/` or `editor/`,
      so it can be split out as a library unchanged.
    - `editor/` and `ui/` hold Mojo (and Markdown) only: no TS, JS, HTML or CSS. The one exception is `editor/web/`
-     (`.mjs`, `.css`): editor panels drawn by the page, which send the same command lines ([docs/editor-web.md](docs/editor-web.md)).
+     (`.mjs`, `.css`): the editor's panels, HTML over the canvas that acts by sending command lines
+     ([docs/editor-web.md](docs/editor-web.md) "Panels are HTML").
    - Game-specific UI (HUD, menu flow, gamepad navigation, styling) is written by the game's author in `app/` on top
      of `ui/`. This repo provides `ui/` and the sample game's demo HUD.
 2. **Commands.** Every editing operation is a command in `editor/`: a name, text arguments and an inverse. The GUI and
@@ -406,12 +407,13 @@ same report for the touch script, its long press over open ground now opening em
 Step 4, properties and multi-select. 框選 on the rail: a finger dragged across the scene draws a box and selects every
 pickable body whose center lands in it (`select_many h...`, split into lines of at most 4000 bytes, the first replacing
 the selection, the rest `select_many add`), then opens 屬性; in this tool a tap on a body takes it out of the selection
-or adds it (`deselect h`, `select h add`), and so does a row of the entity list. 屬性 shows the selection's fields in
-three groups in a scroll area: 變換 (x, y, z), 剛體 (種類 靜態 / 動態, mass) and 物理材質 (friction, restitution,
-gravity scale, linear and angular damping). A field the bodies disagree on reads "—"; - and + add the step
+or adds it (`deselect h`, `select h add`), and so does a row of the entity list. 屬性 (HTML since 2026-12-23,
+[docs/editor-web.md](docs/editor-web.md)) shows the selection's fields as cells in a scroll area: x, y, z, 靜態 / 動態 and
+mass, then 物理材質 (friction, restitution, gravity scale, linear and angular damping). A tap on a cell chooses what the
+one pair of - and + changes. A field the bodies disagree on reads "—"; - and + add the step
 (1, 0.5 or 0.1 for x, y, z and mass, 0.1, 0.05 or 0.01 for the material fields) to every body's own value, and are disabled when
 one body would leave the field's range or while playing. An unset friction (-1 in the record) is shown and nudged as the
-world's default (0.5) and marked 預設. Commands: `select_many [add] h...`, `deselect [h]`, `set_body <field> <value>
+world's default (0.5). Commands: `select_many [add] h...`, `deselect [h]`, `set_body <field> <value>
 [h...]` and `nudge_body <field> <delta> [h...]` (on the selection when no handle is named; every value checked before
 the first body changes, one undo step; mass or static on a body a joint holds is refused; static 1 zeroes mass and
 velocities, static 0 gives mass 1). Search in the entity list is not built: typed text reaches a `GameMode` since step 10c-0 (below), but no field of the entity list takes it yet.
@@ -425,7 +427,7 @@ each per body before: 850 ms). `editor-web-check` in Chrome with real touches: �
 bodies and opens 屬性, + on x is one `nudge_body x 0.50` line, 復原 gives the hash before; the page's journal replayed
 natively gives the page's hash `2ad8c302dd5120a4`.
 
-Step 5a, play. While playing, -/+ change only the fields pinned beforehand (tap a field's name in 屬性: x, y, z and the
+Step 5a, play. While playing, -/+ change only the fields pinned beforehand (tap a field's cell in 屬性: x, y, z and the
 material fields; mass and 種類 are refused while playing). A change is kept with the frame it was made at: seeking back
 re-applies it at that frame, and a change made after seeking back drops the recording past that frame. 停止 restores
 the world as it was before play and, if a pinned field was changed, offers 保留試玩中改的 N 個值 (`keep_tuned`, one undo
@@ -681,7 +683,8 @@ one by one (`editor/line_fields.mojo`), staying open between edits; a line nobod
 `scripts/editor_look.mjs` walks the pages of `scripts/editor_tour.txt` in headless Chrome on the hall of
 `scripts/editor_hall.py` (413 bodies, 20 materials) and takes a picture of each.
 
-`?scenefile=` and `?panel=html` (the 屬性 tab as HTML, for comparison) are in [docs/editor-web.md](docs/editor-web.md).
+The 屬性 tab is HTML over the canvas (`editor/web/`), and the other panels follow; that and `?scenefile=` are in
+[docs/editor-web.md](docs/editor-web.md).
 
 ## Build and run
 

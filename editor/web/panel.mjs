@@ -1,7 +1,7 @@
-// The editor's 屬性 tab drawn by the page: HTML over the canvas instead of ui/ widgets (`?panel=html`). The scene, the tools
-// and every other page stay in the wasm module. This file holds no editor state: it reads GameMode.page_panel's JSON once a
-// frame (editor/editor_mode.mojo) and acts by sending the console lines the module's own 屬性 tab sends, so the journal,
-// undo and the command line see no difference (scripts/editor_panel_check.mjs compares the two).
+// The editor's 屬性 tab: HTML over the canvas (docs/editor-web.md). The scene, the tools and the other pages are drawn by the
+// wasm module. This file holds no editor state, only what a tap means here (the chosen value, the step, the pins): it reads
+// GameMode.page_panel's JSON after every frame (editor/editor_mode.mojo) and acts by sending command lines, so the journal,
+// undo and the command line see every change. scripts/editor_panel_check.mjs plays taps on it.
 const FIELDS = 10, MASS = 4, FRICTION = 5, RED = 10, ROUGH = 13, LAYER = 15, VALUES = 16;
 const AXES = ["x", "y", "z"]; // their names have the colours 3D editors give the axes
 const ICONS = { minus: "M4 11h14", add: "M11 4v14M4 11h14", swap: "M4 8h14l-4-4M18 14H4l4 4", delete: "M4 6h14M9 6V4h4v2M6 6l1 13h8l1-13", // assets/icon/editor_icons.json
@@ -17,18 +17,22 @@ export function fixed(v) {
 }
 
 const shown = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)); // linear colour -> sRGB byte
-const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+const setText = (el, text) => { if (el.textContent === text) return false; el.textContent = text; return true; };
+/** A clip path that leaves out what the module draws over the panel: the first `top` px, and a rectangle with corners of `r`. */
+const without = (top, [x, y, w, h] = [], r = 0) => {
+  const to = (dx, dy) => `a ${r} ${r} 0 0 1 ${dx} ${dy}`, y0 = Math.max(y, top), v = h + y - y0 - 2 * r;
+  const hole = v > 0 ? `M ${x + r} ${y0} h ${w - 2 * r} ${to(r, r)} v ${v} ${to(-r, r)} h ${2 * r - w} ${to(-r, -r)} v ${-v} ${to(r, -r)} Z` : "";
+  return `path(evenodd, "M -1 ${top || -1} H 9999 V 9999 H -1 Z ${hole}")`;
+};
 
+/** Puts the panel on the page. `poll()` shows the module's state; the shell calls it after every frame. */
 export function mountPanel({ game, canvas }) {
-  const css = document.createElement("link");
-  css.rel = "stylesheet";
-  css.href = "./panel.css";
-  document.head.append(css);
-
   let s = null; // the module's last answer
+  let above = 0; // how much of the window's top the shell's console covers, in canvas px
   let last = "";
   let chosen = 0; // what - and + change: a field, or RED.. for the material
   let coarse = 0.5, fine = 0.05;
+  const dp = () => (s.k * canvas.clientWidth) / canvas.width; // one dp in CSS px
   const pinned = new Set(); // fields that may change while playing
 
   const make = (tag, cls = "", parent = null, text = "") => {
@@ -38,10 +42,11 @@ export function mountPanel({ game, canvas }) {
     parent?.append(el);
     return el;
   };
+  const acts = new Map(); // button -> what it does
   const button = (parent, cls, label, act) => {
     const b = make("button", cls, parent, label);
     b.type = "button";
-    b.addEventListener("click", () => { act(); update(); });
+    acts.set(b, () => { act(); update(); });
     return b;
   };
   const icon = (b, name, label) => { b.innerHTML = svg(name); b.setAttribute("aria-label", label); return b; };
@@ -50,13 +55,67 @@ export function mountPanel({ game, canvas }) {
     const b = button(parent, "cell", "", act);
     return { b, name: make("small", "", b), value: make("b", "", b) };
   };
-  const line = (text) => { try { game.console(text); } catch (e) { console.error(String(e)); } };
+  const line = (text) => { try { game.pageLine(text); } catch (e) { console.error(String(e)); } };
+  /** A number or a name: one too long for its box gets smaller (panel.css). Its width, in font sizes, depends on the phone's
+   *  font: measured once for all numbers that differ in their digits only, which are equally wide (tabular-nums). */
+  const setNumber = (el, text) => {
+    if (!setText(el, text)) return;
+    const like = text.replace(/\d/g, "0");
+    if (!widths.has(like)) { ruler.textContent = like; widths.set(like, (ruler.getBoundingClientRect().width / 16 + 0.02).toFixed(2)); }
+    el.style.setProperty("--w", widths.get(like));
+  };
 
   const root = make("section", "props");
   root.hidden = true;
   root.setAttribute("aria-label", "屬性");
+  root.lang = "zh-Hant"; // which shapes a phone's font gives the characters
   root.addEventListener("mousedown", (e) => e.preventDefault()); // the canvas keeps the keyboard: Ctrl+Z stays the editor's undo
   const list = make("div", "list", root);
+  // A press counts when the finger lifts on the button it went down on, as in the module's pages (Ui.face). The browser's own
+  // click is lost once a thumb rolls a few px, and while another finger is down.
+  const held = new Map(); // pointer -> the button under it, the height it went down at
+  const lift = (e) => {
+    const h = held.get(e.pointerId);
+    held.delete(e.pointerId);
+    if (!h) return;
+    h.b.classList.remove("held");
+    const r = h.b.getBoundingClientRect(); // empty once the panel is gone
+    if (e.type !== "pointerup" || h.b.disabled || e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) return;
+    if (list.contains(h.b) && Math.abs(e.clientY - h.y) > 8 * dp()) return; // a drag, though the list may not have moved yet (ScrollState's slop)
+    acts.get(h.b)();
+  };
+  root.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest("button"), stopped = list.contains(e.target) && stops();
+    if (!b || b.disabled || e.button !== 0 || stopped) return;
+    b.setPointerCapture(e.pointerId); // a mouse that lifts elsewhere ends here too
+    held.set(e.pointerId, { b, y: e.clientY });
+    b.classList.add("held");
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) root.addEventListener(type, lift);
+  // The browser scrolls the list, and it goes on after a flick. A finger that then comes down only stops it.
+  let panned = false; // the browser took the last finger on the list for scrolling
+  let moved = -Infinity; // when the list last moved for that; -Infinity: it has come to rest
+  const stops = () => { const glides = performance.now() - moved < 500; panned = false; moved = -Infinity; return glides; };
+  list.addEventListener("pointercancel", () => { panned = true; });
+  list.addEventListener("scroll", () => { if (panned) moved = performance.now(); });
+  list.addEventListener("scrollend", () => { moved = -Infinity; });
+  // While another finger is down where nothing scrolls (it turns the camera), the browser scrolls the list for none.
+  const away = new Set(), pulls = new Map(); // fingers beside the list; finger on the list -> its last height, once it pulls
+  addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") return;
+    if (list.contains(e.target)) pulls.set(e.pointerId, { y: e.clientY, on: false }); else away.add(e.pointerId);
+  }, true);
+  for (const type of ["pointerup", "pointercancel"]) addEventListener(type, (e) => { away.delete(e.pointerId); pulls.delete(e.pointerId); }, true);
+  list.addEventListener("pointermove", (e) => {
+    const f = pulls.get(e.pointerId);
+    if (!f || !away.size || !(f.on ||= Math.abs(e.clientY - f.y) > 8 * dp())) return;
+    list.scrollTop += f.y - e.clientY;
+    f.y = e.clientY;
+    held.get(e.pointerId)?.b.classList.remove("held");
+    held.delete(e.pointerId);
+  });
+  root.addEventListener("click", (e) => { if (e.detail === 0) acts.get(e.target.closest("button"))?.(); }); // no pointer made it: a screen reader, a script
+  const ruler = make("b", "ruler", root), widths = new Map();
   const title = make("h2", "", list);
 
   const cells = [];
@@ -126,16 +185,18 @@ export function mountPanel({ game, canvas }) {
   size.name.textContent = "步距";
   cells.slice(0, FIELDS).forEach((c, i) => { if (c && i !== MASS) c.b.insertAdjacentHTML("beforeend", svg("pin", "pin")); }); // shown while playing
   document.body.append(root);
+  if (getComputedStyle(root).position !== "fixed") throw new Error("panel.css did not load");
 
+  const choice = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); };
   const show = (i, name, value) => {
     const c = cells[i];
     setText(c.name, name);
-    setText(c.value, value);
-    c.b.classList.toggle("on", chosen === i);
+    setNumber(c.value, value);
+    choice(c.b, chosen === i);
     c.b.classList.toggle("pinned", pinned.has(i));
     if (chosen === i) {
       setText(nowName, name);
-      setText(nowValue, value);
+      setNumber(nowValue, value);
       nowName.className = AXES[i] ?? "";
     }
   };
@@ -148,8 +209,11 @@ export function mountPanel({ game, canvas }) {
     const [x, y, w, h] = s.rect.map((v) => v * px);
     Object.assign(root.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
     root.style.paddingBottom = `${s.under * px}px`; // the list scrolls under the edge; the bar stays clear of it
-    root.style.setProperty("--dp", `${s.k * px}px`);
-    root.style.setProperty("--t", `${s.k * px * s.text}px`);
+    root.style.setProperty("--dp", `${dp()}px`);
+    root.style.setProperty("--t", `${dp() * s.text}px`);
+    root.classList.toggle("covered", !!s.cover);
+    const top = Math.max(above * px - y, 0);
+    root.style.clipPath = s.cover ? without(top, [s.cover[0] * px - x, s.cover[1] * px - y, s.cover[2] * px, s.cover[3] * px], 4 * dp()) : top ? without(top) : "";
     root.classList.toggle("playing", s.playing);
     setText(title, s.count > 1 ? `已選 ${s.count} 個` : s.title);
     s.fields.forEach((v, i) => {
@@ -157,13 +221,14 @@ export function mountPanel({ game, canvas }) {
       show(i, v.label, (i === MASS && s.static) || v.lo !== v.hi ? NO_VALUE : fixed(v.lo)); // a static body has no mass
     });
     setText(surface, s.fields[FRICTION].group);
-    cells[MASS].b.disabled = s.static;
+    cells[MASS].b.disabled = s.static || s.playing; // cannot be pinned
     const k = s.fields[3], same = k.lo === k.hi;
-    isStatic.classList.toggle("on", same && k.lo === 1);
-    isDynamic.classList.toggle("on", same && k.lo === 0);
+    choice(isStatic, same && k.lo === 1);
+    choice(isDynamic, same && k.lo === 0);
     isStatic.disabled = isDynamic.disabled = !can;
-    setText(used.value, m.at === -2 ? NO_VALUE : has ? own() : "無");
+    setNumber(used.value, m.at === -2 ? NO_VALUE : has ? own() : "無");
     setText(used.count, has && m.users > 1 ? `×${m.users}` : "");
+    used.b.classList.toggle("many", used.count.textContent !== "");
     dot.hidden = !has;
     prev.disabled = next.disabled = !can || m.names.length === 0;
     add.style.gridColumn = has ? "" : "span 3";
@@ -171,9 +236,9 @@ export function mountPanel({ game, canvas }) {
     mkind.hidden = del.hidden = values.hidden = !has;
     mkind.disabled = del.disabled = !can;
     if (has) {
-      setText(mkind.lastChild, m.kind);
+      if (setText(mkind.lastChild, m.kind)) mkind.setAttribute("aria-label", `材質種類 ${m.kind}`);
       dot.style.background = `rgb(${m.values.slice(0, 3).map(shown).join(",")})`;
-      m.values.forEach((v, i) => show(RED + i, m.labels[i], RED + i === LAYER ? String(v) : fixed(v)));
+      m.values.forEach((v, i) => { show(RED + i, m.labels[i], RED + i === LAYER ? String(v) : fixed(v)); cells[RED + i].b.disabled = !can; });
     }
     const r = range(), step = stepOf(), ends = chosen >= FIELDS; // a material value stops at its end; a body's last step must fit whole
     const may = can || (chosen < FIELDS && chosen !== MASS && pinned.has(chosen));
@@ -183,17 +248,14 @@ export function mountPanel({ game, canvas }) {
     setText(size.value, String(step));
   }
 
-  function poll() { // once a frame; the module's answer is compared as text, so an unchanged panel costs no layout
-    const text = game.pagePanel(true);
+  function poll() { // the module's answer is compared as text, so an unchanged panel costs no layout
+    const text = game.pagePanel();
     if (text !== last) {
       last = text;
-      s = text ? JSON.parse(text) : null;
+      ({ above, panel: s } = text ? JSON.parse(text) : { above: 0, panel: null });
       root.hidden = !s;
       update();
     }
   }
-  let on = true;
-  const tick = () => { if (on) { poll(); requestAnimationFrame(tick); } };
-  tick();
-  return { poll, root, unmount() { on = false; game.pagePanel(false); root.remove(); css.remove(); } };
+  return { poll, root };
 }

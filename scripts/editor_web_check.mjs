@@ -219,6 +219,14 @@ if (touchScript) {
     if (!hit) { problems.push(`menu: no item ${label} in ${JSON.stringify(st.ui.menu.map((m) => m[0]))}`); return st; }
     return tap(...mid(hit[1]));
   };
+  // a control of the 屬性 tab, which the page draws (editor/web/panel.mjs), brought into the list's view and tapped
+  const PLUS = '.bar .now + .sq', CELL = '.list button.cell';
+  const press = async (css, nth = 0) => {
+    const at = await js(`(() => { const e = document.querySelectorAll('.props ${css}')[${nth}]; e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
+    if (at) return tap(...at);
+    problems.push(`屬性: no ${css} number ${nth} on the page`);
+    return state();
+  };
   const emptyOf = (st) => [st.ui.rects.panel[0] + st.ui.rects.panel[2] / 2, 375]; // below a short page's last row
   const more = async (label) => { await tap(...mid((await state()).ui.rects.top[3])); return menu(label); };
   c = await tap(...mid(c.ui.rects.strip[0]));
@@ -266,7 +274,7 @@ if (touchScript) {
   if (c.selection.length < 3 || !boxLine.startsWith('select_many ') || !c.ui.panel || c.ui.tab !== 0) problems.push(`controls: a box drag: ${c.selection.length} selected, line ${boxLine}, panel ${c.ui.panel}, tab ${c.ui.tab}`);
   await shot('marquee');
   const hashBox = c.hash;
-  c = await tap(...mid(c.ui.rects.fields[1]));
+  c = await press(PLUS);
   const nudge = c.journal[c.journal.length - 1] || '';
   if (nudge !== 'nudge_body x 0.50' || c.hash === hashBox) problems.push(`controls: + on x: line ${nudge}, hash changed ${c.hash !== hashBox}`);
   c = await tap(...mid(c.ui.rects.rail[3]));
@@ -282,9 +290,9 @@ if (touchScript) {
   c = await tap(422, 195);
   if (!c.ui.panel || c.selection.length !== 1) problems.push(`play: a tap on the scene: panel ${c.ui.panel}, selection ${JSON.stringify(c.selection)}`);
   c = await tap(...mid(c.ui.rects.rail[5]));
-  c = await tap(...mid(c.ui.rects.pins[0])); // while playing a tap on a value pins it
+  c = await press(CELL, 0); // x: while playing a tap on a value pins it
   if (!c.playing || !(c.ui.rects.timeline[2] > 0)) problems.push(`play: 試玩: playing ${c.playing}, timeline ${JSON.stringify(c.ui.rects.timeline)}`);
-  c = await tap(...mid(c.ui.rects.fields[1]));
+  c = await press(PLUS);
   if (!c.journal.includes('nudge_body x 0.50')) problems.push(`play: + on the pinned x: journal ends ${JSON.stringify(c.journal.slice(-3))}`);
   c = await tap(...mid(c.ui.rects.rail[5]));
   if (c.playing || c.ui.pop !== 5 || c.hash !== hashPlay0) problems.push(`play: 停止: playing ${c.playing}, menu ${c.ui.pop}, hash back ${c.hash === hashPlay0}`);
@@ -433,41 +441,14 @@ if (touchScript) {
   // step 6b: a draw material for the selected box from the 屬性 tab's 材質 group (新增, then 紅 +), kept: the scene text the
   // page saves at the end has its `draw_material.mat1.*` rows, and editor_web_check.py compares that text with the one
   // `ludens-core script` writes after the same journal.
-  const drag = async (x0, y0, x1, y1, id = 41) => {
-    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0, id, radiusX: 1, radiusY: 1, force: 1 }] });
-    await step();
-    for (let q = 1; q <= 12; q++) {
-      await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * q / 12, y: y0 + (y1 - y0) * q / 12, id, radiusX: 1, radiusY: 1, force: 1 }] });
-      await step();
-    }
-    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await step(60); // the fling settles
-    return state();
-  };
-  const matShown = (st, i) => { const r = st.ui.rects.material?.[i]; return r && r[2] > 0 && r[1] >= 64 && r[1] + r[3] <= st.ui.rects.step[0][1]; };
-  const redShown = (st) => { const r = st.ui.rects.pins[10], bar = st.ui.rects.step[0]; return r && bar && r[2] > 0 && r[1] >= 64 && r[1] + r[3] <= bar[1]; };
-  const scrollToMat = async (i) => {
-    let st = await state();
-    for (let q = 0; q < 10 && !matShown(st, i); q++) {
-      const pnl = st.ui.rects.panel, mx = pnl[0] + pnl[2] / 2, r = st.ui.rects.material?.[i];
-      st = (r && r[2] > 0 && r[1] < 64) ? await drag(mx, 120, mx, 260) : await drag(mx, 260, mx, 120);
-    }
-    return st;
-  };
   c = await state();
   if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
   c = await tap(422, 195);
   if (c.selection.length !== 1 || !c.ui.panel) problems.push(`material: a tap on the scene selected ${JSON.stringify(c.selection)}, panel ${c.ui.panel}`);
-  c = await scrollToMat(2);
-  if (!matShown(c, 2)) problems.push(`material: 新增 never scrolled into view: ${JSON.stringify(c.ui.rects.material)}`);
-  else c = await tap(...mid(c.ui.rects.material[2]));
+  c = await press('.acts button', 0); // 新增
   if (c.journal[c.journal.length - 1] !== 'material_new mat1 pbr selection') problems.push(`material: 新增 sent ${c.journal.slice(-1)}`);
-  for (let q = 0; q < 10 && !redShown(c); q++) c = await drag(c.ui.rects.panel[0] + c.ui.rects.panel[2] / 2, 260, c.ui.rects.panel[0] + c.ui.rects.panel[2] / 2, 120);
-  if (!redShown(c)) problems.push('material: 紅 never scrolled into view');
-  else {
-    c = await tap(...mid(c.ui.rects.pins[10])); // 紅: the - and + at the bottom now change it
-    c = await tap(...mid(c.ui.rects.material[5]));
-  }
+  c = await press(CELL, 9); // 紅: the - and + at the bottom now change it
+  c = await press(PLUS);
   if (c.journal[c.journal.length - 1] !== 'material_set mat1 color 0.85 0.80 0.80') problems.push(`material: 紅 + sent ${c.journal.slice(-1)}`);
   await shot('material');
   console.log(`material: ${JSON.stringify(c.journal.slice(-2))}`);
