@@ -216,7 +216,11 @@ def touch_target(dump: str, at: tuple[int, int] | None = None) -> str:
     topmost window that is visible, touchable, not a spy, and has the point in its touchable region (InputDispatcher's
     rule). "" where the dump has no window of the game: its transform is what maps the point to the dump's coordinates.
     "a turning display" until the display is landscape for the input side and the game's window fills it: a frozen home
-    app holds the turn back, stopping it lets it through, and a tap in that moment is lost (15 of 626 rounds, #439)."""
+    app holds the turn back, stopping it lets it through, and a tap in that moment is lost (15 of 626 rounds, #439).
+    "the splash screen" while Android has its window: the app shows it as a view over the game for its last moments."""
+    dump = dump.split("Input Dispatcher State at time of last ANR")[0]  # an old copy of the same lists follows
+    if f"Splash Screen {APP_ID}" in dump:
+        return "the splash screen"
     windows = INPUT_WINDOW.findall(dump)
     game = next((w for w in windows if w[0].endswith(f"{APP_ID}.MainActivity") and "Sink" not in w[0]), None)
     if not game:
@@ -263,7 +267,7 @@ def own_focus(adb: str, why: str, notes: list[str], secs: int = 20, at: tuple[in
     dialog closed and each wait that ran out is a line in notes."""
     if not FOCUS_FIX:
         return True
-    t0 = time.time()
+    t0, waits = time.time(), []
     while True:
         dialogs = error_dialogs(adb)
         for kind, pkg in dialogs:
@@ -276,7 +280,12 @@ def own_focus(adb: str, why: str, notes: list[str], secs: int = 20, at: tuple[in
             print(f"  focus: {notes[-1]}", flush=True)
         focus, target = current_focus(adb), input_target(adb, at)
         if not dialogs and APP_ID in focus and target.endswith(f"{APP_ID}.MainActivity"):
+            if waits:
+                notes.append(f"{why}: waited for {', '.join(waits)}")
             return True
+        cause = "a dialog" if dialogs else target or "no game window" if APP_ID in focus else f"focus on {focus}"
+        if cause not in waits:
+            waits.append(cause)
         if time.time() - t0 > secs:
             notes.append(f"{why}: after {secs} s the focus is {focus!r} and a touch reaches {target or 'no game window'!r}")
             print(f"  focus: {notes[-1]}", flush=True)
