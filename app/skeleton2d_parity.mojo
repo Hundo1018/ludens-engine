@@ -176,9 +176,9 @@ def skeleton2d_parity_run(out_ptr: UInt64) abi("C") -> Int32:
     try:
         var ns = 0
         var r = run(ns)
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(SKELETON_VALUES):
-            out[i] = r[i]
+            out[unsafe_offset=i] = r[i]
         return 0
     except e:
         print("skeleton2d_parity_run:", e)
@@ -191,10 +191,10 @@ def skeleton2d_mesh_run(out_ptr: UInt64) abi("C") -> Int32:
     try:
         var ns = 0
         var r = run(ns, True)
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(SKELETON_VALUES):
-            out[i] = r[i]
-        out[SKELETON_VALUES] = UInt64(ns // TICKS)
+            out[unsafe_offset=i] = r[i]
+        out[unsafe_offset=SKELETON_VALUES] = UInt64(ns // TICKS)
         return 0
     except e:
         print("skeleton2d_mesh_run:", e)
@@ -207,11 +207,11 @@ def skeleton2d_cost_run(out_ptr: UInt64) abi("C") -> Int32:
     try:
         var ns = 0
         _ = run(ns)
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[0] = UInt64(ns // TICKS)
-        out[1] = 0
-        out[2] = 0
-        out[3] = 0
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[unsafe_offset=0] = UInt64(ns // TICKS)
+        out[unsafe_offset=1] = 0
+        out[unsafe_offset=2] = 0
+        out[unsafe_offset=3] = 0
         return 0
     except e:
         print("skeleton2d_cost_run:", e)

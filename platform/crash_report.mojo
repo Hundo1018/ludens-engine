@@ -60,7 +60,7 @@ def _text(data: List[UInt8], mut at: Int, len_bytes: Int) raises -> String:
     for i in range(n):
         out.append(data[at + i])
     at += n
-    return String(unsafe_from_utf8=out^)
+    return String(unsafe_from_utf8=out)
 
 
 def _uint(data: List[UInt8], mut at: Int, n: Int) raises -> UInt64:
@@ -220,7 +220,7 @@ def _cut(s: String, n: Int) -> String:
     var out = List[UInt8](capacity=end)
     for i in range(end):
         out.append(b[i])
-    return String(unsafe_from_utf8=out^)
+    return String(unsafe_from_utf8=out)
 
 
 def encode_crash(context: List[UInt8], reason: String, frames: List[CrashFrame]) -> List[UInt8]:

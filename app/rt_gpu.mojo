@@ -17,7 +17,6 @@ from wgpu import (
     WGPUSamplerBindingLayout, WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
     WGPUMapMode,
 )
-from wgpu import null_opaque
 from wgpu.bind_group import BindGroupLayout, BindGroup
 from wgpu.buffer import Buffer, MapRequest
 from wgpu.device import Device
@@ -108,16 +107,16 @@ fn rt_cs(@builtin(global_invocation_id) gid : vec3<u32>) {
 def _storage(binding: UInt32, readonly: Bool) -> WGPUBindGroupLayoutEntry:
     var kind = WGPUBufferBindingType.ReadOnlyStorage if readonly else WGPUBufferBindingType.Storage
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), kind, UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
+        WGPUBufferBindingLayout(None, kind, UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def _entry(binding: UInt32, buffer: Buffer, bytes: UInt64) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(null_opaque(), binding, buffer.handle().raw, UInt64(0), bytes, null_opaque(), null_opaque())
+    return WGPUBindGroupEntry(None, binding, buffer.handle().raw, UInt64(0), bytes, None, None)
 
 
 def flatten_bvh(bvh: BVH[3]) raises -> List[Float32]:
@@ -204,10 +203,10 @@ struct RtJob(Movable):
     def collect(mut self) raises -> List[Float32]:
         """4 floats per ray: (hit, t, proxy, 0). Raises if the map is still pending or failed."""
         var raw = self.request.take()
-        var f = Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(raw))
+        var f = Pointer[Float32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(raw))
         var out = List[Float32]()
         for i in range(self.n_rays * 4):
-            out.append(f[i])
+            out.append(f[unsafe_offset=i])
         self.readback.unmap()
         return out^
 

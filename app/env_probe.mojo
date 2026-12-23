@@ -21,7 +21,6 @@ from wgpu import (
     WGPUShaderStage, WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
 )
-from wgpu import null_opaque
 from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUTextureHandle
 from wgpu import WGPUColor
 from wgpu.capture import FrameCapture, padded_row_pitch
@@ -139,18 +138,18 @@ struct EnvProbe(Movable):
         var half_shader = device.create_shader_module_wgsl(String("const TARGET = 0.5;\n") + String(BLIT_WGSL), "env_half")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(2), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(2), UInt32(2), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(2)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         self.layout = device.create_bind_group_layout(entries)
@@ -178,8 +177,8 @@ struct EnvProbe(Movable):
 
     def _blit(self, device: Device, src: TextureView, var dst: TextureView, half: Bool = False) raises:
         var ge: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, null_opaque(), 0, UInt64(0), null_opaque(), src.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 1, null_opaque(), 0, UInt64(0), self.sampler.handle().raw, null_opaque()),
+            WGPUBindGroupEntry(None, 0, None, 0, UInt64(0), None, src.handle().raw),
+            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), self.sampler.handle().raw, None),
         ]
         var group = device.create_bind_group(self.layout, ge, "env_blit_group")
         var enc = device.create_command_encoder("env_blit")
@@ -192,7 +191,7 @@ struct EnvProbe(Movable):
         rp.draw(UInt32(3))
         rp^.end()
         var cmd = enc^.finish()
-        device.queue_submit(cmd^)
+        device.queue_submit(cmd)
 
     def store(mut self, device: Device, res: RenderResources, face: Int) raises:
         """Copy the face just drawn into the cube map and keep its pixels for the harmonics."""
@@ -201,7 +200,7 @@ struct EnvProbe(Movable):
         self._blit(device, self.face_view, env_sub_view(res.env_tex, 2, 0, 1, face, 1))
         var req = self.capture.capture(device, self.face.handle().raw)
         req.wait()
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(UInt32(ENV_SIZE)))
         var out = List[UInt8]()
         for y in range(ENV_SIZE):

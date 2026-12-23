@@ -144,7 +144,7 @@ struct ConsentView(Movable):
                 if i > 0:
                     lines.append(String())
                 for ln in self._wrap(paras[i], size, col_w, metrics):
-                    lines.append(String(StringSlice(unsafe_from_utf8=paras[i].as_bytes()[ln.start:ln.end])))
+                    lines.append(String(StringSpan(unsafe_from_utf8=paras[i].as_bytes()[ln.start:ln.end])))
             var need = head + lh * Float32(len(lines)) + btn_h + size * 3
             if need <= area.h or size <= 8:
                 break

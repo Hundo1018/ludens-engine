@@ -4,7 +4,6 @@ from wgpu import (
     WGPUBufferBindingType, WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry, WGPU_WHOLE_SIZE,
 )
-from wgpu import null_opaque
 from wgpu.buffer import Buffer
 from wgpu.sampler import Sampler
 from wgpu.texture import TextureView
@@ -12,41 +11,41 @@ from wgpu.texture import TextureView
 
 def storage_entry(binding: UInt32, visibility: UInt64) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, visibility, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, visibility, UInt32(0),
+        WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def texture_array_entry(binding: UInt32, visibility: UInt64) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, visibility, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(3), UInt32(0)),  # float, 2D array
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, visibility, UInt32(0),
+        WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, UInt32(2), UInt32(3), UInt32(0)),  # float, 2D array
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def sampler_entry(binding: UInt32, visibility: UInt64) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, visibility, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),  # filtering
-        WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, visibility, UInt32(0),
+        WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(2)),  # filtering
+        WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def buffer_bind(binding: UInt32, buffer: Buffer) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(null_opaque(), binding, buffer.handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque())
+    return WGPUBindGroupEntry(None, binding, buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None)
 
 
 def view_bind(binding: UInt32, view: TextureView) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(null_opaque(), binding, null_opaque(), 0, UInt64(0), null_opaque(), view.handle().raw)
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, view.handle().raw)
 
 
 def sampler_bind(binding: UInt32, sampler: Sampler) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(null_opaque(), binding, null_opaque(), 0, UInt64(0), sampler.handle().raw, null_opaque())
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), sampler.handle().raw, None)

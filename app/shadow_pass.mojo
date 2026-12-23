@@ -19,7 +19,6 @@ from wgpu import (
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
     WGPUVertexFormat, WGPUVertexStepMode, WGPUIndexFormat,
 )
-from wgpu import null_opaque, null_ptr
 from wgpu import (
     WGPURenderPipelineDescriptor, WGPUVertexState, WGPUVertexBufferLayout, WGPUVertexAttribute,
     WGPUFragmentState, WGPUColorTargetState, WGPUPrimitiveState, WGPUMultisampleState,
@@ -108,32 +107,32 @@ def _build_pipeline(
     """Vertex buffers: 0 positions (per vertex), 1 the instance records (locations 3 to 6). No fragment stage, no
     colour targets: the pass has a depth attachment only."""
     var a0 = raw_alloc[WGPUVertexAttribute](1)
-    a0[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
+    a0[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
     var ai = raw_alloc[WGPUVertexAttribute](4)
-    ai[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
-    ai[unsafe_offset=1] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
-    ai[unsafe_offset=2] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
-    ai[unsafe_offset=3] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
+    ai[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
+    ai[unsafe_offset=1] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
+    ai[unsafe_offset=2] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
+    ai[unsafe_offset=3] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
     var vb = raw_alloc[WGPUVertexBufferLayout](2)
-    vb[unsafe_offset=0] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
-    vb[unsafe_offset=1] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Instance, UInt64(96), UInt(4), ai)
+    vb[unsafe_offset=0] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
+    vb[unsafe_offset=1] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(4), ai)
     var vertex_state = WGPUVertexState(
-        null_opaque(), shader.handle().raw, str_to_sv("vs_main"),
-        UInt(0), null_ptr[WGPUConstantEntry](),
+        None, shader.handle().raw, str_to_sv("vs_main"),
+        UInt(0), None,
         UInt(2), vb,
     )
-    var primitive = WGPUPrimitiveState(null_opaque(), 4, UInt32(0), UInt32(1), UInt32(0), UInt32(0))
-    var multisample = WGPUMultisampleState(null_opaque(), UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
+    var primitive = WGPUPrimitiveState(None, 4, UInt32(0), UInt32(1), UInt32(0), UInt32(0))
+    var multisample = WGPUMultisampleState(None, UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
     dp[unsafe_offset=0] = WGPUDepthStencilState(
-        null_opaque(), depth_format, UInt32(1), UInt32(4), face, face,
+        None, depth_format, UInt32(1), UInt32(4), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
     var label_name = String("shadow_pipeline")
     var desc = WGPURenderPipelineDescriptor(
-        null_opaque(), str_to_sv(label_name), layout.handle().raw,
-        vertex_state, primitive, dp, multisample, null_ptr[WGPUFragmentState](),
+        None, str_to_sv(label_name), layout.handle().raw,
+        vertex_state, primitive, dp, multisample, None,
     )
     var result = device.create_render_pipeline(desc^)
     _ = label_name.byte_length()
@@ -150,39 +149,39 @@ def _build_skin_pipeline(
     """Vertex buffers: 0 positions, 1 joints (4 x u16), 2 weights (4 x f32), per vertex; 3 the instance records (model
     columns at locations 3 to 6, the palette base at 8). Same depth state as the static pipeline."""
     var a0 = raw_alloc[WGPUVertexAttribute](1)
-    a0[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
+    a0[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
     var a1 = raw_alloc[WGPUVertexAttribute](1)
-    a1[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Uint16x4, UInt64(0), UInt32(9))
+    a1[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Uint16x4, UInt64(0), UInt32(9))
     var a2 = raw_alloc[WGPUVertexAttribute](1)
-    a2[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(0), UInt32(10))
+    a2[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(10))
     var ai = raw_alloc[WGPUVertexAttribute](5)
-    ai[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
-    ai[unsafe_offset=1] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
-    ai[unsafe_offset=2] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
-    ai[unsafe_offset=3] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
-    ai[unsafe_offset=4] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(80), UInt32(8))
+    ai[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
+    ai[unsafe_offset=1] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
+    ai[unsafe_offset=2] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
+    ai[unsafe_offset=3] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
+    ai[unsafe_offset=4] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(80), UInt32(8))
     var vb = raw_alloc[WGPUVertexBufferLayout](4)
-    vb[unsafe_offset=0] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
-    vb[unsafe_offset=1] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), a1)
-    vb[unsafe_offset=2] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Vertex, UInt64(16), UInt(1), a2)
-    vb[unsafe_offset=3] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Instance, UInt64(96), UInt(5), ai)
+    vb[unsafe_offset=0] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
+    vb[unsafe_offset=1] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), a1)
+    vb[unsafe_offset=2] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(16), UInt(1), a2)
+    vb[unsafe_offset=3] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(5), ai)
     var vertex_state = WGPUVertexState(
-        null_opaque(), shader.handle().raw, str_to_sv("vs_skin"),
-        UInt(0), null_ptr[WGPUConstantEntry](),
+        None, shader.handle().raw, str_to_sv("vs_skin"),
+        UInt(0), None,
         UInt(4), vb,
     )
-    var primitive = WGPUPrimitiveState(null_opaque(), 4, UInt32(0), UInt32(1), UInt32(0), UInt32(0))
-    var multisample = WGPUMultisampleState(null_opaque(), UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
+    var primitive = WGPUPrimitiveState(None, 4, UInt32(0), UInt32(1), UInt32(0), UInt32(0))
+    var multisample = WGPUMultisampleState(None, UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
     dp[unsafe_offset=0] = WGPUDepthStencilState(
-        null_opaque(), depth_format, UInt32(1), UInt32(4), face, face,
+        None, depth_format, UInt32(1), UInt32(4), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
     var label_name = String("shadow_skin_pipeline")
     var desc = WGPURenderPipelineDescriptor(
-        null_opaque(), str_to_sv(label_name), layout.handle().raw,
-        vertex_state, primitive, dp, multisample, null_ptr[WGPUFragmentState](),
+        None, str_to_sv(label_name), layout.handle().raw,
+        vertex_state, primitive, dp, multisample, None,
     )
     var result = device.create_render_pipeline(desc^)
     _ = label_name.byte_length()
@@ -201,7 +200,7 @@ def begin_depth_pass(enc: CommandEncoder, depth_view: TextureView) -> RenderPass
     var label = String("shadow_depth")
     var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
     depth_att_p[unsafe_offset=0] = WGPURenderPassDepthStencilAttachment(
-        null_opaque(),
+        None,
         depth_view.handle().raw,
         UInt32(2),  # depth load: Clear
         UInt32(1),  # depth store: Store
@@ -211,13 +210,13 @@ def begin_depth_pass(enc: CommandEncoder, depth_view: TextureView) -> RenderPass
     )
     var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)
     rp_desc_p[unsafe_offset=0] = WGPURenderPassDescriptor(
-        null_opaque(),
+        None,
         str_to_sv(label),
         UInt(0),
-        null_ptr[WGPURenderPassColorAttachment](),
+        None,
         depth_att_p,
-        null_opaque(),
-        null_ptr[WGPUPassTimestampWrites](),
+        None,
+        None,
     )
     var rpass = enc.begin_render_pass(rp_desc_p)
     rp_desc_p.unsafe_free()
@@ -276,11 +275,11 @@ struct ShadowCasterOf[B: SkinBlend](Movable):
         var shader = device.create_shader_module_wgsl(SHADOW_WGSL, "shadow_vs")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var bgl = device.create_bind_group_layout(entries)
@@ -288,7 +287,7 @@ struct ShadowCasterOf[B: SkinBlend](Movable):
         self.pipeline = _build_pipeline(device, shader, pl, depth_format)
         self.light = device.create_buffer(UInt64(64), WGPUBufferUsage.UNIFORM | WGPUBufferUsage.COPY_DST, label="shadow_light")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), UInt32(0), self.light.handle().raw, UInt64(0), UInt64(64), null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, UInt32(0), self.light.handle().raw, UInt64(0), UInt64(64), None, None),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "shadow_group")
         self.instances = device.create_buffer(
@@ -301,18 +300,18 @@ struct ShadowCasterOf[B: SkinBlend](Movable):
         var skin_shader = device.create_shader_module_wgsl(skin_shadow_wgsl[Self.B](), "shadow_skin_vs")
         var skin_entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(1), WGPUShaderStage.VERTEX.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(1), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var skin_bgl = device.create_bind_group_layout(skin_entries)
@@ -322,8 +321,8 @@ struct ShadowCasterOf[B: SkinBlend](Movable):
             UInt64(caps.palette_matrices * 64), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="shadow_palette",
         )
         var skin_bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), UInt32(0), self.light.handle().raw, UInt64(0), UInt64(64), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), UInt32(1), self.palette_buf.handle().raw, UInt64(0), UInt64(caps.palette_matrices * 64), null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, UInt32(0), self.light.handle().raw, UInt64(0), UInt64(64), None, None),
+            WGPUBindGroupEntry(None, UInt32(1), self.palette_buf.handle().raw, UInt64(0), UInt64(caps.palette_matrices * 64), None, None),
         ]
         self.skin_group = device.create_bind_group(skin_bgl, skin_bg_entries, "shadow_skin_group")
         self.skin_instances = device.create_buffer(
@@ -363,14 +362,14 @@ struct ShadowCasterOf[B: SkinBlend](Movable):
 
     def _group(self, device: Device, lb: Buffer, label: String) raises -> BindGroup:
         var te: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), UInt32(0), lb.handle().raw, UInt64(0), UInt64(64), null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, UInt32(0), lb.handle().raw, UInt64(0), UInt64(64), None, None),
         ]
         return device.create_bind_group(self.bgl, te, label)
 
     def _skin_group(self, device: Device, lb: Buffer, label: String) raises -> BindGroup:
         var tse: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), UInt32(0), lb.handle().raw, UInt64(0), UInt64(64), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), UInt32(1), self.palette_buf.handle().raw, UInt64(0), UInt64(self.palette_bytes), null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, UInt32(0), lb.handle().raw, UInt64(0), UInt64(64), None, None),
+            WGPUBindGroupEntry(None, UInt32(1), self.palette_buf.handle().raw, UInt64(0), UInt64(self.palette_bytes), None, None),
         ]
         return device.create_bind_group(self.skin_bgl, tse, label)
 

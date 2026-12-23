@@ -12,7 +12,6 @@ Materials, read in the fragment shader (see MATERIAL_WGSL):
      (normalised). Triplanar lives in TRI_WGSL and uses explicit lod 0 (textureSampleLevel: textureSample needs
      uniform control flow, and the blend branches on the material)."""
 from wgpu import WGPUBindGroupEntry
-from wgpu import null_opaque
 from wgpu import WGPUTextureFormat, WGPUTextureUsage
 from wgpu import WGPUTextureAspect
 from wgpu import WGPUOrigin3D

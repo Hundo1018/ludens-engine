@@ -30,7 +30,7 @@ struct Check:
 
 def _has(errors: List[String], part: String) -> Bool:
     for e in errors:
-        if e.find(part) >= 0:
+        if part in e:
             return True
     return False
 
@@ -84,7 +84,7 @@ def main() raises:
     c.ok(m.tuner.pending() == 0 and abs(m.tune.speed - 7.5) < 1e-12, "it applies at the next tick: speed 7.5")
     var bad = RemoteConfig.parse("ludens-config 1\nversion 8\ndemo.main.jump_speed = 9\ndemo.main.speed = 99\n")
     var berr = apply_config(m.tuner, bad)
-    c.ok(len(berr) == 1 and berr[0].find("config:4") >= 0 and m.tuner.pending() == 0, "one cell out of range: nothing queued, the error names line 4")
+    c.ok(len(berr) == 1 and "config:4" in berr[0] and m.tuner.pending() == 0, "one cell out of range: nothing queued, the error names line 4")
     var unknown = RemoteConfig.parse("ludens-config 1\nversion 9\ndemo.boss.speed = 3\n")
     c.ok(_has(apply_config(m.tuner, unknown), "no entry `boss`"), "an unknown entry: refused")
 
@@ -113,7 +113,7 @@ def main() raises:
     var edited = back.copy()
     edited.intents[300].forward = Real(-1)
     var er = verify_run[DemoMode](edited)
-    c.ok(not er.ok and er.reason.find("inputs end on hash") >= 0, "one edited input tick is refused")
+    c.ok(not er.ok and "inputs end on hash" in er.reason, "one edited input tick is refused")
     var short = bytes.copy()
     _ = short.pop()
     var trunc = False

@@ -559,10 +559,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             return 0
         if UInt64(n) > cap:
             return Int32(-n)
-        var dst = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var dst = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         var bytes = self.export_file.as_bytes()
         for i in range(n):
-            dst[i] = bytes[i]
+            dst[unsafe_offset=i] = bytes[i]
         self.export_file = String()
         return Int32(n)
 
@@ -1239,9 +1239,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             return 0
         if UInt64(n) > cap:
             return Int32(-n)
-        var dst = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        var dst = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(n):
-            dst[i] = self.photo_png[i]
+            dst[unsafe_offset=i] = self.photo_png[i]
         self.photo_png = List[UInt8]()
         return Int32(n)
 
@@ -1475,12 +1475,12 @@ non-canonical address, a general protection fault, and a SIGSEGV whose address i
 def _crash_now(address: UInt64) -> UInt8:
     """A load at `address` (`CRASH_ADDRESS` for the console's `crash`, #147): a trap on the web; in a native build without
     bounds checks, a SIGSEGV at the base plus that address (mod 2^64) inside app_frame, which the shell reports."""
-    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(address))
+    var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(address))
     return p[]  # CRASH-LINE
 
 
-def _app(handle: UInt64) -> Pointer[App, MutUntrackedOrigin]:
-    return Pointer[App, MutUntrackedOrigin](unsafe_from_address=Int(handle))
+def _app(handle: UInt64) -> Pointer[App, MutUnsafeUntrackedOrigin]:
+    return Pointer[App, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(handle))
 
 
 @export
@@ -1488,11 +1488,11 @@ def app_init(selector: UInt64, selector_len: UInt64, width: UInt32, height: UInt
     """Create the app on the canvas matching `selector` (UTF-8, not NUL-terminated). 0 on failure."""
     try:
         var bytes = Span(
-            unsafe_ptr=Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(selector)),
+            unsafe_ptr=Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(selector)),
             length=Int(selector_len),
         )
         var p = raw_alloc[App](1)
-        p.unsafe_write(App(String(StringSlice(unsafe_from_utf8=bytes)), width, height))
+        p.unsafe_write(App(String(StringSpan(unsafe_from_utf8=bytes)), width, height))
         return UInt64(Int(p))
     except e:
         print("app_init:", e)
@@ -1569,11 +1569,11 @@ def app_audio_render(app: UInt64, dst_ptr: UInt64, frames: UInt32) abi("C") -> I
     """Mix `frames` stereo f32 frames into `dst_ptr`. 0 = ok."""
     try:
         var a = _app(app)
-        var dst = Pointer[Float32, MutUntrackedOrigin](unsafe_from_address=Int(dst_ptr))
+        var dst = Pointer[Float32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(dst_ptr))
         var t0 = now_ns()
         a[].sim.render_audio(Int(frames))
         for i in range(Int(frames) * 2):
-            dst[i] = a[].sim.pcm[i]
+            dst[unsafe_offset=i] = a[].sim.pcm[i]
         a[].stats.add_audio(Int64(now_ns() - t0))
         return 0
     except e:
@@ -1969,9 +1969,9 @@ def app_load_font(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     try:
         var a = _app(app)
         var bytes = List[UInt8](length=Int(length), fill=0)
-        var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+        var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         for i in range(Int(length)):
-            bytes[i] = src[i]
+            bytes[i] = src[unsafe_offset=i]
         var probe = SdfFont(bytes.copy())  # parse once here so a bad file is reported to the page
         a[].font_metrics = probe.m.copy()
         a[].font_data = bytes^
@@ -2174,10 +2174,10 @@ def app_configure(app: UInt64, seed: UInt64, scene_ptr: UInt64, scene_len: UInt6
     game's default). 0 = ok, -1 = the game has no seeds or scenes, -2 = error (an unknown scene), printed."""
     try:
         var bytes = Span(
-            unsafe_ptr=Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(scene_ptr)),
+            unsafe_ptr=Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(scene_ptr)),
             length=Int(scene_len),
         )
-        return _app(app)[].configure_game(seed, String(StringSlice(unsafe_from_utf8=bytes)))
+        return _app(app)[].configure_game(seed, String(StringSpan(unsafe_from_utf8=bytes)))
     except e:
         print("app_configure:", e)
         return -2
@@ -2216,15 +2216,15 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
     does not parse or names something unknown (the error is printed)."""
     try:
         var a = _app(app)
-        var name_src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
+        var name_src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(name_ptr))
         var name_bytes = List[UInt8](length=Int(name_len), fill=0)
         for i in range(Int(name_len)):
-            name_bytes[i] = name_src[i]
+            name_bytes[i] = name_src[unsafe_offset=i]
         var name = String(unsafe_from_utf8=Span(name_bytes))
         var bytes = List[UInt8](length=Int(length), fill=0)
-        var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+        var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         for i in range(Int(length)):
-            bytes[i] = src[i]
+            bytes[i] = src[unsafe_offset=i]
         if name.endswith(".lsound"):
             _ = a[].sim.mixer.add_clip_mono(String(name[byte = 0 : name.byte_length() - 7]), lsound_to_mono(bytes))
             if a[].game:
@@ -2253,14 +2253,14 @@ def app_load_mesh(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, 
     or -1 when the file does not parse or the game refuses it (the error is printed; nothing is kept)."""
     try:
         var a = _app(app)
-        var name_src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
+        var name_src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(name_ptr))
         var name_bytes = List[UInt8](length=Int(name_len), fill=0)
         for i in range(Int(name_len)):
-            name_bytes[i] = name_src[i]
+            name_bytes[i] = name_src[unsafe_offset=i]
         var bytes = List[UInt8](length=Int(length), fill=0)
-        var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+        var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         for i in range(Int(length)):
-            bytes[i] = src[i]
+            bytes[i] = src[unsafe_offset=i]
         var mesh = read_lmesh(bytes)
         var name = String(unsafe_from_utf8=Span(name_bytes))
         a[].meshes_in.append(mesh^)
@@ -2347,10 +2347,10 @@ def app_music(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32
     """Play the music track `name` from the loaded track list: at once when nothing plays, else from the next bar line. 0 = ok,
     -1 = no such track."""
     var a = _app(app)
-    var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
+    var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(name_ptr))
     var bytes = List[UInt8](length=Int(name_len), fill=0)
     for i in range(Int(name_len)):
-        bytes[i] = src[i]
+        bytes[i] = src[unsafe_offset=i]
     var id = a[].sim.mixer.track_id(String(unsafe_from_utf8=Span(bytes)))
     if id < 0:
         return -1
@@ -2365,10 +2365,10 @@ def app_stream(app: UInt64, name_ptr: UInt64, name_len: UInt64, bus: Int32, gain
     stream or a bad bus."""
     try:
         var a = _app(app)
-        var src = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(name_ptr))
+        var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(name_ptr))
         var bytes = List[UInt8](length=Int(name_len), fill=0)
         for i in range(Int(name_len)):
-            bytes[i] = src[i]
+            bytes[i] = src[unsafe_offset=i]
         var id = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes)))
         if id < 0:
             return -1
@@ -2420,8 +2420,8 @@ def app_events(app: UInt64) abi("C") -> Int32:
 
 
 def _text_of(ptr: UInt64, length: UInt64) -> String:
-    var bytes = Span(unsafe_ptr=Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr)), length=Int(length))
-    return String(StringSlice(unsafe_from_utf8=bytes))
+    var bytes = Span(unsafe_ptr=Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr)), length=Int(length))
+    return String(StringSpan(unsafe_from_utf8=bytes))
 
 
 @export
@@ -2437,7 +2437,7 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
             words.append(String(w))
         if len(words) < 2 or len(words) > 3 or (len(words) == 3 and words[2] != "take"):
             raise Error("expected `<action>[.<slot>] <source> [take]`")
-        var dot = words[0].find(".")
+        var dot = words[0].find(".").or_else(-1)
         var name = words[0] if dot < 0 else String(words[0][byte=:dot])
         var ai = a[].controls.actions.index(name)
         if ai < 0:
@@ -2479,7 +2479,7 @@ def app_prompt(app: UInt64, ptr: UInt64, length: UInt64, device: Int32) abi("C")
     text buffer (`Space`, `A`, `W`), in the UI locale. Returns its byte length, 0 = no binding on that device, -1 = no such action."""
     var a = _app(app)
     var name = _text_of(ptr, length)
-    var dot = name.find(".")
+    var dot = name.find(".").or_else(-1)
     var an = name if dot < 0 else String(name[byte=:dot])
     var ai = a[].controls.actions.index(an)
     if ai < 0:
@@ -2651,7 +2651,7 @@ def app_captions_load(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int3
 def app_caption_say(app: UInt64, ptr: UInt64, length: UInt64, duration_ms: Int32) abi("C") -> Int32:
     """Show a line of dialogue as a caption: the text is `<speaker>`, a tab, `<line>` (no tab: no speaker). 0 = ok."""
     var line = _text_of(ptr, length)
-    var tab = line.find("\t")
+    var tab = line.find("\t").or_else(-1)
     var a = _app(app)
     if tab < 0:
         a[].acc.captions.say(String(), line, Int(duration_ms))
@@ -2720,9 +2720,9 @@ def app_load_notices(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt6
     ships (scripts/third_party.py), UTF-8. Returns the sections it added (ui/licenses.mojo `parse_notices`)."""
     var a = _app(app)
     var data = List[UInt8](capacity=Int(length))
-    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
+    var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
     for i in range(Int(length)):
-        data.append(p[i])
+        data.append(p[unsafe_offset=i])
     return Int32(a[].licenses.add_file(_text_of(name_ptr, name_len), data))
 
 

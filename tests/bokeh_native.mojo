@@ -73,7 +73,7 @@ struct Rig(Movable):
     def read(mut self, device: Device) raises -> List[UInt8]:
         var req = self.cap.capture(device, self.target.handle().raw)
         req.wait()
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(self.w))
         var out = List[UInt8]()
         for y in range(Int(self.h)):

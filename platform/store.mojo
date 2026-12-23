@@ -202,7 +202,7 @@ struct Purchase(Copyable, Movable):
         self.auto_renewing = auto_renewing
 
 
-def _fields(line: StringSlice) -> List[String]:
+def _fields(line: StringSpan) -> List[String]:
     var out = List[String]()
     for f in line.split("\t"):
         out.append(String(f))
@@ -286,7 +286,7 @@ struct MemoryStore(Store):
         c.period = period
         c.phases = String(micros) + ":" + period + ":0:1"
         if trial.byte_length() > 0:
-            c.phases = "0:" + trial + ":1:2," + c.phases
+            c.phases = String("0:", trial, ":1:2,", c.phases)
         self._catalog.append(c^)
         self._consumable.append(False)
 

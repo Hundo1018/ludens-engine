@@ -18,7 +18,6 @@ from wgpu import (
     WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout, WGPUSamplerBindingLayout,
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
 )
-from wgpu import null_opaque
 from wgpu.buffer import Buffer
 from wgpu.device import Device
 from wgpu.pipeline import RenderPipeline
@@ -129,11 +128,11 @@ struct WirePassOf[K: WireKind](RenderPass):
         )
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var bgl = device.create_bind_group_layout(entries)
@@ -146,7 +145,7 @@ struct WirePassOf[K: WireKind](RenderPass):
             UInt64((5 + 4 * caps.primitive_instances) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="wire",
         )
         var bg: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.group = device.create_bind_group(bgl, bg, "wire_group")
         self.staging = List[Float32]()

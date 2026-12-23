@@ -100,7 +100,7 @@ def next_state_name(lines: List[String], at: Int) -> String:
 
 
 def _ok_name(n: String) -> Bool:
-    return n.byte_length() > 0 and n.find(" ") < 0 and n.find("#") < 0 and not n.startswith("@")
+    return n.byte_length() > 0 and " " not in n and "#" not in n and not n.startswith("@")
 
 
 def rename_state(lines: List[String], at: Int, new: String) raises -> List[String]:

@@ -291,7 +291,7 @@ def parse_source(text: String) raises -> Binding:
         sign = -1
         var tail = String(s[byte=1:])
         s = tail
-    var colon = s.find(":")
+    var colon = s.find(":").or_else(-1)
     if colon < 0:
         raise Error("`" + text + "` is not a source: expected device:code, for example key:KeyW")
     var dev = String(s[byte=:colon])
@@ -939,7 +939,7 @@ struct ActionMap(Copyable, Movable):
         var first = True
         for n in range(len(lines)):
             var line = String(lines[n].strip())
-            var hash = line.find("#")
+            var hash = line.find("#").or_else(-1)
             if hash >= 0:
                 line = String(String(line[byte=:hash]).strip())
             if line.byte_length() == 0:
@@ -958,7 +958,7 @@ struct ActionMap(Copyable, Movable):
                     raise Error(ln + ": expected `action <name> <button|stick|look> [key=value ...]`")
                 if m.index(w[1]) >= 0:
                     raise Error(ln + ": action `" + w[1] + "` is defined twice")
-                var kind = -1
+                var kind: Int
                 if w[2] == "button":
                     kind = KIND_BUTTON
                 elif w[2] == "stick":
@@ -970,7 +970,7 @@ struct ActionMap(Copyable, Movable):
                 var a = Action(w[1], kind)
                 a.context = 0 if len(m.contexts) == 1 else 1  # the first declared context, else the implicit one
                 for k in range(3, len(w)):
-                    var eq = w[k].find("=")
+                    var eq = w[k].find("=").or_else(-1)
                     if eq < 0:
                         raise Error(ln + ": `" + w[k] + "` is not key=value")
                     var key = String(w[k][byte=:eq])
@@ -1012,7 +1012,7 @@ struct ActionMap(Copyable, Movable):
             elif w[0] == "bind":
                 if len(w) != 3:
                     raise Error(ln + ": expected `bind <action>[.<slot>] <source>`")
-                var dot = w[1].find(".")
+                var dot = w[1].find(".").or_else(-1)
                 var an = w[1] if dot < 0 else String(w[1][byte=:dot])
                 var ai = m.index(an)
                 if ai < 0:
@@ -1203,7 +1203,7 @@ struct ActionMap(Copyable, Movable):
             if w[0] != "set" or len(w) < 2:
                 problems.append(ln + ": expected `set <action>.<slot> <sources...>`")
                 continue
-            var dot = w[1].find(".")
+            var dot = w[1].find(".").or_else(-1)
             var an = w[1] if dot < 0 else String(w[1][byte=:dot])
             var ai = self.index(an)
             if ai < 0:

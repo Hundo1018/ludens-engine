@@ -58,7 +58,7 @@ def pose(eye: Vec3, at: Vec3, aspect: Float64) -> CameraPose:
 def read(device: Device, mut cap: FrameCapture, tex: WGPUTextureHandle, w: Int, h: Int) raises -> List[UInt8]:
     var req = cap.capture(device, tex)
     req.wait()
-    var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(UInt32(w)))
     var out = List[UInt8]()
     for y in range(h):

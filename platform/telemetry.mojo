@@ -114,7 +114,7 @@ def install_id_text(id: List[UInt8]) -> String:
             out.append(45)
         out.append(_hex(Int(id[i] >> 4)))
         out.append(_hex(Int(id[i] & 0x0F)))
-    return String(unsafe_from_utf8=out^)
+    return String(unsafe_from_utf8=out)
 
 
 def _hex(d: Int) -> UInt8:
@@ -128,7 +128,7 @@ def clip_ascii(s: String, n: Int) -> String:
         if len(out) >= n:
             break
         out.append(b if b >= 32 and b <= 126 else UInt8(63))
-    return String(unsafe_from_utf8=out^)
+    return String(unsafe_from_utf8=out)
 
 
 def _zero_id() -> List[UInt8]:

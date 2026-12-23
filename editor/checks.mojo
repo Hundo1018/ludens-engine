@@ -130,28 +130,28 @@ def _graph_issues(ed: Editor, mut out: List[SceneIssue]):
 def table_reason(msg: String) -> String:
     """`ludens check`'s message as the pages say it: without its `file:line: table.entry.field: ` prefix (the row already
     names the cell) and in the pages' language. A message this does not know stays as it is."""
-    var at = msg.rfind(": ")
-    if msg.find("is not one of: ") >= 0:  # the list of names follows a colon of its own
-        at = String(msg[byte = : msg.find("is not one of: ")]).rfind(": ")
+    var at = msg.rfind(": ").or_else(-1)
+    if "is not one of: " in msg:  # the list of names follows a colon of its own
+        at = String(msg[byte = : msg.find("is not one of: ").or_else(-1)]).rfind(": ").or_else(-1)
     var m = String(msg[byte = at + 2 :]) if at >= 0 else msg
     var ends = [" is above the maximum ", " is below the minimum ", " is not one of: "]
     var says = [" 超過上限 ", " 低於下限 ", " 不在可選的值裡："]
     for i in range(3):
-        var k = m.find(ends[i])
+        var k = m.find(ends[i]).or_else(-1)
         if k >= 0:
             return String(m[byte=:k]).replace("`", "") + says[i] + String(m[byte = k + ends[i].byte_length() :])
     var tails = [" is not a whole number", " is not a number", " is not a boolean (true or false)", " is not a string: it needs double quotes"]
     var tail_says = [" 不是整數", " 不是數字", " 不是 true 或 false", " 不是文字，要加雙引號"]
     for i in range(4):
-        var k = m.find(tails[i])
+        var k = m.find(tails[i]).or_else(-1)
         if k >= 0:
             return String(m[byte=:k]).replace("`", "") + tail_says[i]
-    var k = m.find(" is not an entry of table ")
+    var k = m.find(" is not an entry of table ").or_else(-1)
     if k >= 0:
         var rest = String(m[byte = k + 26 :])
-        var end = rest.find(" (")
+        var end = rest.find(" (").or_else(-1)
         return "資料表 " + String(rest[byte = : end if end >= 0 else rest.byte_length()]).replace("`", "") + " 沒有 " + String(m[byte=:k]).replace("`", "")
-    if m.find("not optional") >= 0:
+    if "not optional" in m:
         return "不可空白"
     return m
 
@@ -261,7 +261,7 @@ def group_issues(issues: List[SceneIssue]) -> List[SceneIssue]:
         if counts[i] > 1:
             var t = out[i].text
             var cell = String(t[byte = : t.find("." + out[i].field)])
-            var name = String(cell[byte = : cell.rfind(" ")])
+            var name = String(cell[byte = : cell.rfind(" ").or_else(-1)])
             var p = _problem(t)
             out[i].text = String(name) + " 的 " + out[i].field + " 有 " + String(counts[i]) + " 格" + String(p.strip())
     return out^
@@ -269,6 +269,6 @@ def group_issues(issues: List[SceneIssue]) -> List[SceneIssue]:
 
 def _problem(text: String) -> String:
     """「超過上限 100」 of 「資料表 weapons w001.damage：250 超過上限 100」: the reason without the value."""
-    var r = String(text[byte = text.find("：") + 3 :]) if text.find("：") >= 0 else text
-    var at = r.find(" ")
+    var r = String(text[byte = text.find("：").or_else(-1) + 3 :]) if "：" in text else text
+    var at = r.find(" ").or_else(-1)
     return String(r[byte=at:]) if at >= 0 else r

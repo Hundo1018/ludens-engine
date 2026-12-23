@@ -147,7 +147,7 @@ struct Machine(Copyable, Movable):
 
 def _name_ok(n: String) -> Bool:
     """A machine or state name: one word, no `#` and no `@` (those mean a comment and a body)."""
-    return n.byte_length() > 0 and n.find("#") < 0 and not n.startswith("@")
+    return n.byte_length() > 0 and "#" not in n and not n.startswith("@")
 
 
 def _num(t: String, what: String) raises -> Real:
@@ -222,7 +222,7 @@ struct Sheet(Copyable, Movable):
         var lines = text.split("\n")
         for ln in range(len(lines)):
             var raw = String(lines[ln])
-            var hash_at = raw.find("#")
+            var hash_at = raw.find("#").or_else(-1)
             var w: List[String]
             if hash_at >= 0:
                 var head = String(raw[byte=0:hash_at])

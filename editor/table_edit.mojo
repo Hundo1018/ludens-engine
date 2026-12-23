@@ -77,7 +77,7 @@ def _row_key(line: String) -> String:
     var t = String(line.strip())
     if t.byte_length() == 0 or t.startswith("#") or t.startswith(TABLE_HEADER):
         return String()
-    var eq = t.find("=")
+    var eq = t.find("=").or_else(-1)
     if eq < 0:
         return String()
     return String(t[byte=:eq].strip())
@@ -104,7 +104,7 @@ def apply_overrides(text: String, table: String, keys: List[String], values: Lis
         end = i
         if k.startswith(prefix):
             var rest = String(k[byte = prefix.byte_length() :])
-            var dot = rest.find(".")
+            var dot = rest.find(".").or_else(-1)
             if dot > 0:
                 last[String(rest[byte=:dot])] = i
     var inserts = List[Tuple[Int, String]]()  # (after line, row)
@@ -114,7 +114,7 @@ def apply_overrides(text: String, table: String, keys: List[String], values: Lis
         if full in at:
             lines[at[full]] = row
             continue
-        var dot = keys[j].find(".")
+        var dot = keys[j].find(".").or_else(-1)
         var id = String(keys[j][byte=:dot]) if dot > 0 else keys[j]
         var after = last[id] if id in last else end
         inserts.append((after, row))
@@ -150,20 +150,20 @@ def apply_overrides(text: String, table: String, keys: List[String], values: Lis
 
 def _cell_of(msg: String, table: String, view: TableView) -> Tuple[Int, Int]:
     """The (entry, field) a `file:line: table.entry.field...: message` names, or (-1, -1)."""
-    var p = msg.find(" " + table + ".")
+    var p = msg.find(" " + table + ".").or_else(-1)
     if p < 0:
         return (-1, -1)
     var rest = String(msg[byte = p + 1 + table.byte_length() + 1 :])
-    var colon = rest.find(":")
+    var colon = rest.find(":").or_else(-1)
     if colon < 0:
         return (-1, -1)
     var key = String(rest[byte=:colon])
-    var dot = key.find(".")
+    var dot = key.find(".").or_else(-1)
     if dot <= 0:
         return (-1, -1)
     var e = view.entry(String(key[byte=:dot]))
     var fname = String(key[byte = dot + 1 :])
-    var fdot = fname.find(".")
+    var fdot = fname.find(".").or_else(-1)
     var base = String(fname[byte=:fdot]) if fdot > 0 else fname  # a list element: the list's cell
     var f = view.schema.find(base)
     return (e, f)
@@ -181,7 +181,7 @@ def table_view(name: String, schema_text: String, table_text: String, keys: List
         var t = String(String(l).strip())
         var k = _row_key(t)
         if k.byte_length() > 0:
-            raw[k] = String(t[byte = t.find("=") + 1 :].strip())
+            raw[k] = String(t[byte = t.find("=").or_else(-1) + 1 :].strip())
     var tbl = table_from_text(schema^, text, name + ".table", errors)
     view.schema = tbl.schema.copy()
     var nf = len(view.schema.fields)
@@ -269,9 +269,9 @@ def table_order(view: TableView, query: String, field: Int, desc: Bool, bad_only
             if not bad:
                 continue
         if q.byte_length() > 0:
-            var hit = _lower(view.ids[e]).find(q) >= 0
+            var hit = q in _lower(view.ids[e])
             for f in range(nf):
-                if not hit and _lower(view.cells[e * nf + f].text).find(q) >= 0:
+                if not hit and q in _lower(view.cells[e * nf + f].text):
                     hit = True
             if not hit:
                 continue

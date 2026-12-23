@@ -118,7 +118,7 @@ struct MemoryCamera(Camera):
             payload.extend(u32_bytes(self._h))
         else:
             payload.append(UInt8(self.gate.state))
-        _ = self._q.push(packet(KIND_DEV_CAMERA, id, STATUS_OK if ok else STATUS_ERROR, payload^))
+        _ = self._q.push(packet(KIND_DEV_CAMERA, id, STATUS_OK if ok else STATUS_ERROR, payload))
         return REQ_QUEUED
 
     def close(mut self):
@@ -156,9 +156,9 @@ struct MemoryCamera(Camera):
         var n = len(self._frame)
         if n > cap:
             return -1
-        var d = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(buf))
+        var d = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         for i in range(n):
-            d[i] = self._frame[i]
+            d[unsafe_offset=i] = self._frame[i]
         self._fresh = False
         return n
 

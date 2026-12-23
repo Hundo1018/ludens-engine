@@ -220,22 +220,22 @@ def board_cells(g: Graph) -> List[Tuple[Int, Int]]:
 def problem_words(g: Graph, msg: String) -> String:
     """`node 3: required input `a` has no edge`, as the pages say it: the node by its kind and name, or by its number
     where it has no name (two blends would read the same). A message this does not know stays as it is."""
-    if not msg.startswith("node ") or msg.find(": ") < 0:
+    if not msg.startswith("node ") or ": " not in msg:
         return msg
     var who = String()
     try:
-        var id = Int(String(msg[byte = 5 : msg.find(": ")]))
+        var id = Int(String(msg[byte = 5 : msg.find(": ").or_else(-1)]))
         who = node_title(g, id)
         if param_value(g, id, "name").byte_length() == 0:
             who += " #" + String(id)
     except:
         return msg
-    var rest = String(msg[byte = msg.find(": ") + 2 :])
+    var rest = String(msg[byte = msg.find(": ").or_else(-1) + 2 :])
     var port = String()
-    var a = rest.find("`")
+    var a = rest.find("`").or_else(-1)
     if a >= 0:
         var tail = String(rest[byte = a + 1 :])
-        var b = tail.find("`")
+        var b = tail.find("`").or_else(-1)
         port = String(tail[byte = : b]) if b >= 0 else String()
     if rest.endswith("has no edge"):
         return who + "：" + port_label(port) + " 沒有接"
@@ -243,7 +243,7 @@ def problem_words(g: Graph, msg: String) -> String:
         return who + "：沒有節點 " + port
     if rest.endswith("is fed by two edges"):
         return who + "：" + port_label(port) + " 接了兩條線"
-    if rest.find(" takes `") >= 0:
+    if " takes `" in rest:
         return who + "：" + port_label(port) + " 種類不合"
     if rest.startswith("has no "):
         return who + "：沒有接點 " + port

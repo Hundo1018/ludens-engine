@@ -412,11 +412,10 @@ struct DemoMode(GameMode):
     def load_state(mut self, data: List[UInt8]) raises -> Bool:
         """Parse everything first, check the world blob by loading it into a scratch world, then rebuild the scene for the
         seed and name and load the world over it; a payload that does not parse raises before anything changes."""
-        var pos = 0
         if len(data) < 8 + 1:
             raise Error("demo save: truncated")
         var seed = get_uint(data, 0, 8)
-        pos = 8
+        var pos = 8
         var n = Int(data[pos])
         pos += 1
         if pos + n + 8 + 8 + 8 + 1 + 8 + 1 + 2 > len(data):

@@ -38,7 +38,6 @@ from wgpu import (
     WGPUSamplerBindingLayout, WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
     WGPUTextureFormat, WGPUTextureUsage, WGPUColor,
 )
-from wgpu import null_opaque
 from wgpu import BufferHandle
 from wgpu.buffer import Buffer
 from wgpu.device import Device
@@ -224,40 +223,40 @@ fn style(uv : vec2<f32>, px : vec2<f32>) -> vec3<f32> {
 
 def _ubo_entry(binding: UInt32, vis: UInt64) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, vis, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, vis, UInt32(0),
+        WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def _tex_entry(binding: UInt32, vis: UInt64, sample_type: UInt32, dim: UInt32) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, vis, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), sample_type, dim, UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, vis, UInt32(0),
+        WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, sample_type, dim, UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def _store_entry(binding: UInt32) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(2), VOLUME_FORMAT, UInt32(6)),  # write-only, 3D
+        None, binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
+        WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(2), VOLUME_FORMAT, UInt32(6)),  # write-only, 3D
     )
 
 
 def _buf(binding: UInt32, h: BufferHandle, size: Int) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(null_opaque(), binding, h.raw, 0, UInt64(size), null_opaque(), null_opaque())
+    return WGPUBindGroupEntry(None, binding, h.raw, 0, UInt64(size), None, None)
 
 
 def _view(binding: UInt32, v: TextureView) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(null_opaque(), binding, null_opaque(), 0, UInt64(0), null_opaque(), v.handle().raw)
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, v.handle().raw)
 
 
 def volume_bytes() raises -> Int:
@@ -307,11 +306,11 @@ struct VolumetricFog(PostEffect):
             _store_entry(UInt32(4)),
             _tex_entry(UInt32(5), cs, UInt32(4), UInt32(2)),  # depth, 2D: the shadow atlas
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(6), cs, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(4)),  # comparison
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(6), cs, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(4)),  # comparison
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         self.inject_layout = device.create_bind_group_layout(e1)
@@ -331,11 +330,11 @@ struct VolumetricFog(PostEffect):
             _tex_entry(UInt32(2), fs, UInt32(4), UInt32(2)),
             _tex_entry(UInt32(3), fs, UInt32(2), UInt32(6)),  # filterable float, 3D
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(4), fs, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(4), fs, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(2)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         self.composite_layout = device.create_bind_group_layout(e3)
@@ -365,8 +364,8 @@ struct VolumetricFog(PostEffect):
         return volume_bytes()
 
     def bind(mut self, device: Device, color_format: UInt32, width: UInt32, height: UInt32, inp: PostInputs) raises:
-        var lights = inp.lights if Int(inp.lights.raw) != 0 else self.spare_lights.handle()
-        var shadow = inp.shadow_ubo if Int(inp.shadow_ubo.raw) != 0 else self.spare_shadow.handle()
+        var lights = inp.lights if inp.lights.raw else self.spare_lights.handle()
+        var shadow = inp.shadow_ubo if inp.shadow_ubo.raw else self.spare_shadow.handle()
         var g1: List[WGPUBindGroupEntry] = [
             _buf(UInt32(0), self.ubo.handle(), FRAME_BYTES),
             _buf(UInt32(1), lights, LIGHTS_BYTES),
@@ -374,7 +373,7 @@ struct VolumetricFog(PostEffect):
             _view(UInt32(3), inp.shadow),
             _view(UInt32(4), self.cells_view),
             _view(UInt32(5), inp.atlas),
-            WGPUBindGroupEntry(null_opaque(), 6, null_opaque(), 0, UInt64(0), self.cmp_sampler.handle().raw, null_opaque()),
+            WGPUBindGroupEntry(None, 6, None, 0, UInt64(0), self.cmp_sampler.handle().raw, None),
         ]
         self.inject_group = device.create_bind_group(self.inject_layout, g1, "vol_inject")
         var g2: List[WGPUBindGroupEntry] = [
@@ -388,7 +387,7 @@ struct VolumetricFog(PostEffect):
             _view(UInt32(1), inp.src),
             _view(UInt32(2), inp.depth),
             _view(UInt32(3), self.sums_view),
-            WGPUBindGroupEntry(null_opaque(), 4, null_opaque(), 0, UInt64(0), self.sampler.handle().raw, null_opaque()),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), self.sampler.handle().raw, None),
         ]
         self.composite_group = device.create_bind_group(self.composite_layout, g3, "vol_composite")
 

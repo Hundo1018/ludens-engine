@@ -16,6 +16,7 @@ from std.math import sin, cos
 from app.textures import TextureArray, TRI_WGSL, ATMO_WGSL
 from app.wgsl import CAM_WGSL, SHADOW_UBO_WGSL, PCF_WGSL, SCREEN_MASK_WGSL, POINT_LIGHTS_WGSL, LOCAL_SHADOW_WGSL, LIGHT_TEX_WGSL, ENV_WGSL, PROBES_WGSL
 from app.render_res import RenderResources, SHADOW_UBO_BYTES, LIGHTS_BYTES, PROBE_BYTES, SHADOW_MAP_SIZE, AO_MAX_CELLS, RenderCaps, MAX_MESH_INSTANCES, DEFAULT_PRIMITIVE_INSTANCES, DEFAULT_PALETTE_MATRICES
+from wgpu import CPtr
 from wgpu.texture import Texture, TextureView
 from wgpu.sampler import Sampler
 from wgpu import WGPUTextureUsage
@@ -25,7 +26,6 @@ from wgpu import (
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
     WGPUVertexFormat, WGPUVertexStepMode, WGPUIndexFormat,
 )
-from wgpu import null_opaque, null_ptr
 from wgpu import (
     WGPURenderPipelineDescriptor, WGPUVertexState, WGPUVertexBufferLayout, WGPUVertexAttribute,
     WGPUFragmentState, WGPUColorTargetState, WGPUPrimitiveState, WGPUMultisampleState,
@@ -428,115 +428,115 @@ struct MeshPassOf[*Ms: Material](RenderPass):
         var shader = device.create_shader_module_wgsl(wgsl + Materials[*Self.Ms].wgsl(), "mesh")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value | WGPUShaderStage.FRAGMENT.value, UInt32(0),  # the fragment reads the eye (fog, sky)
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value | WGPUShaderStage.FRAGMENT.value, UInt32(0),  # the fragment reads the eye (fog, sky)
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(3), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(2), UInt32(3), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(2)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(3), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(4), UInt32(2), UInt32(0)),  # depth, 2D
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(3), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(4), UInt32(2), UInt32(0)),  # depth, 2D
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(4), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(4)),  # comparison
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(4), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(4)),  # comparison
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(5), WGPUShaderStage.VERTEX.value | WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(5), WGPUShaderStage.VERTEX.value | WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(6), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(6), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(7), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(7), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(8), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(8), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(9), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(4), UInt32(2), UInt32(0)),  # depth, 2D: the shadow atlas
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(9), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(4), UInt32(2), UInt32(0)),  # depth, 2D: the shadow atlas
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(10), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(4), UInt32(0)),  # float, cube: the environment
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(10), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(2), UInt32(4), UInt32(0)),  # float, cube: the environment
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(11), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(11), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),            WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(12), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(3), UInt32(2), UInt32(0)),  # unfilterable float, 2D: the IES table
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(12), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(3), UInt32(2), UInt32(0)),  # unfilterable float, 2D: the IES table
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(13), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(3), UInt32(0)),  # float, 2D array: the light cookies
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(13), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(2), UInt32(3), UInt32(0)),  # float, 2D array: the light cookies
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(14), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),  # filtering: the cookies
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(14), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(2)),  # filtering: the cookies
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(15), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(2), UInt32(0)),  # float, 2D: the screen mask
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(15), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),  # not a buffer
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(2), UInt32(2), UInt32(0)),  # float, 2D: the screen mask
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var bgl = device.create_bind_group_layout(entries)
@@ -551,22 +551,22 @@ struct MeshPassOf[*Ms: Material](RenderPass):
             label="mesh_instances",
         )
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, res.camera.handle().raw, 0, UInt64(64), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 1, null_opaque(), 0, UInt64(0), null_opaque(), textures.view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), textures.main_sampler.handle().raw, null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 3, null_opaque(), 0, UInt64(0), null_opaque(), res.shadow_view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 4, null_opaque(), 0, UInt64(0), res.shadow_sampler.handle().raw, null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 5, res.shadow_ubo.handle().raw, 0, UInt64(SHADOW_UBO_BYTES), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 6, res.ao_cells.handle().raw, 0, UInt64(AO_MAX_CELLS * 4), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 7, res.ao_ubo.handle().raw, 0, UInt64(48), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 8, res.lights.handle().raw, 0, UInt64(LIGHTS_BYTES), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 9, null_opaque(), 0, UInt64(0), null_opaque(), res.atlas_view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 10, null_opaque(), 0, UInt64(0), null_opaque(), res.env_view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 11, res.probes.handle().raw, 0, UInt64(PROBE_BYTES), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 12, null_opaque(), 0, UInt64(0), null_opaque(), res.ies_view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 13, null_opaque(), 0, UInt64(0), null_opaque(), res.cookie_view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 14, null_opaque(), 0, UInt64(0), res.light_sampler.handle().raw, null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 15, null_opaque(), 0, UInt64(0), null_opaque(), res.screen_mask_view.handle().raw),
+            WGPUBindGroupEntry(None, 0, res.camera.handle().raw, 0, UInt64(64), None, None),
+            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, textures.view.handle().raw),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), textures.main_sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, res.shadow_view.handle().raw),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), res.shadow_sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 5, res.shadow_ubo.handle().raw, 0, UInt64(SHADOW_UBO_BYTES), None, None),
+            WGPUBindGroupEntry(None, 6, res.ao_cells.handle().raw, 0, UInt64(AO_MAX_CELLS * 4), None, None),
+            WGPUBindGroupEntry(None, 7, res.ao_ubo.handle().raw, 0, UInt64(48), None, None),
+            WGPUBindGroupEntry(None, 8, res.lights.handle().raw, 0, UInt64(LIGHTS_BYTES), None, None),
+            WGPUBindGroupEntry(None, 9, None, 0, UInt64(0), None, res.atlas_view.handle().raw),
+            WGPUBindGroupEntry(None, 10, None, 0, UInt64(0), None, res.env_view.handle().raw),
+            WGPUBindGroupEntry(None, 11, res.probes.handle().raw, 0, UInt64(PROBE_BYTES), None, None),
+            WGPUBindGroupEntry(None, 12, None, 0, UInt64(0), None, res.ies_view.handle().raw),
+            WGPUBindGroupEntry(None, 13, None, 0, UInt64(0), None, res.cookie_view.handle().raw),
+            WGPUBindGroupEntry(None, 14, None, 0, UInt64(0), res.light_sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 15, None, 0, UInt64(0), None, res.screen_mask_view.handle().raw),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "mesh_group")
         self.bgl = bgl^
@@ -664,52 +664,52 @@ def _build_pipeline(
     var label_name = String("mesh_pipeline")
     # one attribute array per buffer: positions, normals, uv; then the six instance attributes
     var a0 = raw_alloc[WGPUVertexAttribute](1)
-    a0[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
+    a0[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
     var a1 = raw_alloc[WGPUVertexAttribute](1)
-    a1[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x3, UInt64(0), UInt32(1))
+    a1[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(1))
     var a2 = raw_alloc[WGPUVertexAttribute](1)
-    a2[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x2, UInt64(0), UInt32(2))
+    a2[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x2, UInt64(0), UInt32(2))
     var ai = raw_alloc[WGPUVertexAttribute](6)
-    ai[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
-    ai[unsafe_offset=1] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
-    ai[unsafe_offset=2] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
-    ai[unsafe_offset=3] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
-    ai[unsafe_offset=4] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(64), UInt32(7))
-    ai[unsafe_offset=5] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x4, UInt64(80), UInt32(8))
+    ai[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
+    ai[unsafe_offset=1] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
+    ai[unsafe_offset=2] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
+    ai[unsafe_offset=3] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
+    ai[unsafe_offset=4] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(64), UInt32(7))
+    ai[unsafe_offset=5] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(80), UInt32(8))
     var vb = raw_alloc[WGPUVertexBufferLayout](4)
-    vb[unsafe_offset=0] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
-    vb[unsafe_offset=1] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a1)
-    vb[unsafe_offset=2] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), a2)
-    vb[unsafe_offset=3] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Instance, UInt64(96), UInt(6), ai)
+    vb[unsafe_offset=0] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
+    vb[unsafe_offset=1] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a1)
+    vb[unsafe_offset=2] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), a2)
+    vb[unsafe_offset=3] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(6), ai)
     var vertex_state = WGPUVertexState(
-        null_opaque(), shader.handle().raw, str_to_sv(vs_name),
-        UInt(0), null_ptr[WGPUConstantEntry](),
+        None, shader.handle().raw, str_to_sv(vs_name),
+        UInt(0), None,
         UInt(4), vb,
     )
     var target_p = raw_alloc[WGPUColorTargetState](1)
     var blend_p = raw_alloc[WGPUBlendState](1)
     blend_p[unsafe_offset=0] = blend_state(blend)
     target_p[unsafe_offset=0] = WGPUColorTargetState(
-        null_opaque(), color_format, blend_p if blend != BLEND_NONE else null_ptr[WGPUBlendState](), UInt64(0xF),
+        None, color_format, blend_p if blend != BLEND_NONE else CPtr[WGPUBlendState](None), UInt64(0xF),
     )
     var fragment_p = raw_alloc[WGPUFragmentState](1)
     fragment_p[unsafe_offset=0] = WGPUFragmentState(
-        null_opaque(), shader.handle().raw, str_to_sv(fs_name),
-        UInt(0), null_ptr[WGPUConstantEntry](),
+        None, shader.handle().raw, str_to_sv(fs_name),
+        UInt(0), None,
         UInt(1), target_p,
     )
     var primitive = WGPUPrimitiveState(
-        null_opaque(), 4, UInt32(0), UInt32(1), cull_mode(cull) if cull != CULL_NONE else UInt32(0), UInt32(0),
+        None, 4, UInt32(0), UInt32(1), cull_mode(cull) if cull != CULL_NONE else UInt32(0), UInt32(0),
     )
-    var multisample = WGPUMultisampleState(null_opaque(), samples, UInt32(0xFFFFFFFF), UInt32(0))
+    var multisample = WGPUMultisampleState(None, samples, UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
     dp[unsafe_offset=0] = WGPUDepthStencilState(
-        null_opaque(), depth_format, UInt32(1) if depth_write else UInt32(0), UInt32(4), face, face,
+        None, depth_format, UInt32(1) if depth_write else UInt32(0), UInt32(4), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
     var desc = WGPURenderPipelineDescriptor(
-        null_opaque(), str_to_sv(label_name), layout.handle().raw,
+        None, str_to_sv(label_name), layout.handle().raw,
         vertex_state, primitive, dp, multisample, fragment_p,
     )
     var result = device.create_render_pipeline(desc^)

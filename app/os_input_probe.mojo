@@ -2,7 +2,7 @@
 a test can drive them from JS: tests/test_os_input.mjs under node, scripts/os_web_check.py in Chrome.
 
 Kept apart from app/os_probe.mojo, which the native shells link (scripts/w2c_host.py): they do not implement these imports yet."""
-from std.memory import alloc
+from std.memory import Layout, alloc
 from os import os_dir_list_request, os_file_open_dialog, os_file_save_dialog, os_text_input_end, os_text_input_rect, os_text_input_start
 from os_router import OsRouter
 from os_text import OsTextInput
@@ -58,13 +58,13 @@ struct _Field(Movable):
         self.shown = String()
 
 
-def _f(h: UInt64) -> UnsafePointer[_Field, MutAnyOrigin]:
-    return UnsafePointer[_Field, MutAnyOrigin](unsafe_from_address=Int(h))
+def _f(h: UInt64) -> Pointer[_Field, MutAnyOrigin]:
+    return Pointer[_Field, MutAnyOrigin](unsafe_from_address=Int(h))
 
 
 @export
 def p_tf_new() abi("C") -> UInt64:
-    var p = alloc[_Field](1)
+    var p = alloc(Layout[_Field](length=1)).unsafe_leak()
     p.unsafe_write(_Field())
     return UInt64(Int(p))
 
@@ -90,9 +90,9 @@ def _put(s: String, buf: UInt64, cap: Int32) -> Int32:
     var b = s.as_bytes()
     if len(b) > Int(cap):
         return -1
-    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
+    var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
     for i in range(len(b)):
-        p[i] = b[i]
+        p[unsafe_offset=i] = b[i]
     return Int32(len(b))
 
 

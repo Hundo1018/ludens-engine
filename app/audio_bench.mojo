@@ -36,8 +36,8 @@ def audio_bench_run(voices: Int32, spatial: Int32, blocks: Int32, out_ptr: UInt6
     """Writes the median ns per block to out_ptr (1 x u64). 0 = ok."""
     try:
         var ns = run(Int(voices), spatial != 0, Int(blocks))
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[0] = ns
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[unsafe_offset=0] = ns
         return 0
     except e:
         print("audio_bench_run:", e)

@@ -94,7 +94,7 @@ def _capture_hash(device: Device, mut cap: FrameCapture, target: Texture) raises
     """FNV-1a of the target's pixels (960 x 540 RGBA8)."""
     var req = cap.capture(device, target.handle().raw)
     req.wait()
-    var px = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+    var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
     var h = UInt64(0xCBF29CE484222325)
     for y in range(Int(H)):
@@ -109,7 +109,7 @@ def _capture_pixels(device: Device, mut cap: FrameCapture, target: Texture) rais
     """The target's pixels, 960 x 540 RGBA8, tightly packed."""
     var req = cap.capture(device, target.handle().raw)
     req.wait()
-    var px = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+    var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
     var out = List[UInt8]()
     for y in range(Int(H)):
@@ -445,7 +445,7 @@ def main() raises:
         renderer.draw(device, target.handle().raw, W, H, hud)
         var req = cap.capture(device, target.handle().raw)
         req.wait()
-        var px = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+        var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         if k == 0:
             hash = UInt64(0xCBF29CE484222325)
             for _ in range(tx * ty * 3):

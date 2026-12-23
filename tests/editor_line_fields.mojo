@@ -34,7 +34,7 @@ def main() raises:
         for f in fs:
             c.ok(with_field(lines[i], f, f.text(lines[i])) == lines[i], "`" + lines[i] + "`: writing back 「" + f.label + "」 changes nothing")
             var x = with_field(lines[i], f, "9劍")
-            c.ok(x.find("9劍") >= 0 and x.byte_length() == lines[i].byte_length() - f.text(lines[i]).byte_length() + String("9劍").byte_length(),
+            c.ok("9劍" in x and x.byte_length() == lines[i].byte_length() - f.text(lines[i]).byte_length() + String("9劍").byte_length(),
                 "`" + lines[i] + "`: only 「" + f.label + "」 changes: " + x)
     c.ok(line_fields("when exists @3")[0].kind == FK_BODY and line_fields("state a")[0].kind == FK_NAME, "kinds: a body, a state's name")
     var go = line_fields("go a b when tick_mod 3", "boss")

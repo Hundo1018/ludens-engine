@@ -442,7 +442,7 @@ def _lmesh_u32(b: List[UInt8], o: Int) -> Int:
 def _setting_int(settings: String, key: String, default: Int) -> Int:
     """A whole-number setting from `key = value` lines (the ones the 素材 page itself writes), or `default`."""
     for l in settings.split("\n"):
-        var eq = l.find("=")
+        var eq = l.find("=").or_else(-1)
         if eq > 0 and String(l[byte=:eq].strip()) == key:
             try:
                 return Int(Float64(String(l[byte = eq + 1 :].strip())))
@@ -456,7 +456,7 @@ def _settings_line(path: String, settings: String, tris: Int, angle: Int) -> Str
     other keys of `settings` (weld_tol, simplify_error, set from a script) are kept."""
     var out = "asset_settings " + path
     for l in settings.split("\n"):
-        var eq = l.find("=")
+        var eq = l.find("=").or_else(-1)
         if eq <= 0:
             continue
         var key = String(l[byte=:eq].strip())
@@ -611,7 +611,7 @@ def _json(s: String) -> String:
         else:
             out.append(b)
     out.append(34)
-    return String(StringSlice(unsafe_from_utf8=Span(out)))
+    return String(StringSpan(unsafe_from_utf8=Span(out)))
 
 
 comptime HEAT_FRAMES = 30  # the hotspot times are the mean of this many frames
@@ -2200,7 +2200,7 @@ struct EditorMode(GameMode):
     def _named(self, line: String) -> String:
         """`line` with its body references (`@3`, the fourth body) as the names the lists show. A name's space is GAP, so
         that the words of the line can still be told apart; `_said` puts it back."""
-        if line.find("@") < 0:
+        if "@" not in line:
             return line
         var out = String()
         var hs = self.ed.world.bodies()
@@ -2233,7 +2233,7 @@ struct EditorMode(GameMode):
             return
         var cut = self.ui.cut(text, size, r.w)
         var first = String(cut[byte = : cut.byte_length() - 3])  # without its …
-        var space = first.rfind(" ")
+        var space = first.rfind(" ").or_else(-1)
         if space > first.byte_length() * 2 // 3:  # not in the middle of a word
             first = String(cut[byte = : space + 1])
         var lh = size * 1.4
@@ -2581,7 +2581,7 @@ struct EditorMode(GameMode):
                 self.ui.text_in(Rect(field.x + 38 * k, field.y, field.w - 44 * k, field.h), "搜尋", TEXT_BODY * self.skin.t, MUTED)
             var hs = List[Int64]()
             for h in self.ed.world.bodies():
-                if self.ent_query.byte_length() == 0 or body_name(body_record(self.ed.world, h).kind, h).find(String(self.ent_query.strip())) >= 0:
+                if self.ent_query.byte_length() == 0 or String(self.ent_query.strip()) in body_name(body_record(self.ed.world, h).kind, h):
                     hs.append(h)
             var area = Rect(c.x, c.y + 50 * k, c.w, c.h - 50 * k)
             if self.ent_find:  # the selected body is in view when the list opens
@@ -3097,7 +3097,7 @@ struct EditorMode(GameMode):
             self.asset_scroll = ScrollState()
             self._log_click("asset_remove " + path)
             return
-        var slash = path.rfind("/")
+        var slash = path.rfind("/").or_else(-1)
         self.ui.text_in(Rect(c.x + bw + 4 * k, c.y, c.w - 2 * bw - 8 * k, row - 4 * k), String(path[byte = slash + 1 :]), TEXT_TITLE * self.skin.t, INK, 0, True)
         var c0 = c.y
         if ek < 0 or si < 0:
@@ -3783,7 +3783,7 @@ struct EditorMode(GameMode):
 
     def _picked_schema(self) -> String:
         """The `.schema` the picked `.table` needs: `data/weapons.table <sha>` -> `weapons.schema`."""
-        var sp = self.table_picked.find(" ")
+        var sp = self.table_picked.find(" ").or_else(-1)
         var path = String(self.table_picked[byte = 5 : sp]) if sp > 5 else String()
         return String(path[byte = : max(path.byte_length() - 6, 0)]) + ".schema"
 
@@ -4756,7 +4756,7 @@ struct EditorMode(GameMode):
                 if dlg:
                     name = section_name(block[0]) if is_section(block[0]) else String("開頭")
                     for j in range(1, n):  # its first line said by someone, else its first line
-                        if not block[j].startswith("*") and block[j].find(":") > 0:
+                        if not block[j].startswith("*") and block[j].find(":").or_else(-1) > 0:
                             note = dialogue_words(block[j])[0]
                             break
                     if note.byte_length() == 0:

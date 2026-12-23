@@ -58,7 +58,7 @@ comptime COUNTER_NAMES = "frames,events_queued,events_dropped,events_refused,bat
 
 
 def _f64_bits(x: Float64) -> UInt64:
-    return UnsafePointer(to=x).bitcast[UInt64]()[]
+    return Pointer(to=x).unsafe_bitcast[UInt64]()[]
 
 
 def put_input(mut out: List[UInt8], dt_ms: Float64, t: Intent):
@@ -302,4 +302,4 @@ def _json_text(s: String) -> String:
         if b == UInt8(ord('"')) or b == UInt8(ord("\\")):
             bytes.append(UInt8(ord("\\")))
         bytes.append(UInt8(32) if b < 0x20 else b)
-    return String(StringSlice(unsafe_from_utf8=Span(bytes)))
+    return String(StringSpan(unsafe_from_utf8=Span(bytes)))

@@ -38,7 +38,6 @@ from wgpu import (
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
     WGPUTextureFormat,
 )
-from wgpu import null_opaque
 from wgpu.buffer import Buffer
 from wgpu.device import Device
 from wgpu.command import CommandEncoder
@@ -217,32 +216,32 @@ fn ssao_blur(@builtin(global_invocation_id) id : vec3<u32>) {
 
 def _uniform_entry(binding: UInt32) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
+        WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def _texture_entry(binding: UInt32, sample_type: UInt32) -> WGPUBindGroupLayoutEntry:
     """A sampled 2D texture: sample_type 4 is depth, 3 unfilterable float."""
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), sample_type, UInt32(2), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
+        WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, sample_type, UInt32(2), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
 def _store_entry(binding: UInt32) -> WGPUBindGroupLayoutEntry:
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(2), WGPUTextureFormat.RGBA16Float, UInt32(2)),
+        None, binding, WGPUShaderStage.COMPUTE.value, UInt32(0),
+        WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(2), WGPUTextureFormat.RGBA16Float, UInt32(2)),
     )
 
 
@@ -367,22 +366,22 @@ struct Ssao(Movable):
             return
         if self.gen_key != res.gen:
             var zv = res.scene_depth_view.value().handle().raw
-            var u = WGPUBindGroupEntry(null_opaque(), 0, self.ubo.handle().raw, 0, UInt64(SSAO_FLOATS * 4), null_opaque(), null_opaque())
+            var u = WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(SSAO_FLOATS * 4), None, None)
             self.gen_group = device.create_bind_group(self.gen_layout, [
-                u, WGPUBindGroupEntry(null_opaque(), 1, null_opaque(), 0, UInt64(0), null_opaque(), zv),
-                WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), null_opaque(), self.raw_view.handle().raw),
+                u, WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, zv),
+                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle().raw),
             ], "ssao_gen")
             self.blur_group_a = device.create_bind_group(self.blur_layout, [
-                u, WGPUBindGroupEntry(null_opaque(), 1, null_opaque(), 0, UInt64(0), null_opaque(), zv),
-                WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), null_opaque(), self.raw_view.handle().raw),
-                WGPUBindGroupEntry(null_opaque(), 3, null_opaque(), 0, UInt64(0), null_opaque(), self.hist_a_view.handle().raw),
-                WGPUBindGroupEntry(null_opaque(), 4, null_opaque(), 0, UInt64(0), null_opaque(), self.hist_b_view.handle().raw),
+                u, WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, zv),
+                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle().raw),
+                WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, self.hist_a_view.handle().raw),
+                WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, self.hist_b_view.handle().raw),
             ], "ssao_blur_a")
             self.blur_group_b = device.create_bind_group(self.blur_layout, [
-                u, WGPUBindGroupEntry(null_opaque(), 1, null_opaque(), 0, UInt64(0), null_opaque(), zv),
-                WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), null_opaque(), self.raw_view.handle().raw),
-                WGPUBindGroupEntry(null_opaque(), 3, null_opaque(), 0, UInt64(0), null_opaque(), self.hist_b_view.handle().raw),
-                WGPUBindGroupEntry(null_opaque(), 4, null_opaque(), 0, UInt64(0), null_opaque(), self.hist_a_view.handle().raw),
+                u, WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, zv),
+                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle().raw),
+                WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, self.hist_b_view.handle().raw),
+                WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, self.hist_a_view.handle().raw),
             ], "ssao_blur_b")
             self.gen_key = res.gen
             self.valid = False

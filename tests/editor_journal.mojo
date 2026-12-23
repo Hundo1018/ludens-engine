@@ -185,7 +185,7 @@ def journal(mut c: Check) raises:
     _ = j.run[Standard](ed, "redo")
     c.ok(j.refused == 1 and len(j.lines) == 9, "refused and save lines are not journaled; 5 ticks are one line (" + String(len(j.lines)) + " lines, " + String(j.refused) + " refused)")
     c.ok(j.lines[3] == "tick 5" and j.lines[5] == "tick 3", "consecutive ticks sum; a seek splits them")
-    c.ok(j.export.find("body.") >= 0 or j.export.byte_length() > 100, "save puts the scene text in export (" + String(j.export.byte_length()) + " bytes)")
+    c.ok("body." in j.export or j.export.byte_length() > 100, "save puts the scene text in export (" + String(j.export.byte_length()) + " bytes)")
     var replay = demo()
     for l in j.script().split("\n"):
         line(replay, String(l))
@@ -322,13 +322,13 @@ def module(mut c: Check) raises:
     try:
         _ = m.run_command(ConsoleLine("add_sphere", bad^, 0, False))
     except e:
-        threw = String(e).find("add_sphere") >= 0
+        threw = "add_sphere" in String(e)
     c.ok(threw, "a refused console line raises with the reason (the console prints it)")
     _ = m.run_command(ConsoleLine("save", List[String](), 0, False))
     var exported = m.take_export()
     c.ok(exported.startswith("world.scene\n") and m.take_export().byte_length() == 0, "save hands the scene to the shell once as world.scene")
     var st = m.state()
-    c.ok(st.find('"journal":["move_body 2 1 5 0"]') >= 0 and st.find('"refused":1') >= 0, "state() carries the journal and the refused count")
+    c.ok('"journal":["move_body 2 1 5 0"]' in st and '"refused":1' in st, "state() carries the journal and the refused count")
     _ = m.run_command(ConsoleLine("undo", List[String](), 0, False))
     c.ok(m.hash() == h0, "undo through the console: the scene's hash")
 

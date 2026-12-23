@@ -56,7 +56,7 @@ def view_at(w: UInt32, h: UInt32, eye_x: Float64) -> View:
 def read(device: Device, mut cap: FrameCapture, tex: WGPUTextureHandle, w: UInt32, h: UInt32) raises -> List[UInt8]:
     var req = cap.capture(device, tex)
     req.wait()
-    var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(w))
     var out = List[UInt8]()
     for y in range(Int(h)):
@@ -268,9 +268,8 @@ def far_change(a: List[UInt8], b: List[UInt8], truth: List[UInt8], w: Int, h: In
 
 
 def write_rgba(path: String, px: List[UInt8]) raises:
-    var f = open(path, "w")
-    f.write_bytes(px)
-    f.close()
+    with open(path, "w") as f:
+        f.write_bytes(px)
 
 
 # ---- the ramp: a frame whose pixel (x, y) is (x, y, b) in levels, for the exhaustive LUT check

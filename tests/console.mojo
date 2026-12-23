@@ -297,7 +297,7 @@ def main() raises:
     _ = z3.zoom_to(135.0)
     z3.step(1.0 / 60.0)
     c.ok(z3.focal_mm == 135.0, "zoom_time 0 jumps in one step")
-    c.ok(z3.zoom_to(5000.0) == 400.0 and z3.zoom_to(0.0) == 10.0 and z3.jump_to(Float64.MAX) == 400.0, "the target is clamped to 10 .. 400 mm")
+    c.ok(z3.zoom_to(5000.0) == 400.0 and z3.zoom_to(0.0) == 10.0 and z3.jump_to(Float64.max) == 400.0, "the target is clamped to 10 .. 400 mm")
 
     var pz = PhotoMode()
     pz.enter(cam)

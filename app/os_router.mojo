@@ -21,7 +21,7 @@ its owner asks. A packet larger than `cap` given to `OsRouter(cap)` (default 4 M
 `oversized()`: the router reads into one buffer of its own, not the caller's.
 
 An `OsRouter` is a handle: a copy shares the queues, so the app gives the same router to every consumer."""
-from std.memory import alloc
+from std.memory import Layout, alloc
 from os import os_poll
 from platform.device import DEV_KIND_COUNT, DEV_KIND_FIRST, KIND_DEV_PERMISSION
 from platform.packets import (
@@ -89,12 +89,12 @@ struct _Inbox(Movable):
 
 
 struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
-    var _p: UnsafePointer[_Inbox, MutUntrackedOrigin]
+    var _p: Pointer[_Inbox, MutUnsafeUntrackedOrigin]
 
     def __init__(out self, cap: Int = ROUTER_CAP):
-        var p = alloc[_Inbox](1)
+        var p = alloc(Layout[_Inbox](length=1)).unsafe_leak()
         p.unsafe_write(_Inbox(cap))
-        self._p = UnsafePointer[_Inbox, MutUntrackedOrigin](unsafe_from_address=Int(p))
+        self._p = Pointer[_Inbox, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(p))
 
     def pump(self):
         """Move what the host has queued (at most 256 packets) into the owners' queues."""
