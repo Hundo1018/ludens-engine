@@ -115,7 +115,7 @@ from editor.sheet_words import dialogue_words, event_actions, event_conditions, 
 from editor.icon_lines import (
     IC_ADD, IC_BOX, IC_BRUSH, IC_BUG, IC_CAPSULE, IC_CHECK, IC_CHEVLEFT, IC_CHEVRIGHT, IC_CLOCK, IC_CLOSE, IC_COMMENT, IC_CURVE,
     IC_DELETE, IC_DICE, IC_DUP, IC_EVENT, IC_EYE, IC_EYEOFF, IC_GRAPH, IC_HELP, IC_IMAGE, IC_IMPORT, IC_LINK, IC_LIST, IC_LOCK,
-    IC_MARQUEE, IC_MINUS, IC_MORE, IC_OPEN, IC_PASTE, IC_PAUSE, IC_PILLAR, IC_PIN, IC_PLATFORM, IC_PLAY, IC_REDO, IC_SAVE, IC_SEARCH, IC_SELECT, IC_SLIDERS,
+    IC_MARQUEE, IC_MINUS, IC_MORE, IC_OPEN, IC_PASTE, IC_PAUSE, IC_PILLAR, IC_PLATFORM, IC_PLAY, IC_REDO, IC_SAVE, IC_SEARCH, IC_SELECT, IC_SLIDERS,
     IC_SPHERE, IC_STOP, IC_SWAP, IC_TABLE, IC_THROUGH, IC_UNDO, IC_WARN, IC_EXPORT, IC_TYPE, IC_UNLOCK,
 )
 from editor.skin import (
@@ -128,7 +128,6 @@ from ui.sdf_font import FontMetrics
 from ui.scroll import ScrollState
 from ui.scale import UiEnv
 
-comptime NO_VALUE = "—"  # where a number would stand: the selection's values differ, or it has none
 comptime STATIC_COLOR = Vec3(0.42, 0.44, 0.48, 0.0)
 comptime BODY_COLOR = Vec3(0.30, 0.55, 0.85, 0.0)
 comptime SELECTED_COLOR = Vec3(0.55, 0.75, 1.0, 0.0)  # mixed into a selected body's colour, SELECTED_MIX of it
@@ -385,8 +384,11 @@ def field_label(i: Int) -> String:
     return "角阻尼"
 
 
+comptime MATERIAL_VALUES = 6
+
+
 def material_label(i: Int) -> String:
-    """The values of a draw material, in the order of ADJ_RED .. ADJ_LAYER."""
+    """The name of value `i` (below MATERIAL_VALUES) of a draw material."""
     return ["紅", "綠", "藍", "粗糙度", "金屬度", "貼圖層"][i]
 
 
@@ -689,29 +691,6 @@ def _unquoted(text: String) -> String:
     return text
 
 
-def _shown(v: Float64) -> Float32:
-    """A linear colour channel as the screen shows it (gamma 2.2), for a swatch among the controls' colours."""
-    return Float32(max(v, 0.0) ** (1.0 / 2.2))
-
-
-# the 材質 group's buttons, in `mat_rects` and `state().ui.rects.material` (step 6b)
-comptime MAT_PREV = 0  # the previous material (none first)
-comptime MAT_NEXT = 1
-comptime MAT_NEW = 2  # a new pbr material for the selection
-comptime MAT_KIND = 3  # color -> uv -> triplanar -> pbr
-comptime MAT_COLOR_MINUS = 4  # r-, r+, g-, g+, b-, b+ at 4..9
-comptime MAT_ROUGH_MINUS = 10
-comptime MAT_METAL_MINUS = 12
-comptime MAT_LAYER_MINUS = 14
-comptime MAT_DELETE = 16
-comptime MAT_BUTTONS = 17
-comptime ADJ_RED = 10  # after the ten fields: the material's red, green, blue,
-comptime ADJ_ROUGH = 13
-comptime ADJ_METAL = 14
-comptime ADJ_LAYER = 15
-comptime ADJ_COUNT = 16
-
-
 def _rect(r: Rect) -> String:
     return "[" + String(r.x) + "," + String(r.y) + "," + String(r.w) + "," + String(r.h) + "]"
 
@@ -840,18 +819,9 @@ struct EditorMode(GameMode):
     var box_y0: Float32
     var box_x1: Float32
     var box_y1: Float32
-    var nudge_step: Float64  # the step of x, y, z and mass (1, 0.5 or 0.1); the material fields step by 0.05
-    var props_scroll: ScrollState
-    var adjust: Int  # which value the - and + of the bar change (ADJ_*): a field's index, or a material value
-    var fine_step: Float64  # the step of friction, elasticity, damping, colour, roughness (0.1, 0.05 or 0.01)
     var asset_adjust: Int  # an asset's page: 0 the triangle budget, 1 the active edge angle
-    var step_rects: List[Rect]  # the three 步距 buttons as last drawn (window pixels)
-    var field_rects: List[Rect]  # per field two: the bar's − and + when it is the chosen field (種類: 靜態 and 動態), else empty
-    var pin_rects: List[Rect]  # per value (ADJ_*): its cell; a tap chooses it, and pins it while playing (not mass)
     var drawn: DrawList  # the controls as the last `Ui` frame drew them
     var clicks: List[String]  # what the controls did, for state() (the last GESTURE_LOG)
-    var page_panel_on: Bool  # the page draws the 屬性 tab's content (page_panel)
-    var pinned: List[Bool]  # FIELD_COUNT: fields pinned in 屬性 (the ones - and + change while playing)
     var scrubbing: Bool  # a finger (or the mouse) holds the timeline: no `tick` while it does
     var scrub_key: Int  # the drag key of the current scrub: its `seek` lines are one journal line
     var mouse_was_down: Bool
@@ -889,7 +859,6 @@ struct EditorMode(GameMode):
     var aview: AssetView  # the open asset's lines and dots, made when its artifact or settings change
     var asset_rects: List[Rect]  # the list's rows as last drawn
     var asset_buttons: List[Rect]  # 匯入 (list) or 返回, 移除, 預設 and the settings' - and + (page), as last drawn
-    var mat_rects: List[Rect]  # the 材質 group's MAT_BUTTONS buttons (MAT_PREV ... MAT_DELETE), zero when not drawn
     var curve_sel: Int  # the chosen control point, -1 none
     var curve_drag: Int  # the point a finger is dragging, -1 none
     var curve_drag_key: Int  # names the drag so two drags of one point are two undo steps
@@ -1044,20 +1013,9 @@ struct EditorMode(GameMode):
         self.box_y0 = 0
         self.box_x1 = 0
         self.box_y1 = 0
-        self.nudge_step = 0.5
-        self.adjust = 0
-        self.fine_step = 0.05
         self.asset_adjust = 0
-        self.props_scroll = ScrollState()
-        self.step_rects = List[Rect]()
-        self.field_rects = List[Rect]()
-        self.pin_rects = List[Rect]()
         self.drawn = DrawList()
         self.clicks = List[String]()
-        self.page_panel_on = False
-        self.pinned = List[Bool]()
-        for _ in range(FIELD_COUNT):
-            self.pinned.append(False)
         self.scrubbing = False
         self.scrub_key = 0
         self.mouse_was_down = False
@@ -1194,7 +1152,6 @@ struct EditorMode(GameMode):
         self.aview = AssetView()
         self.asset_rects = List[Rect]()
         self.asset_buttons = List[Rect]()
-        self.mat_rects = List[Rect]()
         self.curve_rects = List[Rect]()
         self.curve_dots = List[Rect]()
         if self.ed.base_text.byte_length() == 0:  # the scene the editor starts from is the first thing a draft can be merged against
@@ -2021,8 +1978,6 @@ struct EditorMode(GameMode):
 
     def _controls(mut self, s: PointerSample) raises:
         """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
-        self.step_rects = List[Rect]()  # drawn again below when the 屬性 tab shows
-        self.mat_rects = List[Rect]()
         self.graph_rows = List[Rect]()
         self.graph_buttons = List[Rect]()
         self.sheet_rows = List[Rect]()
@@ -2036,8 +1991,6 @@ struct EditorMode(GameMode):
         self.text_row_drawn = False
         self.curve_rects = List[Rect]()
         self.curve_dots = List[Rect]()
-        self.field_rects = List[Rect]()
-        self.pin_rects = List[Rect]()
         self.heat_rects = List[Rect]()
         self.check_rows = List[Rect]()
         self.check_buttons = List[Rect]()
@@ -2062,6 +2015,10 @@ struct EditorMode(GameMode):
             self._keep_overlay()
             return
         self._selection_marks(lay)
+        if self.box_on:  # in the scene, so under the bars and the panel, whichever of them the page draws
+            var bx = Rect(min(self.box_x0, self.box_x1), min(self.box_y0, self.box_y1), abs(self.box_x1 - self.box_x0), abs(self.box_y1 - self.box_y0))
+            self.ui.list.fill(bx, Color(1.0, 0.58, 0.12, 0.15))
+            self.ui.list.stroke(bx, Color(1.0, 0.58, 0.12, 1.0), 2 * k)
         self.rail_hit = -1
         var own = self._page_rail()  # a page of its own (事件表, 對話, 節點圖) replaces the three tools
         var bare = self.ed.playing and len(own) == 0  # play: the scene takes the window, the rail is only 停止
@@ -2146,10 +2103,6 @@ struct EditorMode(GameMode):
             self._strip(lay)
         if lay.panel.w > 0:
             self._panel(lay)
-        if self.box_on:
-            var bx = Rect(min(self.box_x0, self.box_x1), min(self.box_y0, self.box_y1), abs(self.box_x1 - self.box_x0), abs(self.box_y1 - self.box_y0))
-            self.ui.list.fill(bx, Color(1.0, 0.58, 0.12, 0.15))
-            self.ui.list.stroke(bx, Color(1.0, 0.58, 0.12, 1.0), 2 * k)
         if lay.timeline.w > 0 and self.ed.playing:
             self._timeline(lay)
         self._notes(lay)
@@ -2335,10 +2288,6 @@ struct EditorMode(GameMode):
         var d = 9 * k
         self.ui.list.image(Rect(x0 - d / 2, y0 - d / 2, d, d), DISC, ink)
         self.ui.list.image(Rect(x1 - d / 2, y1 - d / 2, d, d), DISC, ink)
-
-    def _stepper_rects(self, r: Rect) -> Tuple[Rect, Rect]:
-        var bw = TARGET_DP * self.skin.k
-        return (Rect(r.x, r.y, bw, r.h), Rect(r.x + r.w - bw, r.y, bw, r.h))
 
     def _icon_button(mut self, r: Rect, icon: Int, ink: Color = MUTED, enabled: Bool = True) -> Bool:
         """A button that is only an icon, for the end of a row."""
@@ -2799,8 +2748,7 @@ struct EditorMode(GameMode):
             if len(self.ed.selection) == 0:
                 self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有選取", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
                 return
-            if not self._page_props():  # else the page draws it (page_panel)
-                self._props(lay)
+            # the page draws the content (page_panel)
         elif self.tab == Tab.assets:
             self._assets(lay)
         elif self.tab == Tab.entities:
@@ -2840,68 +2788,6 @@ struct EditorMode(GameMode):
                     self._log_click("list " + String(h))
             self.ui.end_scroll()
 
-    def _props(mut self, lay: A2Layout) raises:
-        """The selection's values as cells, three to a row: x y z in one row, then 種類 and mass, the physics material and the
-        draw material. A tap on a cell chooses it (blue border). One bar under them changes the chosen value: -, its name
-        and number, +, the step. So the page has one - and one +, not a pair per value. While playing a tap also pins the
-        value: only pinned ones change."""
-        var k = lay.k
-        var c = lay.content
-        var row = (ROW_DP + GRID_DP) * k  # 56 dp targets that make one grid
-        var n_sel = len(self.ed.selection)
-        var lo = List[Float64]()
-        var hi = List[Float64]()
-        var any_static = self._field_ranges(lo, hi)
-        self.step_rects = List[Rect]()
-        self.field_rects = List[Rect](length=2 * FIELD_COUNT, fill=Rect(0, 0, 0, 0))
-        self.pin_rects = List[Rect](length=ADJ_COUNT, fill=Rect(0, 0, 0, 0))
-        self.mat_rects = List[Rect](length=MAT_BUTTONS, fill=Rect(0, 0, 0, 0))
-        var has_material = self._selected_material() >= 0
-        if (self.adjust >= ADJ_RED and not has_material) or (self.adjust == 4 and any_static):
-            self.adjust = 0  # that value went away with the selection
-        var bar = Rect(c.x, c.y + c.h - 64 * k, c.w, 64 * k)
-        var area = self._page(lay)
-        area.h = max(bar.y - area.y, Float32(0))
-        var content = (8 + 28 + 2 * HEAD_DP + 70 + 6) * k + Float32(7 if has_material else 5) * row
-        var y = self.ui.begin_scroll(area, self.props_scroll, content) + 8 * k
-        var last = self.ed.selection[n_sel - 1]
-        var title = body_name(body_record(self.ed.world, last).kind, last) if n_sel == 1 else "已選 " + String(n_sel) + " 個"
-        self.ui.text_in(Rect(c.x + 2 * k, y, c.w - 4 * k, 24 * k), title, TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
-        y += 28 * k
-        var gap = GRID_DP * k
-        var cw = (c.w - 2 * gap) / 3
-        var h = ROW_DP * k
-        # x y z | 種類, mass | friction, elasticity, gravity | linear and angular damping
-        for i in range(FIELD_COUNT):
-            var col = i if i < 3 else (0 if i == 3 else (2 if i == 4 else (i - 5) % 3))
-            if col == 0 and i > 0:
-                y += row
-            if i == 5:
-                y = self._group(c, y, field_group(i))
-            var same = lo[i] == hi[i]
-            var cell = Rect(c.x + Float32(col) * (cw + gap), y, cw, h)
-            if i == 3:  # 種類: 靜態 / 動態, neither marked when mixed
-                var both = Rect(c.x, y, 2 * cw + gap, h)
-                self._track(both, 2)
-                for j in range(2):
-                    var r = self._part(both, j, 2)
-                    self.field_rects[2 * i + j] = r
-                    var on = same and ((j == 0) == (lo[i] == 1.0))
-                    if self.ui.face(r, "靜態" if j == 0 else "動態", segment_look(self.skin, on), not self.ed.playing):
-                        self.ed.request("set_body static " + ("1" if j == 0 else "0"))
-                        self._log_click("set static " + ("1" if j == 0 else "0"))
-                continue
-            if i == 4 and any_static:  # a static body has no mass
-                var look = cell_look(self.skin, field_label(i))
-                look.ink = MUTED
-                _ = self.ui.face(cell, NO_VALUE, look, False)
-                continue
-            self._value_cell(cell, i, field_label(i), _fixed(lo[i]) if same else String(NO_VALUE), i != 4 and self.pinned[i])
-        y += row
-        y = self._material_group(lay, y)
-        self.ui.end_scroll()
-        self._adjust_bar(bar, lo, hi)
-
     def _field_ranges(self, mut lo: List[Float64], mut hi: List[Float64]) raises -> Bool:
         """One pass over the selection: every field's range into `lo` and `hi`, and whether a body is static. A friction
         nobody set reads as the world's default."""
@@ -2924,14 +2810,13 @@ struct EditorMode(GameMode):
         return any_static
 
     def _page_props(self) -> Bool:
-        """The 屬性 tab is up with something selected and nothing drawn over it: the page may draw its content."""
-        return self.page_panel_on and self.panel_open and self.page == Page.tabs and self.tab == Tab.props and self.pop == Popup.closed and len(self.ed.selection) > 0 and self.layout.panel.w > 0
+        """The 屬性 tab is up with something selected: the page draws its content."""
+        return self.panel_open and self.page == Page.tabs and self.tab == Tab.props and len(self.ed.selection) > 0 and self.layout.panel.w > 0
 
-    def page_panel(mut self, on: Bool) raises -> String:
-        """The 屬性 tab's content for a page that draws it in HTML (editor/web/panel.mjs): where it goes in window pixels
-        (`under`: how much of its lower end stays empty), the selection's fields with their ranges and limits, and its
-        material. "" while the tab is not up."""
-        self.page_panel_on = on
+    def page_panel(self) raises -> String:
+        """The 屬性 tab's content, which the page draws in HTML (editor/web/panel.mjs): where it goes in window pixels
+        (`under`: how much of its lower end stays empty; `cover`: a menu open over it), the selection's fields with their
+        ranges and limits, and its material. "" while the tab is not up."""
         if not self._page_props():
             return String()
         var last = Int64(-1)
@@ -2946,6 +2831,7 @@ struct EditorMode(GameMode):
         var hi = List[Float64]()
         var any_static = self._field_ranges(lo, hi)
         var out = String('{"rect":') + _rect(self._page(self.layout)) + String(',"under":') + String(self._under(self.layout))
+        out += String(',"cover":') + (_rect(self.popup) if self.popup.w > 0 else String("null"))
         out += String(',"k":') + String(self.layout.k) + String(',"text":') + String(self.env.text_scale)
         out += String(',"count":') + String(n) + String(',"title":') + _json(body_name(body_record(self.ed.world, last).kind, last))
         out += String(',"playing":') + ("true" if self.ed.playing else "false") + String(',"static":') + ("true" if any_static else "false") + String(',"fields":[')
@@ -2965,35 +2851,10 @@ struct EditorMode(GameMode):
                     users += 1
             out += String(',"users":') + String(users) + String(',"kind":') + _json(material_kind_label(d.kind)) + String(',"next_kind":"') + kind_name(next_kind(d.kind))
             out += String('","labels":[')
-            for i in range(ADJ_COUNT - ADJ_RED):
+            for i in range(MATERIAL_VALUES):
                 out += ("," if i > 0 else "") + _json(material_label(i))
             out += String('],"values":[') + String(d.r) + "," + String(d.g) + "," + String(d.b) + "," + String(d.roughness) + "," + String(d.metallic) + "," + String(d.layer) + "]"
         return out + "}}"
-
-    def _value_cell(mut self, r: Rect, which: Int, caption: String, text: String, pinned: Bool) raises:
-        """One value: its name over it. A tap chooses it for the bar; while playing it also pins it (the pin in its corner
-        turns blue), and a tap on the chosen one lets it go."""
-        self.pin_rects[which] = r
-        var k = self.skin.k
-        var pins = self.ed.playing and which < FIELD_COUNT and which != 4
-        var look = cell_look(self.skin, caption)
-        look.note_ink = axis_ink(which)
-        if self.adjust == which:
-            look.edge = BLUE
-            look.edge_px = 2 * k
-            look.fill = SURF3
-        var hit = self.ui.face(r, text, look)
-        if pins:
-            var px = 14 * k
-            self.ui.list.image(Rect(r.x + r.w - px - 7 * k, r.y + 7 * k, px, px), icon_id(IC_PIN, px), BLUE if pinned else MUTED)
-        if hit:
-            var chosen = self.adjust == which
-            self.adjust = which
-            if pins:
-                self.pinned[which] = not self.pinned[which] if chosen else True
-                self._log_click(("pin " if self.pinned[which] else "unpin ") + field_key(which))
-            else:
-                self._log_click("adjust " + String(which))
 
     def _selected_material(self) -> Int:
         """The material every selected body has: its index, -1 none, -2 mixed, -3 nothing alive is selected."""
@@ -3030,162 +2891,6 @@ struct EditorMode(GameMode):
         if step_w > 0 and self.ui.face(at, step, cell_look(self.skin, "步距")):
             way = 2
         return (way, minus, plus, at)
-
-    def _adjust_bar(mut self, r: Rect, lo: List[Float64], hi: List[Float64]) raises:
-        """The property page's bar, for the chosen value."""
-        var a = self.adjust
-        var low = 0.0  # the chosen value's range over the selection, and what it may be
-        var high = 0.0
-        var least = 0.0
-        var most = 1.0
-        var can = not self.ed.playing
-        var coarse = a <= 4
-        if a < FIELD_COUNT:
-            low = lo[a]
-            high = hi[a]
-            least = field_low(a) + (1e-6 if a == 4 else 0.0)
-            most = field_high(a)
-            can = can or (a != 4 and self.pinned[a])
-        else:
-            ref d = self.ed.materials.defs[self._selected_material()]
-            low = d.r if a == ADJ_RED else (d.g if a == ADJ_RED + 1 else (d.b if a == ADJ_RED + 2 else (d.roughness if a == ADJ_ROUGH else (d.metallic if a == ADJ_METAL else Float64(d.layer)))))
-            high = low
-            if a == ADJ_LAYER:
-                most = Float64(MAX_LAYER)
-        var steps = [1.0, 0.5, 0.1] if coarse else [0.1, 0.05, 0.01]
-        var step = self.nudge_step if coarse else self.fine_step
-        if a == ADJ_LAYER:
-            step = 1.0
-        var clamps = a >= FIELD_COUNT  # a material value stops at its end; a body field's last step must fit whole
-        var low_ok = low > least + 1e-9 if clamps else low - step >= least - 1e-9
-        var high_ok = high < most - 1e-9 if clamps else high + step <= most + 1e-9
-        var name = field_label(a) if a < FIELD_COUNT else material_label(a - ADJ_RED)
-        var value = String(NO_VALUE) if low != high else (String(Int(low)) if a == ADJ_LAYER else _fixed(low))
-        var bar = self._bar(r, name, value, String() if a == ADJ_LAYER else real_text(step), can and low_ok, can and high_ok, axis_ink(a))
-        var minus = bar[1]
-        var plus = bar[2]
-        if a != ADJ_LAYER:
-            self.step_rects.append(bar[3])
-        var way = bar[0]
-        if way == 2:  # the next step
-            var j = 0
-            while j < 2 and steps[j] != step:
-                j += 1
-            if coarse:
-                self.nudge_step = steps[(j + 1) % 3]
-            else:
-                self.fine_step = steps[(j + 1) % 3]
-            self._log_click("step " + real_text(steps[(j + 1) % 3]))
-            way = 0
-        if a < FIELD_COUNT:
-            self.field_rects[2 * a] = minus
-            self.field_rects[2 * a + 1] = plus
-            if way != 0:
-                self.ed.request("nudge_body " + field_key(a) + " " + _fixed(step * Float64(way)))
-                self._log_click("nudge " + field_key(a) + (" +" if way > 0 else " -"))
-            return
-        self.mat_rects[MAT_COLOR_MINUS + 2 * (a - ADJ_RED)] = minus
-        self.mat_rects[MAT_COLOR_MINUS + 2 * (a - ADJ_RED) + 1] = plus
-        if way == 0:
-            return
-        var d = self.ed.materials.defs[self._selected_material()].copy()
-        var v = min(max(low + step * Float64(way), least), most)
-        var sign = "+" if way > 0 else "-"
-        if a < ADJ_ROUGH:
-            var w = [d.r, d.g, d.b]
-            w[a - ADJ_RED] = v
-            self.ed.request("material_set " + d.name + " color " + _fixed(w[0]) + " " + _fixed(w[1]) + " " + _fixed(w[2]))
-            self._log_click("material color " + sign)
-        elif a == ADJ_LAYER:
-            self.ed.request("material_set " + d.name + " layer " + String(Int(v)))
-            self._log_click("material layer " + sign)
-        else:
-            var key = "roughness" if a == ADJ_ROUGH else "metallic"
-            self.ed.request("material_set " + d.name + " " + key + " " + _fixed(v))
-            self._log_click("material " + key + " " + sign)
-
-    def _mat_button(mut self, r: Rect, idx: Int, label: String, enabled: Bool, icon: Int) raises -> Bool:
-        self.mat_rects[idx] = r
-        var look = button_look(self.skin, icon)
-        if idx == MAT_DELETE:
-            look.ink = RED
-        return self.ui.face(r, label, look, enabled)
-
-    def _material_group(mut self, lay: A2Layout, y0: Float32) raises -> Float32:
-        """The selection's draw material (step 6b): < name > steps through none and every material for all of the
-        selection (one `body_material` line), 新增 makes a pbr material for it, and when the selection shares one
-        material its kind, colour, roughness, metallic and texture layer, which every body using it shows."""
-        var k = lay.k
-        var c = lay.content
-        var row = (ROW_DP + GRID_DP) * k  # as `_props`
-        var bw = TARGET_DP * k
-        var y = y0
-        var can = not self.ed.playing
-        # which material the selection has: one index, -1 none, -2 mixed
-        var at = self._selected_material()
-        var handles = String(" selection")  # the journaled selection: a box selection does not fit one line of handles
-        if at == -3:
-            return y
-        y = self._group(c, y, "材質")
-        var n = len(self.ed.materials.defs)
-        var name = String(NO_VALUE) if at == -2 else ("無" if at < 0 else self.ed.materials.defs[at].name)
-        var cur = at if at >= -1 else -1
-        var users = 0
-        if at >= 0:
-            for e in self.ed.materials.uses.items():
-                if e.value == name and self.ed.world.is_alive(e.key):
-                    users += 1
-        var line = Rect(c.x, y, c.w, bw)
-        var ends = self._stepper_rects(line)
-        self.mat_rects[MAT_PREV] = ends[0]
-        self.mat_rects[MAT_NEXT] = ends[1]
-        if self.ui.face(ends[0], "", button_look(self.skin, IC_CHEVLEFT, in_grid=True), can and n > 0):
-            var to = cur - 1 if cur > -1 else n - 1
-            self.ed.request("body_material " + ("none" if to < 0 else self.ed.materials.defs[to].name) + handles)
-            self._log_click("material <")
-        var gap = GRID_DP * k
-        var cell = Rect(line.x + bw + gap, y, line.w - 2 * (bw + gap), bw)
-        _ = self.ui.face(cell, name, cell_look(self.skin, "名稱"))
-        if at >= 0:  # its colour, and how many bodies show it when more than one does
-            ref m = self.ed.materials.defs[at]
-            var dot = Rect(cell.x + cell.w - 40 * k, y + 14 * k, 28 * k, 28 * k)
-            if users > 1:
-                self.ui.text_in(Rect(cell.x + cell.w / 2, y, dot.x - 8 * k - cell.x - cell.w / 2, bw), "×" + String(users), TEXT_SMALL * self.skin.t, MUTED, TextAlign.right)
-            self.ui.list.fill(Rect(dot.x - k, dot.y - k, dot.w + 2 * k, dot.h + 2 * k), MUTED)
-            self.ui.list.fill(dot, Color(_shown(m.r), _shown(m.g), _shown(m.b), 1))
-        if self.ui.face(ends[1], "", button_look(self.skin, IC_CHEVRIGHT, in_grid=True), can and n > 0):
-            var to = cur + 1 if cur + 1 < n else -1
-            self.ed.request("body_material " + ("none" if to < 0 else self.ed.materials.defs[to].name) + handles)
-            self._log_click("material >")
-        y += row
-        var free = String("mat1")
-        for j in range(1, MAX_MATERIALS + 2):
-            free = "mat" + String(j)
-            if self.ed.materials.find(free) < 0:
-                break
-        # what makes, changes and deletes the material: buttons, apart from the values over and under them
-        y += 6 * k
-        var apart = BUTTON_GAP_DP * k
-        var q = (c.w - 2 * apart) / 3
-        if self._mat_button(Rect(c.x, y, c.w if at < 0 else q, bw), MAT_NEW, "新增", can and n < MAX_MATERIALS, IC_ADD):
-            self.ed.request("material_new " + free + " pbr" + handles)
-            self._log_click("material new")
-        if at < 0:
-            return y + bw + 8 * k
-        var d = self.ed.materials.defs[at].copy()
-        if self._mat_button(Rect(c.x + q + apart, y, q, bw), MAT_KIND, material_kind_label(d.kind), can, IC_SWAP):
-            self.ed.request("material_set " + d.name + " kind " + kind_name(next_kind(d.kind)))
-            self._log_click("material kind")
-        if self._mat_button(Rect(c.x + 2 * (q + apart), y, q, bw), MAT_DELETE, "刪除", can, IC_DELETE):
-            self.ed.request("material_delete " + d.name)
-            self._log_click("material delete")
-        y += bw + 8 * k
-        var cw = (c.w - 2 * gap) / 3
-        var values = [_fixed(d.r), _fixed(d.g), _fixed(d.b), _fixed(d.roughness), _fixed(d.metallic), String(d.layer)]
-        for i in range(6):
-            var cell = Rect(c.x + Float32(i % 3) * (cw + gap), y + Float32(i // 3) * row, cw, bw)
-            self._value_cell(cell, ADJ_RED + i, material_label(i), values[i], False)
-        return y + 2 * row
 
     def _all_selected(self, bodies: List[Int64]) -> Bool:
         if len(bodies) == 0 or len(bodies) != len(self.ed.selection):
@@ -5757,7 +5462,7 @@ struct EditorMode(GameMode):
         out += String(',"filter":[')
         for i in range(FILTER_COUNT):
             out += ("," if i > 0 else "") + String(self.filter[i].code())
-        out += String('],"step":') + String(self.nudge_step) + String(',"box":') + ("true" if self.box_on else "false")
+        out += String('],"box":') + ("true" if self.box_on else "false")
         out += String(',"clipboard":') + String(self.clipboard) + String(',"pop":') + String(self.pop.code()) + String(',"menu":[')
         for i in range(len(self.menu_labels) if self.popup.w > 0 else 0):
             out += ("," if i > 0 else "") + "[" + _json(self.menu_labels[i]) + "," + _rect(self.menu_rects[i]) + "]"
@@ -5799,11 +5504,10 @@ struct EditorMode(GameMode):
         out += String(',"strip":') + _rects(lay.strip_buttons) + String(',"tabs":') + _rects(lay.tabs)
         out += String(',"close":') + _rect(lay.close) + String(',"panel":') + _rect(lay.panel)
         out += String(',"scene":') + _rect(lay.scene) + String(',"popup":') + _rect(self.popup)
-        out += String(',"step":') + _rects(self.step_rects) + String(',"fields":') + _rects(self.field_rects)
-        out += String(',"pins":') + _rects(self.pin_rects) + String(',"timeline":') + _rect(lay.timeline)
+        out += String(',"timeline":') + _rect(lay.timeline)
         out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
         out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
-        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"graph_rows":') + _rects(self.graph_rows) + String(',"graph_buttons":') + _rects(self.graph_buttons) + String(',"sheet_rows":') + _rects(self.sheet_rows) + String(',"sheet_buttons":') + _rects(self.sheet_buttons) + String(',"filter":') + _rects(self.filter_rects) + String(',"sheet_fields":') + _rects(self.field_cells) + String(',"line_buttons":') + _rects(self.line_buttons) + String(',"check_rows":') + _rects(self.check_rows) + String(',"check_buttons":') + _rects(self.check_buttons) + String(',"table_rows":') + _rects(self.table_rows) + String(',"table_buttons":') + _rects(self.table_buttons) + String(',"text":') + _rects(self.text_rects) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"material":') + _rects(self.mat_rects) + String(',"merge":') + _rects(self.merge_rects) + String('}')
+        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"graph_rows":') + _rects(self.graph_rows) + String(',"graph_buttons":') + _rects(self.graph_buttons) + String(',"sheet_rows":') + _rects(self.sheet_rows) + String(',"sheet_buttons":') + _rects(self.sheet_buttons) + String(',"filter":') + _rects(self.filter_rects) + String(',"sheet_fields":') + _rects(self.field_cells) + String(',"line_buttons":') + _rects(self.line_buttons) + String(',"check_rows":') + _rects(self.check_rows) + String(',"check_buttons":') + _rects(self.check_buttons) + String(',"table_rows":') + _rects(self.table_rows) + String(',"table_buttons":') + _rects(self.table_buttons) + String(',"text":') + _rects(self.text_rects) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"merge":') + _rects(self.merge_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + _json(self.clicks[i])

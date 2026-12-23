@@ -301,10 +301,13 @@ async function boot(canvas: HTMLCanvasElement) {
     else console.error(`scenefile ${sceneFile}: HTTP ${r.status}`);
   }
   (window as any).game = game;
-  // ?panel=html: the game's side panel is drawn by the page's panel.mjs (GameMode.page_panel; the editor's editor/web/panel.mjs)
-  if (gameMode && params.get("panel") === "html") {
-    const url = "./panel.mjs"; // only the builds of a game that has one ship it
-    import(url).then((m) => Object.defineProperty(stats, "panel", { value: m.mountPanel({ game, canvas }), enumerable: false, configurable: true }), (e) => console.error("panel.mjs:", e));
+  // a game with a panel the page draws (GameMode.page_panel; the editor's editor/web/panel.mjs) names its script in index.html
+  const panelScript = (document.getElementById("page-panel") as HTMLLinkElement | null)?.href;
+  const panel = panelScript ? (await import(panelScript)).mountPanel({ game, canvas }) as { poll(): void } : null;
+  if (panel) {
+    const step = game.step;
+    game.step = (n?: number, draw?: boolean) => { const h = step(n, draw); panel.poll(); return h; }; // ?manual, an attached peer
+    Object.defineProperty(stats, "panel", { value: panel, enumerable: false });
   }
   // ?attach=URL, the relay WebSocket URL (#13): answer session lines from `ludens relay` (scripts/attach_relay.py, docs/debug-tools.md). A peer
   // that steps the game itself sends `pause` first; the animation loop then leaves the game alone until `resume` or `quit`.
@@ -338,7 +341,7 @@ async function boot(canvas: HTMLCanvasElement) {
     return { width: w, height: h, pitch, format: x.app_format(app), clear: ref, other };
   };
   for (const [k, v] of Object.entries({ app, x, rt, capturePixels })) Object.defineProperty(stats, k, { value: v, enumerable: false });
-  return { rt, x, app, crash: osHost?.crash };
+  return { rt, x, app, panel, crash: osHost?.crash };
 }
 
 const MANUAL = params.has("manual");
@@ -435,11 +438,13 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     canvas.addEventListener("pointerup", finger(0));
     canvas.addEventListener("pointercancel", finger(3));
   }
-  canvas.addEventListener("pointermove", (e) => {
+  const moved = (e: PointerEvent) => {
     if (isTouch(e)) return; // the virtual pad (or the raw-touch listeners above) has it
     vx = cx(e); vy = cy(e);
     send(EV.CURSOR_POS, 0, 0, mods(e), vx, vy, inputMs(e.timeStamp));
-  });
+  };
+  canvas.addEventListener("pointermove", moved);
+  canvas.addEventListener("pointerleave", moved); // where it went (a panel the page draws, another window), or what it left stays lit
   canvas.addEventListener("pointerdown", (e) => {
     if (isTouch(e)) return;
     canvas.setPointerCapture(e.pointerId); // a drag that leaves the canvas still ends here, not through blur's releaseAll
@@ -591,7 +596,7 @@ function endSplash(fill: boolean) {
   };
   splash.addEventListener("click", async () => {
     first = false;
-    // the whole page, not the canvas: the page's own panels (?panel=html) are beside it
+    // the whole page, not the canvas: a panel the page draws is beside it
     try { await root.requestFullscreen({ navigationUI: "hide" }); } catch { refused = true; }
     update();
     try { await (screen.orientation as any).lock("landscape"); } catch { /* not in this browser: the program asks for the turn */ }
@@ -613,7 +618,7 @@ async function main() {
     showUnsupported(why);
     return;
   }
-  const { rt, x, app, crash } = await boot(canvas);
+  const { rt, x, app, panel, crash } = await boot(canvas);
   // #215 display settings: a browser can go fullscreen, draw the canvas at a lower resolution and skip refreshes; it has no
   // borderless window and requestAnimationFrame is always synchronised to the display (game/display.mojo DISPLAY_CAP_*)
   x.app_display_caps(app, (document.fullscreenEnabled ? 1 : 0) | 4 | 16);
@@ -733,6 +738,7 @@ async function main() {
       const r = x.app_frame(app, dt);
       inputWindowStart = now; // events from here on are the next frame's
       if (r < 0) throw new Error("app_frame returned " + r);
+      panel?.poll();
       takeExport();
       takePhoto();
       if (r === 1) {
@@ -1226,4 +1232,8 @@ function selftestRecord(x: AppExports, rt: any, app: bigint) {
     } catch (e) { clearInterval(timer); report(false, "FAIL: " + e); }
   }, 250);
 }
-main().catch((e) => { stats.error = String(e); document.getElementById("splash")?.classList.add("gone"); });
+main().catch((e) => { // the start screen stays and says why
+  stats.error = String(e);
+  const text = document.getElementById("splash-text");
+  if (text) text.textContent = stats.error;
+});

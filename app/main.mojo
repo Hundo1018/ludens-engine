@@ -107,6 +107,8 @@ comptime MODE_GAME = 1  # the game (App.M)
 # the mesh_id of the first packed mesh (app_load_mesh): a renderer's static meshes 0 and 1 are its unit cube and sphere
 # (app/render3d.mojo), so packed mesh k is 2 + k in the game's and in the photo renderer alike
 comptime LOADED_MESH_BASE = 2
+comptime CONSOLE_TEXT = Float32(15)  # the console's letters and its lines, in pixels
+comptime CONSOLE_LINE = CONSOLE_TEXT * 1.4
 
 
 def register_meshes[P: RenderPass, F: PostEffect, A: AuxTarget](mut r: SceneRendererOf[P, F, A], meshes: List[LMesh]) raises:
@@ -1147,15 +1149,26 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             # kept in a field: a load whose value is unused may be removed by the optimizer, and with it the trap
             self.crash_sink = Int(_crash_now(CRASH_ADDRESS + UInt64(self.game_frames & 1)))
 
+    def _console_height(self) -> Float32:
+        """How much of the window's top the console covers, in pixels; 0 while it is closed."""
+        return CONSOLE_LINE * Float32(len(self.console.lines) + 1) + 12 if self.console.open else Float32(0)
+
+    def page_panel(self, game: String) -> String:
+        """What the page draws over the canvas: `game` (GameMode.page_panel) and how much of the window's top the console
+        covers. "" when there is nothing to draw, and under a screen of the shell's own, which the page's HTML would hide."""
+        if not game or self.photo.active or self.licenses.is_open or self.consent.is_open:
+            return String()
+        return String('{"above":') + String(self._console_height()) + ',"panel":' + game + "}"
+
     def _console_list(self, width: Float32) -> DrawList:
         """The console panel: its last lines and the line being typed, across the top of the frame."""
         var dl = DrawList()
         comptime if CONSOLE_BUILT:
             if self.console.open:
-                var size = Float32(15)
-                var lh = size * 1.4
+                var size = CONSOLE_TEXT
+                var lh = CONSOLE_LINE
                 var n = len(self.console.lines)
-                dl.fill(Rect(0, 0, width, lh * Float32(n + 1) + 12), Color(0.02, 0.03, 0.05, 0.88))
+                dl.fill(Rect(0, 0, width, self._console_height()), Color(0.02, 0.03, 0.05, 0.88))
                 for i in range(n):
                     dl.text(Rect(8, 6 + lh * Float32(i), width - 16, lh), self.console.lines[i], Color(0.85, 0.9, 1.0, 1.0), size)
                 dl.text(Rect(8, 6 + lh * Float32(n), width - 16, lh), "] " + self.console.edit + "_", Color(1.0, 1.0, 0.6, 1.0), size)
@@ -2180,14 +2193,14 @@ def app_state(app: UInt64) abi("C") -> Int32:
 
 
 @export
-def app_page_panel(app: UInt64, on: Int32) abi("C") -> Int32:
-    """The panel the page draws itself (GameMode.page_panel; `?panel=html`), as JSON in the text buffer: returns its byte length,
-    0 = nothing to draw now, -1 = no game or the game failed. `on` = 0 hands the panel back to the game."""
+def app_page_panel(app: UInt64) abi("C") -> Int32:
+    """The panel the page draws itself, as JSON in the text buffer: `{"above":<px of the window's top under the console>,
+    "panel":<GameMode.page_panel>}`. Returns its byte length, 0 = nothing to draw now, -1 = no game or the game failed."""
     var a = _app(app)
     if not a[].game:
         return -1
     try:
-        a[].out_text = a[].game.value().page_panel(on != 0)
+        a[].out_text = a[].page_panel(a[].game.value().page_panel())
     except e:
         print("page panel:", e)
         return -1
