@@ -10,7 +10,7 @@
 //           least 48 dp, inside the panel and on no other; no name or number is cut. Corners, gaps and texts are those of the
 //           module's own pages (editor/skin.mojo)
 //   hands   a menu over the panel, fingers that roll, scroll or come in twos, Ctrl+Z after a tap, what is off while playing,
-//           the scene's selection box, ms per frame
+//           the scene's selection box, ms per frame, 4200 taps in one session
 //   glide   the list after a flick: a finger that stops it presses nothing. Pulled while another finger turns the camera.
 //           It stays put when a material comes back
 //   mouse   the same page on a computer: what it lights, what counts as a click, the scroll bar, the shell's console and photo
@@ -271,6 +271,13 @@ async function hands() {
   await p.js(`(() => { for (let i = 0; i < 500; i++) window.shell.panel.poll(); })()`);
   const ms = (await busy() - t) / 500;
   check('cost: the panel takes at most 0.5 ms per frame with every body selected', ms > 0 && ms <= 0.5, `${ms.toFixed(3)} ms, ${(await p.state()).selection.length} bodies`);
+  // a long session: more taps than the shell's console keeps lines (4096, game/console.mojo)
+  await p.line('select 396');
+  await p.step(3);
+  const many = await p.js(`(() => { const [less, more] = [${find('減少')}, ${find('增加')}]; for (let i = 0; i < 4200; i++) { (i % 2 ? less : more).click(); if (i % 50 === 49) game.step(1, false); } return game.state().journal.length; })()`);
+  n1 = await journal();
+  await p.tapAt(...plus);
+  check('long: a tap on + counts after 4200 others', many > 4200 && (await journal()) === n1 + 1, `${many} lines, then ${(await journal()) - n1} more`);
   done('hands', p);
 }
 
@@ -291,7 +298,8 @@ async function glide() { // the list as a phone's browser scrolls it
   await p.sleep(2500);
   const free = await top(), hit = [];
   let stops = 0;
-  for (const [i, wait] of [60, 90, 120, 150, 180, 210, 240, 270].entries()) {
+  for (let i = 0; i < 24 && stops < 6; i++) { // on a slow machine many fingers come too late or land beside a button
+    const wait = 60 + 30 * (i % 8);
     await rewind();
     const [n, c] = [await journal(), await chosen()];
     await flick();

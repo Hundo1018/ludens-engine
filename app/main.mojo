@@ -2208,6 +2208,21 @@ def app_page_panel(app: UInt64) abi("C") -> Int32:
 
 
 @export
+def app_page_line(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """A tap on the panel the page draws: one command line (UTF-8) for the game's next step (GameMode.page_line). 0 = taken,
+    -1 = the game refused it (the reason is in the text buffer: app_text_len / app_text_ptr), -2 = no game."""
+    var a = _app(app)
+    if not a[].game:
+        return -2
+    try:
+        a[].game.value().page_line(_text_of(ptr, length))
+        return 0
+    except e:
+        a[].out_text = String(e)
+        return -1
+
+
+@export
 def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     """Hand over an audio file by name: `<clip>.lsound` registers a clip, `<name>.audio` adds the events of an event asset,
     `<name>.music` adds the tracks of a track list (its layers must be loaded already), `<name>.flac` / `<name>.mp3` registers a

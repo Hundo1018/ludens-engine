@@ -1,6 +1,6 @@
 // The editor's 屬性 tab: HTML over the canvas (docs/editor-web.md). The scene, the tools and the other pages are drawn by the
 // wasm module. This file holds no editor state, only what a tap means here (the chosen value, the step, the pins): it reads
-// GameMode.page_panel's JSON after every frame (editor/editor_mode.mojo) and acts by sending console lines, so the journal,
+// GameMode.page_panel's JSON after every frame (editor/editor_mode.mojo) and acts by sending command lines, so the journal,
 // undo and the command line see every change. scripts/editor_panel_check.mjs plays taps on it.
 const FIELDS = 10, MASS = 4, FRICTION = 5, RED = 10, ROUGH = 13, LAYER = 15, VALUES = 16;
 const AXES = ["x", "y", "z"]; // their names have the colours 3D editors give the axes
@@ -57,7 +57,7 @@ export function mountPanel({ game, canvas }) {
     const b = button(parent, "cell", "", act);
     return { b, name: make("small", "", b), value: make("b", "", b) };
   };
-  const line = (text) => { try { game.console(text); } catch (e) { console.error(String(e)); } };
+  const line = (text) => { try { game.pageLine(text); } catch (e) { console.error(String(e)); } };
 
   const root = make("section", "props");
   root.hidden = true;

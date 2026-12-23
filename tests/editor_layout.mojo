@@ -1464,6 +1464,23 @@ def page_panel_module(mut c: Check) raises:
     c.ok(has(r.mode.page_panel(), '"playing":true'), "while playing: the content says so")
     r.mode.ed.request("stop")
     r.frames(2)
+    # a tap on the panel comes back as a command line: it runs in the next step, and a refused one changes nothing
+    r.mode.ed.request("select " + String(hs[2]))
+    r.frames(2)
+    var x0 = body_record(r.mode.ed.world, hs[2]).pos[0]
+    var lines = len(r.mode.journal.lines)
+    r.mode.page_line("nudge_body x 0.50")
+    c.ok(body_record(r.mode.ed.world, hs[2]).pos[0] == x0, "a line of the page waits for the step")
+    r.frames(1)
+    c.ok(abs(body_record(r.mode.ed.world, hs[2]).pos[0] - x0 - 0.5) < 1e-5 and len(r.mode.journal.lines) == lines + 1 and last_line(r) == "nudge_body x 0.50",
+        "then it is one line of the journal: " + last_line(r))
+    var hash0 = scene_hash(r.mode.ed)
+    r.mode.page_line("nudge_body nowhere 0.50")
+    r.frames(1)
+    c.ok(scene_hash(r.mode.ed) == hash0 and len(r.mode.journal.lines) == lines + 1 and r.mode.journal.refused == 1, "a line that is refused leaves the scene as it was")
+    r.mode.page_line("undo")
+    r.frames(1)
+    c.ok(body_record(r.mode.ed.world, hs[2]).pos[0] == x0, "undo takes the tap back")
     var zero = Float64(0)
     c.ok(json_number(1.5) == "1.5" and json_number(1 / zero) == "null" and json_number(-1 / zero) == "null" and json_number(zero / zero) == "null",
         "infinity and NaN are null: JSON has neither")

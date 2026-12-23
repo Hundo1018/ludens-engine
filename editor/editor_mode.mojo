@@ -2856,6 +2856,10 @@ struct EditorMode(GameMode):
             out += String('],"values":[') + String(d.r) + "," + String(d.g) + "," + String(d.b) + "," + String(d.roughness) + "," + String(d.metallic) + "," + String(d.layer) + "]"
         return out + "}}"
 
+    def page_line(mut self, line: String) raises:
+        """A tap on the page's panel: queued as a tap on a control of the module is, one line of the journal."""
+        self.ed.request(line)
+
     def _selected_material(self) -> Int:
         """The material every selected body has: its index, -1 none, -2 mixed, -3 nothing alive is selected."""
         var at = -3

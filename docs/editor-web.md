@@ -47,8 +47,10 @@ same pull request deletes the module's version. A new panel is written in HTML. 
   over the selection with its limits, and the material. "" means no panel, and the page hides it. The page asks once a frame
   and touches the DOM only when the text changed. The text does not grow with the selection: 1143 bytes in 2.2 ms with
   9922 bodies selected (native build; the tab the module drew took 2.8 to 6.9 ms a frame there).
-- Page to module: only console lines, the ones the command line takes (`nudge_body x 0.50`, `set_body static 1`,
-  `material_set mat1 color 0.90 0.80 0.80`), so undo, the journal and the command line see every change.
+- Page to module: only command lines, the ones the command line takes (`nudge_body x 0.50`, `set_body static 1`,
+  `material_set mat1 color 0.90 0.80 0.80`), through `game.pageLine(line)` (`app_page_line`, `GameMode.page_line`). The
+  editor queues them as it queues a tap on a control it draws, so undo, the journal and the command line see every change.
+  They do not go through the console: it refuses lines after its 4096th, and a release build has none.
 - The page keeps no editor state. What it keeps is what a tap means there: which value is chosen, the step size, which
   values are pinned while playing.
 - What the module draws over the panel shows through it: a menu that reaches over it, and the shell's console at the top of
@@ -67,8 +69,8 @@ Corners, gaps, colours and texts follow the module's own pages (`editor/skin.moj
 with the 66 lines they send, recorded from the 屬性 tab the module drew until then, and compares the scene hash after each
 tap with a page that got only the lines. It measures every control at six window sizes, and again with larger text and with
 the tools at the right (at least 48 dp, none cut, none on another), and checks the shape rules (corners only on buttons that
-stand alone, no sentences). It flicks and stops the list, uses two fingers at once, a mouse, the console and photo mode, and
-fails when the panel costs over 0.5 ms of CPU per frame with 413 bodies selected (0.2 ms measured). It takes about 30 s and
-runs in `build-pages --check`; its first lines list the parts.
+stand alone, no sentences). It flicks and stops the list, uses two fingers at once, a mouse, the console and photo mode,
+taps 4200 times in one session, and fails when the panel costs over 0.5 ms of CPU per frame with 413 bodies selected (0.2 ms
+measured). It takes about 30 s and runs in `build-pages --check`; its first lines list the parts.
 
 A change of `panel.css` or `panel.mjs` needs no build: copy it to `build/editor-web/` (or serve it from there) and reload.

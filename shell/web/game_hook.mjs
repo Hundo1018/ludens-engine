@@ -2,7 +2,8 @@
 // Documented in docs/automation.md. It only calls the module's generic app_* exports; it knows no game.
 //
 //   state()          the game's state as an object (the JSON of GameMode.state)
-//   pagePanel()      what a panel drawn by the page needs, as JSON text ("" = not up); docs/editor-web.md
+//   pagePanel()      what a panel drawn by the page needs, as JSON text ("" = not up);  pageLine(line)   a tap on it, one
+//                    command line for the next step; docs/editor-web.md
 //   press(key)       a tap: down and up inside one frame (the game sees the press edge, not a held key)
 //   hold(key)        key down until release(key)
 //   release(key)     key up;  releaseAll() lets go of everything
@@ -65,6 +66,15 @@ export function createGameHook({ rt, app, keyCode }) {
     state: () => JSON.parse(text(rt.call("app_state", app))),
     // the panel the page draws itself (GameMode.page_panel): its JSON text, "" = nothing to draw
     pagePanel() { const n = rt.call("app_page_panel", app); return n === 0 ? "" : text(n); },
+    // a tap on that panel (GameMode.page_line): one command line for the next step; it does not go through the console
+    pageLine(line) {
+      const [ptr, len] = rt.str_in(line);
+      try {
+        if (rt.call("app_page_line", app, ptr, len) !== 0) throw new Error(`game: pageLine(${JSON.stringify(line)}): ${text(rt.call("app_text_len", app))}`);
+      } finally {
+        rt.free(ptr);
+      }
+    },
     press(key) { const k = code(key); send(k, DOWN); send(k, UP); },
     // a press at `ms` into the next frame's window of input (app_input_at; GameInput.press_ms, docs/input.md)
     pressAt(key, ms) { const k = code(key); rt.call("app_input_at", app, KEY_EVENT, k, DOWN, 0, 0, 0, Number(ms)); send(k, UP); },
