@@ -69,7 +69,7 @@ struct PhotoCapture(Movable):
         if not self.req or not self.req.value().ready():
             return False
         var req = self.req.take()
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(self.width))
         var w = Int(self.width)
         var h = Int(self.height)

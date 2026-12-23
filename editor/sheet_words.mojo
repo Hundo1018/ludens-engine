@@ -279,12 +279,12 @@ def template_name(text: String) -> String:
 
 
 def _after(text: String, mark: String) -> String:
-    var at = text.find(mark)
+    var at = text.find(mark).or_else(-1)
     return String(text[byte = at + mark.byte_length() :].strip()) if at >= 0 else String()
 
 
 def _before(text: String, mark: String) -> String:
-    var at = text.find(mark)
+    var at = text.find(mark).or_else(-1)
     return String((text[byte=:at] if at >= 0 else text[byte=:]).strip())
 
 
@@ -328,7 +328,7 @@ def dialogue_words(line: String) -> Tuple[String, String]:
         var w = _words(line)
         if len(w) == 4:
             return ("變數 " + w[1] + " = " + w[3], String())
-    var at = line.find(":")
+    var at = line.find(":").or_else(-1)
     if at > 0:
         return (String(line[byte=:at].strip()) + "：" + String(line[byte = at + 1 :].strip()), String())
     return (line, String())

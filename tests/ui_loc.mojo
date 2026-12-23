@@ -101,7 +101,7 @@ def main() raises:
     print("  pseudo:", p, "(", nq, "->", np, "code points)")
     c.ok(p != plain and np >= nq + nq * 4 // 10, "pseudo text differs and is at least 40 % longer")
     c.ok(pseudo_text("{n} jumps") == "[{n} jümps~~~~]", "placeholders are not accented: " + pseudo_text("{n} jumps"))
-    c.ok(loc.plural("hud.jumps", 3).find("3") >= 0, "pseudo-localized plural still carries its number")
+    c.ok("3" in loc.plural("hud.jumps", 3), "pseudo-localized plural still carries its number")
     loc.set_pseudo(False)
     c.ok(loc.get("hud.hint") == plain, "pseudo-localization off restores the text")
 

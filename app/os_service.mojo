@@ -35,7 +35,6 @@ OsSavedGames (platform/cloud_save.mojo; Play's saved games: a slot of 1 to 100 o
 MAX_GAMES_SAVE bytes). Their router must be made with a cap of at least PACKET_HEADER + MAX_GAMES_SAVE for a save to
 be read back."""
 from std.ffi import external_call
-from std.memory import alloc
 from os_router import OsRouter
 from platform.ads import AD_INTERSTITIAL, AD_REWARDED, Ads, unit_ok
 from platform.achievements import Achievements, MAX_NAME
@@ -98,38 +97,29 @@ def os_svc_request(svc: Int32, op: Int32, id: Int32, ptr: UInt64, length: UInt64
 
 
 def svc_request(svc: Int, op: Int, id: Int, text: String) -> Int:
-    """Copy `text` and make the request (the host copies it before returning)."""
+    """Make the request with `text` (the host copies it before returning)."""
     var b = text.as_bytes()
-    var n = len(b)
-    var p = alloc[UInt8](max(n, 1))
-    for i in range(n):
-        p[i] = b[i]
-    var r = Int(os_svc_request(Int32(svc), Int32(op), Int32(id), UInt64(Int(p)), UInt64(n)))
-    p.free()
-    return r
+    return Int(os_svc_request(Int32(svc), Int32(op), Int32(id), UInt64(Int(b.unsafe_ptr())), UInt64(len(b))))
 
 
 def svc_request_bytes(svc: Int, op: Int, id: Int, head: String, ptr: UInt64, length: Int) -> Int:
     """`head` then `length` bytes at `ptr`, as one request."""
-    var hb = head.as_bytes()
-    var hn = len(hb)
-    var p = alloc[UInt8](max(hn + length, 1))
-    for i in range(hn):
-        p[i] = hb[i]
-    var src = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
+    var b = List[UInt8](capacity=head.byte_length() + length)
+    b.extend(head.as_bytes())
+    var src = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
     for i in range(length):
-        p[hn + i] = src[i]
-    var r = Int(os_svc_request(Int32(svc), Int32(op), Int32(id), UInt64(Int(p)), UInt64(hn + length)))
-    p.free()
+        b.append(src[unsafe_offset=i])
+    var r = Int(os_svc_request(Int32(svc), Int32(op), Int32(id), UInt64(Int(b.unsafe_ptr())), UInt64(len(b))))
+    _ = b^
     return r
 
 
 def _payload(buf: UInt64, n: Int) -> String:
     """The payload of the packet at `buf` (length `n`) as text."""
-    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
+    var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
     var out = String("")
     for i in range(PACKET_HEADER, n):
-        out += chr(Int(p[i]))
+        out += chr(Int(p[unsafe_offset=i]))
     return out
 
 
@@ -263,20 +253,20 @@ struct OsIdentity(Identity):
         var n = self._router.take_service(KIND_SIGN_IN, buf, cap)
         if n <= PACKET_HEADER:
             return n
-        var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
-        if Int(p[5]) != STATUS_OK:
+        var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
+        if Int(p[unsafe_offset=5]) != STATUS_OK:
             return n
         var tab = n
         for i in range(PACKET_HEADER, n):
-            if p[i] == 9:
+            if p[unsafe_offset=i] == 9:
                 tab = i
                 break
         self._player = String("")
         for i in range(PACKET_HEADER, tab):
-            self._player += chr(Int(p[i]))
+            self._player += chr(Int(p[unsafe_offset=i]))
         self._token = List[UInt8]()
         for i in range(tab + 1, n):
-            self._token.append(p[i])
+            self._token.append(p[unsafe_offset=i])
         return tab
 
     def dropped(self) -> Int:
@@ -342,9 +332,9 @@ struct OsAchievements(Achievements):
     def poll(mut self, buf: UInt64, cap: Int) -> Int:
         var n = self._router.take_service(KIND_UNLOCK, buf, cap)
         if n > PACKET_HEADER:
-            var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
+            var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
             var name = _payload(buf, n)
-            if Int(p[5]) == STATUS_OK and not self.is_unlocked(name):
+            if Int(p[unsafe_offset=5]) == STATUS_OK and not self.is_unlocked(name):
                 self._unlocked.append(name)
         if n != 0:
             return n

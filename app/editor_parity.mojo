@@ -69,13 +69,13 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     gui_move_body[MoveBody](gui, ha[3], Vec3(0.7, 3.0, -0.3, 0.0))
     cli_run[MoveBody](cli, _argv(hb[3], "0.7", "3.0", "-0.3"))
     cli_run[MoveBody](off, _argv(hc[3], "0.7000001", "3.0", "-0.3"))
-    res[0] = gui.world.hash()
-    res[1] = cli.world.hash()
-    res[2] = off.world.hash()
+    res[unsafe_offset=0] = gui.world.hash()
+    res[unsafe_offset=1] = cli.world.hash()
+    res[unsafe_offset=2] = off.world.hash()
     _ticks(gui.world, 120)
     _ticks(cli.world, 120)
-    res[3] = gui.world.hash()
-    res[4] = cli.world.hash()
+    res[unsafe_offset=3] = gui.world.hash()
+    res[unsafe_offset=4] = cli.world.hash()
 
     # 2. a pose that is not exact in decimal, through the text, against a direct teleport
     var h1 = List[Int64]()
@@ -85,8 +85,8 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     var p = Vec3(Real(1.0 / 3.0), Real(2.0 / 7.0), Real(-0.1), 0.0)
     gui_move_body[MoveBody](via_text, h1[2], p)
     direct.teleport(h2[2], p, direct.state(h2[2]).rot)
-    res[5] = via_text.world.hash()
-    res[6] = direct.hash()
+    res[unsafe_offset=5] = via_text.world.hash()
+    res[unsafe_offset=6] = direct.hash()
 
     # 3. format then parse: the text of each value and the bits it parses back to; mismatches counted
     var values: List[Float64] = [0.0, -0.0, 5e-324, 2.2250738585072014e-308, 2.225073858507201e-308, 1.7976931348623157e308,
@@ -101,8 +101,8 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
         fh = _fnv(_fnv_text(fh, s), _bits(back))
         if _bits(back) != _bits(v):
             mismatches += 1
-    res[7] = fh
-    res[8] = mismatches
+    res[unsafe_offset=7] = fh
+    res[unsafe_offset=8] = mismatches
 
     # 4. text a parser must refuse, saturate or round: the bits it gives, or a marker when it raises
     var texts: List[String] = ["1e400", "-1e400", "1e-400", "-1e-400", "nan", "-nan", "inf", "-inf", "Infinity", "  1.5",
@@ -122,8 +122,8 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
         except:
             ph = _fnv(_fnv_text(ph, t), 0xDEAD)
             refused += 1
-    res[9] = ph
-    res[10] = refused
+    res[unsafe_offset=9] = ph
+    res[unsafe_offset=10] = refused
 
 
 @export

@@ -185,7 +185,7 @@ def main() raises:
     var row_names = String()
     for r in rows:
         row_names += r.path + "=" + r.text + " "
-    c.ok(len(rows) == 5 and row_names.find("asset.humanoid=assets/humanoid.glb") >= 0 and row_names.find("asset.beep=assets/beep.wav") >= 0, "one asset row per source, named by file name (" + row_names + ")")
+    c.ok(len(rows) == 5 and "asset.humanoid=assets/humanoid.glb" in row_names and "asset.beep=assets/beep.wav" in row_names, "one asset row per source, named by file name (" + row_names + ")")
     c.ok(asset_kind("assets/a.glb") == KIND_MESH and asset_kind("a.wav") == KIND_SOUND and asset_kind("a.flac") == KIND_SOUND
          and asset_kind("x.vdb") == KIND_SIM and asset_kind("x.ldpc") == KIND_SIM, "kinds: mesh, sound, simulation cache")
 
@@ -225,7 +225,7 @@ def main() raises:
     var os = List[String]()
     os.append("simplify_tris = 100\nactive_angle_deg = 10\n")
     var want_h = direct(one, od, os)
-    c.ok(want_h.find(ed.shelf.db.entries[hk].artifact_hash) >= 0, "the artifact equals a direct build with that .import text")
+    c.ok(ed.shelf.db.entries[hk].artifact_hash in want_h, "the artifact equals a direct build with that .import text")
 
     # ---- refused lines change nothing
     print("-- refused lines")
@@ -256,7 +256,7 @@ def main() raises:
     line(ed, "play")
     var perr = refused(ed, "asset_remove assets/beep.wav")
     line(ed, "stop")
-    c.ok(perr.find("while playing") >= 0 and ed.shelf.db.manifest() == m_now, "asset_remove while playing is refused: " + perr)
+    c.ok("while playing" in perr and ed.shelf.db.manifest() == m_now, "asset_remove while playing is refused: " + perr)
 
     # ---- remove, two files of one name
     print("-- remove and names")
@@ -265,7 +265,7 @@ def main() raises:
     lines.append(rl)
     hashes.append(scene_hash(ed))
     manifests.append(ed.shelf.db.manifest())
-    c.ok(ed.shelf.find("assets/beep.wav") < 0 and ed.asset_text.find("beep") < 0, "asset_remove drops the source and its row")
+    c.ok(ed.shelf.find("assets/beep.wav") < 0 and "beep" not in ed.asset_text, "asset_remove drops the source and its row")
     var w2 = ed.shelf.put_blob(wav(2000, 2))
     var w3 = ed.shelf.put_blob(wav(3000, 3))
     var n1 = "asset_import sfx/a/hit.wav " + w2
@@ -278,13 +278,13 @@ def main() raises:
     lines.append(n2)
     hashes.append(scene_hash(ed))
     manifests.append(ed.shelf.db.manifest())
-    c.ok(ed.asset_text.find("asset.hit = sfx/a/hit.wav") >= 0 and ed.asset_text.find("asset.hit-2 = sfx/b/hit.wav") >= 0, "two hit.wav get hit and hit-2")
+    c.ok("asset.hit = sfx/a/hit.wav" in ed.asset_text and "asset.hit-2 = sfx/b/hit.wav" in ed.asset_text, "two hit.wav get hit and hit-2")
     var n3 = "asset_import sfx/a/hit.wav " + w3
     line(ed, n3)
     lines.append(n3)
     hashes.append(scene_hash(ed))
     manifests.append(ed.shelf.db.manifest())
-    c.ok(ed.asset_text.find("asset.hit-3") < 0 and len(ed.shelf.last_log) == 1, "new bytes for a path replace the old ones (no new row, one import)")
+    c.ok("asset.hit-3" not in ed.asset_text and len(ed.shelf.last_log) == 1, "new bytes for a path replace the old ones (no new row, one import)")
 
     # ---- every step undoes and redoes to the same scene and manifest
     print("-- undo and redo")
@@ -302,7 +302,7 @@ def main() raises:
     c.ok(redo_ok, String(n) + " redos: each forward to the scene and manifest after its line")
     line(ed, "undo")
     line(ed, "add_box 0 5 0 0.5 0.5 0.5 1")
-    c.ok(refused(ed, "redo").find("nothing to redo") >= 0, "an edit after an undo drops the asset redo")
+    c.ok("nothing to redo" in refused(ed, "redo"), "an edit after an undo drops the asset redo")
 
     # ---- the journal's lines in a fresh editor, the bytes read from disk by path (ludens-core script)
     print("-- replay from disk")
@@ -316,11 +316,11 @@ def main() raises:
     line(page, "asset_import assets/starter/src/block_1m.glb " + sha_block)
     c.ok(e1 >= 0 and nat.shelf.db.manifest() == page.shelf.db.manifest(), "read from disk = picked in a page: " + nat.shelf.db.manifest())
     var werr = disk_refused(nat, "asset_import assets/starter/src/door.glb " + sha_block)
-    c.ok(werr.find("has SHA-256") >= 0, "a file on disk with other bytes than the line names is refused: " + werr)
+    c.ok("has SHA-256" in werr, "a file on disk with other bytes than the line names is refused: " + werr)
     var nerr = disk_refused(nat, "asset_import assets/starter/src/no_such.glb " + sha_block)
-    c.ok(nerr.find("cannot read") >= 0, "a missing file is refused: " + nerr)
+    c.ok("cannot read" in nerr, "a missing file is refused: " + nerr)
     var perr2 = refused(page, "asset_import assets/x.glb " + sha256(wav(5, 5)))
-    c.ok(perr2.find("not loaded") >= 0, "in a page, bytes never picked are refused: " + perr2)
+    c.ok("not loaded" in perr2, "in a page, bytes never picked are refused: " + perr2)
 
     var fresh = demo()
     for i in range(len(datas)):
@@ -344,7 +344,7 @@ def main() raises:
         line(big, "asset_import s/" + String(i) + ".wav " + s)
     var many_ms = Float64(perf_counter_ns() - t1) / 1e6
     var over = refused(big, "asset_import s/x.wav " + big.shelf.put_blob(wav(8, 5000)))
-    c.ok(len(big.shelf.db.entries) == MAX_SHELF_SOURCES and over.find("at most") >= 0, String(MAX_SHELF_SOURCES) + " sources (" + String(many_ms) + " ms in all), the next refused: " + over)
+    c.ok(len(big.shelf.db.entries) == MAX_SHELF_SOURCES and "at most" in over, String(MAX_SHELF_SOURCES) + " sources (" + String(many_ms) + " ms in all), the next refused: " + over)
     var t2 = perf_counter_ns()
     line(big, "undo")
     var undo_ms = Float64(perf_counter_ns() - t2) / 1e6

@@ -438,7 +438,7 @@ def rounded(r: Run) -> List[Rect]:
 
 
 def has(s: String, part: String) -> Bool:
-    return s.find(part) >= 0
+    return part in s
 
 
 def module(mut c: Check) raises -> String:
@@ -1133,7 +1133,7 @@ def drag(mut r: Run, x0: Float32, y0: Float32, x1: Float32, y1: Float32, steps: 
 
 def drawn_has(r: Run, part: String) -> Bool:
     for cmd in r.mode.drawn.cmds:
-        if cmd.text.find(part) >= 0:
+        if part in cmd.text:
             return True
     return False
 
@@ -1619,7 +1619,7 @@ def report_module(mut c: Check) raises:
     c.ok(not r.mode.ed.playing and scene_hash(r.mode.ed) == s0 and r.mode.ed.messages[len(r.mode.ed.messages) - 1] == "half" + REPORT_SUFFIX + "：不是有效的 bug 回報檔",
         "half a file: refused in words, the scene as before (" + r.mode.ed.messages[len(r.mode.ed.messages) - 1] + ")")
     var stale = FileResult(FILE_OPEN, reqs[0].id, FILE_OK, name, data.copy())
-    r.mode.file_result(stale^)
+    r.mode.file_result(stale)
     c.ok(not r.mode.ed.playing, "a second answer to a request already answered: ignored")
     more_tap(r, "開啟 bug 回報")
     reqs = r.mode.file_requests()
@@ -1714,7 +1714,7 @@ def assets_module(mut c: Check) raises:
     var view = String()
     for x in r.mode.aview.lines:
         view += x + " | "
-    c.ok(view.find("碰撞 180 三角形") >= 0 and len(r.mode.aview.dots) > 0 and drawn_has(r, "碰撞面數") and drawn_has(r, "上視"),
+    c.ok("碰撞 180 三角形" in view and len(r.mode.aview.dots) > 0 and drawn_has(r, "碰撞面數") and drawn_has(r, "上視"),
          "its page: the bake report and a top and front view (" + view + String(len(r.mode.aview.dots) // 3) + " dots)")
     var all_big = True
     for b in r.mode.asset_buttons:
@@ -1754,7 +1754,7 @@ def assets_module(mut c: Check) raises:
     var txt = List[UInt8]()
     txt.append(65)
     _ = pick_file(r, "notes.txt", txt^)
-    c.ok(len(r.mode.ed.order) == steps and r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("no importer") >= 0, "a .txt is refused with the reason: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    c.ok(len(r.mode.ed.order) == steps and "no importer" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "a .txt is refused with the reason: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
     # the 素材 tab lists them; a row opens the page; 移除 removes; the rail's undo brings it back
     r.mode.panel_open = True
     r.frames(2)
@@ -1769,7 +1769,7 @@ def assets_module(mut c: Check) raises:
     c.ok(last_line(r) == "asset_remove assets/crate.glb" and r.mode.ed.shelf.find("assets/crate.glb") < 0 and r.mode.asset_open == "", "移除: " + last_line(r))
     var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
     r.tap(undo[0], undo[1])
-    c.ok(r.mode.ed.shelf.find("assets/crate.glb") >= 0 and r.mode.ed.asset_text.find("asset.crate") >= 0, "復原 brings it back")
+    c.ok(r.mode.ed.shelf.find("assets/crate.glb") >= 0 and "asset.crate" in r.mode.ed.asset_text, "復原 brings it back")
     # playing: 匯入 is off
     _ = r.mode.line("play")
     r.frames(2)
@@ -2319,9 +2319,9 @@ def machine_module(mut c: Check) raises:
     sheet = Sheet.parse(r.mode.ed.sheet_text)
     var named = 0
     for l in sheet_lines(r.mode.ed.sheet_text):
-        if l.find("憤怒") >= 0:
+        if "憤怒" in l:
             named += 1
-    c.ok(sheet.machines[0].states[1] == "憤怒" and r.mode.ed.sheet_text.find("狀態2 ") < 0 and len(r.mode.ed.order) == before + 1,
+    c.ok(sheet.machines[0].states[1] == "憤怒" and "狀態2 " not in r.mode.ed.sheet_text and len(r.mode.ed.order) == before + 1,
         "renaming 狀態2 to 憤怒 rewrites the state and its " + String(named - 1) + " transitions in one step")
     # x on a state line removes it with its transitions
     lines = sheet_lines(r.mode.ed.sheet_text)
@@ -2583,7 +2583,7 @@ def machine_debug_module(mut c: Check) raises:
     var mi = r.mode.ed.play_sheet.machine("boss")
     c.ok(r.mode.ed.play_sheet.machines[mi].state() == "phase2" and r.mode.ed.play_sheet.get("hp") == 9, "there: phase2, hp 9")
     c.ok(r.mode.sheet_mode == 1 and r.mode.sheet_at == 4 and r.mode.state_flash_row == 9, "the machine's page stays open, the transition lit")
-    c.ok(has(r.mode.watch_text, "停在 ") and r.mode.watch_text.find("phase2") > 0 and drawn_has(r, r.mode.watch_text), "the strip above the timeline: " + r.mode.watch_text)
+    c.ok(has(r.mode.watch_text, "停在 ") and r.mode.watch_text.find("phase2").or_else(-1) > 0 and drawn_has(r, r.mode.watch_text), "the strip above the timeline: " + r.mode.watch_text)
     var f0 = r.mode.ed.play_frame
     r.frames(10)
     c.ok(r.mode.ed.play_frame == f0, "frozen: 10 frames, play does not move")
@@ -2634,7 +2634,7 @@ def dialogue_module(mut c: Check) raises:
     r.tap(c0[0], c0[1])  # * Yes -> END
     r.frames(2)
     c.ok(r.mode.ed.dialogue_text == "=== s1\n" and len(r.mode.ed.order) == steps + 1, "a choice with no line above it is refused: text and history unchanged")
-    c.ok(r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("choice needs a line") >= 0, "the refusal is the page's last message: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    c.ok("choice needs a line" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "the refusal is the page's last message: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
     var line = center(r.mode.sheet_buttons[len(r.mode.sheet_buttons) - 4])
     r.tap(line[0], line[1])
     r.frames(2)
@@ -2666,7 +2666,7 @@ def dialogue_module(mut c: Check) raises:
     r.typed("old_")
     r.key("Enter")
     r.frames(2)
-    c.ok(r.mode.ed.dialogue_text.find("old_merchant: Welcome, traveller.") >= 0 and len(r.mode.ed.order) == steps + 4, "Home and typing change the speaker: one dialogue_replace, spaces kept (" + r.mode.ed.dialogue_text + ")")
+    c.ok("old_merchant: Welcome, traveller." in r.mode.ed.dialogue_text and len(r.mode.ed.order) == steps + 4, "Home and typing change the speaker: one dialogue_replace, spaces kept (" + r.mode.ed.dialogue_text + ")")
     # 刪除對話 and one undo
     var rm = bring_delete(r)
     r.tap(rm[0], rm[1])
@@ -2775,7 +2775,7 @@ def table_module(mut c: Check) raises:
     reqs = r.mode.file_requests()
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "armour.schema", _bytes(_w_schema())))
     r.frames(2)
-    c.ok(len(r.mode.ed.tables) == 0 and r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("not the same table") >= 0,
+    c.ok(len(r.mode.ed.tables) == 0 and "not the same table" in r.mode.ed.messages[len(r.mode.ed.messages) - 1],
         "a schema of another name is refused: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
     var steps = len(r.mode.ed.order)
     var t0 = perf_counter_ns()
@@ -2859,7 +2859,7 @@ def table_module(mut c: Check) raises:
     r.key("Enter")
     r.frames(2)
     c.ok(len(r.mode.ed.order) == steps2 and len(r.mode.ed.tables[0].keys) == 0, "999 is past the max 100: refused, no step")
-    c.ok(r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("table_set") >= 0, "the page shows why: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    c.ok("table_set" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "the page shows why: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
     r.tap(ff[0], ff[1])
     r.key("Backspace")
     r.key("Backspace")
@@ -2878,7 +2878,7 @@ def table_module(mut c: Check) raises:
     var restore = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
     r.tap(restore[0], restore[1])
     r.frames(2)
-    c.ok(r.mode.table_view.cell(e, 2).text == "98" and r.mode.ed.messages[len(r.mode.ed.messages) - 1].find("檔案裡的值不合法") >= 0, "還原 to an illegal file value is not sent: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    c.ok(r.mode.table_view.cell(e, 2).text == "98" and "檔案裡的值不合法" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "還原 to an illegal file value is not sent: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
     var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
     r.tap(back[0], back[1])
     r.frames(2)
@@ -2888,7 +2888,7 @@ def table_module(mut c: Check) raises:
     r.tap(ex[0], ex[1])
     reqs = r.mode.file_requests()
     var out = String(unsafe_from_utf8=reqs[0].bytes) if len(reqs) == 1 else String()
-    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and reqs[0].name == "weapons.table" and out.find("weapons." + entry + ".damage = 98\n") >= 0 and out.find("# 600 weapons") >= 0,
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and reqs[0].name == "weapons.table" and ("weapons." + entry + ".damage = 98\n") in out and "# 600 weapons" in out,
         "匯出 saves weapons.table with the edit written in and the comment kept (" + String(out.byte_length()) + " bytes)")
     # undo all: back to the file
     r.key("KeyZ", ctrl=True)
@@ -2915,7 +2915,7 @@ def table_module(mut c: Check) raises:
         "+ then 還原: " + was + " -> " + moved + " -> " + r.mode.table_view.cell(e4, r.mode.table_field).text + ", no edit left")
     # the scene file keeps the table and its edits
     var text = scene_text_of(r.mode.ed)
-    c.ok(text.find("table.weapons = data/weapons.schema ") >= 0, "the scene file names the table's files")
+    c.ok("table.weapons = data/weapons.schema " in text, "the scene file names the table's files")
     # a storm of taps over the page
     var storm = Run()
     storm.frames(2)

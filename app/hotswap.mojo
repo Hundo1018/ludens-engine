@@ -35,8 +35,8 @@ struct Game(Movable):
         self.w = build()
 
 
-def game(h: UInt64) -> Pointer[Game, MutUntrackedOrigin]:
-    return Pointer[Game, MutUntrackedOrigin](unsafe_from_address=Int(h))
+def game(h: UInt64) -> Pointer[Game, MutUnsafeUntrackedOrigin]:
+    return Pointer[Game, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(h))
 
 
 def rule(mut w: EmbedWorld, kick_tenths: Int) raises:
@@ -50,7 +50,7 @@ def rule(mut w: EmbedWorld, kick_tenths: Int) raises:
 
 def hs_new_impl() -> UInt64:
     try:
-        var p = alloc(Layout[Game](count=1))^.unsafe_leak()
+        var p = alloc(Layout[Game](length=1))^.unsafe_leak()
         p.unsafe_write(Game())
         return UInt64(Int(p))
     except e:
@@ -61,7 +61,7 @@ def hs_new_impl() -> UInt64:
 def hs_empty_impl() -> UInt64:
     """A module's world before a load: no bodies, same step and gravity."""
     try:
-        var p = alloc(Layout[Game](count=1))^.unsafe_leak()
+        var p = alloc(Layout[Game](length=1))^.unsafe_leak()
         var g = Game()
         g.w = EmbedWorld(DT, Vec3(0.0, -9.81, 0.0, 0.0))
         p.unsafe_write(g^)
@@ -95,9 +95,9 @@ def hs_save_impl(h: UInt64, buf: UInt64, cap: UInt64) -> Int64:
         var blob = transfer_save(game(h)[].w, registered())
         if UInt64(len(blob)) > cap:
             return -Int64(len(blob))
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(buf))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         for i in range(len(blob)):
-            p[i] = blob[i]
+            p[unsafe_offset=i] = blob[i]
         return Int64(len(blob))
     except e:
         print("hs_save:", e)
@@ -107,10 +107,10 @@ def hs_save_impl(h: UInt64, buf: UInt64, cap: UInt64) -> Int64:
 def hs_load_impl(h: UInt64, buf: UInt64, n: UInt64) -> Int32:
     """0 = loaded; -1 = refused (the world is unchanged and the reason is printed)."""
     try:
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(buf))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         var blob = List[UInt8](capacity=Int(n))
         for i in range(Int(n)):
-            blob.append(p[i])
+            blob.append(p[unsafe_offset=i])
         transfer_load(game(h)[].w, blob, registered())
         return 0
     except e:

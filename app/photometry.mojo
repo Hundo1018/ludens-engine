@@ -201,11 +201,11 @@ struct IesProfile(Copyable, Movable):
     def parse(text: String) raises -> Self:
         """Read an LM-63 file's text. Raises on what it cannot read: no TILT line, TILT other than NONE, photometry
         other than type C, too few numbers, angles out of order or range."""
-        var at = text.find("TILT=")
+        var at = text.find("TILT=").or_else(-1)
         if at < 0:
             raise Error("ies: no TILT= line")
         var rest = String(text[byte=at + 5 :])
-        var nl = rest.find("\n")
+        var nl = rest.find("\n").or_else(-1)
         if nl < 0:
             raise Error("ies: nothing after the TILT line")
         var tilt = String(String(rest[byte=:nl]).strip())

@@ -222,7 +222,7 @@ struct Theme(Copyable, Movable):
             var line = String(lines[li].strip())
             if line.byte_length() == 0 or line.startswith("#"):
                 continue
-            var eq = line.find("=")
+            var eq = line.find("=").or_else(-1)
             if eq < 0:
                 raise Error("theme line " + String(li + 1) + ": expected `name = value`")
             var key = String(line[byte=:eq].strip())

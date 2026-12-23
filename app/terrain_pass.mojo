@@ -23,6 +23,7 @@ from game.camera_view import View
 from game.draw_item import DrawItem
 from game.terrain import TerrainField
 from geometry.vec import Real, Vec3
+from wgpu import COpaquePtr
 from wgpu import WGPUBufferUsage, WGPUShaderStage, WGPUBindGroupLayoutEntry, WGPUBindGroupEntry
 from wgpu.buffer import Buffer
 from wgpu.device import Device
@@ -191,7 +192,7 @@ struct TerrainPass(RenderPass):
             texture_array_entry(0, WGPUShaderStage.FRAGMENT.value), sampler_entry(1, WGPUShaderStage.FRAGMENT.value),
         ]
         var tex_bgl = device.create_bind_group_layout(tex_entries)
-        var handles: List[Pointer[NoneType, MutUntrackedOrigin]] = [self.bgl.handle().raw, tex_bgl.handle().raw]
+        var handles: List[COpaquePtr] = [self.bgl.handle().raw, tex_bgl.handle().raw]
         var layout = device.create_pipeline_layout(handles, "terrain_layout")
         var tex_bg: List[WGPUBindGroupEntry] = [view_bind(0, textures.view), sampler_bind(1, textures.main_sampler)]
         self.tex_group = device.create_bind_group(tex_bgl, tex_bg, "terrain_textures")

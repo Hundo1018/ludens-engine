@@ -1,6 +1,6 @@
 """A module that drives the web device backends (app/os_device.mojo) from JS, so tests/test_device.mjs can run the same
 script as tests/platform_device.mojo against the real os_dev_* imports. One router, shared by every seam, as in the app."""
-from std.memory import alloc
+from std.memory import Layout, alloc
 from os_device import WebCamera, WebHaptics, WebMicrophone, WebMotion, WebPointerLock, WebScreen
 from os_router import OsRouter
 from platform.camera import Camera
@@ -30,13 +30,13 @@ struct Seams(Movable):
         self.mic = WebMicrophone(self.router)
 
 
-def _s(h: UInt64) -> UnsafePointer[Seams, MutAnyOrigin]:
-    return UnsafePointer[Seams, MutAnyOrigin](unsafe_from_address=Int(h))
+def _s(h: UInt64) -> Pointer[Seams, MutAnyOrigin]:
+    return Pointer[Seams, MutAnyOrigin](unsafe_from_address=Int(h))
 
 
 @export
 def p_new() abi("C") -> UInt64:
-    var p = alloc[Seams](1)
+    var p = alloc(Layout[Seams](length=1)).unsafe_leak()
     p.unsafe_write(Seams())
     return UInt64(Int(p))
 

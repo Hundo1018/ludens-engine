@@ -16,12 +16,12 @@ def parse_settings(text: String) raises -> List[Setting]:
     var lines = text.split("\n")
     for i in range(len(lines)):
         var raw = String(lines[i])
-        var hash = raw.find("#")
+        var hash = raw.find("#").or_else(-1)
         var cut = String(raw[byte=:hash]) if hash >= 0 else raw
         var line = String(cut.strip())
         if line.byte_length() == 0:
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             raise Error("settings line " + String(i + 1) + ": expected `key = value`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())

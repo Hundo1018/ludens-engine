@@ -109,7 +109,7 @@ def main() raises:
     run_line[Standard](ed, "dialogue_replace 4 * Leave ? gold >= 20 -> END")
     v = issues(ed)
     var d = first(v, GO_DIALOGUE)
-    c.ok(count(v, GO_DIALOGUE) == 1 and d.severity == CHECK_ERROR and d.line == 3 and d.text.find("卡住") >= 0,
+    c.ok(count(v, GO_DIALOGUE) == 1 and d.severity == CHECK_ERROR and d.line == 3 and "卡住" in d.text,
         "both choices need gold (>= 10, >= 20): with less the player is stuck on line 3: " + d.text)
     run_line[Standard](ed, "dialogue_replace 4 * Leave ? gold < 10 -> END")
     c.ok(count(issues(ed), GO_DIALOGUE) == 0, ">= 10 and < 10 cover every value: fine")
@@ -118,7 +118,7 @@ def main() raises:
     run_line[Standard](ed, "dialogue_insert 7 * Again -> loop")
     v = issues(ed)
     d = first(v, GO_DIALOGUE)
-    c.ok(count(v, GO_DIALOGUE) == 1 and d.severity == CHECK_ERROR and d.text.find("走不到對話結束") >= 0, "a section whose only choice is itself: " + d.text)
+    c.ok(count(v, GO_DIALOGUE) == 1 and d.severity == CHECK_ERROR and "走不到對話結束" in d.text, "a section whose only choice is itself: " + d.text)
 
     print("a data table with three refused cells")
     var sch = String("ludens-schema 1\nitems.schema.version = 1\nitems.schema.damage.kind = integer\nitems.schema.damage.required = true\nitems.schema.damage.min = 0\nitems.schema.damage.max = 100\n")
@@ -139,7 +139,7 @@ def main() raises:
     ed.asset_text = "asset.hero = assets/hero.glb\n"
     v = issues(ed)
     var a = first(v, GO_ASSET)
-    c.ok(count(v, GO_ASSET) == 1 and a.entry == "assets/hero.glb" and a.severity == CHECK_WARNING and a.text.find("沒有載入") >= 0,
+    c.ok(count(v, GO_ASSET) == 1 and a.entry == "assets/hero.glb" and a.severity == CHECK_WARNING and "沒有載入" in a.text,
         "a row whose bytes this editor does not hold: a warning, not an error: " + a.text)
     ed.asset_text = String()
 

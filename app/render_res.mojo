@@ -8,7 +8,6 @@ colour it drew before the option existed, bit for bit.
 from wgpu import WGPUBufferUsage
 from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUOrigin3D, WGPUTextureAspect
 from wgpu.buffer import Buffer
-from wgpu import null_opaque
 from wgpu import WGPUStringView, WGPUTextureViewDescriptor
 from wgpu import raw_alloc
 from wgpu.device import Device
@@ -41,7 +40,7 @@ def env_sub_view(tex: Texture, dimension: Int, mip: Int, mips: Int, layer: Int, 
     """A view of part of a layered texture: dimension 2 (one face as a 2D texture) or 4 (a cube)."""
     var d = raw_alloc[WGPUTextureViewDescriptor](1)
     d[unsafe_offset=0] = WGPUTextureViewDescriptor(
-        null_opaque(), WGPUStringView.null_view(), UInt32(0), UInt32(dimension), UInt32(mip), UInt32(mips),
+        None, WGPUStringView.null_view(), UInt32(0), UInt32(dimension), UInt32(mip), UInt32(mips),
         UInt32(layer), UInt32(layers), UInt32(1), UInt64(0),
     )
     var v = tex.create_view(d)
@@ -254,7 +253,7 @@ struct RenderResources(Movable):
         var white = List[UInt8](length=COOKIE_SIZE * COOKIE_SIZE * 4 * MAX_COOKIES, fill=255)
         device.queue_write_texture(
             self.cookie_tex, UInt32(0), WGPUOrigin3D(UInt32(0), UInt32(0), UInt32(0)), WGPUTextureAspect.All,
-            white^, UInt32(COOKIE_SIZE * 4), UInt32(COOKIE_SIZE), UInt32(COOKIE_SIZE), UInt32(COOKIE_SIZE), UInt32(MAX_COOKIES),
+            white, UInt32(COOKIE_SIZE * 4), UInt32(COOKIE_SIZE), UInt32(COOKIE_SIZE), UInt32(COOKIE_SIZE), UInt32(MAX_COOKIES),
         )
         var ies_ones = List[Float32](length=IES_THETA * MAX_IES_PROFILES * IES_PHI, fill=Float32(1.0))
         device.queue_write_texture(

@@ -9,7 +9,7 @@ comptime GLYPH_W = 5
 comptime GLYPH_H = 7
 comptime _CHARS = " !#%'()*+,-./0123456789:<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ[]_"
 # seven rows per character, in _CHARS order, one ASCII character per row: its value plus 48. The low 5 bits are the dots, bit 4 the leftmost.
-# A string, not an InlineArray: Mojo 1.2.0 has no importable InlineArray (std.collections, std.memory and std.utils were tried).
+# A string, not an InlineArray: Mojo 1.3.0 has no importable InlineArray (std.collections, std.memory and std.utils were tried).
 comptime _ROWS = "00000004444404::O:O::II248CC4480000248884284222480E>O>E0044O4400000<48000O00000000<<11248@@>ACEIA>4<4444>>A1248OO2421A>26:BO22O@N11A>68@NAA>O124888>AA>AA>>AA?12<0<<0<<0248@84200O0O008421248>A12404>AAOAAANAANAAN>A@@@A>NAAAAANO@@N@@OO@@N@@@>A@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAAIECAA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEKAAA:4:AAAA:4444O1248@O>88888>>22222>000000O"
 comptime _UNKNOWN = "OAAAAAO"
 
@@ -17,10 +17,10 @@ comptime _UNKNOWN = "OAAAAAO"
 def glyph_row(ch: String, row: Int) -> Int:
     """The 5 dots of one row (0 = top) of `ch` as a bit mask; bit 4 is the leftmost dot."""
     var up = ch.upper()
-    var i = String(_CHARS).find(up)
+    var i = String(_CHARS).find(up).or_else(-1)
     if up.byte_length() != 1 or i < 0:
-        return Int(_UNKNOWN.unsafe_ptr()[row]) - 48
-    return Int(_ROWS.unsafe_ptr()[i * 7 + row]) - 48
+        return Int(StaticString(_UNKNOWN).as_bytes()[row]) - 48
+    return Int(StaticString(_ROWS).as_bytes()[i * 7 + row]) - 48
 
 
 def text_width(s: String, scale: Float32) -> Float32:

@@ -114,7 +114,7 @@ struct Captions(Movable):
         for raw in text.split("\n"):
             n += 1
             var line = String(raw)
-            var hash = line.find("#")
+            var hash = line.find("#").or_else(-1)
             if hash >= 0:
                 var head = String(line[byte=:hash])
                 line = head^
@@ -142,7 +142,7 @@ struct Captions(Movable):
                     for j in range(len(str_key)):
                         if str_locale[j] == li and str_key[j] == words[2]:
                             raise Error("a second string for `" + words[2] + "` in " + words[1])
-                    var at = line.find(words[2], line.find(words[1]) + words[1].byte_length()) + words[2].byte_length()
+                    var at = line.find(words[2], line.find(words[1]).value() + words[1].byte_length()).value() + words[2].byte_length()
                     str_locale.append(li)
                     str_key.append(words[2])
                     str_text.append(String(String(line[byte=at:]).strip()))
@@ -153,7 +153,7 @@ struct Captions(Movable):
                 var key = String()
                 var speaker = String()
                 for i in range(2, len(words)):
-                    var eq = words[i].find("=")
+                    var eq = words[i].find("=").or_else(-1)
                     if eq < 0:
                         raise Error("`" + words[i] + "` is not key=value")
                     var k = String(words[i][byte=:eq])

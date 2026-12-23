@@ -116,7 +116,7 @@ def _lines_of(text: String) -> List[String]:
             if end > start and b[end - 1] == UInt8(13):
                 end -= 1
             if i < n or end > start:
-                out.append(String(StringSlice(unsafe_from_utf8=b[start:end])))
+                out.append(String(StringSpan(unsafe_from_utf8=b[start:end])))
             start = i + 1
     return out^
 
@@ -194,7 +194,7 @@ def _cut_line(text: String, ln: Line, mut cut: Int) -> String:
         while end > ln.start and (b[end] & 0xC0) == 0x80:
             end -= 1
         cut += 1
-    return String(StringSlice(unsafe_from_utf8=b[ln.start:end]))
+    return String(StringSpan(unsafe_from_utf8=b[ln.start:end]))
 
 
 @fieldwise_init
@@ -240,7 +240,7 @@ struct LicensesView(Movable):
 
     def add_file(mut self, name: String, data: List[UInt8]) -> Int:
         """Add one file's sections; returns how many. Its bytes are taken as UTF-8 (invalid bytes are shown as U+FFFD)."""
-        var text = String(StringSlice(unsafe_from_utf8=Span(data)))
+        var text = String(StringSpan(unsafe_from_utf8=Span(data)))
         var parsed = parse_notices(text, name)
         var n = len(parsed)
         for i in range(n):

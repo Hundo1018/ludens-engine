@@ -87,7 +87,7 @@ struct Rig(Movable):
         self.r.draw(self.device, self.target.handle().raw, W, H, self.hud)
         var req = self.cap.capture(self.device, self.target.handle().raw)
         req.wait()
-        var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+        var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(W))
         self.px.clear()
         for y in range(Int(H)):

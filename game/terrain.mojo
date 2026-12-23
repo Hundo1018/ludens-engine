@@ -129,8 +129,8 @@ struct TerrainField(Movable):
         return self.h[min(max(iz, 0), self.nz - 1) * self.nx + min(max(ix, 0), self.nx - 1)]
 
     def _bounds(mut self, cx: Int, cz: Int):
-        var lo = Float32.MAX
-        var hi = -Float32.MAX
+        var lo = Float32.max
+        var hi = -Float32.max
         for iz in range(cz * self.chunk, (cz + 1) * self.chunk + 1):
             for ix in range(cx * self.chunk, (cx + 1) * self.chunk + 1):
                 var y = self.h[iz * self.nx + ix]

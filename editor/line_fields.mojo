@@ -123,11 +123,11 @@ def _trimmed(line: String, a: Int, b: Int) -> _Word:
 def _choice_fields(line: String, mut out: List[LineField]):
     """`* text ? condition ~ effect -> target`: the condition and the effect may be absent."""
     var end = line.byte_length()
-    var to = line.find("->")
+    var to = line.find("->").or_else(-1)
     var body_end = to if to >= 0 else end
-    var fx = String(line[byte=:body_end]).find(" ~ ")
+    var fx = String(line[byte=:body_end]).find(" ~ ").or_else(-1)
     var cond_end = fx if fx >= 0 else body_end
-    var q = String(line[byte=:cond_end]).find(" ? ")
+    var q = String(line[byte=:cond_end]).find(" ? ").or_else(-1)
     var said = _trimmed(line, 1, q if q >= 0 else cond_end)
     _add(out, "選項", FK_TEXT, said)
     if q >= 0:
@@ -174,8 +174,8 @@ def line_fields(line: String, machine: String = String()) -> List[LineField]:
     elif line.startswith("*"):
         _choice_fields(line, out)
         ok = True
-    elif not line.startswith("===") and not line.startswith("var ") and k != "event" and k != "machine" and line.find(":") > 0:
-        var c = line.find(":")
+    elif not line.startswith("===") and not line.startswith("var ") and k != "event" and k != "machine" and line.find(":").or_else(-1) > 0:
+        var c = line.find(":").or_else(-1)
         _add(out, "角色", FK_TEXT, _trimmed(line, 0, c))
         _add(out, "台詞", FK_TEXT, _trimmed(line, c + 1, end))
         ok = True

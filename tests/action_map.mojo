@@ -37,7 +37,7 @@ def parse_fails(text: String, contains: String) -> Bool:
     try:
         _ = ActionMap.parse(text)
     except e:
-        return String(e).find(contains) >= 0
+        return contains in String(e)
     return False
 
 

@@ -8,10 +8,10 @@ def pace_demo_frame(display_hz: Int32, out_ptr: UInt64) abi("C") -> Int32:
     with a tick, median frame ns] to out_ptr (3 x u64). 0 = ok."""
     try:
         var r = demo_pace(Int(display_hz), True)
-        var out = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[0] = UInt64(r[0])
-        out[1] = r[3]
-        out[2] = r[4]
+        var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
+        out[unsafe_offset=0] = UInt64(r[0])
+        out[unsafe_offset=1] = r[3]
+        out[unsafe_offset=2] = r[4]
         return 0
     except e:
         print("pace_demo_frame:", e)

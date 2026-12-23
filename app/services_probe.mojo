@@ -3,7 +3,7 @@ against the web page's fake services (tests/test_services.mjs, shell/web/service
 
 `p_frame(action)` is one frame: the answers go to the game, the game acts (ACT_*), its requests go to the host.
 `p_state(h)` writes the game's state as text and returns its length; `p_text_ptr(h)` is its address."""
-from std.memory import alloc
+from std.memory import Layout, alloc
 from os_router import OsRouter
 from game_services import GameServiceHost
 from game.services import ServiceResult, ServiceStatus, Services
@@ -212,13 +212,13 @@ struct _Probe(Movable):
         self.text = String("")
 
 
-def _probe(h: UInt64) -> UnsafePointer[_Probe, MutAnyOrigin]:
-    return UnsafePointer[_Probe, MutAnyOrigin](unsafe_from_address=Int(h))
+def _probe(h: UInt64) -> Pointer[_Probe, MutAnyOrigin]:
+    return Pointer[_Probe, MutAnyOrigin](unsafe_from_address=Int(h))
 
 
 @export
 def p_new() abi("C") -> UInt64:
-    var p = alloc[_Probe](1)
+    var p = alloc(Layout[_Probe](length=1)).unsafe_leak()
     p.unsafe_write(_Probe())
     return UInt64(Int(p))
 

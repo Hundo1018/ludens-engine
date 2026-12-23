@@ -56,16 +56,16 @@ struct Zone(Movable):
             self.items[o + 7] = 0.0
 
 
-def _zone(handle: UInt64) -> Pointer[Zone, MutUntrackedOrigin]:
-    return Pointer[Zone, MutUntrackedOrigin](unsafe_from_address=Int(handle))
+def _zone(handle: UInt64) -> Pointer[Zone, MutUnsafeUntrackedOrigin]:
+    return Pointer[Zone, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(handle))
 
 
 @export
 def app_zone_create(n: Int32, seed: Int32) abi("C") -> UInt64:
     """A zone with n bodies. 0 on failure."""
     try:
-        var allocation = alloc(Layout[Zone](count=1))
-        var p: Pointer[Zone, MutUntrackedOrigin] = allocation^.unsafe_leak()
+        var allocation = alloc(Layout[Zone](length=1))
+        var p: Pointer[Zone, MutUnsafeUntrackedOrigin] = allocation^.unsafe_leak()
         p.unsafe_write(Zone(Int(n), Int(seed)))
         return UInt64(Int(p))
     except e:

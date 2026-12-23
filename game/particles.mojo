@@ -340,9 +340,9 @@ struct ParticleSystem(Movable):
         self.emitters.append(Emitter(row^, x, y, z, seed))
         return len(self.emitters) - 1
 
-    def add_component(mut self, var c: ParticlesComponent, x: Float64, y: Float64, z: Float64) -> Int:
+    def add_component(mut self, c: ParticlesComponent, x: Float64, y: Float64, z: Float64) -> Int:
         """An emitter from a scene component, at the entity's position."""
-        var i = self.add(c.row^, x, y, z, c.seed)
+        var i = self.add(c.row.copy(), x, y, z, c.seed)
         self.emitters[i].playing = c.playing
         return i
 
@@ -476,7 +476,7 @@ def particles_component(rows: String, file: String = "particles component") rais
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=")
+        var eq = line.find("=").or_else(-1)
         if eq < 0:
             raise Error(file + ":" + String(i + 1) + ": expected `particles.<field> = <value>`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())

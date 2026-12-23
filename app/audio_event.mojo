@@ -88,7 +88,7 @@ def parse_events(text: String) raises -> List[AudioEvent]:
     var lines = text.split("\n")
     for n in range(len(lines)):
         var raw = String(lines[n])
-        var hash = raw.find("#")
+        var hash = raw.find("#").or_else(-1)
         var text_line = String(raw[byte = 0 : hash]) if hash >= 0 else raw
         var toks = List[String]()
         for t in text_line.split():

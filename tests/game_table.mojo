@@ -196,7 +196,7 @@ def main() raises:
     c.ok(back.get_int("sword", "damage") == 20 and back.get_real("sword", "reach") == 2.25 and back.get_real("bow", "reach") == 9.0, "the exported file loads and holds the edited values")
     tn.set("sword", "damage", "12")
     _ = tn.apply()
-    c.ok(tn.export_text().find("weapons.sword.damage = 12") >= 0, "an edit set back to the loaded value writes the loaded row")
+    c.ok("weapons.sword.damage = 12" in tn.export_text(), "an edit set back to the loaded value writes the loaded row")
     var again = Tuner(back.copy(), out)
     c.ok(again.export_text() == out, "export of a reloaded table is a fixed point")
 
@@ -227,7 +227,7 @@ def main() raises:
     _ = panel.frame(dtuner, 10, 10, 300, bx, 10 + 6 + 11, True)
     export_hit = panel.frame(dtuner, 10, 10, 300, bx, 10 + 6 + 11, False)
     c.ok(export_hit, "the Export button reports a click")
-    c.ok(dtuner.export_text().find("demo.main.speed = ") >= 0, "the exported file has the edited row")
+    c.ok("demo.main.speed = " in dtuner.export_text(), "the exported file has the edited row")
 
     # ---- a live edit equals a run started with the edited table
     var ticks = 240
@@ -243,7 +243,7 @@ def main() raises:
     for t in range(ticks):
         g.step(Intent(Real(1), Real(0.3) if t < 90 else Real(0), Real(0), Real(0), t == 20, False, False), 1.0 / 60.0)
     var exported = g.tuner.export_text()
-    c.ok(exported.find("demo.main.gravity_y = -6.5") >= 0 and exported.find("demo.main.speed = 8") >= 0, "the game's tuner exports its edited rows")
+    c.ok("demo.main.gravity_y = -6.5" in exported and "demo.main.speed = 8" in exported, "the game's tuner exports its edited rows")
     var reloaded = edited_run(exported, ticks, -1, "", "")
     c.ok(g.hash() == reloaded, "export, reload and replay gives the hash of the live run (" + String(g.hash()) + ")")
     var mid_a = edited_run(DEMO_TABLE_TEXT, ticks, 100, "speed", "9")

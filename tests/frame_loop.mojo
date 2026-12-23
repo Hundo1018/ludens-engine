@@ -392,7 +392,7 @@ def background(mut c: Check) raises:
     var t0 = m.ticks
     lp.background_pause()
     var ran = 0
-    var frames = [0.0, 1.0 / 144.0, 3600.0, Float64.MAX, Float64(0.0) / Float64(0.0), -1.0]
+    var frames = [0.0, 1.0 / 144.0, 3600.0, Float64.max, Float64(0.0) / Float64(0.0), -1.0]
     for i in range(1000):
         ran += lp.advance(m, Intent(0, 0, 0, 0, True, False, False), frames[i % len(frames)])
     c.ok(ran == 0 and m.ticks == t0 and m.jumps_seen == 0, "background: 1000 frames (0 s .. 1 h, NaN, -1 s): no tick, no raise, no jump kept")
@@ -519,19 +519,22 @@ def main() raises:
 
     # 1. step and FrameLoop.advance give one hash per frame rate. The values were recorded on main d3a110e (DemoMode.step
     # with its own ticks_due loop) and recorded again when deps.lock moved to ludens-core 9380b32 (#326: core 17.100 and
-    # 17.19 change simulation results); step and advance were equal at every rate before and after.
-    c.ok(demo_by_step(60) == UInt64(6587614966521007808), "demo hash unchanged via step, 60 Hz frames")
+    # 17.19 change simulation results) and past core #296 (17.46: the variational spin step); step and advance were equal
+    # at every rate before and after.
+    c.ok(demo_by_step(60) == UInt64(13701519655852336839), "demo hash unchanged via step, 60 Hz frames")
     var want = List[UInt64]()
-    want.append(6587614966521007808)
-    want.append(16315261557522507629)
-    want.append(10682632635673765191)
-    want.append(13242197587374249505)
-    want.append(4800324545256138094)
-    want.append(18125663418252287404)
+    want.append(13701519655852336839)
+    want.append(3371844268715433159)
+    want.append(2086374570265348954)
+    want.append(7660365451702060900)
+    want.append(12619520312212410560)
+    want.append(14012252204712174170)
     var rates = [60, 120, 144, 165, 240, 30]
     for i in range(len(rates)):
-        c.ok(demo_by_step(rates[i]) == want[i], "demo hash unchanged via step at " + String(rates[i]) + " Hz frames")
-        c.ok(demo_by_loop(rates[i]) == want[i], "demo hash unchanged via FrameLoop.advance at " + String(rates[i]) + " Hz frames")
+        var by_step = demo_by_step(rates[i])
+        var by_loop = demo_by_loop(rates[i])
+        c.ok(by_step == want[i], "demo hash unchanged via step at " + String(rates[i]) + " Hz frames: " + String(by_step))
+        c.ok(by_loop == want[i], "demo hash unchanged via FrameLoop.advance at " + String(rates[i]) + " Hz frames: " + String(by_loop))
     var g = DemoMode()
     for f in range(240):
         g.step(Intent(0, 1, 0, 0, f == 10, False, False), 1.0 / 60.0)

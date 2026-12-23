@@ -163,7 +163,7 @@ def _int(s: String, line_no: Int) raises -> Int:
 
 def _take_key(mut text: String) -> String:
     """Split a trailing ` #key` off `text`; returns the key or ""."""
-    var i = text.rfind(" #")
+    var i = text.rfind(" #").or_else(-1)
     if i < 0:
         return String()
     var k = String(text[byte=i + 2:])
@@ -175,8 +175,8 @@ def _take_key(mut text: String) -> String:
 
 def _effect(s: String, mut ch: _Choice, line_no: Int) raises:
     var e = String(s.strip())
-    var add = e.find("+=")
-    var eq = e.find("=")
+    var add = e.find("+=").or_else(-1)
+    var eq = e.find("=").or_else(-1)
     if add > 0:
         ch.eff = EFF_ADD
         ch.eff_flag = String(String(e[byte=0:add]).strip())
@@ -195,7 +195,7 @@ def _condition(s: String, mut ch: _Choice, line_no: Int) raises:
     var c = String(s.strip())
     var ops = ["==", "!=", ">=", "<=", ">", "<"]
     for o in ops:
-        var i = c.find(o)
+        var i = c.find(o).or_else(-1)
         if i > 0:
             ch.cmp_flag = String(String(c[byte=0:i]).strip())
             var v = _int(String(c[byte=i + o.byte_length():]), line_no)
@@ -223,15 +223,15 @@ def _condition(s: String, mut ch: _Choice, line_no: Int) raises:
 def _choice(body: String, line_no: Int) raises -> _Choice:
     var ch = _Choice(String(), String(), False, String(), CMP_NONE, String(), 0, EFF_NONE, String(), 0, line_no, False)
     var rest = body
-    var arrow = rest.rfind("->")
+    var arrow = rest.rfind("->").or_else(-1)
     if arrow >= 0:
         ch.target = String(String(rest[byte=arrow + 2:]).strip())
         rest = String(String(rest[byte=0:arrow]).strip())
-    var tilde = rest.rfind(" ~ ")
+    var tilde = rest.rfind(" ~ ").or_else(-1)
     if tilde >= 0:
         _effect(String(rest[byte=tilde + 3:]), ch, line_no)
         rest = String(String(rest[byte=0:tilde]).strip())
-    var q = rest.rfind(" ? ")
+    var q = rest.rfind(" ? ").or_else(-1)
     if q >= 0:
         _condition(String(rest[byte=q + 3:]), ch, line_no)
         rest = String(String(rest[byte=0:q]).strip())
@@ -256,7 +256,7 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
         if l.byte_length() == 0 or l.startswith("#"):
             continue
         if l.startswith("var ") and section.byte_length() == 0:
-            var eq = l.find("=")
+            var eq = l.find("=").or_else(-1)
             var name = String(String(l[byte=4:eq]).strip()) if eq > 0 else String()
             if not _ident(name):
                 raise Error("dialogue line " + String(line_no) + ": expected 'var name = n'")
@@ -305,7 +305,7 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
             continue
         var speaker = String("narrator")
         var body = l
-        var colon = l.find(": ")
+        var colon = l.find(": ").or_else(-1)
         if colon > 0 and _ident(String(l[byte=0:colon])):
             speaker = String(l[byte=0:colon])
             body = String(String(l[byte=colon + 2:]).strip())

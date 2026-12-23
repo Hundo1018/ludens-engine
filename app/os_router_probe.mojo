@@ -1,6 +1,6 @@
 """A module with the input profile, the save seam and the clipboard all reading results through one `OsRouter`, so a test can have
 their requests in flight together (tests/test_os_router.mjs)."""
-from std.memory import alloc
+from std.memory import Layout, alloc
 from game.action_map import ActionMap, DEV_KEY, SLOT_MAIN
 from game.demo_actions import DEMO_ACTIONS_TEXT
 from os import os_clipboard_read_request
@@ -23,20 +23,20 @@ struct Bundle(Movable):
 
 
 def _str(ptr: UInt64, n: Int) -> String:
-    var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     var out = String()
     for i in range(n):
-        out += chr(Int(p[i]))
+        out += chr(Int(p[unsafe_offset=i]))
     return out^
 
 
-def _b(h: UInt64) -> UnsafePointer[Bundle, MutAnyOrigin]:
-    return UnsafePointer[Bundle, MutAnyOrigin](unsafe_from_address=Int(h))
+def _b(h: UInt64) -> Pointer[Bundle, MutAnyOrigin]:
+    return Pointer[Bundle, MutAnyOrigin](unsafe_from_address=Int(h))
 
 
 @export
 def p_new() abi("C") -> UInt64:
-    var p = alloc[Bundle](1)
+    var p = alloc(Layout[Bundle](length=1)).unsafe_leak()
     try:
         p.unsafe_write(Bundle())
     except:

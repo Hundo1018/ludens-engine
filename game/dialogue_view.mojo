@@ -247,7 +247,7 @@ struct LineReveal(Copyable, Movable):
         return 0 if self.shown == 0 else self.ends[self.shown - 1]
 
     def visible_text(self) -> String:
-        return String(StringSlice(unsafe_from_utf8=self.text.as_bytes()[: self.visible_bytes()]))
+        return String(StringSpan(unsafe_from_utf8=self.text.as_bytes()[: self.visible_bytes()]))
 
     def total_ms(self) -> Int:
         """Time from the line's start until the last code point shows, rounded up."""
@@ -411,7 +411,7 @@ struct ReadSet(Copyable, Movable, Sized):
                 if f == "":
                     continue
                 try:
-                    var dash = f.find("-")
+                    var dash = f.find("-").or_else(-1)
                     if dash > 0:
                         var a = Int(f[byte=:dash])
                         var z = Int(f[byte=dash + 1 :])

@@ -18,7 +18,7 @@ def ms_text(ns: UInt64) -> String:
     var us = (Int(ns) + 500) // 1000
     var frac = String(us % 1000)
     while frac.byte_length() < 3:
-        frac = String("0") + frac
+        frac = String("0", frac)
     return String(us // 1000) + "." + frac
 
 
@@ -32,7 +32,7 @@ def _pad(s: String, width: Int) -> String:
 def _left(s: String, width: Int) -> String:
     var out = s
     while out.byte_length() < width:
-        out = String(" ") + out
+        out = String(" ", out)
     return out
 
 

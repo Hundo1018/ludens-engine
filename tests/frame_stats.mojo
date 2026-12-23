@@ -107,10 +107,10 @@ def main() raises:
     var n = f.write_ring(UInt64(Int(buf)))
     s.eqi(Int(n), FRAME_RING, "write_ring returns 300 frames")
     var w = SEGMENTS + COUNTERS
-    s.eqi(Int(buf[SEG_FRAME]), 1005, "the first exported frame is frame 5")
-    s.eqi(Int(buf[SEG_STEP]), -1, "a segment that did not run exports -1")
-    s.eqi(Int(buf[SEGMENTS + CTR_DRAWS]), 5, "its draw counter is 5")
-    s.eqi(Int(buf[(FRAME_RING - 1) * w + SEG_FRAME]), 1304, "the last exported frame is frame 304")
+    s.eqi(Int(buf[unsafe_offset=SEG_FRAME]), 1005, "the first exported frame is frame 5")
+    s.eqi(Int(buf[unsafe_offset=SEG_STEP]), -1, "a segment that did not run exports -1")
+    s.eqi(Int(buf[unsafe_offset=SEGMENTS + CTR_DRAWS]), 5, "its draw counter is 5")
+    s.eqi(Int(buf[unsafe_offset=(FRAME_RING - 1) * w + SEG_FRAME]), 1304, "the last exported frame is frame 304")
     buf.unsafe_free()
 
     # text

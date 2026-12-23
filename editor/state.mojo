@@ -380,7 +380,7 @@ struct Editor(Movable):
 
     def sheet_watch(mut self, name: String) raises:
         """Watch or stop watching sheet variable `name`: its value is shown while playing. Not an undo step."""
-        if name.byte_length() == 0 or name.find(" ") >= 0 or name.find("#") >= 0 or name.startswith("@"):
+        if name.byte_length() == 0 or " " in name or "#" in name or name.startswith("@"):
             raise Error("sheet_watch: `" + name + "` is not a variable name")
         var kept = List[String]()
         var was = False
@@ -682,7 +682,7 @@ struct Editor(Movable):
                 named = True
         if not named:
             # a new string, not `text += ...`: growing this copy of self.asset_text in place asked tcmalloc for 24 GiB once
-            # the text passed 580 bytes (Mojo 1.2.0, tests/editor_shelf.mojo)
+            # the text passed 580 bytes (seen on Mojo 1.2.0, tests/editor_shelf.mojo)
             text = text + "asset." + asset_free_name(text, path) + " = " + path + "\n"
         try:
             self.asset_apply(ShelfState(text, sources^))

@@ -105,6 +105,10 @@ struct Difficulty(Movable):
             raise Error("Difficulty: the table must be `difficulty`, got `" + table.schema.table + "`")
         self.names = List[String]()
         self.values = List[List[Int]]()
+        # Before the loops: Mojo 1.3.0 destroys a field first set after a nested loop (core scripts/late_field_init.py).
+        self.current = List[Int](length=N_FIELDS, fill=0)
+        self.overrides = List[Int](length=N_FIELDS, fill=-1)
+        self.log = List[DifficultyChange]()
         for e in range(len(table.entries)):
             var id = table.entries[e].id
             var row = List[Int]()
@@ -113,9 +117,6 @@ struct Difficulty(Movable):
             self.names.append(id)
             self.values.append(row^)
         self.profile = -1
-        self.current = List[Int](length=N_FIELDS, fill=0)
-        self.overrides = List[Int](length=N_FIELDS, fill=-1)
-        self.log = List[DifficultyChange]()
         self._apply_profile(start)
 
     def _apply_profile(mut self, name: String) raises:

@@ -10,7 +10,6 @@ from harness.runner import Suite
 from wgpu import Instance, WGPUBindGroupEntry, WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout
 from wgpu import WGPUBufferBindingType, WGPUBufferUsage, WGPUShaderStage, WGPUColor
 from wgpu import WGPUSamplerBindingLayout, WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout
-from wgpu import null_opaque
 from wgpu import WGPUTextureFormat, WGPUTextureUsage
 from wgpu.capture import FrameCapture
 from app.textures import TextureArray, box_levels, checker_base, TRI_WGSL, level_size
@@ -82,25 +81,25 @@ def main() raises:
     var shader = device.create_shader_module_wgsl(TEST_WGSL, "tex_test")
     var entries: List[WGPUBindGroupLayoutEntry] = [
         WGPUBindGroupLayoutEntry(
-            null_opaque(), UInt32(0), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-            WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-            WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-            WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-            WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            None, UInt32(0), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+            WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+            WGPUSamplerBindingLayout(None, UInt32(0)),
+            WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+            WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
         ),
         WGPUBindGroupLayoutEntry(
-            null_opaque(), UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-            WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-            WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-            WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(3), UInt32(0)),
-            WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            None, UInt32(1), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+            WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+            WGPUSamplerBindingLayout(None, UInt32(0)),
+            WGPUTextureBindingLayout(None, UInt32(2), UInt32(3), UInt32(0)),
+            WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
         ),
         WGPUBindGroupLayoutEntry(
-            null_opaque(), UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-            WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-            WGPUSamplerBindingLayout(null_opaque(), UInt32(2)),
-            WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-            WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            None, UInt32(2), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+            WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+            WGPUSamplerBindingLayout(None, UInt32(2)),
+            WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+            WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
         ),
     ]
     var bgl = device.create_bind_group_layout(entries)
@@ -122,9 +121,9 @@ def main() raises:
         u.append(UInt32(0))
         device.queue_write_data(uni, UInt64(0), u)
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), UInt32(0), uni.handle().raw, UInt64(0), UInt64(16), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), UInt32(1), null_opaque(), UInt64(0), UInt64(0), null_opaque(), tex.view.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), UInt32(2), null_opaque(), UInt64(0), UInt64(0), tex.test_sampler.handle().raw, null_opaque()),
+            WGPUBindGroupEntry(None, UInt32(0), uni.handle().raw, UInt64(0), UInt64(16), None, None),
+            WGPUBindGroupEntry(None, UInt32(1), None, UInt64(0), UInt64(0), None, tex.view.handle().raw),
+            WGPUBindGroupEntry(None, UInt32(2), None, UInt64(0), UInt64(0), tex.test_sampler.handle().raw, None),
         ]
         var bg = device.create_bind_group(bgl, bg_entries, "tex_group")
         var pass_view = target.create_view_default()
@@ -139,12 +138,12 @@ def main() raises:
         var req = cap.capture(device, target.handle().raw)
         req.wait()
         var ptr = req.take()
-        var px = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(ptr))
+        var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         var worst = 0
         for y in range(SIZE):
             for x in range(SIZE):
                 for c in range(3):
-                    var got = Int(px[(y * SIZE + x) * 4 + c])
+                    var got = Int(px[unsafe_offset=(y * SIZE + x) * 4 + c])
                     var want = 0
                     if p[0] == 0:
                         want = _nearest(levels, p[2], x, y, c)

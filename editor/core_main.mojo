@@ -16,7 +16,7 @@
     ludens-core importers                 (the file extensions `import` accepts, one per line)
     ludens-core preview <file> [<out.png>] [<frame>]   a simulation cache (.ldpc, .vdb, .abc): summary and a picture (#12)
     ludens-core assets <scene>            (the scene's `asset.<name> = <path>` rows as `<name> <path>`)
-    ludens-core session <scene> <file>    run a file of session lines (below) in one process; an error names its line
+    ludens-core session <scene> <file>    run a file of session lines below in one process; an error names its line
     ludens-core serve  <scene> [<port>]   hold the scene and answer session lines from a TCP peer (127.0.0.1; port 0 or
                                           none: the OS picks one, printed as `listening <port>`)
 
@@ -153,7 +153,7 @@ def scene_sheet(ed: Editor) raises -> Sheet:
 
 def sheet_error(msg: String, scene_text: String) raises -> String:
     """A sheet error says `line K` of the sheet; name the scene row that line came from."""
-    var at = msg.find("line ")
+    var at = msg.find("line ").or_else(-1)
     if at < 0:
         return "event sheet: " + msg
     var k = 0
@@ -442,7 +442,7 @@ def text_of(buf: List[UInt8], n: Int) -> String:
     var out = List[UInt8](capacity=n)
     for i in range(n):
         out.append(buf[i])
-    return String(unsafe_from_utf8=out^)
+    return String(unsafe_from_utf8=out)
 
 
 def serve(mut s: Session, port: Int) raises:
@@ -592,7 +592,7 @@ def run_command(args: List[String]) raises:
         var text = read_file(args[2])
         var tuner = Tuner(table_load(read_file(args[1]), args[1], text, args[2]), text)
         for i in range(3, len(args), 2):
-            var dot = args[i].find(".")
+            var dot = args[i].find(".").or_else(-1)
             if dot < 1:
                 raise Error("`" + args[i] + "` is not <entry>.<field>")
             tuner.set(String(args[i][byte=:dot]), String(args[i][byte = dot + 1 :]), args[i + 1])

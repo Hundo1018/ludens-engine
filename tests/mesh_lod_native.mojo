@@ -39,7 +39,7 @@ def view_for(w: UInt32, h: UInt32) -> View:
 def read(device: Device, mut cap: FrameCapture, tex: WGPUTextureHandle, w: UInt32, h: UInt32) raises -> List[UInt8]:
     var req = cap.capture(device, tex)
     req.wait()
-    var p = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(req.take()))
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(w))
     var out = List[UInt8]()
     for y in range(Int(h)):

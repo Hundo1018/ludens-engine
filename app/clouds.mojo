@@ -38,7 +38,6 @@ from wgpu import (
     WGPUBufferUsage, WGPUShaderStage, WGPUBufferBindingType, WGPUBindGroupLayoutEntry, WGPUBufferBindingLayout,
     WGPUSamplerBindingLayout, WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry, WGPUColor,
 )
-from wgpu import null_opaque
 from wgpu import BufferHandle
 from wgpu.buffer import Buffer
 from wgpu.device import Device
@@ -212,18 +211,18 @@ def _entry(binding: UInt32, buffer: Bool, sample_type: UInt32 = 0) -> WGPUBindGr
     var fs = WGPUShaderStage.FRAGMENT.value
     if buffer:
         return WGPUBindGroupLayoutEntry(
-            null_opaque(), binding, fs, UInt32(0),
-            WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-            WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-            WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-            WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+            None, binding, fs, UInt32(0),
+            WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+            WGPUSamplerBindingLayout(None, UInt32(0)),
+            WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+            WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
         )
     return WGPUBindGroupLayoutEntry(
-        null_opaque(), binding, fs, UInt32(0),
-        WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-        WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-        WGPUTextureBindingLayout(null_opaque(), sample_type, UInt32(2), UInt32(0)),
-        WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+        None, binding, fs, UInt32(0),
+        WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+        WGPUSamplerBindingLayout(None, UInt32(0)),
+        WGPUTextureBindingLayout(None, sample_type, UInt32(2), UInt32(0)),
+        WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
     )
 
 
@@ -264,12 +263,12 @@ struct Clouds(PostEffect):
         return Self(device, color_format)
 
     def bind(mut self, device: Device, color_format: UInt32, width: UInt32, height: UInt32, inp: PostInputs) raises:
-        var lights = inp.lights if Int(inp.lights.raw) != 0 else self.spare_lights.handle()
+        var lights = inp.lights if inp.lights.raw else self.spare_lights.handle()
         var g: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.ubo.handle().raw, 0, UInt64(FRAME_BYTES), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 1, lights.raw, 0, UInt64(LIGHTS_BYTES), null_opaque(), null_opaque()),
-            WGPUBindGroupEntry(null_opaque(), 2, null_opaque(), 0, UInt64(0), null_opaque(), inp.src.handle().raw),
-            WGPUBindGroupEntry(null_opaque(), 3, null_opaque(), 0, UInt64(0), null_opaque(), inp.depth.handle().raw),
+            WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(FRAME_BYTES), None, None),
+            WGPUBindGroupEntry(None, 1, lights.raw, 0, UInt64(LIGHTS_BYTES), None, None),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, inp.src.handle().raw),
+            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, inp.depth.handle().raw),
         ]
         self.group = device.create_bind_group(self.layout, g, "clouds")
 

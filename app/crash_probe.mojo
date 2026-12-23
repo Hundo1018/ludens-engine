@@ -1,7 +1,7 @@
 """A module for tests/test_crash.mjs (issue #147): arm a crash context, trap on purpose, and on the next launch read the
 report the host saved (through OsCloudSave, the real os_file_* imports) and send it over a MemoryTransport. Built with
 DWARF line tables so scripts/wasm_sourcemap.py can map the trap back to the line marked CRASH-LINE below."""
-from std.memory import alloc
+from std.memory import Layout, alloc
 from os_cloud_save import OsCloudSave
 from os_crash import arm_web
 from platform.crash_report import CrashReporter, CrashUpload
@@ -30,13 +30,13 @@ struct Probe(Movable):
         self.sent = List[UInt8]()
 
 
-def _p(h: UInt64) -> UnsafePointer[Probe, MutAnyOrigin]:
-    return UnsafePointer[Probe, MutAnyOrigin](unsafe_from_address=Int(h))
+def _p(h: UInt64) -> Pointer[Probe, MutAnyOrigin]:
+    return Pointer[Probe, MutAnyOrigin](unsafe_from_address=Int(h))
 
 
 @export
 def c_new() abi("C") -> UInt64:
-    var p = alloc[Probe](1)
+    var p = alloc(Layout[Probe](length=1)).unsafe_leak()
     p.unsafe_write(Probe())
     return UInt64(Int(p))
 
@@ -63,7 +63,7 @@ def c_crash(h: UInt64, address: UInt64) abi("C") -> Int32:
 
 @no_inline
 def _inner(address: UInt64) -> UInt8:
-    var p = UnsafePointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(address))
+    var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(address))
     return p[]  # CRASH-LINE: a load far outside linear memory traps here
 
 

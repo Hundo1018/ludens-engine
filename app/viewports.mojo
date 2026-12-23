@@ -16,7 +16,6 @@ from wgpu import (
     WGPUSamplerBindingLayout, WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
 
 )
-from wgpu import null_opaque
 from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUTextureHandle
 from wgpu import WGPUColor
 from wgpu.buffer import Buffer
@@ -110,20 +109,20 @@ struct SplitScreen(Movable):
         var shader = device.create_shader_module_wgsl(COMPOSE_WGSL, "split_compose")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.Uniform, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         for b in range(MAX_VIEWS):
             entries.append(WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(1 + b), WGPUShaderStage.FRAGMENT.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(2), UInt32(2), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(1 + b), WGPUShaderStage.FRAGMENT.value, UInt32(0),
+                WGPUBufferBindingLayout(None, UInt32(0), UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(2), UInt32(2), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ))
         var bgl = device.create_bind_group_layout(entries)
         var pl = device.create_pipeline_layout(bgl, "split_layout")
@@ -138,11 +137,11 @@ struct SplitScreen(Movable):
             data[7 + 4 * i] = Float32(rects[i].h)
         device.queue_write_data(self.ubo, UInt64(0), data)
         var ge: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.ubo.handle().raw, 0, UInt64(80), null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(80), None, None),
         ]
         for b in range(MAX_VIEWS):  # a slot past the last view holds the first view's texture; the shader does not read it
             ref v = self.views[b if b < len(rects) else 0]
-            ge.append(WGPUBindGroupEntry(null_opaque(), UInt32(1 + b), null_opaque(), 0, UInt64(0), null_opaque(), v.handle().raw))
+            ge.append(WGPUBindGroupEntry(None, UInt32(1 + b), None, 0, UInt64(0), None, v.handle().raw))
         self.group = device.create_bind_group(bgl, ge, "split_group")
         self.depth = device.create_texture(width, height, 1, WGPUTextureFormat.Depth32Float, WGPUTextureUsage.RENDER_ATTACHMENT, label="split_depth")
         self.depth_view = self.depth.create_view_default()
@@ -177,4 +176,4 @@ struct SplitScreen(Movable):
         hud.record(hp)
         hp^.end()
         var cmd = enc^.finish()
-        device.queue_submit(cmd^)
+        device.queue_submit(cmd)

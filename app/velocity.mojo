@@ -23,7 +23,6 @@ from wgpu import (
     WGPUTextureBindingLayout, WGPUStorageTextureBindingLayout, WGPUBindGroupEntry,
     WGPUVertexFormat, WGPUVertexStepMode, WGPUIndexFormat,
 )
-from wgpu import null_opaque, null_ptr
 from wgpu import (
     WGPURenderPipelineDescriptor, WGPUVertexState, WGPUVertexBufferLayout, WGPUVertexAttribute,
     WGPUFragmentState, WGPUColorTargetState, WGPUPrimitiveState, WGPUMultisampleState,
@@ -104,28 +103,28 @@ def _build(device: Device, shader: ShaderModule, layout: PipelineLayout, color_f
     var fs_name = String("fs_main")
     var label_name = String("velocity_pipeline")
     var a0 = raw_alloc[WGPUVertexAttribute](1)
-    a0[unsafe_offset=0] = WGPUVertexAttribute(null_opaque(), WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
+    a0[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
     var vb = raw_alloc[WGPUVertexBufferLayout](1)
-    vb[unsafe_offset=0] = WGPUVertexBufferLayout(null_opaque(), WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
+    vb[unsafe_offset=0] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
     var vertex_state = WGPUVertexState(
-        null_opaque(), shader.handle().raw, str_to_sv(vs_name), UInt(0), null_ptr[WGPUConstantEntry](), UInt(1), vb,
+        None, shader.handle().raw, str_to_sv(vs_name), UInt(0), None, UInt(1), vb,
     )
     var target_p = raw_alloc[WGPUColorTargetState](1)
-    target_p[unsafe_offset=0] = WGPUColorTargetState(null_opaque(), color_format, null_ptr[WGPUBlendState](), UInt64(0xF))
+    target_p[unsafe_offset=0] = WGPUColorTargetState(None, color_format, None, UInt64(0xF))
     var fragment_p = raw_alloc[WGPUFragmentState](1)
     fragment_p[unsafe_offset=0] = WGPUFragmentState(
-        null_opaque(), shader.handle().raw, str_to_sv(fs_name), UInt(0), null_ptr[WGPUConstantEntry](), UInt(1), target_p,
+        None, shader.handle().raw, str_to_sv(fs_name), UInt(0), None, UInt(1), target_p,
     )
-    var primitive = WGPUPrimitiveState(null_opaque(), 4, UInt32(0), UInt32(1), UInt32(0), UInt32(0))
-    var multisample = WGPUMultisampleState(null_opaque(), UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
+    var primitive = WGPUPrimitiveState(None, 4, UInt32(0), UInt32(1), UInt32(0), UInt32(0))
+    var multisample = WGPUMultisampleState(None, UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
     dp[unsafe_offset=0] = WGPUDepthStencilState(
-        null_opaque(), depth_format, UInt32(1), UInt32(4), face, face,
+        None, depth_format, UInt32(1), UInt32(4), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
     var desc = WGPURenderPipelineDescriptor(
-        null_opaque(), str_to_sv(label_name), layout.handle().raw, vertex_state, primitive, dp, multisample, fragment_p,
+        None, str_to_sv(label_name), layout.handle().raw, vertex_state, primitive, dp, multisample, fragment_p,
     )
     var result = device.create_render_pipeline(desc^)
     _ = vs_name.byte_length() + fs_name.byte_length() + label_name.byte_length()
@@ -200,11 +199,11 @@ struct VelocityPass(RenderPass):
         var shader = device.create_shader_module_wgsl("const VRANGE = " + String(VELOCITY_RANGE) + ";\n" + String(VELOCITY_WGSL), "velocity")
         var entries: List[WGPUBindGroupLayoutEntry] = [
             WGPUBindGroupLayoutEntry(
-                null_opaque(), UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
-                WGPUBufferBindingLayout(null_opaque(), WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
-                WGPUSamplerBindingLayout(null_opaque(), UInt32(0)),
-                WGPUTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
-                WGPUStorageTextureBindingLayout(null_opaque(), UInt32(0), UInt32(0), UInt32(0)),
+                None, UInt32(0), WGPUShaderStage.VERTEX.value, UInt32(0),
+                WGPUBufferBindingLayout(None, WGPUBufferBindingType.ReadOnlyStorage, UInt32(0), UInt64(0)),
+                WGPUSamplerBindingLayout(None, UInt32(0)),
+                WGPUTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
+                WGPUStorageTextureBindingLayout(None, UInt32(0), UInt32(0), UInt32(0)),
             ),
         ]
         var bgl = device.create_bind_group_layout(entries)
@@ -214,7 +213,7 @@ struct VelocityPass(RenderPass):
             UInt64((8 + 8 * caps.mesh_instances) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="velocity",
         )
         var ge: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(null_opaque(), 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, null_opaque(), null_opaque()),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.group = device.create_bind_group(bgl, ge, "velocity_group")
         self.batches = MeshBatches[False]()

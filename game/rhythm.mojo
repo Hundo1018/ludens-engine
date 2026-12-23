@@ -253,7 +253,7 @@ struct Chart(Copyable, Movable):
         for raw in text.split("\n"):
             n += 1
             var whole = String(raw)
-            var hash = whole.find("#")
+            var hash = whole.find("#").or_else(-1)
             var line = String(whole[byte=:hash]) if hash >= 0 else whole
             var ln = String(line.strip())
             if ln == "":
@@ -310,7 +310,7 @@ struct Chart(Copyable, Movable):
         var length = String()
         for k in range(2, len(p)):
             var f = String(p[k])
-            var eq = f.find("=")
+            var eq = f.find("=").or_else(-1)
             if eq <= 0:
                 raise Error("expected key=value, got `" + f + "`")
             var key = String(f[byte=:eq])

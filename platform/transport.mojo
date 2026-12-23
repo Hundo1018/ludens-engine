@@ -81,7 +81,7 @@ def poll_bytes[T: Transport](mut t: T, mut buf: List[UInt8]) -> Int:
 
 def copy_bytes(dst: UInt64, src: UInt64, n: Int):
     """Copy `n` bytes between two raw addresses (standard library only, so every backend and target can use it)."""
-    var d = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(dst))
-    var s = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(src))
+    var d = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(dst))
+    var s = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(src))
     for i in range(n):
-        d[i] = s[i]
+        d[unsafe_offset=i] = s[unsafe_offset=i]

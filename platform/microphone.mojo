@@ -107,7 +107,7 @@ struct MemoryMicrophone(Microphone):
             payload = u32_bytes(self._rate)
         else:
             payload.append(UInt8(self.gate.state))
-        _ = self._q.push(packet(KIND_DEV_MIC, id, STATUS_OK if ok else STATUS_ERROR, payload^))
+        _ = self._q.push(packet(KIND_DEV_MIC, id, STATUS_OK if ok else STATUS_ERROR, payload))
         return REQ_QUEUED
 
     def close(mut self):
