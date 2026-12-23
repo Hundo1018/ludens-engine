@@ -308,7 +308,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
-| `editor/a2_layout.mojo` | Where the A2 editor's controls sit on a phone held in landscape (plan step 3; the boards are 844 x 390 dp). | A2Layout | README.md, AGENTS.md | tests/editor_layout.mojo |
+| `editor/a2_layout.mojo` | Where the A2 editor's controls sit on a phone held in landscape (plan step 3; the boards are 844 x 390 dp). | A2Layout | README.md, AGENTS.md, docs/editor-web.md | tests/editor_layout.mojo |
 | `editor/asset_disk.mojo` | Sources from disk for the asset commands (ludens-engine #12, editor step 6a), natively only: `ludens-core script`, `cmd` and a session call `load_source` before an `asset_import` line runs. | load_source, load_table_files | README.md | tests/editor_shelf.mojo |
 | `editor/asset_view.mojo` | What the 素材 tab shows of one imported asset (ludens-engine #12, editor step 6a): text lines and points to draw. | AssetView, asset_view, size_text, view_key | README.md, AGENTS.md |  |
 | `editor/assets.mojo` | The asset database (ludens-engine #12): sources, import settings, artifacts, identified by content hash. | AssetDb, AssetEntry, SourceFile, sha256, sha256_text, source_key |  | tests/editor_assets.mojo, tests/editor_shelf.mojo |
