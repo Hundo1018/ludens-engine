@@ -905,9 +905,29 @@ def anr_probe(rounds: int) -> dict:
                 later = tel(lambda d: d["consentOpen"], 40)
                 row.update({"sendBefore": asked["consentSend"], "sendAfter": later and later["consentSend"],
                             "focusAfter": current_focus(adb), "dialogsAfter": error_dialogs(adb), "tapAt": tap_at})
-                png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
-                (BUILD / f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{FOCUS_SETTLE_S}_{i}.png").write_bytes(png)
-                (BUILD / f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{FOCUS_SETTLE_S}_{i}.txt").write_text(dump_logcat(adb))
+                stem = f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{FOCUS_SETTLE_S}_{i}"
+
+                def keep(step: str, stem=stem) -> None:
+                    png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
+                    (BUILD / f"{stem}_{step}.png").write_bytes(png)
+                    for name, args in (("input", ["input"]), ("window", ["window"]), ("sf", ["SurfaceFlinger"]),
+                                       ("front", ["SurfaceFlinger", "--frontend"])):
+                        dump = subprocess.run([adb, "shell", "dumpsys", *args], capture_output=True, text=True, errors="replace",
+                                              check=False).stdout
+                        (BUILD / f"{stem}_{step}_{name}.txt").write_text(dump)
+
+                keep("a")
+                sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
+                row["secondTap"] = bool(tel(lambda d: d["state"] == 1, 12))
+                if not row["secondTap"]:  # home and back: does the window come back?
+                    sh([adb, "shell", "input", "keyevent", "KEYCODE_HOME"])
+                    time.sleep(2)
+                    sh([adb, "shell", "monkey", "-p", APP_ID, "-c", "android.intent.category.LAUNCHER", "1"])
+                    time.sleep(4)
+                    keep("b_home_and_back")
+                    sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
+                    row["tapAfterHome"] = bool(tel(lambda d: d["state"] == 1, 12))
+                (BUILD / f"{stem}.txt").write_text(dump_logcat(adb))
             rows.append(row)
             print(f"  anr probe {i}: {row}", flush=True)
             if frozen:  # the stopped home app: killed (a new one starts) unless own_focus already did

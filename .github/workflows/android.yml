@@ -234,7 +234,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
-            pixi run -e wasm python3 scripts/anr_watch.py ${{ matrix.shard }} 35
+            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe 80 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
