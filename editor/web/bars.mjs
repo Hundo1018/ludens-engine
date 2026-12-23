@@ -35,7 +35,8 @@ export function mountBars(root, ui) {
       const [size, room] = b.chip ? [13 * t, rw * px - 38 * dp] : [11 * t, rw * px - 4 * dp];
       label.style.fontSize = `${Math.min(size, room / ui.width(b.label, 400))}px`;
     }
-    if (!label || b.tone === "back") el.setAttribute("aria-label", (label ? "返回" : "") + b.label); // the name of a page alone does not say so
+    const before = b.tone === "back" ? "返回" : b.id === "heat" ? "效能 " : ""; // the name of a page or a time alone does not say what the button is
+    if (!label || before) el.setAttribute("aria-label", before + b.label);
     at.ends.forEach((line, i) => {
       line.hidden = i ? x + w >= now.rect[0] + now.rect[2] - 1 : x <= now.rect[0] + 1; // none at the bar's own end
       Object.assign(line.style, { top: `${(ry - y) * px + 16 * dp}px`, height: `${rh * px - 32 * dp}px` });

@@ -1846,11 +1846,14 @@ struct EditorMode(GameMode):
             samples.append(self._resting(p))
         while len(samples) < len(self.rail_hits):  # each tap on a page's own tools takes a `Ui` frame
             samples.append(samples[len(samples) - 1])
+        var beside = len(self.ed.requests) > 0 or len(self.rail_hits) > 0  # a button, a key or a finger on the scene asks for something
         var t0 = perf_counter_ns()
         for s in samples:
             self._controls(s)
         var t1 = perf_counter_ns()
         self.journal.run_requests[Standard](self.ed)
+        if beside and not self.scrubbing:  # rows may come, go or move: a finger that waits on one would act on another
+            self.ui.active = -1
         self._play_changed()
         if self.focus_pending:
             self.focus_pending = False

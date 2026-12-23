@@ -6,8 +6,8 @@
 .panel[hidden], .panel [hidden] { display: none !important; }
 .panel * { box-sizing: border-box; }
 .panel button { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; }
-.panel button:disabled { color: rgb(236 237 238 / .5); }
 .panel button, .panel .props { pointer-events: auto; } /* what is between them is the canvas */
+.panel button:disabled { color: rgb(236 237 238 / .5); pointer-events: none; } /* a tap there goes to what is behind it: it still ends a text field */
 .panel.covered * { pointer-events: none; } /* a menu is open: a tap beside it goes to the module, which closes it */
 .panel svg { flex: none; width: calc(22 * var(--dp)); height: calc(22 * var(--dp)); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .panel .ruler { position: absolute; visibility: hidden; font-size: 16px; white-space: nowrap; }

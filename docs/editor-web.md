@@ -67,13 +67,17 @@ move one page per pull request, and the same pull request deletes the module's v
 - One frame, one page: when a press, a key or 復原 opens or closes something, the frame is laid out and drawn a second time
   (`EditorMode.step_input`), so that the bars, which the page reads after it, and what the module draws never show two
   different pages. A finger that was already down when the page changed does nothing until it is lifted: it may rest on a row
-  of the module's page while another finger presses a button of the bars.
+  of the module's page while another finger presses a button of the bars. The same when 復原 or another line changes the
+  scene meanwhile: rows may have moved under it.
 - The page keeps no editor state. What it keeps is what a tap means there: which value is chosen, the step size, which
   values are pinned while playing.
-- What the module draws over these parts shows through them: a menu, and the shell's console at the top of the window
-  (`above`, added by `app_page_panel`). While a menu is open they take no taps: a tap beside the menu goes to the module,
-  which closes it; on a button of the bars, a row or the timeline that is all it does. In photo mode and under the licences
-  and consent screens there is none of them.
+- What the module draws over these parts shows through them: a menu, and of the shell the console at the top of the window
+  (`above`, added by `app_page_panel`) and the frame times (F3; `dim`: the parts fade there and still take taps). While a menu
+  is open they take no taps: a tap beside the menu goes to the module, which closes it; on a button of the bars, a row or the
+  timeline that is all it does. In photo mode and under the licences and consent screens there is none of them.
+- A finger presses what lies under its middle. Chrome gives a thumb to the nearest element that takes clicks, so `panel.mjs`
+  asks the page what is there, and gives the canvas a click listener: without one 609 of 9165 thumbs over the window went to
+  a button though they were on the scene beside it. A button that is off lets the finger through to what is behind it.
 - The browser scrolls the list. A press counts when the finger lifts on the button it went down on, so a thumb may roll and
   another finger may be down; a finger that stops the list after a flick presses nothing. While one finger turns the camera
   the browser scrolls for no other, so `panel.mjs` moves the list itself. The other way round nothing can be done: while a
@@ -90,10 +94,12 @@ Corners, gaps, colours and texts follow the module's own pages (`editor/skin.moj
 that got only the lines). It measures every control at six window sizes, and again with larger text, with a font of wide
 digits (each phone has its own), with the tools at the right and beside a camera cut-out (at least 48 dp, none cut, none on
 another), and checks the shape rules (corners only on buttons that stand alone, no sentences). It flicks and stops the list,
-uses two fingers at once, a mouse, the console and photo mode, counts how often the bars change when a page opens (once),
-taps 4200 times in one session, and fails when these parts cost over 0.5 ms of CPU per frame, with 413 bodies selected
-(0.28 ms measured) or while playing (0.12 ms). It takes about 35 s and runs in `build-pages --check`; its first lines list
-the parts. In `tests/editor_layout.mojo` `bars_module` holds which buttons there are in each state and what a press on each
-does, and `walk_module` presses 6000 buttons and rows at random and compares each frame with the next.
+puts a thumb on 4042 places of the window, uses two fingers at once, a mouse, the console, the frame times and photo mode,
+counts how often the bars change when a page opens (once), taps 4200 times in one session, and fails when these parts cost
+over 0.5 ms of CPU per frame, with 413 bodies selected (0.22 ms measured) or while playing (0.15 ms). It counts the cost once
+the browser has optimized the module, which takes a few seconds; before that a frame costs 3.5 times as much. It takes about
+a minute and runs in `build-pages --check`; its first lines list the parts. In `tests/editor_layout.mojo` `bars_module` holds
+which buttons there are in each state and what a press on each does, and `walk_module` presses 6000 buttons and rows at
+random, compares each frame with the next, and now and then lifts a finger that rested on a row meanwhile.
 
 A change in `editor/web/` needs no build: copy the file to `build/editor-web/` (or serve it from there) and reload.

@@ -30,11 +30,15 @@ const without = (top, [x, y, w, h] = [], r = 0) => {
 export function mountPanel({ game, canvas }) {
   let s = null; // the module's last answer
   let above = 0; // how much of the window's top the shell's console covers, in canvas px
+  let dim = null; // where the shell's frame times (F3) lie over the parts: [x, y, w, h] in canvas px
   let last = "";
   const root = make("div", "panel");
   root.hidden = true;
   root.lang = "zh-Hant"; // which shapes a phone's font gives the characters
   root.addEventListener("mousedown", (e) => e.preventDefault()); // the canvas keeps the keyboard: Ctrl+Z stays the editor's undo
+  // Chrome gives a finger to the nearest element under it that takes clicks. With this the canvas is one of them; without it the
+  // scene is dead for up to 16 px beside every button.
+  canvas.addEventListener("click", () => {});
 
   const acts = new Map(); // button -> what it does
   const button = (parent, cls, label, act) => {
@@ -100,7 +104,8 @@ export function mountPanel({ game, canvas }) {
   };
   root.addEventListener("pointerdown", (e) => {
     drop(e.pointerId); // the page may not have seen how an earlier press of the mouse ended
-    const b = e.target.closest("button"), stopped = stops.get(e.target.closest(".list"))?.();
+    const at = document.elementFromPoint(e.clientX, e.clientY); // under its middle; `target` is the button nearest to a thumb
+    const b = at?.closest("button"), stopped = stops.get(at?.closest(".list"))?.();
     if (!b || b.disabled || e.button !== 0 || stopped) return;
     b.setPointerCapture(e.pointerId); // a mouse that lifts elsewhere ends here too
     held.set(e.pointerId, { b, y: e.clientY });
@@ -127,7 +132,7 @@ export function mountPanel({ game, canvas }) {
 
   function show() { // the elements stay, so a tap is never lost
     root.hidden = !s;
-    if (!s) return;
+    if (!s) { for (const id of held.keys()) drop(id); return; } // a phone that turns there and back: the finger presses nothing
     ui.px = canvas.clientWidth / canvas.width;
     ui.dp = s.k * ui.px;
     ui.t = ui.dp * s.text;
@@ -136,6 +141,9 @@ export function mountPanel({ game, canvas }) {
     root.classList.toggle("covered", !!s.cover);
     root.classList.toggle("mirror", s.mirror);
     root.style.clipPath = above || s.cover ? without(above * ui.px, s.cover?.map((v) => v * ui.px), 4 * ui.dp) : "";
+    const [x, y, w, h] = (dim ?? []).map((v) => `${v * ui.px}px`);
+    root.style.mask = dim ? `linear-gradient(#000 0 0), linear-gradient(rgb(0 0 0 / .82) 0 0) ${x} ${y} / ${w} ${h} no-repeat` : ""; // as dark as its ground
+    root.style.maskComposite = dim ? "subtract" : "";
     for (const part of parts) part(s);
   }
 
@@ -143,7 +151,7 @@ export function mountPanel({ game, canvas }) {
     const text = game.pagePanel();
     if (text === last) return;
     last = text;
-    ({ above, panel: s } = text ? JSON.parse(text) : { above: 0, panel: null });
+    ({ above, dim, panel: s } = text ? JSON.parse(text) : { above: 0, dim: null, panel: null });
     show();
   }
   return { poll, root };

@@ -1682,6 +1682,31 @@ def bars_module(mut c: Check) raises:
                 y += 12
             _press(r, "to_sheet")
     c.ok(held > 100 and opened == 0, "a finger held on an event while another taps 事件表: lifted, it opens " + String(opened) + " of " + String(held))
+    # the same while another taps 復原 or 重做: rows of the event go and come under the first one
+    _ = r.mode.line("sheet_insert 1 do set hp 1")
+    _ = r.mode.line("sheet_insert 2 do set hp 2")
+    r.frames(2)
+    var first = center(r.mode.sheet_rows[0])
+    r.tap(first[0], first[1])
+    c.ok(r.mode.sheet_mode == SheetMode.event, "an event with two actions")
+    var acted = List[String]()
+    held = 0
+    for i in range(54):  # 27 places, 復原 and 重做 at each
+        var id = String("undo") if i % 2 == 0 else String("redo")
+        var y = Float64(70 + 12 * (i // 2))
+        r.queue.record(1, TouchPhase.down, Float64(first[0]), y, Float64(r.queue.now_ms()) + 2)
+        r.frames(2)
+        var from_line = len(r.mode.journal.lines) + 1
+        r.mode.page_line("press " + id)
+        r.frames(2)
+        r.queue.record(1, TouchPhase.up, Float64(first[0]), y, Float64(r.queue.now_ms()) + 2)
+        r.frames(2)
+        held += 1
+        if r.mode.sheet_mode != SheetMode.event or _ran(r, from_line):
+            acted.append(id + " with a finger at y " + String(Int(y)) + ": " + String(r.mode.sheet_mode) + " " + r.mode.journal.lines[len(r.mode.journal.lines) - 1])
+            break  # what it did cannot be taken back in the same way
+    c.ok(held == 54 and len(acted) == 0, "a finger held on an event while another taps 復原 or 重做, lifted: nothing (" + String(held) + " times)" + (" " + acted[0] if len(acted) > 0 else String()))
+    _press(r, "to_sheet")
     # the same while the first one scrolls: the next list scrolls as ever
     for i in range(40):
         _ = r.mode.line("sheet_insert 0 event " + String(100 + i))
@@ -1804,6 +1829,14 @@ def _screen(r: Run) raises -> List[String]:
     return out^
 
 
+def _ran(r: Run, since: Int) -> Bool:
+    """Whether a line other than the clock's ran after the first `since` ones of the journal."""
+    for i in range(since, len(r.mode.journal.lines)):
+        if not r.mode.journal.lines[i].startswith("tick "):
+            return True
+    return False
+
+
 def _where(r: Run) -> String:
     """Which page is open, and which of its views."""
     if not r.mode.panel_open:
@@ -1869,6 +1902,7 @@ def walk_module(mut c: Check) raises:
             r.mode.toast_left = 0  # the message goes now, not between the two frames that are compared
         var place = _where(r)
         var was = place + String(r.mode.ed.playing)
+        var lines = len(r.mode.journal.lines)
         var covered = r.mode.pop != Popup.closed
         var said = len(r.mode.ed.messages)
         var did = String()
@@ -1941,13 +1975,14 @@ def walk_module(mut c: Check) raises:
             bad = did + " goes to " + now + ", before to " + goals[did]
         if bad != "":
             wrong.append(String(i) + ", " + did + " in " + was + ": " + bad)
-        if rests:  # the finger that was on a row all the time: where the page changed under it, lifting it does nothing
-            var steps = len(r.mode.ed.order)
+        if rests:  # the finger that was on a row all the time: where the page or the scene changed under it, lifting it does nothing
+            var changed = place != now or _ran(r, lines)
+            lines = len(r.mode.journal.lines)
             var p = center(spots[pick // 16 % len(spots)])
             r.queue.record(2, TouchPhase.up, Float64(p[0]), Float64(p[1]), Float64(r.queue.now_ms()) + 2)
             r.frames(2)
-            rested += 1 if place != now else 0
-            if place != now and not covered and (_where(r) != now or len(r.mode.ed.order) != steps):
+            rested += 1 if changed else 0
+            if changed and (_where(r) != now or _ran(r, lines)):
                 wrong.append(String(i) + ", a finger that rested in " + was + " while " + did + " led to " + now + ": lifted there, it did something")
         for _ in range(2000):  # one simulation runs to its end, or its longest run could not be opened
             if "to_sim" in goals or r.mode.table_sim.runs == 0 or r.mode.table_sim.finished() or _where(r) != "Page.table TableMode.sim":
@@ -1969,7 +2004,7 @@ def walk_module(mut c: Check) raises:
     for j in range(1, min(len(wrong), 12)):
         print("    ", wrong[j])
     c.ok(len(goals) == 12, "every way back was taken:" + ways)
-    c.ok(rested > 50, String(rested) + " times a finger rested on a row while a button led to another page")
+    c.ok(rested > 50, String(rested) + " times a finger rested on a row while a button changed the page or the scene")
 
 
 def heat_module(mut c: Check) raises:
