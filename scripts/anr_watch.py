@@ -62,50 +62,38 @@ def main() -> int:
         x, y, w, h = asked["consentSend"]
         x, y = x + w // 2, y + h // 2
         tag = f"{mode}_{i}"
+        dumps = {}
 
-        def shot(name, tag=tag):
-            p = subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
-            (OUT / f"{tag}_{name}.png").write_bytes(p)
-            return len(p)
+        def dump(name, dumps=dumps):
+            t = time.time()
+            dumps[name + "_input.txt"] = run("shell", "dumpsys", "input")
+            dumps[name + "_sf.txt"] = run("shell", "dumpsys", "SurfaceFlinger")
+            dumps[name + "_window.txt"] = run("shell", "dumpsys", "window")
+            dumps[name + ".png"] = subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
+            return round(time.time() - t, 2)
 
-        sizes = {"before": shot("before")}
-        t0 = time.time()
-        A.sh([ADB, "shell", "am", "force-stop", frozen])
-        line, last, home, tapped = [], None, None, None
-        shots = [3, 8, 14]
-        while time.time() - t0 < 15:
-            t = time.time() - t0
-            d = run("shell", "dumpsys", "input")
-            if i == 0 and last is None:
-                (OUT / f"{tag}_input.txt").write_text(d)
-            now = target(d, x, y)
-            if now != last:
-                line.append((round(t, 2), now))
-                last = now
-            if home is None and re.search(r"START u0 .*category.HOME", run("logcat", "-d", "-s", "ActivityTaskManager:I")):
-                home = round(time.time() - t0, 2)
-                if mode == "home":
-                    A.sh([ADB, "shell", "input", "tap", str(x), str(y)])
-                    tapped = round(time.time() - t0, 2)
-            if shots and t > shots[0] and mode == "end":
-                sizes[str(shots.pop(0))] = shot(f"t{int(t)}")
-        if mode == "end" or tapped is None:
-            A.sh([ADB, "shell", "input", "tap", str(x), str(y)])
-            tapped = round(time.time() - t0, 2)
-        on = tel(lambda d: d["state"] == 1, 20)
+        took = dump("a_before")
+        notes = []
+        A.own_focus(ADB, "Send", notes)
+        before = target(run("shell", "dumpsys", "input"), x, y)
+        A.sh([ADB, "shell", "input", "tap", str(x), str(y)])
+        on = tel(lambda d: d["state"] == 1, 12)
+        row = {"round": i, "ok": bool(on), "dumpS": took, "targetBeforeTap": before, "targetFirst": target(dumps["a_before_input.txt"], x, y)}
         if not on:
             fails += 1
-            sizes["fail"] = shot("fail")
-            (OUT / f"{tag}_fail_input.txt").write_text(run("shell", "dumpsys", "input"))
-            (OUT / f"{tag}_fail_window.txt").write_text(run("shell", "dumpsys", "window"))
-            (OUT / f"{tag}_fail_sf.txt").write_text(run("shell", "dumpsys", "SurfaceFlinger"))
-            (OUT / f"{tag}_fail_logcat.txt").write_text(A.dump_logcat(ADB))
-            # does a second tap work: is the state temporary?
+            dump("b_after")
             A.sh([ADB, "shell", "input", "tap", str(x), str(y)])
-            sizes["second_tap"] = bool(tel(lambda d: d["state"] == 1, 20))
-        drops = re.findall(r"Not sending touch.*", run("logcat", "-d", "-s", "InputDispatcher:W"))
-        print("WATCH " + json.dumps({"round": i, "mode": mode, "home": home, "tap": tapped, "ok": bool(on), "drops": drops,
-                                     "targets": line, "png": sizes}), flush=True)
+            row["secondTap"] = bool(tel(lambda d: d["state"] == 1, 12))
+            dump("c_later")
+            row["targetAfter"] = target(dumps["b_after_input.txt"], x, y)
+            dumps["logcat.txt"] = A.dump_logcat(ADB)
+            for k, v in dumps.items():
+                (OUT / f"{tag}_{k}").write_bytes(v if isinstance(v, bytes) else v.encode())
+        elif i == 0:
+            dumps["logcat.txt"] = A.dump_logcat(ADB)
+            for k, v in dumps.items():
+                (OUT / f"good_{tag}_{k}").write_bytes(v if isinstance(v, bytes) else v.encode())
+        print("WATCH " + json.dumps(row), flush=True)
     srv.shutdown()
     print(f"watch {mode}: {fails} failed of {rounds}")
     return 0
