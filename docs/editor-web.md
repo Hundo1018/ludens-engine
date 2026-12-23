@@ -11,6 +11,23 @@ to main):
 
 It needs WebGPU and 64-bit wasm memory; a phone is held in landscape.
 
+## On a phone
+
+A phone's browser keeps its own bars in landscape. A 360 dp phone then has about 280 dp of height left: an estimate from
+the bars (status bar 24 dp, address bar 56 dp), not a measurement on a phone. Two things deal with it:
+
+- The page opens with one button, 開始 (`endSplash`, `shell/web/app.ts`). A tap takes the whole page fullscreen and then
+  locks it to landscape: browsers allow fullscreen only after a tap, and the lock only in fullscreen. Out of fullscreen
+  again (the back gesture) the button returns, as 繼續, in portrait only. There is no button with a mouse, in a browser
+  without fullscreen or after it refused, or in landscape when the page was opened from the home screen.
+- Between the bars, in landscape, the editor works as it is: a rail button that has no room in the rail goes to the start
+  of the top row, 試玩 first (`editor/a2_layout.mojo`).
+
+A camera cut-out is reported apart from the resize to fullscreen, so the shell watches the safe-area insets themselves.
+
+`scripts/editor_start_check.mjs <chrome> <url of the editor>` starts the page in headless Chrome as a phone's browser would
+and checks all of this; it runs in `build-pages --check`. It has not run on a real phone.
+
 ## `?scenefile=NAME.scene`
 
 The page fetches `NAME.scene` from beside itself and hands its text to the module (`GameMode.reset`). For the editor it is

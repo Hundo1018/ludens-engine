@@ -47,7 +47,8 @@ Sizes are shrunk with a box average in linear light; the bytes depend only on th
 97,235 bytes; a run takes about 12 s.
 
 `shell/web/index.html` shows a start screen (`#splash`: the 192 px icon and "Loading" on the page colour) until the first
-frame is drawn, and removes it when start-up fails or the browser has no WebGPU, so the error text shows. The Android
+frame is drawn, and removes it when start-up fails or the browser has no WebGPU, so the error text shows. A program that
+fills the window keeps it for one tap on a touch screen (`docs/editor-web.md`, "On a phone"). The Android
 manifest names `@mipmap/ic_launcher`.
 
 ## Text size on Steam Deck
