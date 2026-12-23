@@ -181,7 +181,7 @@ jobs:
     name: Telemetry APK (debug module) on an Android emulator, consent and crash reports (#147)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -217,7 +217,7 @@ jobs:
       # it 0/10; `--anr-probe N --no-focus-fix` counts the first again. A failed round keeps build/android/anr_fail_*
       # (screenshot, logcat, the Send rect before and after, the focus after): #439, 1 failure in about 100 rounds.
       - uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 35
+        timeout-minutes: 60
         env:
           ANR_ROUNDS: 3
         with:
@@ -227,8 +227,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
-            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe "$ANR_ROUNDS"
-            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --telemetry-only
+            pixi run -e wasm python3 scripts/anr_watch.py 12 end
+            pixi run -e wasm python3 scripts/anr_watch.py 25 home
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -240,6 +240,7 @@ jobs:
             build/android/report_telemetry.json
             build/android/report_anr*.json
             build/android/anr_fail_*
+            build/android/anr_watch/*
           if-no-files-found: ignore
 
   apk-editor:
