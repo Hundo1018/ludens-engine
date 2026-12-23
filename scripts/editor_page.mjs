@@ -80,8 +80,14 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
   // event's time in seconds, for a flick as fast on a slow machine. A list goes on moving after a finger only when the finger's
   // number is below 32 (Chrome measures no speed for the others), so not after `drag`
   const touch = (type, points, at) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, finger], i) => ({ x, y, id: finger ?? 40 + i, radiusX: 1, radiusY: 1, force: 1 })), ...(at ? { timestamp: at } : {}) });
-  /** The mouse: `type` is mouseMoved, mousePressed, mouseReleased or mouseWheel. */
-  const point = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...(/ed$/.test(type) && type !== 'mouseMoved' ? { button: 'left', clickCount: 1 } : {}), ...more });
+  /** The mouse: `type` is mouseMoved, mousePressed, mouseReleased or mouseWheel. A move names the button that is held, as a real
+   *  one does: without it Chrome takes the button for lifted, and what had captured the mouse loses it. */
+  let button = null;
+  const point = (type, x, y, more = {}) => {
+    const now = more.button ?? 'left', held = type === 'mouseMoved' && button ? { button, buttons: button === 'left' ? 1 : 2 } : {};
+    if (type === 'mousePressed') button = now; else if (type === 'mouseReleased') button = null;
+    return send('Input.dispatchMouseEvent', { type, x, y, ...held, ...(/(Pressed|Released)$/.test(type) ? { button: now, clickCount: 1 } : {}), ...more });
+  };
   const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await step(); await touch('touchEnd', []); await step(25); };
   const drag = async (from, to, frames = 12) => {
     await touch('touchStart', [from]); await step();

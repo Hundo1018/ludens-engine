@@ -20,8 +20,11 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   same fingers.
 - The A2 screen (step 3, editor/a2_layout.mojo): the module asks to fill the window (`fills_window`) and lays out the
   rail (選取, 畫筆, 框選, 復原, 重做, 試玩), the status chip and the panel (屬性, 物件, 素材) for the
-  window's size, pixel density and safe area. A finger that goes down on a control drives the controls (ui/immediate.mojo,
-  one `Ui` frame per press or release, so a tap inside one frame still clicks); any other finger drives the camera.
+  window's size, pixel density and safe area. The page draws the bars (the rail, the top row, the strip of shapes, the
+  tabs and the close button: `bars`, editor/bars.mojo) and the 屬性 tab, from `page_panel`; a tap on them comes back as
+  a line (`page_line`). The other pages, the menus and the timeline are drawn here: a finger that goes down on one
+  drives the controls (ui/immediate.mojo, one `Ui` frame per press or release, so a tap inside one frame still clicks).
+  Any other finger drives the camera.
   A tap in the scene selects the nearest body under it (editor/pick.mojo) with `select <h>` and opens the panel on 屬性,
   or clears the selection on empty space; a long press with two or more bodies under it lists them near to far, and a
   row selects that one. In portrait the editor shows only "請轉成橫向". Every edit is still a command line through the
@@ -55,9 +58,10 @@ desktop keys) come in later steps and only call `ed.request(line)`:
 from std.collections import Set
 from std.math import ceil, sqrt
 from editor.a2_layout import (
-    BOARD_W_DP, EDGE_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP, SHEET_W_DP,
-    STRIP_COUNT, TAB_COUNT, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
+    BOARD_W_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
+    SHEET_W_DP, STRIP_COUNT, TARGET_DP, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
+from editor.bars import ASSET_IMPORT, Bar, BarKind, Press, Tone, asset_id, asset_label, button_box, rail_id, rail_label, tab_icon, tab_id, tab_label, top_label
 from editor.asset_view import AssetView, asset_view, size_text, view_key
 from editor.assets import STATUS_OK
 from editor.builtin import body_field
@@ -100,7 +104,7 @@ from std.time import perf_counter_ns
 from game.camera_view import View
 from game.draw_item import DrawItem
 from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileRequest, FileResult
-from game.game_input import GameInput
+from game.game_input import GameInput, PointerState
 from game.mode import GameMode
 from game.text import TextWant
 from geometry.trig import cos, sin
@@ -113,14 +117,15 @@ from editor.icons import DISC, editor_atlas, icon_id, line_image
 from editor.line_fields import LineFieldKind, LineField, line_fields, next_op, with_field
 from editor.sheet_words import dialogue_words, event_actions, event_conditions, event_name, event_rows, go_when, line_icon, line_kind, line_words, op_text, template_name
 from editor.icon_lines import (
-    IC_ADD, IC_BOX, IC_BRUSH, IC_BUG, IC_CAPSULE, IC_CHECK, IC_CHEVLEFT, IC_CHEVRIGHT, IC_CLOCK, IC_CLOSE, IC_COMMENT, IC_CURVE,
-    IC_DELETE, IC_DICE, IC_DUP, IC_EVENT, IC_EYE, IC_EYEOFF, IC_GRAPH, IC_HELP, IC_IMAGE, IC_IMPORT, IC_LINK, IC_LIST, IC_LOCK,
-    IC_MARQUEE, IC_MINUS, IC_MORE, IC_OPEN, IC_PASTE, IC_PAUSE, IC_PILLAR, IC_PLATFORM, IC_PLAY, IC_REDO, IC_SAVE, IC_SEARCH, IC_SELECT, IC_SLIDERS,
-    IC_SPHERE, IC_STOP, IC_SWAP, IC_TABLE, IC_THROUGH, IC_UNDO, IC_WARN, IC_EXPORT, IC_TYPE, IC_UNLOCK,
+    IC_ADD, IC_BOX, IC_BUG, IC_CAPSULE, IC_CHECK, IC_CHEVLEFT, IC_CHEVRIGHT, IC_CLOCK, IC_CLOSE, IC_COMMENT, IC_CURVE,
+    IC_DELETE, IC_DICE, IC_DUP, IC_EVENT, IC_EYE, IC_EYEOFF, IC_GRAPH, IC_HELP, IC_IMPORT, IC_LINK, IC_LIST, IC_LOCK, IC_MINUS,
+    IC_OPEN, IC_PASTE, IC_PAUSE, IC_PLAY, IC_SEARCH, IC_SLIDERS, IC_SPHERE, IC_SWAP, IC_TABLE, IC_THROUGH, IC_UNDO, IC_WARN,
+    IC_EXPORT, IC_TYPE, IC_UNLOCK,
 )
 from editor.skin import (
-    AMBER, BG, BLUE, GREEN, GLASS, INK, LINE2, MUTED, PRIMARY, RED, STOP, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL, TEXT_TITLE, TEXT_VALUE, axis_ink, bar_look, button_look, card_look, item_look,
-    BUTTON_GAP_DP, CORNER_DP, GRID_DP, cell_look, editor_theme, plain_look, row_look, segment_look, tool_look,
+    AMBER, BG, BLUE, GREEN, GLASS, INK, LINE2, MUTED, PRIMARY, RED, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL, TEXT_TITLE,
+    TEXT_VALUE, axis_ink, button_look, card_look, item_look, BUTTON_GAP_DP, CORNER_DP, GRID_DP, cell_look, editor_theme,
+    plain_look, row_look, segment_look, tool_look,
 )
 from game.sprite_atlas import SpriteAtlas
 from ui.immediate import EditKey, Look, TextAlign, Ui
@@ -143,11 +148,9 @@ comptime DIST_MIN = 1.0
 comptime DIST_MAX = 400.0
 comptime TEXT_DP = TEXT_BODY  # the controls' text size, dp, before the player's text scale
 comptime PANEL_COLOR = SURF
-comptime RAIL_COLOR = BG
 comptime HEAD_DP = Float32(32)  # a group's heading (`_group`)
 comptime FOOT_GAP_DP = Float32(8)  # between the line over a page's bottom row and its buttons
 comptime TOAST_FRAMES = 210  # how long the newest message shows over the scene
-comptime ASSET_IMPORT = 5  # the strip's last button
 comptime SIM_SEED = 1  # the simulation's seed: the same table gives the same numbers on every device
 comptime SIM_FRAME_DRAWS = 100000  # draws per frame (about 9 ms native with asserts): a long simulation runs over frames instead of stopping the page
 comptime FLASH_FRAMES = 30  # how long the transition a machine took stays marked (step 12b, T30)
@@ -427,36 +430,6 @@ struct PointerSample(Copyable, ImplicitlyCopyable, Movable):
     var cancel: Bool
 
 
-def rail_label(i: Int) -> String:
-    if i == RAIL_SELECT:
-        return "選取"
-    if i == RAIL_BRUSH:
-        return "畫筆"
-    if i == RAIL_MARQUEE:
-        return "框選"
-    if i == RAIL_UNDO:
-        return "復原"
-    if i == RAIL_REDO:
-        return "重做"
-    return "試玩"
-
-
-def rail_icon(i: Int) -> Int:
-    return [IC_SELECT, IC_BRUSH, IC_MARQUEE, IC_UNDO, IC_REDO, IC_PLAY][i]
-
-
-def tab_icon(i: Int) -> Int:
-    return [IC_SLIDERS, IC_LIST, IC_IMAGE][i]
-
-
-def top_icon(i: Int) -> Int:
-    return IC_EYE if i == TOP_FILTER else (IC_PAUSE if i == TOP_FREEZE else IC_MORE)
-
-
-def asset_icon(i: Int) -> Int:
-    return [IC_BOX, IC_SPHERE, IC_CAPSULE, IC_PLATFORM, IC_PILLAR, IC_IMPORT][i]
-
-
 def body_icon(kind: Int) -> Int:
     return IC_SPHERE if kind == BODY_SPHERE else (IC_CAPSULE if kind == BODY_CAPSULE else IC_BOX)
 
@@ -490,20 +463,6 @@ def menu_icon(label: String) -> Int:
     return IC_ADD
 
 
-def asset_label(i: Int) -> String:
-    if i == 0:
-        return "方塊"
-    if i == 1:
-        return "球"
-    if i == 2:
-        return "膠囊"
-    if i == 3:
-        return "平台"
-    if i == 4:
-        return "柱子"
-    return "匯入"
-
-
 def asset_half_height(i: Int) -> Float64:
     """How far the asset's center sits above the point it is placed on."""
     if i == 2:
@@ -530,14 +489,6 @@ def asset_line(i: Int, x: Float64, y: Float64, z: Float64) -> String:
     return "add_box " + at + " 0.5 0.5 0.5 1"
 
 
-def top_label(i: Int) -> String:
-    if i == TOP_FILTER:
-        return "顯示與鎖定"
-    if i == TOP_FREEZE:
-        return "暫停"
-    return "更多"
-
-
 def filter_label(i: Int) -> String:
     if i == 0:
         return "靜態"
@@ -556,16 +507,6 @@ def vis_label(v: Visibility) -> String:
     if v == Visibility.hide:
         return "隱藏"
     return "可選"
-
-
-def tab_label(t: Tab) -> String:
-    match t:
-        case .props:
-            return "屬性"
-        case .entities:
-            return "物件"
-        case .assets:
-            return "素材"
 
 
 def _lmesh_u32(b: List[UInt8], o: Int) -> Int:
@@ -726,6 +667,22 @@ def _json(s: String) -> String:
     return String(StringSpan(unsafe_from_utf8=Span(out)))
 
 
+def _bool(v: Bool) -> String:
+    return "true" if v else "false"
+
+
+def _bar_json(bar: Bar) -> String:
+    var out = String('{"kind":"') + bar.kind.word() + String('","name":') + _json(bar.kind.title())
+    out += String(',"rect":') + (_rect(bar.rect) if bar.rect.w > 0 else String("null")) + String(',"buttons":[')
+    for i in range(len(bar.buttons)):
+        ref b = bar.buttons[i]
+        out += ("," if i > 0 else "") + String('{"id":"') + b.id + String('","label":') + _json(b.label) + String(',"icon":"') + b.icon
+        out += String('","rect":') + _rect(b.rect) + String(',"box":') + _rect(b.box) + String(',"tone":"') + b.tone.word()
+        out += String('","on":') + (_bool(b.on.value()) if b.on else String("null")) + String(',"enabled":') + _bool(b.enabled)
+        out += String(',"chip":') + _bool(b.chip) + "}"
+    return out + "]}"
+
+
 comptime HEAT_FRAMES = 30  # the hotspot times are the mean of this many frames
 comptime SEG_LINES = 0  # the command lines the controls asked for
 comptime SEG_PHYSICS = 1  # the play frame (`tick 1`)
@@ -760,9 +717,10 @@ def _fnv(v: List[Int]) -> UInt64:
 
 @fieldwise_init
 struct RailItem(Copyable, ImplicitlyCopyable, Movable):
-    """One button of the rail while a page of its own is open."""
+    """One of the tools of a page that has its own."""
+    var id: String  # as BarButton.id
     var label: String
-    var icon: Int
+    var icon: String
     var enabled: Bool
 
 
@@ -794,6 +752,7 @@ struct EditorMode(GameMode):
     var tab: Tab
     var tool: Tool
     var ui_finger: Int  # the finger driving the controls, -1 = none
+    var ui_mute: Bool  # that finger, or the mouse, closed a menu as it went down: it presses nothing until it lifts
     var mouse_seen: Bool  # a mouse has moved or pressed on this page
     var ui_x: Float32
     var ui_y: Float32
@@ -874,7 +833,8 @@ struct EditorMode(GameMode):
     var sheet_mode: SheetMode
     var sheet_doc: LineDoc  # which text the page edits: LineDoc.sheet (事件表) or LineDoc.dialogue (對話)
     var sheet_add: Int  # what SheetMode.add lists: 0 conditions / lines, 1 actions / choices, 2 steps (dialogue), 3 a `go` line's condition
-    var view_key: Int  # page and sub-page drawn last frame (`_panel`): a change drops the stale focus
+    var view_key: Int  # what `_controls` drew last (`_view`, the tab, an open panel): a change drops the focus and a held finger
+    var laid_out: Tuple[Bool, Bool, Bool, Bool, Int, Int]  # what was open when `layout` was made (`_lay_out`)
     var state_now_row: Int  # while playing, the sheet line marked as the state a machine is in (-1 = none this frame)
     var state_flash_row: Int  # and the `go` line marked as the transition it just took
     var break_seen: Int  # Editor.break_hits when play last froze on a breakpoint
@@ -897,7 +857,8 @@ struct EditorMode(GameMode):
     var sheet_edit: Int  # the line shown as a text field, -1 none: a tap on a line opens it
     var sheet_focus: Bool  # the field was just opened: it takes the keyboard
     var sheet_sel: Int  # SheetMode.event of a machine: the state last tapped (its 刪除 row), -1 none
-    var rail_hit: Int  # on a page whose rail has its own buttons: the one tapped in this frame, -1 none
+    var rail_hit: Int  # the tool of its own (`_page_rail`) that the open page has to act on in this `Ui` frame, -1 none
+    var rail_hits: List[String]  # those tapped since the last frame, by id
     var sheet_since: Int  # len(ed.messages) when the page last asked for an edit: a newer `sheet_` message says it was refused
     var table_mode: TableMode
     var table_sel: Int  # the table (index in ed.tables) TableMode.grid and TableMode.cell show
@@ -984,10 +945,12 @@ struct EditorMode(GameMode):
         self.view_w = 844
         self.view_h = 390
         self.layout = A2Layout(self.view_w, self.view_h, 1, self.env.insets, False, True, False)
+        self.laid_out = (False, True, False, False, 0, 0)
         self.panel_open = False
         self.tab = Tab.props
         self.tool = Tool.select
         self.ui_finger = -1
+        self.ui_mute = False
         self.mouse_seen = False
         self.ui_x = -1
         self.ui_y = -1
@@ -1096,6 +1059,7 @@ struct EditorMode(GameMode):
         self.sheet_focus = False
         self.sheet_sel = -1
         self.rail_hit = -1
+        self.rail_hits = List[String]()
         self.sheet_since = 0
         self.text_typed = List[Int]()
         self.text_preedit = String()
@@ -1821,13 +1785,13 @@ struct EditorMode(GameMode):
             self.aspect = Float64(p.width) / Float64(p.height)
             self.view_w = Float32(p.width)
             self.view_h = Float32(p.height)
-        var strip = not self.panel_open and not self.strip_hidden and not self.ed.playing
-        self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open, strip, self.mirror, self.ed.playing, self._panel_dp())
+        _ = self._lay_out()
         var samples = List[PointerSample]()
         if self.layout.portrait:  # only "請轉成橫向": fingers do nothing, and none is held when the phone turns back
             self.gestures = GestureRecognizer()
             self.ui_finger = -1
             self.close_popup()
+            self.rail_hits.clear()
             self._controls(PointerSample(-1, -1, False, False))
             return
         if self.text_want_now.wants:
@@ -1837,45 +1801,51 @@ struct EditorMode(GameMode):
         for e in input.touches:
             if e.id == self.ui_finger:
                 var up = e.phase == TouchPhase.up or e.phase == TouchPhase.cancel
-                samples.append(PointerSample(e.x, e.y, not up, e.phase == TouchPhase.cancel))
+                samples.append(self._pointer(e.x, e.y, not up, e.phase == TouchPhase.cancel))
                 self.ui_x = e.x
                 self.ui_y = e.y
                 if up:
                     self.ui_finger = -1
+                    self.ui_mute = False
                     self.scrubbing = False
                 continue
             if e.phase == TouchPhase.down:
-                if self.popup.w > 0 and not self.popup.contains(e.x, e.y):
-                    self.close_popup()  # a finger anywhere else closes the list or menu
+                var closes = self._closes_menu(e.x, e.y)
                 var on = self.layout.hit(e.x, e.y, self.popup)
-                if on != UiHit.popup() and on != UiHit.rail(RAIL_PLAY) and self.ed.playing and self.layout.rail.contains(e.x, e.y) and len(self._page_rail()) == 0:
-                    on = UiHit.scene()  # the scene shows there while playing
-                if self.ui_finger < 0 and on != UiHit.scene():
-                    if on == UiHit.timeline():
+                if on == UiHit.panel and self._over_scene(e.x, e.y):
+                    on = UiHit.scene
+                if self.ui_finger < 0 and on != UiHit.scene:
+                    self.ui_mute = closes
+                    if on == UiHit.timeline and not closes:
                         self.scrubbing = True
                         self.scrub_key += 1
                     self.ui_finger = e.id
                     self.ui_x = e.x
                     self.ui_y = e.y
-                    samples.append(PointerSample(e.x, e.y, True, False))
+                    samples.append(self._pointer(e.x, e.y, True))
                     continue
             for g in self.gestures.touch(e):
                 self.gesture(g)
         for g in self.gestures.tick(input.touch_ms):
             self.gesture(g)
-        if len(samples) == 0:  # no finger on the controls changed: the held finger, or the mouse
-            if self.ui_finger >= 0:
-                samples.append(PointerSample(self.ui_x, self.ui_y, True, False))
-            else:
-                # until a mouse moves its place is (0, 0), which is inside the first button: a phone would show it lit
-                self.mouse_seen = self.mouse_seen or p.down or p.x != 0 or p.y != 0
-                samples.append(PointerSample(Float32(p.x), Float32(p.y), p.down, False) if self.mouse_seen else PointerSample(-1, -1, False, False))
-                if p.down and not self.mouse_was_down and self.layout.hit(Float32(p.x), Float32(p.y), self.popup) == UiHit.timeline():
-                    self.scrubbing = True
-                    self.scrub_key += 1
-                elif not p.down and self.mouse_was_down and self.ui_finger < 0:
+        if len(samples) == 0:  # no finger on the controls changed
+            if self.ui_finger < 0:
+                var x = Float32(p.x)
+                var y = Float32(p.y)
+                if p.down and not self.mouse_was_down:
+                    self.ui_mute = self._closes_menu(x, y)
+                    if self.layout.hit(x, y, self.popup) == UiHit.timeline and not self.ui_mute:
+                        self.scrubbing = True
+                        self.scrub_key += 1
+                elif not p.down and self.mouse_was_down:
+                    self.ui_mute = False
                     self.scrubbing = False
                 self.mouse_was_down = p.down
+                # until a mouse moves its place is (0, 0): with the panel at the left a phone would show what is there lit
+                self.mouse_seen = self.mouse_seen or p.down or p.x != 0 or p.y != 0
+            samples.append(self._resting(p))
+        while len(samples) < len(self.rail_hits):  # each tap on a page's own tools takes a `Ui` frame
+            samples.append(samples[len(samples) - 1])
         var t0 = perf_counter_ns()
         for s in samples:
             self._controls(s)
@@ -1905,11 +1875,92 @@ struct EditorMode(GameMode):
             self.phys_at = (self.phys_at + 1) % HEAT_FRAMES
             self.phys_frames = min(self.phys_frames + 1, HEAT_FRAMES)
         var t3 = perf_counter_ns()
-        self._seg(SEG_UI, t1 - t0)
+        if self._lay_out():  # this frame opened or closed something: drawn again, or it would show the old page in the old places
+            self._controls(self._resting(p))  # while the bars, which the page reads after it, are the new ones
+        self._seg(SEG_UI, t1 - t0 + perf_counter_ns() - t3)
         self._seg(SEG_LINES, t2 - t1)
         self._seg(SEG_PHYSICS, Int(t3 - t2) if ticked else 0)
         self.seg_at = (self.seg_at + 1) % HEAT_FRAMES  # SEG_SCENE of this frame is written by `scene` after it
         self.seg_frames = min(self.seg_frames + 1, HEAT_FRAMES)
+
+    def _view(self) -> Int:
+        """Which page is up, and which of its views."""
+        return self.page.code() * 10000 + self.sheet_doc.code() * 1000 + self.sheet_mode.code() * 100 + self.graph_mode.code() * 10 + self.table_mode.code()
+
+    def _find_gone(mut self):
+        """Turns the page to the view above when what it shows went away (an undo, a line), and to a table that arrived."""
+        var before = self._view()
+        if self.page == Page.sheet and self.sheet_mode != SheetMode.list:
+            var lines = sheet_lines(self.ed.dialogue_text if self.sheet_doc == LineDoc.dialogue else self.ed.sheet_text)
+            if self.sheet_at < 0 or self.sheet_at >= len(lines) or not self._doc_head(lines[self.sheet_at]):
+                self._sheet_show(SheetMode.list)
+        elif self.page == Page.graph:
+            var node = self.graph_mode == GraphMode.node or self.graph_mode == GraphMode.source
+            var typed = self.graph_mode == GraphMode.kind or self.graph_mode == GraphMode.source
+            if (node and self.ed.graph.node_index(self.graph_sel) < 0) or (typed and not self._graph_typed()):
+                self.graph_mode = GraphMode.list
+        elif self.page == Page.table:
+            if self.table_wait >= 0:
+                if len(self.ed.tables) > self.table_wait:  # the table_open ran: show the new table
+                    self.table_sel = len(self.ed.tables) - 1
+                    self.table_mode = TableMode.grid
+                    self.table_sort = -1
+                    self.table_col = 0
+                    self.table_query = String()
+                    self.table_bad_only = False
+                    self.table_scroll = ScrollState()
+                    self.table_wait = -1
+                elif len(self.ed.messages) > self.table_since and self.ed.messages[len(self.ed.messages) - 1].startswith("table_open"):
+                    self.table_wait = -1  # refused, or it replaced a table of the same name
+            if self.table_sel >= len(self.ed.tables):
+                self.table_sel = -1
+            if self.table_sel < 0:
+                self.table_mode = TableMode.list
+            self._table_refresh()
+            if self.table_mode != TableMode.list and self.table_mode != TableMode.grid and (self.table_view.entry(self.table_entry) is None or self.table_field >= self.table_view.fields()):
+                self.table_mode = TableMode.grid
+        if self._view() != before:
+            self.rail_hit = -1  # it was for a button of the view that is gone
+
+    def _graph_typed(self) -> Bool:
+        """The graph has a type, and it is one that this build knows."""
+        try:
+            _ = StandardGraphs.find(self.ed.graph.type_name)
+            return True
+        except:
+            return False
+
+    def _lay_out(mut self) -> Bool:
+        """Places everything in the window for what is open now. Returns whether something else was open the last time."""
+        self._find_gone()
+        var strip = not self.panel_open and not self.strip_hidden and not self.ed.playing
+        var now = (self.panel_open, strip, self.mirror, self.ed.playing, self._view(), self.tab.code())
+        var other = now != self.laid_out
+        self.laid_out = now
+        self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open, strip, self.mirror, self.ed.playing, self._panel_dp())
+        return other
+
+    def _closes_menu(mut self, x: Float32, y: Float32) -> Bool:
+        """Something went down at (x, y): beside an open menu or list it closes that."""
+        if self.popup.w <= 0 or self.popup.contains(x, y):
+            return False
+        self.close_popup()
+        return True
+
+    def _pointer(self, x: Float32, y: Float32, down: Bool, cancel: Bool = False) -> PointerSample:
+        """The finger on the controls, or the mouse, as they see it."""
+        return PointerSample(-1, -1, False, False) if self.ui_mute else PointerSample(x, y, down, cancel)
+
+    def _resting(self, p: PointerState) -> PointerSample:
+        """What is on the controls once this frame's touches are dealt with: the finger that is still held, else the mouse."""
+        if self.ui_finger >= 0:
+            return self._pointer(self.ui_x, self.ui_y, True)
+        return self._pointer(Float32(p.x), Float32(p.y), self.mouse_was_down) if self.mouse_seen else PointerSample(-1, -1, False, False)
+
+    def _over_scene(self, x: Float32, y: Float32) -> Bool:
+        """(x, y) is where the tools are gone while playing: the scene shows there."""
+        ref lay = self.layout
+        return self.ed.playing and len(self._page_rail()) == 0 and lay.rail.contains(x, y) and y >= lay.bar.h and not lay.rail_buttons[RAIL_PLAY].contains(x, y)
 
     def _seg(mut self, seg: Int, ns: Int):
         self.seg_ms[self.seg_at * SEG_COUNT + seg] = Float64(ns) / 1e6
@@ -1996,6 +2047,25 @@ struct EditorMode(GameMode):
         self.check_buttons = List[Rect]()
         self.merge_rects = List[Rect]()
         self.next_rect = Rect(0, 0, 0, 0)
+        self.rail_hit = -1
+        self._find_gone()  # a shortcut or a gesture may have opened a page since `_lay_out`
+        # widget ids are positions in a frame: on another page the id that had focus belongs to another widget, and a text
+        # field there would take the keyboard (and Ctrl+Z) without being touched. So does the id under a finger that was
+        # down before this page was there (a second one led to it): that finger does nothing until it is lifted
+        var at = s
+        var view = (self._view() * 10 + self.tab.code()) * 2 + Int(self.panel_open)
+        if view != self.view_key:
+            self.view_key = view
+            self.ui.focus = -1
+            if self.ui.down or s.down:
+                self.ui_mute = s.down
+                at = PointerSample(-1, -1, False, False)
+        if len(self.rail_hits) > 0:
+            var id = self.rail_hits.pop(0)
+            var own = self._page_rail()
+            for i in range(len(own)):  # none: the tap before it, in the same frame, led to another page
+                if own[i].id == id and own[i].enabled:
+                    self.rail_hit = i
         var lay = self.layout.copy()
         var k = lay.k
         self.skin = Skin(k, self.env.text_scale)
@@ -2003,13 +2073,13 @@ struct EditorMode(GameMode):
         self.ui.scroll_slop = 8 * k
         self.ui.theme.font_size = TEXT_DP * self.skin.t
         self.ui.compose(self.text_preedit, self.text_cursor)
-        self.ui.begin_frame_typed(s.x, s.y, s.down, self.text_key, self.text_typed)
+        self.ui.begin_frame_typed(at.x, at.y, at.down, self.text_key, self.text_typed)
         self.text_typed = List[Int]()  # a second `_controls` in the same step must not type it again
         self.text_key = None
-        if s.cancel:
+        if at.cancel:
             self.ui.cancel_pointer()
         if lay.portrait or lay.width <= 0:
-            self.ui.list.fill(Rect(0, 0, lay.width, lay.height), RAIL_COLOR)
+            self.ui.list.fill(Rect(0, 0, lay.width, lay.height), BG)
             self.ui.label(lay.notice, "請轉成橫向")
             self.ui.end_frame()
             self._keep_overlay()
@@ -2019,88 +2089,7 @@ struct EditorMode(GameMode):
             var bx = Rect(min(self.box_x0, self.box_x1), min(self.box_y0, self.box_y1), abs(self.box_x1 - self.box_x0), abs(self.box_y1 - self.box_y0))
             self.ui.list.fill(bx, Color(1.0, 0.58, 0.12, 0.15))
             self.ui.list.stroke(bx, Color(1.0, 0.58, 0.12, 1.0), 2 * k)
-        self.rail_hit = -1
-        var own = self._page_rail()  # a page of its own (事件表, 對話, 節點圖) replaces the three tools
-        var bare = self.ed.playing and len(own) == 0  # play: the scene takes the window, the rail is only 停止
-        var hair = max(k, Float32(1))
-        if lay.bar.w > 0:  # with the rail gone it runs on to the window's edge, or a piece of the scene shows in the corner
-            self.ui.list.fill(Rect(min(lay.bar.x, lay.rail.x), 0, lay.bar.w + lay.rail.w, lay.bar.h) if bare else lay.bar, RAIL_COLOR)
-        if not bare:
-            self.ui.list.fill(lay.rail, RAIL_COLOR)
-            self.ui.list.fill(Rect(lay.rail.x if self.mirror else lay.rail.w - hair, 0, hair, lay.height), SURF3)
-        for i in range(RAIL_COUNT):
-            var r = lay.rail_buttons[i]
-            if r.w <= 0 or (self.ed.playing and i != RAIL_PLAY and (bare or i > RAIL_MARQUEE)):
-                continue
-            if len(own) > 0 and i <= RAIL_MARQUEE:
-                if i < len(own):
-                    var look = tool_look(self.skin, own[i].icon)
-                    if i == 0:
-                        look.ink = BLUE
-                    if self.ui.face(r, own[i].label, look, own[i].enabled):
-                        if i == 1 and self.ed.playing:
-                            self.frozen = not self.frozen
-                        else:
-                            self.rail_hit = i
-                        self._log_click("rail " + own[i].label)
-                continue
-            var label = rail_label(i)
-            var enabled = True
-            if i == RAIL_UNDO:
-                enabled = self.ed.can_undo() and not self.ed.playing
-            elif i == RAIL_REDO:
-                enabled = self.ed.can_redo() and not self.ed.playing
-            elif i == RAIL_PLAY and self.ed.playing:
-                label = "停止"
-            var icon = IC_STOP if i == RAIL_PLAY and self.ed.playing else rail_icon(i)
-            var look = tool_look(self.skin, icon, i == self.tool.code(), i == RAIL_PLAY)
-            if i == RAIL_PLAY and self.ed.playing:
-                look.fill = STOP
-            if i == self.tool.code():
-                var bar = lay.rail
-                if not bar.contains(r.x, r.y):  # in the top row of a short window
-                    bar = r
-                self._band(r, bar, lay)
-            if self.ui.face(r, label, look, enabled):
-                self._rail(i)
         self._check_refresh()
-        var issues = len(self.check_issues) if not self.ed.playing else 0
-        # editing: is the scene saved, has it problems; playing: how long a frame takes
-        var saved = self.ed.edits == self.saved_edits
-        var status = String("已儲存" if saved else "未儲存")
-        var chip_icon = IC_CHECK if saved else IC_SAVE
-        if self.ed.playing:
-            var ms = String(Int(self.frame_ms() * 10 + 0.5) // 10) + "." + String(Int(self.frame_ms() * 10 + 0.5) % 10) + " ms"
-            status = ("重播 " if self.ed.replaying else ("暫停 " if self.frozen else String())) + ms
-            chip_icon = IC_CLOCK
-        elif issues > 0:
-            status = "問題 " + String(issues)
-            chip_icon = IC_WARN
-        if lay.status.w > 0:
-            var shown = self.panel_open and (self.page == Page.heat or self.page == Page.check)
-            var chip = bar_look(self.skin, chip_icon, shown)
-            chip.icon_px = 18 * k
-            chip.icon = icon_id(chip_icon, chip.icon_px)
-            if issues > 0:
-                chip.ink = RED if error_count(self.check_issues) > 0 else AMBER
-            if self.ui.face(lay.status, status, chip):
-                if (self.page == Page.heat or self.page == Page.check) and self.panel_open:
-                    self.page = Page.tabs
-                    self._log_click("status close")
-                elif not self.ed.playing:
-                    self.open_checks()
-                else:
-                    self.page = Page.heat
-                    self.panel_open = True
-                    self._log_click("heat")
-            for x in [lay.status.x, lay.status.x + lay.status.w]:  # it says something, its neighbours do something
-                if x > lay.bar.x + 1 and x < lay.bar.x + lay.bar.w - 1:
-                    self.ui.list.fill(Rect(x - hair / 2, lay.status.y + 16 * k, hair, lay.status.h - 32 * k), SURF3)
-            if shown:
-                self._underline(lay.status, 4 * k)
-        self._top(lay)
-        if lay.strip.w > 0:
-            self._strip(lay)
         if lay.panel.w > 0:
             self._panel(lay)
         if lay.timeline.w > 0 and self.ed.playing:
@@ -2192,33 +2181,42 @@ struct EditorMode(GameMode):
         return SHEET_W_DP
 
     def _page_rail(self) -> List[RailItem]:
-        """The first three rail buttons while a page of its own is open: back, by the name of the page it goes to, and what
-        the page adds. Empty: the tools."""
+        """What stands in the place of 選取, 畫筆 and 框選 on a page that has tools of its own: back, by the name of the page it
+        goes to, and what the page adds. Empty: the three tools."""
         var out = List[RailItem]()
         if not self.panel_open or (self.page != Page.sheet and self.page != Page.graph and self.page != Page.table):
             return out^
+        var up = self._up()
+        out.append(RailItem("to_" + up[0], up[1], "chevleft", True))
         if self.page == Page.table:
-            var up = ["場景", "資料表", "資料表", "數值", "模擬"][self.table_mode.code()]  # list, grid, cell, sim, seq
-            out.append(RailItem(String(up), IC_CHEVLEFT, True))
             return out^
-        out.append(RailItem(self._up_name(), IC_CHEVLEFT, True))
-        var can = not self.ed.playing
-        if not can:  # nothing can be added: the top row may have no room for 暫停 beside a wide page, so it is here
-            out.append(RailItem("繼續" if self.frozen else "暫停", IC_PLAY if self.frozen else IC_PAUSE, True))
+        if self.ed.playing:  # nothing can be added: the top row may have no room for 暫停 beside a wide page, so it is here
+            if self.frozen:
+                out.append(RailItem("page_resume", "繼續", "play", True))
+            else:
+                out.append(RailItem("page_pause", "暫停", "pause", True))
             return out^
         if self.page == Page.graph:
             if self.graph_mode == GraphMode.list:
-                out.append(RailItem("節點", IC_ADD, self.ed.graph.type_name.byte_length() > 0))
+                out.append(RailItem("add_node", "節點", "add", self.ed.graph.type_name.byte_length() > 0))
             return out^
         var dlg = self.sheet_doc == LineDoc.dialogue
         if self.sheet_mode == SheetMode.list:
-            out.append(RailItem("對話" if dlg else "事件", IC_ADD, True))
-            if not dlg:
-                out.append(RailItem("狀態機", IC_ADD, True))
+            if dlg:
+                out.append(RailItem("add_dialogue", "對話", "add", True))
+            else:
+                out.append(RailItem("add_event", "事件", "add", True))
+                out.append(RailItem("add_machine", "狀態機", "add", True))
         elif self.sheet_mode == SheetMode.event:
-            var machine = self._on_machine()
-            out.append(RailItem("台詞" if dlg else ("狀態" if machine else "條件"), IC_ADD, True))
-            out.append(RailItem("選項" if dlg else ("轉換" if machine else "動作"), IC_ADD, True))
+            if dlg:
+                out.append(RailItem("add_line", "台詞", "add", True))
+                out.append(RailItem("add_choice", "選項", "add", True))
+            elif self._on_machine():
+                out.append(RailItem("add_state", "狀態", "add", True))
+                out.append(RailItem("add_transition", "轉換", "add", True))
+            else:
+                out.append(RailItem("add_condition", "條件", "add", True))
+                out.append(RailItem("add_action", "動作", "add", True))
         return out^
 
     def _on_machine(self) -> Bool:
@@ -2226,17 +2224,35 @@ struct EditorMode(GameMode):
         var lines = sheet_lines(self.ed.sheet_text)
         return self.sheet_doc == LineDoc.sheet and self.sheet_at >= 0 and self.sheet_at < len(lines) and is_machine(lines[self.sheet_at])
 
-    def _up_name(self) -> String:
-        """The page that back goes to from a graph or a page of lines."""
+    def _up(self) -> Tuple[String, String]:
+        """The page that back goes to from one with tools of its own: a word for the button's id, no two pages the same, and
+        its name."""
+        if self.page == Page.table:
+            match self.table_mode:
+                case .list:
+                    return (String("scene"), String("場景"))
+                case .grid:
+                    return (String("tables"), String("資料表"))
+                case .cell:
+                    return (String("table"), String("資料表"))
+                case .sim:
+                    return (String("cell"), String("數值"))
+                case .seq:
+                    return (String("sim"), String("模擬"))
         if self.page == Page.graph:
-            return String("場景" if self.graph_mode == GraphMode.list else ("節點" if self.graph_mode == GraphMode.source else "節點圖"))
+            if self.graph_mode == GraphMode.list:
+                return (String("scene"), String("場景"))
+            if self.graph_mode == GraphMode.source:
+                return (String("node"), String("節點"))
+            return (String("graph"), String("節點圖"))
         if self.sheet_mode == SheetMode.list:
-            return "場景"
+            return (String("scene"), String("場景"))
+        var deep = self.sheet_mode != SheetMode.event
         if self.sheet_doc == LineDoc.dialogue:
-            return "對話"
-        if self.sheet_mode == SheetMode.event:
-            return "事件表"
-        return String("狀態機" if self._on_machine() else "事件")
+            return (String("dialogue" if deep else "dialogues"), String("對話"))
+        if not deep:
+            return (String("sheet"), String("事件表"))
+        return (String("machine"), String("狀態機")) if self._on_machine() else (String("event"), String("事件"))
 
     def _link(mut self, a: Rect, b: Rect, ink: Color, width: Float32, back: Bool = False):
         """An arrow from card `a` to card `b`, its head where it enters `b`. `back`: the opposite arrow is there too, so
@@ -2417,17 +2433,6 @@ struct EditorMode(GameMode):
         self._rule(r)
         return hit
 
-    def _band(mut self, r: Rect, bar: Rect, lay: A2Layout):
-        """The mark behind the chosen one (`r`) of a bar: as wide as the bar, and up to the window's edge for the first."""
-        var top = r.y if r.y > lay.safe.y + (EDGE_DP + 1) * lay.k else Float32(0)
-        self.ui.list.fill(Rect(bar.x, top, bar.w, r.y + r.h - top), SURF3)
-
-    def _underline(mut self, r: Rect, lift: Float32 = 0):
-        """The mark of the chosen one of a row of buttons: on the line under the tabs; in the top bar `lift` over its edge,
-        where the scene, a sky perhaps as light as the mark, does not touch it."""
-        var side = 10 * self.skin.k if lift > 0 else Float32(0)
-        self.ui.list.fill(Rect(r.x + side, r.y + r.h - 2 * self.skin.k - lift, r.w - 2 * side, 2 * self.skin.k), BLUE)
-
     def _keep_overlay(mut self):
         self.drawn = DrawList()
         self.drawn.extend(self.ui.list)
@@ -2447,56 +2452,170 @@ struct EditorMode(GameMode):
             self.tool = Tool.select if self.tool == Tool.marquee else Tool.marquee
         self._log_click("rail " + rail_label(i))
 
-    def _top(mut self, lay: A2Layout) raises:
-        """顯示與鎖定, 更多 and, while playing, 暫停 (the status chip is drawn with the rail)."""
-        var k = lay.k
-        for i in range(TOP_COUNT):
-            var r = lay.top[i]
-            if i == TOP_STATUS or r.w <= 0:
-                continue
-            var on = (i == TOP_FILTER and self.panel_open and self.page == Page.filter) or (i == TOP_FREEZE and self.frozen) or (i == TOP_MORE and self.pop == Popup.more)
-            if self.ui.face(r, "", bar_look(self.skin, IC_PLAY if i == TOP_FREEZE and self.frozen else top_icon(i), on)):
-                if i == TOP_FILTER:
-                    if self.panel_open and self.page == Page.filter:
-                        self.panel_open = False
-                    else:
-                        self.panel_open = True
-                        self.page = Page.filter
-                elif i == TOP_FREEZE:
-                    self.frozen = not self.frozen
-                elif i == TOP_MORE:
-                    if self.pop == Popup.more:
-                        self.close_popup()
-                    else:
-                        self.pop = Popup.more
-                        var w = min(MORE_W_DP * k, lay.safe.w - 16 * k)
-                        # in the corner of the two bars
-                        self.popup = Rect(lay.rail.x - w if self.mirror else lay.rail.w, lay.bar.h, w, min(MORE_H_DP * k, lay.height - lay.bar.h - 6 * k))
-                self._log_click("top " + top_label(i))
-            if on:
-                self._underline(r, 4 * k)
+    def _top(mut self, i: Int):
+        """An item of the top row was tapped, with no menu open."""
+        if i == TOP_STATUS:
+            self._status()
+            return
+        if i == TOP_FILTER:
+            self.panel_open = not (self.panel_open and self.page == Page.filter)
+            self.page = Page.filter
+        elif i == TOP_FREEZE:
+            self.frozen = not self.frozen
+        else:
+            ref lay = self.layout
+            var w = min(MORE_W_DP * lay.k, lay.safe.w - 16 * lay.k)
+            self.pop = Popup.more
+            self.popup = Rect(lay.rail.x - w if self.mirror else lay.rail.w, lay.bar.h, w, min(MORE_H_DP * lay.k, lay.height - lay.bar.h - 6 * lay.k))  # in the corner of the two bars
+        self._log_click("top " + top_label(i))
 
-    def _strip(mut self, lay: A2Layout) raises:
-        """The asset strip: a tap takes the brush with that asset; a second tap goes back to select."""
-        self.ui.list.fill(lay.strip, RAIL_COLOR)
-        for i in range(STRIP_COUNT):
-            var r = lay.strip_buttons[i]
+    def _status(mut self):
+        """The status chip: 問題, while playing 效能; again closes them."""
+        if self._status_open():
+            self.page = Page.tabs
+            self._log_click("status close")
+        elif not self.ed.playing:
+            self.open_checks()
+        else:
+            self.page = Page.heat
+            self.panel_open = True
+            self._log_click("heat")
+
+    def _status_open(self) -> Bool:
+        return self.panel_open and (self.page == Page.heat or self.page == Page.check)
+
+    def _asset(mut self, i: Int):
+        """A shape: the brush with it, or back to 選取 when the brush has it. 匯入 opens the host's file window."""
+        if i == ASSET_IMPORT:
+            self.pick_asset()
+        elif self.tool == Tool.brush and i == self.asset:
+            self.tool = Tool.select
+        else:
+            self.asset = i
+            self.tool = Tool.brush
+        self._log_click("asset " + asset_label(i))
+
+    def _close(mut self):
+        """The panel's close button, and back on a page that nothing leads to."""
+        self.curve_drag = -1
+        self.merge = Merged()
+        self.merge_take = List[Bool]()
+        if self.page != Page.filter:  # which its button in the top row leaves the same way
+            self.page = Page.tabs
+        self.panel_open = False
+        self._log_click("close")
+
+    def bars(self) raises -> List[Bar]:
+        """The bars the page draws, as they stand now (editor/bars.mojo). The top row comes first: in a short window it holds
+        the tools their own column has no room for, and those go over it."""
+        var out = List[Bar]()
+        ref lay = self.layout
+        if lay.portrait or lay.width <= 0:
+            return out^
+        var playing = self.ed.playing
+        var own = self._page_rail()
+        var bare = playing and len(own) == 0  # the scene takes the window, 停止 is all that is left of the tools
+        var top = Bar(BarKind.top, lay.bar)
+        if bare and lay.bar.w > 0:  # on to the window's edge, or a piece of the scene shows in the corner
+            top.rect = Rect(min(lay.bar.x, lay.rail.x), 0, lay.bar.w + lay.rail.w, lay.bar.h)
+        for i in [TOP_FILTER, TOP_MORE, TOP_STATUS, TOP_FREEZE]:
+            var r = lay.top[i]
             if r.w <= 0:
                 continue
-            var on = self.tool == Tool.brush and i == self.asset
-            if on:
-                self._band(r, lay.strip, lay)
-            if self.ui.face(r, asset_label(i), tool_look(self.skin, asset_icon(i), on), i != ASSET_IMPORT or (self.import_id < 0 and not self.ed.playing)):
-                if i == ASSET_IMPORT:
-                    self.pick_asset()
-                    self._log_click("asset 匯入")
-                    continue
-                if self.tool == Tool.brush and i == self.asset:
-                    self.tool = Tool.select
+            var box = button_box(r, r, lay)
+            if i == TOP_FILTER:
+                top.add("filter", top_label(i), "eye", r, box, Press.top(i), self.panel_open and self.page == Page.filter)
+            elif i == TOP_MORE:
+                top.add("more", top_label(i), "more", r, box, Press.top(i), self.pop == Popup.more)
+            elif i == TOP_FREEZE:
+                top.add("resume" if self.frozen else "pause", "繼續" if self.frozen else top_label(i), "play" if self.frozen else "pause", r, box, Press.top(i), self.frozen)
+            elif playing:  # how long a frame takes
+                var ms = Int(self.frame_ms() * 10 + 0.5)
+                var says = ("重播 " if self.ed.replaying else ("暫停 " if self.frozen else String())) + String(ms // 10) + "." + String(ms % 10) + " ms"
+                top.add("heat", says^, "clock", r, box, Press.top(i), self._status_open(), chip=True)
+            elif len(self.check_issues) > 0:
+                top.add("checks", "問題 " + String(len(self.check_issues)), "warn", r, box, Press.top(i), self._status_open(),
+                        tone=Tone.error if error_count(self.check_issues) > 0 else Tone.warn, chip=True)
+            else:
+                var saved = self.ed.edits == self.saved_edits
+                top.add("checks", "已儲存" if saved else "未儲存", "check" if saved else "save", r, box, Press.top(i), self._status_open(), chip=True)
+        out.append(top^)
+        var tools = Bar(BarKind.tools, Rect(0, 0, 0, 0) if bare else lay.rail)
+        for i in range(RAIL_COUNT):
+            var r = lay.rail_buttons[i]
+            if r.w <= 0 or (playing and i != RAIL_PLAY and (bare or i > RAIL_MARQUEE)):
+                continue
+            var box = button_box(r, lay.rail if lay.rail.contains(r.x, r.y) else r, lay)  # else: up in the top row
+            if i == RAIL_PLAY:
+                var id = String("stop") if playing else rail_id(i)
+                tools.add(id, "停止" if playing else rail_label(i), id, r, r, Press.tool(i), tone=Tone.stop if playing else Tone.primary)
+            elif len(own) > 0 and i <= RAIL_MARQUEE:
+                if i < len(own):
+                    tools.add(own[i].id, own[i].label, own[i].icon, r, box, Press.page(i), enabled=own[i].enabled, tone=Tone.back if i == 0 else Tone.plain)
+            else:
+                var can = self.ed.can_undo() if i == RAIL_UNDO else (self.ed.can_redo() if i == RAIL_REDO else True)
+                var on = Optional(i == self.tool.code()) if i <= RAIL_MARQUEE else Optional[Bool]()
+                tools.add(rail_id(i), rail_label(i), rail_id(i), r, box, Press.tool(i), on, can)
+        out.append(tools^)
+        if lay.strip.w > 0:
+            var shapes = Bar(BarKind.shapes, lay.strip)
+            for i in range(STRIP_COUNT):
+                var r = lay.strip_buttons[i]
+                if r.w > 0:
+                    var on = Optional(self.tool == Tool.brush and i == self.asset) if i != ASSET_IMPORT else Optional[Bool]()
+                    shapes.add(asset_id(i), asset_label(i), asset_id(i), r, button_box(r, lay.strip, lay), Press.asset(i), on,
+                               i != ASSET_IMPORT or (self.import_id < 0 and not playing))
+            out.append(shapes^)
+        if lay.panel.w > 0:
+            if self.page == Page.tabs:
+                var tabs = Bar(BarKind.tabs)
+                for t in [Tab.props, Tab.entities, Tab.assets]:
+                    var r = lay.tabs[t.code()]
+                    tabs.add(tab_id(t), tab_label(t), tab_icon(t), r, button_box(r, r, lay), Press.tab(t), t == self.tab)
+                out.append(tabs^)
+            var close = Bar(BarKind.close)
+            close.add("close", "關閉", "close", lay.close, button_box(lay.close, lay.close, lay), Press.close())
+            out.append(close^)
+        return out^
+
+    def press(mut self, id: String) raises:
+        """A tap on the button `id` of a bar; the page sends it as the line `press <id>`. With a menu open it only closes
+        that."""
+        if self.pop != Popup.closed:
+            self.close_popup()
+            return
+        var found = Optional[Press]()
+        var label = String()
+        for bar in self.bars():
+            for b in bar.buttons:
+                if b.id == id and b.enabled:
+                    found = b.press
+                    label = b.label.copy()
+        guard case .some(what) = found else:
+            return  # it went away, or was switched off, since the page drew it
+        if self.text_draft_key.byte_length() > 0:  # a name half typed goes in first, as when a finger goes down beside its field
+            self._commit_text_draft()
+            self.journal.run_requests[Standard](self.ed)
+        self.ui.focus = -1
+        match what:
+            case .tool(i):
+                self._rail(i)
+            case .page(i):
+                if i == 1 and self.ed.playing:  # 暫停, 繼續
+                    self.frozen = not self.frozen
                 else:
-                    self.asset = i
-                    self.tool = Tool.brush
-                self._log_click("asset " + asset_label(i))
+                    self.rail_hits.append(id.copy())
+                self._log_click("rail " + label)
+            case .top(i):
+                self._top(i)
+            case .asset(i):
+                self._asset(i)
+            case .tab(t):
+                self.tab = t
+                self.ent_find = True
+                self._log_click("tab " + label)
+            case .close():
+                self._close()
 
     def _timeline(mut self, lay: A2Layout) raises:
         """While playing: the frames played so far along the scene's bottom; a drag on it seeks (one `seek` line per
@@ -2694,12 +2813,6 @@ struct EditorMode(GameMode):
         var k = lay.k
         self.ui.list.fill(lay.panel, PANEL_COLOR)
         self._rule(Rect(lay.panel.x, lay.close.y, lay.panel.w, lay.close.h))
-        # widget ids are positions in a frame: after a tap changes the page, the id that had focus belongs to another widget,
-        # and a text field there would take the keyboard (and Ctrl+Z) without being touched
-        var view = self.page.code() * 1000 + self.sheet_mode.code() * 100 + self.graph_mode.code() * 10 + self.table_mode.code()
-        if view != self.view_key:
-            self.view_key = view
-            self.ui.focus = -1
         if self.page == Page.help:
             self._help(lay)
             return
@@ -2727,21 +2840,6 @@ struct EditorMode(GameMode):
         if self.page == Page.merge:
             self._merge(lay)
             return
-        for t in [Tab.props, Tab.entities, Tab.assets]:
-            var i = t.code()
-            var on = t == self.tab
-            var look = tool_look(self.skin, tab_icon(i), on)
-            if not on:
-                look.ink = MUTED
-            if self.ui.face(lay.tabs[i], tab_label(t), look):
-                self.tab = t
-                self.ent_find = True
-                self._log_click("tab " + tab_label(t))
-            if on:
-                self._underline(lay.tabs[i])
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self.panel_open = False
-            self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
         if self.tab == Tab.props:
@@ -2814,11 +2912,25 @@ struct EditorMode(GameMode):
         return self.panel_open and self.page == Page.tabs and self.tab == Tab.props and len(self.ed.selection) > 0 and self.layout.panel.w > 0
 
     def page_panel(self) raises -> String:
-        """The 屬性 tab's content, which the page draws in HTML (editor/web/panel.mjs): where it goes in window pixels
-        (`under`: how much of its lower end stays empty; `cover`: a menu open over it), the selection's fields with their
-        ranges and limits, and its material. "" while the tab is not up."""
-        if not self._page_props():
+        """What the page draws in HTML (editor/web/panel.mjs), in window pixels: the bars, and the 屬性 tab's content while it
+        is up with something selected (`props`). `cover`: a menu open over them. "" in portrait, where there is only the
+        notice to turn the phone."""
+        if self.layout.portrait or self.layout.width <= 0:
             return String()
+        var out = String('{"k":') + String(self.layout.k) + String(',"text":') + String(self.env.text_scale)
+        out += String(',"mirror":') + _bool(self.mirror) + String(',"playing":') + _bool(self.ed.playing)
+        out += String(',"cover":') + (_rect(self.popup) if self.popup.w > 0 else String("null")) + String(',"bars":[')
+        var first = True
+        for bar in self.bars():
+            out += ("" if first else ",") + _bar_json(bar)
+            first = False
+        return out + String('],"props":') + self._props_json() + "}"
+
+    def _props_json(self) raises -> String:
+        """The selection for the 屬性 tab: where the tab's content goes (`under`: how much of its lower end stays empty), the
+        fields with their ranges and limits, and the material. null while the tab is not up or nothing is selected."""
+        if not self._page_props():
+            return "null"
         var last = Int64(-1)
         var n = 0
         for h in self.ed.selection:
@@ -2826,15 +2938,13 @@ struct EditorMode(GameMode):
                 last = h
                 n += 1
         if n == 0:
-            return String()
+            return "null"
         var lo = List[Float64]()
         var hi = List[Float64]()
         var any_static = self._field_ranges(lo, hi)
         var out = String('{"rect":') + _rect(self._page(self.layout)) + String(',"under":') + String(self._under(self.layout))
-        out += String(',"cover":') + (_rect(self.popup) if self.popup.w > 0 else String("null"))
-        out += String(',"k":') + String(self.layout.k) + String(',"text":') + String(self.env.text_scale)
         out += String(',"count":') + String(n) + String(',"title":') + _json(body_name(body_record(self.ed.world, last).kind, last))
-        out += String(',"playing":') + ("true" if self.ed.playing else "false") + String(',"static":') + ("true" if any_static else "false") + String(',"fields":[')
+        out += String(',"static":') + _bool(any_static) + String(',"fields":[')
         for i in range(FIELD_COUNT):
             out += ("," if i > 0 else "") + String('{"key":"') + field_key(i) + String('","label":') + _json(field_label(i)) + String(',"group":') + _json(field_group(i))
             out += String(',"lo":') + json_number(lo[i]) + String(',"hi":') + json_number(hi[i]) + String(',"least":') + String(field_low(i)) + String(',"most":') + String(field_high(i)) + "}"
@@ -2857,8 +2967,12 @@ struct EditorMode(GameMode):
         return out + "}}"
 
     def page_line(mut self, line: String) raises:
-        """A tap on the page's panel: queued as a tap on a control of the module is, one line of the journal."""
-        self.ed.request(line)
+        """What a tap on the page asks for: `press <id>`, a button of the bars; else a command line, queued as a tap on a
+        control of the module queues it, one line of the journal."""
+        if line.startswith("press "):
+            self.press(String(line[byte = 6 :]))
+        else:
+            self.ed.request(line)
 
     def _selected_material(self) -> Int:
         """The material every selected body has: its index, -1 none, -2 mixed, -3 nothing alive is selected."""
@@ -2908,9 +3022,6 @@ struct EditorMode(GameMode):
         """The filter in the panel: per kind 鎖住 or 隱藏, neither is 可選 (view state, not journaled)."""
         var k = lay.k
         self._head(lay, "顯示與鎖定")
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self.panel_open = False
-            self._log_click("close")
         var c = lay.content
         var bw = TARGET_DP * k
         var page = self._page(lay)
@@ -3165,10 +3276,6 @@ struct EditorMode(GameMode):
         group selects its bodies and turns the camera to them."""
         var k = lay.k
         self._head(lay, "效能")
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self.panel_open = False
-            self.page = Page.tabs
-            self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
         var y = c.y
@@ -3212,17 +3319,8 @@ struct EditorMode(GameMode):
         var k = lay.k
         var g = self.ed.graph.copy()
         var busy = self.ed.playing
-        var gt = GraphType(String("none"))
-        var typed = g.type_name.byte_length() > 0
-        if typed:
-            try:
-                gt = StandardGraphs.find(g.type_name)
-            except:
-                typed = False
-        if self.graph_mode != GraphMode.list and self.graph_mode != GraphMode.types and self.graph_mode != GraphMode.kind and g.node_index(self.graph_sel) < 0:
-            self.graph_mode = GraphMode.list  # the node went away (an undo)
-        if (self.graph_mode == GraphMode.kind or self.graph_mode == GraphMode.source) and not typed:
-            self.graph_mode = GraphMode.list
+        var typed = self._graph_typed()
+        var gt = StandardGraphs.find(g.type_name) if typed else GraphType(String("none"))
         var problems = List[String]()
         if typed:
             problems = StandardGraphs.problems(g)
@@ -3243,11 +3341,6 @@ struct EditorMode(GameMode):
         var warn = mode == GraphMode.list and len(problems) > 0
         var head_btns = (1 if (mode == GraphMode.list and typed) or mode == GraphMode.node else 0) + (1 if warn else 0)
         self._head(lay, title, head, head_btns, AMBER)
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self.page = Page.tabs
-            self.panel_open = False
-            self._log_click("close")
-            return
         var c = lay.content
         var bh = 56 * k
         var area = self._page(lay)
@@ -3362,9 +3455,7 @@ struct EditorMode(GameMode):
                     self.open_checks()
                     return
             if tap == 0:
-                self.page = Page.tabs
-                self.panel_open = False
-                self._log_click("close")
+                self._close()
             return
         self.graph_buttons.append(back)
         if mode == GraphMode.node:
@@ -3638,10 +3729,6 @@ struct EditorMode(GameMode):
     def _checks(mut self, lay: A2Layout) raises:
         var k = lay.k
         self._head(lay, "問題")
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self.panel_open = False
-            self.page = Page.tabs
-            self._log_click("close")
         var c = lay.content
         var row = ROW_DP * k
         var fix_w = 96 * k
@@ -3800,26 +3887,8 @@ struct EditorMode(GameMode):
         editor/table_edit.mojo."""
         var k = lay.k
         var busy = self.ed.playing
-        if self.table_wait >= 0:
-            if len(self.ed.tables) > self.table_wait:  # the table_open ran: show the new table
-                self.table_sel = len(self.ed.tables) - 1
-                self.table_mode = TableMode.grid
-                self.table_sort = -1
-                self.table_col = 0
-                self.table_query = String()
-                self.table_bad_only = False
-                self.table_scroll = ScrollState()
-                self.table_wait = -1
-            elif len(self.ed.messages) > self.table_since and self.ed.messages[len(self.ed.messages) - 1].startswith("table_open"):
-                self.table_wait = -1  # refused, or it replaced a table of the same name
-        if self.table_sel >= len(self.ed.tables):
-            self.table_sel = -1  # closed, or an undo took it away
-        if self.table_mode != TableMode.list and self.table_sel < 0:
-            self.table_mode = TableMode.list
         self._table_refresh()
         var view = self.table_view.copy()
-        if self.table_mode != TableMode.list and self.table_mode != TableMode.grid and (view.entry(self.table_entry) is None or self.table_field >= view.fields()):
-            self.table_mode = TableMode.grid  # the entry went away
         var mode = self.table_mode  # a tap changes self.table_mode: the rows after it still belong to this frame's page
         var nf = view.fields()
         var tap = self.rail_hit
@@ -3848,12 +3917,6 @@ struct EditorMode(GameMode):
             sub = self.ed.messages[len(self.ed.messages) - 1]
             warn = True
         self._head(lay, head, sub, 4 if mode == TableMode.grid else 0, AMBER if warn else MUTED)
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self._commit_text_draft()
-            self.page = Page.tabs
-            self.panel_open = False
-            self._log_click("close")
-            return
         var c = lay.content
         var gap = 6 * k
         var bh = 56 * k
@@ -3905,9 +3968,7 @@ struct EditorMode(GameMode):
                 self.table_sel = -1
                 self._log_click("table close")
             if tap == 0:
-                self.page = Page.tabs
-                self.panel_open = False
-                self._log_click("close")
+                self._close()
             return
         if mode == TableMode.grid:
             # one row: the search field over the id column, then as many column heads as fit 116 dp each, at least two
@@ -4645,9 +4706,6 @@ struct EditorMode(GameMode):
         self.state_flash_row = -1
         self.break_rows = List[Int]()
         self.break_buttons = List[Rect]()
-        if self.sheet_mode != SheetMode.list and (self.sheet_at < 0 or self.sheet_at >= len(lines) or not self._doc_head(lines[self.sheet_at])):
-            self._sheet_show(SheetMode.list)  # the event or section went away (an undo)
-            tap = -1
         var mode = self.sheet_mode  # a tap changes self.sheet_mode: the rows after it still belong to this frame's page
         var machine = mode != SheetMode.list and not dlg and is_machine(lines[self.sheet_at])
         var span = self._doc_span(lines, self.sheet_at) if mode != SheetMode.list else 0
@@ -4672,11 +4730,8 @@ struct EditorMode(GameMode):
         var head_buttons = 0
         if mode == SheetMode.event:
             head_buttons = 0 if machine else 1
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)) or (mode == SheetMode.list and tap == 0):
-            self._commit_text_draft()
-            self.page = Page.tabs
-            self.panel_open = False
-            self._log_click("close")
+        if mode == SheetMode.list and tap == 0:
+            self._close()
             return
         if mode != SheetMode.event:
             self._head(lay, title, sub, 0, sub_ink)
@@ -5047,12 +5102,6 @@ struct EditorMode(GameMode):
         drags it (one undo step per drag); every move also has buttons: a tap on x, y or z chooses the value the bar
         changes; 新增點 puts a point after the chosen one, 刪除點 removes it. Geometry: editor/curve_view.mojo."""
         var k = lay.k
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self.page = Page.tabs
-            self.panel_open = False
-            self.curve_drag = -1
-            self._log_click("close")
-            return
         var n = len(self.ed.curve)
         var pg = page_layout(lay.content, k, n == 0)
         pg.add = self._head_button(lay, 1)
@@ -5161,11 +5210,6 @@ struct EditorMode(GameMode):
         """說明: what a finger does, what a key does, and which devices run the editor. Text only."""
         var k = lay.k
         self._head(lay, "說明")
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self.page = Page.tabs
-            self.panel_open = False
-            self._log_click("close")
-            return
         var c = lay.content
         var table = shortcut_table()
         var fingers = ["點一下", "選取", "單指拖曳", "旋轉視角", "雙指捏合", "縮放", "雙指拖曳", "平移", "長按", "選單"]  # as `gesture` does
@@ -5192,13 +5236,6 @@ struct EditorMode(GameMode):
         the other. 全用目前 and 全用草稿 set every row (with more than one), 套用 puts the merge in."""
         var k = lay.k
         self._head(lay, "合併 · " + self.merge_name)
-        if self.ui.face(lay.close, "", plain_look(self.skin, IC_CLOSE)):
-            self.page = Page.tabs
-            self.panel_open = False
-            self.merge = Merged()
-            self.merge_take = List[Bool]()
-            self._log_click("close")
-            return
         var c = lay.content
         var row = ROW_DP * k
         var foot = self._foot(lay)

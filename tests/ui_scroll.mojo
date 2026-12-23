@@ -213,6 +213,20 @@ def main() raises:
     area_frame(ui, ar, 50, 150, False)
     var hot_outside = ui.hot
     c.ok(hot_outside == -1, "a row scrolled below the area's bottom takes no pointer")
+    # the area goes away under the finger that drags it (its page was closed): another one, with another id, scrolls after that
+    area_frame(ui, ar, 50, 80, True)
+    area_frame(ui, ar, 50, 40, True)
+    for held in [True, False, False]:
+        ui.begin_frame(50, 40, held, None)
+        ui.end_frame()
+    var other = Area()
+    for y in [80, 80, 40]:
+        ui.begin_frame(50, Float32(y), True, None)
+        _ = ui.button(Rect(300, 0, 20, 20), "first")
+        _ = ui.begin_scroll(Rect(0, 0, 200, 100), other.s, 600)
+        ui.end_scroll()
+        ui.end_frame()
+    c.ok(other.s.pos == 40, "an area that went away while it was dragged: the next one still scrolls (" + String(other.s.pos) + ")")
     # determinism
     var u1 = Ui(Theme.dark())
     var u2 = Ui(Theme.dark())

@@ -381,7 +381,8 @@ if (touchScript) {
   const savedLen = await js('window.__saved ? window.__saved.length : 0'), savedName = await js('window.__savedName');
   c = await state();
   if (savedName !== `editor-play-${frameSaved}.ludensbug` || c.messages[c.messages.length - 1] !== `已匯出 ${savedName}`) problems.push(`report: saved as ${savedName}, log ${JSON.stringify(c.messages.slice(-1))}`);
-  c = await tap(...mid(c.ui.rects.rail[5])); // 停止
+  c = await tap(...mid(c.ui.rects.rail[5])); // 停止: the two bodies were moved in the play, so it asks whether to keep that
+  if (c.ui.menu.length) c = await menu('捨棄');
   const saidReport = c.messages.length;
   c = await more('開啟 bug 回報'); // the picker is closed: nothing to say
   await settle('window.game.state().ui.open_id === -1');

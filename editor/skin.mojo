@@ -2,7 +2,7 @@
 
 Every length is in dp and is multiplied by `k` (window pixels per dp); text sizes also by the player's text scale. The
 colours are the boards' (`C` in their generator) but for `SURF2`, which has to show a square cell's edges by itself:
-four surface greys, one blue for 試玩 and a page's main button, a light blue for what is chosen, amber for warnings, and
+four surface greys, one blue for a page's main button, a light blue for what is chosen, amber for warnings, and
 red, green and blue for the names of the axes.
 
 Corners: one radius, `CORNER_DP`, for a box that stands alone: a button that does one thing, a menu, a node of a diagram;
@@ -10,13 +10,13 @@ two of them are `BUTTON_GAP_DP` apart. What fills a bar, a list or a grid is squ
 field, the parts of a choice, and every cell that shows or changes a value (-, + and the step too), `GRID_DP` apart. The
 chosen one of a bar or a list is a band of its whole width.
 
-    self.ui.face(r, "選取", tool_look(self.skin, IC_SELECT, on))
+    self.ui.face(r, "新增點", tool_look(self.skin, IC_ADD))
 """
 from editor.icons import icon_id
 from ui.draw import Color
 from ui.immediate import Look, TextAlign, Theme
 
-comptime BG = Color(0.0863, 0.0902, 0.1020, 1.0)  # #16171A: the rail and the strip
+comptime BG = Color(0.0863, 0.0902, 0.1020, 1.0)  # #16171A: a field, a plot, the window in portrait; the page's bars have it too
 comptime SURF = Color(0.1373, 0.1451, 0.1608, 1.0)  # #232529: the panel and menus
 comptime SURF2 = Color(0.1961, 0.2078, 0.2275, 1.0)  # #32353A: buttons and value cells on the panel
 comptime SURF3 = Color(0.2275, 0.2392, 0.2667, 1.0)  # #3A3D44: the chosen tool, row, cell or part; lines
@@ -24,11 +24,10 @@ comptime LINE2 = Color(0.2902, 0.3020, 0.3294, 1.0)  # #4A4D54: borders of menus
 comptime INK = Color(0.9255, 0.9294, 0.9333, 1.0)  # #ECEDEE
 comptime MUTED = Color(0.7216, 0.7333, 0.7569, 1.0)  # #B8BBC1
 comptime BLUE = Color(0.6118, 0.7608, 1.0, 1.0)  # #9CC2FF: the icon and label of what is chosen, links
-comptime PRIMARY = Color(0.1843, 0.4353, 0.8392, 1.0)  # #2F6FD6: 試玩 and a page's main button, never what is only chosen
+comptime PRIMARY = Color(0.1843, 0.4353, 0.8392, 1.0)  # #2F6FD6: a page's main button, never what is only chosen
 comptime GLASS = Color(0.0863, 0.0902, 0.1020, 0.9)  # the timeline over the scene
 comptime AMBER = Color(1.0, 0.7216, 0.4196, 1.0)  # #FFB86B: warnings
 comptime RED = Color(1.0, 0.4784, 0.4392, 1.0)
-comptime STOP = Color(0.7804, 0.2275, 0.2078, 1.0)  # 停止: the scene is playing
 comptime GREEN = Color(0.4706, 0.8392, 0.5647, 1.0)
 comptime AXIS_X = Color(1.0, 0.4549, 0.4392, 1.0)  # #FF7470: the names of x, y and z, as 3D editors colour the axes
 comptime AXIS_Y = Color(0.5529, 0.8353, 0.3843, 1.0)  # #8DD562
@@ -73,23 +72,10 @@ def _look(s: Skin, icon: Optional[Int], icon_dp: Float32, size: Float32) -> Look
     return l^
 
 
-def tool_look(s: Skin, icon: Int, on: Bool = False, primary: Bool = False) -> Look:
-    """The icon over its label: the rail, the tabs, the strip. The bar behind it draws the band of the one that is `on`;
-    `primary` (試玩) is a button of its own."""
+def tool_look(s: Skin, icon: Int, on: Bool = False) -> Look:
+    """The icon over its label, one of a row of tools; the caller draws the band of the one that is `on`."""
     var l = _look(s, icon, 22, TEXT_TOOL)
     l.column = True
-    if primary:
-        l.fill = PRIMARY
-        l.ink = Color(1, 1, 1, 1)
-        l.radius = CORNER_DP * s.k
-    elif on:
-        l.ink = BLUE
-    return l^
-
-
-def bar_look(s: Skin, icon: Int, on: Bool = False) -> Look:
-    """A button in the top bar; the caller draws the line under the one that is `on`."""
-    var l = _look(s, icon, 22, 13)
     if on:
         l.ink = BLUE
     return l^

@@ -10,8 +10,8 @@ it (shell/web/app.ts).
 Run: pixi run -e wasm build-pages [--check]
   --check   also serve build/pages the way Pages does (no COOP/COEP) and play it in headless Chrome on a software
             WebGPU adapter: frames, reaction to keys, and sound through the posted-block path must all work;
-            then again by touch only on an emulated phone, through the virtual pad; then the editor's 屬性 tab, tap by
-            tap against its recorded lines (scripts/editor_panel_check.mjs), and the editor's start on a phone
+            then again by touch only on an emulated phone, through the virtual pad; then the editor's bars and 屬性 tab, tap
+            by tap against what was recorded (scripts/editor_panel_check.mjs), and the editor's start on a phone
             (scripts/editor_start_check.mjs)."""
 import os
 import shutil
