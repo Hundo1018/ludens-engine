@@ -2088,6 +2088,8 @@ struct EditorMode(GameMode):
             var look = tool_look(self.skin, icon, i == self.tool, i == RAIL_PLAY)
             if i == RAIL_PLAY and self.ed.playing:
                 look.fill = STOP
+            elif i != RAIL_PLAY and not lay.rail.contains(r.x, r.y):  # in the top row of a short window: over the scene
+                look.fill = GLASS
             if self.ui.face(r, label, look, enabled):
                 self._rail(i)
         self._check_refresh()

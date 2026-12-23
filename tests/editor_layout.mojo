@@ -1,10 +1,11 @@
 """The A2 screen (ludens-engine #10, step 3 of the plan): the layout at many window sizes, picking under a finger, and the
 editor module driven by touches on its controls and its scene. Natively, no GPU. `pixi run -e wasm test-editor`.
 
-Layout: the boards' phone (844 x 390 dp) with and without the camera cut-out, a high-density phone, small and huge
-windows, portrait, empty windows; every control inside the safe area, none overlapping, at least 48 dp, `hit` naming
-each one. Picking: rays against boxes and spheres from outside, inside and behind, and every demo body found where it is
-drawn. The module: a tap selects the nearest body and opens the panel, a tap on empty space clears the selection, a long
+Layout: the boards' phone (844 x 390 dp) with and without the camera cut-out, a high-density phone, the lower windows a
+phone browser's bars leave (640 x 212 .. 932 x 420), small and huge windows, portrait, empty windows; every control inside
+the safe area, none overlapping, at least 48 dp, `hit` naming each one. Picking: rays against boxes and spheres from
+outside, inside and behind, and every demo body found where it is drawn. The module: the same screen 280 dp high, 試玩
+in its top row; a tap selects the nearest body and opens the panel, a tap on empty space clears the selection, a long
 press over a stack lists it near to far and a row selects one, the rail's undo, redo and play, tabs, the close button,
 a tap pressed and released inside one frame, a cancelled press, a finger that leaves a control, portrait, and the
 entity list with 10000 bodies (time per frame printed). Step 3b: the top row (and what it drops on small windows), the
@@ -15,7 +16,7 @@ the filter (hidden bodies not drawn, locked ones not picked, a selected body let
 mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time printed). Writes
 build/editor_layout_native.json for the browser check."""
 from editor.a2_layout import (
-    A2Layout, HIT_CLOSE, HIT_NONE, HIT_PANEL, HIT_POPUP, HIT_RAIL, HIT_STATUS, HIT_STRIP, HIT_TAB, HIT_TOP, MIN_TARGET_DP,
+    A2Layout, GAP_DP, HIT_CLOSE, HIT_NONE, HIT_PANEL, HIT_POPUP, HIT_RAIL, HIT_STATUS, HIT_STRIP, HIT_TAB, HIT_TOP, MIN_TARGET_DP,
     PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_ASSETS, TAB_COUNT, TAB_ENTITIES,
     TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS,
 )
@@ -165,6 +166,57 @@ def check_layout(mut c: Check, name: String, w: Float32, h: Float32, k: Float32,
     print("    ", name, "target", l.target, "px, scene", Int(l.scene_share() * 1000) / 10, "%")
 
 
+def whole(l: A2Layout) -> Bool:
+    """Every rail button and 更多 are on screen, at least 48 dp, inside the safe area, over no other control, and `hit` names each one."""
+    var cs = controls(l)
+    cs.append(l.timeline)
+    for i in range(len(cs)):
+        if cs[i].w > 0 and not inside(cs[i], l.safe):
+            return False
+        for j in range(i + 1, len(cs)):
+            if overlap(cs[i], cs[j]):
+                return False
+    for i in range(len(l.rail_buttons)):
+        var p = center(l.rail_buttons[i])
+        if l.rail_buttons[i].w < MIN_TARGET_DP * l.k - 0.01 or l.rail_buttons[i].h < MIN_TARGET_DP * l.k - 0.01 or l.hit(p[0], p[1]) != HIT_RAIL + i:
+            return False
+    return len(l.rail_buttons) == RAIL_COUNT and l.top[TOP_MORE].w > 0
+
+
+def short_windows(mut c: Check):
+    """A phone browser keeps its bars in landscape: about 80 dp less height than the screen, so 280 dp on a 360 dp phone,
+    where the rail has room for five buttons of 48 dp. The ones it has no room for go to the top row."""
+    var none = Insets.none()
+    check_layout(c, "800x280, a 360 dp phone in a browser", 800, 280, 1, none, False, True, True)
+    check_layout(c, "800x280 panel", 800, 280, 1, none, True, True)
+    check_layout(c, "640x280 panel", 640, 280, 1, none, True, True)
+    check_layout(c, "2562x912 at 3, a 384 dp phone in a browser, cut-out", 2562, 912, 3, Insets(105, 0, 0, 0), True, True)
+    check_layout(c, "mirror 800x280 panel", 800, 280, 1, none, True, True, False, True)
+    var l = A2Layout(800, 280, 1, none, False, True)
+    var play = l.rail_buttons[RAIL_PLAY]
+    c.ok(l.rail_buttons[RAIL_REDO].x == l.rail_buttons[RAIL_SELECT].x and l.rail_buttons[RAIL_REDO].w == MIN_TARGET_DP, "800x280: the rail keeps its first five, 48 dp")
+    c.ok(play.x == l.rail.w + GAP_DP and play.w == TARGET_DP and play.y == l.top[TOP_FILTER].y and l.top[TOP_FILTER].x > play.x + play.w,
+        "800x280: 試玩 comes first in the top row, before the eye")
+    var two = A2Layout(800, 230, 1, none, False, True)
+    c.ok(two.rail_buttons[RAIL_REDO].w == TARGET_DP and two.rail_buttons[RAIL_REDO].x < two.rail_buttons[RAIL_PLAY].x and two.rail_buttons[RAIL_UNDO].w == MIN_TARGET_DP, "800x230: 重做 then 試玩 in the top row")
+    var narrow = A2Layout(480, 230, 1, none, True)
+    c.ok(narrow.rail_buttons[RAIL_PLAY].w == 0 and not narrow.fits, "480x230 with the panel: no room beside it, fits is False")
+    var bad = 0
+    var tried = 0
+    var first = String()
+    for w in [640, 740, 800, 854, 915, 932]:
+        for h in range(212, 421, 2):
+            for v in range(16):  # panel, strip, left-hand mode, playing
+                var panel = (v & 1) != 0
+                var o = A2Layout(Float32(w), Float32(h), 1, none, panel, not panel and (v & 2) != 0, (v & 4) != 0, (v & 8) != 0)
+                tried += 1
+                if not whole(o) or not o.fits:
+                    bad += 1
+                    if first == "":
+                        first = " first " + String(w) + "x" + String(h) + " variant " + String(v)
+    c.ok(bad == 0, "640 .. 932 x 212 .. 420, panel, strip, left hand, playing: every button on screen (" + String(bad) + " of " + String(tried) + " not" + first + ")")
+
+
 def layouts(mut c: Check):
     print("layout")
     var none = Insets.none()
@@ -181,7 +233,7 @@ def layouts(mut c: Check):
     check_layout(c, "844x390 strip", 844, 390, 1, none, False, True, True)
     check_layout(c, "844x390 strip, cut-out 40 right", 844, 390, 1, Insets(0, 0, 40, 0), False, True, True)
     check_layout(c, "568x320 strip", 568, 320, 1, none, False, True, True)
-    check_layout(c, "480x280 strip too short", 480, 280, 1, none, False, False, True)
+    check_layout(c, "480x280 strip", 480, 280, 1, none, False, True, True)
     check_layout(c, "2400x1080 at 2.625 strip", 2400, 1080, 2.625, Insets(105, 0, 0, 0), False, True, True)
     check_layout(c, "mirror 844x390 strip, cut-out 40", 844, 390, 1, Insets(40, 0, 0, 0), False, True, True, True)
     check_layout(c, "mirror 844x390 panel, cut-out 40", 844, 390, 1, Insets(40, 0, 0, 0), True, True, False, True)
@@ -212,12 +264,7 @@ def layouts(mut c: Check):
     var cut = A2Layout(844, 390, 1, Insets(40, 0, 0, 0), False)
     c.ok(cut.rail.w == 116 and cut.rail_buttons[0].x == 50, "cut-out 40: rail x 40-116, buttons at x 50 (the boards)")
     c.ok(cut.scene_share() > 0.85 and A2Layout(844, 390, 1, Insets.none(), True).scene_share() > 0.49, "scene share: > 85 % closed, > 49 % with the panel")
-    var short = A2Layout(480, 280, 1, Insets.none(), False)
-    var gone = 0
-    for r in short.rail_buttons:
-        if r.w == 0:
-            gone += 1
-    c.ok(short.target == MIN_TARGET_DP and gone == 1, "480x280: 48 dp buttons, the sixth does not fit (" + String(gone) + ")")
+    short_windows(c)
     var p = A2Layout(390, 844, 3, Insets.none(), True)
     c.ok(p.portrait and p.notice.w > 0 and p.panel.w == 0 and len(p.rail_buttons) == 0, "portrait: only the notice")
     c.ok(p.hit(195, 422) == HIT_NONE and p.hit(20, 20) == HIT_NONE, "portrait: no control takes a finger")
@@ -457,6 +504,26 @@ def module(mut c: Check) raises -> String:
     var ui = r.mode.ui_report()
     print("    ui", ui)
     return ui^
+
+
+def short_module(mut c: Check) raises:
+    print("module, a 800x280 window (a phone browser's bars)")
+    var r = Run()
+    r.w = 800
+    r.h = 280
+    r.frames(2)
+    c.ok(drawn_has(r, "試玩"), "試玩 is drawn")
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    c.ok(r.mode.ed.playing and drawn_has(r, "停止"), "a tap on it: playing, the button reads 停止")
+    r.tap(play[0], play[1])
+    c.ok(not r.mode.ed.playing, "a second tap at the same place: stopped")
+    var hs = r.mode.ed.world.bodies()
+    var p = r.screen_of(hs[4])
+    r.tap(p[0], p[1])
+    play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    c.ok(r.mode.panel_open and r.mode.ed.playing, "with 屬性 open: 試玩 plays")
 
 
 def ground_pixel(r: Run) raises -> Tuple[Float32, Float32]:
@@ -3088,6 +3155,7 @@ def key_module(mut c: Check) raises:
 def main() raises:
     var c = Check()
     layouts(c)
+    short_module(c)
     picking(c)
     var ui = module(c)
     chrome_module(c)

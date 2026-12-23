@@ -11,7 +11,8 @@ Run: pixi run -e wasm build-pages [--check]
   --check   also serve build/pages the way Pages does (no COOP/COEP) and play it in headless Chrome on a software
             WebGPU adapter: frames, reaction to keys, and sound through the posted-block path must all work;
             then again by touch only on an emulated phone, through the virtual pad; then the editor's 屬性 tab, module
-            against page, tap by tap (scripts/editor_panel_check.mjs)."""
+            against page, tap by tap (scripts/editor_panel_check.mjs), and the editor's start on a phone
+            (scripts/editor_start_check.mjs)."""
 import os
 import shutil
 import subprocess
@@ -63,9 +64,10 @@ def check() -> int:
         # the same site played by touch only, on an emulated phone (scripts/touch_check.mjs)
         t = subprocess.run(["node", "scripts/touch_check.mjs", chrome, base, str(shots / "touch"), "150"], cwd=ROOT, check=False)
         e = subprocess.run(["node", "scripts/editor_panel_check.mjs", chrome, f"http://127.0.0.1:{PORT}/editor"], cwd=ROOT, check=False)
+        s = subprocess.run(["node", "scripts/editor_start_check.mjs", chrome, f"http://127.0.0.1:{PORT}/editor", str(shots / "editor_start")], cwd=ROOT, check=False)
     finally:
         server.kill()
-    return r.returncode or t.returncode or e.returncode
+    return r.returncode or t.returncode or e.returncode or s.returncode
 
 
 def main(argv: list[str]) -> int:
