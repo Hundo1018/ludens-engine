@@ -186,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [old1, old2, old3, old4, old5, old6, new1, new2, new3, new4, new5, new6]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -213,6 +213,7 @@ jobs:
       - name: The debug module's APK
         run: |
           bash scripts/deps.sh
+          case ${{ matrix.shard }} in old*) git fetch --depth 1 origin main && git checkout FETCH_HEAD -- shell/android ;; esac
           pixi run -e wasm android-apk -- --wasm build/app.wasm
       - name: Enable KVM
         run: |
@@ -234,7 +235,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
-            pixi run -e wasm android-apk -- --no-build --wasm build/app.wasm --run --anr-probe 80 || true
+            pixi run -e wasm python3 scripts/anr_boots.py 52
       - uses: actions/upload-artifact@v4
         if: always()
         with:
