@@ -17,9 +17,9 @@ const GATE = `(() => { const s = document.getElementById('splash'); if (!s || s.
   const b = s.querySelector('button'); if (!b) return null; const r = b.getBoundingClientRect(); return { text: b.textContent, x: r.x, y: r.y, w: r.width, h: r.height }; })()`;
 const tapGate = async (p) => { const g = await p.js(GATE); if (!g) return; const xy = [g.x + g.w / 2, g.y + g.h / 2]; await p.touch('touchStart', [xy]); await p.touch('touchEnd', []); };
 const shot = async (p, name) => { if (!prefix) return; const r = await p.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${prefix}_${name}.png`, Buffer.from(r.data, 'base64')); };
-// [buttons at least 48 dp and inside the window, the narrowest in dp, 試玩 is in the rail]
+// [buttons at least 48 dp and inside the window, the narrowest in dp, 試玩 is in the rail: right under 重做, on its middle line]
 const rail = async (p) => { const s = await p.state(), k = s.ui.k, r = s.ui.rects.rail, w = await p.js('innerWidth'), h = await p.js('innerHeight');
-  return [r.filter((q) => q[2] / k >= 48 && q[0] >= 0 && q[1] >= 0 && (q[0] + q[2]) / k <= w + 0.5 && (q[1] + q[3]) / k <= h + 0.5).length, Math.min(...r.map((q) => q[2] / k)), r[5]?.[0] === r[0]?.[0]]; };
+  return [r.filter((q) => q[2] / k >= 48 && q[0] >= 0 && q[1] >= 0 && (q[0] + q[2]) / k <= w + 0.5 && (q[1] + q[3]) / k <= h + 0.5).length, Math.min(...r.map((q) => q[2] / k)), Math.abs(r[5][0] + r[5][2] / 2 - r[4][0] - r[4][2] / 2) < 0.5 * k && r[5][1] >= r[4][1] + r[4][3]]; };
 const FULL = 'document.fullscreenElement === document.documentElement';
 const start = async (opts) => { const p = await openPage({ chrome, density: 2, phone: true, ...opts }); await until(p, 'window.shell.frames > 2'); return p; };
 

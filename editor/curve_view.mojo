@@ -14,6 +14,7 @@ from ui.geom import Rect
 comptime BUTTON_DP = Float32(56)  # the smallest button, wide or tall
 comptime BAR_DP = Float32(64)  # -, the value, +, the step, under a thin line
 comptime GAP_DP = Float32(6)
+comptime CELL_GAP_DP = Float32(2)  # between the values: one block
 comptime POINT_DP = Float32(24)  # a control point as drawn
 comptime PICK_DP = Float32(28)  # a finger within this of a point's centre picks it (a 56 dp target)
 comptime MIN_PLOT_DP = Float32(60)  # a plot shorter than this is not worth drawing
@@ -60,14 +61,15 @@ def page_layout(c: Rect, k: Float32, empty: Bool = False) -> CurvePage:
     show: the plot takes the whole page."""
     var gap = GAP_DP * k
     var bh = BUTTON_DP * k
-    var cw = (c.w - 2 * gap) / 3
+    var grid = CELL_GAP_DP * k
+    var cw = (c.w - 2 * grid) / 3
     var bar = Rect(c.x, c.y + c.h - BAR_DP * k, c.w, BAR_DP * k)
     var row1 = bar.y - gap - bh
     var plot_h = c.h if empty else row1 - gap - c.y
     var fits = plot_h >= MIN_PLOT_DP * k and cw >= BUTTON_DP * k
     var cells = List[Rect]()
     for i in range(3):
-        cells.append(Rect(c.x + Float32(i) * (cw + gap), row1, cw, bh))
+        cells.append(Rect(c.x + Float32(i) * (cw + grid), row1, cw, bh))
     return CurvePage(Rect(c.x, c.y, c.w, max(plot_h, Float32(0))), Rect(0, 0, 0, 0), Rect(0, 0, 0, 0), cells^, bar, fits)
 
 

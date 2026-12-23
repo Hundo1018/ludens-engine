@@ -93,6 +93,24 @@ def main() raises:
     b = build_batch(l)
     c.ok(len(b.segments) == 1 and b.segments[0].scissor.w == 0 and b.segments[0].scissor.h == 0, "disjoint clips intersect to an empty scissor; a stray pop is ignored")
 
+    # a rectangle is cut to the clip on the CPU, as images and glyphs are: the wgpu pass draws ranges and sets no scissor
+    l = DrawList()
+    l.push_clip(Rect(10, 10, 40, 40))
+    l.fill(Rect(0, 30, 100, 100), red)  # out at the left, the right and the bottom
+    l.fill(Rect(60, 10, 10, 10), red)  # outside
+    l.stroke(Rect(0, 0, 30, 30), blue, 2)  # only the right and the bottom side show
+    l.pop_clip()
+    l.fill(Rect(0, 0, 100, 5), red)
+    b = build_batch(l)
+    var inside = True
+    for v in range(b.segments[0].vertex_count):
+        var x = b.verts[v * FLOATS_PER_VERTEX]
+        var y = b.verts[v * FLOATS_PER_VERTEX + 1]
+        inside = inside and x >= 10 and x <= 50 and y >= 10 and y <= 50
+    c.ok(b.segments[0].vertex_count == 18 and inside, "a fill and a stroke that leave the clip are cut to it, one outside draws nothing")
+    c.ok(b.verts[0] == 10 and b.verts[1] == 30 and b.verts[4 * FLOATS_PER_VERTEX] == 50 and b.verts[4 * FLOATS_PER_VERTEX + 1] == 50, "the cut fill spans x 10..50, y 30..50")
+    c.ok(b.vertex_count() == 24 and b.verts[18 * FLOATS_PER_VERTEX] == 0 and b.verts[22 * FLOATS_PER_VERTEX] == 100, "after the clip a fill is whole again")
+
     # text runs keep their segment
     l = DrawList()
     l.text(Rect(0, 0, 50, 20), "hello", red, 14)

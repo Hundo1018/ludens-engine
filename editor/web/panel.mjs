@@ -90,7 +90,7 @@ export function mountPanel({ game, canvas }) {
   used.count = make("span", "", used.b); // how many bodies show it
   const dot = make("i", "", used.b);
   const next = icon(button(use, "sq", "", assign(1)), "chevright", "下一個材質");
-  const edit = make("div", "grid", list);
+  const edit = make("div", "acts", list);
   const free = () => { for (let j = 1; ; j++) if (!s.material.names.includes(`mat${j}`)) return `mat${j}`; };
   const add = withIcon(edit, "", "add", "新增", () => line(`material_new ${free()} pbr selection`));
   const own = () => s.material.names[s.material.at];
@@ -147,6 +147,7 @@ export function mountPanel({ game, canvas }) {
     const px = canvas.clientWidth / canvas.width;
     const [x, y, w, h] = s.rect.map((v) => v * px);
     Object.assign(root.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+    root.style.paddingBottom = `${s.under * px}px`; // the list scrolls under the edge; the bar stays clear of it
     root.style.setProperty("--dp", `${s.k * px}px`);
     root.style.setProperty("--t", `${s.k * px * s.text}px`);
     root.classList.toggle("playing", s.playing);
