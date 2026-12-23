@@ -186,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [old1, old2, old3, old4, old5, old6, new1, new2, new3, new4, new5, new6]
+        shard: [old1, old2, old3, new1, new2, new3, new4, new5, new6, new7, new8, new9]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

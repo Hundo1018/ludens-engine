@@ -207,26 +207,33 @@ def current_focus(adb: str) -> str:
 # One window of `dumpsys input`, top first, with the affine map (display's natural orientation to window) under it.
 INPUT_WINDOW = re.compile(r"^ +\d+: name=(.*?), id=\d+, displayId=0, inputConfig=([^,]*), alpha=([\d.]+), .*?touchableRegion=(.*?), ownerPid"
                           r".*\n +transform .*\n +(\S+) +(\S+) +(\S+)\n +(\S+) +(\S+) +(\S+)", re.M)
+INPUT_VIEWPORT = re.compile(r"Viewport INTERNAL: displayId=0, .*?logicalFrame=\[0, 0, (\d+), (\d+)\]")
 REGION_RECT = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 
 
 def touch_target(dump: str, at: tuple[int, int] | None = None) -> str:
     """The window a tap at (x, y) of the fullscreen game reaches (None: the game's centre), from a `dumpsys input`: the
     topmost window that is visible, touchable, not a spy, and has the point in its touchable region (InputDispatcher's
-    rule). "" where the dump has no window of the game: its transform is what maps the point to the dump's coordinates."""
+    rule). "" where the dump has no window of the game: its transform is what maps the point to the dump's coordinates.
+    "a turning display" until the display is landscape for the input side and the game's window fills it: a frozen home
+    app holds the turn back, stopping it lets it through, and a tap in that moment is lost (15 of 626 rounds, #439)."""
     windows = INPUT_WINDOW.findall(dump)
     game = next((w for w in windows if w[0].endswith(f"{APP_ID}.MainActivity") and "Sink" not in w[0]), None)
     if not game:
         return ""
+    a, b, tx, c, d, ty = map(float, game[4:])
+    rects, view = REGION_RECT.findall(game[3]), INPUT_VIEWPORT.search(dump)
+    if not rects or not view:
+        return ""
+    l, t, r, b_ = map(int, rects[0])
+    size = (abs(a * (r - l) + b * (b_ - t)), abs(c * (r - l) + d * (b_ - t)))
+    vw, vh = int(view[1]), int(view[2])
+    if vw < vh or size != (vw, vh):
+        return "a turning display"
     if at:
-        a, b, tx, c, d, ty = map(float, game[4:])
         det, x, y = a * d - b * c, at[0] - tx, at[1] - ty
         px, py = (d * x - b * y) / det, (a * y - c * x) / det
     else:
-        rects = REGION_RECT.findall(game[3])
-        if not rects:
-            return ""
-        l, t, r, b_ = map(int, rects[0])
         px, py = (l + r) / 2, (t + b_) / 2
     for name, config, _alpha, region, *_ in windows:
         if re.search(r"NOT_VISIBLE|NOT_TOUCHABLE|SPY", config):
