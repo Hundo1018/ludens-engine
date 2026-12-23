@@ -20,7 +20,7 @@ Each check prints its own findings under its line. The checks (ported from luden
                CI writes them, .github/workflows/features.yml); exports
                build/deps/ludens-core through scripts/deps.sh first when it is missing)
   doc-links    every docs/*.md is named in README.md or AGENTS.md (scripts/doc_links.py)
-  external-skills docs/external-skills.toml against docs/features.json, and its route cases (#257)
+  external-skills docs/external-skills.toml against the feature index of this tree, and its route cases (#257)
   third-party  shell/android/licenses/wgpu-native.txt is for the pinned wgpu-native (scripts/third_party.py)
   selftests    the selftests of code_rules, stale_refs, features, doc_links, external_skills, hooks, third_party,
                play_policy, main_ci and merge_train
@@ -31,6 +31,7 @@ CI runs it in the `directory rules` job (.github/workflows/editor.yml), next to 
 import argparse
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,6 +73,14 @@ def run_check(name: str) -> tuple[bool, str]:
         ok, out = run(["bash", "scripts/deps.sh"])
         if not ok:
             return False, out
+    if name == "external-skills":  # against this tree, not main's committed index: a pin move may move a module
+        ok, out = run(["bash", "scripts/deps.sh"])
+        if not ok:
+            return False, out
+        with tempfile.TemporaryDirectory() as d:
+            index = str(Path(d) / "features.json")
+            ok, out = run([PY, "scripts/features.py", "--json", index])
+            return run([PY, "scripts/external_skills.py", "--features", index, "check"]) if ok else (ok, out)
     if name == "selftests":
         outs, ok = [], True
         for s in ("scripts/code_rules.py", "scripts/stale_refs.py", "scripts/features.py", "scripts/doc_links.py",

@@ -671,12 +671,15 @@ data the editor edits and checks, and nothing runs one during play yet.
 The look (#10): every page is drawn after the A2 design at 844×390. `editor/skin.mojo` holds its colours and sizes,
 `editor/icons.mojo` its 83 icons (`assets/icon/editor_icons.json`, drawn by `scripts/assets/make_editor_icons.py`), and
 `ui/` got what it lacked: rounded rectangles, buttons with an icon, a label and a note (`Ui.face`), one line of text cut
-with …, smooth lines at any angle, and layers, so a menu covers the text under it. A page with numbers has one pair of
-− / ＋ at its foot, and its values are cells: a tap on a cell chooses what the pair changes. Event sheet and dialogue
-lines read as sentences (`editor/sheet_words.mojo`), and a line's page edits its parts one by one
-(`editor/line_fields.mojo`), staying open between edits; a line nobody understands is shown as it is. `scripts/editor_look.mjs` walks the pages of
-`scripts/editor_tour.txt` in headless Chrome on the hall of `scripts/editor_hall.py` (413 bodies, 20 materials) and takes
-a picture of each.
+with …, smooth lines at any angle, and layers, so a menu covers the text under it. Corners have one radius, 4 dp, and
+only a box that stands alone has them (a button that does one thing, a menu, a node); what fills a bar, a list or a grid
+is square, the cells of values and their − / ＋ too (`editor/skin.mojo`; `corners_module` in `tests/editor_layout.mojo`
+counts them on 24 pages). What is chosen is a grey band with light blue text; solid blue is 試玩 or a page's main button.
+A page with numbers has one pair of − / ＋ at its foot, and its values are cells: a tap on a cell chooses what the pair
+changes. Event sheet and dialogue lines read as sentences (`editor/sheet_words.mojo`), and a line's page edits its parts
+one by one (`editor/line_fields.mojo`), staying open between edits; a line nobody understands is shown as it is.
+`scripts/editor_look.mjs` walks the pages of `scripts/editor_tour.txt` in headless Chrome on the hall of
+`scripts/editor_hall.py` (413 bodies, 20 materials) and takes a picture of each.
 
 `?scenefile=` and `?panel=html` (the 屬性 tab as HTML, for comparison) are in [docs/editor-web.md](docs/editor-web.md).
 

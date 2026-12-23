@@ -16,9 +16,8 @@ the filter (hidden bodies not drawn, locked ones not picked, a selected body let
 mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time printed). Writes
 build/editor_layout_native.json for the browser check."""
 from editor.a2_layout import (
-    A2Layout, GAP_DP, HIT_CLOSE, HIT_NONE, HIT_PANEL, HIT_POPUP, HIT_RAIL, HIT_STATUS, HIT_STRIP, HIT_TAB, HIT_TOP, MIN_TARGET_DP,
-    PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, STRIP_COUNT, TAB_ASSETS, TAB_COUNT, TAB_ENTITIES,
-    TAB_PROPS, TARGET_DP, TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS,
+    EDGE_DP, GAP_DP, MIN_TARGET_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, TARGET_DP,
+    TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
 from editor.hotspot import heat_report
 from editor.editor_mode import (
@@ -27,6 +26,7 @@ from editor.editor_mode import (
 from editor.editor_mode import EditorMode, json_number, NO_VALUE, GraphMode, LineDoc, Popup, SheetMode, TableMode, Visibility
 from editor.editor_mode import top_icon, top_label
 from editor.icon_lines import IC_EYE, IC_MORE, IC_PAUSE
+from editor.icons import DISC
 from editor.editor_mode import FLASH_FRAMES, Page
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash, scene_text_of
@@ -57,6 +57,8 @@ from ui.gesture import TouchPhase
 from ui.scale import UiEnv
 
 comptime FRAME_MS = 1000.0 / 60.0
+comptime CORNER_DP = Float32(4)  # the one radius a box in the editor may have
+comptime BUTTON_GAP_DP = Float32(6)  # at least, between two buttons that stand alone
 
 
 struct Check:
@@ -126,24 +128,24 @@ def check_layout(mut c: Check, name: String, w: Float32, h: Float32, k: Float32,
         var r = l.rail_buttons[i]
         if r.w > 0:
             var p = center(r)
-            ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_RAIL + i
+            ok_hit = ok_hit and l.hit(p[0], p[1]) == UiHit.rail(i)
     for i in range(len(l.tabs)):
         var p = center(l.tabs[i])
-        ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_TAB + i
+        ok_hit = ok_hit and l.hit(p[0], p[1]) == UiHit.tab(i)
     if l.close.w > 0:
         var p = center(l.close)
-        ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_CLOSE
+        ok_hit = ok_hit and l.hit(p[0], p[1]) == UiHit.close()
     if l.status.w > 0:
         var p = center(l.status)
-        ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_STATUS
+        ok_hit = ok_hit and l.hit(p[0], p[1]) == UiHit.status()
     for i in range(len(l.top)):
         if i != TOP_STATUS and l.top[i].w > 0:
             var p = center(l.top[i])
-            ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_TOP + i
+            ok_hit = ok_hit and l.hit(p[0], p[1]) == UiHit.top(i)
     for i in range(len(l.strip_buttons)):
         if l.strip_buttons[i].w > 0:
             var p = center(l.strip_buttons[i])
-            ok_hit = ok_hit and l.hit(p[0], p[1]) == HIT_STRIP + i
+            ok_hit = ok_hit and l.hit(p[0], p[1]) == UiHit.strip(i)
     if mirror and l.scene.w > 0:  # the right-hand layout with the insets swapped, reflected
         var ri = Insets(ins.right, ins.top, ins.left, ins.bottom)
         var rh = A2Layout(w, h, k, ri, panel, strip, False)
@@ -157,11 +159,11 @@ def check_layout(mut c: Check, name: String, w: Float32, h: Float32, k: Float32,
         same = same and abs(l.panel.x - (w - rh.panel.x - rh.panel.w)) < 0.01 and abs(l.scene.x - (w - rh.scene.x - rh.scene.w)) < 0.01
         c.ok(same and l.rail.x + l.rail.w == w, name + ": every control is the right-hand one reflected, the rail at the right edge")
     if l.scene.w > 0:  # the scene's bottom right corner is no control
-        ok_hit = ok_hit and l.hit(l.scene.x + l.scene.w - 2, l.scene.y + l.scene.h - 2) == HIT_NONE
+        ok_hit = ok_hit and l.hit(l.scene.x + l.scene.w - 2, l.scene.y + l.scene.h - 2) == UiHit.scene()
     c.ok(ok_in, name + ": controls inside the safe area")
     c.ok(ok_size, name + ": controls at least 48 dp")
     c.ok(ok_overlap, name + ": no two controls overlap")
-    c.ok(ok_hit, name + ": hit names each control, the scene is HIT_NONE")
+    c.ok(ok_hit, name + ": hit names each control, the scene is no control")
     c.ok(l.fits == want_fits, name + ": fits " + String(l.fits))
     print("    ", name, "target", l.target, "px, scene", Int(l.scene_share() * 1000) / 10, "%")
 
@@ -178,7 +180,7 @@ def whole(l: A2Layout) -> Bool:
                 return False
     for i in range(len(l.rail_buttons)):
         var p = center(l.rail_buttons[i])
-        if l.rail_buttons[i].w < MIN_TARGET_DP * l.k - 0.01 or l.rail_buttons[i].h < MIN_TARGET_DP * l.k - 0.01 or l.hit(p[0], p[1]) != HIT_RAIL + i:
+        if l.rail_buttons[i].w < MIN_TARGET_DP * l.k - 0.01 or l.rail_buttons[i].h < MIN_TARGET_DP * l.k - 0.01 or l.hit(p[0], p[1]) != UiHit.rail(i):
             return False
     return len(l.rail_buttons) == RAIL_COUNT and l.top[TOP_MORE].w > 0
 
@@ -194,11 +196,11 @@ def short_windows(mut c: Check):
     check_layout(c, "mirror 800x280 panel", 800, 280, 1, none, True, True, False, True)
     var l = A2Layout(800, 280, 1, none, False, True)
     var play = l.rail_buttons[RAIL_PLAY]
-    c.ok(l.rail_buttons[RAIL_REDO].x == l.rail_buttons[RAIL_SELECT].x and l.rail_buttons[RAIL_REDO].w == MIN_TARGET_DP, "800x280: the rail keeps its first five, 48 dp")
-    c.ok(play.x == l.rail.w + GAP_DP and play.w == TARGET_DP and play.y == l.top[TOP_FILTER].y and l.top[TOP_FILTER].x > play.x + play.w,
+    c.ok(l.rail_buttons[RAIL_REDO].x == l.rail_buttons[RAIL_SELECT].x and l.rail_buttons[RAIL_REDO].h == MIN_TARGET_DP, "800x280: the rail keeps its first five, 48 dp tall")
+    c.ok(play.x == l.rail.w + GAP_DP and play.w == TARGET_DP and play.y == EDGE_DP and l.top[TOP_FILTER].y == 0 and l.top[TOP_FILTER].x > play.x + play.w,
         "800x280: 試玩 comes first in the top row, before the eye")
     var two = A2Layout(800, 230, 1, none, False, True)
-    c.ok(two.rail_buttons[RAIL_REDO].w == TARGET_DP and two.rail_buttons[RAIL_REDO].x < two.rail_buttons[RAIL_PLAY].x and two.rail_buttons[RAIL_UNDO].w == MIN_TARGET_DP, "800x230: 重做 then 試玩 in the top row")
+    c.ok(two.rail_buttons[RAIL_REDO].w == TARGET_DP and two.rail_buttons[RAIL_REDO].x < two.rail_buttons[RAIL_PLAY].x and two.rail_buttons[RAIL_UNDO].h == MIN_TARGET_DP, "800x230: 重做 then 試玩 in the top row")
     var narrow = A2Layout(480, 230, 1, none, True)
     c.ok(narrow.rail_buttons[RAIL_PLAY].w == 0 and not narrow.fits, "480x230 with the panel: no room beside it, fits is False")
     var bad = 0
@@ -241,10 +243,12 @@ def layouts(mut c: Check):
     check_layout(c, "mirror 2400x1080 at 2.625", 2400, 1080, 2.625, Insets(0, 0, 105, 0), False, True, True, True)
     var st = A2Layout(844, 390, 1, Insets.none(), False, True, False)
     var pl = A2Layout(844, 390, 1, Insets.none(), False, False, False, True)
-    c.ok(st.strip.x == 768 and st.strip_buttons[0].x == 778 and st.strip_buttons[5].y == 306 and st.scene.x + st.scene.w == 768, "844x390 strip: x 768-844, buttons at x 778, the sixth at y 306")
-    c.ok(st.top[TOP_FILTER].x == 84 and st.top[TOP_MORE].x == 144 and st.top[TOP_STATUS].x == 204 and st.top[TOP_STATUS].w == 128 and st.top[TOP_FREEZE].w == 0,
-        "844x390, editing: the eye at x 84, 更多 at 144, the chip 204-332, nothing after it and no gap")
-    c.ok(pl.top[TOP_FREEZE].x == 336 and pl.top[TOP_FREEZE].w == TARGET_DP and pl.top[TOP_STATUS].x == st.top[TOP_STATUS].x, "playing: 暫停 comes after the chip, the others stay where they were")
+    c.ok(st.strip.x == 768 and st.strip_buttons[0].x == 768 and st.strip_buttons[0].w == 76 and st.strip_buttons[5].y == 306 and st.scene.x + st.scene.w == 768, "844x390 strip: x 768-844, buttons as wide as it, the sixth at y 306")
+    c.ok(st.top[TOP_FILTER].x == 76 and st.top[TOP_MORE].x == 132 and st.top[TOP_STATUS].x == 188 and st.top[TOP_STATUS].w == 128 and st.top[TOP_FREEZE].w == 0,
+        "844x390, editing: the eye at the rail's edge (x 76), 更多 at 132, the chip 188-316, nothing after it and no gap")
+    c.ok(st.bar.x == 76 and st.bar.y == 0 and st.bar.w == 240 and st.bar.h == 62 and st.hit(200, 2) != UiHit.scene() and st.hit(320, 2) == UiHit.scene(),
+        "the bar behind them: x 76-316 from the window's top edge to y 62, no scene shows or answers in it")
+    c.ok(pl.top[TOP_FREEZE].x == 316 and pl.top[TOP_FREEZE].w == TARGET_DP and pl.top[TOP_STATUS].x == st.top[TOP_STATUS].x, "playing: 暫停 comes after the chip, the others stay where they were")
     var small = A2Layout(568, 320, 1, Insets.none(), True)
     var kept = String()
     for i in range(TOP_COUNT):
@@ -262,14 +266,15 @@ def layouts(mut c: Check):
     c.ok(l.panel.x == 844 - PANEL_W_DP and l.panel.w == PANEL_W_DP, "844x390 panel at x 497, as on the boards")
     c.ok(l.target == TARGET_DP and l.rail_buttons[5].y == 306, "844x390: 56 dp buttons, the sixth at y 306")
     var cut = A2Layout(844, 390, 1, Insets(40, 0, 0, 0), False)
-    c.ok(cut.rail.w == 116 and cut.rail_buttons[0].x == 50, "cut-out 40: rail x 40-116, buttons at x 50 (the boards)")
+    c.ok(cut.rail.w == 116 and cut.rail_buttons[0].x == 40 and cut.rail_buttons[0].w == 76 and cut.rail_buttons[RAIL_PLAY].x == 50 and cut.rail_buttons[RAIL_PLAY].w == TARGET_DP,
+        "cut-out 40: rail x 40-116, its buttons as wide as it, 試玩 a square at x 50 (the boards)")
     c.ok(cut.scene_share() > 0.85 and A2Layout(844, 390, 1, Insets.none(), True).scene_share() > 0.49, "scene share: > 85 % closed, > 49 % with the panel")
     short_windows(c)
     var p = A2Layout(390, 844, 3, Insets.none(), True)
     c.ok(p.portrait and p.notice.w > 0 and p.panel.w == 0 and len(p.rail_buttons) == 0, "portrait: only the notice")
-    c.ok(p.hit(195, 422) == HIT_NONE and p.hit(20, 20) == HIT_NONE, "portrait: no control takes a finger")
+    c.ok(p.hit(195, 422) == UiHit.scene() and p.hit(20, 20) == UiHit.scene(), "portrait: no control takes a finger")
     var z = A2Layout(0, 0, 0, Insets.none(), True)
-    c.ok(z.k == 1 and z.scene_share() == 0 and not z.fits and z.hit(0, 0) == HIT_NONE, "0x0 and density 0: nothing, no division by zero")
+    c.ok(z.k == 1 and z.scene_share() == 0 and not z.fits and z.hit(0, 0) == UiHit.scene(), "0x0 and density 0: nothing, no division by zero")
     var one = A2Layout(1, 1, 1, Insets.none(), True)
     c.ok(not one.portrait and not one.fits, "1x1: laid out, does not fit")
     var huge_ins = A2Layout(844, 390, 1, Insets(500, 300, 500, 300), True)
@@ -278,7 +283,7 @@ def layouts(mut c: Check):
     c.ok(inside(pop, l.scene) and pop.y + pop.h <= 390 and pop.x + pop.w <= l.panel.x + 0.01, "hit list near the bottom right: inside the scene")
     c.ok(pop.x < 480, "hit list flips to the finger's left when the right has no room")
     c.ok(Int((pop.h - 16) / 56) == 6, "12 rows: as many as fit (6)")
-    c.ok(l.hit(pop.x + 5, pop.y + 5, pop) == HIT_POPUP, "hit: the popup first")
+    c.ok(l.hit(pop.x + 5, pop.y + 5, pop) == UiHit.popup(), "hit: the popup first")
 
 
 def picking(mut c: Check) raises:
@@ -318,8 +323,10 @@ struct Run(Movable):
     var ctl: Controls
     var w: Float64
     var h: Float64
+    var corners: Bool  # a frame with a corner over CORNER_DP is an error (`corners_module` counts them instead)
 
     def __init__(out self) raises:
+        self.corners = True
         self.mode = EditorMode.create()
         self.ctl = Controls.for_game(self.mode.actions_text())
         self.queue = TouchQueue()
@@ -364,13 +371,17 @@ struct Run(Movable):
         var ptr = PointerState()
         ptr.width = self.w
         ptr.height = self.h
-        ptr.x = -1
-        ptr.y = -1
+        ptr.x = 0  # where the shell leaves the mouse until one moves: a phone has none, and the first button is there
+        ptr.y = 0
         var input = self.ctl.poll_input(f, ptr)
         input.touches = self.queue.frame(FRAME_MS)
         input.touch_ms = self.queue.now_ms()
         self.mode.step_input(input, FRAME_MS / 1000.0)
         self.ctl.apply(input)
+        if self.corners:
+            for b in rounded(self):
+                if b.w > (CORNER_DP + 0.01) * self.mode.layout.k:
+                    raise Error("page " + String(self.mode.page) + ": a corner of " + String(b.w / self.mode.layout.k) + " dp at " + String(b.x) + ", " + String(b.y))
 
     def frames(mut self, n: Int) raises:
         for _ in range(n):
@@ -396,6 +407,33 @@ struct Run(Movable):
         return (Float32(sp[0]), Float32(sp[1]))
 
 
+def rounded(r: Run) -> List[Rect]:
+    """Every rounded box of the last frame that shows, as its first quarter circle: the width is the radius. A border, the
+    fill inside it and a highlight over it count once; under 3 dp it is the end of a slider's track; what a scroll area
+    cuts away does not show."""
+    var k = r.mode.layout.k
+    var out = List[Rect]()
+    var clips = List[Rect]()
+    for i in range(len(r.mode.drawn.cmds)):
+        ref cmd = r.mode.drawn.cmds[i]
+        if case .clip_push(clip) = cmd:
+            clips.append(clip)
+        elif case .clip_pop() = cmd:
+            _ = clips.pop()
+        guard case .image(box, _, image, src) = cmd else:
+            continue
+        if image != DISC or src.w != 0.5 or src.x != 0 or src.y != 0 or box.w < 3 * k:
+            continue
+        var seen = False
+        for clip in clips:  # cut away counts as seen
+            seen = seen or box.x >= clip.x + clip.w or box.x + box.w <= clip.x or box.y >= clip.y + clip.h or box.y + box.h <= clip.y
+        for b in out:
+            seen = seen or (abs(b.x - box.x) < 3 * k and abs(b.y - box.y) < 3 * k)
+        if not seen:
+            out.append(box)
+    return out^
+
+
 def has(s: String, part: String) -> Bool:
     return part in s
 
@@ -413,7 +451,7 @@ def module(mut c: Check) raises -> String:
     var hits = pixel_hits(r.mode.ed.world, View(r.mode.camera(), Real(844.0 / 390.0)), p[0], p[1], 844, 390)
     var want = hits[0].handle
     c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == want, "tap on a body: the nearest under the finger is selected (" + String(want) + ")")
-    c.ok(r.mode.panel_open and r.mode.tab == 0, "the panel opens on 屬性")
+    c.ok(r.mode.panel_open and r.mode.tab == Tab.props, "the panel opens on 屬性")
     c.ok(has(r.mode.journal.lines[len(r.mode.journal.lines) - 1], "select " + String(want)), "the tap is a journal line: " + r.mode.journal.lines[len(r.mode.journal.lines) - 1])
     # empty space (sky, above the stack): clears the selection
     var lay2 = r.mode.layout.copy()
@@ -421,12 +459,12 @@ def module(mut c: Check) raises -> String:
     r.tap(lay2.scene.x + 200, 80)
     c.ok(len(r.mode.ed.selection) == 0, "tap on empty space: selection cleared")
     # a tap pressed and released inside one frame on the 物件 tab
-    var tab = center(lay2.tabs[TAB_ENTITIES])
+    var tab = center(lay2.tabs[Tab.entities.code()])
     r.tap(tab[0], tab[1], 2, True)
-    c.ok(r.mode.tab == TAB_ENTITIES, "a tap inside one frame on a tab: the tab changes")
+    c.ok(r.mode.tab == Tab.entities, "a tap inside one frame on a tab: the tab changes")
     # a row of the entity list selects its body
     var lay3 = r.mode.layout.copy()
-    r.tap(lay3.content.x + 40, lay3.content.y + 50 + 56 * 2 + 20)  # under the 50 dp search field
+    r.tap(lay3.content.x + 40, lay3.close.y + lay3.close.h + 56 + 56 * 2 + 20)  # under the search row
     c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == hs[2], "entity list row 3 selects body " + String(hs[2]))
     # close the panel; the scene widens
     var cl = center(lay3.close)
@@ -547,7 +585,7 @@ def empty_pixel(r: Run) raises -> Tuple[Float32, Float32]:
     while y < 200:
         var x = sc.x + 30
         while x < sc.x + sc.w - 30:
-            if r.mode.layout.hit(x, y) == HIT_NONE and len(r.mode.hits_at(x, y)) == 0 and r.mode.place_point(x, y)[0]:
+            if r.mode.layout.hit(x, y) == UiHit.scene() and len(r.mode.hits_at(x, y)) == 0 and r.mode.place_point(x, y)[0]:
                 return (x, y)
             x += 10
         y += 2
@@ -567,10 +605,11 @@ def chrome_module(mut c: Check) raises:
     var hs = r.mode.ed.world.bodies()
     var n0 = len(hs)
     c.ok(r.mode.layout.strip.w > 0, "panel closed: the strip is open")
+    c.ok(r.mode.layout.rail_buttons[0].contains(0, 0) and r.mode.ui.hot < 0, "no mouse and no finger: no button is lit, not even the one in the corner")
     # the brush: an asset of the strip, then a tap on the ground
     var a0 = center(r.mode.layout.strip_buttons[0])
     r.tap(a0[0], a0[1])
-    c.ok(r.mode.tool == RAIL_BRUSH and r.mode.asset == 0, "a tap on 方塊: the brush with it")
+    c.ok(r.mode.tool == Tool.brush and r.mode.asset == 0, "a tap on 方塊: the brush with it")
     var g = ground_pixel(r)
     r.tap(g[0], g[1])
     var added = r.mode.ed.world.bodies()
@@ -582,7 +621,7 @@ def chrome_module(mut c: Check) raises:
     # on top of a body: the ball asset where the tallest box is drawn
     var a1 = center(r.mode.layout.strip_buttons[1])
     r.tap(a1[0], a1[1])
-    c.ok(r.mode.asset == 1 and r.mode.tool == RAIL_BRUSH, "a tap on 球: the brush with the ball")
+    c.ok(r.mode.asset == 1 and r.mode.tool == Tool.brush, "a tap on 球: the brush with the ball")
     var top_box = hs[4]
     var tp = r.screen_of(top_box)
     var first = r.mode.hits_at(tp[0], tp[1])[0].handle
@@ -602,11 +641,11 @@ def chrome_module(mut c: Check) raises:
     # a second tap on the asset goes back to select
     a1 = center(r.mode.layout.strip_buttons[1])
     r.tap(a1[0], a1[1])
-    c.ok(r.mode.tool == RAIL_SELECT, "a second tap on 球: back to select")
+    c.ok(r.mode.tool == Tool.select, "a second tap on 球: back to select")
     # the rail's brush takes the last asset again
     var rb = center(r.mode.layout.rail_buttons[RAIL_BRUSH])
     r.tap(rb[0], rb[1])
-    c.ok(r.mode.tool == RAIL_BRUSH and r.mode.asset == 1, "rail 畫筆: the brush with the last asset")
+    c.ok(r.mode.tool == Tool.brush and r.mode.asset == 1, "rail 畫筆: the brush with the last asset")
     var rs = center(r.mode.layout.rail_buttons[RAIL_SELECT])
     r.tap(rs[0], rs[1])
     # a body's menu: rotate the placed box, copy it, paste it on the ground
@@ -859,7 +898,7 @@ def bring(mut r: Run, i: Int) raises -> Tuple[Float32, Float32]:
     var k = r.mode.layout.k
     var content = r.mode.layout.content
     var bottom = content.y + content.h - 62 * k  # above the bottom button row
-    var top = content.y + 32 * k
+    var top = r.mode.layout.close.y + r.mode.layout.close.h - 0.5
     for _ in range(12):
         var row = r.mode.graph_rows[i]
         if row.y + row.h <= bottom and row.y >= top:
@@ -1054,7 +1093,7 @@ def big_list(mut c: Check) raises:
     for i in range(10000):
         _ = r.mode.line("add_box " + String(i % 100) + " " + String(i // 100) + " 30 0.2 0.2 0.2 0")
     r.mode.panel_open = True
-    r.mode.tab = TAB_ENTITIES
+    r.mode.tab = Tab.entities
     r.frames(2)
     var t0 = perf_counter_ns()
     r.frames(10)
@@ -1063,7 +1102,7 @@ def big_list(mut c: Check) raises:
     c.ok(len(r.mode.ed.world.bodies()) == 10007, "10007 bodies listed")
     c.ok(r.mode.drawn.count() < 400, "only the visible rows are drawn (" + String(r.mode.drawn.count()) + " draw commands)")
     r.mode.panel_open = False
-    r.mode.tool = RAIL_BRUSH
+    r.mode.tool = Tool.brush
     r.frames(2)
     var g = ground_pixel(r)
     var n = len(r.mode.ed.world.bodies())
@@ -1097,8 +1136,10 @@ def drawn_has(r: Run, part: String) -> Bool:
 
 
 def shown(r: Run, rect: Rect) -> Bool:
-    """`rect` is drawn whole inside the panel's content (not scrolled away)."""
-    return rect.w > 0 and inside(rect, r.mode.layout.content)
+    """`rect` is drawn whole on the panel, under its top row and inside the safe area (not scrolled away)."""
+    var lay = r.mode.layout.copy()
+    var y = lay.close.y + lay.close.h
+    return rect.w > 0 and inside(rect, Rect(lay.panel.x, y, lay.panel.w, lay.content.y + lay.content.h - y))
 
 
 def bring_value(mut r: Run, i: Int) raises -> Bool:
@@ -1143,7 +1184,7 @@ def multi_select(mut c: Check) raises:
     var hs = r.mode.ed.world.bodies()
     var mq = center(r.mode.layout.rail_buttons[RAIL_MARQUEE])
     r.tap(mq[0], mq[1])
-    c.ok(r.mode.tool == RAIL_MARQUEE, "框選 on the rail: the marquee tool")
+    c.ok(r.mode.tool == Tool.marquee, "框選 on the rail: the marquee tool")
     # a box around the dynamic boxes, from where they are drawn
     var x0 = Float32(1e9)
     var y0 = Float32(1e9)
@@ -1174,7 +1215,7 @@ def multi_select(mut c: Check) raises:
     c.ok(same and len(want) >= 3, "a box drag selects the " + String(len(want)) + " bodies whose centers it holds (of " + String(len(hs)) + ")")
     c.ok(len(r.mode.journal.lines) == n_lines + 1 and has(r.mode.journal.lines[n_lines], "select_many "), "one select_many line (" + r.mode.journal.lines[len(r.mode.journal.lines) - 1] + ")")
     c.ok(r.mode.cam_yaw == yaw and not r.mode.box_on, "the box drag does not turn the camera; the box is gone after the finger lifts")
-    c.ok(r.mode.panel_open and r.mode.tab == TAB_PROPS, "the panel opens at 屬性")
+    c.ok(r.mode.panel_open and r.mode.tab == Tab.props, "the panel opens at 屬性")
     sc = r.mode.layout.scene
     # a tap takes a selected body out, a second tap puts it back
     var t = Int64(-1)
@@ -1196,7 +1237,7 @@ def multi_select(mut c: Check) raises:
     _ = r.mode.line("select " + String(hs[0]) + " add")
     var n = len(r.mode.ed.selection)
     r.mode.panel_open = True
-    r.mode.tab = TAB_PROPS
+    r.mode.tab = Tab.props
     r.frames(2)
     c.ok(drawn_has(r, "已選 " + String(n) + " 個"), "the panel's title: 已選 " + String(n) + " 個")
     c.ok(drawn_has(r, NO_VALUE), "x differs across the selection: the cell shows " + NO_VALUE)
@@ -1382,7 +1423,7 @@ def big_box(mut c: Check) raises:
         _ = r.mode.line("add_box " + String(i % 100 - 50) + " 0.5 " + String(i // 100 - 50) + " 0.2 0.2 0.2 1")
     r.mode.cam_dist = 160
     r.mode.cam_pitch = 1.2
-    r.mode.tool = RAIL_MARQUEE
+    r.mode.tool = Tool.marquee
     r.frames(2)
     var sc = r.mode.layout.scene
     var n_lines = len(r.mode.journal.lines)
@@ -1396,7 +1437,7 @@ def big_box(mut c: Check) raises:
     print("    box over", len(r.mode.ed.world.bodies()), "bodies:", n, "selected,", len(r.mode.journal.lines) - n_lines, "lines, longest", longest, "bytes; 33 frames with it:", ms, "ms")
     c.ok(n >= 5000 and longest <= 4096 and len(r.mode.journal.lines) - n_lines >= 2, "a box over 10000 bodies: lines of at most 4096 bytes")
     r.mode.panel_open = True
-    r.mode.tab = TAB_PROPS
+    r.mode.tab = Tab.props
     r.frames(2)
     var t1 = perf_counter_ns()
     r.frames(10)
@@ -1415,7 +1456,7 @@ def page_panel_module(mut c: Check) raises:
     c.ok(r.mode.page_panel(True) == "", "nothing selected: no content, the page hides its panel")
     r.mode.ed.request("select " + String(hs[2]))
     r.mode.panel_open = True
-    r.mode.tab = TAB_PROPS
+    r.mode.tab = Tab.props
     r.frames(2)
     var one = r.mode.page_panel(True)
     c.ok(one.startswith('{"rect":[') and one.endswith("}}") and has(one, '"count":1,') and has(one, '"key":"x"'), "one body: its fields (" + String(one.byte_length()) + " bytes)")
@@ -1431,10 +1472,10 @@ def page_panel_module(mut c: Check) raises:
     r.frames(2)
     var many = r.mode.page_panel(True)
     c.ok(has(many, '"count":' + String(len(hs)) + ",") and has(many, '"static":'), "every body: count " + String(len(hs)))
-    r.mode.tab = TAB_ENTITIES
+    r.mode.tab = Tab.entities
     r.frames(2)
     c.ok(r.mode.page_panel(True) == "", "another tab: no content")
-    r.mode.tab = TAB_PROPS
+    r.mode.tab = Tab.props
     r.mode.ed.request("play")
     r.frames(3)
     c.ok(has(r.mode.page_panel(True), '"playing":true'), "while playing: the content says so")
@@ -1666,7 +1707,7 @@ def assets_module(mut c: Check) raises:
     c.ok(pick_file(r, "My Hero (1).glb", hum.copy()), "匯入 again: a dialog")
     var l = last_line(r)
     c.ok(len(r.mode.journal.lines) == lines0 + 1 and l.startswith("asset_import assets/My_Hero__1_.glb "), "the picked file is one journal line: " + l)
-    c.ok(r.mode.panel_open and r.mode.tab == TAB_ASSETS and r.mode.asset_open == "assets/My_Hero__1_.glb", "the panel opens on 素材 at the new asset")
+    c.ok(r.mode.panel_open and r.mode.tab == Tab.assets and r.mode.asset_open == "assets/My_Hero__1_.glb", "the panel opens on 素材 at the new asset")
     var view = String()
     for x in r.mode.aview.lines:
         view += x + " | "
@@ -1714,9 +1755,9 @@ def assets_module(mut c: Check) raises:
     # the 素材 tab lists them; a row opens the page; 移除 removes; the rail's undo brings it back
     r.mode.panel_open = True
     r.frames(2)
-    var tab = center(r.mode.layout.tabs[TAB_ASSETS])
+    var tab = center(r.mode.layout.tabs[Tab.assets.code()])
     r.tap(tab[0], tab[1])
-    c.ok(r.mode.tab == TAB_ASSETS and len(r.mode.asset_rects) == 2, "a tap on the 素材 tab: " + String(len(r.mode.asset_rects)) + " rows")
+    c.ok(r.mode.tab == Tab.assets and len(r.mode.asset_rects) == 2, "a tap on the 素材 tab: " + String(len(r.mode.asset_rects)) + " rows")
     var row = center(r.mode.asset_rects[1])  # rows in the scene's order: the hero, then the crate
     r.tap(row[0], row[1])
     c.ok(r.mode.asset_open == "assets/crate.glb" and drawn_has(r, "匯入失敗"), "a row opens its page (the reason shown): " + r.mode.asset_open)
@@ -2188,7 +2229,7 @@ def bring_sheet(mut r: Run, i: Int) raises -> Tuple[Float32, Float32]:
     var k = r.mode.layout.k
     var content = r.mode.layout.content
     var bottom = content.y + content.h + 0.5
-    var top = content.y - 0.5
+    var top = r.mode.layout.close.y + r.mode.layout.close.h - 0.5
     for _ in range(16):
         var row = r.mode.sheet_rows[i]
         if row.y + row.h <= bottom and row.y >= top:
@@ -2302,6 +2343,148 @@ def machine_module(mut c: Check) raises:
     r.frames(2)
     c.ok(r.mode.sheet_mode == SheetMode.list and drawn_has(r, "12 狀態 30 轉換"), "the list shows `machine 狀態機1 · 12 狀態 30 轉換`")
 
+
+
+def _page_corners(mut c: Check, r: Run, name: String, most: Int):
+    """The page on screen draws at most `most` rounded boxes, none with a corner over CORNER_DP."""
+    var k = r.mode.layout.k
+    var boxes = rounded(r)
+    var big = Float32(0)
+    for b in boxes:
+        big = max(big, b.w / k)
+    c.ok(len(boxes) <= most and big <= CORNER_DP + 0.01,
+        name + ": " + String(len(boxes)) + " rounded boxes (at most " + String(most) + "), the largest corner " + String(big) + " dp")
+
+
+def _apart(mut c: Check, r: Run, name: String, rects: List[Rect]):
+    """Buttons beside each other stand BUTTON_GAP_DP apart: closer than that they read as the cells of one value."""
+    var least = Float32(1e9)
+    for i in range(1, len(rects)):
+        least = min(least, (rects[i].x - rects[i - 1].x - rects[i - 1].w) / r.mode.layout.k)
+    c.ok(least >= BUTTON_GAP_DP - 0.01 and least < 1e8, name + ": " + String(least) + " dp apart (" + String(BUTTON_GAP_DP) + ")")
+
+
+def _from_the_line(mut c: Check, r: Run, name: String, first: Rect):
+    """A page's list starts at the line under its title and at the panel's edge, with no strip of panel in between."""
+    var lay = r.mode.layout.copy()
+    c.ok(abs(first.y - lay.close.y - lay.close.h) < 0.01 and abs(first.x - lay.panel.x) < 0.01,
+        name + ": the list starts at the line under the title (" + String(first.y - lay.close.y - lay.close.h) + ", " + String(first.x - lay.panel.x) + ")")
+
+
+def _shut(mut r: Run) raises:
+    var close = center(r.mode.layout.close)
+    r.tap(close[0], close[1])
+    r.frames(2)
+
+
+def corners_module(mut c: Check) raises:
+    print("module: rounded corners, one small radius and only on a box that stands alone")
+    var r = Run()
+    r.corners = False
+    var hs = r.mode.ed.world.bodies()
+    var n = String(hs[len(hs) - 1])
+    for line in ["event 1 once", "when tick_mod 30", "do add score 1", "when var score >= 3", "do sound 7", "event 2", "when exists @" + n, "do remove @" + n]:
+        _ = r.mode.line("sheet_insert " + String(len(sheet_lines(r.mode.ed.sheet_text))) + " " + line)
+    for line in ["machine boss", "state patrol", "state angry", "state down", "go patrol angry when var hp < 200", "go angry down when var hp < 1"]:
+        _ = r.mode.line("sheet_insert " + String(len(sheet_lines(r.mode.ed.sheet_text))) + " " + line)
+    for line in ["graph_type animation", "graph_add 0 clip", "graph_add 1 clip", "graph_add 2 blend2", "graph_wire 0.out 2.a", "graph_wire 1.out 2.b", "graph_add 3 output", "graph_wire 2.out 3.pose",
+            "curve_add 0 0 0", "curve_add 1.5 2.4 1", "curve_add 3 1.1 2", "dialogue_insert 0 === greet", "dialogue_insert 1 a: hello", "dialogue_insert 2 * yes -> END"]:
+        _ = r.mode.line(line)
+    r.frames(2)
+    _page_corners(c, r, "the main screen", 1)  # 試玩
+    var brush = center(r.mode.layout.strip_buttons[0])
+    r.tap(brush[0], brush[1])
+    _page_corners(c, r, "the main screen, a shape chosen", 1)
+    r.tap(brush[0], brush[1])
+    var fil = center(r.mode.layout.top[TOP_FILTER])
+    r.tap(fil[0], fil[1])
+    _page_corners(c, r, "顯示與鎖定", 1)
+    _shut(r)
+    var p = r.screen_of(hs[4])
+    r.tap(p[0], p[1])
+    _page_corners(c, r, "屬性", 1)
+    var halves = [r.mode.field_rects[2 * 3], r.mode.field_rects[2 * 3 + 1]]  # 種類
+    c.ok(halves[0].w > 0 and abs(halves[0].w - halves[1].w) < 0.01 and abs(halves[1].x - halves[0].x - halves[0].w) < 0.01, "靜態 and 動態 are the two halves of one track")
+    _ = r.mode.line("material_new stone pbr " + String(hs[4]))
+    r.frames(2)
+    for _ in range(4):
+        var mid = r.mode.layout.content.x + r.mode.layout.content.w / 2
+        drag(r, mid, r.mode.step_rects[0].y - 20, mid, r.mode.layout.content.y + 20)
+        r.frames(60)
+    _page_corners(c, r, "屬性, with a material", 1 + 3)  # what makes, changes and deletes the material
+    _apart(c, r, "the material's three buttons", [r.mode.mat_rects[MAT_NEW], r.mode.mat_rects[MAT_KIND], r.mode.mat_rects[MAT_DELETE]])
+    var tab = center(r.mode.layout.tabs[Tab.entities.code()])
+    r.tap(tab[0], tab[1])
+    _page_corners(c, r, "物件", 1)
+    _from_the_line(c, r, "物件", r.mode.text_rects[0])
+    tab = center(r.mode.layout.tabs[Tab.assets.code()])
+    r.tap(tab[0], tab[1])
+    _page_corners(c, r, "素材", 2)  # 試玩, 匯入
+    _ = pick_file(r, "hero.glb", read_file_bytes("assets/starter/src/humanoid.glb"))
+    _page_corners(c, r, "one asset", 4)  # 試玩 and its actions
+    _from_the_line(c, r, "one asset", r.mode.asset_buttons[0])
+    _shut(r)
+    _ = r.mode.line("delete_body " + n)
+    r.frames(2)
+    var chip = center(r.mode.layout.status)
+    r.tap(chip[0], chip[1])
+    _page_corners(c, r, "問題", 2 + len(r.mode.check_buttons))  # 試玩, one 修正 a row, 效能
+    _from_the_line(c, r, "問題", r.mode.check_rows[0])
+    _shut(r)
+    var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    r.frames(30)
+    _page_corners(c, r, "playing", 2)  # 停止, the timeline
+    r.tap(chip[0], chip[1])
+    _page_corners(c, r, "效能 while playing", 3)
+    _shut(r)
+    play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
+    r.tap(play[0], play[1])
+    r.frames(2)
+    var more = center(r.mode.layout.top[TOP_MORE])
+    r.tap(more[0], more[1])
+    _page_corners(c, r, "更多", 2)  # 試玩, the menu
+    r.tap(more[0], more[1])
+    more_tap(r, "說明")
+    _page_corners(c, r, "說明", 1)
+    _shut(r)
+    more_tap(r, "路徑")
+    _page_corners(c, r, "路徑", 1)
+    _shut(r)
+    more_tap(r, "節點圖")
+    _page_corners(c, r, "節點圖, 4 nodes", 1 + 4)
+    var node = center(r.mode.graph_rows[2])
+    r.tap(node[0], node[1])
+    _page_corners(c, r, "one node", 1)
+    _shut(r)
+    _open_sheet(r)
+    _page_corners(c, r, "事件表, 2 events and a state machine", 1)
+    _from_the_line(c, r, "事件表", r.mode.sheet_rows[0])
+    var row = center(r.mode.sheet_rows[0])
+    r.tap(row[0], row[1])
+    _page_corners(c, r, "one event, 4 lines", 1)
+    row = center(r.mode.sheet_rows[1])
+    r.tap(row[0], row[1])
+    r.frames(2)
+    _page_corners(c, r, "one event, a line open", 3)
+    _shut(r)
+    more_tap(r, "對話")
+    r.frames(2)
+    _page_corners(c, r, "對話", 1)
+    row = center(r.mode.sheet_rows[0])
+    r.tap(row[0], row[1])
+    _page_corners(c, r, "one dialogue", 1)
+    _shut(r)
+    more_tap(r, "資料表")
+    r.frames(2)
+    _page_corners(c, r, "資料表, none open", 3)
+    _open_weapons(c, r, 3)
+    _page_corners(c, r, "資料表, 600 rows", 1)
+    row = center(r.mode.table_rows[3])
+    r.tap(row[0], row[1])
+    _page_corners(c, r, "one table cell", 1 + 5)  # what does something: 顯示 %, 模擬掉落, 重設, 完成 (and 改成 N on a bad value)
+    var last = len(r.mode.table_buttons)
+    _apart(c, r, "重設 and 完成", [r.mode.table_buttons[last - 2], r.mode.table_buttons[last - 1]])
 
 
 def machine_play_module(mut c: Check) raises:
@@ -3009,14 +3192,14 @@ def key_module(mut c: Check) raises:
     var s0 = scene_hash(r.mode.ed)
     # tools
     r.key("KeyB")
-    c.ok(r.mode.tool == RAIL_BRUSH, "B: the brush")
+    c.ok(r.mode.tool == Tool.brush, "B: the brush")
     r.key("KeyM")
-    c.ok(r.mode.tool == RAIL_MARQUEE, "M: the marquee")
+    c.ok(r.mode.tool == Tool.marquee, "M: the marquee")
     r.key("KeyM")
-    c.ok(r.mode.tool == RAIL_SELECT, "M again: back to select (as the rail's button)")
+    c.ok(r.mode.tool == Tool.select, "M again: back to select (as the rail's button)")
     r.key("KeyB")
     r.key("KeyV")
-    c.ok(r.mode.tool == RAIL_SELECT, "V: select")
+    c.ok(r.mode.tool == Tool.select, "V: select")
     # undo and redo: bare keys do nothing, Ctrl / Cmd do, Shift turns Z into a redo
     _ = r.mode.line("move_body " + String(hs[0]) + " 5 5 5")
     r.frames(1)
@@ -3100,7 +3283,7 @@ def key_module(mut c: Check) raises:
     q.h = 844
     q.frames(2)
     q.key("KeyB")
-    c.ok(q.mode.tool == RAIL_SELECT, "portrait: keys do nothing")
+    c.ok(q.mode.tool == Tool.select, "portrait: keys do nothing")
     # 10000 selected bodies deleted by one key, one undo step
     var big = Run()
     big.frames(2)
@@ -3180,6 +3363,7 @@ def main() raises:
     table_module(c)
     table_sim_module(c)
     checks_module(c)
+    corners_module(c)
     big_list(c)
     big_box(c)
     big_heat(c)

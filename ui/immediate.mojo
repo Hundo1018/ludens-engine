@@ -328,6 +328,7 @@ struct Ui(Movable):
     var skin: Bool  # draw widgets rounded and centred (`use_skin`)
     var disc: Optional[Int]  # the image id of a white disc for `DrawList.round_fill`
     var dp: Float32  # window pixels per dp, for the skin's lengths
+    var corner: Float32  # the skin's corner radius, window pixels
     var keys_lead: Bool  # the focus was last moved by a key: the skin shows its ring
     var theme: Theme
     var wrap: Bool
@@ -402,6 +403,7 @@ struct Ui(Movable):
         self.skin = False
         self.disc = None
         self.dp = 1
+        self.corner = 4
         self.keys_lead = False
         self.wrap = False
         self.mx = 0
@@ -738,7 +740,7 @@ struct Ui(Movable):
         """The background and the focus ring shared by buttons and boxes."""
         if self.skin:
             var plate = Color(copy=self.theme.fill)
-            self._plate(id, rect, enabled, plate, 10 * self.dp, CLEAR, 0)
+            self._plate(id, rect, enabled, plate, self.corner, CLEAR, 0)
             return
         var c = self.theme.fill
         if not enabled:
@@ -752,18 +754,20 @@ struct Ui(Movable):
         if enabled and self.focus == id:
             self.list.stroke(rect, self.theme.focus_ring, 2)
 
-    def use_skin(mut self, disc: Int, dp: Float32):
-        """Draw rounded and centred from now on: `disc` is a white disc in the HUD's images, `dp` window pixels per dp."""
+    def use_skin(mut self, disc: Int, dp: Float32, corner_dp: Float32 = 4):
+        """Draw rounded and centred from now on: `disc` is a white disc in the HUD's images, `dp` window pixels per dp,
+        `corner_dp` the corner radius of what has no `Look.radius` of its own."""
         self.skin = True
         self.disc = disc
         self.dp = dp
+        self.corner = corner_dp * dp
 
     def _plate(mut self, id: Int, rect: Rect, enabled: Bool, fill: Color, radius: Float32, edge: Color, edge_px: Float32):
         """The skin's background: `fill` (nothing at alpha 0) with a border, lighter while hot or pressed, and the ring of
         a focus that keys moved."""
         if enabled and self.focus == id and self.keys_lead:
             var o = 2 * self.dp
-            self.list.round_fill(Rect(rect.x - o, rect.y - o, rect.w + 2 * o, rect.h + 2 * o), radius + o, self.theme.focus_ring, self.disc)
+            self.list.round_fill(Rect(rect.x - o, rect.y - o, rect.w + 2 * o, rect.h + 2 * o), radius + o if radius > 0 else 0, self.theme.focus_ring, self.disc)
             if fill.a < 1:
                 self.list.round_fill(rect, radius, Color(self.theme.fill_disabled.r, self.theme.fill_disabled.g, self.theme.fill_disabled.b, 1), self.disc)
         var inner = rect
@@ -774,7 +778,7 @@ struct Ui(Movable):
             self.list.round_fill(inner, radius - (edge_px if edge.a > 0 else 0), fill, self.disc)  # not enabled: only the ink is dimmed
         if enabled and self.hot == id:
             var lift: Float32 = 0.14 if self.active == id and self.down else 0.05
-            self.list.round_fill(inner, radius, Color(1, 1, 1, lift), self.disc)
+            self.list.round_fill(inner, radius - (edge_px if edge.a > 0 else 0), Color(1, 1, 1, lift), self.disc)
 
     def cut(self, text: String, size: Float32, w: Float32) -> String:
         """`text`, or as much of its start as fits in `w` pixels with … after it."""
@@ -822,7 +826,7 @@ struct Ui(Movable):
         """A button drawn as `look` says. Returns True on the frame it is clicked."""
         var id = self._begin_widget(rect, enabled)
         var clicked = self._clicked(id, rect, enabled)
-        var radius = look.radius.or_else(10 * self.dp)
+        var radius = look.radius.or_else(self.corner)
         self._plate(id, rect, enabled, look.fill, radius, look.edge, look.edge_px)
         var ink = Color(copy=look.ink if look.ink.a > 0 else self.theme.text)
         var quiet = Color(copy=look.note_ink if look.note_ink.a > 0 else self.theme.text_disabled)
@@ -925,8 +929,9 @@ struct Ui(Movable):
             self.list.fill(Rect(rect.x, rect.y, rect.w * t, rect.h), self.theme.accent)
         return next
 
-    def text_field(mut self, rect: Rect, value: String, enabled: Bool = True) -> String:
-        """Returns the new text: `name = ui.text_field(r, name)`. A click focuses it and puts the caret at the end;
+    def text_field(mut self, rect: Rect, value: String, enabled: Bool = True, pad: Float32 = -1) -> String:
+        """Returns the new text: `name = ui.text_field(r, name)`. `pad`: how far from the left edge the text starts, for a
+        field with an icon there (by default 12 dp with a skin, else 4). A click focuses it and puts the caret at the end;
         typed code points insert at the caret; Backspace / Delete remove; Left / Right / Home / End move the caret
         (the field keeps Left / Right for itself, like a slider). Enter and Space are not inserted: Space arrives as
         a typed code point, Enter is for the caller."""
@@ -999,7 +1004,7 @@ struct Ui(Movable):
             next = String(unsafe_from_utf8=bytes)
         self._chrome(id, rect, enabled)
         var color = self.theme.text if enabled else self.theme.text_disabled
-        var tx = rect.x + (12 * self.dp if self.skin else 4)
+        var tx = rect.x + (pad if pad >= 0 else (12 * self.dp if self.skin else 4))
         var ty = rect.y
         if self.skin:
             var base = self.metrics.value().baseline(self.theme.font_size) if self.metrics else self.theme.font_size
@@ -1086,7 +1091,7 @@ struct Ui(Movable):
             var r = Rect(rect.x, rect.y + Float32(k) * row_h, rect.w, row_h)
             if self.skin:
                 if i == next:
-                    self.list.round_fill(Rect(r.x + 4 * self.dp, r.y + 2 * self.dp, r.w - 8 * self.dp, r.h - 4 * self.dp), 10 * self.dp, self.theme.fill_active, self.disc)
+                    self.list.round_fill(Rect(r.x + 4 * self.dp, r.y + 2 * self.dp, r.w - 8 * self.dp, r.h - 4 * self.dp), self.corner, self.theme.fill_active, self.disc)
                 var ink = Color(copy=self.theme.text if enabled else self.theme.text_disabled)
                 self.text_in(Rect(r.x + 16 * self.dp, r.y, r.w - 32 * self.dp, r.h), items[i], self.theme.font_size, ink, TextAlign.left, i == next)
                 continue

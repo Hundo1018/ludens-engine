@@ -1,9 +1,10 @@
 """From draw list to GPU-ready batches (ludens-engine #17): the part of the wgpu draw path that needs no device.
 
 `build_batch` turns a `DrawList` into one vertex array of coloured triangles (6 vertices per rectangle, each
-`x y r g b a`), cut into segments wherever the clip rectangle changes (each segment is one scissored draw call), and
-a list of text runs with the segment they belong to. Strokes become four rectangles inside the stroked one. Nested
-clips are intersected, so a segment's scissor is always the visible area. Text is not turned into glyph quads here: that
+`x y r g b a`), cut into segments wherever the clip rectangle changes, and a list of text runs with the segment they
+belong to. Strokes become four rectangles inside the stroked one. Nested clips are intersected, so a segment's scissor
+is always the visible area. Every rectangle is cut to it here, as images and glyphs are: a renderer draws the ranges
+below in order and sets no scissor (`app/hud.mojo`). Text is not turned into glyph quads here: that
 needs a font atlas, which belongs to the renderer; the run carries the string, colour, size and rectangle.
 `build_batch_font` also turns every text run into glyph quads with an `SdfFont` (`Batch.glyph_verts`, 9 floats per vertex,
 see ui/sdf_font.mojo), cut to the scissor of the segment the run belongs to.
@@ -147,7 +148,12 @@ def _segment(mut b: Batch, clips: List[Rect], mut seg_open: Bool):
 def _add_quad(mut b: Batch, clips: List[Rect], mut seg_open: Bool, r: Rect, c: Color):
     _segment(b, clips, seg_open)
     var first = b.vertex_count()
-    if _quad(b.verts, r, c):
+    var seen = r
+    if len(clips) > 0:
+        ref clip = clips[len(clips) - 1]
+        if r.x < clip.x or r.y < clip.y or r.x + r.w > clip.x + clip.w or r.y + r.h > clip.y + clip.h:
+            seen = _intersect(r, clip)
+    if _quad(b.verts, seen, c):
         b.segments[len(b.segments) - 1].vertex_count += VERTS_PER_QUAD
         b._extend(RangeKind.solid, first, VERTS_PER_QUAD)
 

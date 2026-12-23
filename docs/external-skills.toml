@@ -189,7 +189,7 @@ reviewed = "38c4a02"
 "jump buffer" = "core:gameplay.movement Mover"
 "variable jump height" = "core:gameplay.movement MoveConfig"
 "double jump" = "core:gameplay.movement MoveConfig"
-"moving platform" = "core:gameplay.character CharacterController"
+"moving platform" = "core:gameplay.character CharacterControllerOf"  # games use its alias CharacterController
 "fixed physics tick" = "core:gameplay.runtime"
 "input latched per tick" = "engine:game.action_map InputBuffer"
 
