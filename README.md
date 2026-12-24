@@ -603,12 +603,13 @@ list of sections (it is typed).
 Step 14a, the data table page (#10, #119; `editor/table_edit.mojo`, `editor/tables.mojo`, `editor/builtin_table.mojo`, docs
 [data-tables.md](docs/data-tables.md) "In the editor"): 更多 > 資料表 edits a game's data tables. 開啟資料表 asks
 for a `.table`, then the same button (開啟 `<name>.schema`) for its schema: two taps, because a browser opens a picker only right after a
-tap. A table shows a search field (id and every cell, ASCII case ignored), two value columns at a time (< 欄 / 欄 >) whose heads sort
-up (▲), down (▼) and off (numbers as numbers, enumerations in the schema's word order), a red cell where `ludens check` refuses the value, an
-orange bar on an edited cell, 問題 N (only the entries with a problem) and 匯出 (the `.table` with the edits written into their rows, comments and order kept). Only
-the rows near the view are drawn. A cell's page shows its kind, range and error, a text field (Enter sends one `table_set`), the words
-of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); 重設 sends the file's value back
-when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`StepKind.table`); the
+tap. The page draws it (HTML, [editor-web.md](docs/editor-web.md) "Panels are HTML"; `editor/table_page.mojo`, `editor/web/table.mjs`). A
+table shows a search field (id and every cell, ASCII case ignored) and as many value columns as fit (4 at 844 x 390 dp; < and > for the
+others) whose heads sort up (▲), down (▼) and off (numbers as numbers, enumerations in the schema's word order). A value that `ludens check`
+refuses is red, an edited one orange. 問題 N lists only the entries with a problem, 匯出 saves the `.table` with the edits written into their
+rows, comments and order kept. A cell's page has a text field (Enter or a tap elsewhere sends one `table_set`; a text that is as it was sends
+nothing), the words of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); what is wrong with the
+value stands over the field, and 重設 sends the file's value back when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`StepKind.table`); the
 scene file keeps `table.<name>` and `table_value.<name>.<entry>.<field>` rows, `ludens` and `reload` read the files back when their
 SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the status chip used to do nothing over the 事件表 or 曲線
 page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–18 ms, a sort 0.12 ms, `table_set` 10 ms a line),

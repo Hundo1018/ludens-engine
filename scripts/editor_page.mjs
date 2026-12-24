@@ -108,6 +108,8 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
     if (type === 'mousePressed') button = now; else if (type === 'mouseReleased') button = null;
     return send('Input.dispatchMouseEvent', { type, x, y, ...held, ...(/(Pressed|Released)$/.test(type) ? { button: now, clickCount: 1 } : {}), ...more });
   };
+  /** Where the open menu has its item `name` (the start of its label), brought into view; null: it has none. */
+  const item = (name) => js(`(() => { const e = [...document.querySelectorAll('.menu:not([hidden]) button')].find((b) => b.textContent.startsWith(${JSON.stringify(name)})); e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
   const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await step(); await touch('touchEnd', []); await step(25); };
   const drag = async (from, to, frames = 12) => {
     await touch('touchStart', [from]); await step();
@@ -129,5 +131,5 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
     const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } });
     return js(`(async () => { document.getElementById('still').remove(); const c = new OffscreenCanvas(1, 1).getContext('2d'); c.drawImage(await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob()), 0, 0); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); })()`);
   };
-  return { js, send, on, step, state, line, tap, drag, shot, pixel, seen, touch, point, sleep, resize, locks, problems, close, density };
+  return { js, send, on, step, state, line, item, tap, drag, shot, pixel, seen, touch, point, sleep, resize, locks, problems, close, density };
 }

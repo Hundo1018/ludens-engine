@@ -1,5 +1,5 @@
-// The parts of the editor that the page draws: HTML over the canvas (docs/editor-web.md). The wasm module draws the scene, the
-// menus and the other pages. These files hold no editor state: they read GameMode.page_panel's JSON after every frame
+// The parts of the editor that the page draws: HTML over the canvas (docs/editor-web.md). The wasm module draws the scene,
+// 節點圖, 曲線, the drop simulation and 效能. These files hold no editor state: they read GameMode.page_panel's JSON after every frame
 // (editor/editor_mode.mojo) and act by sending lines (GameMode.page_line), so the journal, undo and the command line see every
 // change. scripts/editor_panel_check.mjs plays taps on them.
 //   panel.mjs     the root over the whole window; what counts as a press, how a list scrolls; what the parts are made with
@@ -9,6 +9,10 @@
 //   asset.mjs     one asset's page
 //   sheet.mjs     事件表, 狀態機 and 對話
 //   board.mjs     a state machine as a picture
+//   table.mjs     資料表
+//   side.mjs      顯示與鎖定, 問題, 合併 and 說明
+//   menu.mjs      the menus and 更多
+//   time.mjs      the timeline while playing
 //   rows.mjs      a long list of which the page has only the rows near those on screen
 //   controls.mjs  buttons, cells, the bar with - and +, text fields
 //   icons.mjs     the icons (generated)
@@ -16,10 +20,15 @@ import { mountAsset } from "./asset.mjs";
 import { mountBars } from "./bars.mjs";
 import { ICONS } from "./icons.mjs";
 import { mountAssets, mountEntities } from "./lists.mjs";
+import { mountMenu } from "./menu.mjs";
 import { mountProps } from "./props.mjs";
 import { mountSheet } from "./sheet.mjs";
+import { mountCheck, mountFilter, mountHelp, mountMerge } from "./side.mjs";
+import { mountTable } from "./table.mjs";
+import { mountTime } from "./time.mjs";
 
-const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset], sheet: ["事件表", mountSheet] };
+const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset], sheet: ["事件表", mountSheet],
+  table: ["資料表", mountTable], filter: ["顯示與鎖定", mountFilter], check: ["問題", mountCheck], merge: ["合併", mountMerge], help: ["說明", mountHelp] };
 
 const make = (tag, cls = "", parent = null, text = "") => {
   const el = document.createElement(tag);
@@ -36,12 +45,6 @@ const setText = (el, text) => {
   return true;
 };
 const hide = (el, on) => { if (el.hidden !== on) el.hidden = on; };
-/** A clip path that leaves out what the module draws over the page's parts: the first `top` px, and a rectangle with corners of `r`. */
-const without = (top, [x, y, w, h] = [], r = 0) => {
-  const to = (dx, dy) => `a ${r} ${r} 0 0 1 ${dx} ${dy}`, y0 = Math.max(y, top), v = h + y - y0 - 2 * r;
-  const hole = v > 0 ? `M ${x + r} ${y0} h ${w - 2 * r} ${to(r, r)} v ${v} ${to(-r, r)} h ${2 * r - w} ${to(-r, -r)} v ${-v} ${to(r, -r)} Z` : "";
-  return `path(evenodd, "M -1 ${top || -1} H 9999 V 9999 H -1 Z ${hole}")`;
-};
 
 /** Puts the parts on the page. `poll()` shows the module's state; the shell calls it after every frame. */
 export function mountPanel({ game, canvas }) {
@@ -164,22 +167,24 @@ export function mountPanel({ game, canvas }) {
       fill(page, playing, back);
     };
   };
-  const parts = [mountBars(root, ui), ...Object.entries(PAGES).map(mountPage)]; // a later one lies over an earlier one
+  const parts = [mountTime(root, ui), mountBars(root, ui), ...Object.entries(PAGES).map(mountPage), mountMenu(root, ui)]; // a later one lies over an earlier one
   document.body.append(root);
   if (getComputedStyle(root).position !== "fixed") throw new Error("panel.css did not load");
 
   function show() { // the elements stay, so a tap is never lost
     hide(root, !s);
-    if (!s || s.cover) release(root);
-    if (!s) return;
+    if (!s) {
+      release(root);
+      return;
+    }
     ui.px = canvas.clientWidth / canvas.width;
     ui.dp = s.k * ui.px;
     ui.t = ui.dp * s.text;
     root.style.setProperty("--dp", `${ui.dp}px`);
     root.style.setProperty("--t", `${ui.t}px`);
-    root.classList.toggle("covered", !!s.cover);
+    root.classList.toggle("covered", !!s.menu);
     root.classList.toggle("mirror", s.mirror);
-    root.style.clipPath = above || s.cover ? without(above * ui.px, s.cover?.map((v) => v * ui.px), 4 * ui.dp) : "";
+    root.style.clipPath = above ? `inset(${above * ui.px}px 0 0)` : "";
     const [x, y, w, h] = (dim ?? []).map((v) => `${v * ui.px}px`);
     root.style.mask = dim ? `linear-gradient(#000 0 0), linear-gradient(rgb(0 0 0 / .82) 0 0) ${x} ${y} / ${w} ${h} no-repeat` : ""; // as dark as its ground
     root.style.maskComposite = dim ? "subtract" : "";

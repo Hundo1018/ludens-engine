@@ -32,10 +32,12 @@ for (const raw of rows) {
     for (const h of (await p.state()).bodies.slice(1)) await p.line(`delete_body ${h}`);
     await p.step(2);
   } else if (verb === 'line') { await p.line(arg); await p.step(2); }
-  else if (verb === 'tap' || verb === 'menu') {
-    const st = await p.state(), k = st.ui.k; // rects are canvas px, touches CSS px
-    let r = verb === 'menu' ? st.ui.menu.find((m) => m[0].startsWith(arg))?.[1] : st.ui.rects[rest[0]];
-    if (verb === 'tap' && rest[1] !== undefined) r = r?.at(Number(rest[1]));
+  else if (verb === 'menu') {
+    const at = await p.item(arg);
+    if (at) await p.tap(...at); else p.problems.push(`${text}: no such item in the open menu`);
+  } else if (verb === 'tap') {
+    let r = (await p.state()).ui.rects[rest[0]]; // canvas px, touches are CSS px
+    if (rest[1] !== undefined) r = r?.at(Number(rest[1]));
     if (!r || !(r[2] > 0)) { p.problems.push(`${text}: no such control on screen`); continue; }
     await p.tap((r[0] + r[2] / 2) / p.density, (r[1] + r[3] / 2) / p.density);
   } else if (verb === 'page') {

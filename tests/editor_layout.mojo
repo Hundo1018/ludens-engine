@@ -22,7 +22,8 @@ from editor.a2_layout import (
     TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
 from editor.hotspot import heat_report
-from editor.editor_mode import EditorMode, GraphMode, Popup, TableMode, Visibility
+from editor.editor_mode import EditorMode, GraphMode, Popup, TableMode
+from editor.side_pages import FILTER_COUNT, Visibility, filter_id
 from editor.bars import Bar, BarButton, BarKind
 from editor.icons import DISC
 from editor.json_lite import JsonDoc, JsonKind, json_parse
@@ -264,7 +265,7 @@ def layouts(mut c: Check):
     c.ok(inside(pop, l.scene) and pop.y + pop.h <= 390 and pop.x + pop.w <= l.panel.x + 0.01, "hit list near the bottom right: inside the scene")
     c.ok(pop.x < 480, "hit list flips to the finger's left when the right has no room")
     c.ok(Int((pop.h - 16) / 56) == 6, "12 rows: as many as fit (6)")
-    c.ok(l.hit(pop.x + 5, pop.y + 5, pop) == UiHit.popup, "hit: the popup first")
+    c.ok(l.hit(pop.x + 5, pop.y + 5, pop) == UiHit.panel, "hit: a menu is the page's, not the scene's")
 
 
 def picking(mut c: Check) raises:
@@ -522,15 +523,14 @@ def module(mut c: Check) raises -> String:
     var line_hits = pixel_hits(r.mode.ed.world, view, stack[0], stack[1], 844, 390)
     r.press(stack[0], stack[1], 700)
     c.ok(r.mode.pop == Popup.body and r.mode.menu_body == line_hits[0].handle, "long press over a stack: the nearest body's menu")
-    var more_row = r.mode.popup
-    r.tap(more_row.x + more_row.w / 2, more_row.y + 8 + 4 * 56 + 27)
+    _press(r, "menu_hits")
     c.ok(len(r.mode.popup_hits) == len(line_hits) and len(line_hits) >= 2 and r.mode.popup.w > 0, "its 同位置物件（" + String(len(line_hits)) + "） row: the hit list")
     var ordered = True
     for i in range(1, len(r.mode.popup_hits)):
         ordered = ordered and r.mode.popup_hits[i - 1].t <= r.mode.popup_hits[i].t
     c.ok(ordered, "the hit list is near to far")
-    var pop = r.mode.popup
-    r.tap(pop.x + pop.w / 2, pop.y + 8 + 56 + 20)
+    c.ok(r.mode.menu().items[0][1].id == "hit_" + String(line_hits[1].handle) and r.mode.menu().items[0][0].lit, "its rows are the bodies in that order, the first lit")
+    _press(r, "hit_" + String(line_hits[1].handle))
     c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == line_hits[1].handle, "its second row selects the second body (" + String(line_hits[1].handle) + ")")
     c.ok(r.mode.popup.w == 0 and r.mode.panel_open, "the list closes, the panel opens")
     # portrait: only the notice; fingers do nothing
@@ -605,12 +605,6 @@ def empty_pixel(r: Run) raises -> Tuple[Float32, Float32]:
     raise Error("no empty pixel")
 
 
-def row_at(r: Run, i: Int) -> Tuple[Float32, Float32]:
-    """The middle of row `i` of the open menu."""
-    var p = r.mode.popup
-    return (p.x + p.w / 2, p.y + 8 + Float32(i) * 56 + 27)
-
-
 def chrome_module(mut c: Check) raises:
     print("module, step 3b")
     var r = Run()
@@ -667,15 +661,13 @@ def chrome_module(mut c: Check) raises:
     r.press(bp[0], bp[1], 700)
     c.ok(r.mode.pop == Popup.body and r.mode.menu_body == box, "long press on a body standing on the ground: its menu (the ground behind it is row 4)")
     c.ok(r.mode.layout.strip.w > 0, "a menu is open: the strip stays")
-    var row = row_at(r, 1)
-    r.tap(row[0], row[1])
+    _press(r, "menu_copy")
     c.ok(r.mode.clipboard == box and r.mode.pop == Popup.closed, "複製: the clipboard holds the box")
     g = ground_pixel(r)
     r.press(g[0], g[1], 700)
     c.ok(r.mode.pop == Popup.body and r.mode.menu_body == hs[0], "long press on the ground: the ground's menu")
     var n3 = len(r.mode.ed.world.bodies())
-    row = row_at(r, 2)
-    r.tap(row[0], row[1])
+    _press(r, "menu_paste")
     last = r.mode.journal.lines[len(r.mode.journal.lines) - 1]
     var copy = r.mode.ed.world.bodies()[len(r.mode.ed.world.bodies()) - 1]
     var src = body_record(r.mode.ed.world, box)
@@ -689,15 +681,13 @@ def chrome_module(mut c: Check) raises:
     var e = empty_pixel(r)
     r.press(e[0], e[1], 700)
     c.ok(r.mode.pop == Popup.space, "long press where no body is: empty space's menu")
-    row = row_at(r, 1)
-    r.tap(row[0], row[1])
+    _press(r, "menu_place")
     c.ok(len(r.mode.ed.world.bodies()) == n3 + 1 and has(r.mode.journal.lines[len(r.mode.journal.lines) - 1], "add_sphere"), "放球 from empty space's menu: a ball")
     r.tap(undo[0], undo[1])
     # delete from the menu, undo, then delete again: paste of a deleted body is refused
     bp = r.screen_of(box)
     r.press(bp[0], bp[1], 700)
-    row = row_at(r, 3)
-    r.tap(row[0], row[1])
+    _press(r, "menu_delete")
     c.ok(not r.mode.ed.world.is_alive(box), "刪除: the box is gone")
     r.tap(undo[0], undo[1])
     c.ok(r.mode.ed.world.is_alive(box), "復原: it is back with the same handle")
@@ -707,8 +697,7 @@ def chrome_module(mut c: Check) raises:
     r.press(g[0], g[1], 700)
     r.frame()
     var lines = len(r.mode.journal.lines)
-    row = row_at(r, 2)
-    r.tap(row[0], row[1])
+    _press(r, "menu_paste")
     c.ok(len(r.mode.ed.world.bodies()) == n4 and len(r.mode.journal.lines) == lines, "貼上 of a deleted body: disabled, nothing happens")
     c.ok(not r.mode.line("duplicate_body " + String(box) + " 0 1 0"), "duplicate_body of a deleted body is refused")
     # the filter; the menu is still open after a row that is off, and beside it a button of the bars only closes it
@@ -717,10 +706,9 @@ def chrome_module(mut c: Check) raises:
     c.ok(r.mode.pop == Popup.closed and not r.mode.panel_open, "the eye beside an open menu: the menu closes")
     r.tap(f[0], f[1])
     c.ok(r.mode.panel_open and r.mode.page == Page.filter, "the eye: 顯示與鎖定 in the panel")
-    # each kind has two switches, 鎖住 and 隱藏 (`filter_rects`: two per kind); neither is 可選
+    # each kind has two switches, 鎖住 and 隱藏; neither is 可選
     # 動態 (row 1) locked: a tap on the tallest box picks what is behind it, never a dynamic body
-    var fl = center(r.mode.filter_rects[2])
-    r.tap(fl[0], fl[1])
+    _press(r, "lock dynamic")
     c.ok(r.mode.filter[1] == Visibility.lock, "動態 → 鎖住")
     var draw_all = len(r.mode.scene())
     tp = r.screen_of(hs[4])
@@ -736,13 +724,11 @@ def chrome_module(mut c: Check) raises:
     r.tap(f[0], f[1])
     _ = r.mode.line("select " + String(hs[0]))
     r.frame()
-    var fh = center(r.mode.filter_rects[1])
-    r.tap(fh[0], fh[1])
-    r.frames(2)
+    _press(r, "hide static")
     c.ok(r.mode.filter[0] == Visibility.hide and len(r.mode.scene()) == len(r.mode.ed.world.bodies()) - 1, "靜態 → 隱藏: the ground is not drawn")
     c.ok(len(r.mode.ed.selection) == 0, "the selected ground is let go")
-    r.tap(fh[0], fh[1])  # a second tap turns a switch off
-    r.tap(fl[0], fl[1])
+    _press(r, "hide static")  # a second tap turns a switch off
+    _press(r, "lock dynamic")
     c.ok(r.mode.filter[0] == Visibility.pick and r.mode.filter[1] == Visibility.pick, "both back to 可選")
     cl = center(r.mode.layout.close)
     r.tap(cl[0], cl[1])
@@ -1323,11 +1309,10 @@ def play_module(mut c: Check) raises:
     c.ok(tuned == 1 and len(r.mode.ed.play_tunes) == 1, "+ on x while playing: one nudge_body x 0.50, kept as a play change")
     c.ok(abs(r.mode.ed.play_tunes[0].value - x_before - 0.5) < 0.05, "the running box moved 0.5 in x (" + String(x_before) + " -> " + String(r.mode.ed.play_tunes[0].value) + ")")
     r.tap(play[0], play[1])
-    c.ok(not r.mode.ed.playing and r.mode.pop == Popup.keep and drawn_has(r, "保留 1 個改動"), "停止: the world back, 保留 1 個改動 offered")
+    c.ok(not r.mode.ed.playing and r.mode.pop == Popup.keep and has(r.mode.page_panel(), "保留 1 個改動"), "停止: the world back, 保留 1 個改動 offered")
     c.ok(r.mode.ed.world.hash() == w0, "停止: the world hash from before play")
     var offered = r.mode.ed.kept[0].value
-    var keep = row_at(r, 0)
-    r.tap(keep[0], keep[1])
+    _press(r, "menu_keep")
     c.ok(body_value(r.mode.ed.world, picked, "x") == offered and has(r.mode.journal.lines[len(r.mode.journal.lines) - 1], "keep_tuned"), "保留: keep_tuned, the box at the x play gave it")
     var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
     r.tap(undo[0], undo[1])
@@ -1336,8 +1321,7 @@ def play_module(mut c: Check) raises:
     r.tap(play[0], play[1])
     send(r, "nudge_body x 0.50")
     r.tap(play[0], play[1])
-    var drop = row_at(r, 1)
-    r.tap(drop[0], drop[1])
+    _press(r, "menu_drop")
     c.ok(r.mode.pop == Popup.closed and len(r.mode.ed.kept) == 0 and scene_hash(r.mode.ed) == s0, "捨棄: nothing kept, the scene as before")
     # T19: 從這裡試玩 on a box, orbit and select another while playing, stop: camera and selection back
     r.mode.panel_open = False
@@ -1349,9 +1333,7 @@ def play_module(mut c: Check) raises:
     r.frame()
     var sel0 = r.mode.ed.selection.copy()
     c.ok(r.mode.pop == Popup.body and len(sel0) == 1 and sel0[0] == hs[3], "long press on a box: it is selected and its menu opens")
-    var rows = 5 if len(r.mode.popup_hits) >= 2 else 4
-    var from_here = row_at(r, rows)
-    r.tap(from_here[0], from_here[1])
+    _press(r, "menu_play")
     var at = body_record(r.mode.ed.world, hs[3]).pos
     c.ok(r.mode.ed.playing and abs(Float64(r.mode.cam_target[0] - at[0])) < 1e-6 and abs(Float64(r.mode.cam_target[2] - at[2])) < 1e-6, "從這裡試玩: playing, the camera turned to the box")
     var sc = r.mode.layout.scene
@@ -1367,9 +1349,8 @@ def play_module(mut c: Check) raises:
     # long press on open ground: 從這裡試玩 there
     var e = empty_pixel(r)
     r.press(e[0], e[1], 700)
-    c.ok(r.mode.pop == Popup.space and drawn_has(r, "從這裡試玩"), "long press on open ground: 從這裡試玩 in the menu")
-    var fh = row_at(r, 2)
-    r.tap(fh[0], fh[1])
+    c.ok(r.mode.pop == Popup.space and has(r.mode.page_panel(), "從這裡試玩"), "long press on open ground: 從這裡試玩 in the menu")
+    _press(r, "menu_play")
     c.ok(r.mode.ed.playing, "從這裡試玩 on the ground: playing")
     r.tap(play[0], play[1])
     # the timeline: 120 frames, then a drag back to the middle; play holds while the finger is on it
@@ -1383,18 +1364,14 @@ def play_module(mut c: Check) raises:
     var pf = r.mode.ed.play_frame
     var tl = r.mode.layout.timeline
     c.ok(tl.w > 200 and tl.y + tl.h <= 390.01 and tl.x >= r.mode.layout.scene.x, "the timeline is inside the scene (" + String(tl.x) + ", " + String(tl.y) + ", " + String(tl.w) + " x " + String(tl.h) + ")")
-    var bar_x = tl.x + 108
-    var bar_w = tl.w - 130
     var n_lines = len(r.mode.journal.lines)
-    r.queue.record(7, TouchPhase.down, Float64(bar_x + bar_w - 1), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
-    r.frame()
-    for i in range(1, 11):
-        r.queue.record(7, TouchPhase.move, Float64(bar_x + bar_w - 1 - Float32(i) * bar_w / 20), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
+    for i in range(11):
+        r.mode.page_line("scrub " + String(pf - i * pf // 20))
         r.frame()
     var held = r.mode.ed.play_frame
     r.frames(10)
     c.ok(r.mode.ed.play_frame == held and r.mode.scrubbing, "finger on the timeline: play holds (frame " + String(held) + ")")
-    r.queue.record(7, TouchPhase.up, Float64(bar_x + bar_w / 2), Float64(tl.y + tl.h / 2), Float64(r.queue.now_ms()) + 2)
+    r.mode.page_line("scrub end")
     r.frame()
     var after = r.mode.ed.play_frame
     var seeks = 0
@@ -1461,15 +1438,15 @@ def page_panel_module(mut c: Check) raises:
     var lay = r.mode.layout.copy()
     var at = String('"page":{"is":"props","rect":[') + String(lay.panel.x) + "," + String(lay.close.y + lay.close.h) + "," + String(lay.panel.w) + ","
     c.ok(has(one, at), "it goes under the tabs, from the panel's edge: " + at)
-    # a menu over the panel: the page gets its rectangle and leaves it free
-    c.ok(has(one, '"cover":null'), "no menu: nothing covers it")
+    # a menu over the panel
+    c.ok(has(one, '"menu":null'), "no menu: nothing over it")
     var more = center(lay.top[TOP_MORE])
     r.tap(more[0], more[1])
     var pop = r.mode.popup
     var covered = r.mode.page_panel()
-    c.ok(r.mode.pop == Popup.more and has(covered, '"cover":[' + String(pop.x) + "," + String(pop.y) + "," + String(pop.w) + "," + String(pop.h) + "]"), "更多 open: its rectangle")
+    c.ok(r.mode.pop == Popup.more and has(covered, '"menu":{"rect":[' + String(pop.x) + "," + String(pop.y) + "," + String(pop.w) + "," + String(pop.h) + "]"), "更多 open: its rectangle")
     r.tap(lay.panel.x + lay.panel.w - 20, lay.panel.y + lay.panel.h - 20)
-    c.ok(r.mode.pop == Popup.closed and has(r.mode.page_panel(), '"cover":null') and len(r.mode.ed.selection) == 1, "a tap on the panel beside it: 更多 closed, nothing covers the panel, the body still selected")
+    c.ok(r.mode.pop == Popup.closed and has(r.mode.page_panel(), '"menu":null') and len(r.mode.ed.selection) == 1, "a tap on the panel beside it: 更多 closed, nothing is over the panel, the body still selected")
     var all = String("select_many")
     for h in hs:
         all += " " + String(h)
@@ -1795,15 +1772,81 @@ def _sheet_ids(d: JsonDoc, s: Int) raises -> List[String]:
     return out^
 
 
+def _table_ids(d: JsonDoc, table: Int) raises -> List[String]:
+    """The same for the page of data tables: its list, its grid or one cell."""
+    var out = List[String]()
+    var view = d.str_of(table, "view")
+    if view == "list":
+        var names = d.get(table, "tables")
+        for i in range(d.length(names)):
+            var row = d.at(names, i)
+            out.append("table_pick " + d.nodes[d.at(row, 0)].text)
+            if d.nodes[d.at(row, 2)].num != 0:
+                out.append("table_close " + d.nodes[d.at(row, 0)].text)
+        if d.nodes[d.get(table, "can")].num != 0:
+            out.append("table_file")
+        return out^
+    if view == "grid":
+        for key in ["less", "more"]:
+            if d.nodes[d.get(table, key)].num != 0:
+                out.append("table_" + String(key))
+        out.append("table_bad")
+        out.append("table_export")
+        var fields = d.get(table, "fields")
+        var rows = d.get(d.get(table, "list"), "rows")
+        for i in range(d.length(fields)):
+            var field = d.nodes[d.at(d.at(fields, i), 0)].text.copy()
+            out.append("table_sort " + field)
+            for j in range(min(d.length(rows), 8)):
+                out.append("table_cell " + d.nodes[d.at(d.at(rows, j), 0)].text + " " + field)
+        return out^
+    var cell = d.get(table, "cell")
+    var of = " " + d.str_of(cell, "entry") + " " + d.str_of(cell, "field")
+    out.append("table_done")
+    if d.nodes[d.get(cell, "steps")].num != 0:
+        out.append("table_value" + of + " -")
+        out.append("table_value" + of + " +")
+    var words = d.get(cell, "values")
+    for i in range(d.length(words)):
+        out.append("table_value" + of + " " + d.nodes[d.at(d.at(words, i), 0)].text)
+    if d.str_of(cell, "fix") != "":
+        out.append("table_value" + of + " " + d.str_of(cell, "fix"))
+    if d.nodes[d.get(cell, "edited")].num != 0:
+        out.append("table_reset" + of)
+    if d.nodes[d.get(cell, "sim")].num != 0:
+        out.append("table_sim" + of)
+        out.append("table_share" + of)
+    out.append("table_text" + of + " 7")
+    return out^
+
+
 def _page_ids(mut r: Run) raises -> List[String]:
-    """What can be pressed on the panel's page of 物件, 素材, one asset, 事件表 or 對話: the rows it has, or the buttons that are on."""
+    """What can be pressed on the page that the panel shows: the rows it has, or the buttons that are on."""
     var out = List[String]()
     var d = json_parse(List[UInt8](r.mode.page_panel().as_bytes()))
     var page = d.get(0, "page")
     var kind = d.str_of(page, "is")
     if kind == "sheet":
         return _sheet_ids(d, d.get(page, "sheet"))
+    if kind == "table":
+        return _table_ids(d, d.get(page, "table"))
+    if kind == "filter":
+        for i in range(FILTER_COUNT):
+            out.append("lock " + filter_id(i))
+            out.append("hide " + filter_id(i))
+        return out^
     var rows = d.get(d.get(page, "list"), "rows")
+    if kind == "check" or kind == "merge":
+        for i in range(d.length(rows)):
+            var says = d.nodes[d.at(d.at(rows, i), 0)].text
+            out.append(("check_go " if kind == "check" else "merge_take ") + says)
+            if kind == "check" and not r.mode.ed.playing and d.nodes[d.at(d.at(rows, i), 2)].text.byte_length() > 0:
+                out.append("check_fix " + says)
+        if kind == "check":
+            out.append("check_heat")
+        else:
+            out += ["merge_ours", "merge_theirs", "merge_apply"]
+        return out^
     for i in range(d.length(rows)):
         out.append(("entity " if kind == "entities" else "asset ") + d.nodes[d.at(d.at(rows, i), 0)].text)
     var asset = d.get(page, "asset")
@@ -1822,6 +1865,15 @@ def _page_ids(mut r: Run) raises -> List[String]:
     return out^
 
 
+def _menu_ids(r: Run) raises -> List[String]:
+    """What the open menu has, what is off as well."""
+    var out = List[String]()
+    for g in r.mode.menu().items:
+        for it in g:
+            out.append(it.id.copy())
+    return out^
+
+
 def _screen(mut r: Run) raises -> List[String]:
     """What is on the window beside the scene, one line each: the bars and their buttons with their places, the panel's page,
     then what the module draws. The status chip is there by its place alone: what it says changes with time."""
@@ -1833,6 +1885,8 @@ def _screen(mut r: Run) raises -> List[String]:
         for b in bar.buttons:
             var says = String() if b.chip else " " + b.label + " " + b.icon + ("" if b.enabled else " off") + (" on" if b.on.or_else(False) else "")
             out.append(bar.kind.word() + " " + b.id + says + at(b.rect) + at(b.box))
+    if r.mode.pop != Popup.closed:
+        out.append("menu " + r.mode.menu().json(r.mode.popup))
     out.append("drawn " + _page(r))
     for cmd in r.mode.drawn.cmds:
         var says = cmd.text_of()
@@ -1950,19 +2004,24 @@ def _where(r: Run) -> String:
     elif r.mode.page == Page.graph:
         out += " " + String(r.mode.graph_mode)
     elif r.mode.page == Page.table:
-        out += " " + String(r.mode.table_mode)
+        out += " " + String(r.mode.tables.mode)
     return out^
 
 
 def _to_longest_run(r: Run) -> Optional[Rect]:
     """What to press next on the way to the longest run of a simulation, five presses deep: chance alone misses it."""
-    if r.mode.table_mode == TableMode.grid and len(r.mode.table_rows) > 7:
-        return r.mode.table_rows[7].copy()  # w001's damage
-    if r.mode.table_mode == TableMode.cell and r.mode.table_entry == "w001" and r.mode.table_field == 2:
-        return r.mode.table_buttons[3].copy()  # 模擬掉落
-    if r.mode.table_mode == TableMode.sim and r.mode.table_entry == "w001" and r.mode.table_field == 2:
+    if r.mode.tables.mode == TableMode.sim and r.mode.tables.entry == "w001" and r.mode.tables.field == 2:
         return r.mode.table_rows[0].copy() if len(r.mode.table_rows) > 0 else r.mode.table_buttons[3].copy()  # 執行, then 最差 1 %
     return None
+
+
+def _to_simulation(r: Run) -> String:
+    """The presses before those: a cell of the grid, then 模擬掉落. Empty: none of them now."""
+    if r.mode.tables.mode == TableMode.grid and r.mode.tables.view.entry("w001"):
+        return "table_cell w001 damage"
+    if r.mode.tables.mode == TableMode.cell and r.mode.tables.entry == "w001" and r.mode.tables.field == 2:
+        return "table_sim w001 damage"
+    return ""
 
 
 def walk_module(mut c: Check) raises:
@@ -2013,16 +2072,15 @@ def walk_module(mut c: Check) raises:
         var said = len(r.mode.ed.messages)
         var did = String()
         var spots = List[Rect]()
-        if covered:
-            spots = r.mode.menu_rects.copy()
-        elif r.mode.panel_open:
-            for rows in [r.mode.graph_rows.copy(), r.mode.graph_buttons.copy(), r.mode.table_rows.copy(), r.mode.table_buttons.copy(),
-                         r.mode.check_rows.copy(), r.mode.check_buttons.copy(), r.mode.filter_rects.copy()]:
+        var go = String()
+        if not covered and r.mode.panel_open:
+            for rows in [r.mode.graph_rows.copy(), r.mode.graph_buttons.copy(), r.mode.table_rows.copy(), r.mode.table_buttons.copy()]:
                 for q in rows:
                     var p = center(q)
                     if q.w > 0 and p[0] > 0 and p[1] > 0 and p[0] < Float32(r.w) and p[1] < Float32(r.h) and not r.bar_button(p[0], p[1]):
                         spots.append(q)
-        if place.startswith("Page.table") and not covered and "to_sim" not in goals and r.mode.table_view.bad_cells == 0:
+        if place.startswith("Page.table") and not covered and "to_sim" not in goals and r.mode.tables.view.bad_cells == 0:
+            go = _to_simulation(r)
             var next = _to_longest_run(r)
             if r.mode.table_sim.runs == 0:
                 r.mode.table_sim_runs = 1000  # not 10 萬: it takes 15 s
@@ -2042,7 +2100,11 @@ def walk_module(mut c: Check) raises:
                     ids.append(b.id.copy())
                     if b.id.startswith("to_") and b.id not in goals and not covered:
                         back = b.id.copy()
-        var rows = _page_ids(r) if back == "" and not covered and pick % 3 > 0 else List[String]()
+        if back == "":
+            back = go^
+        var rows = List[String]()
+        if back == "" and pick % 3 > 0:
+            rows = _menu_ids(r) if covered else _page_ids(r)
         if len(rows) > 0:
             ids = rows^
         if back == "" and not rests and len(spots) > 0 and pick % 8 < 5:
@@ -2070,8 +2132,9 @@ def walk_module(mut c: Check) raises:
         for j in range(len(first) if news else max(len(first), len(second))):  # a new message comes a frame later, drawn last
             var a = first[j].copy() if j < len(first) else String()
             var b = second[j].copy() if j < len(second) else String()
-            if a.startswith("drawn") and (not turned or runs):
-                break  # the time runs, or a simulation; and a list shows what a line changed one frame later
+            if a.startswith("drawn") and (not turned or runs or did == "stop"):
+                break  # the time runs, or a simulation; and a list shows what a line changed one frame later,
+                # as 停止 does: it puts the selection from before play back with a line
             if a != b:
                 bad = "a frame later `" + a + "` is `" + b + "`"
                 break
@@ -2125,9 +2188,7 @@ def heat_module(mut c: Check) raises:
     r.tap(st[0], st[1])
     r.frame()
     c.ok(r.mode.panel_open and r.mode.page == Page.check, "while editing the status chip opens 問題")
-    var perf = center(r.mode.check_buttons[len(r.mode.check_buttons) - 1])
-    r.tap(perf[0], perf[1])
-    r.frame()
+    _press(r, "check_heat")
     c.ok(r.mode.panel_open and r.mode.page == Page.heat and drawn_has(r, "沒有接觸"), "its last button opens 效能; before play: no contacts")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
@@ -2256,17 +2317,15 @@ def report_module(mut c: Check) raises:
     var tg = r.mode.cam_target
     var sel0 = body_record(r.mode.ed.world, r.mode.ed.selection[0]).pos
     c.ok(abs(tg[0] - sel0[0]) < 1e-6 and abs(tg[1] - sel0[1]) < 1e-6 and abs(tg[2] - sel0[2]) < 1e-6, "the camera turns to the first selected box")
-    c.ok(r.mode.next_rect.w > 0 and inside(r.mode.next_rect, r.mode.layout.timeline) and drawn_has(r, "下一個錯誤 1/" + String(marks)) and has(bar_text(r, BarKind.top), " heat 重播 "),
-        "the timeline: 下一個錯誤 1/" + String(marks) + " at its right end; the status chip says 重播")
-    c.ok(r.mode.next_rect.h >= 56, "下一個錯誤 is " + String(r.mode.next_rect.h) + " px tall (56 or more, like every target)")
-    var nx = center(r.mode.next_rect)
-    r.tap(nx[0], nx[1])
+    c.ok(has(r.mode.page_panel(), '"next":[1,' + String(marks) + "]") and has(bar_text(r, BarKind.top), " heat 重播 "),
+        "the timeline: 下一個錯誤 1/" + String(marks) + "; the status chip says 重播")
+    _press(r, "next_error")
     c.ok(r.mode.mark_at == (1 % marks) and r.mode.ed.play_frame == r.mode.ed.marks[r.mode.mark_at].frame, "下一個錯誤: mark " + String(r.mode.mark_at + 1) + ", frame " + String(r.mode.ed.play_frame))
     c.ok(len(r.mode.journal.lines) == lines0, "loading and going through the errors journal nothing")
     _ = r.mode.line("seek 60")
     c.ok(r.mode.ed.world.hash() == h60, "seek 60: the hash the play had when it was saved")
     r.tap(play[0], play[1])
-    c.ok(not r.mode.ed.playing and not r.mode.ed.replaying and r.mode.mark_at == -1 and scene_hash(r.mode.ed) == s0 and r.mode.next_rect.w == 0,
+    c.ok(not r.mode.ed.playing and not r.mode.ed.replaying and r.mode.mark_at == -1 and scene_hash(r.mode.ed) == s0 and has(r.mode.page_panel(), '"time":null'),
         "停止: the report is gone, the scene as before")
     var back = len(r.mode.ed.selection) == len(sel_before)
     for i in range(min(len(sel_before), len(r.mode.ed.selection))):
@@ -2480,13 +2539,14 @@ def _x_of(r: Run, i: Int) raises -> Float64:
 
 
 def menu_tap(mut r: Run, label: String) raises:
-    """A tap on the open menu's row `label`; an error when the menu has no such row."""
-    for i in range(len(r.mode.menu_labels)):
-        if r.mode.menu_labels[i] == label:
-            var at = center(r.mode.menu_rects[i])
-            r.tap(at[0], at[1])
-            return
-    raise Error("no menu row " + label)
+    """A tap on the open menu's item `label`; an error when the menu has none."""
+    for g in r.mode.menu().items:
+        for it in g:
+            if it.label == label:
+                _press(r, it.id)
+                r.frames(20)
+                return
+    raise Error("no menu item " + label)
 
 
 def more_tap(mut r: Run, label: String) raises:
@@ -2568,18 +2628,18 @@ def draft_module(mut c: Check) raises:
     a2.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "x" + DRAFT_SUFFIX, d2^))
     a2.frames(2)
     c.ok(a2.mode.page == Page.merge and len(a2.mode.merge.conflicts) == 1 and abs(_x_of(a2, 0) - 3.0) < 1e-6, "same box moved on both sides: the panel lists 1 conflict, the scene is still A's")
-    var row = center(a2.mode.merge_rects[0])
-    a2.tap(row[0], row[1])
+    var clash = "merge_take " + a2.mode.merge.conflicts[0].label
+    _press(a2, clash)
     c.ok(a2.mode.merge_take[0], "tap a conflict: it takes the other side's rows")
-    a2.tap(row[0], row[1])
+    _press(a2, clash)
     c.ok(not a2.mode.merge_take[0], "tap again: back to mine")
-    var n = len(a2.mode.merge_rects)
-    c.ok(n == 5 and a2.mode.merge_rects[n - 3].w == 0 and a2.mode.merge_rects[n - 2].w == 0 and a2.mode.merge_rects[n - 1].w == 0, "one conflict: no 全用目前, no 全用草稿, no 下頁, only 套用")
-    a2.tap(row[0], row[1])
+    _press(a2, "merge_theirs")
+    _press(a2, "merge_ours")
+    _press(a2, "merge_take 物件 999")
+    c.ok(not a2.mode.merge_take[0], "全用草稿, 全用目前, a conflict that is not there: mine")
+    _press(a2, clash)
     c.ok(a2.mode.merge_take[0], "tap the row: it takes theirs")
-    var apply_r = center(a2.mode.merge_rects[n - 4])
-    a2.tap(apply_r[0], apply_r[1])
-    a2.frames(2)
+    _press(a2, "merge_apply")
     c.ok(a2.mode.page != Page.merge and abs(_x_of(a2, 0) - 9.0) < 1e-6, "套用: box 0 at " + String(_x_of(a2, 0)) + " (theirs)")
     # refused while playing
     var pl = center(a2.mode.layout.rail_buttons[RAIL_PLAY])
@@ -2840,13 +2900,6 @@ def _apart(mut c: Check, r: Run, name: String, rects: List[Rect]):
     c.ok(least >= BUTTON_GAP_DP - 0.01 and least < 1e8, name + ": " + String(least) + " dp apart (" + String(BUTTON_GAP_DP) + ")")
 
 
-def _from_the_line(mut c: Check, r: Run, name: String, first: Rect):
-    """A page's list starts at the line under its title and at the panel's edge, with no strip of panel in between."""
-    var lay = r.mode.layout.copy()
-    c.ok(abs(first.y - lay.close.y - lay.close.h) < 0.01 and abs(first.x - lay.panel.x) < 0.01,
-        name + ": the list starts at the line under the title (" + String(first.y - lay.close.y - lay.close.h) + ", " + String(first.x - lay.panel.x) + ")")
-
-
 def _shut(mut r: Run) raises:
     var close = center(r.mode.layout.close)
     r.tap(close[0], close[1])
@@ -2892,13 +2945,12 @@ def corners_module(mut c: Check) raises:
     r.frames(2)
     var chip = center(r.mode.layout.status)
     r.tap(chip[0], chip[1])
-    _page_corners(c, r, "問題", len(r.mode.check_buttons))  # one 修正 a row, 效能
-    _from_the_line(c, r, "問題", r.mode.check_rows[0])
+    _page_corners(c, r, "問題, the module's part", 0)
     _shut(r)
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
     r.frames(30)
-    _page_corners(c, r, "playing", 1)  # the timeline
+    _page_corners(c, r, "playing", 0)
     r.tap(chip[0], chip[1])
     _page_corners(c, r, "效能 while playing", 2)
     _shut(r)
@@ -2928,14 +2980,9 @@ def corners_module(mut c: Check) raises:
     _shut(r)
     more_tap(r, "資料表")
     r.frames(2)
-    _page_corners(c, r, "資料表, none open", 2)
+    _page_corners(c, r, "資料表, the module's part", 0)
     _open_weapons(c, r, 3)
-    _page_corners(c, r, "資料表, 600 rows", 0)
-    var row = center(r.mode.table_rows[3])
-    r.tap(row[0], row[1])
-    _page_corners(c, r, "one table cell", 5)  # what does something: 顯示 %, 模擬掉落, 重設, 完成 (and 改成 N on a bad value)
-    var last = len(r.mode.table_buttons)
-    _apart(c, r, "重設 and 完成", [r.mode.table_buttons[last - 2], r.mode.table_buttons[last - 1]])
+    _page_corners(c, r, "資料表, 600 rows, the module's part", 0)
 
 
 def machine_play_module(mut c: Check) raises:
@@ -3013,7 +3060,7 @@ def machine_debug_module(mut c: Check) raises:
     var mi = r.mode.ed.play_sheet.machine("boss").value()
     c.ok(r.mode.ed.play_sheet.machines[mi].state() == "phase2" and r.mode.ed.play_sheet.get("hp") == 9, "there: phase2, hp 9")
     c.ok(r.mode.sheet.mode == SheetMode.event and r.mode.sheet.at == 4 and r.mode.sheet.now_rows(r.mode.ed)[1] == 9, "the machine's page stays open, the transition lit")
-    c.ok(has(r.mode.watch_text, "停在 ") and r.mode.watch_text.find("phase2").or_else(-1) > 0 and drawn_has(r, r.mode.watch_text), "the strip above the timeline: " + r.mode.watch_text)
+    c.ok(has(r.mode._watch_line(), "停在 ") and r.mode._watch_line().find("phase2").or_else(-1) > 0 and has(r.mode.page_panel(), r.mode._watch_line()), "the strip above the timeline: " + r.mode._watch_line())
     var f0 = r.mode.ed.play_frame
     r.frames(10)
     c.ok(r.mode.ed.play_frame == f0, "frozen: 10 frames, play does not move")
@@ -3022,16 +3069,16 @@ def machine_debug_module(mut c: Check) raises:
     var vars = _page_ids(r)
     c.ok(r.mode.sheet.mode == SheetMode.list and vars[len(vars) - 1] == "sheet_watch hp", "返回: the list has a row for hp")
     _press(r, "sheet_watch hp")
-    c.ok(len(r.mode.ed.watches) == 1 and r.mode.ed.watches[0] == "hp" and has(r.mode.watch_text, "hp 9"), "a tap on it watches hp: " + r.mode.watch_text)
+    c.ok(len(r.mode.ed.watches) == 1 and r.mode.ed.watches[0] == "hp" and has(r.mode._watch_line(), "hp 9"), "a tap on it watches hp: " + r.mode._watch_line())
     c.ok(r.mode.ed.can_undo() == undo_before, "breakpoints and watches are not undo steps")
     var fz = center(r.mode.layout.top[TOP_FREEZE])
     r.tap(fz[0], fz[1])
     r.frames(20)
-    c.ok(not r.mode.frozen and r.mode.ed.play_frame > f0 + 15 and has(r.mode.watch_text, "hp -"), "暫停 again runs on: hp keeps falling (" + r.mode.watch_text + ")")
+    c.ok(not r.mode.frozen and r.mode.ed.play_frame > f0 + 15 and has(r.mode._watch_line(), "hp -"), "暫停 again runs on: hp keeps falling (" + r.mode._watch_line() + ")")
     var stop = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(stop[0], stop[1])
     r.frames(2)
-    c.ok(not r.mode.ed.playing and r.mode.watch_text.byte_length() == 0, "stopped: no strip")
+    c.ok(not r.mode.ed.playing and r.mode._watch_line().byte_length() == 0, "stopped: no strip")
 
 
 def dialogue_module(mut c: Check) raises:
@@ -3128,16 +3175,21 @@ def _bytes(s: String) -> List[UInt8]:
     return List[UInt8](s.as_bytes())
 
 
+def _at(mut r: Run, id: String) raises:
+    """A press on the page of data tables."""
+    r.mode.page_line("press table_" + id)
+    r.frames(2)
+
+
 def _open_weapons(mut c: Check, mut r: Run, bad: Int) raises:
     """開資料表: a .table, then its .schema, through the host's file dialog."""
-    var open = center(r.mode.table_buttons[0])
-    r.tap(open[0], open[1])
+    _at(r, "file")
     var reqs = r.mode.file_requests()
     c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == ".table", "開資料表 asks the host for one .table file")
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.table", _bytes(_w_table(bad))))
     r.frames(2)
     c.ok(len(r.mode.file_requests()) == 0, "no second dialog without a tap (a browser would refuse it)")
-    r.tap(open[0], open[1])  # now 選 weapons.schema
+    _at(r, "file")  # now 開啟 weapons.schema
     reqs = r.mode.file_requests()
     c.ok(len(reqs) == 1 and reqs[0].accept == ".schema", "a second tap asks for its .schema")
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.schema", _bytes(_w_schema())))
@@ -3150,19 +3202,18 @@ def table_module(mut c: Check) raises:
     r.frames(2)
     more_tap(r, "資料表")
     r.frames(2)
-    c.ok(r.mode.page == Page.table and r.mode.table_mode == TableMode.list and len(r.mode.table_buttons) == 2, "資料表 opens the list page with two buttons")
+    c.ok(r.mode.page == Page.table and r.mode.tables.mode == TableMode.list, "資料表 opens the list")
     # a cancelled dialog, a wrong file: nothing opens
-    var open = center(r.mode.table_buttons[0])
-    r.tap(open[0], open[1])
+    _at(r, "file")
     var reqs = r.mode.file_requests()
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_CANCELLED, String(), List[UInt8]()))
     r.frames(2)
     c.ok(len(r.mode.ed.tables) == 0 and len(r.mode.file_requests()) == 0, "a cancelled pick opens nothing and asks for no schema")
-    r.tap(open[0], open[1])
+    _at(r, "file")
     reqs = r.mode.file_requests()
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.table", _bytes(_w_table(3))))
     r.frames(2)
-    r.tap(open[0], open[1])
+    _at(r, "file")
     reqs = r.mode.file_requests()
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "armour.schema", _bytes(_w_schema())))
     r.frames(2)
@@ -3172,111 +3223,68 @@ def table_module(mut c: Check) raises:
     var t0 = perf_counter_ns()
     _open_weapons(c, r, 3)
     var open_ms = Float64(perf_counter_ns() - t0) / 1e6
-    c.ok(len(r.mode.ed.tables) == 1 and r.mode.table_mode == TableMode.grid and len(r.mode.ed.order) == steps + 1, "the pair opens the table as one step and shows it")
-    c.ok(len(r.mode.table_order) == 600 and r.mode.table_view.bad_cells == 3, "600 entries, 3 cells with problems (" + String(r.mode.table_view.bad_cells) + "); open and two frames " + String(open_ms) + " ms")
-    var k = r.mode.layout.k
-    var n = len(r.mode.table_buttons)
-    var small = 0
-    for i in range(n - 5, n):
-        var b = r.mode.table_buttons[i]
-        if b.w < 56 * k - 0.5 or b.h < 56 * k - 0.5:
-            small += 1
-    c.ok(small == 0, "the five bottom buttons are at least 56 x 56 dp (" + String(r.mode.table_buttons[n - 1].w / k) + " dp wide)")
-    var drawn = len(r.mode.table_rows) - 1
-    var cols = len(r.mode.table_buttons) - 5  # the heads
-    var whole = 0
-    for i in range(1, len(r.mode.table_rows)):
-        var cr = r.mode.table_rows[i]
-        if cr.y >= r.mode.table_buttons[0].y + r.mode.table_buttons[0].h and cr.y + cr.h <= r.mode.layout.content.y + r.mode.layout.content.h + 0.5:
-            whole += 1
-    c.ok(cols == 4 and drawn > 0 and drawn < 40 and whole // cols >= 3, "only the rows near the view are drawn: " + String(drawn) + " cells of 8400, "
-        + String(whole // cols) + " whole rows of " + String(cols) + " columns on a 390 dp landscape phone")
+    c.ok(len(r.mode.ed.tables) == 1 and r.mode.tables.mode == TableMode.grid and len(r.mode.ed.order) == steps + 1, "the pair opens the table as one step and shows it")
+    c.ok(len(r.mode.tables.order) == 600 and r.mode.tables.view.bad_cells == 3, "600 entries, 3 cells with problems (" + String(r.mode.tables.view.bad_cells) + "); open and two frames " + String(open_ms) + " ms")
+    _ = r.mode.page_panel()  # the page asks every frame: that is when the columns are counted
+    var cols = r.mode.tables.cols
+    c.ok(cols == 4, "the grid has " + String(cols) + " columns on a 390 dp landscape phone")
     # a frame with the table open, after the parse is cached
     t0 = perf_counter_ns()
     r.frames(10)
     var frame_ms = Float64(perf_counter_ns() - t0) / 1e7
     c.ok(frame_ms < 16, "a frame with 600 x 14 open takes " + String(frame_ms) + " ms (parse cached)")
     # search: 劍
-    var sf = center(r.mode.text_rects[0])
-    r.tap(sf[0], sf[1])
-    r.typed("劍")
+    r.mode.page_line("search 劍")
     r.frames(2)
-    c.ok(len(r.mode.table_order) == 86 and r.mode.table_query == "劍", "searching 劍 lists the 86 whose name has it (" + String(len(r.mode.table_order)) + ")")
-    r.key("Backspace")
+    c.ok(len(r.mode.tables.order) == 86 and r.mode.tables.query == "劍", "searching 劍 lists the 86 whose name has it (" + String(len(r.mode.tables.order)) + ")")
+    r.mode.page_line("search ")
     r.frames(2)
-    c.ok(len(r.mode.table_order) == 600, "Backspace clears the search: 600 again")
-    # 後面欄 and back; sort by damage up, then down
-    var right = center(r.mode.table_buttons[len(r.mode.table_buttons) - 4])
-    r.tap(right[0], right[1])
-    r.frames(2)
-    c.ok(r.mode.table_col == cols, "後面欄 shows the next fields (from " + String(r.mode.table_col) + ")")
-    var left = center(r.mode.table_buttons[len(r.mode.table_buttons) - 5])
-    r.tap(left[0], left[1])
-    r.frames(2)
-    c.ok(r.mode.table_col == 0, "前面欄 goes back")
-    var dh = center(r.mode.table_buttons[2])  # damage, the third field
-    r.tap(dh[0], dh[1])
-    r.frames(2)
-    var v = r.mode.table_view.copy()
-    c.ok(r.mode.table_sort == 2 and not r.mode.table_desc and v.cell(r.mode.table_order[0], 2).text == "0", "tapping damage sorts up: first is " + v.cell(r.mode.table_order[0], 2).text)
-    r.tap(dh[0], dh[1])
-    r.frames(2)
-    c.ok(r.mode.table_desc and v.cell(r.mode.table_order[0], 2).text == "250", "again sorts down: first is " + v.cell(r.mode.table_order[0], 2).text)
+    c.ok(len(r.mode.tables.order) == 600, "an empty search: 600 again")
+    # the next columns and back; sort by damage up, then down
+    _at(r, "more")
+    c.ok(r.mode.tables.col == cols, "後面的欄 shows the next fields (from " + String(r.mode.tables.col) + ")")
+    _at(r, "less")
+    c.ok(r.mode.tables.col == 0, "前面的欄 goes back")
+    _at(r, "sort damage")
+    var v = r.mode.tables.view.copy()
+    c.ok(r.mode.tables.sort == 2 and not r.mode.tables.desc and v.cell(r.mode.tables.order[0], 2).text == "0", "damage sorts up: first is " + v.cell(r.mode.tables.order[0], 2).text)
+    _at(r, "sort damage")
+    c.ok(r.mode.tables.desc and v.cell(r.mode.tables.order[0], 2).text == "250", "again sorts down: first is " + v.cell(r.mode.tables.order[0], 2).text)
     # only the problems
-    var bad = center(r.mode.table_buttons[len(r.mode.table_buttons) - 3])
-    r.tap(bad[0], bad[1])
-    r.frames(2)
-    c.ok(len(r.mode.table_order) == 3, "問題 lists the 3 entries with a refused cell (" + String(len(r.mode.table_order)) + ")")
+    _at(r, "bad")
+    c.ok(len(r.mode.tables.order) == 3, "問題 lists the 3 entries with a refused cell (" + String(len(r.mode.tables.order)) + ")")
     # a cell: 250 -> 99
-    var cell = center(r.mode.table_rows[3])
-    r.tap(cell[0], cell[1])
-    r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.cell and r.mode.table_field == 2, "tapping a cell opens it (" + r.mode.table_entry + ".damage)")
-    var entry = r.mode.table_entry
-    var dash = center(r.mode.table_buttons[0])
-    r.tap(dash[0], dash[1])
-    r.frames(2)
-    var e0 = r.mode.table_view.entry(entry).value()
-    c.ok(r.mode.table_view.cell(e0, 2).text == "100", "- on 250 (above the max 100) steps back into the range: " + r.mode.table_view.cell(e0, 2).text)
+    var entry = r.mode.tables.view.ids[r.mode.tables.order[0]].copy()
+    var of = entry + " damage"
+    _at(r, "cell " + of)
+    c.ok(r.mode.tables.mode == TableMode.cell and r.mode.tables.field == 2, "a cell opens (" + r.mode.tables.entry + ".damage)")
+    _at(r, "value " + of + " -")
+    var e = r.mode.tables.view.entry(entry).value()
+    c.ok(r.mode.tables.view.cell(e, 2).text == "100", "- on 250 (above the max 100) steps back into the range: " + r.mode.tables.view.cell(e, 2).text)
     r.key("KeyZ", ctrl=True)
     r.frames(2)
     var steps2 = len(r.mode.ed.order)
-    var ff = center(r.mode.text_rects[0])
-    r.tap(ff[0], ff[1])
-    r.key("Backspace")
-    r.key("Backspace")
-    r.key("Backspace")
-    r.typed("999")
-    r.key("Enter")
-    r.frames(2)
+    _at(r, "text " + of + " 999")
     c.ok(len(r.mode.ed.order) == steps2 and len(r.mode.ed.tables[0].keys) == 0, "999 is past the max 100: refused, no step")
-    c.ok("table_set" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "the page shows why: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
-    r.tap(ff[0], ff[1])
-    r.key("Backspace")
-    r.key("Backspace")
-    r.key("Backspace")
-    r.typed("99")
-    r.key("Enter")
-    r.frames(2)
-    c.ok(len(r.mode.ed.order) == steps2 + 1 and len(r.mode.ed.tables[0].keys) == 1 and r.mode.table_view.bad_cells == 2, "99 is one table_set step; 2 problems left (" + String(r.mode.table_view.bad_cells) + ")")
-    # -: 98
-    var minus = center(r.mode.table_buttons[0])
-    r.tap(minus[0], minus[1])
-    r.frames(2)
-    var e = r.mode.table_view.entry(entry).value()
-    c.ok(r.mode.table_view.cell(e, 2).text == "98", "- makes it 98 (" + r.mode.table_view.cell(e, 2).text + ")")
-    # 還原: the file says 250, not legal, so it asks for undo instead
-    var restore = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
-    r.tap(restore[0], restore[1])
-    r.frames(2)
-    c.ok(r.mode.table_view.cell(e, 2).text == "98" and "檔案裡的值不合法" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "還原 to an illegal file value is not sent: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
-    var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
-    r.tap(back[0], back[1])
-    r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.grid and len(r.mode.table_order) == 2, "返回 to the table: 2 problems listed")
+    c.ok("table_set" in r.mode.ed.messages[len(r.mode.ed.messages) - 1] and r.mode.tables.note != "", "the page shows why: " + r.mode.tables.note)
+    _at(r, "text " + of + " 99")
+    c.ok(len(r.mode.ed.order) == steps2 + 1 and len(r.mode.ed.tables[0].keys) == 1 and r.mode.tables.view.bad_cells == 2 and r.mode.tables.note == "",
+        "99 is one table_set step; 2 problems left (" + String(r.mode.tables.view.bad_cells) + ")")
+    _at(r, "value " + of + " -")
+    c.ok(r.mode.tables.view.cell(e, 2).text == "98", "- makes it 98 (" + r.mode.tables.view.cell(e, 2).text + ")")
+    # a press for another cell than the open one, or for none: nothing
+    var before = len(r.mode.ed.order)
+    for id in ["value w004 damage -", "text w004 damage 5", "reset w004 damage", "value " + entry + " nosuch -", "value", "text", "text " + entry, "cell nosuch damage", "sort", "close weapons", "pick weapons", "share w004 damage", "sim w004 damage"]:
+        _at(r, id)
+    c.ok(len(r.mode.ed.order) == before and r.mode.tables.mode == TableMode.cell and r.mode.tables.entry == entry, "presses that name another cell or none do nothing")
+    # 重設: the file says 250, not legal, so it asks for undo instead
+    _at(r, "reset " + of)
+    c.ok(r.mode.tables.view.cell(e, 2).text == "98" and "檔案裡的值不合法" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "重設 to an illegal file value is not sent: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    _at(r, "done")
+    c.ok(r.mode.tables.mode == TableMode.grid and len(r.mode.tables.order) == 2, "完成, back to the table: 2 problems listed")
     # 匯出: the file with the edit written in
-    var ex = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
-    r.tap(ex[0], ex[1])
+    r.mode.page_line("press table_export")
+    r.frame()
     reqs = r.mode.file_requests()
     var out = String(unsafe_from_utf8=reqs[0].bytes) if len(reqs) == 1 else String()
     c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and reqs[0].name == "weapons.table" and ("weapons." + entry + ".damage = 98\n") in out and "# 600 weapons" in out,
@@ -3285,52 +3293,51 @@ def table_module(mut c: Check) raises:
     r.key("KeyZ", ctrl=True)
     r.key("KeyZ", ctrl=True)
     r.frames(2)
-    c.ok(len(r.mode.ed.tables[0].keys) == 0 and r.mode.table_view.bad_cells == 3, "two Ctrl+Z take both edits back: 3 problems")
-    # 還原 to a legal file value: one table_set back, the edit gone
-    var all = center(r.mode.table_buttons[len(r.mode.table_buttons) - 3])
-    r.tap(all[0], all[1])
-    r.frames(2)
-    var reach = center(r.mode.table_rows[4])  # the first row's reach (legal: 0)
-    r.tap(reach[0], reach[1])
-    r.frames(2)
-    var e4 = r.mode.table_view.entry(r.mode.table_entry).value()
-    var was = r.mode.table_view.cell(e4, r.mode.table_field).text
-    var m4 = center(r.mode.table_buttons[1])  # +
-    r.tap(m4[0], m4[1])
-    r.frames(2)
-    var moved = r.mode.table_view.cell(e4, r.mode.table_field).text
-    var rs = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
-    r.tap(rs[0], rs[1])
-    r.frames(2)
-    c.ok(moved != was and r.mode.table_view.cell(e4, r.mode.table_field).text == was and len(r.mode.ed.tables[0].keys) == 0,
-        "+ then 還原: " + was + " -> " + moved + " -> " + r.mode.table_view.cell(e4, r.mode.table_field).text + ", no edit left")
+    c.ok(len(r.mode.ed.tables[0].keys) == 0 and r.mode.tables.view.bad_cells == 3, "two Ctrl+Z take both edits back: 3 problems")
+    # 重設 to a legal file value: one table_set back, the edit gone
+    var reach = entry + " reach"
+    _at(r, "cell " + reach)
+    var was = r.mode.tables.view.cell(e, r.mode.tables.field).text
+    _at(r, "value " + reach + " +")
+    var moved = r.mode.tables.view.cell(e, r.mode.tables.field).text
+    _at(r, "reset " + reach)
+    c.ok(moved != was and r.mode.tables.view.cell(e, r.mode.tables.field).text == was and len(r.mode.ed.tables[0].keys) == 0,
+        "+ then 重設: " + was + " -> " + moved + " -> " + r.mode.tables.view.cell(e, r.mode.tables.field).text + ", no edit left")
     # the scene file keeps the table and its edits
     var text = scene_text_of(r.mode.ed)
     c.ok("table.weapons = data/weapons.schema " in text, "the scene file names the table's files")
-    # a storm of taps over the page
+    # a storm of presses on the page
     var storm = Run()
     storm.frames(2)
     storm.mode.open_table()
     storm.frames(2)
     _open_weapons(c, storm, 40)
-    var panel = storm.mode.layout.panel
     var seed = 12345
     var t1 = perf_counter_ns()
-    for i in range(1500):
+    for _ in range(4000):
         seed = (seed * 1103515245 + 12345) % 2147483648
-        var x = panel.x + Float32(seed % 1000) / 1000 * panel.w
-        seed = (seed * 1103515245 + 12345) % 2147483648
-        var y = panel.y + Float32(seed % 1000) / 1000 * panel.h
-        storm.tap(x, y, same_frame=(i % 3 == 0))
-        _ = storm.mode.file_requests()
-        if storm.mode.page != Page.table:
-            storm.mode.open_table()
-            storm.frame()
+        var ids = _page_ids(storm)
+        if len(ids) == 0 or storm.mode.page != Page.table or seed // 4096 % 12 == 0:
+            if storm.mode.tables.mode != TableMode.list and storm.mode.page == Page.table:
+                for bar in storm.mode.bars():
+                    for b in bar.buttons:
+                        if b.id.startswith("to_"):
+                            storm.mode.page_line("press " + b.id)
+            else:
+                storm.mode.open_table()
+        else:
+            storm.mode.page_line("press " + ids[seed // 4096 % len(ids)])
+        storm.frame()
+        for q in storm.mode.file_requests():  # a table that was closed is opened again
+            if q.accept == ".table":
+                storm.mode.file_result(FileResult(q.kind, q.id, FILE_OK, "weapons.table", _bytes(_w_table(40))))
+            elif q.accept == ".schema":
+                storm.mode.file_result(FileResult(q.kind, q.id, FILE_OK, "weapons.schema", _bytes(_w_schema())))
     var storm_s = Float64(perf_counter_ns() - t1) / 1e9
     var made = len(storm.mode.ed.order)
     for _ in range(made + 5):
         storm.key("KeyZ", ctrl=True)
-    c.ok(len(storm.mode.ed.tables) == 0, "1500 taps (" + String(storm_s) + " s), then " + String(made) + " undos: no table left")
+    c.ok(made > 50 and len(storm.mode.ed.tables) == 0, "4000 presses (" + String(storm_s) + " s), then " + String(made) + " undos: no table left")
 
 
 def table_sim_module(mut c: Check) raises:
@@ -3340,19 +3347,13 @@ def table_sim_module(mut c: Check) raises:
     r.mode.open_table()
     r.frames(2)
     _open_weapons(c, r, 0)
-    var cell = center(r.mode.table_rows[7])  # w001's damage: 37
-    r.tap(cell[0], cell[1])
-    r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.cell and r.mode.table_entry == "w001" and r.mode.table_field == 2, "w001.damage is open (" + r.mode.table_entry + ")")
+    _at(r, "cell w001 damage")  # 37
+    c.ok(r.mode.tables.mode == TableMode.cell and r.mode.tables.entry == "w001" and r.mode.tables.field == 2, "w001.damage is open (" + r.mode.tables.entry + ")")
     var steps = len(r.mode.ed.order)
-    var pct = center(r.mode.table_buttons[2])  # -, +, 顯示 %, 模擬掉落
-    r.tap(pct[0], pct[1])
-    r.frames(2)
-    c.ok(r.mode.table_pct_field == 2 and len(r.mode.ed.order) == steps, "顯示 % marks the column and changes no table (no step)")
-    var sim = center(r.mode.table_buttons[3])
-    r.tap(sim[0], sim[1])
-    r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.sim, "模擬掉落 opens the simulation page")
+    _at(r, "share w001 damage")
+    c.ok(r.mode.tables.share == 2 and len(r.mode.ed.order) == steps, "顯示 % marks the column and changes no table (no step)")
+    _at(r, "sim w001 damage")
+    c.ok(r.mode.tables.mode == TableMode.sim, "模擬掉落 opens the simulation page")
     var run = center(r.mode.table_buttons[3])  # 1000, 1 萬, 10 萬, 執行
     r.tap(run[0], run[1])
     var frames = 0
@@ -3375,22 +3376,18 @@ def table_sim_module(mut c: Check) raises:
     r.tap(w[0], w[1])
     r.frames(2)
     var seq = r.mode.table_seq.copy()
-    var ent = r.mode.table_view.entry("w001").value()
-    c.ok(r.mode.table_mode == TableMode.seq and len(seq) == s.percentile(0.99) and seq[len(seq) - 1] == ent, "最差 1 % shows that run: " + String(len(seq)) + " drops, w001 last")
+    var ent = r.mode.tables.view.entry("w001").value()
+    c.ok(r.mode.tables.mode == TableMode.seq and len(seq) == s.percentile(0.99) and seq[len(seq) - 1] == ent, "最差 1 % shows that run: " + String(len(seq)) + " drops, w001 last")
     var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
     r.tap(back[0], back[1])
     r.frames(2)
     back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
     r.tap(back[0], back[1])
     r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.cell, "返回 twice: back on the cell")
+    c.ok(r.mode.tables.mode == TableMode.cell, "返回 twice: back on the cell")
     # an edit makes the numbers stale
-    var plus = center(r.mode.table_buttons[1])
-    r.tap(plus[0], plus[1])
-    r.frames(2)
-    sim = center(r.mode.table_buttons[3])
-    r.tap(sim[0], sim[1])
-    r.frames(2)
+    _at(r, "value w001 damage +")
+    _at(r, "sim w001 damage")
     c.ok(r.mode.table_sim.runs == 0, "after the weight changed (37 -> 38) the old numbers are dropped")
     # a column with an illegal weight cannot be simulated
     var bad = Run()
@@ -3398,17 +3395,13 @@ def table_sim_module(mut c: Check) raises:
     bad.mode.open_table()
     bad.frames(2)
     _open_weapons(c, bad, 2)
-    cell = center(bad.mode.table_rows[7])  # w001 (250, refused), the second row's damage
-    bad.tap(cell[0], cell[1])
-    bad.frames(2)
-    c.ok(bad.mode.table_entry == "w001" and drawn_has(bad, "改成 100"), "a refused value offers the nearest legal one")
-    sim = center(bad.mode.table_buttons[4])  # -, +, 改成 100, 顯示 %, 模擬掉落
-    bad.tap(sim[0], sim[1])
-    bad.frames(2)
+    _at(bad, "cell w001 damage")  # 250, refused
+    c.ok(bad.mode.tables.entry == "w001" and "改成 100" in bad.mode.page_panel(), "a refused value offers the nearest legal one")
+    _at(bad, "sim w001 damage")
     run = center(bad.mode.table_buttons[3])
     bad.tap(run[0], run[1])
     bad.frames(3)
-    c.ok(bad.mode.table_mode == TableMode.sim and bad.mode.table_sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
+    c.ok(bad.mode.tables.mode == TableMode.sim and bad.mode.table_sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
 
 
 def checks_module(mut c: Check) raises:
@@ -3428,16 +3421,9 @@ def checks_module(mut c: Check) raises:
     var chip = center(r.mode.layout.status)
     r.tap(chip[0], chip[1])
     r.frames(2)
-    c.ok(r.mode.page == Page.check and len(r.mode.check_rows) == 2 and len(r.mode.check_buttons) == 3, "a tap on the chip opens 檢查: 2 rows, 2 fixes and 效能")
-    var ok56 = True
-    for b in r.mode.check_rows:
-        ok56 = ok56 and b.h >= 52 * r.mode.layout.k
-    for b in r.mode.check_buttons:
-        ok56 = ok56 and b.h >= 52 * r.mode.layout.k and b.x + b.w <= 844.5
-    c.ok(ok56, "rows and buttons are about 56 dp tall and inside the screen")
-    var row = center(r.mode.check_rows[0])
-    r.tap(row[0], row[1])
-    r.frames(2)
+    var ids = _page_ids(r)
+    c.ok(r.mode.page == Page.check and len(ids) == 5 and ids[0].startswith("check_go ") and ids[1].startswith("check_fix "), "a tap on the chip opens 問題: 2 rows, 2 fixes and 效能")
+    _press(r, ids[0])
     c.ok(r.mode.page == Page.sheet and r.mode.sheet.mode == SheetMode.event and r.mode.sheet.at == 0, "a row opens the event sheet at the event holding the line")
     r.tap(chip[0], chip[1])  # the chip closes a page it did not open: tap again to reopen
     r.frames(2)
@@ -3445,20 +3431,20 @@ def checks_module(mut c: Check) raises:
         r.tap(chip[0], chip[1])
         r.frames(2)
     var steps = len(r.mode.ed.order)
-    var fix = center(r.mode.check_buttons[0])
-    r.tap(fix[0], fix[1])
-    r.frames(3)
+    _press(r, ids[1])
+    r.frame()
     c.ok(len(r.mode.check_issues) == 1 and len(r.mode.ed.order) == steps + 1, "刪除 deletes that line as one undo step: 1 left")
-    fix = center(r.mode.check_buttons[0])
-    r.tap(fix[0], fix[1])
-    r.frames(3)
+    _press(r, _page_ids(r)[1])
+    r.frame()
     c.ok(len(r.mode.check_issues) == 0 and len(r.mode.ed.order) == steps + 2, "the second 刪除: none left")
+    _press(r, ids[1])
+    c.ok(len(r.mode.ed.order) == steps + 2, "a press for a problem that is gone: nothing")
     r.frames(2)
     r.tap(chip[0], chip[1])  # closes the open 問題 page
     r.frames(2)
     r.tap(chip[0], chip[1])
     r.frames(2)
-    c.ok(r.mode.page == Page.check and len(r.mode.check_rows) == 0 and drawn_has(r, "沒有問題") and drawn_has(r, "效能"), "with no problem the chip still opens 問題, which says so and offers 效能")
+    c.ok(r.mode.page == Page.check and len(_page_ids(r)) == 1, "with no problem the chip still opens 問題, which offers 效能")
     r.mode.ed.request("undo")
     r.frames(3)
     c.ok(len(r.mode.check_issues) == 1, "undo brings one back")
@@ -3489,17 +3475,15 @@ def checks_module(mut c: Check) raises:
     if r.mode.page != Page.check:
         r.tap(chip[0], chip[1])
         r.frames(2)
-    c.ok(r.mode.page == Page.check and len(r.mode.check_rows) <= 8, "only the rows near the view are drawn (" + String(len(r.mode.check_rows)) + ")")
+    r.mode.page_line("view check 250 60")
+    r.frames(2)
+    ids = _page_ids(r)
+    c.ok(r.mode.page == Page.check and len(ids) == 120 and ids[0] == "check_go " + r.mode.check_issues[242].text, "the page is given the 60 rows it asks for: " + String(len(ids)) + " " + ids[0])
     var t0 = perf_counter_ns()
     r.frame()
     var ms = Float64(perf_counter_ns() - t0) / 1e6
     c.ok(ms < 20, "a frame of the page with 302 rows: " + String(ms) + " ms")
-    var top = center(r.mode.check_rows[0])
-    drag(r, top[0], top[1], top[0], top[1] - 2000)
-    r.frames(30)
-    var row2 = center(r.mode.check_rows[len(r.mode.check_rows) // 2])
-    r.tap(row2[0], row2[1])
-    r.frames(2)
+    _press(r, ids[60])
     c.ok(r.mode.page == Page.sheet and r.mode.sheet.mode == SheetMode.event, "scrolled down, a row opens the event of its line")
 
 

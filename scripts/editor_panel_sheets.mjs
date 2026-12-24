@@ -41,7 +41,7 @@ go patrol angry when var hp < 200
 go angry phase2 when var hp < 120
 go angry patrol when on calm
 go phase2 down when var hp < 1`.split('\n');
-const TALK = `var gold = 5
+export const TALK = `var gold = 5
 === greet
 merchant: 歡迎，旅人。外面的火把還亮著嗎？
 hero: 亮著，可是牆塌了一半。
@@ -155,7 +155,7 @@ export function sheetParts({ base, root, outDir, check, done, cost, stopwatch, P
   })()`);
   const tap = async (p, q) => { const at = await find(p, q); if (at) await p.tapAt(...at); await p.step(3); return at; };
   const press = async (p, id) => { await p.js(`game.pageLine(${JSON.stringify(`press ${id}`)})`); await p.step(3); };
-  const menu = async (p, name) => { await press(p, 'more'); const m = (await p.state()).ui.menu.find((m) => m[0] === name)[1]; await p.tapAt((m[0] + m[2] / 2) / p.density, (m[1] + m[3] / 2) / p.density); await p.step(3); };
+  const menu = async (p, name) => { await press(p, 'more'); await p.tapAt(...await p.item(name)); await p.step(3); };
   const key = async (p, name, code, vk, more = {}) => { for (const type of ['keyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' ? more : {}) }); await p.step(1); } };
   const write = async (p, text) => { await key(p, 'a', 'KeyA', 65, { modifiers: 2, commands: ['selectAll'] }); await key(p, 'Backspace', 'Backspace', 8); if (text) { await p.send('Input.insertText', { text }); await p.step(3); } };
   const page = (p) => p.js(`JSON.parse(game.pagePanel()).panel.page.sheet`);
@@ -182,7 +182,7 @@ export function sheetParts({ base, root, outDir, check, done, cost, stopwatch, P
       for (const [i, row] of steps.entries()) {
         const cut = row.search(/ =( |$)/), step = row.slice(0, cut), want = row.slice(cut + 3), [verb, ...rest] = step.split(' '), what = rest.join(' '), n = Number(rest[0]), text = rest.slice(1).join(' ');
         const at = { scene: () => p.tapAt(...rest.map(Number)), '>': () => p.js(`(() => { try { game.console(${JSON.stringify(what)}); } catch { } })()`), frames: () => p.step(n),
-          menu: async () => { const m = was.ui.menu.find((m) => m[0] === what); return m && p.tapAt((m[1][0] + m[1][2] / 2) / p.density, (m[1][1] + m[1][3] / 2) / p.density); } }[verb];
+          menu: async () => { const at = await p.item(what); return at && p.tapAt(...at); } }[verb];
         if (at) await at();
         else if (verb === 'top' || verb === 'tools') await p.tapAt(...await p.js(`(() => { const r = ${button(verb, what)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
         else {

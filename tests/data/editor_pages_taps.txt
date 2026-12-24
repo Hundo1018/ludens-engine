@@ -1,0 +1,93 @@
+# What a tap on the editor's 顯示與鎖定, 說明, 問題 and 合併 pages does. Recorded from the pages the wasm module drew itself, before
+# the page drew them (editor/web/side.mjs); scripts/editor_panel_check.mjs plays it on the page, in the hall of 413 bodies. The scene
+# `bad` adds a sheet and a dialogue with six problems; `mine` changes bodies that the draft of the same name changes too. Both are in
+# scripts/editor_panel_side.mjs.
+#
+#   <step> = what is different after it: values of state() and state().ui, "journal line", (the click it logs), #hash, SAID a message
+#
+# 顯示與鎖定: a tap on the scene shuts the page
+open bad
+scene 378 262 = sel 1, panel true, "select 396"
+top 顯示與鎖定 = filter_open true, (top 顯示與鎖定)
+filter 0 0 = filter 10000, (filter 靜態 鎖住)
+filter 3 1 = filter 10020, (filter 球 隱藏)
+filter 3 0 = filter 10010, (filter 球 鎖住)
+filter 2 0 = filter 10110, (filter 方塊 鎖住)
+filter 1 1 = sel 0, filter 12110, "deselect", (filter 動態 隱藏)
+filter 1 1 = filter 10110, (filter 動態 可選)
+filter 1 1 = filter 12110, (filter 動態 隱藏)
+filter 2 0 = filter 12010, (filter 方塊 可選)
+filter 1 1 = filter 10010, (filter 動態 可選)
+scene 378 262 = sel 1, filter_open false, "select 396"
+> select_many 396 397 398 399 400 401 402 403 404 405 406 407 408 = sel 13, "select_many 396 397 398 399 400 401 402 403 404 405 406 407 408"
+top 顯示與鎖定 = filter_open true, (top 顯示與鎖定)
+filter 4 1 = sel 0, filter 10012, "deselect", (filter 膠囊 隱藏)
+filter 3 0 = filter 10002, (filter 球 可選)
+filter 4 1 = filter 10000, (filter 膠囊 可選)
+filter 1 0 = filter 11000, (filter 動態 鎖住)
+play = playing true, "play", (rail 試玩)
+filter 0 1 = filter 21000, (filter 靜態 隱藏)
+filter 0 1 = filter 01000, (filter 靜態 可選)
+play = playing false, "stop", (rail 試玩), #109981
+filter 1 0 = filter 00000, (filter 動態 可選)
+close = panel false, (close)
+top 顯示與鎖定 = panel true, (top 顯示與鎖定)
+top 顯示與鎖定 = panel false, (top 顯示與鎖定)
+# 說明
+menu 說明 = panel true, filter_open false, help_open true, (help)
+play = playing true, "play", (rail 試玩)
+play = playing false, "stop", (rail 試玩), #109981
+close = panel false, help_open false, (close)
+# 問題
+top status = panel true, check_open true, (checks)
+problem 0 = check_open false, sheet_open true, (check go 0)
+top status = check_open true, sheet_open false, (checks)
+problem 2 = check_open false, sheet_open true, (check go 2)
+top status = check_open true, sheet_open false, (checks)
+fix 0 = undo true, checks 5, check_errors 4, "sheet_delete 1", (check fix 0)
+fix 0 = checks 4, check_errors 3, "sheet_delete 2", (check fix 0)
+> undo = redo true, checks 5, check_errors 4, "undo"
+play = playing true, "play", (rail 試玩)
+fix 0 = 
+play = playing false, "stop", (rail 試玩), #109981
+problem last = check_open false, sheet_open true, sheet_doc 1, (check go 4)
+top status = check_open true, sheet_open false, (checks)
+perf = check_open false, heat_open true, (heat)
+top status = heat_open false, (status close)
+# 合併草稿
+open none
+share = (menu 匯出草稿), SAID 已匯出 ludens-scene.ludensdraft
+pick cancel = (menu 合併草稿)
+mine three = undo true, "set_body x 6 396", "set_body y 6 397", "set_body mass 9 398", #459370
+pick three = panel true, merge_open true, (menu 合併草稿)
+conflict 0 = (merge_swap 0)
+conflict 2 = (merge_swap 2)
+conflict 0 = (merge_swap 0)
+theirs = (merge_all_theirs)
+ours = (merge_all_ours)
+conflict 1 = (merge_swap 1)
+play = playing true, "play", (rail 試玩)
+play = playing false, "stop", (rail 試玩), #459370
+close = panel false, merge_open false, (close)
+pick three = panel true, merge_open true, (menu 合併草稿)
+play = playing true, "play", (rail 試玩)
+play = playing false, "stop", (rail 試玩), #459370
+theirs = (merge_all_theirs)
+conflict 1 = (merge_swap 1)
+apply = undo false, merge_open false, (merge_apply), #754797, SAID 合併完成，復原紀錄已清空
+open none
+share = (menu 匯出草稿), SAID 已匯出 ludens-scene.ludensdraft
+mine one = undo true, "set_body x 6 396", #191906
+pick one = panel true, merge_open true, (menu 合併草稿)
+conflict 0 = (merge_swap 0)
+apply = undo false, merge_open false, (merge_apply), #010290, SAID 合併完成，復原紀錄已清空
+open none
+share = (menu 匯出草稿), SAID 已匯出 ludens-scene.ludensdraft
+mine many = undo true, "set_body x -1 200", "set_body x -1.25 201", "set_body x -1.5 202", "set_body x -1.75 203", "set_body x -2 204", "set_body x -2.25 205", "set_body x -2.5 206", "set_body x -2.75 207", "set_body x -3 208", "set_body x -3.25 209", "set_body x -3.5 210", "set_body x -3.75 211", "set_body x -4 212", "set_body x -4.25 213", "set_body x -4.5 214", "set_body x -4.75 215", "set_body x -5 216", "set_body x -5.25 217", "set_body x -5.5 218", "set_body x -5.75 219", "set_body x -6 220", "set_body x -6.25 221", "set_body x -6.5 222", "set_body x -6.75 223", "set_body x -7 224", "set_body x -7.25 225", "set_body x -7.5 226", "set_body x -7.75 227", "set_body x -8 228", "set_body x -8.25 229", "set_body x -8.5 230", "set_body x -8.75 231", "set_body x -9 232", "set_body x -9.25 233", "set_body x -9.5 234", "set_body x -9.75 235", "set_body x -10 236", "set_body x -10.25 237", "set_body x -10.5 238", "set_body x -10.75 239", #227635
+pick many = panel true, merge_open true, (menu 合併草稿)
+conflict 1 = (merge_swap 1)
+ours = (merge_all_ours)
+theirs = (merge_all_theirs)
+apply = undo false, merge_open false, (merge_apply), #033139, SAID 合併完成，復原紀錄已清空
+> undo = SAID undo: nothing to undo
+
