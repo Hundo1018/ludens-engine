@@ -377,6 +377,22 @@ export function sheetParts({ base, root, outDir, check, done, cost, stopwatch, P
       now.vars.forEach(([v], j) => { const is = shown.find(([k]) => k === vars[j][0])?.[1]; if (is !== String(v)) wrong.push(`${vars[j][0]} ${is}, not ${v}`); });
       now.states.forEach(([k, v]) => { seen.add(v); const is = shown.find(([key]) => key === String(k))?.[1]; if (is !== v) wrong.push(`machine ${is}, not ${v}`); });
     }
+    const q = await open(await scene(bigSheet(0, 0, 0, 20))); // more variables than fit: those in view are right in every frame, the others soon
+    await menu(q, '事件表');
+    await press(q, 'play');
+    const off = (inView) => q.js(`(() => { const l = [...document.querySelectorAll('.page.sheet .list')].find((l) => l.getClientRects().length), box = l.getBoundingClientRect(), { now, list } = JSON.parse(game.pagePanel()).panel.page.sheet, bad = []; let i = 0, looked = 0;
+      for (const [key] of list.rows) { if (typeof key !== 'string') continue; const v = now.vars[i++][0], b = [...l.querySelectorAll('.row > button')].find((b) => b.dataset.id === key), r = b.getBoundingClientRect(); if (${inView} && (r.bottom <= box.top || r.top >= box.bottom)) continue; looked++; const is = b.querySelector(':scope > small')?.textContent; if (is !== String(v)) bad.push(key + ' ' + is + ', not ' + v); }
+      return [looked, bad]; })()`);
+    const looks = [];
+    for (let i = 0; i < 40; i++) {
+      await q.js(`(async () => { const l = [...document.querySelectorAll('.page.sheet .list')].find((l) => l.getClientRects().length); l.scrollTop = (l.scrollHeight - l.clientHeight) * ${(i * 7) % 11} / 10; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
+      if (i % 2) await q.step(1);
+      looks.push(await off(true));
+    }
+    await q.sleep(400);
+    const rest = await off(false);
+    check('live: 20 variables: those in view are right wherever the list is, and all of them soon after', looks.every(([n, bad]) => n > 0 && !bad.length) && rest[0] === 20 && !rest[1].length, `${looks.find(([, bad]) => bad.length)?.[1].slice(0, 3)}; ${rest}`);
+    done('live variables', q);
     check('live: in each of 60 looks the variables and the states are those of the module', wrong.length === 0 && seen.size >= 5, `${[...seen]}; ${wrong.slice(0, 3)}`);
     await tap(p, 'row(4)'); // the door: it changes every 45 ticks
     const cards = [];

@@ -23,7 +23,7 @@ const unique = () => {
   return (name) => { const n = seen.get(name) ?? 0; seen.set(name, n + 1); return n ? `${name}\n${n}` : name; };
 };
 
-/** Returns the scrolled element, `rows` (key -> what a row is made of) and `show(list)`, which shows the module's list. `tab`:
+/** Returns the scrolled element, `rows` (key -> what a row is made of), `inView()` and `show(list)`, which shows the module's list. `tab`:
  *  what `view` calls it; `press(key)`: a tap on a row; `fill(row, values)`: puts the module's values in the row's button `row.b`;
  *  `height(size)`: how high a row is, in dp, for its digit in the module's `sizes`; `choose`: rows can be selected, several at a
  *  time; `near`: a row the module wants in view goes there the shortest way, else to the second place from the top. */
@@ -49,10 +49,13 @@ export function mountRows(parent, ui, { tab, label, press, fill, height = () => 
     return low;
   };
 
+  /** The first and the last row in view. */
+  const inView = () => { const y = (list.scrollTop - all.offsetTop + list.offsetTop) / ui.dp; return [rowAt(y), rowAt(y + list.clientHeight / ui.dp)]; };
+
   /** Asks for other rows once a fifth of those above or below the ones in view is used up. */
   const need = () => {
     if (!now.count) return;
-    const y = (list.scrollTop - all.offsetTop + list.offsetTop) / ui.dp, first = rowAt(y), last = rowAt(y + list.clientHeight / ui.dp);
+    const [first, last] = inView();
     const spare = Math.max(ROWS - 1 - last + first, 2 * LEAST), above = way ? (way > 0 ? LEAST : spare - LEAST) : spare >> 1, below = spare - above;
     const count = Math.min(last - first + 1 + spare, now.count), from = Math.max(Math.min(first - above, now.count - count), 0), end = now.from + now.rows.length;
     const few = (now.from > 0 && first - now.from < 0.8 * above) || (end < now.count && end - 1 - last < 0.8 * below);
@@ -165,5 +168,5 @@ export function mountRows(parent, ui, { tab, label, press, fill, height = () => 
     top = list.scrollTop / ui.dp;
     need(); // the last thing: it can bring a newer list here
   };
-  return { list, rows, show: showList };
+  return { list, rows, show: showList, inView };
 }
