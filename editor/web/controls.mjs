@@ -72,15 +72,24 @@ export function controls(ui) {
   };
 
   /** A field for a text of the module's: `show(text, shown)` gives it, and what stands there while it is not typed in. `done` gets
-   *  what was typed, once, when the field is left; Escape takes it back. Then the module's text is there again, new or not. */
+   *  what was typed, once, when the field is left; Escape takes it back. Then the module's text is there again, new or not.
+   *  A tap elsewhere keeps what an input method has not finished, which may be a word a phone's keyboard composes, but no bopomofo. */
   const textField = (parent, label, done) => {
-    const el = input(parent, label, "done", () => el.blur());
+    let before = "", part = "", left = null; // the text without what is being composed, that, and what a tap elsewhere leaves
+    const el = input(parent, label, "done", () => {
+      left = /[\u3105-\u312f\u31a0-\u31bf]/.test(part) ? before : null;
+      el.blur();
+      left = null;
+    });
+    el.addEventListener("compositionstart", () => { before = el.value.slice(0, el.selectionStart) + el.value.slice(el.selectionEnd); });
+    el.addEventListener("compositionupdate", (e) => { part = e.data; });
+    el.addEventListener("compositionend", () => { part = ""; });
     el.maxLength = 1200; // the module takes a line of 4096 bytes
     let text = "", shown = "";
     const rest = () => { el.value = text && shown; el.placeholder = text ? "" : shown; };
     el.addEventListener("focus", () => { if (el.value !== text) el.value = text; });
     el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing) el.value = text; }, true); // before `input` leaves it
-    el.addEventListener("blur", () => { const now = el.value; rest(); if (now !== text) done(now); });
+    el.addEventListener("blur", () => { const now = left ?? el.value; rest(); if (now !== text) done(now); });
     return { el, show: (is, says = is) => { text = is; shown = says; if (document.activeElement !== el) rest(); } };
   };
 

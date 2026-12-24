@@ -55,8 +55,9 @@ export function mountSheet(root, ui) {
   blocks.list.prepend(nothing);
 
   // A row of an event, a machine or a section: a line of it.
-  const fillLine = (r, [key, words, icon, says, on, open]) => {
+  const fillLine = (r, [key, words, icon, says, on, open, still]) => {
     text(r, [key, words, icon, says]);
+    r.b.disabled = !!still;
     r.b.classList.toggle("two", !icon || icon === "list");
     r.b.classList.toggle("inset", icon === "list");
     r.el.classList.toggle("open", !!open);
@@ -172,11 +173,15 @@ export function mountSheet(root, ui) {
       missing.hidden = !sheet.none;
       setText(remove.lastChild, sheet.remove);
       remove.disabled = playing;
-      const { open } = sheet, own = (row) => [row[0], open.says, row[2], "", row[4], 1];
+      const { open } = sheet, still = playing && !sheet.board; // while playing only a transition opens: to its breakpoint
+      const own = (row) => [row[0], open.says, row[2], "", row[4], 1, still];
       opened = partsFor(opened, open);
-      lines.show({ ...sheet.list, rows: sheet.list.rows.map((row) => (row[0] === open?.id ? own(row) : row)), start: sheet.enters }, returns,
+      lines.show({ ...sheet.list, rows: sheet.list.rows.map((row) => (row[0] === open?.id ? own(row) : [...row, 0, still])), start: sheet.enters }, returns,
         open && { key: open.id, row: open.row, el: opened.el, values: own([open.id, "", "", "", 0]) });
-      if (chosen && chosen.id !== was) chosen.el.scrollIntoView({ block: "nearest" });
+      if (chosen && chosen.id !== was) { // its fields into view, but not the state itself out of it
+        const { top, bottom } = lines.list.getBoundingClientRect(), under = chosen.el.getBoundingClientRect().bottom - bottom;
+        lines.list.scrollTop += Math.max(Math.min(under, board.top() - top - 8 * ui.dp), 0);
+      }
     } else if (sheet.view === "pick") {
       const names = new Set(sheet.names);
       for (const [state, b] of states) if (!names.has(state)) { b.remove(); states.delete(state); }

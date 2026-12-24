@@ -3,7 +3,7 @@ const COLUMNS = 4, SIDE = 10, TOP = 8, BESIDE = 26, BELOW = 18; // dp: around th
 const HEAD = 6; // dp: how long the two strokes of an arrow's head are
 
 /** Returns the element, `show(board)` for the module's (editor/sheet_page.mojo) and `mark(state, link)` for the state the machine
- *  is in and the transition it just took, -1 without. `press(id)`: a tap on a state. */
+ *  is in and the transition it just took, -1 without, and `top()`, where the chosen state is on the screen. `press(id)`: a tap on a state. */
 export function mountBoard(ui, press) {
   const { make, setText } = ui;
   const el = make("div", "board");
@@ -67,5 +67,5 @@ export function mountBoard(ui, press) {
     marks = "";
     mark(-1, -1);
   };
-  return { el, show, mark };
+  return { el, show, mark, top: () => el.querySelector(".on").getBoundingClientRect().top };
 }

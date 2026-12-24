@@ -286,6 +286,21 @@ export function sheetParts({ base, root, outDir, check, done, cost, button, each
     const half = (await since()).length;
     await tap(p, 'row(3)');
     check('fields: a word the input method has not finished is kept by a tap elsewhere, and that tap counts', half === 2 && (await since()).at(-1) === 'sheet_replace 7 do add mana -8' && (await page(p)).open.says === '播放音效', `${await since()}; ${(await page(p)).open?.says}`);
+    // ... but bopomofo is no word: it goes, whatever is tapped, and what stood before it stays
+    const compose = async (text) => { for (let n = 1; n <= text.length; n++) await p.send('Input.imeSetComposition', { text: text.slice(0, n), selectionStart: n, selectionEnd: n }); };
+    const halves = [];
+    for (const [where, q] of [['a row', 'row(2)'], ['another field', `all('.parts .cell')[1]`], ['the title', `all('.title')[0]`]]) {
+      if (!(await page(p)).open || (await page(p)).open.row !== 2) await tap(p, 'row(2)');
+      await tap(p, `all('.parts .cell')[0]`);
+      await write(p, `血${halves.length}`);
+      await compose('ㄑㄧ');
+      const typing = await field(p);
+      await tap(p, q);
+      halves.push([where, typing === `變數=血${halves.length}ㄑㄧ`, (await since()).at(-1)].join());
+    }
+    check('fields: unfinished bopomofo is not kept', halves.join('; ') === 'a row,true,sheet_replace 7 do add 血0 -8; another field,true,sheet_replace 7 do add 血1 -8; the title,true,sheet_replace 7 do add 血2 -8', halves.join('; '));
+    if (await field(p)) await key(p, 'Escape', 'Escape', 27);
+    await tap(p, 'row(3)');
     // a refusal
     await tap(p, `all('.parts .cell')[0]`);
     await write(p, 'abc');
@@ -374,8 +389,34 @@ export function sheetParts({ base, root, outDir, check, done, cost, button, each
     check('live: the picture shows the state it is in and the transition it took; nothing there can be changed', cards.length === 0 && lit > 0 && lit < 40, `lit in ${lit} of 40; ${cards.slice(0, 2)}`);
     await press(p, 'stop');
     const after = await p.js(`[[...document.querySelectorAll('.page.sheet .now, .page.sheet .lit')].filter((e) => e.getClientRects().length).map((e) => e.className).join(' '), document.querySelector('.page.sheet .title small').textContent, document.querySelector('.page.sheet .went').getAttribute('d')]`);
+    await press(p, 'to_sheet');
+    await press(p, 'play');
+    const can = `[...document.querySelectorAll('.page.sheet .rows .row > button')].filter((b) => b.getClientRects().length).map((b) => +!b.disabled).join('')`;
+    await tap(p, 'row(1)');
+    const event = await p.js(can);
+    await press(p, 'to_sheet');
+    await tap(p, 'row(4)');
+    const machine = await p.js(can);
+    await press(p, 'stop');
+    check('live: the lines of an event cannot be pressed, a transition can: it has a breakpoint', event === '000' && machine === '11' && await p.js(can) === '11', `${event} ${machine}`);
     check('live: 停止 takes all of that away', `${after}` === ',,', `${after}`);
     done('live', p);
+  }
+
+  /** A state that is chosen stays in view, with as much of its fields as there is room for. */
+  async function board() {
+    const wrong = [];
+    for (const [states, at, width, height] of [[12, 1, 844, 390], [20, 9, 844, 390], [60, 2, 844, 390], [60, 58, 844, 390], [4, 1, 568, 320]]) {
+      const p = await open(await scene(bigSheet(0, states, states)), { width, height });
+      await menu(p, '事件表');
+      await tap(p, 'row(0)');
+      await tap(p, `all('.board button')[${at}]`);
+      const [top, bottom, from, to, field] = await p.js(`(() => { const r = (q) => document.querySelector('.page.sheet ' + q).getBoundingClientRect(), l = document.querySelector('.page.sheet .board').parentNode.getBoundingClientRect(); return [r('.board .on').top, r('.board .on').bottom, l.top, Math.min(l.bottom, innerHeight), r('.parts').top]; })()`);
+      if (top < from - 0.5 || bottom > to + 0.5) wrong.push(`${states} states, the ${at + 1}th at ${width} x ${height}: ${Math.round(top)} to ${Math.round(bottom)}, the list ${Math.round(from)} to ${Math.round(to)}, its fields at ${Math.round(field)}`);
+      if (states === 60 && at === 58 && field > to - 56) wrong.push(`its fields fit and are at ${Math.round(field)}`);
+      done(`board ${states}`, p);
+    }
+    check('board: the chosen state stays in view', wrong.length === 0, wrong.join('; '));
   }
 
   async function heard() {
@@ -428,5 +469,5 @@ export function sheetParts({ base, root, outDir, check, done, cost, button, each
       check(`shapes: ${label}${w} x ${h}, the pages in ${count} states`, wrong.length === 0, [...new Set(wrong)].slice(0, 6).join('; '));
     }, { scene: 'sheet.scene', files });
   }
-  return { sheets, long, fields, lines: fingers, live, heard, shapes };
+  return { sheets, long, fields, lines: fingers, live, board, heard, shapes };
 }
