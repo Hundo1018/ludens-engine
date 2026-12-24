@@ -21,11 +21,13 @@
 //           the panel (console, photo mode, licences, consent), what a screen reader is told, forced colours
 //   broken  a script or style sheet of the panel that does not load: the page says so
 // 物件 and 素材: lists, rows, typing, held, told and fits, in editor_panel_lists.mjs
+// 更多, the menus of the scene, 保留 / 捨棄 and the timeline: menus, held_menus, menu_windows, full_menus and told_menus, in editor_panel_menus.mjs
 // 顯示與鎖定, 問題, 合併 and 說明: pages, many, rests, told_pages and side_windows, in editor_panel_side.mjs
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
 import { TOUCHED, listParts } from './editor_panel_lists.mjs';
 import { sheetParts } from './editor_panel_sheets.mjs';
+import { menuParts } from './editor_panel_menus.mjs';
 import { sideParts } from './editor_panel_side.mjs';
 import { tableParts } from './editor_panel_tables.mjs';
 
@@ -113,7 +115,7 @@ async function bars() {
     const cut = row.search(/ =( |$)/), step = row.slice(0, cut), want = row.slice(cut + 3), [verb, ...rest] = step.split(' '), what = rest.join(' ');
     let at = null; // where the tap goes; null for a step without one
     if (BARS.includes(verb)) at = await p.js(`(() => { const r = ${button(verb, what)}?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : false; })()`);
-    else if (verb === 'menu') at = mid(was.ui.menu.find((m) => m[0] === what)[1]);
+    else if (verb === 'menu') at = await p.item(what);
     else if (verb === 'row') at = await p.js(`(() => { const r = [...document.querySelectorAll('.sheet .row > button')].filter((e) => e.getClientRects().length)[${what}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     else if (/_rows$/.test(verb)) at = mid(was.ui.rects[verb][what]);
     else if (verb === 'scene') at = rest.map(Number);
@@ -264,8 +266,7 @@ async function eachWindow(part, look, more = {}) {
     if (mirror) { // 更多 > 工具列放右邊
       const s = await p.state(), m = s.ui.rects.top[3];
       await p.tapAt((m[0] + m[2] / 2) / p.density, (m[1] + m[3] / 2) / p.density);
-      const item = (await p.state()).ui.menu.find((r) => r[0] === '工具列放右邊')[1];
-      await p.tapAt((item[0] + item[2] / 2) / p.density, (item[1] + item[3] / 2) / p.density);
+      await p.tapAt(...await p.item('工具列放右邊'));
     }
     for (const [w, h] of list) {
       await p.fit(w, h);
@@ -319,8 +320,7 @@ async function sizes() {
     for (const page of ['事件表', '對話', '節點圖', '資料表']) {
       await p.js(`game.pageLine('press more')`);
       await p.step(3);
-      const { ui } = await p.state(), item = ui.menu.find((r) => r[0] === page)?.[1] ?? [0, 0, 0, 0];
-      await p.tapAt((item[0] + item[2] / 2) / p.density, (item[1] + item[3] / 2) / p.density);
+      await p.tapAt(...await p.item(page) ?? [0, 0]);
       await bars(page);
       await bars(`${page}, playing`, 'press play');
       await bars(`${page}, stopped`, 'press stop');
@@ -345,12 +345,10 @@ async function hands() {
     await p.tapAt(...mid((await p.state()).ui.rects.top[3]));
     const { ui } = await p.state(), px = 1 / p.density, m = ui.rects.popup.map((v) => v * px), r = ui.rects.panel.map((v) => v * px);
     const on = [(Math.max(m[0], r[0]) + Math.min(m[0] + m[2], r[0] + r[2])) / 2, m[1] + 30];
-    return { open: ui.pop !== 0, m, r, on, under: await p.js(`document.elementFromPoint(${on}).tagName`), up: await p.js(`getComputedStyle(document.querySelector('.props')).display !== 'none'`) };
+    return { open: ui.pop !== 0, m, r, on, under: await p.js(`!!document.elementFromPoint(${on}).closest('.menu')`), beside: await p.js(`document.elementFromPoint(${(m[0] + m[2] + r[0] + r[2]) / 2}, ${m[1] + 90}).tagName`), up: await p.js(`getComputedStyle(document.querySelector('.props')).display !== 'none'`) };
   };
   let o = await over();
-  check('menu: 更多 reaches over the panel, which stays up around it', o.open && o.m[0] + o.m[2] > o.r[0] + 20 && o.up && o.under === 'CANVAS', JSON.stringify(o));
-  const clip = await p.js(`getComputedStyle(document.querySelector('.panel')).clipPath`);
-  check('menu: the panel leaves it free, round corners too', /^path\(evenodd.* a /i.test(clip), clip.slice(0, 160));
+  check('menu: 更多 reaches over the panel, which stays up around it', o.open && o.m[0] + o.m[2] > o.r[0] + 20 && o.up && o.under && o.beside === 'CANVAS', JSON.stringify(o));
   // a tap on + beside the menu
   const plus = await p.js(`(() => { const r = ${find('增加')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const before = [await journal(), (await p.state()).hash];
@@ -522,8 +520,7 @@ async function tools() { // fingers on the bars
   // a button that has become another one when the finger on it lifts: 暫停 in the 事件表, where 事件 is once play has stopped
   await p.js(`game.pageLine('press more')`);
   await p.step(3);
-  const row = (await p.state()).ui.menu.find((m) => m[0] === '事件表')[1].map((v) => v / p.density);
-  await p.tapAt(row[0] + row[2] / 2, row[1] + row[3] / 2);
+  await p.tapAt(...await p.item('事件表'));
   await p.js(`game.pageLine('press play')`);
   await p.step(3);
   const [pause, stop] = [await at('tools', '暫停'), await at('tools', '停止')], lines = async () => (await p.lines()).length;
@@ -585,10 +582,10 @@ async function tools() { // fingers on the bars
   check('fingers: a thumb presses what lies under its middle, in the whole window', thumbs.all === 43 * 94 && thumbs.stray.length === 0, `${thumbs.stray.length} of ${thumbs.all} went to another: ${thumbs.stray.slice(0, 3).join('; ')}`);
   // a text field is open: a tap on a button that is off ends the edit, as one beside it does
   const type = async (text) => { for (const c of text) for (const kind of ['keyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', { type: kind, key: c, code: `Key${c.toUpperCase()}`, windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0), ...(kind === 'keyDown' ? { text: c } : {}) }); await p.step(); } };
-  const spot = ([x, y, w, h]) => [(x + w / 2) / p.density, (y + h / 2) / p.density], wants = () => p.js(`document.activeElement.tagName === 'INPUT'`);
+  const wants = () => p.js(`document.activeElement.tagName === 'INPUT'`);
   await p.js(`game.pageLine('press more')`);
   await p.step(3);
-  await p.tapAt(...spot((await p.state()).ui.menu.find((m) => m[0] === '對話')[1]));
+  await p.tapAt(...await p.item('對話'));
   await p.tapAt(...await at('tools', '對話')); // a new section
   const field = await p.js(`(() => { const r = document.querySelector('.sheet .title input').getBoundingClientRect(); return [r.right - 20, r.y + r.height / 2]; })()`), edits = [];
   for (const text of ['kk', 'm']) {
@@ -672,8 +669,7 @@ async function frames() { // the page shows the bars of the frame that the modul
   const row = (name) => async () => { // of the menu 更多, which this opens
     await press('more')();
     await p.step(3);
-    const [x, y, w, h] = (await p.state()).ui.menu.find((m) => m[0] === name)[1].map((v) => v / p.density);
-    await p.touch('touchStart', [[x + w / 2, y + h / 2]]);
+    await p.touch('touchStart', [await p.item(name)]);
     await p.step();
     await p.touch('touchEnd', []);
   };
@@ -845,8 +841,7 @@ async function mouse() { // a computer's browser: a mouse, no touch screen
   // from a button that the module draws onto one of the page's: the first is no longer under it
   await p.js(`game.pageLine('press more')`);
   await p.step(3);
-  const curve = (await p.state()).ui.menu.find(([name]) => name === '路徑')[1].map((v) => v / p.density);
-  await p.tapAt(curve[0] + curve[2] / 2, curve[1] + curve[3] / 2);
+  await p.tapAt(...await p.item('路徑'));
   await p.step(3);
   const eye = (await p.state()).ui.rects.curve[0].map((v) => v / p.density), corner = [eye[0] + 6, eye[1] + 6], shades = [];
   const close = await p.js(`(() => { const r = ${button('close', '關閉')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -925,7 +920,7 @@ async function broken() {
 
 const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
   ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
-  ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
+  ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];
 await Promise.all(Array.from({ length: 6 }, async () => { // so many at a time: each has a Chrome or more, and with all at once 16 GB are not enough
   for (let one = todo.shift(); one; one = todo.shift()) {

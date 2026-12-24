@@ -85,6 +85,7 @@ from editor.scene_file import scene_text_of
 from editor.hotspot import heat_report
 from editor.journal import Journal, MAX_MESSAGES
 from editor.json_out import json_bool, json_number, json_rect, json_rects, json_text
+from editor.menus import MENU_W_DP, MORE_H_DP, MORE_W_DP, Menu, body_icon
 from editor.lists import AssetList, EntityList, RowWindow, body_name
 from editor.side_pages import FILTER_COUNT, Visibility, conflicts_json, filter_id, filter_json, filter_label, help_json, problems_json, vis_label
 from editor.sheet_page import LineDoc, SheetMode, SheetPage
@@ -116,13 +117,10 @@ from ui.geom import Rect
 from ui.gesture import GestureEvent, GestureKind, GestureRecognizer, TouchPhase
 from editor.icons import DISC, editor_atlas, icon_id, line_image
 from editor.icon_lines import (
-    IC_ADD, IC_BOX, IC_BUG, IC_CAPSULE, IC_CHECK, IC_CHEVRIGHT, IC_CLOSE, IC_COMMENT,
-    IC_CURVE, IC_DELETE, IC_DICE, IC_DUP, IC_EVENT, IC_EYE, IC_EYEOFF, IC_GRAPH, IC_HELP, IC_IMPORT, IC_LINK,
-    IC_MINUS, IC_OPEN, IC_PASTE, IC_PLAY, IC_SPHERE, IC_SWAP, IC_TABLE, IC_THROUGH,
-    IC_WARN, IC_EXPORT, IC_TYPE,
+    IC_ADD, IC_CHECK, IC_CHEVRIGHT, IC_DELETE, IC_DICE, IC_GRAPH, IC_LINK, IC_MINUS, IC_WARN, IC_TYPE,
 )
 from editor.skin import (
-    AMBER, BG, BLUE, GREEN, GLASS, INK, LINE2, MUTED, PRIMARY, RED, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL,
+    AMBER, BG, BLUE, GREEN, INK, MUTED, PRIMARY, RED, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL,
     TEXT_TITLE, TEXT_VALUE, axis_ink, button_look, card_look, CORNER_DP, GRID_DP, cell_look,
     editor_theme, row_look, segment_look, tool_look,
 )
@@ -151,17 +149,12 @@ comptime HEAD_DP = Float32(32)  # a group's heading (`_group`)
 comptime TOAST_FRAMES = 210  # how long the newest message shows over the scene
 comptime SIM_SEED = 1  # the simulation's seed: the same table gives the same numbers on every device
 comptime SIM_FRAME_DRAWS = 100000  # draws per frame (about 9 ms native with asserts): a long simulation runs over frames instead of stopping the page
-comptime BREAK_COLOR = Color(0.85, 0.3, 0.25, 1.0)  # a line with a breakpoint (step 12c)
 comptime NOW_FILL = Color(0.13, 0.25, 0.17, 1.0)  # what is running: the state now, its machine in the list
 
 # step 7: the autosave waits for a pause in the edits (frames of 1/60 s), but at most this long while they go on
 comptime AUTOSAVE_IDLE = 30
 comptime AUTOSAVE_MAX = 600
 comptime AUTOSAVE_BYTES = 4 * 1024 * 1024 - 64  # the save store's limit for one payload (platform/save_store.mojo DEFAULT_MAX_PAYLOAD)
-comptime MENU_W_DP = Float32(300)
-comptime MORE_W_DP = Float32(560)  # 更多: three columns
-comptime MORE_H_DP = Float32(316)
-comptime NEXT_W_DP = Float32(150)  # 下一個錯誤 at the timeline's right end, while a report plays
 comptime LINE_MAX = 4000  # bytes of one select_many line (the journal takes 4096)
 comptime FIELD_COUNT = 10
 
@@ -345,10 +338,6 @@ struct PointerSample(Copyable, ImplicitlyCopyable, Movable):
     var cancel: Bool
 
 
-def body_icon(kind: Int) -> Int:
-    return IC_SPHERE if kind == BODY_SPHERE else (IC_CAPSULE if kind == BODY_CAPSULE else IC_BOX)
-
-
 def _is_number(t: String) -> Bool:
     try:
         _ = Float64(t)
@@ -360,22 +349,6 @@ def _is_number(t: String) -> Bool:
 def notice_icon(text: String) -> Int:
     """A refusal reads 「what：why」 and a tap that needs something first 「先 …」; any other notice is about something done."""
     return IC_WARN if "：" in text or ": " in text or text.startswith("先") else IC_CHECK
-
-
-def menu_icon(label: String) -> Int:
-    """The icon of a menu row, by its label."""
-    var names = ["複製", "貼上", "刪除", "從這裡試玩", "捨棄", "匯出草稿", "合併草稿", "說明", "路徑", "節點圖", "事件表", "對話", "資料表",
-                 "匯出 bug 回報", "開啟 bug 回報", "隱藏形狀列", "顯示形狀列", "工具列放右邊", "工具列放左邊"]
-    var icons = [IC_DUP, IC_PASTE, IC_DELETE, IC_PLAY, IC_CLOSE, IC_EXPORT, IC_IMPORT, IC_HELP, IC_CURVE, IC_GRAPH, IC_EVENT, IC_COMMENT, IC_TABLE,
-                 IC_BUG, IC_OPEN, IC_EYEOFF, IC_EYE, IC_SWAP, IC_SWAP]
-    for i in range(len(names)):
-        if names[i] == label:
-            return icons[i]
-    if label.startswith("同位置"):
-        return IC_THROUGH
-    if label.startswith("保留"):
-        return IC_CHECK
-    return IC_ADD
 
 
 def asset_half_height(i: Int) -> Float64:
@@ -543,12 +516,11 @@ struct EditorMode(GameMode):
     var mouse_seen: Bool  # a mouse has moved or pressed on this page
     var ui_x: Float32
     var ui_y: Float32
-    var popup: Rect  # the hit list, w = 0: closed
+    var popup: Rect  # where the open menu is, w = 0: none is
     var popup_hits: List[Hit]
     var pop: Popup  # what `popup` holds
-    var menu_rects: List[Rect]  # the open menu's items as last drawn, and their labels
-    var menu_labels: List[String]
     var menu_body: Int64  # Popup.body: the body
+    var menu_rows: Int  # how many it has room for
     var menu_x: Float32  # where the long press was (paste and place go there)
     var menu_y: Float32
     var clipboard: Int64  # the body 複製 took, -1 none
@@ -567,6 +539,7 @@ struct EditorMode(GameMode):
     var clicks: List[String]  # what the controls did, for state() (the last GESTURE_LOG)
     var scrubbing: Bool  # a finger (or the mouse) holds the timeline: no `tick` while it does
     var scrub_key: Int  # the drag key of the current scrub: its `seek` lines are one journal line
+    var scrub_to: Int  # the frame the timeline was dragged to since the last step, -1: it was not
     var mouse_was_down: Bool
     var was_playing: Bool  # playing at the end of the last frame (play start and stop are seen as they happen)
     var view_saved: Bool  # the camera and selection from before play are kept (restored on stop)
@@ -595,7 +568,6 @@ struct EditorMode(GameMode):
     var open_id: Int  # the 開啟 bug 回報 request waiting for its file, -1 none
     var mark_at: Int  # the error mark 下一個錯誤 went to last, -1 none
     var focus_pending: Bool  # turn the camera to the selection once the frame's lines ran (after 下一個錯誤)
-    var next_rect: Rect  # 下一個錯誤 as last drawn
     var import_id: Int  # the 匯入 request waiting for its file, -1 none
     var asset_open: String  # the 素材 tab shows this asset's page (its path); empty: the list
     var asset_opens: Int  # goes up each time that page is opened: then it starts at its top
@@ -616,7 +588,6 @@ struct EditorMode(GameMode):
     var view_key: Int  # what `_controls` drew last (`_view`, the tab, an open panel): a change drops the focus and a held finger
     var laid_out: Tuple[Bool, Bool, Bool, Bool, Int, Int]  # what was open when `layout` was made (`_lay_out`)
     var break_seen: Int  # Editor.break_hits when play last froze on a breakpoint
-    var watch_text: String  # the strip above the timeline: watched variables and the latest stop
     var graph_param: String  # the node's number that - and + change
     var entities: EntityList  # 物件
     var assets: AssetList  # 素材
@@ -682,8 +653,6 @@ struct EditorMode(GameMode):
         self.graph_param = String()
         self.entities = EntityList()
         self.assets = AssetList()
-        self.menu_rects = List[Rect]()
-        self.menu_labels = List[String]()
         self.toast = String()
         self.toast_left = 0
         self.toast_seen = 0
@@ -703,6 +672,7 @@ struct EditorMode(GameMode):
         self.popup_hits = List[Hit]()
         self.pop = Popup.closed
         self.menu_body = -1
+        self.menu_rows = 0
         self.menu_x = 0
         self.menu_y = 0
         self.clipboard = -1
@@ -723,6 +693,7 @@ struct EditorMode(GameMode):
         self.clicks = List[String]()
         self.scrubbing = False
         self.scrub_key = 0
+        self.scrub_to = -1
         self.mouse_was_down = False
         self.was_playing = False
         self.view_saved = False
@@ -749,7 +720,6 @@ struct EditorMode(GameMode):
         self.sheet = SheetPage()
         self.view_key = -1
         self.break_seen = 0
-        self.watch_text = String()
         self.tables = TablePage()
         self.table_scroll = ScrollState()
         self.table_pick_id = -1
@@ -792,7 +762,6 @@ struct EditorMode(GameMode):
         self.open_id = -1
         self.mark_at = -1
         self.focus_pending = False
-        self.next_rect = Rect(0, 0, 0, 0)
         self.import_id = -1
         self.merge = Merged()
         self.merge_window = RowWindow()
@@ -1106,7 +1075,16 @@ struct EditorMode(GameMode):
         self.pop = kind
         self.menu_x = x
         self.menu_y = y
-        self.popup = self.layout.popup_at(x, y, rows, MENU_W_DP)
+        self.menu_rows = rows
+        self._place_menu()
+
+    def _place_menu(mut self):
+        """Lays the open menu out in the window there is now."""
+        ref lay = self.layout
+        if self.pop == Popup.more:
+            self.popup = lay.corner_menu(MORE_W_DP, MORE_H_DP)
+        else:
+            self.popup = lay.popup_at(self.menu_x, self.menu_y, self.menu_rows, MENU_W_DP)
 
     def tap_scene(mut self, x: Float32, y: Float32, long: Bool) raises:
         """A tap (or a long press) on the scene at window pixel (x, y). Select: the nearest pickable body under it is
@@ -1489,6 +1467,7 @@ struct EditorMode(GameMode):
             self.gestures = GestureRecognizer()
             self.ui_finger = -1
             self.close_popup()
+            self._scrub_end()
             self.rail_hits.clear()
             self._controls(PointerSample(-1, -1, False, False))
             return
@@ -1505,7 +1484,6 @@ struct EditorMode(GameMode):
                 if up:
                     self.ui_finger = -1
                     self.ui_mute = False
-                    self.scrubbing = False
                 continue
             if e.phase == TouchPhase.down:
                 var closes = self._closes_menu(e.x, e.y)
@@ -1514,9 +1492,6 @@ struct EditorMode(GameMode):
                     on = UiHit.scene
                 if self.ui_finger < 0 and on != UiHit.scene:
                     self.ui_mute = closes
-                    if on == UiHit.timeline and not closes:
-                        self.scrubbing = True
-                        self.scrub_key += 1
                     self.ui_finger = e.id
                     self.ui_x = e.x
                     self.ui_y = e.y
@@ -1532,12 +1507,8 @@ struct EditorMode(GameMode):
                 var y = Float32(p.y)
                 if p.down and not self.mouse_was_down:
                     self.ui_mute = self._closes_menu(x, y)
-                    if self.layout.hit(x, y, self.popup) == UiHit.timeline and not self.ui_mute:
-                        self.scrubbing = True
-                        self.scrub_key += 1
                 elif not p.down and self.mouse_was_down:
                     self.ui_mute = False
-                    self.scrubbing = False
                 self.mouse_was_down = p.down
                 # until a mouse moves its place is (0, 0): with the panel at the left a phone would show what is there lit
                 self.mouse_seen = self.mouse_seen or p.down or p.x != 0 or p.y != 0
@@ -1549,6 +1520,9 @@ struct EditorMode(GameMode):
         for s in samples:
             self._controls(s)
         var t1 = perf_counter_ns()
+        if self.ed.playing and self.scrub_to >= 0 and self.scrub_to != self.ed.play_frame:
+            self.ed.request("seek " + String(self.scrub_to), self.scrub_key)
+        self.scrub_to = -1
         self.journal.run_requests[Standard](self.ed)
         if beside and not self.scrubbing:  # rows may come, go or move: a finger that waits on one would act on another
             self.ui.active = -1
@@ -1564,7 +1538,6 @@ struct EditorMode(GameMode):
         if not self.ed.playing:
             self.frozen = False
             self.scrubbing = False
-            self.watch_text = String()
         elif not self.frozen and not self.scrubbing:
             _ = self.line("tick 1")
             ticked = True
@@ -1600,8 +1573,25 @@ struct EditorMode(GameMode):
                 self.graph_mode = GraphMode.list
         elif self.page == Page.table:
             self.tables.refresh(self.ed)
+        self._menu_gone()
         if self._view() != before:
             self.rail_hit = -1  # it was for a button of the view that is gone
+
+    def _menu_gone(mut self):
+        """Closes the menu of a body that went away, and takes such bodies off the list of those at one place."""
+        if self.pop == Popup.body and not self.ed.world.is_alive(self.menu_body):
+            self.close_popup()
+        elif self.pop == Popup.hits:
+            var left = List[Hit]()
+            for hit in self.popup_hits:
+                if self.ed.world.is_alive(hit.handle):
+                    left.append(hit)
+            if len(left) == 0:
+                self.close_popup()
+            elif len(left) < len(self.popup_hits):
+                self.popup_hits = left^
+                self.menu_rows = len(self.popup_hits)
+                self._place_menu()
 
     def _graph_typed(self) -> Bool:
         """The graph has a type, and it is one that this build knows."""
@@ -1618,7 +1608,14 @@ struct EditorMode(GameMode):
         var now = (self.panel_open, strip, self.mirror, self.ed.playing, self._view(), self.tab.code())
         var other = now != self.laid_out
         self.laid_out = now
+        var room = self.layout.safe.copy()
+        var scale = self.layout.k
         self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open, strip, self.mirror, self.ed.playing, self._panel_dp())
+        if self.pop != Popup.closed and (self.layout.safe.x, self.layout.safe.y, self.layout.safe.w, self.layout.safe.h, self.layout.k) != (room.x, room.y, room.w, room.h, scale):  # a window of another size
+            if self.pop == Popup.space:
+                self.close_popup()  # what it does goes where the finger was in the old one
+            else:
+                self._place_menu()
         return other
 
     def _closes_menu(mut self, x: Float32, y: Float32) -> Bool:
@@ -1719,7 +1716,6 @@ struct EditorMode(GameMode):
         self.curve_rects = List[Rect]()
         self.curve_dots = List[Rect]()
         self.heat_rects = List[Rect]()
-        self.next_rect = Rect(0, 0, 0, 0)
         self.rail_hit = -1
         self._find_gone()  # a shortcut or a gesture may have opened a page since `_lay_out`
         # widget ids are positions in a frame: on another page the id that had focus belongs to another widget, and a text
@@ -1765,15 +1761,7 @@ struct EditorMode(GameMode):
         self._check_refresh()
         if lay.panel.w > 0:
             self._panel(lay)
-        if lay.timeline.w > 0 and self.ed.playing:
-            self._timeline(lay)
         self._notes(lay)
-        if self.popup.w > 0:
-            self.ui.list.layer()  # the menu covers the text under it
-            if self.pop == Popup.hits:
-                self._hit_list(k)
-            else:
-                self._menu(k)
         if not self.text_row_drawn and self.text_draft_key.byte_length() > 0:
             self._commit_text_draft()  # the page was left with a name half typed
         self.ui.end_frame()
@@ -2015,10 +2003,8 @@ struct EditorMode(GameMode):
         elif i == TOP_FREEZE:
             self.frozen = not self.frozen
         else:
-            ref lay = self.layout
-            var w = min(MORE_W_DP * lay.k, lay.safe.w - 16 * lay.k)
             self.pop = Popup.more
-            self.popup = Rect(lay.rail.x - w if self.mirror else lay.rail.w, lay.bar.h, w, min(MORE_H_DP * lay.k, lay.height - lay.bar.h - 6 * lay.k))  # in the corner of the two bars
+            self._place_menu()
         self._log_click("top " + top_label(i))
 
     def _status(mut self):
@@ -2130,12 +2116,28 @@ struct EditorMode(GameMode):
             out.append(close^)
         return out^
 
+    def _leave_field(mut self) raises:
+        """A name half typed goes in first, as when a finger goes down beside its field."""
+        if self.text_draft_key.byte_length() > 0:
+            self._commit_text_draft()
+            self.journal.run_requests[Standard](self.ed)
+        self.ui.focus = -1
+
     def press(mut self, id: String) raises:
         """A tap on the button `id` of a bar, in 物件 or 素材 (`_press_list`), on the page of lines (`sheet_…`, `SheetPage.press`) or of data tables (`table_…`, `_press_table`);
         the page sends it as the line `press <id>`.
-        With a menu open it only closes that."""
+        With a menu open one that is not in it only closes that."""
+        if id.startswith("menu_") or id.startswith("hit_"):
+            if self.pop != Popup.closed:
+                self._press_menu(id)
+            return
         if self.pop != Popup.closed:
             self.close_popup()
+            return
+        if id == "next_error":
+            if self.ed.playing and self.ed.replaying:
+                self._log_click("next_error")
+                self.next_mark()
             return
         if self._press_list(id):
             return
@@ -2160,10 +2162,7 @@ struct EditorMode(GameMode):
                     label = b.label.copy()
         guard case .some(what) = found else:
             return  # it went away, or was switched off, since the page drew it
-        if self.text_draft_key.byte_length() > 0:  # a name half typed goes in first, as when a finger goes down beside its field
-            self._commit_text_draft()
-            self.journal.run_requests[Standard](self.ed)
-        self.ui.focus = -1
+        self._leave_field()
         match what:
             case .tool(i):
                 self._rail(i)
@@ -2372,196 +2371,160 @@ struct EditorMode(GameMode):
                 self._log_click(said)
         return True
 
-    def _timeline(mut self, lay: A2Layout) raises:
-        """While playing: the frames played so far along the scene's bottom; a drag on it seeks (one `seek` line per
-        drag, play holds while the finger is on it); marks where play changed a field (yellow) and, for a report, its error
-        frames (red) with 下一個錯誤 at the right end."""
-        var k = lay.k
-        var tl = lay.timeline
-        self._plate(tl, GLASS)
-        self.watch_text = self._watch_line()
-        if self.watch_text.byte_length() > 0:
-            var strip = Rect(tl.x, tl.y - 30 * k, tl.w, 26 * k)
-            self._plate(strip, GLASS)
-            self.ui.label(Rect(strip.x + 8 * k, strip.y, strip.w - 16 * k, strip.h), self.watch_text)
-        var lw = 96 * k
-        self.ui.text_in(Rect(tl.x + 14 * k, tl.y, lw - 14 * k, tl.h), "第 " + String(self.ed.play_frame) + " 幀", TEXT_BODY * self.skin.t, INK, TextAlign.left, True)
-        var nw = Float32(0)
-        self.next_rect = Rect(0, 0, 0, 0)
+    def _time_json(self) raises -> String:
+        """While playing: the frames played so far along the scene's bottom, for editor/web/time.mjs. `watch` stands over it.
+        Marks: the errors of a report (`errors`, a quarantine has 1), where play changed a field (`tunes`), and the latest
+        stop at a breakpoint (`stop`, -1 none). `next`: which error 下一個錯誤 went to last, and how many there are."""
+        if not self.ed.playing or self.layout.timeline.w <= 0:
+            return "null"
+        var out = String('{"rect":') + json_rect(self.layout.timeline) + String(',"frame":') + String(self.ed.play_frame) + String(',"len":') + String(max(self.ed.play_len, 1))
+        out += String(',"watch":') + json_text(self._watch_line()) + String(',"stop":') + String(self.ed.break_frame if self.ed.break_line >= 0 else -1) + String(',"tunes":[')
+        for i in range(len(self.ed.play_tunes)):
+            out += ("," if i > 0 else "") + String(self.ed.play_tunes[i].frame)
+        out += String('],"errors":[')
+        for i in range(len(self.ed.marks)):
+            out += ("," if i > 0 else "") + String("[") + String(self.ed.marks[i].frame) + "," + String(Int(self.ed.marks[i].kind == MarkKind.non_finite)) + "]"
+        out += String('],"next":')
         if self.ed.replaying and len(self.ed.marks) > 0:
-            nw = NEXT_W_DP * k
-            self.next_rect = Rect(tl.x + tl.w - nw, tl.y, nw - 4 * k, tl.h)  # the full timeline height: 56 dp, like every target
-            var at = String(self.mark_at + 1) if self.mark_at >= 0 else "-"
-            if self.ui.face(self.next_rect, "下一個錯誤 " + at + "/" + String(len(self.ed.marks)), button_look(self.skin, IC_WARN)):
-                self._log_click("next_error")
-                self.next_mark()
-        var bar = Rect(tl.x + lw + 12 * k, tl.y + 4 * k, max(tl.w - lw - nw - 34 * k, Float32(0)), tl.h - 8 * k)
-        var hi = Float32(max(self.ed.play_len, 1))
-        var v = self.ui.slider(bar, Float32(self.ed.play_frame), 0, hi)
-        if self.ed.break_line >= 0:  # the latest breakpoint stop
-            var bx = bar.x + bar.w * Float32(self.ed.break_frame) / hi
-            self.ui.list.fill(Rect(bx - 1 * k, bar.y + 6 * k, 2 * k, bar.h - 12 * k), BREAK_COLOR)
-        for t in self.ed.play_tunes:
-            var tx = bar.x + bar.w * Float32(t.frame) / hi
-            self.ui.list.fill(Rect(tx - 1 * k, bar.y + 6 * k, 2 * k, bar.h - 12 * k), Color(1.0, 0.85, 0.2, 1.0))
-        for m in self.ed.marks:  # error frames of a report: red, a quarantine darker
-            var mx = bar.x + bar.w * Float32(m.frame) / hi
-            var c = Color(0.65, 0.0, 0.0, 1.0) if m.kind == MarkKind.non_finite else Color(1.0, 0.2, 0.2, 1.0)
-            self.ui.list.fill(Rect(mx - 1.5 * k, bar.y - 4 * k, 3 * k, bar.h + 8 * k), c)
-        if self.scrubbing:
-            var f = Int(v + 0.5)
-            if f != self.ed.play_frame:
-                self.ed.request("seek " + String(f), self.scrub_key)
+            return out + "[" + String(self.mark_at + 1) + "," + String(len(self.ed.marks)) + "]}"
+        return out + "null}"
 
-    def _menu_back(mut self, b: Rect):
-        """A menu's plate and its shadow."""
-        var k = self.skin.k
-        self._plate(Rect(b.x - k, b.y + k, b.w + 2 * k, b.h + 3 * k), Color(0, 0, 0, 0.25))
-        self._plate(b, LINE2)
-        self.ui.list.round_fill(Rect(b.x + k, b.y + k, b.w - 2 * k, b.h - 2 * k), (CORNER_DP - 1) * k, SURF, DISC)
-
-    def _menu(mut self, k: Float32) raises:
-        """A body's menu, empty space's menu or 更多: one row per item."""
-        var r = self.popup
-        self.menu_rects = List[Rect]()
-        self.menu_labels = List[String]()
-        if self.pop == Popup.more:
-            self._more(k)
+    def _scrub(mut self, frame: Int):
+        """A finger on the timeline is at `frame`: play holds, and goes there with the next step. One drag is one line of the journal."""
+        if not self.ed.playing or self.pop != Popup.closed:
             return
-        self._menu_back(r)
-        var row = ROW_DP * k
-        var n = Int((r.h - 16 * k) / row)
-        var labels = List[String]()
-        var enabled = List[Bool]()
-        var can_paste = self.clipboard >= 0 and self.ed.world.is_alive(self.clipboard)
-        if self.pop == Popup.body:
-            if not self.ed.world.is_alive(self.menu_body):
-                self.close_popup()
-                return
-            var rec = body_record(self.ed.world, self.menu_body)
-            labels.append(body_name(rec.kind, self.menu_body))
-            enabled.append(False)
-            for t in ["複製", "貼上", "刪除"]:
-                labels.append(t)
-            enabled.append(True)
-            enabled.append(can_paste)
-            enabled.append(not self.ed.playing)
-            if len(self.popup_hits) >= 2:
-                labels.append("同位置物件（" + String(len(self.popup_hits)) + "）")
-                enabled.append(True)
-            labels.append("從這裡試玩")
-            enabled.append(not self.ed.playing)
-        elif self.pop == Popup.space:
-            labels.append("貼上")
-            enabled.append(can_paste)
-            labels.append("放" + asset_label(self.asset))
-            enabled.append(not self.ed.playing)
-            labels.append("從這裡試玩")
-            enabled.append(not self.ed.playing and self.place_point(self.menu_x, self.menu_y)[0])
-        elif self.pop == Popup.keep:
-            labels.append("保留 " + String(len(self.ed.kept)) + " 個改動")
-            enabled.append(len(self.ed.kept) > 0)
-            labels.append("捨棄")
-            enabled.append(True)
-        for i in range(min(n, len(labels))):
-            var rr = Rect(r.x + k, r.y + 8 * k + Float32(i) * row, r.w - 2 * k, row)
-            if self.pop == Popup.body and i == 0:
-                self.ui.text_in(Rect(rr.x + 12 * k, rr.y, rr.w - 24 * k, rr.h), labels[i], TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
-                continue
-            self.menu_rects.append(rr)
-            self.menu_labels.append(labels[i])
-            if self.ui.face(rr, labels[i], row_look(self.skin, menu_icon(labels[i])), enabled[i]):
-                self._menu_pick(labels[i])
-                return
+        if not self.scrubbing:
+            self.scrubbing = True
+            self.scrub_key += 1
+        self.scrub_to = min(max(frame, 0), self.ed.play_len)
 
-    def _more(mut self, k: Float32) raises:
-        """更多: three columns under their headings, one level: the pages that edit, the files, the view."""
-        var r = self.popup
-        self._menu_back(r)
-        var cols = ["編輯器", "檔案", "畫面"]
-        var items = List[List[String]]()
-        items.append(["事件表", "對話", "資料表", "節點圖", "路徑"])
-        items.append(["匯出草稿", "合併草稿", "匯出 bug 回報", "開啟 bug 回報"])
-        items.append([String("顯示形狀列" if self.strip_hidden else "隱藏形狀列"), String("工具列放左邊" if self.mirror else "工具列放右邊"), String("說明")])
+    def _scrub_end(mut self):
+        self.scrubbing = False
+
+    def menu(self) raises -> Menu:
+        """What is in the open menu; nothing while none is."""
         var idle = not self.ed.playing
-        var cw = (r.w - 16 * k) / 3
-        var row = min(ROW_DP * k, (r.h - 34 * k) / 5)
-        for c in range(3):
-            var x = r.x + 8 * k + Float32(c) * cw
-            self.ui.text_in(Rect(x + 14 * k, r.y + 6 * k, cw - 16 * k, 22 * k), cols[c], TEXT_SMALL * self.skin.t, MUTED, TextAlign.left, True)
-            if c > 0:
-                self.ui.list.fill(Rect(x - max(k, Float32(1)) / 2, r.y + 14 * k, max(k, Float32(1)), r.h - 28 * k), LINE2)
-            for i in range(len(items[c])):
-                var label = items[c][i].copy()
-                var can = True
-                if label == "匯出草稿":
-                    can = idle and self.draft_save_id < 0
-                elif label == "合併草稿":
-                    can = idle and self.draft_open_id < 0
-                elif label == "匯出 bug 回報":
-                    can = not idle
-                elif label == "開啟 bug 回報":
-                    can = idle and self.open_id < 0
-                var rr = Rect(x + 4 * k, r.y + 28 * k + Float32(i) * row, cw - 8 * k, row - 2 * k)
-                self.menu_rects.append(rr)
-                self.menu_labels.append(label)
-                if self.ui.face(rr, label, row_look(self.skin, menu_icon(label)), can):
-                    self._menu_pick(label)
-                    return
+        var can_paste = self.clipboard >= 0 and self.ed.world.is_alive(self.clipboard)
+        match self.pop:
+            case .closed:
+                return Menu(String())
+            case .body:
+                var m = Menu(body_name(body_record(self.ed.world, self.menu_body).kind, self.menu_body), True)
+                m.group()
+                m.add("menu_copy", "複製", "dup")
+                m.add("menu_paste", "貼上", "paste", can_paste)
+                m.add("menu_delete", "刪除", "delete", idle)
+                if len(self.popup_hits) >= 2:
+                    m.add("menu_hits", "同位置物件（" + String(len(self.popup_hits)) + "）", "through")
+                m.add("menu_play", "從這裡試玩", "play", idle)
+                return m^
+            case .space:
+                var m = Menu("場景")
+                m.group()
+                m.add("menu_paste", "貼上", "paste", can_paste)
+                m.add("menu_place", "放" + asset_label(self.asset), "add", idle)
+                m.add("menu_play", "從這裡試玩", "play", idle and self.place_point(self.menu_x, self.menu_y)[0])
+                return m^
+            case .hits:
+                var m = Menu("同位置物件")
+                m.group()
+                for i in range(len(self.popup_hits)):
+                    var h = self.popup_hits[i].handle
+                    var kind = body_record(self.ed.world, h).kind
+                    m.add("hit_" + String(h), body_name(kind, h), body_icon(kind), lit=i == 0)
+                return m^
+            case .keep:
+                var m = Menu("試玩時的改動")
+                m.group()
+                m.add("menu_keep", "保留 " + String(len(self.ed.kept)) + " 個改動", "check", len(self.ed.kept) > 0)
+                m.add("menu_drop", "捨棄", "close")
+                return m^
+            case .more:
+                var m = Menu("更多")
+                m.group("編輯器")
+                m.add("menu_sheet", "事件表", "event")
+                m.add("menu_dialogue", "對話", "comment")
+                m.add("menu_tables", "資料表", "table")
+                m.add("menu_graph", "節點圖", "graph")
+                m.add("menu_curve", "路徑", "curve")
+                m.group("檔案")
+                m.add("menu_save_draft", "匯出草稿", "export", idle and self.draft_save_id < 0)
+                m.add("menu_open_draft", "合併草稿", "import", idle and self.draft_open_id < 0)
+                m.add("menu_save_report", "匯出 bug 回報", "bug", not idle)
+                m.add("menu_open_report", "開啟 bug 回報", "open", idle and self.open_id < 0)
+                m.group("畫面")
+                m.add("menu_strip", "顯示形狀列" if self.strip_hidden else "隱藏形狀列", "eye" if self.strip_hidden else "eyeoff")
+                m.add("menu_mirror", "工具列放左邊" if self.mirror else "工具列放右邊", "swap")
+                m.add("menu_help", "說明", "help")
+                return m^
 
-    def _menu_pick(mut self, label: String) raises:
+    def _press_menu(mut self, id: String) raises:
+        """A tap on an item of the open menu. One that went away, or was switched off, since the page drew it does nothing."""
+        self._menu_gone()
+        guard case .some(it) = self.menu().find(id) else:
+            return
+        self._leave_field()
+        self.journal.run_requests[Standard](self.ed)  # what was asked for before it comes first
         var kind = self.pop
         self.close_popup()
-        self._log_click("menu " + label)
-        if label == "複製":
+        if kind == Popup.hits:
+            self.ed.request("select " + String(id[byte = 4 :]))
+            self.panel_open = True
+            self.tab = Tab.props
+            self.page = Page.tabs
+            self._log_click("hit_list_pick " + String(id[byte = 4 :]))
+            return
+        self._log_click("menu " + it.label)
+        if id == "menu_copy":
             self.clipboard = self.menu_body
-        elif label == "貼上":
+        elif id == "menu_paste":
             self.paste(self.menu_x, self.menu_y)
-        elif label == "刪除":
+        elif id == "menu_delete":
             self.ed.request("delete_body " + String(self.menu_body))
-        elif label == "從這裡試玩":
+        elif id == "menu_play":
             if kind == Popup.body and self.ed.world.is_alive(self.menu_body):
                 self.play_from(body_record(self.ed.world, self.menu_body).pos)
             else:
                 var pp = self.place_point(self.menu_x, self.menu_y)
                 if pp[0]:
                     self.play_from(pp[1])
-        elif label.startswith("保留"):
+        elif id == "menu_keep":
             self.ed.request("keep_tuned")
-        elif label == "捨棄":
+        elif id == "menu_drop":
             self.ed.kept = List[KeptValue]()
-        elif label.startswith("同位置"):
+        elif id == "menu_hits":
             self.pop = Popup.hits
-            self.popup = self.layout.popup_at(self.menu_x, self.menu_y, len(self.popup_hits))
+            self.menu_rows = len(self.popup_hits)
+            self._place_menu()
             self._log_click("hit_list " + String(len(self.popup_hits)))
-        elif kind == Popup.space:
+        elif id == "menu_place":
             self.place(self.asset, self.menu_x, self.menu_y)
-        elif label == "隱藏形狀列" or label == "顯示形狀列":
+        elif id == "menu_strip":
             self.strip_hidden = not self.strip_hidden
-        elif label == "工具列放右邊" or label == "工具列放左邊":
+        elif id == "menu_mirror":
             self.mirror = not self.mirror
-        elif label == "說明":
+        elif id == "menu_help":
             self.open_help()
-        elif label == "路徑":
+        elif id == "menu_curve":
             self.open_curve()
-        elif label == "節點圖":
+        elif id == "menu_graph":
             self.open_graph()
-        elif label == "事件表":
+        elif id == "menu_sheet":
             self.open_sheet(LineDoc.sheet)
-        elif label == "對話":
+        elif id == "menu_dialogue":
             self.open_sheet(LineDoc.dialogue)
-        elif label == "資料表":
+        elif id == "menu_tables":
             self.open_table()
-        elif label == "匯出草稿":
+        elif id == "menu_save_draft":
             self.save_draft()
-        elif label == "合併草稿":
+        elif id == "menu_open_draft":
             self.open_draft()
-        elif label == "匯出 bug 回報":
+        elif id == "menu_save_report":
             try:
                 self.save_report()
             except e:
                 self.say("匯出 bug 回報：" + String(e))
-        elif label == "開啟 bug 回報":
+        elif id == "menu_open_report":
             self.open_report()
 
     def _panel(mut self, lay: A2Layout) raises:
@@ -2608,12 +2571,12 @@ struct EditorMode(GameMode):
 
     def page_panel(mut self) raises -> String:
         """What the page draws in HTML (editor/web/panel.mjs), in window pixels: the bars, and what the tab that is up shows
-        (`page`). `cover`: a menu open over them. "" in portrait, where there is only the notice to turn the phone."""
+        (`page`), the open menu (`menu`) and the timeline (`time`). "" in portrait, where there is only the notice to turn the phone."""
         if self.layout.portrait or self.layout.width <= 0:
             return String()
         var out = String('{"k":') + String(self.layout.k) + String(',"text":') + String(self.env.text_scale)
         out += String(',"mirror":') + json_bool(self.mirror) + String(',"playing":') + json_bool(self.ed.playing)
-        out += String(',"cover":') + (json_rect(self.popup) if self.popup.w > 0 else String("null")) + String(',"bars":[')
+        out += String(',"menu":') + (self.menu().json(self.popup) if self.popup.w > 0 else String("null")) + String(',"time":') + self._time_json() + String(',"bars":[')
         var first = True
         for bar in self.bars():
             out += ("" if first else ",") + _bar_json(bar)
@@ -2739,7 +2702,8 @@ struct EditorMode(GameMode):
     def page_line(mut self, line: String) raises:
         """What the page asks for. `press <id>`: a tap on a button or a row (`press`). `view <tab> <first> <rows>`: a list was
         scrolled to rows the page does not have; `search <text>`: what 物件, or the open data table, is to list; both change only what the page gets
-        and are not in the journal. Else a command line, queued as a tap on a control of the module queues it, one line of
+        and are not in the journal. `scrub <frame>`: a finger on the
+        timeline is there, `scrub end`: it left (`_scrub`). Else a command line, queued as a tap on a control of the module queues it, one line of
         the journal."""
         if line.startswith("press "):
             self.press(String(line[byte = 6 :]))
@@ -2767,6 +2731,10 @@ struct EditorMode(GameMode):
                 self.entities.window.view(first, rows)
             else:
                 self.assets.window.view(first, rows)
+        elif line == "scrub end":
+            self._scrub_end()
+        elif line.startswith("scrub "):
+            self._scrub(Int(String(line[byte = 6 :])))
         else:
             self.ed.request(line)
 
@@ -3576,24 +3544,6 @@ struct EditorMode(GameMode):
             self.ed.request("curve_move " + String(sel) + " " + String(Float64(q[0])) + " " + String(Float64(q[1])) + " " + String(Float64(q[2])))
             self._log_click("curve plus" if way > 0 else "curve minus")
 
-    def _hit_list(mut self, k: Float32) raises:
-        var r = self.popup
-        self._menu_back(r)
-        var row = ROW_DP * k
-        var n = min(len(self.popup_hits), Int((r.h - 16 * k) / row))
-        for i in range(n):
-            var hit = self.popup_hits[i]
-            var rec = body_record(self.ed.world, hit.handle)
-            var rr = Rect(r.x + k, r.y + 8 * k + Float32(i) * row, r.w - 2 * k, row)
-            if self.ui.face(rr, body_name(rec.kind, hit.handle), row_look(self.skin, body_icon(rec.kind), String(), i == 0)):
-                self.ed.request("select " + String(hit.handle))
-                self.panel_open = True
-                self.tab = Tab.props
-                self.page = Page.tabs
-                self.close_popup()
-                self._log_click("hit_list_pick " + String(hit.handle))
-                return
-
     def console_commands(self) -> List[CommandSpec]:
         var out = List[CommandSpec]()
         for n in Standard.names():
@@ -3780,7 +3730,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == Page.filter else "false")
         out += String(',"heat_open":') + ("true" if self.page == Page.heat else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.tables.mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.tables.order)) + String(',"table_bad":') + String(self.tables.view.bad_cells) + String(',"table_entry":"') + self.tables.entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet.mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet.doc.code()) + String(',"state_now_row":') + String(marks[0]) + String(',"state_flash_row":') + String(marks[1]) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self.watch_text) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.tables.mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.tables.order)) + String(',"table_bad":') + String(self.tables.view.bad_cells) + String(',"table_entry":"') + self.tables.entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet.mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet.doc.code()) + String(',"state_now_row":') + String(marks[0]) + String(',"state_flash_row":') + String(marks[1]) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self._watch_line()) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -3788,8 +3738,14 @@ struct EditorMode(GameMode):
             out += ("," if i > 0 else "") + String(self.filter[i].code())
         out += String('],"box":') + ("true" if self.box_on else "false")
         out += String(',"clipboard":') + String(self.clipboard) + String(',"pop":') + String(self.pop.code()) + String(',"menu":[')
-        for i in range(len(self.menu_labels) if self.popup.w > 0 else 0):
-            out += ("," if i > 0 else "") + "[" + json_text(self.menu_labels[i]) + "," + json_rect(self.menu_rects[i]) + "]"
+        try:
+            var first = True
+            for g in self.menu().items:
+                for it in g:
+                    out += ("" if first else ",") + "[" + json_text(it.id) + "," + json_text(it.label) + "," + json_bool(it.enabled) + "]"
+                    first = False
+        except:
+            pass
         out += "]"
         out += String(',"replaying":') + ("true" if self.ed.replaying else "false") + String(',"marks":[')
         for i in range(len(self.ed.marks)):
@@ -3830,7 +3786,6 @@ struct EditorMode(GameMode):
         out += String(',"scene":') + json_rect(lay.scene) + String(',"popup":') + json_rect(self.popup)
         out += String(',"timeline":') + json_rect(lay.timeline)
         out += String(',"status":') + json_rect(lay.status) + String(',"heat":') + json_rects(self.heat_rects)
-        out += String(',"next_error":') + json_rect(self.next_rect)
         out += String(',"graph_rows":') + json_rects(self.graph_rows) + String(',"graph_buttons":') + json_rects(self.graph_buttons) + String(',"table_rows":') + json_rects(self.table_rows) + String(',"table_buttons":') + json_rects(self.table_buttons) + String(',"text":') + json_rects(self.text_rects) + String(',"curve":') + json_rects(self.curve_rects) + String(',"curve_dots":') + json_rects(self.curve_dots) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):

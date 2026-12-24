@@ -50,18 +50,20 @@ module with `ui/`; what moves to HTML is deleted from the module in the same pul
 | `editor/sheet_page.mojo`, `editor/line_ids.mojo` | 事件表, 狀態機 and 對話 as data, and a number for each line that it keeps while others come and go |
 | `editor/table_page.mojo` | 資料表 as data: the open tables, the grid of one, one cell; the rows a search, a sort and 問題 leave |
 | `editor/side_pages.mojo` | 顯示與鎖定, 問題, 合併 and 說明 as data |
+| `editor/menus.mojo` | an open menu as data: 更多, the ones of a long press, 保留／捨棄 |
 | `editor/web/panel.mjs` | the layer over the canvas: asks the module, tells a press from a scroll, moves the lists |
 | `editor/web/bars.mjs`, `editor/web/props.mjs`, `editor/web/lists.mjs`, `editor/web/asset.mjs` | the bars, 屬性, 物件 and 素材, one asset's page |
 | `editor/web/sheet.mjs`, `editor/web/board.mjs` | 事件表, 狀態機 and 對話; a machine's states and transitions as a picture |
 | `editor/web/table.mjs` | 資料表 |
 | `editor/web/side.mjs` | 顯示與鎖定, 問題, 合併 and 說明 |
+| `editor/web/menu.mjs`, `editor/web/time.mjs` | the open menu; the timeline while playing |
 | `editor/web/rows.mjs` | a long list: the page has only the rows near those on screen |
 | `editor/web/controls.mjs` | what the pages are made of: buttons with an icon, cells with a value, the bar with − and ＋, a text field |
 | `editor/web/icons.mjs` | the icons; `scripts/assets/make_editor_icons.py` writes it together with `editor/icons.mojo` |
 | `editor/web/panel.css` | the look of all of them |
 
 - Module to page: `GameMode.page_panel()` returns what is on the screen as JSON (`app_page_panel`, `game.pagePanel()`): dp and
-  text scale, a menu lying over it (`cover`), the bars (`EditorMode.bars`), and the page of the panel that is up (`page`,
+  text scale, the open menu (`menu`: its rectangle, name and items in groups) and the timeline while playing (`time`), the bars (`EditorMode.bars`), and the page of the panel that is up (`page`,
   which `is` one of `props`, `entities`, `assets`, `asset`, `sheet`, `table`): its rectangle, and for 屬性 each field's lowest and highest value
   with its limits and the material, for the lists some of their rows, for one asset its values, its report and the points of
   its two views. Rectangles are canvas pixels. "" means there is nothing to draw. The page asks once a frame and touches the
@@ -75,6 +77,10 @@ module with `ui/`; what moves to HTML is deleted from the module in the same pul
   the button is: a way back is `to_` and the page it leads to, 暫停 is `pause` or `page_pause`. So a press on a button that
   is off, or that went away since the page drew it, does nothing, and never what stands in its place now. The lines do not
   go through the console: it refuses them after its 4096th, and a release build has none.
+- A menu lies over everything: while one is open, a touch beside it goes to the canvas, and the module closes it. Its items send
+  `press <id>` too (`press menu_delete`); one that is off, or that the menu no longer has, does nothing. A finger on the timeline
+  sends `scrub <frame>` as it moves and `scrub end` when it leaves: play holds in between, and the drag is one `seek` line of
+  the journal. The page also sends the end when a menu opens over that finger, or play stops.
 - One frame, one page: when a press, a key or 復原 opens or closes something, the frame is laid out and drawn a second time
   (`EditorMode.step_input`), so that the bars, which the page reads after it, and what the module draws never show two
   different pages. A finger that was already down when the page changed does nothing until it is lifted: it may rest on a row

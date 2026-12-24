@@ -25,7 +25,6 @@ comptime INK = Color(0.9255, 0.9294, 0.9333, 1.0)  # #ECEDEE
 comptime MUTED = Color(0.7216, 0.7333, 0.7569, 1.0)  # #B8BBC1
 comptime BLUE = Color(0.6118, 0.7608, 1.0, 1.0)  # #9CC2FF: the icon and label of what is chosen, links
 comptime PRIMARY = Color(0.1843, 0.4353, 0.8392, 1.0)  # #2F6FD6: a page's main button, never what is only chosen
-comptime GLASS = Color(0.0863, 0.0902, 0.1020, 0.9)  # the timeline over the scene
 comptime AMBER = Color(1.0, 0.7216, 0.4196, 1.0)  # #FFB86B: warnings
 comptime RED = Color(1.0, 0.4784, 0.4392, 1.0)
 comptime GREEN = Color(0.4706, 0.8392, 0.5647, 1.0)

@@ -213,16 +213,18 @@ if (touchScript) {
   // on it, 復原 takes it back, a second tap on 方塊 returns to select; 更多 → left-hand mode, the rail's 試玩 at the right
   // edge plays and stops; 更多 → right-hand mode again
   const mid = (r) => [r[0] + r[2] / 2, r[1] + r[3] / 2];
-  // a menu's item by its label (`state().ui.menu` is [label, rect] per item); 更多 opens in one level
+  // the middle of the first element that `e`, an expression, finds
+  const middle = (e) => js(`(() => { const e = ${e}; e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
+  // an item of the open menu by its label; 更多 opens in one level
   const menu = async (label) => {
-    const st = await state(), hit = st.ui.menu.find((m) => m[0].startsWith(label));
-    if (!hit) { problems.push(`menu: no item ${label} in ${JSON.stringify(st.ui.menu.map((m) => m[0]))}`); return st; }
-    return tap(...mid(hit[1]));
+    const at = await middle(`[...document.querySelectorAll('.menu button')].find((b) => b.textContent.startsWith(${JSON.stringify(label)}))`), st = await state();
+    if (!at) { problems.push(`menu: no item ${label} in ${JSON.stringify(st.ui.menu.map((m) => m[1]))}`); return st; }
+    return tap(...at);
   };
   // a control of the panel's page that the page itself draws (editor/web/panel.mjs), brought into the list's view and tapped
   const MINUS = '.bar .sq', PLUS = '.bar .now + .sq', CELL = '.list button.cell';
   const press = async (css, nth = 0) => {
-    const at = await js(`(() => { const e = [...document.querySelectorAll('.page:not([hidden]) ${css}')].filter((e) => e.getClientRects().length)[${nth}]; e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
+    const at = await middle(`[...document.querySelectorAll('.page:not([hidden]) ${css}')].filter((e) => e.getClientRects().length)[${nth}]`);
     if (at) return tap(...at);
     problems.push(`panel: no ${css} number ${nth} on its page`);
     return state();
@@ -305,8 +307,8 @@ if (touchScript) {
   c = await tap(...mid(c.ui.rects.rail[5]));
   await step(120);
   c = await state();
-  const tl = c.ui.rects.timeline, framesPlayed = c.play_frame, linesBefore = c.journal.length;
-  const bar = [tl[0] + 108, tl[2] - 130], ty = tl[1] + tl[3] / 2;
+  const tl = await js(`(() => { const r = document.querySelector('.time .track').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`), framesPlayed = c.play_frame, linesBefore = c.journal.length;
+  const bar = [tl[0], tl[2]], ty = tl[1] + tl[3] / 2;
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bar[0] + bar[1] - 1, y: ty, id: 42, radiusX: 1, radiusY: 1, force: 1 }] });
   await step();
   for (let i = 1; i <= 10; i++) {
@@ -396,11 +398,11 @@ if (touchScript) {
   const marks = c.ui.marks ?? [];
   const m0 = marks[0] ?? [];
   const pairOk = c.selection.length >= 1 && c.selection.every((h) => h === m0[2] || h === m0[3]);
-  if (!c.ui.replaying || c.ui.report_same !== 1 || !marks.length || c.ui.mark_at !== 0 || c.play_frame !== m0[0] || !pairOk || !(c.ui.rects.next_error[2] > 0))
+  if (!c.ui.replaying || c.ui.report_same !== 1 || !marks.length || c.ui.mark_at !== 0 || c.play_frame !== m0[0] || !pairOk || !(await middle(`document.querySelector('.time button')`)))
     problems.push(`report: loaded: replaying ${c.ui.replaying}, same hash ${c.ui.report_same}, marks ${JSON.stringify(marks)}, at ${c.ui.mark_at}, frame ${c.play_frame}, selection ${JSON.stringify(c.selection)}`);
   if (!marks.some((m) => (m[2] === rb[0] && m[3] === rb[1]) || (m[2] === rb[1] && m[3] === rb[0]))) problems.push(`report: no mark names the two bodies put into each other (${rb[0]}, ${rb[1]}): ${JSON.stringify(marks)}`);
   await shot('report');
-  c = await tap(...mid(c.ui.rects.next_error));
+  c = await tap(...await middle(`document.querySelector('.time button')`));
   if (c.ui.mark_at !== 1 % Math.max(marks.length, 1) || !c.ui.clicks.includes('next_error')) problems.push(`report: 下一個錯誤: mark ${c.ui.mark_at}`);
   c = await want(`seek ${frameSaved}`, 'report');
   if (c.hash !== hashSaved) problems.push(`report: seek ${frameSaved}: hash ${c.hash}, the play had ${hashSaved}`);

@@ -92,7 +92,7 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
   })()`);
   const tap = async (p, q) => { const at = await find(p, q); if (at) await p.tapAt(...at); await p.step(3); return at; };
   const press = async (p, id) => { await p.js(`game.pageLine(${JSON.stringify(`press ${id}`)})`); await p.step(3); };
-  const menu = async (p, name) => { await press(p, 'more'); const m = (await p.state()).ui.menu.find((m) => m[0] === name)[1]; await p.tapAt((m[0] + m[2] / 2) / p.density, (m[1] + m[3] / 2) / p.density); await p.step(3); };
+  const menu = async (p, name) => { await press(p, 'more'); await p.tapAt(...await p.item(name)); await p.step(3); };
   const key = async (p, name, code, vk, more = {}) => { for (const type of ['keyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' ? more : {}) }); await p.step(1); } };
   const write = async (p, text) => { await key(p, 'a', 'KeyA', 65, { modifiers: 2, commands: ['selectAll'] }); await key(p, 'Backspace', 'Backspace', 8); if (text) { await p.send('Input.insertText', { text }); await p.step(3); } };
   const FILE = `all('.bar .act')[0]`;
@@ -129,7 +129,7 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
         const cut = row.search(/ =( |$)/), step = row.slice(0, cut), want = row.slice(cut + 3), [verb, ...rest] = step.split(' '), what = rest.join(' '), n = Number(rest[0]);
         let found = true;
         if (verb === 'frames') await p.step(n);
-        else if (verb === 'menu') { const [, m] = was.ui.menu.find((m) => m[0] === what); await p.tapAt((m[0] + m[2] / 2) / p.density, (m[1] + m[3] / 2) / p.density); }
+        else if (verb === 'menu') await p.tapAt(...await p.item(what));
         else if (verb === 'top' || verb === 'tools') await p.tapAt(...await p.js(`(() => { const r = ${button(verb, what)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
         else if (verb === 'pick') found = await pick(p, what);
         else {

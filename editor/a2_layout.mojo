@@ -26,7 +26,7 @@ A window taller than wide is `portrait`: the editor then places nothing and show
 
 `hit(x, y)` says whether the scene or a control is under a window pixel (a `UiHit`). A finger that goes down on
 a control belongs to the controls until it lifts; anywhere else it belongs to the scene (editor/editor_mode.mojo).
-The rail, the top row, the strip, the tabs and the close button are drawn by the page, from these places
+The rail, the top row, the strip, the tabs, the close button and the timeline are drawn by the page, from these places
 (editor/bars.mojo).
 Nothing here depends on the world, so tests/editor_layout.mojo can lay out any window size without a module."""
 from ui.geom import Insets, Rect
@@ -104,9 +104,7 @@ enum UiHit(Equatable, ImplicitlyCopyable, Writable):
     """What is under a window pixel."""
 
     case scene  # no control: the world
-    case panel  # the rail, the bar, the strip and the panel; the page draws their buttons (editor/bars.mojo)
-    case timeline  # the play timeline along the scene's bottom (while playing)
-    case popup  # an open popup: editor_mode places it, `hit` is told with `popup`
+    case panel  # a control: the rail, the bar, the strip, the panel, the timeline or a menu; the page draws most of them
 
 
 def _in(r: Rect, x: Float32, y: Float32) -> Bool:
@@ -276,7 +274,7 @@ struct A2Layout(Copyable, Movable):
             self.bar = Rect(self.rail.w, 0, tx - self.rail.w, self.safe.y + bar_h)
         if playing:
             var tl = x0
-            var tr = scene_right - GAP_DP * k
+            var tr = min(scene_right, self.safe.x + self.safe.w) - GAP_DP * k
             var th = TARGET_DP * k
             self.timeline = Rect(tl, self.safe.y + self.safe.h - th - EDGE_DP * k, max(tr - tl, Float32(0)), th)
         if mirror:
@@ -305,16 +303,13 @@ struct A2Layout(Copyable, Movable):
         return v * self.k
 
     def hit(self, x: Float32, y: Float32, popup: Rect = Rect(0, 0, 0, 0)) -> UiHit:
-        """What is under window pixel (x, y): `popup` before everything else; in portrait only the scene."""
+        """What is under window pixel (x, y); `popup` is where a menu is open. In portrait only the scene."""
         if self.portrait:
             return UiHit.scene
-        if _in(popup, x, y):
-            return UiHit.popup
-        if _in(self.rail, x, y) or _in(self.bar, x, y) or _in(self.strip, x, y):
-            return UiHit.panel
-        if _in(self.timeline, x, y):
-            return UiHit.timeline
-        return UiHit.panel if _in(self.panel, x, y) else UiHit.scene
+        for r in [popup, self.rail, self.bar, self.strip, self.timeline, self.panel]:
+            if _in(r, x, y):
+                return UiHit.panel
+        return UiHit.scene
 
     def popup_at(self, x: Float32, y: Float32, rows: Int, width_dp: Float32 = 300) -> Rect:
         """A list of `rows` rows (`ROW_DP`, at most what fits) next to the finger at (x, y): to its right, or to its left
@@ -329,9 +324,17 @@ struct A2Layout(Copyable, Movable):
         var px = x + 24 * k
         if px + w > self.scene.x + self.scene.w:
             px = x - 24 * k - w
-        px = max(px, self.scene.x)
+        px = max(min(px, self.scene.x + self.scene.w - w), self.scene.x)
         var py = min(max(y - h / 2, top), max(bottom - h, top))
         return Rect(px, py, w, h)
+
+    def corner_menu(self, width_dp: Float32, height_dp: Float32) -> Rect:
+        """A menu in the corner of the tools and the top row, over them where the window is too small for it beside them."""
+        var k = self.k
+        var w = min(width_dp * k, self.safe.w - 16 * k)
+        var left = self.safe.x + 8 * k
+        var x = min(max(self.rail.x - w if self.mirror else self.rail.x + self.rail.w, left), max(self.safe.x + self.safe.w - 8 * k - w, left))
+        return Rect(x, self.bar.h, w, min(height_dp * k, self.safe.y + self.safe.h - self.bar.h - 6 * k))
 
     def scene_share(self) -> Float32:
         """The part of the window the scene shows in (0 .. 1); the rail's strip counts as covered."""

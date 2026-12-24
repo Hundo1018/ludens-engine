@@ -52,7 +52,7 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
   };
   const press = async (p, id) => { await p.js(`game.pageLine(${JSON.stringify(`press ${id}`)})`); await p.step(3); };
   const run = async (p, line) => { await p.js(`(() => { try { game.console(${JSON.stringify(line)}); } catch (e) {} })()`); await p.step(2); }; // what is refused is said on the page
-  const menu = async (p, name) => { await press(p, 'more'); const m = (await p.state()).ui.menu.find((m) => m[0] === name)[1]; await p.tapAt((m[0] + m[2] / 2) / p.density, (m[1] + m[3] / 2) / p.density); await p.step(3); };
+  const menu = async (p, name) => { await press(p, 'more'); await p.tapAt(...await p.item(name)); await p.step(3); };
   /** What `q`, an expression of `all(selector)`, finds: brought into view, and its middle. */
   const find = (p, q) => p.js(`(() => {
     const all = (q) => [...document.querySelectorAll('.page ' + q)].filter((e) => e.getClientRects().length), e = ${q};

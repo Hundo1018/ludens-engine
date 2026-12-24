@@ -508,7 +508,7 @@ export function listParts({ base, root, outDir, open, check, done, cost, changes
       const now = await all(p);
       await lift();
       if ((await all(p)) !== now) through.push(`${spot}, ${way.join(' and ')}: ${now}, then ${await all(p)}`);
-      if (await p.js(`!!JSON.parse(game.pagePanel()).panel.cover`)) await press(p, 'more');
+      if (await p.js(`!!JSON.parse(game.pagePanel()).panel.menu`)) await press(p, 'more');
     }
     check('held: a button whose page went away and came back, or that was under a menu, is not pressed', through.length === 0, through.join('; '));
     const y = () => p.js(`${list('asset')}.scrollTop`);
