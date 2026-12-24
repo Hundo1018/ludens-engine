@@ -132,8 +132,8 @@ const SHOWS = `(() => {
   return out;
 })()`;
 
-/** `check`, `done`, `cost`, `button`, `eachWindow` are editor_panel_check.mjs's own. */
-export function sheetParts({ base, root, outDir, check, done, cost, button, eachWindow }) {
+/** `check`, `done`, `cost`, `stopwatch`, `PACE`, `PACE_MS`, `button`, `eachWindow` are editor_panel_check.mjs's own. */
+export function sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }) {
   const HALL = fetch(`${base}/hall.scene`).then((r) => r.text());
   const scene = async (sheet, talk = TALK) => (await HALL) + sheet.map((l, i) => `sheet.${i + 1} = ${l}\n`).join('') + talk.map((l, i) => `dialogue.${i + 1} = ${l}\n`).join('');
   const open = async (text, { query = '', ...more } = {}) => {
@@ -242,19 +242,20 @@ export function sheetParts({ base, root, outDir, check, done, cost, button, each
     const p = await open(await scene(bigSheet(0, 0, 0, 20)));
     const least = [Infinity, Infinity];
     await menu(p, '事件表');
-    await p.send('Performance.enable', { timeDomain: 'threadTicks' });
-    const busy = async () => (await p.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
+    const batch = await stopwatch(p);
+    let pace = Infinity;
     for (let k = 0; k < 10; k++) for (const shut of [0, 1]) {
       await press(p, 'play');
       if (shut) await press(p, 'close');
       await p.step(60);
-      const t = await busy();
-      await p.js(`(() => { for (let i = 0; i < 120; i++) game.step(1, false); })()`);
-      least[shut] = Math.min(least[shut], (await busy() - t) / 120);
+      pace = Math.min(pace, await batch(PACE));
+      least[shut] = Math.min(least[shut], await batch('game.step(1, false);', 120));
       await press(p, 'stop');
       if (shut) await menu(p, '事件表');
     }
-    check('long: 20 variables that change in every frame add at most 0.6 ms to it', least[0] - least[1] <= 0.6, (least[0] - least[1]).toFixed(3));
+    const adds = least[0] - least[1], slower = Math.max(1, pace / PACE_MS); // as in cost(): the limit is for the machine it was set on
+    check('long: 20 variables that change in every frame add at most 0.6 ms to it', adds / slower <= 0.6,
+      `${(adds / slower).toFixed(3)}, ${adds.toFixed(3)} ms here, the pace ${slower.toFixed(2)}`);
     done('long variables', p);
   }
 
