@@ -700,7 +700,11 @@ async function glide() { // the list as a phone's browser scrolls it
   const journal = async () => (await p.lines()).length, chosen = () => p.js(`document.querySelector('.props .cell.on small').textContent`);
   const list = `document.querySelector('.props .list')`, top = () => p.js(`${list}.scrollTop`), rewind = async () => { await p.js(`${list}.scrollTop = 0`); await p.sleep(150); };
   const box = await p.js(`(() => { const r = ${list}.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`), x = box[0] + box[2] / 2;
-  await p.js(`addEventListener('pointerdown', (e) => { window.under = e.target.closest('.list button')?.innerText.replace(/\\s+/g, ' ') ?? ''; }, true)`);
+  await p.js(`(() => { let rested = 0, goes = false; // window.still: the list was at rest when the finger touched the screen, whenever the page heard of it
+    ${list}.addEventListener('scroll', () => { goes = true; });
+    ${list}.addEventListener('scrollend', () => { goes = false; rested = performance.now(); });
+    addEventListener('pointerdown', (e) => { window.under = e.target.closest('.list button')?.innerText.replace(/\\s+/g, ' ') ?? ''; window.still = !goes && e.timeStamp > rested; }, true);
+    window.stall = (after, ms) => { setTimeout(() => { const t = performance.now(); while (performance.now() - t < ms); }, after); }; })()`);
   const flick = async () => { // 128 px up in 128 ms: the list goes on after the finger has left
     const start = Date.now(), from = box[1] + box[3] - 20;
     await p.touch('touchStart', [[x, from, 1]], start / 1000);
@@ -720,7 +724,7 @@ async function glide() { // the list as a phone's browser scrolls it
     await p.sleep(wait);
     await press([box[0] + box[2] * [0.17, 0.5, 0.83][i % 3], box[1] + box[3] * [0.3, 0.6][i % 2]]);
     const under = await p.js('window.under');
-    const over = (await top()) > free - 20; // the list had stopped by itself
+    const over = (await top()) > free - 20 || (await p.js('window.still')); // the list had stopped by itself
     late = over ? late + 1 : 0;
     if (!under || over) continue;
     stops++;
@@ -730,6 +734,18 @@ async function glide() { // the list as a phone's browser scrolls it
     await p.step(3);
   }
   check('glide: a finger that stops the moving list presses nothing', stops >= 3 && hit.length === 0, `the list goes ${Math.round(free)} px by itself, ${stops} stops on a button, pressed ${JSON.stringify(hit)}`);
+  const slow = [];
+  for (const [after, ms, wait] of [[330, 300, 250], [330, 700, 300], [300, 900, 700], [200, 1200, 600]]) { // the page is busy while the finger comes: it hears first that the list stopped, then of the finger
+    await rewind();
+    await p.tap('x');
+    const [n, c] = [await journal(), await chosen()];
+    await p.js(`stall(${after}, ${ms})`);
+    await flick();
+    await p.sleep(wait);
+    await press([box[0] + box[2] / 2, box[1] + box[3] * 0.6]);
+    if (await p.js('window.under && !window.still')) slow.push((await journal()) === n && (await chosen()) === c);
+  }
+  check('glide: nor on a page that was busy meanwhile', slow.length > 0 && slow.every(Boolean), slow.join());
   await rewind();
   await p.tap('y');
   await p.tap('x');
