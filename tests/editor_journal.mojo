@@ -151,7 +151,7 @@ def joints(mut c: Check) raises:
     line(ed, "delete_body " + String(b))
     var live = 0
     for j in range(ed.world.joint_count()):
-        if ed.world.joint_record(j).kind != 3:
+        if ed.world.joint_record(j).kind != .broken:
             live += 1
     c.ok(not ed.world.is_alive(b) and live == 0, "delete_body removes the hinge with the body")
     line(ed, "undo")
@@ -571,7 +571,7 @@ def delete_many(mut c: Check) raises:
     line(ed, "delete_body " + String(a) + " " + String(b) + " " + String(a))
     var live = 0
     for j in range(ed.world.joint_count()):
-        if ed.world.joint_record(j).kind != 3:
+        if ed.world.joint_record(j).kind != .broken:
             live += 1
     c.ok(not ed.world.is_alive(a) and not ed.world.is_alive(b) and ed.world.is_alive(d) and live == 0 and len(ed.world.bodies()) == n0 - 2,
         "two bodies (one named twice) and the hinge between them: gone")

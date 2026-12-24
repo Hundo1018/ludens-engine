@@ -15,8 +15,9 @@
 from std.math import isfinite
 from geometry.quat import Quat
 from geometry.vec import Real, Vec2, Vec3
-from physics2d.dim_mixed import DIM_OK, EntityId, MixedWorld
-from physics2d.dim_world import MOTION_DYNAMIC, MOTION_STATIC, Shape3, World
+from physics2d.dim_mixed import DimChange, EntityId, MixedWorld
+from physics2d.dim_world import Shape3, World
+from physics2d.motion import Motion
 from physics2d.shape2d import Poly2, Rot2
 
 comptime DT: Real = 1.0 / 60.0
@@ -41,13 +42,13 @@ struct Check:
 def test_towers(mut c: Check) raises:
     var w2 = World[2](Vec2(0, -10))
     var w3 = World[3](Vec3(0, -10, 0, 0))
-    _ = w2.add_body(Poly2.box(10, 1), Vec2(0, -1), Rot2.identity(), MOTION_STATIC)
-    _ = w3.add_body(Shape3.box(10, 1, 10), Vec3(0, -1, 0, 0), Quat.identity(), MOTION_STATIC)
+    _ = w2.add_body(Poly2.box(10, 1), Vec2(0, -1), Rot2.identity(), Motion.static)
+    _ = w3.add_body(Shape3.box(10, 1, 10), Vec3(0, -1, 0, 0), Quat.identity(), Motion.static)
     for i in range(10):
         var x = Real(0.01) * Real((i * 7) % 3 - 1)
         var y = Real(0.3) + Real(0.52) * Real(i)
-        _ = w2.add_body(Poly2.box(0.25, 0.25), Vec2(x, y), Rot2.identity(), MOTION_DYNAMIC, 8)
-        _ = w3.add_body(Shape3.box(0.25, 0.25, 0.25), Vec3(x, y, 0, 0), Quat.identity(), MOTION_DYNAMIC, 16)
+        _ = w2.add_body(Poly2.box(0.25, 0.25), Vec2(x, y), Rot2.identity(), Motion.dynamic, 8)
+        _ = w3.add_body(Shape3.box(0.25, 0.25, 0.25), Vec3(x, y, 0, 0), Quat.identity(), Motion.dynamic, 16)
     for _ in range(1000):
         w2.step(DT)
         w3.step(DT)
@@ -71,7 +72,7 @@ def test_towers(mut c: Check) raises:
 
 def mixed_run(mut c: Check, report: Bool, piled: Bool) raises -> UInt64:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_3d(Shape3.box(30, 1, 30), Vec3(0, -1, 0, 0), Quat.identity(), MOTION_STATIC)
+    _ = w.add_3d(Shape3.box(30, 1, 30), Vec3(0, -1, 0, 0), Quat.identity(), Motion.static)
     var ids = List[EntityId]()
     for k in range(40):
         var x = Real(k) * Real(0.9) - Real(18)
@@ -81,13 +82,13 @@ def mixed_run(mut c: Check, report: Bool, piled: Bool) raises -> UInt64:
             y = Real(0.6) + Real(k // 8) * Real(1.2)
         var z = Real((k * 5) % 7) * Real(0.2) - Real(0.6)
         if k % 2 == 0:
-            ids.append(w.add_3d(Shape3.sphere(0.3), Vec3(x, y, z, 0), Quat.identity(), MOTION_DYNAMIC))
+            ids.append(w.add_3d(Shape3.sphere(0.3), Vec3(x, y, z, 0), Quat.identity(), Motion.dynamic))
         else:
-            ids.append(w.add_3d(Shape3.box(0.3, 0.2, 0.25), Vec3(x, y, z, 0), Quat.from_euler(Real(0.1) * Real(k), 0.3, 0.2), MOTION_DYNAMIC))
+            ids.append(w.add_3d(Shape3.box(0.3, 0.2, 0.25), Vec3(x, y, z, 0), Quat.from_euler(Real(0.1) * Real(k), 0.3, 0.2), Motion.dynamic))
     var lowered = 0
     var refused = 0
     for k in range(40):
-        if w.lower(ids[k]) == DIM_OK:
+        if w.lower(ids[k]) == DimChange.ok:
             lowered += 1
         else:
             refused += 1
@@ -101,7 +102,7 @@ def mixed_run(mut c: Check, report: Bool, piled: Bool) raises -> UInt64:
         w.step(DT)
     var raised = 0
     for k in range(40):
-        if w.dimension(ids[k]) == 2 and w.raise_up(ids[k]) == DIM_OK:
+        if w.dimension(ids[k]) == 2 and w.raise_up(ids[k]) == DimChange.ok:
             raised += 1
         w.step(DT)
     for _ in range(120):
