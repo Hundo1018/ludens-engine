@@ -1,0 +1,94 @@
+# What a tap on the editor's 資料表 pages does. Recorded from the pages the wasm module drew itself, before the page drew them
+# (editor/web/table.mjs); scripts/editor_panel_check.mjs plays it on the page, in the hall of 413 bodies. The files are in
+# tests/data/, `loot` is made by scripts/editor_panel_tables.mjs.
+#
+#   <step> = what is different after it: values of state() and state().ui, "journal line", (the click it logs), REFUSED and why, a saved file
+#
+# 600 rows: open the pair, search, sort, the problems, one cell, export
+open hall
+top 更多 = pop 4, (top 更多)
+menu 資料表 = panel true, table_open true, pop 0, (table)
+pick cancel = (table pick)
+pick loot.table = (table pick)
+pick loot.schema = undo true, table_mode 1, tables 1, table_listed 600, table_bad 3, "table_open data/loot.schema b5ed759c7fcf400bd1d1a26440798e66faab9a1504690d253afe90f9c52a42b2 data/loot.table 9e2a2f2e120582570a03e4ff94616f3c3e0ea933be3b26751ada80a50a816a10", (table open)
+frames 3 =
+search 劍 = table_listed 86
+search w59 = table_listed 10
+search = table_listed 600
+sort 2 = (table sort damage)
+sort 2 = (table sort damage)
+sort 2 = (table sort damage)
+bad = table_listed 3, (table 問題 3)
+cell 0 2 = table_mode 2, table_entry w000, (table cell w000.damage)
+value - = table_listed 2, table_bad 2, "table_set loot w000 damage 100", (table quick -)
+done = table_mode 1, (table back)
+bad = table_listed 600, (table 問題 2)
+cell 2 0 = table_mode 2, table_entry w002, (table cell w002.name)
+text 弓 "短" = (table text name), REFUSED table_set loot w002 name 弓 "短": table_set loot.w002.name: `弓 "短"` is not a string: it needs double quotes
+text "短弓" = "table_set loot w002 name "短弓"", (table text name)
+text "短弓" =
+text-leave "長弓" =
+done = table_mode 1, "table_set loot w002 name "長弓"", (table back)
+cell 1 1 = table_mode 2, table_entry w001, (table cell w001.kind)
+value spear = "table_set loot w001 kind spear", (table quick spear)
+value spear = (table quick spear)
+done = table_mode 1, (table back)
+cell 4 2 = table_mode 2, table_entry w004, (table cell w004.damage)
+value + = "table_set loot w004 damage 48", (table quick +)
+value 顯示 % = (table quick 顯示 %)
+text 900 = (table text damage), REFUSED table_set loot w004 damage 900: table_set loot.w004.damage: 900 is above the maximum 100
+text abc = (table text damage), REFUSED table_set loot w004 damage abc: table_set loot.w004.damage: `abc` is not a whole number
+reset = "table_set loot w004 damage 47", (table restore)
+done = table_mode 1, (table back)
+export = (table 匯出), saved loot.table 55774 bytes b0cd1ca0
+tools 復原 = redo true, "undo", (rail 復原)
+tools 復原 = "undo", (rail 復原)
+tools 重做 = "redo", (rail 重做)
+tools 資料表 = table_mode 0, (table back)
+table 0 = table_mode 1, (table loot)
+# every kind of field
+open hall
+top 更多 = pop 4, (top 更多)
+menu 資料表 = panel true, table_open true, pop 0, (table)
+pick ammo.table = (table pick)
+pick ammo.schema = undo true, table_mode 1, tables 1, table_listed 2, "table_open data/ammo.schema c2cd031cdbe267a3ba00894ab3e69b2b0bd563efc52e4d5cde3495a09764b66b data/ammo.table 26c907d94b35876d1aaeacb3e62a809f4cbc77142b4074655df56df70f724e52", (table open)
+tools 資料表 = table_mode 0, (table back)
+pick weapons.table = (table pick)
+pick weapons.schema = table_mode 1, tables 2, "table_open data/weapons.schema 75f6af319da643f58e4ad713c92d5e1bc6c75b9108fccc605ab8494b5e4a4fe6 data/weapons.table 9b0a1ec32e909cc9d3cab8cc4185e5db3bda121364b0b67f7da94f4c49063d1d", (table open)
+frames 3 =
+columns > = (table columns >)
+columns > = (table columns >)
+columns < = (table columns <)
+cell 0 0 = table_mode 2, table_entry bow, (table cell bow.two_handed)
+done = table_mode 1, (table back)
+columns < = (table columns <)
+columns < =
+cell 0 0 = table_mode 2, (table cell bow.damage)
+text 12 = "table_set weapons bow damage 12", (table text damage)
+value - = "table_set weapons bow damage 11", (table quick -)
+value + = "table_set weapons bow damage 12", (table quick +)
+done = table_mode 1, (table back)
+cell 0 1 = table_mode 2, (table cell bow.reach)
+value + = "table_set weapons bow reach 9.1", (table quick +)
+text 2.75 = "table_set weapons bow reach 2.75", (table text reach)
+done = table_mode 1, (table back)
+cell 0 2 = table_mode 2, (table cell bow.two_handed)
+value true = "table_set weapons bow two_handed true", (table quick true)
+value false = "table_set weapons bow two_handed false", (table quick false)
+done = table_mode 1, (table back)
+cell 0 3 = table_mode 2, (table cell bow.style)
+value magic = "table_set weapons bow style magic", (table quick magic)
+reset = "table_set weapons bow style ranged", (table restore)
+done = table_mode 1, (table back)
+tools 試玩 = playing true, "play", (rail 試玩)
+sort 0 = (table sort damage)
+cell 0 0 = table_mode 2, (table cell bow.damage)
+value - =
+done = table_mode 1, (table back)
+tools 停止 = playing false, "stop", (rail 試玩)
+tools 資料表 = table_mode 0, (table back)
+table 0 = table_mode 1, (table ammo)
+tools 資料表 = table_mode 0, (table back)
+close = tables 1, table_listed 0, "table_close ammo", (table close)
+close =
+tools 場景 = panel false, table_open false, (close)

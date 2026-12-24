@@ -9,6 +9,7 @@
 //   asset.mjs     one asset's page
 //   sheet.mjs     事件表, 狀態機 and 對話
 //   board.mjs     a state machine as a picture
+//   table.mjs     資料表
 //   rows.mjs      a long list of which the page has only the rows near those on screen
 //   controls.mjs  buttons, cells, the bar with - and +, text fields
 //   icons.mjs     the icons (generated)
@@ -18,8 +19,10 @@ import { ICONS } from "./icons.mjs";
 import { mountAssets, mountEntities } from "./lists.mjs";
 import { mountProps } from "./props.mjs";
 import { mountSheet } from "./sheet.mjs";
+import { mountTable } from "./table.mjs";
 
-const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset], sheet: ["事件表", mountSheet] };
+const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset], sheet: ["事件表", mountSheet],
+  table: ["資料表", mountTable] };
 
 const make = (tag, cls = "", parent = null, text = "") => {
   const el = document.createElement(tag);

@@ -25,6 +25,7 @@ import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
 import { listParts } from './editor_panel_lists.mjs';
 import { sheetParts } from './editor_panel_sheets.mjs';
+import { tableParts } from './editor_panel_tables.mjs';
 
 const [chrome, base, outDir] = process.argv.slice(2);
 if (outDir) mkdirSync(outDir, { recursive: true });
@@ -897,7 +898,7 @@ async function broken() {
 }
 
 const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
-  ...sheetParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
+  ...sheetParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 await Promise.all(Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)).map(([name, run]) => run().catch((e) => check(`${name}: ${e.message}`, false))));
 console.log(`editor_panel_check: ${failed} failed`);
 process.exit(failed ? 1 : 0);

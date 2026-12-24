@@ -39,18 +39,20 @@ An editor panel is HTML over the canvas, in `editor/web/`. The module draws the 
 2026-12-23, after both versions of the 屬性 tab had been tried on a phone: a change of a panel's look shows after a reload
 (0.1 s measured) instead of a build (3 to 5 minutes), and the browser does the text layout, the scrolling and the clipping
 that `ui/` has to write itself. HTML now: the bars of buttons (the tools, the top row, the shapes, the panel's tabs and its
-close button) and the panel's tabs: 屬性, 物件, and 素材 with the page of one asset. The menus, the timeline and the other
-pages are still drawn by the module with `ui/`; they move one page per pull request, and the same pull request deletes the
-module's version. A new panel is written in HTML. `ui/` stays what games draw their HUD with.
+close button), the panel's tabs (屬性, 物件, and 素材 with the page of one asset), 事件表, 對話, and 資料表 except its drop
+simulation. The menus, the timeline and the other pages are still drawn by the module with `ui/`; they move one page per
+pull request, and the same pull request deletes the module's version. A new panel is written in HTML. `ui/` stays what games draw their HUD with.
 
 | File | What |
 |---|---|
 | `editor/bars.mojo` | the bars as data: each button's id, name, icon, place and tone, whether it is chosen, whether it is off |
 | `editor/lists.mojo`, `editor/asset_view.mojo` | 物件 and 素材 as data: their rows, and which of them the page has; one asset's page |
 | `editor/sheet_page.mojo`, `editor/line_ids.mojo` | 事件表, 狀態機 and 對話 as data, and a number for each line that it keeps while others come and go |
+| `editor/table_page.mojo` | 資料表 as data: the open tables, the grid of one, one cell; the rows a search, a sort and 問題 leave |
 | `editor/web/panel.mjs` | the layer over the canvas: asks the module, tells a press from a scroll, moves the lists |
 | `editor/web/bars.mjs`, `editor/web/props.mjs`, `editor/web/lists.mjs`, `editor/web/asset.mjs` | the bars, 屬性, 物件 and 素材, one asset's page |
 | `editor/web/sheet.mjs`, `editor/web/board.mjs` | 事件表, 狀態機 and 對話; a machine's states and transitions as a picture |
+| `editor/web/table.mjs` | 資料表 |
 | `editor/web/rows.mjs` | a long list: the page has only the rows near those on screen |
 | `editor/web/controls.mjs` | what the pages are made of: buttons with an icon, cells with a value, the bar with − and ＋, a text field |
 | `editor/web/icons.mjs` | the icons; `scripts/assets/make_editor_icons.py` writes it together with `editor/icons.mojo` |
@@ -58,7 +60,7 @@ module's version. A new panel is written in HTML. `ui/` stays what games draw th
 
 - Module to page: `GameMode.page_panel()` returns what is on the screen as JSON (`app_page_panel`, `game.pagePanel()`): dp and
   text scale, a menu lying over it (`cover`), the bars (`EditorMode.bars`), and the page of the panel that is up (`page`,
-  which `is` one of `props`, `entities`, `assets`, `asset`, `sheet`): its rectangle, and for 屬性 each field's lowest and highest value
+  which `is` one of `props`, `entities`, `assets`, `asset`, `sheet`, `table`): its rectangle, and for 屬性 each field's lowest and highest value
   with its limits and the material, for the lists some of their rows, for one asset its values, its report and the points of
   its two views. Rectangles are canvas pixels. "" means there is nothing to draw. The page asks once a frame and touches the
   DOM only when the text changed. The text does not grow with the scene: 3460 bytes in 1.6 ms for 屬性 with 9922 bodies
@@ -79,7 +81,8 @@ module's version. A new panel is written in HTML. `ui/` stays what games draw th
   comes over, presses nothing when it lifts, even if the button is back by then.
 - A row of a list is a button like any other: it sends `press entity 396` or `press asset assets/crate.glb`, the body's
   handle or the asset's path and never its place in the list. Two more lines change only what the page gets, so they are not
-  journaled: `search <text>` from the field over 物件, and `view entities 120 60`, the 60 rows from the 120th.
+  journaled: `search <text>` from the field over 物件 or over a data table, and `view entities 120 60`, the 60 rows from the
+  120th (`view cells` in a data table).
 - A long list is as high as all its rows, and the browser scrolls it, but the page has at most 60 of them: those in view and
   more of the others where the list is going. When a fifth of these is used up it asks for others (`view`), and has them
   before the next picture. When the module wants a row in view (the body selected last, the top after a search) it says
@@ -115,9 +118,10 @@ Corners, gaps, colours and texts follow the module's own pages (`editor/skin.moj
 steps over the buttons of the bars with what each one changed (`tests/data/editor_bars_taps.txt`), 116 taps in the 屬性 tab
 with the 66 lines they send (`tests/data/editor_props_taps.txt`; the scene hash after each is compared with a page that got
 only the lines), and 86 steps in 物件 and 素材 with their lines, the selection and the scene hash after each
-(`tests/data/editor_lists_taps.txt`), and 339 steps in 事件表, 狀態機 and 對話 (`tests/data/editor_sheet_taps.txt`). It measures every control in 19 windows (at least 48 dp, none cut, none on another):
+(`tests/data/editor_lists_taps.txt`), and 339 steps in 事件表, 狀態機 and 對話 (`tests/data/editor_sheet_taps.txt`), and 84
+steps in 資料表 (`tests/data/editor_tables_taps.txt`). It measures every control in 19 windows (at least 48 dp, none cut, none on another):
 six sizes, and again with larger text, with a font of wide digits (each phone has its own), with the tools at the right,
-beside a camera cut-out and with a mouse. In each it looks at 19 states of the lists and of an asset's page and at 18 of the sheet's, compares names,
+beside a camera cut-out and with a mouse. In each it looks at 19 states of the lists and of an asset's page, at 18 of the sheet's and at 11 of the data tables', compares names,
 icons, colours and the points of the two views with what the module says, and checks the shape rules (corners only on buttons
 that stand alone, no sentences). In a list of 10,007 bodies it jumps 40 times and flicks 8 times, and no row may be missing
 in any frame; in the search field it types, with an input method too, and no key may reach the module. It flicks and stops
@@ -127,7 +131,7 @@ parts cost over 0.5 ms of CPU per frame, with 413 bodies selected (0.24 ms measu
 while playing (0.20 ms). On a slower machine the limit is as much higher as a fixed piece of work takes longer there (CI runs
 on machines up to 1.7 times slower). It counts the cost once the browser has optimized the module, which takes a few seconds; before that
 a frame costs 3.5 times as much. It takes 75 seconds and runs in `build-pages --check`; its first lines and those of
-`scripts/editor_panel_lists.mjs` and `scripts/editor_panel_sheets.mjs` list the parts. In `tests/editor_layout.mojo` `bars_module` holds which buttons there are in
+`scripts/editor_panel_lists.mjs`, `scripts/editor_panel_sheets.mjs` and `scripts/editor_panel_tables.mjs` list the parts. In `tests/editor_layout.mojo` `bars_module` holds which buttons there are in
 each state and what a press on each does, and `walk_module` presses 6000 buttons and rows at random, compares each frame with
 the next, and now and then lifts a finger that rested on a row meanwhile; `tests/editor_lists.mojo` compares the rows sent
 with a walk over every body and asset through 4400 random changes, and `tests/editor_sheet_page.mojo` the numbers of the

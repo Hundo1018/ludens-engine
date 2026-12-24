@@ -597,40 +597,32 @@ if (touchScript) {
   c = await more('資料表');
   if (!(await settle(`window.game.state().ui.table_open === true && window.game.state().ui.table_mode === 0`))) problems.push('table: 資料表 did not open the page');
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 開啟資料表
+  await press('.bar .act'); // 開啟資料表
   if (!(await settle(`window.game.state().ui.table_pick === -1`))) problems.push('table: the .table pick did not arrive');
   await js(`window.__open = ${JSON.stringify(weaponsSchema)}; window.__openName = 'weapons.schema'; 1`);
-  c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 開啟 weapons.schema
+  await press('.bar .act'); // 開啟 weapons.schema
   if (!(await settle(`window.game.state().ui.tables === 1 && window.game.state().ui.table_mode === 1`))) problems.push('table: the pair did not open the table');
   await step(3); // the table takes the whole width from the next frame on
   c = await state();
   if (c.ui.table_listed !== 600 || c.ui.table_bad !== 3) problems.push(`table: listed ${c.ui.table_listed}, bad ${c.ui.table_bad}; want 600 and 3`);
-  c = await tap(...mid(c.ui.rects.text[0])); // the search field
-  if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('table: the search field did not ask for the keyboard');
+  await press('.search input');
+  if (!(await settle(`document.activeElement.tagName === 'INPUT'`))) problems.push('table: a tap on the search field did not open it');
   await send('Input.insertText', { text: '劍' });
   if (!(await settle(`window.game.state().ui.table_listed === 86`))) problems.push(`table: searching 劍 lists ${(await state()).ui.table_listed}, want 86`);
-  await shot('table_search');
+  // no picture: the grid fills the window, so there is no scene on the canvas (editor_panel_check.mjs reads the page)
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
   if (!(await settle(`window.game.state().ui.table_listed === 600`))) problems.push('table: Backspace did not clear the search');
-  c = await state();
-  const tb = c.ui.rects.table_buttons;
-  c = await tap(...mid(tb[tb.length - 3])); // 問題 N
+  await press('.more', 2); // 問題 N
   if (!(await settle(`window.game.state().ui.table_listed === 3`))) problems.push(`table: 問題 lists ${(await state()).ui.table_listed}, want 3`);
-  c = await state();
-  c = await tap(...mid(c.ui.rects.table_rows[3])); // [search, then 4 cells a row]: the first row's damage (250)
+  await press('.row > button', 3); // [id, then 4 cells] a row: the first row's damage (250)
   if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table: a tap on a cell did not open it');
-  c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[0])); // -: back into the range (100)
+  await press('.edit .sq'); // -: back into the range (100)
   if (!(await settle(`window.game.state().ui.table_bad === 2`))) problems.push(`table: - left ${(await state()).ui.table_bad} problems, want 2`);
-  c = await state();
-  if (!c.ui.rects.table_buttons.every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k)) problems.push('table: a button is smaller than 55 dp');
   await shot('table_cell');
-  c = await tap(...mid(c.ui.rects.table_buttons[c.ui.rects.table_buttons.length - 1])); // 返回
-  c = await state();
-  const tb2 = c.ui.rects.table_buttons;
-  c = await tap(...mid(tb2[tb2.length - 2])); // 匯出
+  await press('.bar .main'); // 完成
+  if (!(await settle(`window.game.state().ui.table_mode === 1`))) problems.push('table: 完成 did not go back');
+  await press('.more', 3); // 匯出
   if (!(await settle('window.__saved !== null'))) problems.push('table: 匯出 never reached the save picker');
   const exported = await js('window.__saved ? new TextDecoder().decode(window.__saved) : ""');
   c = await state();
@@ -641,10 +633,10 @@ if (touchScript) {
     problems.push(`table: exported ${await js('window.__savedName')}, ${exported.length} bytes`);
   console.log(`table: ${JSON.stringify(tableLines)}, exported ${exported.length} bytes`);
   // step 14b: w002's weight column as drop weights, 1000 runs from seed 1: the numbers tests/editor_table_sim.mojo gets natively
-  c = await tap(...mid(c.ui.rects.table_rows[1 + 4 + 3])); // w002's weight (rows are listed by damage, so w002 is second)
+  await press('.row > button', 5 + 4); // the second row's weight: w002's
   if (!(await settle(`window.game.state().ui.table_mode === 2`))) problems.push('table sim: the weight cell did not open');
-  c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[3])); // -, +, 顯示 %, 模擬掉落
+  await press('.one .act', 1); // 顯示 %, 模擬掉落
+  await settle(`window.game.state().ui.table_mode === 3`);
   c = await state();
   c = await tap(...mid(c.ui.rects.table_buttons[0])); // 1000 次
   c = await state();

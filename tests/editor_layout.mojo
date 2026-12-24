@@ -1795,14 +1795,65 @@ def _sheet_ids(d: JsonDoc, s: Int) raises -> List[String]:
     return out^
 
 
+def _table_ids(d: JsonDoc, table: Int) raises -> List[String]:
+    """The same for the page of data tables: its list, its grid or one cell."""
+    var out = List[String]()
+    var view = d.str_of(table, "view")
+    if view == "list":
+        var names = d.get(table, "tables")
+        for i in range(d.length(names)):
+            var row = d.at(names, i)
+            out.append("table_pick " + d.nodes[d.at(row, 0)].text)
+            if d.nodes[d.at(row, 2)].num != 0:
+                out.append("table_close " + d.nodes[d.at(row, 0)].text)
+        if d.nodes[d.get(table, "can")].num != 0:
+            out.append("table_file")
+        return out^
+    if view == "grid":
+        for key in ["less", "more"]:
+            if d.nodes[d.get(table, key)].num != 0:
+                out.append("table_" + String(key))
+        out.append("table_bad")
+        out.append("table_export")
+        var fields = d.get(table, "fields")
+        var rows = d.get(d.get(table, "list"), "rows")
+        for i in range(d.length(fields)):
+            var field = d.nodes[d.at(d.at(fields, i), 0)].text.copy()
+            out.append("table_sort " + field)
+            for j in range(min(d.length(rows), 8)):
+                out.append("table_cell " + d.nodes[d.at(d.at(rows, j), 0)].text + " " + field)
+        return out^
+    var cell = d.get(table, "cell")
+    var of = " " + d.str_of(cell, "entry") + " " + d.str_of(cell, "field")
+    out.append("table_done")
+    if d.nodes[d.get(cell, "steps")].num != 0:
+        out.append("table_value" + of + " -")
+        out.append("table_value" + of + " +")
+    var words = d.get(cell, "values")
+    for i in range(d.length(words)):
+        out.append("table_value" + of + " " + d.nodes[d.at(d.at(words, i), 0)].text)
+    if d.str_of(cell, "fix") != "":
+        out.append("table_value" + of + " " + d.str_of(cell, "fix"))
+    if d.nodes[d.get(cell, "edited")].num != 0:
+        out.append("table_reset" + of)
+    if d.nodes[d.get(cell, "sim")].num != 0:
+        out.append("table_sim" + of)
+        out.append("table_share" + of)
+    out.append("table_text" + of + " 7")
+    return out^
+
+
 def _page_ids(mut r: Run) raises -> List[String]:
-    """What can be pressed on the panel's page of 物件, 素材, one asset, 事件表 or 對話: the rows it has, or the buttons that are on."""
+    """What can be pressed on the panel's page of 物件, 素材, one asset, 事件表, 對話 or 資料表: the rows it has, or the buttons that
+    are on."""
     var out = List[String]()
     var d = json_parse(List[UInt8](r.mode.page_panel().as_bytes()))
     var page = d.get(0, "page")
     var kind = d.str_of(page, "is")
     if kind == "sheet":
         return _sheet_ids(d, d.get(page, "sheet"))
+    if kind == "table":
+        return _table_ids(d, d.get(page, "table"))
     var rows = d.get(d.get(page, "list"), "rows")
     for i in range(d.length(rows)):
         out.append(("entity " if kind == "entities" else "asset ") + d.nodes[d.at(d.at(rows, i), 0)].text)
@@ -1950,19 +2001,24 @@ def _where(r: Run) -> String:
     elif r.mode.page == Page.graph:
         out += " " + String(r.mode.graph_mode)
     elif r.mode.page == Page.table:
-        out += " " + String(r.mode.table_mode)
+        out += " " + String(r.mode.tables.mode)
     return out^
 
 
 def _to_longest_run(r: Run) -> Optional[Rect]:
     """What to press next on the way to the longest run of a simulation, five presses deep: chance alone misses it."""
-    if r.mode.table_mode == TableMode.grid and len(r.mode.table_rows) > 7:
-        return r.mode.table_rows[7].copy()  # w001's damage
-    if r.mode.table_mode == TableMode.cell and r.mode.table_entry == "w001" and r.mode.table_field == 2:
-        return r.mode.table_buttons[3].copy()  # 模擬掉落
-    if r.mode.table_mode == TableMode.sim and r.mode.table_entry == "w001" and r.mode.table_field == 2:
+    if r.mode.tables.mode == TableMode.sim and r.mode.tables.entry == "w001" and r.mode.tables.field == 2:
         return r.mode.table_rows[0].copy() if len(r.mode.table_rows) > 0 else r.mode.table_buttons[3].copy()  # 執行, then 最差 1 %
     return None
+
+
+def _to_simulation(r: Run) -> String:
+    """The presses before those: a cell of the grid, then 模擬掉落. Empty: none of them now."""
+    if r.mode.tables.mode == TableMode.grid and r.mode.tables.view.entry("w001"):
+        return "table_cell w001 damage"
+    if r.mode.tables.mode == TableMode.cell and r.mode.tables.entry == "w001" and r.mode.tables.field == 2:
+        return "table_sim w001 damage"
+    return ""
 
 
 def walk_module(mut c: Check) raises:
@@ -2013,6 +2069,7 @@ def walk_module(mut c: Check) raises:
         var said = len(r.mode.ed.messages)
         var did = String()
         var spots = List[Rect]()
+        var go = String()
         if covered:
             spots = r.mode.menu_rects.copy()
         elif r.mode.panel_open:
@@ -2022,7 +2079,8 @@ def walk_module(mut c: Check) raises:
                     var p = center(q)
                     if q.w > 0 and p[0] > 0 and p[1] > 0 and p[0] < Float32(r.w) and p[1] < Float32(r.h) and not r.bar_button(p[0], p[1]):
                         spots.append(q)
-        if place.startswith("Page.table") and not covered and "to_sim" not in goals and r.mode.table_view.bad_cells == 0:
+        if place.startswith("Page.table") and not covered and "to_sim" not in goals and r.mode.tables.view.bad_cells == 0:
+            go = _to_simulation(r)
             var next = _to_longest_run(r)
             if r.mode.table_sim.runs == 0:
                 r.mode.table_sim_runs = 1000  # not 10 萬: it takes 15 s
@@ -2042,6 +2100,8 @@ def walk_module(mut c: Check) raises:
                     ids.append(b.id.copy())
                     if b.id.startswith("to_") and b.id not in goals and not covered:
                         back = b.id.copy()
+        if back == "":
+            back = go^
         var rows = _page_ids(r) if back == "" and not covered and pick % 3 > 0 else List[String]()
         if len(rows) > 0:
             ids = rows^
@@ -2070,8 +2130,9 @@ def walk_module(mut c: Check) raises:
         for j in range(len(first) if news else max(len(first), len(second))):  # a new message comes a frame later, drawn last
             var a = first[j].copy() if j < len(first) else String()
             var b = second[j].copy() if j < len(second) else String()
-            if a.startswith("drawn") and (not turned or runs):
-                break  # the time runs, or a simulation; and a list shows what a line changed one frame later
+            if a.startswith("drawn") and (not turned or runs or did == "stop"):
+                break  # the time runs, or a simulation; and a list shows what a line changed one frame later,
+                # as 停止 does: it puts the selection from before play back with a line
             if a != b:
                 bad = "a frame later `" + a + "` is `" + b + "`"
                 break
@@ -2928,14 +2989,9 @@ def corners_module(mut c: Check) raises:
     _shut(r)
     more_tap(r, "資料表")
     r.frames(2)
-    _page_corners(c, r, "資料表, none open", 2)
+    _page_corners(c, r, "資料表, the module's part", 0)
     _open_weapons(c, r, 3)
-    _page_corners(c, r, "資料表, 600 rows", 0)
-    var row = center(r.mode.table_rows[3])
-    r.tap(row[0], row[1])
-    _page_corners(c, r, "one table cell", 5)  # what does something: 顯示 %, 模擬掉落, 重設, 完成 (and 改成 N on a bad value)
-    var last = len(r.mode.table_buttons)
-    _apart(c, r, "重設 and 完成", [r.mode.table_buttons[last - 2], r.mode.table_buttons[last - 1]])
+    _page_corners(c, r, "資料表, 600 rows, the module's part", 0)
 
 
 def machine_play_module(mut c: Check) raises:
@@ -3128,16 +3184,21 @@ def _bytes(s: String) -> List[UInt8]:
     return List[UInt8](s.as_bytes())
 
 
+def _at(mut r: Run, id: String) raises:
+    """A press on the page of data tables."""
+    r.mode.page_line("press table_" + id)
+    r.frames(2)
+
+
 def _open_weapons(mut c: Check, mut r: Run, bad: Int) raises:
     """開資料表: a .table, then its .schema, through the host's file dialog."""
-    var open = center(r.mode.table_buttons[0])
-    r.tap(open[0], open[1])
+    _at(r, "file")
     var reqs = r.mode.file_requests()
     c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == ".table", "開資料表 asks the host for one .table file")
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.table", _bytes(_w_table(bad))))
     r.frames(2)
     c.ok(len(r.mode.file_requests()) == 0, "no second dialog without a tap (a browser would refuse it)")
-    r.tap(open[0], open[1])  # now 選 weapons.schema
+    _at(r, "file")  # now 開啟 weapons.schema
     reqs = r.mode.file_requests()
     c.ok(len(reqs) == 1 and reqs[0].accept == ".schema", "a second tap asks for its .schema")
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.schema", _bytes(_w_schema())))
@@ -3150,19 +3211,18 @@ def table_module(mut c: Check) raises:
     r.frames(2)
     more_tap(r, "資料表")
     r.frames(2)
-    c.ok(r.mode.page == Page.table and r.mode.table_mode == TableMode.list and len(r.mode.table_buttons) == 2, "資料表 opens the list page with two buttons")
+    c.ok(r.mode.page == Page.table and r.mode.tables.mode == TableMode.list, "資料表 opens the list")
     # a cancelled dialog, a wrong file: nothing opens
-    var open = center(r.mode.table_buttons[0])
-    r.tap(open[0], open[1])
+    _at(r, "file")
     var reqs = r.mode.file_requests()
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_CANCELLED, String(), List[UInt8]()))
     r.frames(2)
     c.ok(len(r.mode.ed.tables) == 0 and len(r.mode.file_requests()) == 0, "a cancelled pick opens nothing and asks for no schema")
-    r.tap(open[0], open[1])
+    _at(r, "file")
     reqs = r.mode.file_requests()
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "weapons.table", _bytes(_w_table(3))))
     r.frames(2)
-    r.tap(open[0], open[1])
+    _at(r, "file")
     reqs = r.mode.file_requests()
     r.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "armour.schema", _bytes(_w_schema())))
     r.frames(2)
@@ -3172,111 +3232,68 @@ def table_module(mut c: Check) raises:
     var t0 = perf_counter_ns()
     _open_weapons(c, r, 3)
     var open_ms = Float64(perf_counter_ns() - t0) / 1e6
-    c.ok(len(r.mode.ed.tables) == 1 and r.mode.table_mode == TableMode.grid and len(r.mode.ed.order) == steps + 1, "the pair opens the table as one step and shows it")
-    c.ok(len(r.mode.table_order) == 600 and r.mode.table_view.bad_cells == 3, "600 entries, 3 cells with problems (" + String(r.mode.table_view.bad_cells) + "); open and two frames " + String(open_ms) + " ms")
-    var k = r.mode.layout.k
-    var n = len(r.mode.table_buttons)
-    var small = 0
-    for i in range(n - 5, n):
-        var b = r.mode.table_buttons[i]
-        if b.w < 56 * k - 0.5 or b.h < 56 * k - 0.5:
-            small += 1
-    c.ok(small == 0, "the five bottom buttons are at least 56 x 56 dp (" + String(r.mode.table_buttons[n - 1].w / k) + " dp wide)")
-    var drawn = len(r.mode.table_rows) - 1
-    var cols = len(r.mode.table_buttons) - 5  # the heads
-    var whole = 0
-    for i in range(1, len(r.mode.table_rows)):
-        var cr = r.mode.table_rows[i]
-        if cr.y >= r.mode.table_buttons[0].y + r.mode.table_buttons[0].h and cr.y + cr.h <= r.mode.layout.content.y + r.mode.layout.content.h + 0.5:
-            whole += 1
-    c.ok(cols == 4 and drawn > 0 and drawn < 40 and whole // cols >= 3, "only the rows near the view are drawn: " + String(drawn) + " cells of 8400, "
-        + String(whole // cols) + " whole rows of " + String(cols) + " columns on a 390 dp landscape phone")
+    c.ok(len(r.mode.ed.tables) == 1 and r.mode.tables.mode == TableMode.grid and len(r.mode.ed.order) == steps + 1, "the pair opens the table as one step and shows it")
+    c.ok(len(r.mode.tables.order) == 600 and r.mode.tables.view.bad_cells == 3, "600 entries, 3 cells with problems (" + String(r.mode.tables.view.bad_cells) + "); open and two frames " + String(open_ms) + " ms")
+    _ = r.mode.page_panel()  # the page asks every frame: that is when the columns are counted
+    var cols = r.mode.tables.cols
+    c.ok(cols == 4, "the grid has " + String(cols) + " columns on a 390 dp landscape phone")
     # a frame with the table open, after the parse is cached
     t0 = perf_counter_ns()
     r.frames(10)
     var frame_ms = Float64(perf_counter_ns() - t0) / 1e7
     c.ok(frame_ms < 16, "a frame with 600 x 14 open takes " + String(frame_ms) + " ms (parse cached)")
     # search: 劍
-    var sf = center(r.mode.text_rects[0])
-    r.tap(sf[0], sf[1])
-    r.typed("劍")
+    r.mode.page_line("search 劍")
     r.frames(2)
-    c.ok(len(r.mode.table_order) == 86 and r.mode.table_query == "劍", "searching 劍 lists the 86 whose name has it (" + String(len(r.mode.table_order)) + ")")
-    r.key("Backspace")
+    c.ok(len(r.mode.tables.order) == 86 and r.mode.tables.query == "劍", "searching 劍 lists the 86 whose name has it (" + String(len(r.mode.tables.order)) + ")")
+    r.mode.page_line("search ")
     r.frames(2)
-    c.ok(len(r.mode.table_order) == 600, "Backspace clears the search: 600 again")
-    # 後面欄 and back; sort by damage up, then down
-    var right = center(r.mode.table_buttons[len(r.mode.table_buttons) - 4])
-    r.tap(right[0], right[1])
-    r.frames(2)
-    c.ok(r.mode.table_col == cols, "後面欄 shows the next fields (from " + String(r.mode.table_col) + ")")
-    var left = center(r.mode.table_buttons[len(r.mode.table_buttons) - 5])
-    r.tap(left[0], left[1])
-    r.frames(2)
-    c.ok(r.mode.table_col == 0, "前面欄 goes back")
-    var dh = center(r.mode.table_buttons[2])  # damage, the third field
-    r.tap(dh[0], dh[1])
-    r.frames(2)
-    var v = r.mode.table_view.copy()
-    c.ok(r.mode.table_sort == 2 and not r.mode.table_desc and v.cell(r.mode.table_order[0], 2).text == "0", "tapping damage sorts up: first is " + v.cell(r.mode.table_order[0], 2).text)
-    r.tap(dh[0], dh[1])
-    r.frames(2)
-    c.ok(r.mode.table_desc and v.cell(r.mode.table_order[0], 2).text == "250", "again sorts down: first is " + v.cell(r.mode.table_order[0], 2).text)
+    c.ok(len(r.mode.tables.order) == 600, "an empty search: 600 again")
+    # the next columns and back; sort by damage up, then down
+    _at(r, "more")
+    c.ok(r.mode.tables.col == cols, "後面的欄 shows the next fields (from " + String(r.mode.tables.col) + ")")
+    _at(r, "less")
+    c.ok(r.mode.tables.col == 0, "前面的欄 goes back")
+    _at(r, "sort damage")
+    var v = r.mode.tables.view.copy()
+    c.ok(r.mode.tables.sort == 2 and not r.mode.tables.desc and v.cell(r.mode.tables.order[0], 2).text == "0", "damage sorts up: first is " + v.cell(r.mode.tables.order[0], 2).text)
+    _at(r, "sort damage")
+    c.ok(r.mode.tables.desc and v.cell(r.mode.tables.order[0], 2).text == "250", "again sorts down: first is " + v.cell(r.mode.tables.order[0], 2).text)
     # only the problems
-    var bad = center(r.mode.table_buttons[len(r.mode.table_buttons) - 3])
-    r.tap(bad[0], bad[1])
-    r.frames(2)
-    c.ok(len(r.mode.table_order) == 3, "問題 lists the 3 entries with a refused cell (" + String(len(r.mode.table_order)) + ")")
+    _at(r, "bad")
+    c.ok(len(r.mode.tables.order) == 3, "問題 lists the 3 entries with a refused cell (" + String(len(r.mode.tables.order)) + ")")
     # a cell: 250 -> 99
-    var cell = center(r.mode.table_rows[3])
-    r.tap(cell[0], cell[1])
-    r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.cell and r.mode.table_field == 2, "tapping a cell opens it (" + r.mode.table_entry + ".damage)")
-    var entry = r.mode.table_entry
-    var dash = center(r.mode.table_buttons[0])
-    r.tap(dash[0], dash[1])
-    r.frames(2)
-    var e0 = r.mode.table_view.entry(entry).value()
-    c.ok(r.mode.table_view.cell(e0, 2).text == "100", "- on 250 (above the max 100) steps back into the range: " + r.mode.table_view.cell(e0, 2).text)
+    var entry = r.mode.tables.view.ids[r.mode.tables.order[0]].copy()
+    var of = entry + " damage"
+    _at(r, "cell " + of)
+    c.ok(r.mode.tables.mode == TableMode.cell and r.mode.tables.field == 2, "a cell opens (" + r.mode.tables.entry + ".damage)")
+    _at(r, "value " + of + " -")
+    var e = r.mode.tables.view.entry(entry).value()
+    c.ok(r.mode.tables.view.cell(e, 2).text == "100", "- on 250 (above the max 100) steps back into the range: " + r.mode.tables.view.cell(e, 2).text)
     r.key("KeyZ", ctrl=True)
     r.frames(2)
     var steps2 = len(r.mode.ed.order)
-    var ff = center(r.mode.text_rects[0])
-    r.tap(ff[0], ff[1])
-    r.key("Backspace")
-    r.key("Backspace")
-    r.key("Backspace")
-    r.typed("999")
-    r.key("Enter")
-    r.frames(2)
+    _at(r, "text " + of + " 999")
     c.ok(len(r.mode.ed.order) == steps2 and len(r.mode.ed.tables[0].keys) == 0, "999 is past the max 100: refused, no step")
-    c.ok("table_set" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "the page shows why: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
-    r.tap(ff[0], ff[1])
-    r.key("Backspace")
-    r.key("Backspace")
-    r.key("Backspace")
-    r.typed("99")
-    r.key("Enter")
-    r.frames(2)
-    c.ok(len(r.mode.ed.order) == steps2 + 1 and len(r.mode.ed.tables[0].keys) == 1 and r.mode.table_view.bad_cells == 2, "99 is one table_set step; 2 problems left (" + String(r.mode.table_view.bad_cells) + ")")
-    # -: 98
-    var minus = center(r.mode.table_buttons[0])
-    r.tap(minus[0], minus[1])
-    r.frames(2)
-    var e = r.mode.table_view.entry(entry).value()
-    c.ok(r.mode.table_view.cell(e, 2).text == "98", "- makes it 98 (" + r.mode.table_view.cell(e, 2).text + ")")
-    # 還原: the file says 250, not legal, so it asks for undo instead
-    var restore = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
-    r.tap(restore[0], restore[1])
-    r.frames(2)
-    c.ok(r.mode.table_view.cell(e, 2).text == "98" and "檔案裡的值不合法" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "還原 to an illegal file value is not sent: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
-    var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
-    r.tap(back[0], back[1])
-    r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.grid and len(r.mode.table_order) == 2, "返回 to the table: 2 problems listed")
+    c.ok("table_set" in r.mode.ed.messages[len(r.mode.ed.messages) - 1] and r.mode.tables.note != "", "the page shows why: " + r.mode.tables.note)
+    _at(r, "text " + of + " 99")
+    c.ok(len(r.mode.ed.order) == steps2 + 1 and len(r.mode.ed.tables[0].keys) == 1 and r.mode.tables.view.bad_cells == 2 and r.mode.tables.note == "",
+        "99 is one table_set step; 2 problems left (" + String(r.mode.tables.view.bad_cells) + ")")
+    _at(r, "value " + of + " -")
+    c.ok(r.mode.tables.view.cell(e, 2).text == "98", "- makes it 98 (" + r.mode.tables.view.cell(e, 2).text + ")")
+    # a press for another cell than the open one, or for none: nothing
+    var before = len(r.mode.ed.order)
+    for id in ["value w004 damage -", "text w004 damage 5", "reset w004 damage", "value " + entry + " nosuch -", "value", "text", "text " + entry, "cell nosuch damage", "sort", "close weapons", "pick weapons", "share w004 damage", "sim w004 damage"]:
+        _at(r, id)
+    c.ok(len(r.mode.ed.order) == before and r.mode.tables.mode == TableMode.cell and r.mode.tables.entry == entry, "presses that name another cell or none do nothing")
+    # 重設: the file says 250, not legal, so it asks for undo instead
+    _at(r, "reset " + of)
+    c.ok(r.mode.tables.view.cell(e, 2).text == "98" and "檔案裡的值不合法" in r.mode.ed.messages[len(r.mode.ed.messages) - 1], "重設 to an illegal file value is not sent: " + r.mode.ed.messages[len(r.mode.ed.messages) - 1])
+    _at(r, "done")
+    c.ok(r.mode.tables.mode == TableMode.grid and len(r.mode.tables.order) == 2, "完成, back to the table: 2 problems listed")
     # 匯出: the file with the edit written in
-    var ex = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
-    r.tap(ex[0], ex[1])
+    r.mode.page_line("press table_export")
+    r.frame()
     reqs = r.mode.file_requests()
     var out = String(unsafe_from_utf8=reqs[0].bytes) if len(reqs) == 1 else String()
     c.ok(len(reqs) == 1 and reqs[0].kind == FILE_SAVE and reqs[0].name == "weapons.table" and ("weapons." + entry + ".damage = 98\n") in out and "# 600 weapons" in out,
@@ -3285,52 +3302,51 @@ def table_module(mut c: Check) raises:
     r.key("KeyZ", ctrl=True)
     r.key("KeyZ", ctrl=True)
     r.frames(2)
-    c.ok(len(r.mode.ed.tables[0].keys) == 0 and r.mode.table_view.bad_cells == 3, "two Ctrl+Z take both edits back: 3 problems")
-    # 還原 to a legal file value: one table_set back, the edit gone
-    var all = center(r.mode.table_buttons[len(r.mode.table_buttons) - 3])
-    r.tap(all[0], all[1])
-    r.frames(2)
-    var reach = center(r.mode.table_rows[4])  # the first row's reach (legal: 0)
-    r.tap(reach[0], reach[1])
-    r.frames(2)
-    var e4 = r.mode.table_view.entry(r.mode.table_entry).value()
-    var was = r.mode.table_view.cell(e4, r.mode.table_field).text
-    var m4 = center(r.mode.table_buttons[1])  # +
-    r.tap(m4[0], m4[1])
-    r.frames(2)
-    var moved = r.mode.table_view.cell(e4, r.mode.table_field).text
-    var rs = center(r.mode.table_buttons[len(r.mode.table_buttons) - 2])
-    r.tap(rs[0], rs[1])
-    r.frames(2)
-    c.ok(moved != was and r.mode.table_view.cell(e4, r.mode.table_field).text == was and len(r.mode.ed.tables[0].keys) == 0,
-        "+ then 還原: " + was + " -> " + moved + " -> " + r.mode.table_view.cell(e4, r.mode.table_field).text + ", no edit left")
+    c.ok(len(r.mode.ed.tables[0].keys) == 0 and r.mode.tables.view.bad_cells == 3, "two Ctrl+Z take both edits back: 3 problems")
+    # 重設 to a legal file value: one table_set back, the edit gone
+    var reach = entry + " reach"
+    _at(r, "cell " + reach)
+    var was = r.mode.tables.view.cell(e, r.mode.tables.field).text
+    _at(r, "value " + reach + " +")
+    var moved = r.mode.tables.view.cell(e, r.mode.tables.field).text
+    _at(r, "reset " + reach)
+    c.ok(moved != was and r.mode.tables.view.cell(e, r.mode.tables.field).text == was and len(r.mode.ed.tables[0].keys) == 0,
+        "+ then 重設: " + was + " -> " + moved + " -> " + r.mode.tables.view.cell(e, r.mode.tables.field).text + ", no edit left")
     # the scene file keeps the table and its edits
     var text = scene_text_of(r.mode.ed)
     c.ok("table.weapons = data/weapons.schema " in text, "the scene file names the table's files")
-    # a storm of taps over the page
+    # a storm of presses on the page
     var storm = Run()
     storm.frames(2)
     storm.mode.open_table()
     storm.frames(2)
     _open_weapons(c, storm, 40)
-    var panel = storm.mode.layout.panel
     var seed = 12345
     var t1 = perf_counter_ns()
-    for i in range(1500):
+    for _ in range(4000):
         seed = (seed * 1103515245 + 12345) % 2147483648
-        var x = panel.x + Float32(seed % 1000) / 1000 * panel.w
-        seed = (seed * 1103515245 + 12345) % 2147483648
-        var y = panel.y + Float32(seed % 1000) / 1000 * panel.h
-        storm.tap(x, y, same_frame=(i % 3 == 0))
-        _ = storm.mode.file_requests()
-        if storm.mode.page != Page.table:
-            storm.mode.open_table()
-            storm.frame()
+        var ids = _page_ids(storm)
+        if len(ids) == 0 or storm.mode.page != Page.table or seed // 4096 % 12 == 0:
+            if storm.mode.tables.mode != TableMode.list and storm.mode.page == Page.table:
+                for bar in storm.mode.bars():
+                    for b in bar.buttons:
+                        if b.id.startswith("to_"):
+                            storm.mode.page_line("press " + b.id)
+            else:
+                storm.mode.open_table()
+        else:
+            storm.mode.page_line("press " + ids[seed // 4096 % len(ids)])
+        storm.frame()
+        for q in storm.mode.file_requests():  # a table that was closed is opened again
+            if q.accept == ".table":
+                storm.mode.file_result(FileResult(q.kind, q.id, FILE_OK, "weapons.table", _bytes(_w_table(40))))
+            elif q.accept == ".schema":
+                storm.mode.file_result(FileResult(q.kind, q.id, FILE_OK, "weapons.schema", _bytes(_w_schema())))
     var storm_s = Float64(perf_counter_ns() - t1) / 1e9
     var made = len(storm.mode.ed.order)
     for _ in range(made + 5):
         storm.key("KeyZ", ctrl=True)
-    c.ok(len(storm.mode.ed.tables) == 0, "1500 taps (" + String(storm_s) + " s), then " + String(made) + " undos: no table left")
+    c.ok(made > 50 and len(storm.mode.ed.tables) == 0, "4000 presses (" + String(storm_s) + " s), then " + String(made) + " undos: no table left")
 
 
 def table_sim_module(mut c: Check) raises:
@@ -3340,19 +3356,13 @@ def table_sim_module(mut c: Check) raises:
     r.mode.open_table()
     r.frames(2)
     _open_weapons(c, r, 0)
-    var cell = center(r.mode.table_rows[7])  # w001's damage: 37
-    r.tap(cell[0], cell[1])
-    r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.cell and r.mode.table_entry == "w001" and r.mode.table_field == 2, "w001.damage is open (" + r.mode.table_entry + ")")
+    _at(r, "cell w001 damage")  # 37
+    c.ok(r.mode.tables.mode == TableMode.cell and r.mode.tables.entry == "w001" and r.mode.tables.field == 2, "w001.damage is open (" + r.mode.tables.entry + ")")
     var steps = len(r.mode.ed.order)
-    var pct = center(r.mode.table_buttons[2])  # -, +, 顯示 %, 模擬掉落
-    r.tap(pct[0], pct[1])
-    r.frames(2)
-    c.ok(r.mode.table_pct_field == 2 and len(r.mode.ed.order) == steps, "顯示 % marks the column and changes no table (no step)")
-    var sim = center(r.mode.table_buttons[3])
-    r.tap(sim[0], sim[1])
-    r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.sim, "模擬掉落 opens the simulation page")
+    _at(r, "share w001 damage")
+    c.ok(r.mode.tables.share == 2 and len(r.mode.ed.order) == steps, "顯示 % marks the column and changes no table (no step)")
+    _at(r, "sim w001 damage")
+    c.ok(r.mode.tables.mode == TableMode.sim, "模擬掉落 opens the simulation page")
     var run = center(r.mode.table_buttons[3])  # 1000, 1 萬, 10 萬, 執行
     r.tap(run[0], run[1])
     var frames = 0
@@ -3375,22 +3385,18 @@ def table_sim_module(mut c: Check) raises:
     r.tap(w[0], w[1])
     r.frames(2)
     var seq = r.mode.table_seq.copy()
-    var ent = r.mode.table_view.entry("w001").value()
-    c.ok(r.mode.table_mode == TableMode.seq and len(seq) == s.percentile(0.99) and seq[len(seq) - 1] == ent, "最差 1 % shows that run: " + String(len(seq)) + " drops, w001 last")
+    var ent = r.mode.tables.view.entry("w001").value()
+    c.ok(r.mode.tables.mode == TableMode.seq and len(seq) == s.percentile(0.99) and seq[len(seq) - 1] == ent, "最差 1 % shows that run: " + String(len(seq)) + " drops, w001 last")
     var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
     r.tap(back[0], back[1])
     r.frames(2)
     back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
     r.tap(back[0], back[1])
     r.frames(2)
-    c.ok(r.mode.table_mode == TableMode.cell, "返回 twice: back on the cell")
+    c.ok(r.mode.tables.mode == TableMode.cell, "返回 twice: back on the cell")
     # an edit makes the numbers stale
-    var plus = center(r.mode.table_buttons[1])
-    r.tap(plus[0], plus[1])
-    r.frames(2)
-    sim = center(r.mode.table_buttons[3])
-    r.tap(sim[0], sim[1])
-    r.frames(2)
+    _at(r, "value w001 damage +")
+    _at(r, "sim w001 damage")
     c.ok(r.mode.table_sim.runs == 0, "after the weight changed (37 -> 38) the old numbers are dropped")
     # a column with an illegal weight cannot be simulated
     var bad = Run()
@@ -3398,17 +3404,13 @@ def table_sim_module(mut c: Check) raises:
     bad.mode.open_table()
     bad.frames(2)
     _open_weapons(c, bad, 2)
-    cell = center(bad.mode.table_rows[7])  # w001 (250, refused), the second row's damage
-    bad.tap(cell[0], cell[1])
-    bad.frames(2)
-    c.ok(bad.mode.table_entry == "w001" and drawn_has(bad, "改成 100"), "a refused value offers the nearest legal one")
-    sim = center(bad.mode.table_buttons[4])  # -, +, 改成 100, 顯示 %, 模擬掉落
-    bad.tap(sim[0], sim[1])
-    bad.frames(2)
+    _at(bad, "cell w001 damage")  # 250, refused
+    c.ok(bad.mode.tables.entry == "w001" and "改成 100" in bad.mode.page_panel(), "a refused value offers the nearest legal one")
+    _at(bad, "sim w001 damage")
     run = center(bad.mode.table_buttons[3])
     bad.tap(run[0], run[1])
     bad.frames(3)
-    c.ok(bad.mode.table_mode == TableMode.sim and bad.mode.table_sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
+    c.ok(bad.mode.tables.mode == TableMode.sim and bad.mode.table_sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
 
 
 def checks_module(mut c: Check) raises:

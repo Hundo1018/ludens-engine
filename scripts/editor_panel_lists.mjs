@@ -67,7 +67,7 @@ export const FITS = `(() => {
   });
   const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let t = words.nextNode(); t; t = words.nextNode()) {
-    const e = t.parentElement, short = e.matches('.rows span, .rows small, h2, .cell b, .board b, .board small, .title small'), range = document.createRange(); // \`short\`: a name that may end in …
+    const e = t.parentElement, short = e.matches('.rows span, .rows small, .table .row > button, h2, .cell b, .board b, .board small, .title small'), range = document.createRange(); // \`short\`: a name that may end in …
     if (!t.data.trim() || !seen(e)) continue;
     range.selectNodeContents(t);
     const r = box(range), own = box(e), b = box(e.closest('button, .cell, .now, .views div, .said') ?? e), size = parseFloat(getComputedStyle(e).fontSize);
@@ -80,7 +80,7 @@ export const FITS = `(() => {
   }
   for (const e of root.querySelectorAll('*')) if (seen(e) && getComputedStyle(e).borderRadius !== (e.matches('.act, .board button') ? 4 * dp + 'px' : e.matches('.dot') ? '50%' : '0px')) out.push('a corner of ' + getComputedStyle(e).borderRadius + ' on ' + name(e));
   for (const b of [...root.querySelectorAll('.row > button')].filter(seen)) {
-    if (Math.abs(box(b).left - view.left) > 0.5 || Math.abs(box(b).width - list.clientWidth) > 0.5) out.push(name(b) + ' does not go from edge to edge');
+    if (b.parentNode.querySelectorAll(':scope > button').length === 1 && (Math.abs(box(b).left - view.left) > 0.5 || Math.abs(box(b).width - list.clientWidth) > 0.5)) out.push(name(b) + ' does not go from edge to edge');
     if ((getComputedStyle(b).backgroundColor === 'rgb(58, 61, 68)') !== (b.classList.contains('on') || b.parentNode.matches('.open:not(.lit)'))) out.push(name(b) + ' is ' + getComputedStyle(b).backgroundColor);
   }
   const values = root.querySelector('.grid'); // of an asset, when the list is at its top
