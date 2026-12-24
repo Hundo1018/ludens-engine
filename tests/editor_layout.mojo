@@ -7,24 +7,26 @@ the safe area, none overlapping, at least 48 dp, `hit` telling them from the sce
 outside, inside and behind, and every demo body found where it is drawn. The module: the same screen 280 dp high, 試玩
 in its top row; a tap selects the nearest body and opens the panel, a tap on empty space clears the selection, a long
 press over a stack lists it near to far and a row selects one, the rail's undo, redo and play, tabs, the close button,
-a tap pressed and released inside one frame, a cancelled press, a finger that leaves a control, portrait, and the
-entity list with 10000 bodies (time per frame printed). Step 3b: the top row (and what it drops on small windows), the
+a tap pressed and released inside one frame, a cancelled press, a finger that leaves a control, portrait, and what the
+page gets of 10000 bodies (time per frame printed). Step 3b: the top row (and what it drops on small windows), the
 asset strip, left-hand mode at every size (every control the mirror of the right-hand one, the cut-out still avoided);
 the brush placing assets on the ground and on bodies, above the horizon, undone in one step; a body's menu (copy,
 paste as one `duplicate_body` keeping shape and rotation, delete, paste of a deleted body refused), empty space's menu;
 the filter (hidden bodies not drawn, locked ones not picked, a selected body let go); freeze; 更多 hiding the strip and
-mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time printed). The bars and the 屬性 tab: what
-the module hands the page to draw (`bars`, `page_panel`) and the lines the page sends back (`page_line`), so a tap on a
+mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time printed). The bars and the panel's tabs:
+what the module hands the page to draw (`bars`, `page_panel`) and the lines the page sends back (`page_line`), so a tap on a
 bar's button here is the line `press <id>` (`Run.tap`); the page's side of it, the HTML, is tested in a browser
-(scripts/editor_panel_check.mjs). Writes build/editor_layout_native.json for the browser check."""
+(scripts/editor_panel_check.mjs), what the two lists hold in tests/editor_lists.mojo. Writes build/editor_layout_native.json for the browser check."""
 from editor.a2_layout import (
     EDGE_DP, GAP_DP, MIN_TARGET_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, TARGET_DP,
     TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
 from editor.hotspot import heat_report
-from editor.editor_mode import EditorMode, json_number, GraphMode, LineDoc, Popup, SheetMode, TableMode, Visibility
+from editor.editor_mode import EditorMode, GraphMode, LineDoc, Popup, SheetMode, TableMode, Visibility
 from editor.bars import Bar, BarButton, BarKind
 from editor.icons import DISC
+from editor.json_lite import json_parse
+from editor.json_out import json_number
 from editor.editor_mode import FLASH_FRAMES, Page
 from embed.scene_io import BODY_BOX, body_record
 from editor.scene_file import scene_hash, scene_text_of
@@ -471,19 +473,19 @@ def module(mut c: Check) raises -> String:
     var tab = center(lay2.tabs[Tab.entities.code()])
     r.tap(tab[0], tab[1])
     c.ok(r.mode.tab == Tab.entities, "a tap on 物件: the tab changes")
-    # a row of the entity list selects its body, also when the finger is down and up inside one frame
-    var lay3 = r.mode.layout.copy()
-    r.tap(lay3.content.x + 40, lay3.close.y + lay3.close.h + 56 + 56 * 2 + 20)  # under the search row
-    c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == hs[2], "entity list row 3 selects body " + String(hs[2]))
-    r.tap(lay3.content.x + 40, lay3.close.y + lay3.close.h + 56 + 56 + 20, 2, True)
-    c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == hs[1], "a tap inside one frame on row 2 selects body " + String(hs[1]))
-    r.queue.record(3, TouchPhase.down, Float64(lay3.content.x) + 40, Float64(lay3.close.y + lay3.close.h) + 56 + 56 * 2 + 20, Float64(r.queue.now_ms()) + 1)
+    _press(r, "entity " + String(hs[2]))
+    c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == hs[2], "a row of 物件 selects body " + String(hs[2]))
+    var quick = r.screen_of(hs[4])
+    r.tap(quick[0], quick[1], 2, True)
+    c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == hs[4], "a tap on the scene inside one frame selects body " + String(hs[4]))
+    var other = r.screen_of(hs[3])
+    r.queue.record(3, TouchPhase.down, Float64(other[0]), Float64(other[1]), Float64(r.queue.now_ms()) + 1)
     r.frame()
-    r.queue.record(3, TouchPhase.cancel, Float64(lay3.content.x) + 40, Float64(lay3.close.y + lay3.close.h) + 56 + 56 * 2 + 20, Float64(r.queue.now_ms()) + 1)
+    r.queue.record(3, TouchPhase.cancel, Float64(other[0]), Float64(other[1]), Float64(r.queue.now_ms()) + 1)
     r.frames(3)
-    c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == hs[1], "a press on row 3 that the system takes away: body " + String(hs[1]) + " stays selected")
+    c.ok(len(r.mode.ed.selection) == 1 and r.mode.ed.selection[0] == hs[4], "a press on another body that the system takes away: body " + String(hs[4]) + " stays selected")
     # close the panel; the scene widens
-    var cl = center(lay3.close)
+    var cl = center(r.mode.layout.close)
     r.tap(cl[0], cl[1])
     c.ok(not r.mode.panel_open and r.mode.layout.panel.w == 0, "close: the panel is gone")
     # the page takes the fingers that go down on the bars; one that comes through (a menu was open) must not work them
@@ -1109,9 +1111,12 @@ def big_list(mut c: Check) raises:
     var t0 = perf_counter_ns()
     r.frames(10)
     var ms = Float64(perf_counter_ns() - t0) / 1e6 / 10
-    print("    a frame with the entity list of", len(r.mode.ed.world.bodies()), "bodies:", ms, "ms")
-    c.ok(len(r.mode.ed.world.bodies()) == 10007, "10007 bodies listed")
-    c.ok(r.mode.drawn.count() < 400, "only the visible rows are drawn (" + String(r.mode.drawn.count()) + " draw commands)")
+    t0 = perf_counter_ns()
+    var page = String()
+    for _ in range(10):
+        page = r.mode.page_panel()
+    print("    a frame with 物件 up over", len(r.mode.ed.world.bodies()), "bodies:", ms, "ms, and what the page gets", Float64(perf_counter_ns() - t0) / 1e6 / 10, "ms")
+    c.ok(has(page, '"count":10007,') and page.byte_length() < 10000, "物件: 10007 bodies, only the rows near those in view go to the page (" + String(page.byte_length()) + " bytes)")
     r.mode.panel_open = False
     r.mode.tool = Tool.brush
     r.frames(2)
@@ -1167,7 +1172,7 @@ def number_after(text: String, key: String, start: Int = 0) raises -> Float64:
     return atof(word)
 
 
-def field_range(r: Run, key: String) raises -> Tuple[Float64, Float64]:
+def field_range(mut r: Run, key: String) raises -> Tuple[Float64, Float64]:
     """The smallest and the largest value of one field over the selection, as the page gets them."""
     var text = r.mode.page_panel()
     var at = text.find('"key":"' + key + '"')
@@ -1440,20 +1445,20 @@ def big_box(mut c: Check) raises:
 
 
 def page_panel_module(mut c: Check) raises:
-    print("module: the 屬性 tab's content, as JSON for the page")
+    print("module: what the page gets of the panel, as JSON")
     var r = Run()
     r.frames(2)
     var hs = r.mode.ed.world.bodies()
-    c.ok(r.mode.page_panel().endswith('],"props":null}') and has(r.mode.page_panel(), '"bars":[{"kind":"top",'), "nothing selected: the bars and no 屬性")
+    c.ok(r.mode.page_panel().endswith('],"page":null}') and has(r.mode.page_panel(), '"bars":[{"kind":"top",'), "no panel: the bars and no page")
     r.mode.ed.request("select " + String(hs[2]))
     r.mode.panel_open = True
     r.mode.tab = Tab.props
     r.frames(2)
     var one = r.mode.page_panel()
-    c.ok(has(one, '"props":{"rect":[') and one.endswith("}}}") and has(one, '"count":1,') and has(one, '"key":"x"'), "one body: its fields (" + String(one.byte_length()) + " bytes)")
+    c.ok(has(one, '"props":{"count":1,') and one.endswith("}}}}") and has(one, '"key":"x"'), "one body: its fields (" + String(one.byte_length()) + " bytes)")
     c.ok(not drawn_has(r, "質量"), "the module draws none of it")
     var lay = r.mode.layout.copy()
-    var at = String('"props":{"rect":[') + String(lay.panel.x) + "," + String(lay.close.y + lay.close.h) + "," + String(lay.panel.w) + ","
+    var at = String('"page":{"is":"props","rect":[') + String(lay.panel.x) + "," + String(lay.close.y + lay.close.h) + "," + String(lay.panel.w) + ","
     c.ok(has(one, at), "it goes under the tabs, from the panel's edge: " + at)
     # a menu over the panel: the page gets its rectangle and leaves it free
     c.ok(has(one, '"cover":null'), "no menu: nothing covers it")
@@ -1473,8 +1478,12 @@ def page_panel_module(mut c: Check) raises:
     c.ok(has(many, '"count":' + String(len(hs)) + ",") and has(many, '"static":'), "every body: count " + String(len(hs)))
     r.mode.tab = Tab.entities
     r.frames(2)
-    c.ok(has(r.mode.page_panel(), '"props":null'), "another tab: no 屬性")
+    c.ok(has(r.mode.page_panel(), '"page":{"is":"entities","rect":[') and not has(r.mode.page_panel(), '"props":'), "another tab: 物件, no 屬性")
     r.mode.tab = Tab.props
+    r.mode.ed.request("deselect")
+    r.frames(2)
+    c.ok(r.mode.page_panel().endswith(',"props":null}}'), "屬性 with nothing selected")
+    r.mode.ed.request(all)
     r.mode.ed.request("play")
     r.frames(3)
     c.ok(has(r.mode.page_panel(), '"playing":true'), "while playing: the content says so")
@@ -1610,12 +1619,9 @@ def bars_module(mut c: Check) raises:
     _bar(c, r, BarKind.close, "and the close button", " close 關閉 close")
     c.ok(bar_text(r, BarKind.shapes) == "", "the shapes make room for the panel")
     _press(r, "entities")
-    p = center(r.mode.text_rects[0])
-    r.tap(p[0], p[1])
-    c.ok(r.mode.ui.focus >= 0, "物件: a tap in 搜尋, and keys write there")
+    c.ok(r.mode.tab == Tab.entities and has(bar_text(r, BarKind.tabs), " entities 物件 list*"), "物件")
     _press(r, "assets")
     c.ok(r.mode.tab == Tab.assets and has(bar_text(r, BarKind.tabs), " assets 素材 image*"), "素材")
-    c.ok(r.mode.ui.focus < 0, "keys write nowhere now")
     _press(r, "filter")
     c.ok(r.mode.page == Page.filter and has(bar_text(r, BarKind.top), " filter 顯示與鎖定 eye* ") and bar_text(r, BarKind.tabs) == "" and bar_text(r, BarKind.close) != "", "顯示與鎖定: a page of its own, no tabs")
     _press(r, "filter")
@@ -1725,14 +1731,12 @@ def bars_module(mut c: Check) raises:
     r.queue.record(1, TouchPhase.up, Float64(x), 160, Float64(r.queue.now_ms()) + 2)
     r.frames(2)
     r.tap(body[0], body[1])
-    _press(r, "entities")
-    lay = r.mode.layout.copy()
-    var from_pos = r.mode.list_scroll.pos
-    var down = Float32(-1) if from_pos > 200 else Float32(1)  # away from the end that it is at
-    drag(r, lay.panel.x + 100, 220 + 60 * down, lay.panel.x + 100, 220 - 60 * down)
-    c.ok(r.mode.panel_open and r.mode.tab == Tab.entities and abs(r.mode.list_scroll.pos - from_pos) > 40, "it was led away meanwhile and lifted: 物件 scrolls (" + String(from_pos) + " to " + String(r.mode.list_scroll.pos) + ")")
     _press(r, "close")
     _open_sheet(r)
+    var from_pos = r.mode.sheet_scroll.pos
+    var down = Float32(-1) if from_pos > 200 else Float32(1)  # away from the end that it is at
+    drag(r, x, 220 + 60 * down, x, 220 - 60 * down)
+    c.ok(abs(r.mode.sheet_scroll.pos - from_pos) > 40, "it was led away meanwhile and lifted: the page scrolls again (" + String(from_pos) + " to " + String(r.mode.sheet_scroll.pos) + ")")
     _press(r, "add_machine")
     _bar(c, r, BarKind.tools, "a state machine", " to_sheet 事件表 chevleft=back add_state 狀態 add add_transition 轉換 add" + rest)
     _press(r, "play")
@@ -1811,9 +1815,40 @@ def bars_module(mut c: Check) raises:
     c.ok(bad == "", String(tried) + " screens: ids of their own, icons that exist, 48 dp or more, inside the window, none over another " + bad)
 
 
-def _screen(r: Run) raises -> List[String]:
-    """What is on the window beside the scene, one line each: the bars and their buttons with their places, then what the
-    module draws. The status chip is there by its place alone: what it says changes with time."""
+def _page(mut r: Run) raises -> String:
+    """The page of the panel that is up, as the page gets it."""
+    var panel = r.mode.page_panel()
+    return String(panel[byte = panel.find('"page":').or_else(panel.byte_length()) :])
+
+
+def _page_ids(mut r: Run) raises -> List[String]:
+    """What can be pressed on the panel's page of 物件, 素材 or one asset: the rows it has, or the buttons that are on."""
+    var out = List[String]()
+    var d = json_parse(List[UInt8](r.mode.page_panel().as_bytes()))
+    var page = d.get(0, "page")
+    var kind = d.str_of(page, "is")
+    var rows = d.get(d.get(page, "list"), "rows")
+    for i in range(d.length(rows)):
+        out.append(("entity " if kind == "entities" else "asset ") + d.nodes[d.at(d.at(rows, i), 0)].text)
+    var asset = d.get(page, "asset")
+    if asset >= 0:
+        var path = d.str_of(asset, "path")
+        out.append("asset_back")
+        for key in ["remove", "defaults"]:
+            var n = d.get(asset, key)
+            if n >= 0 and d.nodes[n].num != 0:
+                out.append("asset_" + String(key) + " " + path)
+        for key in ["tris", "angle"]:
+            for way in ["less", "more"]:
+                var n = d.get(d.get(asset, key), way)
+                if n >= 0 and d.nodes[n].num != 0:
+                    out.append("asset_" + String(key) + "_" + String(way) + " " + path)
+    return out^
+
+
+def _screen(mut r: Run) raises -> List[String]:
+    """What is on the window beside the scene, one line each: the bars and their buttons with their places, the panel's page,
+    then what the module draws. The status chip is there by its place alone: what it says changes with time."""
     def at(q: Rect) -> String:
         return " " + String(Int(q.x * 10)) + "," + String(Int(q.y * 10)) + "," + String(Int(q.w * 10)) + "," + String(Int(q.h * 10))
     var out = List[String]()
@@ -1822,6 +1857,7 @@ def _screen(r: Run) raises -> List[String]:
         for b in bar.buttons:
             var says = String() if b.chip else " " + b.label + " " + b.icon + ("" if b.enabled else " off") + (" on" if b.on.or_else(False) else "")
             out.append(bar.kind.word() + " " + b.id + says + at(b.rect) + at(b.box))
+    out.append("drawn " + _page(r))
     for cmd in r.mode.drawn.cmds:
         var says = cmd.text_of()
         if " ms" not in says:  # a time: another one in every frame
@@ -1842,7 +1878,9 @@ def _where(r: Run) -> String:
     if not r.mode.panel_open:
         return "scene"
     var out = String(r.mode.page)
-    if r.mode.page == Page.sheet:
+    if r.mode.page == Page.tabs:
+        out += " " + String(r.mode.tab) + (" one" if r.mode.tab == Tab.assets and r.mode.asset_open != "" else "")
+    elif r.mode.page == Page.sheet:
         out += " " + String(r.mode.sheet_doc) + " " + String(r.mode.sheet_mode)
     elif r.mode.page == Page.graph:
         out += " " + String(r.mode.graph_mode)
@@ -1863,7 +1901,8 @@ def _to_longest_run(r: Run) -> Optional[Rect]:
 
 
 def walk_module(mut c: Check) raises:
-    """Buttons and rows at random, in four windows and with the tools at either side, on every page that has tools of its own.
+    """Buttons and rows at random, in four windows and with the tools at either side, on the panel's tabs and every page that
+    has tools of its own.
     After each: the bars keep their rules, a button's id says what it does (one name and icon, and for a way back one page),
     nothing is lit without a finger or a mouse, and one frame has shown all of what opened or closed: the next one shows the
     same. Now and then a finger rests on a row meanwhile: where the page changes under it, lifting it does nothing."""
@@ -1878,6 +1917,7 @@ def walk_module(mut c: Check) raises:
     var turns = 0
     var rested = 0
     var seed = 99
+    var hero = r.mode.ed.shelf.put_blob(read_file_bytes("assets/starter/src/humanoid.glb"))
     for i in range(6000):
         seed = (seed * 1103515245 + 12345) % 2147483648
         var pick = seed // 4096
@@ -1887,6 +1927,7 @@ def walk_module(mut c: Check) raises:
             r.w = Float64(size[0])
             r.h = Float64(size[1])
             r.mode.mirror = i // 100 % 3 == 1
+            _ = r.mode.line("asset_import assets/hero" + String(i // 100 % 3) + ".glb " + hero)  # refused while playing
             r.frames(2)
         if stay > 0 and pick % 4 == 0 and r.mode.pop == Popup.closed and (not r.mode.panel_open or r.mode.page not in [Page.sheet, Page.graph, Page.table]):
             if stay == 1:
@@ -1936,6 +1977,9 @@ def walk_module(mut c: Check) raises:
                     ids.append(b.id.copy())
                     if b.id.startswith("to_") and b.id not in goals and not covered:
                         back = b.id.copy()
+        var rows = _page_ids(r) if back == "" and not covered and pick % 3 > 0 else List[String]()
+        if len(rows) > 0:
+            ids = rows^
         if back == "" and not rests and len(spots) > 0 and pick % 8 < 5:
             var p = center(spots[pick // 8 % len(spots)])
             did = "tap " + String(Int(p[0])) + " " + String(Int(p[1]))
@@ -1989,6 +2033,7 @@ def walk_module(mut c: Check) raises:
                 break
             r.frame()
         for q in r.mode.file_requests():  # the host's file windows: a data table opens, the others are closed again
+            r.mode.toast_left = 0  # the table's own message comes in the next step: none may be up that it would replace
             if q.accept == ".table":
                 r.mode.file_result(FileResult(q.kind, q.id, FILE_OK, "weapons.table", _bytes(_w_table(3 * (i % 2)))))  # with and without problems
             elif q.accept == ".schema":
@@ -2216,45 +2261,44 @@ def assets_module(mut c: Check) raises:
     var l = last_line(r)
     c.ok(len(r.mode.journal.lines) == lines0 + 1 and l.startswith("asset_import assets/My_Hero__1_.glb "), "the picked file is one journal line: " + l)
     c.ok(r.mode.panel_open and r.mode.tab == Tab.assets and r.mode.asset_open == "assets/My_Hero__1_.glb", "the panel opens on 素材 at the new asset")
-    var view = String()
-    for x in r.mode.aview.lines:
-        view += x + " | "
-    c.ok("碰撞 180 三角形" in view and len(r.mode.aview.dots) > 0 and drawn_has(r, "碰撞面數") and drawn_has(r, "上視"),
-         "its page: the bake report and a top and front view (" + view + String(len(r.mode.aview.dots) // 3) + " dots)")
-    var all_big = True
-    for b in r.mode.asset_buttons:
-        all_big = all_big and b.w >= MIN_TARGET_DP * r.mode.layout.k and b.h >= MIN_TARGET_DP * r.mode.layout.k
-    c.ok(len(r.mode.asset_buttons) == 7 and all_big, String(len(r.mode.asset_buttons)) + " buttons on the page (返回 移除, 2 values, 預設, - +), each at least " + String(MIN_TARGET_DP) + " dp")
+    var hero = String("assets/My_Hero__1_.glb")
+    var page = r.mode.page_panel()
+    c.ok(has(page, '"is":"asset"') and has(page, '"name":"My_Hero__1_.glb","loaded":true,"remove":true,') and has(page, '"tris":{"value":180,"less":true,"more":false}')
+             and has(page, "碰撞 180 三角形") and has(page, '"dots":{"size":[') and not drawn_has(r, "碰撞"),
+         "its page: the two values, the bake report and the points of its views (" + String(page.byte_length()) + " bytes), nothing drawn")
     # the collision budget: - halves it (one asset_settings line, a re-import), 預設 drops it
-    var minus = center(r.mode.asset_buttons[5])
-    r.tap(minus[0], minus[1])
+    _press(r, "asset_tris_less " + hero)
     l = last_line(r)
-    var ek = r.mode.ed.shelf.entry("assets/My_Hero__1_.glb")
+    var ek = r.mode.ed.shelf.entry(hero)
     var art = r.mode.ed.shelf.db.entries[ek].artifact.copy()
     var col = Int(art[24]) | (Int(art[25]) << 8)
-    c.ok(l == "asset_settings assets/My_Hero__1_.glb simplify_tris=90" and col <= 90, "- on 碰撞面數: " + l + ", collision triangles now " + String(col))
-    var angle = center(r.mode.asset_buttons[3])
-    r.tap(angle[0], angle[1])  # the value the one pair changes
-    var ap = center(r.mode.asset_buttons[6])
-    r.tap(ap[0], ap[1])
+    c.ok(l == "asset_settings " + hero + " simplify_tris=90" and col <= 90, "- on 碰撞面數: " + l + ", collision triangles now " + String(col))
+    _press(r, "asset_angle_more " + hero)
     l = last_line(r)
-    c.ok(l == "asset_settings assets/My_Hero__1_.glb simplify_tris=90 active_angle_deg=10", "+ on 平滑角度 keeps the budget: " + l)
-    var ok_def = scroll_to_button(r, 4)
-    var dflt = center(r.mode.asset_buttons[4])
-    r.tap(dflt[0], dflt[1])
+    c.ok(l == "asset_settings " + hero + " simplify_tris=90 active_angle_deg=10", "+ on 平滑角度 keeps the budget: " + l)
+    c.ok(has(r.mode.page_panel(), '"tris":{"value":90,') and has(r.mode.page_panel(), '"angle":{"value":10,') and has(r.mode.page_panel(), '"defaults":true'), "the page gets both")
+    _press(r, "asset_defaults " + hero)
     l = last_line(r)
-    c.ok(ok_def and l == "asset_settings assets/My_Hero__1_.glb" and r.mode.ed.shelf.sources[r.mode.ed.shelf.find("assets/My_Hero__1_.glb")].settings == "", "預設: " + l)
+    c.ok(l == "asset_settings " + hero and r.mode.ed.shelf.sources[r.mode.ed.shelf.find(hero)].settings == "", "預設: " + l)
     # back to the list; a damaged file and a file no importer takes
-    var back = center(r.mode.asset_buttons[0])
-    r.tap(back[0], back[1])
-    c.ok(r.mode.asset_open == "" and len(r.mode.asset_rects) == 1, "返回: the list, one row")
+    _press(r, "asset_back")
+    c.ok(r.mode.asset_open == "" and has(r.mode.page_panel(), '"is":"assets"') and has(r.mode.page_panel(), '"failed":0,"list":{"count":1,'), "返回: the list, one row")
+    # the page starts at its top each time it is opened: from the list, and by a file of its name; not after another tab
+    var opens = String(r.mode.asset_opens)
+    _press(r, "asset " + hero)
+    opens += " " + String(r.mode.asset_opens)
+    _press(r, "props")
+    _press(r, "assets")
+    opens += " " + String(r.mode.asset_opens)
+    _ = pick_file(r, "My Hero (1).glb", hum.copy())
+    c.ok(opens == "1 2 2" and has(r.mode.page_panel(), '"opens":3,"asset":{"path":"' + hero + '"'), "the page is opened anew from the list and by an import, not by a tab: " + opens + " " + String(r.mode.asset_opens))
+    _press(r, "asset_back")
     var junk = List[UInt8]()
     for i in range(64):
         junk.append(UInt8(i * 3))
     _ = pick_file(r, "crate.glb", junk^)
-    back = center(r.mode.asset_buttons[0])
-    r.tap(back[0], back[1])
-    c.ok(drawn_has(r, "crate") and drawn_has(r, "失敗 1"), "a damaged mesh is listed as failed, and counted")
+    _press(r, "asset_back")
+    c.ok(has(r.mode.page_panel(), '"crate","box","失敗",1]') and has(r.mode.page_panel(), '"failed":1,"list":{"count":2,'), "a damaged mesh is listed as failed, and counted")
     var steps = len(r.mode.ed.order)
     var txt = List[UInt8]()
     txt.append(65)
@@ -2265,12 +2309,10 @@ def assets_module(mut c: Check) raises:
     r.frames(2)
     var tab = center(r.mode.layout.tabs[Tab.assets.code()])
     r.tap(tab[0], tab[1])
-    c.ok(r.mode.tab == Tab.assets and len(r.mode.asset_rects) == 2, "a tap on the 素材 tab: " + String(len(r.mode.asset_rects)) + " rows")
-    var row = center(r.mode.asset_rects[1])  # rows in the scene's order: the hero, then the crate
-    r.tap(row[0], row[1])
-    c.ok(r.mode.asset_open == "assets/crate.glb" and drawn_has(r, "匯入失敗"), "a row opens its page (the reason shown): " + r.mode.asset_open)
-    var rm = center(r.mode.asset_buttons[1])
-    r.tap(rm[0], rm[1])
+    c.ok(r.mode.tab == Tab.assets and has(r.mode.page_panel(), '"count":2,'), "a tap on the 素材 tab: 2 rows")
+    _press(r, "asset assets/crate.glb")
+    c.ok(r.mode.asset_open == "assets/crate.glb" and has(r.mode.page_panel(), "匯入失敗"), "a row opens its page (the reason shown): " + r.mode.asset_open)
+    _press(r, "asset_remove assets/crate.glb")
     c.ok(last_line(r) == "asset_remove assets/crate.glb" and r.mode.ed.shelf.find("assets/crate.glb") < 0 and r.mode.asset_open == "", "移除: " + last_line(r))
     var undo = center(r.mode.layout.rail_buttons[RAIL_UNDO])
     r.tap(undo[0], undo[1])
@@ -2283,7 +2325,7 @@ def assets_module(mut c: Check) raises:
         r.tap(imp[0], imp[1])
     c.ok(len(r.mode.file_requests()) == 0, "while playing 匯入 asks for no dialog")
     _ = r.mode.line("stop")
-    # 300 sounds: the list scrolls, the frame stays short
+    # 300 sounds: the page gets the rows it asks for, the frame stays short
     var t0 = perf_counter_ns()
     for i in range(300):
         var w = List[UInt8]()
@@ -2307,27 +2349,11 @@ def assets_module(mut c: Check) raises:
     var t1 = perf_counter_ns()
     r.frames(30)
     var frame_ms = Float64(perf_counter_ns() - t1) / 1e6 / 30.0
-    var visible = len(r.mode.asset_rects)
-    var c2 = r.mode.layout.content
-    drag(r, c2.x + c2.w / 2, c2.y + c2.h - 20, c2.x + c2.w / 2, c2.y + 30)
-    r.frames(60)
-    var moved = r.mode.asset_scroll.pos
-    c.ok(len(r.mode.ed.shelf.sources) == 302 and visible < 302 and moved > 0,
-         "302 assets: " + String(visible) + " rows drawn, a drag scrolls " + String(moved) + " px; 300 imports " + String(import_ms) + " ms, a frame " + String(frame_ms) + " ms")
-
-
-def scroll_to_button(mut r: Run, i: Int) raises -> Bool:
-    """Drag a mesh's asset page up until button `i` is whole above the fixed - / + bar (its last two buttons)."""
-    for _ in range(8):
-        var n = len(r.mode.asset_buttons)
-        var bar = r.mode.asset_buttons[n - 1].y - 8 * r.mode.layout.k
-        if i < n and shown(r, r.mode.asset_buttons[i]) and r.mode.asset_buttons[i].y + r.mode.asset_buttons[i].h <= bar:
-            return True
-        var c = r.mode.layout.content
-        drag(r, c.x + c.w / 2, bar - 10, c.x + c.w / 2, c.y + 70)
-        r.frames(60)
-    return False
-
+    var kb = r.mode.page_panel().byte_length()
+    r.mode.page_line("view assets 200 40")
+    page = r.mode.page_panel()
+    c.ok(len(r.mode.ed.shelf.sources) == 302 and has(page, '"count":302,"from":200,') and kb < 10000 and page.byte_length() < 10000,
+         "302 assets: " + String(kb) + " bytes for the page, " + String(page.byte_length()) + " with 40 rows from the 200th; 300 imports " + String(import_ms) + " ms, a frame " + String(frame_ms) + " ms")
 
 
 def item_of(mut r: Run, h: Int64) raises -> Int:
@@ -2591,6 +2617,18 @@ def graph_text_module(mut c: Check) raises:
     r.key("KeyZ", ctrl=True)
     c.ok(param_value(r.mode.ed.graph, 0, "name") == "arun!", "one Ctrl+Z puts the one before back")
     c.ok(not r.mode.text_want().wants, "no focus: the host's keyboard is closed")
+    # and so does a button of the page's bars, which no finger on the canvas goes with
+    var again = center(r.mode.graph_rows[0])
+    r.tap(again[0], again[1])
+    r.frames(2)
+    f = center(r.mode.text_rects[0])
+    r.tap(f[0], f[1])
+    r.frames(2)
+    r.typed("w")
+    c.ok(r.mode.ui.focus >= 0 and r.mode.text_draft == "arun!w", "a name half typed again (" + r.mode.text_draft + ")")
+    _press(r, "to_graph")
+    c.ok(param_value(r.mode.ed.graph, 0, "name") == "arun!w" and r.mode.graph_mode == GraphMode.list and r.mode.ui.focus < 0 and not r.mode.text_want().wants,
+        "節點圖 in the left bar with a draft sends it, and keys write nowhere (" + param_value(r.mode.ed.graph, 0, "name") + ")")
 
 
 def _open_sheet(mut r: Run) raises:
@@ -2867,14 +2905,12 @@ def corners_module(mut c: Check) raises:
     _page_corners(c, r, "屬性, the module's part", 0)
     var tab = center(r.mode.layout.tabs[Tab.entities.code()])
     r.tap(tab[0], tab[1])
-    _page_corners(c, r, "物件", 0)
-    _from_the_line(c, r, "物件", r.mode.text_rects[0])
+    _page_corners(c, r, "物件, the module's part", 0)
     tab = center(r.mode.layout.tabs[Tab.assets.code()])
     r.tap(tab[0], tab[1])
-    _page_corners(c, r, "素材", 1)  # 匯入
+    _page_corners(c, r, "素材, the module's part", 0)
     _ = pick_file(r, "hero.glb", read_file_bytes("assets/starter/src/humanoid.glb"))
-    _page_corners(c, r, "one asset", 3)  # its actions
-    _from_the_line(c, r, "one asset", r.mode.asset_buttons[0])
+    _page_corners(c, r, "one asset, the module's part", 0)
     _shut(r)
     _ = r.mode.line("delete_body " + n)
     r.frames(2)

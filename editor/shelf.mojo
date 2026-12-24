@@ -45,6 +45,18 @@ enum AssetKind(Equatable, ImplicitlyCopyable, Writable):
             case .other:
                 return 3
 
+    def label(self) -> String:
+        """Its heading in the asset list."""
+        match self:
+            case .mesh:
+                return "網格"
+            case .sound:
+                return "音效"
+            case .sim:
+                return "模擬快取"
+            case .other:
+                return "其他"
+
 
 def asset_kind(path: String) -> AssetKind:
     """Which list an asset belongs to: `mesh` (glTF), `sound` (WAV, MP3, FLAC), `sim` (simulation caches)."""
@@ -56,17 +68,6 @@ def asset_kind(path: String) -> AssetKind:
     if k == "cap" or k == "ldpc" or k == "vdb" or k == "abc":
         return AssetKind.sim
     return AssetKind.other
-
-
-def asset_kind_label(path: String) -> String:
-    var k = asset_kind(path)
-    if k == AssetKind.mesh:
-        return "網格"
-    if k == AssetKind.sound:
-        return "音效"
-    if k == AssetKind.sim:
-        return "模擬快取"
-    return "其他"
 
 
 def import_extensions() -> List[String]:
@@ -188,6 +189,7 @@ struct Shelf(Movable):
     var future: List[ShelfStep]
     var last_log: List[String]  # the paths the last build imported
     var keys: List[KnownKey]  # asset keys already computed, so a rebuild hashes only new bytes or settings
+    var version: Int  # goes up with every rebuild: a reader compares it instead of the entries
 
     def __init__(out self):
         self.sources = List[ShelfSource]()
@@ -200,6 +202,7 @@ struct Shelf(Movable):
         self.future = List[ShelfStep]()
         self.last_log = List[String]()
         self.keys = List[KnownKey]()
+        self.version = 0
 
     def find(self, path: String) -> Int:
         for i in range(len(self.sources)):
@@ -250,6 +253,7 @@ struct Shelf(Movable):
 
     def rebuild(mut self) raises:
         """Build every source with the importers `ludens import` runs; only what changed is imported again."""
+        self.version += 1
         var srcs = List[SourceFile]()
         var keys = List[String]()
         for i in range(len(self.sources)):

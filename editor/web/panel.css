@@ -6,7 +6,7 @@
 .panel[hidden], .panel [hidden] { display: none !important; }
 .panel * { box-sizing: border-box; }
 .panel button { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; }
-.panel button, .panel .props { pointer-events: auto; } /* what is between them is the canvas */
+.panel button, .panel .page { pointer-events: auto; } /* what is between them is the canvas */
 .panel button:disabled { color: rgb(236 237 238 / .5); pointer-events: none; } /* a tap there goes to what is behind it: it still ends a text field */
 .panel.covered * { pointer-events: none; } /* a menu is open: a tap beside it goes to the module, which closes it */
 .panel svg { flex: none; width: calc(22 * var(--dp)); height: calc(22 * var(--dp)); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -36,32 +36,43 @@
 .buttons .chip i { position: absolute; left: calc(-.5 * var(--dp)); width: calc(1 * var(--dp)); background: #3a3d44; }
 .buttons .chip i + i { left: auto; right: calc(-.5 * var(--dp)); }
 
+/* A page of the panel (`mountPage`): from under the panel's top row to the window's lower edge. --under: how much of its lower
+   end stays clear; a list goes on there, but not its last row. */
+.page { position: absolute; display: flex; flex-direction: column; background: #232529; }
+.page .list { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scrollbar-width: none; overflow-anchor: none; }
+.page .list::-webkit-scrollbar { display: none; }
+.page h2 { margin: 0 calc(2 * var(--dp)) calc(4 * var(--dp)); font-size: calc(17 * var(--t)); line-height: calc(24 * var(--t)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page h3 { margin: calc(10 * var(--dp)) calc(2 * var(--dp)) calc(2 * var(--dp)); font-size: calc(12 * var(--t)); line-height: calc(22 * var(--t)); font-weight: 700; color: #b8bbc1; }
+.page .empty { flex: none; margin: calc(20 * var(--dp)) calc(10 * var(--dp)) 0; line-height: calc(24 * var(--t)); text-align: center; color: #b8bbc1; }
+.page .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(2 * var(--dp)); }
+.page button { border: calc(2 * var(--dp)) solid transparent; min-height: calc(56 * var(--dp)); min-width: 0; background: #32353a; }
+.page .act { border-radius: calc(4 * var(--dp)); } /* what does something; a cell shows or changes a value and is square */
+.page .act.main { background-color: #2f6fd6; }
+.page .both { display: flex; align-items: center; justify-content: center; gap: calc(6 * var(--dp)); }
+.page .red { color: #ff7a70; }
+.page .red:disabled { color: rgb(255 122 112 / .5); }
+.page .cell { position: relative; display: flex; flex-direction: column; justify-content: center; padding: 0 calc(10 * var(--dp)); text-align: left; }
+.page .cell small { font-size: calc(12 * var(--t)); color: #b8bbc1; }
+.page .cell b { font-size: calc(16 * var(--t)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page .cell.on { border-color: #9cc2ff; background-color: #3a3d44; }
+.page .cell:disabled small { color: rgb(184 187 193 / .6); }
+.page .grid .cell, .page .bar .now { container-type: inline-size; } /* cqw below: of the room for the text */
+.page .grid .cell b, .page .bar .now b { font-size: min(calc(16 * var(--t)), calc(100cqw / var(--w, 1))); } /* --w: how wide the text is, in font sizes */
+.page .sq { flex: 0 0 calc(56 * var(--dp)); display: grid; place-items: center; }
+.page .bar { flex: none; display: flex; gap: calc(2 * var(--dp)); padding: calc(7 * var(--dp)) calc(10 * var(--dp)) var(--under); border-top: calc(1 * var(--dp)) solid #3a3d44; }
+.page .bar .now { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.page .bar .now small { font-size: calc(12 * var(--t)); }
+.page .bar .now small:not([class]), .page .bar .now small[class=""] { color: #b8bbc1; }
+
 /* The 屬性 tab (props.mjs). */
-.props { position: absolute; display: flex; flex-direction: column; background: #232529; }
-.props .list { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scrollbar-width: none;
-  overflow-anchor: none; padding: calc(8 * var(--dp)) calc(10 * var(--dp)) calc(9 * var(--dp)); }
-.props .list::-webkit-scrollbar { display: none; }
-.props h2 { margin: 0 calc(2 * var(--dp)) calc(4 * var(--dp)); font-size: calc(17 * var(--t)); line-height: calc(24 * var(--t)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.props h3 { margin: calc(10 * var(--dp)) calc(2 * var(--dp)) calc(2 * var(--dp)); font-size: calc(12 * var(--t)); line-height: calc(22 * var(--t)); font-weight: 700; color: #b8bbc1; }
-.props .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(2 * var(--dp)); }
+.props .empty { margin-top: calc(28 * var(--dp)); }
+.props .list { padding: calc(8 * var(--dp)) calc(10 * var(--dp)) calc(9 * var(--dp)); }
 .props .grid + .grid { margin-top: calc(2 * var(--dp)); }
 .props .acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(6 * var(--dp)); margin: calc(8 * var(--dp)) 0; }
-.props .acts button { border-radius: calc(4 * var(--dp)); } /* what does something; a cell shows or changes a value and is square */
-.props button { border: calc(2 * var(--dp)) solid transparent; min-height: calc(56 * var(--dp)); min-width: 0; background: #32353a; }
-.props .cell { position: relative; display: flex; flex-direction: column; justify-content: center; padding: 0 calc(10 * var(--dp)); text-align: left; }
-.props .cell small { font-size: calc(12 * var(--t)); color: #b8bbc1; }
-.props .cell b { font-size: calc(16 * var(--t)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.props .grid .cell, .props .use .cell, .props .bar .now { container-type: inline-size; } /* cqw below: of the room for the text */
-.props .grid .cell b, .props .bar .now b { font-size: min(calc(16 * var(--t)), calc(100cqw / var(--w, 1))); } /* --w: how wide the text is, in font sizes */
-.props .cell.on { border-color: #9cc2ff; background-color: #3a3d44; }
 .props small.x { color: #ff7470; }
 .props .cell.on small.x { color: #ff8480; } /* 4.5:1 on the lighter cell */
 .props small.y { color: #8dd562; }
 .props small.z { color: #6fa8ff; }
-.props .cell:disabled small { color: rgb(184 187 193 / .6); }
-.props .both { display: flex; align-items: center; justify-content: center; gap: calc(6 * var(--dp)); }
-.props .both.red { color: #ff7a70; }
-.props .both.red:disabled { color: rgb(255 122 112 / .5); }
 .props svg.pin { display: none; position: absolute; top: calc(5 * var(--dp)); right: calc(5 * var(--dp)); width: calc(14 * var(--dp));
   height: calc(14 * var(--dp)); color: #b8bbc1; }
 .props.playing svg.pin { display: block; }
@@ -73,21 +84,75 @@
 .props .track button.on:disabled { color: rgb(156 194 255 / .75); }
 .props .kind { grid-column: span 2; }
 .props .use { display: flex; gap: calc(2 * var(--dp)); }
-.props .use .cell { flex: 1; min-width: 0; padding-right: calc(48 * var(--dp)); } /* room for the colour */
+.props .use .cell { container-type: inline-size; flex: 1; min-width: 0; padding-right: calc(48 * var(--dp)); } /* room for the colour */
 .props .use .cell b { font-size: max(10 * var(--dp), min(16 * var(--t), 100cqw / var(--w, 1))); }
 .props .use .many { padding-right: calc(80 * var(--dp)); } /* and for the count */
 .props .use span { position: absolute; right: calc(48 * var(--dp)); font-size: calc(12 * var(--t)); color: #b8bbc1; }
 .props .use i { position: absolute; right: calc(12 * var(--dp)); width: calc(28 * var(--dp)); height: calc(28 * var(--dp));
   border: 1px solid #b8bbc1; }
-.props .sq { flex: 0 0 calc(56 * var(--dp)); display: grid; place-items: center; }
-.props .bar { flex: none; display: flex; gap: calc(2 * var(--dp)); padding: calc(7 * var(--dp)) calc(10 * var(--dp)) 0; border-top: calc(1 * var(--dp)) solid #3a3d44; }
-.props .bar .now { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; text-align: center; }
-.props .bar .now small { font-size: calc(12 * var(--t)); }
-.props .bar .now small:not([class]), .props .bar .now small[class=""] { color: #b8bbc1; }
 .props .bar .step { flex: none; min-width: calc(64 * var(--dp)); }
-/* With a mouse the list has a scroll bar, in the room its right edge has anyway. */
-@media (pointer: fine) { @supports selector(::-webkit-scrollbar) {
-  .props .list { overflow-y: scroll; scrollbar-width: auto; padding-right: calc(4 * var(--dp)); }
-  .props .list::-webkit-scrollbar { display: block; width: calc(6 * var(--dp)); }
-  .props .list::-webkit-scrollbar-thumb { background: #4f5156; }
-} }
+
+/* The 物件 and 素材 tabs (lists.mjs, rows.mjs). A row goes from edge to edge. */
+.search, .head.lined, .rows button { box-shadow: inset 0 calc(-1 * var(--dp)) #3a3d44; }
+.search { flex: none; position: relative; height: calc(56 * var(--dp)); background: #16171a; }
+.search svg { pointer-events: none; position: absolute; left: calc(12 * var(--dp)); top: calc(18 * var(--dp)); width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); color: #b8bbc1; }
+.search input { width: 100%; height: 100%; margin: 0; padding: 0 calc(12 * var(--dp)) 0 calc(41 * var(--dp)); border: 0; border-radius: 0; background: none;
+  color: inherit; font: inherit; caret-color: #9cc2ff; outline: none; user-select: text; -webkit-user-select: text; }
+.search input::placeholder { color: #b8bbc1; opacity: 1; }
+.search input:focus { box-shadow: inset 0 0 0 calc(2 * var(--dp)) #9cc2ff; }
+.head { flex: none; display: flex; align-items: center; }
+.assets .head { gap: calc(12 * var(--dp)); height: calc(68 * var(--dp)); padding: 0 calc(10 * var(--dp)); }
+.assets .act { flex: none; width: calc(112 * var(--dp)); min-height: calc(52 * var(--dp)); }
+.assets .said { flex: 1; min-width: 0; container-type: inline-size; white-space: nowrap; color: #b8bbc1; }
+.assets .said b { font-weight: 400; font-size: min(calc(14 * var(--t)), calc(100cqw / var(--w, 1))); }
+.assets .said .warn { color: #ffb86b; }
+.rows .all { position: relative; height: calc(var(--y) * var(--dp) + var(--under)); }
+.rows .all > div { position: absolute; inset: calc(var(--y) * var(--dp)) 0 auto; height: calc(var(--n) * 56 * var(--dp)); /* a group's --n rows; its heading is above it */
+  background: repeating-linear-gradient(transparent 0 calc(55 * var(--dp)), #3a3d44 0 calc(56 * var(--dp))); } /* a slow phone shows these lines where a hard flick is ahead of the rows */
+.rows .row { position: absolute; inset: calc((var(--at) - 1) * 56 * var(--dp)) 0 auto; }
+.rows h3 { position: absolute; inset: calc(-32 * var(--dp)) 0 auto; height: calc(32 * var(--dp)); margin: 0; padding: calc(8 * var(--dp)) calc(12 * var(--dp)) 0; line-height: calc(22 * var(--dp)); }
+.rows button { display: flex; align-items: center; gap: calc(8 * var(--dp)); width: 100%; height: calc(56 * var(--dp)); min-height: 0; padding: 0 calc(12 * var(--dp));
+  border: 0; background: #232529; text-align: left; font-size: calc(15 * var(--t)); white-space: nowrap; }
+.rows svg { width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); }
+.rows span, .rows small { overflow: hidden; text-overflow: ellipsis; }
+.rows span { flex: 1; min-width: 0; }
+.rows small { flex: none; max-width: 60%; font-size: calc(12 * var(--t)); font-weight: 400; color: #b8bbc1; }
+.rows .on { background-color: #3a3d44; font-weight: 700; color: #fff; }
+.rows .bad small { color: #ff7a70; }
+
+/* One asset's page (asset.mjs). */
+.asset .head { height: calc(56 * var(--dp)); padding-right: calc(10 * var(--dp)); }
+.asset .head button { flex: none; display: grid; place-items: center; width: calc(56 * var(--dp)); height: 100%; min-height: 0; border: 0; background: none; }
+.asset .head h2 { flex: 1; min-width: 0; margin: 0 calc(4 * var(--dp)) 0 0; }
+.asset .act { flex: none; width: calc(112 * var(--dp)); }
+.assets .act, .asset .act { gap: calc(8 * var(--dp)); }
+.assets .act svg, .asset .act svg { width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); }
+.asset .red svg { width: calc(18 * var(--dp)); height: calc(18 * var(--dp)); }
+.asset > .act { align-self: center; margin-top: calc(16 * var(--dp)); }
+.asset .list { container-type: size; padding: calc(8 * var(--dp)) calc(10 * var(--dp)) 0; }
+.asset .views { --h: clamp(60 * var(--dp), 100cqh - max(56 * var(--dp), 36.4 * var(--t) + 4 * var(--dp)) - 12 * var(--dp), min(160 * var(--dp), 50cqw));
+  /* the two values, as high as their texts, stay in view below it */
+  display: flex; gap: calc(2 * var(--dp)); height: calc(var(--h)); margin-bottom: calc(8 * var(--dp)); }
+.asset .views div { position: relative; flex: 1; background: #16171a; }
+.asset .views small { position: absolute; left: calc(10 * var(--dp)); top: calc(4 * var(--dp)); font-size: calc(12 * var(--t)); line-height: calc(20 * var(--dp)); color: #b8bbc1; }
+.asset .views svg { --room: calc(min(50cqw - 1 * var(--dp), var(--h)) - 34 * var(--dp)); position: absolute; left: calc(50% - var(--room) / 2); bottom: calc(10 * var(--dp));
+  width: var(--room); height: var(--room); overflow: visible; color: #9cc2ff; stroke-width: calc(2.8 * var(--dp)); }
+.asset .views path { vector-effect: non-scaling-stroke; }
+.asset .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.asset .grid, .asset .own { margin-bottom: calc(4 * var(--dp)); }
+.asset .own { display: flex; align-items: center; gap: calc(8 * var(--dp)); }
+.asset .own span { min-width: 0; overflow-wrap: anywhere; }
+.asset .lines { padding-bottom: var(--under); }
+.asset.barred .lines { padding-bottom: 0; }
+.asset .lines div { padding: calc(5 * var(--dp)) calc(2 * var(--dp)); line-height: calc(20 * var(--t)); overflow-wrap: anywhere; }
+
+/* With a mouse a list has a scroll bar: in the room its right edge has anyway, or beside the rows of a long list. */
+@media (pointer: fine) {
+  .page .list { overflow-y: scroll; scrollbar-width: thin; scrollbar-color: #4f5156 transparent; } /* Firefox: as thin as it has them */
+  .props .list, .asset .list { padding-right: calc(4 * var(--dp)); }
+  @supports selector(::-webkit-scrollbar) {
+    .page .list { scrollbar-width: auto; scrollbar-color: auto; }
+    .page .list::-webkit-scrollbar { display: block; width: calc(6 * var(--dp)); }
+    .page .list::-webkit-scrollbar-thumb { background: #4f5156; min-height: calc(32 * var(--dp)); }
+  }
+}
