@@ -6,7 +6,7 @@ with how many there are in all and whether to scroll to one of them (`RowWindow.
 the page what one of 60 does. A row is `[key, name, icon, note, flag]`: the key is what a tap on it names (`press entity
 <key>`, `press asset <key>`: a body's handle, an asset's path), the note stands at its right end (a body's material; an
 asset's size, 失敗 or 沒有載入), and the flag is 1 for a selected body and for an asset whose import failed."""
-from collision.collider_set import SHAPE_CAPSULE, SHAPE_SPHERE
+from collision.collider_set import ShapeKind
 from editor.asset_view import size_text
 from editor.assets import STATUS_OK
 from editor.json_out import json_text
@@ -24,9 +24,9 @@ def body_kind(world: EmbedWorld, h: Int64) -> Int:
     """The shape a list shows for the live body `h`: BODY_SPHERE, BODY_CAPSULE, else BODY_BOX. Unlike `body_record` it
     reads one number, so 10,000 bodies a frame cost little."""
     var shape = world.scene.colliders.shape[Int(h & 0xFFFFFFFF)]
-    if shape == SHAPE_SPHERE:
+    if shape == .sphere:
         return BODY_SPHERE
-    return BODY_CAPSULE if shape == SHAPE_CAPSULE else BODY_BOX
+    return BODY_CAPSULE if shape == .capsule else BODY_BOX
 
 
 def body_name(kind: Int, h: Int64) -> String:
