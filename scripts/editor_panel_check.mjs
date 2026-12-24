@@ -245,13 +245,14 @@ const BARS_LAYOUT = `(() => {
 })()`;
 
 // The windows that the panel is looked at in: how a message begins, what differs, the sizes
+// This one is also what the machines of CI show Latin text in.
 const WIDE = '.panel { font-family: "DejaVu Sans", monospace !important; }';
 const WINDOWS = [
   ['', {}, [[844, 390], [915, 412], [800, 360], [800, 280], [568, 320], [1280, 720]]],
   ['tools at the right, ', { mirror: true }, [[844, 390], [568, 320]]],
   ['a camera cut-out at both sides, ', { safe: [47, 0, 47, 21] }, [[844, 390], [780, 360]]],
   ['text at 130 %, ', { query: '&textscale=1.3' }, [[844, 390], [568, 320]]],
-  ['text at 200 %, ', { query: '&textscale=2' }, [[844, 390], [915, 412], [800, 360]]],
+  ['text at 200 %, ', { style: WIDE, query: '&textscale=2' }, [[844, 390], [915, 412], [800, 360]]],
   ['a font with wide digits, ', { style: WIDE, query: '&textscale=1.3', density: 1 }, [[844, 390], [568, 320]]],
   ['a mouse, ', { mouse: true }, [[844, 390], [1280, 720]]],
 ];

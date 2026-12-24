@@ -283,7 +283,7 @@
 .help .list { padding: 0 calc(12 * var(--dp)) var(--under); }
 .help h3 { margin-left: 0; }
 .help dl { display: grid; grid-template-columns: 44% 1fr; margin: 0; line-height: max(26 * var(--dp), 20 * var(--t)); }
-.help dt { font-size: calc(14 * var(--t)); }
+.help dt { font-size: calc(14 * var(--t)); overflow-wrap: anywhere; }
 .help dl + h3 + dl dt { font-size: calc(12 * var(--t)); } /* the keys */
 .help dd { margin: 0; color: #b8bbc1; }
 .help div div { line-height: max(24 * var(--dp), 20 * var(--t)); }
