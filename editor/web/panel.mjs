@@ -7,6 +7,8 @@
 //   props.mjs     the 屬性 tab
 //   lists.mjs     the 物件 and 素材 tabs
 //   asset.mjs     one asset's page
+//   sheet.mjs     事件表, 狀態機 and 對話
+//   board.mjs     a state machine as a picture
 //   rows.mjs      a long list of which the page has only the rows near those on screen
 //   controls.mjs  buttons, cells, the bar with - and +, text fields
 //   icons.mjs     the icons (generated)
@@ -15,8 +17,9 @@ import { mountBars } from "./bars.mjs";
 import { ICONS } from "./icons.mjs";
 import { mountAssets, mountEntities } from "./lists.mjs";
 import { mountProps } from "./props.mjs";
+import { mountSheet } from "./sheet.mjs";
 
-const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset] };
+const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset], sheet: ["事件表", mountSheet] };
 
 const make = (tag, cls = "", parent = null, text = "") => {
   const el = document.createElement(tag);
@@ -26,7 +29,13 @@ const make = (tag, cls = "", parent = null, text = "") => {
   return el;
 };
 const svg = (name, cls = "") => `<svg class="${cls}" viewBox="0 0 22 22" aria-hidden="true">${ICONS[name]}</svg>`;
-const setText = (el, text) => { if (el.textContent === text) return false; el.textContent = text; return true; };
+// These two change nothing that is as it should be, and a text stays in its node: anything else makes the browser work out the styles again.
+const setText = (el, text) => {
+  if (el.textContent === text) return false;
+  if (el.childNodes.length === 1 && el.firstChild.nodeType === Node.TEXT_NODE) el.firstChild.data = text; else el.textContent = text;
+  return true;
+};
+const hide = (el, on) => { if (el.hidden !== on) el.hidden = on; };
 /** A clip path that leaves out what the module draws over the page's parts: the first `top` px, and a rectangle with corners of `r`. */
 const without = (top, [x, y, w, h] = [], r = 0) => {
   const to = (dx, dy) => `a ${r} ${r} 0 0 1 ${dx} ${dy}`, y0 = Math.max(y, top), v = h + y - y0 - 2 * r;
@@ -130,7 +139,7 @@ export function mountPanel({ game, canvas }) {
   /** What the parts are made with. */
   const ui = {
     px: 1, dp: 1, t: 1, // one canvas px, one dp and one text dp in CSS px
-    make, svg, setText, button, width, makeList,
+    make, svg, setText, hide, button, width, makeList, release,
     line: (text) => { try { game.pageLine(text); } catch (e) { console.error(String(e)); } },
     /** A line that changes only what the page gets: the answer is on the page when this returns. */
     ask: (text) => { ui.line(text); poll(); },
@@ -147,7 +156,7 @@ export function mountPanel({ game, canvas }) {
     const fill = mount(el, ui);
     return ({ page, playing }) => {
       const back = el.hidden;
-      el.hidden = page?.is !== is;
+      hide(el, page?.is !== is);
       if (el.hidden) { release(el); return; }
       ui.place(el, page.rect);
       el.style.setProperty("--under", `${page.under * ui.px}px`); // what scrolls goes on under the window's edge, but its end and the bar stay clear of it
@@ -159,7 +168,7 @@ export function mountPanel({ game, canvas }) {
   if (getComputedStyle(root).position !== "fixed") throw new Error("panel.css did not load");
 
   function show() { // the elements stay, so a tap is never lost
-    root.hidden = !s;
+    hide(root, !s);
     if (!s || s.cover) release(root);
     if (!s) return;
     ui.px = canvas.clientWidth / canvas.width;
@@ -176,12 +185,15 @@ export function mountPanel({ game, canvas }) {
     for (const part of parts) part(s);
   }
 
+  let showing = false; // a field that `show` takes away is left, and what it says then asks again: the next frame has the answer
   function poll() { // the module's answer is compared as text, so an unchanged panel costs no layout
+    if (showing) return;
     const text = game.pagePanel();
     if (text === last) return;
     last = text;
     ({ above, dim, panel: s } = text ? JSON.parse(text) : { above: 0, dim: null, panel: null });
-    show();
+    showing = true;
+    try { show(); } finally { showing = false; }
   }
   return { poll, root };
 }

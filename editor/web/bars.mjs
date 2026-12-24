@@ -38,7 +38,7 @@ export function mountBars(root, ui) {
     const before = b.tone === "back" ? "返回" : b.id === "heat" ? "效能 " : ""; // the name of a page or a time alone does not say what the button is
     if (!label || before) el.setAttribute("aria-label", before + b.label);
     at.ends.forEach((line, i) => {
-      line.hidden = i ? x + w >= now.rect[0] + now.rect[2] - 1 : x <= now.rect[0] + 1; // none at the bar's own end
+      ui.hide(line, i ? x + w >= now.rect[0] + now.rect[2] - 1 : x <= now.rect[0] + 1); // none at the bar's own end
       Object.assign(line.style, { top: `${(ry - y) * px + 16 * dp}px`, height: `${rh * px - 32 * dp}px` });
     });
     el.dataset.tone = b.tone;
@@ -50,10 +50,10 @@ export function mountBars(root, ui) {
   return (s) => {
     for (const bar of bars) {
       const now = s.bars.find((b) => b.kind === bar.kind);
-      bar.el.hidden = !now;
+      ui.hide(bar.el, !now);
       if (!now) continue;
       bar.el.setAttribute("aria-label", now.name);
-      bar.ground.hidden = !now.rect;
+      ui.hide(bar.ground, !now.rect);
       if (now.rect) ui.place(bar.ground, now.rect);
       let next = null;
       for (const b of now.buttons.toReversed()) {
@@ -67,7 +67,7 @@ export function mountBars(root, ui) {
         if (at.last !== text) fill(bar, now, b, at);
         at.last = text;
       }
-      for (const [id, { el }] of bar.buttons) el.hidden = !now.buttons.some((b) => b.id === id);
+      for (const [id, { el }] of bar.buttons) ui.hide(el, !now.buttons.some((b) => b.id === id));
     }
   };
 }

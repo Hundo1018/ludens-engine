@@ -134,6 +134,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`), tap picking (`pick.mojo`) and hotspots (`hotspot.mojo`) (#10). Mojo only. |
 | `tests/editor_journal.mojo` | Command lines and the journal: every new command, undo and redo to each step, a drag as one line, seeking, 1000 adds, 3000 corrupted lines, the module through its console. |
 | `tests/editor_layout.mojo` | The A2 layout at many window sizes and densities, picking along the view ray, taps through the module, a 10000-body entity list. |
+| `tests/editor_sheet_page.mojo` | 事件表, 狀態機 and 對話 as the page gets them: a line keeps its number through 20,000 random edits, every press, 1000 events, 300 transitions, while playing. |
 | `tests/editor_lists.mojo` | The rows of 物件 and 素材 and an asset's page as the page gets them: 4000 random changes against a walk over every body, 10,007 bodies, 1000 assets. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
 | `editor/scene_text.mojo`, `editor/core_main.mojo` | The flat text form of a scene (`path = value` rows) and `ludens-core`, the native process the command line drives. |

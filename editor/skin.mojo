@@ -115,14 +115,6 @@ def row_look(s: Skin, icon: Optional[Int] = None, var note: String = String(), o
     return l^
 
 
-def item_look(s: Skin, var note: String = String(), on: Bool = False) -> Look:
-    """A list row of two lines: the name, what it says or does under it."""
-    var l = row_look(s, None, note^, on)
-    l.under = True
-    l.bold = True
-    return l^
-
-
 def card_look(s: Skin, var note: String = String(), on: Bool = False) -> Look:
     """A box of a diagram (a node, a state): the name, what it does under it."""
     var l = _look(s, None, 20, TEXT_ROW)

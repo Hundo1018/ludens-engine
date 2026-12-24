@@ -5,7 +5,7 @@
 #   <bar> <button> = what is different after it: values of state() and state().ui, "journal line", (ui.clicks), #end of the scene hash
 #
 # <bar>: tools, top, tabs, close, shapes; the status chip is `top status`, as its text changes. Other steps: `> command line`,
-# `scene x y` (a tap, CSS px), `size w h` (the window), `menu <row>`, `sheet_rows n` and `graph_rows n` (a row of that page),
+# `scene x y` (a tap, CSS px), `size w h` (the window), `menu <row>`, `row n` (of the page 事件表) and `graph_rows n` (of 節點圖),
 # `wait-pick` / `cancel-pick` (the browser's file window opens and stays / is closed).
 > deselect = sel 0, "deselect"
 close 關閉 = panel false, strip true, (close)
@@ -62,7 +62,7 @@ top 更多 = pop 4, (top 更多)
 menu 事件表 = panel true, strip false, sheet_open true, pop 0, (sheet)
 tools 事件 = undo true, redo false, sheet_mode 1, sheet_lines 1, "sheet_insert 0 event 0", (sheet add head)
 tools 動作 = sheet_mode 2, (rail 動作)
-sheet_rows 0 = sheet_mode 1, sheet_lines 2, "sheet_insert 1 do add score 1", (sheet add add score 1)
+row 0 = sheet_mode 1, sheet_lines 2, "sheet_insert 1 do add score 1", (sheet add add score 1)
 tools 條件 = sheet_mode 2, (rail 條件)
 tools 事件 = sheet_mode 1, (sheet back)
 tools 事件表 = sheet_mode 0, (rail 事件表)
@@ -87,8 +87,7 @@ tools 選取 = (rail 選取)
 top 更多 = pop 4, (top 更多)
 menu 對話 = panel true, strip false, sheet_open true, sheet_doc 1, pop 0, (dialogue)
 tools 對話 = sheet_mode 1, dialogue_lines 1, "dialogue_insert 0 === s1", (dialogue add head)
-sheet_rows 0 = text_wants true, (dialogue edit 0)
-tools 台詞 = sheet_mode 2, text_wants false, (rail 台詞)
+tools 台詞 = sheet_mode 2, (rail 台詞)
 tools 對話 = sheet_mode 1, (dialogue back)
 tools 選項 = sheet_mode 2, (rail 選項)
 tools 對話 = sheet_mode 1, (dialogue back)

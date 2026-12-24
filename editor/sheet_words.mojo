@@ -4,11 +4,6 @@
 The stored text stays what game/eventsheet.mojo and game/dialogue_text.mojo parse; these functions only say it. The caller
 replaces body references (`@3`) by names first. A line that is not understood is returned as it is, never hidden.
 Standard library only; tests/editor_sheet_words.mojo checks every condition and action of the two formats."""
-from editor.icon_lines import (
-    IC_ARROW, IC_BOX, IC_DOWNLOAD, IC_CLOCK, IC_COMMENT, IC_DELETE, IC_EVENT, IC_EYE, IC_KEYBOARD, IC_MAP,
-    IC_MOVE, IC_SLIDERS, IC_SOUND, IC_SPHERE, IC_STATE, IC_TRIGGER,
-)
-
 comptime TICKS_PER_SECOND = 60
 
 
@@ -115,43 +110,43 @@ def action_words(text: String) -> String:
     return text
 
 
-def line_icon(line: String) -> Int:
-    """The icon of a condition or an action line, with or without its `when` / `do`."""
+def line_icon(line: String) -> String:
+    """The icon of a condition or an action line, with or without its `when` / `do`, by its name in editor/web/icons.mjs."""
     var w = _words(line)
     if len(w) > 1 and (w[0] == "when" or w[0] == "do"):
         w = _words(_from(w, 1))
     var k = w[0] if len(w) > 0 else String()
     if k == "tick_mod":
-        return IC_CLOCK
+        return "clock"
     if k == "var" or k == "add" or k == "set":
-        return IC_SLIDERS
+        return "sliders"
     if k == "exists":
-        return IC_EYE
+        return "eye"
     if k == "below":
-        return IC_DOWNLOAD
+        return "download"
     if k == "on" or k == "emit":
-        return IC_EVENT
+        return "event"
     if k == "key" or k == "pressed":
-        return IC_KEYBOARD
+        return "keyboard"
     if k == "touching":
-        return IC_TRIGGER
+        return "trigger"
     if k == "in" or k == "enter" or k == "state":
-        return IC_STATE
+        return "state"
     if k == "velocity" or k == "impulse":
-        return IC_MOVE
+        return "move"
     if k == "remove":
-        return IC_DELETE
+        return "delete"
     if k == "spawn_box":
-        return IC_BOX
+        return "box"
     if k == "spawn_sphere":
-        return IC_SPHERE
+        return "sphere"
     if k == "sound":
-        return IC_SOUND
+        return "sound"
     if k == "scene":
-        return IC_MAP
+        return "map"
     if k == "->" or k == "go":
-        return IC_ARROW
-    return IC_COMMENT
+        return "arrow"
+    return "comment"
 
 
 def line_words(line: String) -> String:

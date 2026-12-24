@@ -24,6 +24,7 @@
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
 import { listParts } from './editor_panel_lists.mjs';
+import { sheetParts } from './editor_panel_sheets.mjs';
 
 const [chrome, base, outDir] = process.argv.slice(2);
 if (outDir) mkdirSync(outDir, { recursive: true });
@@ -110,6 +111,7 @@ async function bars() {
     let at = null; // where the tap goes; null for a step without one
     if (BARS.includes(verb)) at = await p.js(`(() => { const r = ${button(verb, what)}?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : false; })()`);
     else if (verb === 'menu') at = mid(was.ui.menu.find((m) => m[0] === what)[1]);
+    else if (verb === 'row') at = await p.js(`(() => { const r = [...document.querySelectorAll('.sheet .row > button')].filter((e) => e.getClientRects().length)[${what}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     else if (/_rows$/.test(verb)) at = mid(was.ui.rects[verb][what]);
     else if (verb === 'scene') at = rest.map(Number);
     else if (verb === 'size') await p.fit(...rest.map(Number));
@@ -565,12 +567,12 @@ async function tools() { // fingers on the bars
   check('fingers: a thumb presses what lies under its middle, in the whole window', thumbs.all === 43 * 94 && thumbs.stray.length === 0, `${thumbs.stray.length} of ${thumbs.all} went to another: ${thumbs.stray.slice(0, 3).join('; ')}`);
   // a text field is open: a tap on a button that is off ends the edit, as one beside it does
   const type = async (text) => { for (const c of text) for (const kind of ['keyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', { type: kind, key: c, code: `Key${c.toUpperCase()}`, windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0), ...(kind === 'keyDown' ? { text: c } : {}) }); await p.step(); } };
-  const spot = ([x, y, w, h]) => [(x + w / 2) / p.density, (y + h / 2) / p.density], wants = async () => (await p.state()).ui.text_wants;
+  const spot = ([x, y, w, h]) => [(x + w / 2) / p.density, (y + h / 2) / p.density], wants = () => p.js(`document.activeElement.tagName === 'INPUT'`);
   await p.js(`game.pageLine('press more')`);
   await p.step(3);
   await p.tapAt(...spot((await p.state()).ui.menu.find((m) => m[0] === '對話')[1]));
   await p.tapAt(...await at('tools', '對話')); // a new section
-  const field = spot((await p.state()).ui.rects.sheet_rows[0]), edits = [];
+  const field = await p.js(`(() => { const r = document.querySelector('.sheet .title input').getBoundingClientRect(); return [r.right - 20, r.y + r.height / 2]; })()`), edits = [];
   for (const text of ['kk', 'm']) {
     await p.tapAt(...field);
     edits.push(await wants());
@@ -883,7 +885,8 @@ async function broken() {
   }
 }
 
-const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }) };
+const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
+  ...sheetParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 await Promise.all(Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)).map(([name, run]) => run().catch((e) => check(`${name}: ${e.message}`, false))));
 console.log(`editor_panel_check: ${failed} failed`);
 process.exit(failed ? 1 : 0);

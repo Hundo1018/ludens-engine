@@ -1,7 +1,6 @@
 """Event sheet and dialogue lines as sentences (editor/sheet_words.mojo, #10): every condition and action of
 game/eventsheet.mojo, the dialogue lines, and lines nobody understands, which come back as they are.
 `pixi run -e wasm test-editor`."""
-from editor.icon_lines import IC_COMMENT
 from editor.sheet_words import action_words, condition_words, dialogue_words, event_actions, event_conditions, event_rows, line_icon, line_kind, line_words, op_text, template_name
 
 
@@ -35,7 +34,7 @@ def main() raises:
     var says = List[String]()
     for t in conds:
         says.append(condition_words(t))
-        c.ok(line_icon("when " + t) != IC_COMMENT, "an icon for `when " + t + "`")
+        c.ok(line_icon("when " + t) != "comment", "an icon for `when " + t + "`")
         c.ok(template_name(t) != t and template_name(t) != condition_words(t), "a name for the kind of `when " + t + "`: " + template_name(t))
     pairs(c, "conditions", says, ["每一幀", "每 0.5 秒", "每 5 秒", "每 7 幀", "hp ≦ 20", "@3 還在", "@3 低於高度 -2", "收到訊號 boom",
                                   "按住 Space", "按下 KeyJ", "@1 碰到 @2", "boss 在狀態 angry"])
@@ -44,7 +43,7 @@ def main() raises:
     says = List[String]()
     for t in acts:
         says.append(action_words(t))
-        c.ok(line_icon("do " + t) != IC_COMMENT, "an icon for `do " + t + "`")
+        c.ok(line_icon("do " + t) != "comment", "an icon for `do " + t + "`")
     pairs(c, "actions", says, ["score 加 1", "hp 減 5", "設定 hp = 30", "設定 @1 的速度 (0, 5, 0)", "推 @1 (1, 2, 3)", "移除 @4", "送出訊號 boom",
                                "產生方塊 b 在 (0, 5, 0)", "產生球 s 在 (1, 2, 3)", "播放音效 3", "換到場景 next", "boss 切到狀態 angry"])
     # not understood: never hidden
