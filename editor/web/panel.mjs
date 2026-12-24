@@ -99,10 +99,11 @@ export function mountPanel({ game, canvas }) {
     const list = make("div", "list", parent);
     let panned = false; // the browser took the last finger on it for scrolling
     let moved = -Infinity; // when it last moved for that; -Infinity: it has come to rest
-    stops.set(list, () => { const glides = performance.now() - moved < 500; panned = false; moved = -Infinity; return glides; });
+    let rested = -Infinity; // when the page heard that it had. A busy page hears this first and then of a finger that came earlier
+    stops.set(list, (at) => { const glides = at - moved < 500 || at < rested; panned = false; moved = rested = -Infinity; return glides; });
     list.addEventListener("pointercancel", () => { panned = true; });
     list.addEventListener("scroll", () => { if (panned) moved = performance.now(); });
-    list.addEventListener("scrollend", () => { moved = -Infinity; });
+    list.addEventListener("scrollend", () => { if (moved > 0) rested = performance.now(); moved = -Infinity; });
     list.addEventListener("pointermove", (e) => {
       const f = pulls.get(e.pointerId);
       if (!f || !away.size || !(f.on ||= Math.abs(e.clientY - f.y) > 8 * ui.dp)) return;
@@ -126,7 +127,7 @@ export function mountPanel({ game, canvas }) {
   root.addEventListener("pointerdown", (e) => {
     drop(e.pointerId); // the page may not have seen how an earlier press of the mouse ended
     const at = document.elementFromPoint(e.clientX, e.clientY); // under its middle; `target` is the button nearest to a thumb
-    const b = at?.closest("button"), stopped = stops.get(at?.closest(".list"))?.();
+    const b = at?.closest("button"), stopped = stops.get(at?.closest(".list"))?.(e.timeStamp); // when the finger touched the screen
     if (!b || b.disabled || e.button !== 0 || stopped) return;
     b.setPointerCapture(e.pointerId); // a mouse that lifts elsewhere ends here too
     held.set(e.pointerId, { b, y: e.clientY });
