@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.InputDevice;
@@ -99,6 +100,14 @@ public class MainActivity extends GameActivity {
         services = new Services(this, MainActivity::nativeSvc);
         pickers = new Pickers(this, MainActivity::nativeSvc);
         super.onCreate(state);
+        // Android 12+: take the splash screen's exit over and drop it at once. Left to the system, the exit animation moves
+        // this window under a layer of its own; on a slow start (seen on the API 35 emulator) the window stayed under it
+        // after the layer had left the screen: a black, untouchable game until it was left and opened again (#439).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            getSplashScreen().setOnExitAnimationListener(splash -> {
+                splash.remove();
+                Log.i("ludens", "splash screen removed");
+            });
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // the IME's inset is reported (nativeKeyboard) and the game moves its text field; the window itself stays put
