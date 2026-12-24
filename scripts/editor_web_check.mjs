@@ -219,12 +219,12 @@ if (touchScript) {
     if (!hit) { problems.push(`menu: no item ${label} in ${JSON.stringify(st.ui.menu.map((m) => m[0]))}`); return st; }
     return tap(...mid(hit[1]));
   };
-  // a control of the 屬性 tab, which the page draws (editor/web/panel.mjs), brought into the list's view and tapped
-  const PLUS = '.bar .now + .sq', CELL = '.list button.cell';
+  // a control of the panel's page that the page itself draws (editor/web/panel.mjs), brought into the list's view and tapped
+  const MINUS = '.bar .sq', PLUS = '.bar .now + .sq', CELL = '.list button.cell';
   const press = async (css, nth = 0) => {
-    const at = await js(`(() => { const e = document.querySelectorAll('.props ${css}')[${nth}]; e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
+    const at = await js(`(() => { const e = [...document.querySelectorAll('.page:not([hidden]) ${css}')].filter((e) => e.getClientRects().length)[${nth}]; e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
     if (at) return tap(...at);
-    problems.push(`屬性: no ${css} number ${nth} on the page`);
+    problems.push(`panel: no ${css} number ${nth} on its page`);
     return state();
   };
   const emptyOf = (st) => [st.ui.rects.panel[0] + st.ui.rects.panel[2] / 2, 375]; // below a short page's last row
@@ -421,20 +421,20 @@ if (touchScript) {
   if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
   if (!c.ui.strip) problems.push('assets: the strip is not shown');
   else c = await tap(...mid(c.ui.rects.strip[5])); // 匯入
-  if (!(await settle(`window.game.state().ui.assets.length === 1 && window.game.state().ui.rects.asset_buttons.length >= 7`))) problems.push('assets: 匯入 imported nothing or its page is not drawn');
+  if (!(await settle(`window.game.state().ui.assets.length === 1 && document.querySelector('.asset:not([hidden]) h2')?.textContent === 'hero.glb'`))) problems.push('assets: 匯入 imported nothing or its page is not up');
   c = await state();
   const imported = c.ui.assets[0] ?? {};
   if (imported.path !== 'assets/hero.glb' || !imported.ok || c.ui.asset_open !== 'assets/hero.glb' || !c.journal.some((l) => l.startsWith('asset_import assets/hero.glb ')))
     problems.push(`assets: after 匯入: ${JSON.stringify(c.ui.assets)}, open ${c.ui.asset_open}, last line ${c.journal.slice(-1)}`);
   await shot('assets');
-  c = await tap(...mid(c.ui.rects.asset_buttons[5])); // 返回, 移除, 碰撞面數, 平滑角度, 預設, -, +: - on the value chosen at first, 碰撞面數
-  await settle(`window.game.state().ui.assets[0]?.settings !== '' && window.game.state().ui.rects.asset_buttons.length >= 7`);
+  c = await press(MINUS); // on the value chosen at first, 碰撞面數
+  await settle(`(window.game.state().ui.assets[0]?.settings ?? '') !== '' && window.game.state().ui.assets[0].ok`);
   c = await state();
   const tuned = c.ui.assets[0] ?? {};
   if (tuned.settings !== 'simplify_tris = 90\n' || !tuned.ok || tuned.artifact === imported.artifact) problems.push(`assets: - on 碰撞面數: ${JSON.stringify(tuned)}`);
   const pageView = c.ui.view;
   writeFileSync(`${prefix}_assets.json`, JSON.stringify({ imported, tuned, view: pageView }, null, 1));
-  c = await tap(...mid(c.ui.rects.asset_buttons[1])); // 移除
+  c = await press('[aria-label="移除"]');
   await settle(`window.game.state().ui.assets.length === 0`);
   c = await state();
   if (c.ui.assets.length || c.journal[c.journal.length - 1] !== 'asset_remove assets/hero.glb') problems.push(`assets: 移除: ${JSON.stringify(c.ui.assets)}, last line ${c.journal.slice(-1)}`);
@@ -528,57 +528,54 @@ if (touchScript) {
   console.log(`text: ${JSON.stringify(nameSet)}`);
   c = await tap(...mid(c.ui.rects.close));
   // step 10c-1: the event sheet page from 更多 > 事件表: an event, a condition picked from the list, the
-  // condition's line edited with the system keyboard. Three journal lines, replayed natively like the rest.
+  // condition's line edited in its field. Three journal lines, replayed natively like the rest.
   c = await more('事件表');
   if (!(await settle(`window.game.state().ui.sheet_open === true`))) problems.push('sheet: 事件表 did not open the page');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 事件
+  c = await tap(...mid(c.ui.rects.rail[1])); // 事件
   if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('sheet: 事件 did not open the new event');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[1])); // 刪除, 條件, 動作, 返回
-  c = await tap(...mid(c.ui.rects.sheet_rows[0])); // tick_mod 30
+  c = await tap(...mid(c.ui.rects.rail[1])); // 條件
+  c = await press('.row > button'); // tick_mod 30
   if (!(await settle(`window.game.state().ui.sheet_lines === 2`))) problems.push('sheet: the condition was not added');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_rows[1])); // the condition (row 0 is the heading): its value and its buttons open under it
-  c = await tap(...mid(c.ui.rects.sheet_fields[0]));
-  if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('sheet: a tap on the line did not ask for the keyboard');
+  c = await press('.row > button'); // the condition: its value and its buttons open under it
+  c = await press('.parts .cell');
+  if (!(await settle(`document.activeElement.tagName === 'INPUT'`))) problems.push('sheet: a tap on the line opened no field');
   await send('Input.insertText', { text: '0' });
   await step();
   c = await tap(...emptyOf(c)); // elsewhere: the edit ends
-  if (!(await settle(`window.game.state().ui.text_wants === false`))) problems.push('sheet: leaving the line did not close the keyboard');
+  if (!(await settle(`document.activeElement.tagName !== 'INPUT'`))) problems.push('sheet: leaving the line did not close the field');
   c = await state();
   const sheetLines = c.journal.filter((l) => l.startsWith('sheet_'));
   if (JSON.stringify(sheetLines) !== JSON.stringify(['sheet_insert 0 event 0', 'sheet_insert 1 when tick_mod 30', 'sheet_replace 1 when tick_mod 300']))
     problems.push(`sheet: journal ${JSON.stringify(sheetLines)}`);
-  if (!c.ui.rects.sheet_buttons.every((r) => r[3] >= 55 * c.ui.k) || !c.ui.rects.sheet_rows.every((r) => r[3] >= 55 * c.ui.k))
-    problems.push('sheet: a row or button is shorter than 55 dp');
   await shot('sheet');
   console.log(`sheet: ${JSON.stringify(sheetLines)}`);
   c = await tap(...mid(c.ui.rects.close));
   // step 10c-2: the dialogue page (更多 > 對話): a section, a line picked from the list, the line edited
-  // with the system keyboard.
+  // in its field.
   c = await more('對話');
   if (!(await settle(`window.game.state().ui.sheet_open === true && window.game.state().ui.sheet_doc === 1`))) problems.push('dialogue: 對話 did not open the page');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[0])); // 對話
+  c = await tap(...mid(c.ui.rects.rail[1])); // 對話
   if (!(await settle(`window.game.state().ui.sheet_mode === 1`))) problems.push('dialogue: 對話 did not open the new section');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_buttons[1])); // 刪除, 台詞, 選項, 動作, 返回
-  c = await tap(...mid(c.ui.rects.sheet_rows[0])); // narrator: ...
+  c = await tap(...mid(c.ui.rects.rail[1])); // 台詞
+  c = await press('.row > button'); // narrator: ...
   if (!(await settle(`window.game.state().ui.dialogue_lines === 2`))) problems.push('dialogue: the line was not added');
   c = await state();
-  c = await tap(...mid(c.ui.rects.sheet_rows[1])); // the line: who speaks and the words open under it
-  c = await tap(...mid(c.ui.rects.sheet_fields[1]));
-  if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('dialogue: a tap on the line did not ask for the keyboard');
+  c = await press('.row > button'); // the line: who speaks and the words open under it
+  c = await press('.parts .cell', 1);
+  if (!(await settle(`document.activeElement.tagName === 'INPUT'`))) problems.push('dialogue: a tap on the line opened no field');
   await send('Input.insertText', { text: ' Hello.' });
   await step();
   c = await tap(...emptyOf(c)); // elsewhere: the edit ends
-  if (!(await settle(`window.game.state().ui.text_wants === false`))) problems.push('dialogue: leaving the line did not close the keyboard');
+  if (!(await settle(`document.activeElement.tagName !== 'INPUT'`))) problems.push('dialogue: leaving the line did not close the field');
   c = await state();
   const dialogueLines = c.journal.filter((l) => l.startsWith('dialogue_'));
   if (JSON.stringify(dialogueLines) !== JSON.stringify(['dialogue_insert 0 === s1', 'dialogue_insert 1 narrator: ...', 'dialogue_replace 1 narrator: ... Hello.']))
     problems.push(`dialogue: journal ${JSON.stringify(dialogueLines)}`);
-  if (!c.ui.rects.sheet_buttons.every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k)) problems.push('dialogue: a button is smaller than 55 dp');
   await shot('dialogue');
   console.log(`dialogue: ${JSON.stringify(dialogueLines)}`);
   c = await tap(...mid(c.ui.rects.close));

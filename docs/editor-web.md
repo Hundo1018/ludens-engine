@@ -39,23 +39,30 @@ An editor panel is HTML over the canvas, in `editor/web/`. The module draws the 
 2026-12-23, after both versions of the 屬性 tab had been tried on a phone: a change of a panel's look shows after a reload
 (0.1 s measured) instead of a build (3 to 5 minutes), and the browser does the text layout, the scrolling and the clipping
 that `ui/` has to write itself. HTML now: the bars of buttons (the tools, the top row, the shapes, the panel's tabs and its
-close button) and the 屬性 tab. The menus, the timeline and the other pages are still drawn by the module with `ui/`; they
-move one page per pull request, and the same pull request deletes the module's version. A new panel is written in HTML.
-`ui/` stays what games draw their HUD with.
+close button) and the panel's tabs: 屬性, 物件, and 素材 with the page of one asset. The menus, the timeline and the other
+pages are still drawn by the module with `ui/`; they move one page per pull request, and the same pull request deletes the
+module's version. A new panel is written in HTML. `ui/` stays what games draw their HUD with.
 
 | File | What |
 |---|---|
 | `editor/bars.mojo` | the bars as data: each button's id, name, icon, place and tone, whether it is chosen, whether it is off |
+| `editor/lists.mojo`, `editor/asset_view.mojo` | 物件 and 素材 as data: their rows, and which of them the page has; one asset's page |
+| `editor/sheet_page.mojo`, `editor/line_ids.mojo` | 事件表, 狀態機 and 對話 as data, and a number for each line that it keeps while others come and go |
 | `editor/web/panel.mjs` | the layer over the canvas: asks the module, tells a press from a scroll, moves the lists |
-| `editor/web/bars.mjs`, `editor/web/props.mjs` | the bars, the 屬性 tab |
+| `editor/web/bars.mjs`, `editor/web/props.mjs`, `editor/web/lists.mjs`, `editor/web/asset.mjs` | the bars, 屬性, 物件 and 素材, one asset's page |
+| `editor/web/sheet.mjs`, `editor/web/board.mjs` | 事件表, 狀態機 and 對話; a machine's states and transitions as a picture |
+| `editor/web/rows.mjs` | a long list: the page has only the rows near those on screen |
+| `editor/web/controls.mjs` | what the pages are made of: buttons with an icon, cells with a value, the bar with − and ＋, a text field |
 | `editor/web/icons.mjs` | the icons; `scripts/assets/make_editor_icons.py` writes it together with `editor/icons.mojo` |
 | `editor/web/panel.css` | the look of all of them |
 
 - Module to page: `GameMode.page_panel()` returns what is on the screen as JSON (`app_page_panel`, `game.pagePanel()`): dp and
-  text scale, a menu lying over it (`cover`), the bars (`EditorMode.bars`), and while the 屬性 tab shows a selection its
-  rectangle, each field's lowest and highest value with its limits, and the material (`props`). Rectangles are canvas pixels.
-  "" means there is nothing to draw. The page asks once a frame and touches the DOM only when the text changed. The text does
-  not grow with the selection: 3267 bytes in 1.7 ms with 9922 bodies selected (native build).
+  text scale, a menu lying over it (`cover`), the bars (`EditorMode.bars`), and the page of the panel that is up (`page`,
+  which `is` one of `props`, `entities`, `assets`, `asset`, `sheet`): its rectangle, and for 屬性 each field's lowest and highest value
+  with its limits and the material, for the lists some of their rows, for one asset its values, its report and the points of
+  its two views. Rectangles are canvas pixels. "" means there is nothing to draw. The page asks once a frame and touches the
+  DOM only when the text changed. The text does not grow with the scene: 3460 bytes in 1.6 ms for 屬性 with 9922 bodies
+  selected, 4251 bytes in 0.09 ms for 物件 with 10,007 bodies (native build).
 - Page to module: lines, through `game.pageLine(line)` (`app_page_line`, `GameMode.page_line`). The 屬性 tab sends the ones
   the command line takes (`nudge_body x 0.50`, `set_body static 1`, `material_set mat1 color 0.90 0.80 0.80`). The editor
   queues them as it queues a tap on a control it draws, so undo, the journal and the command line see every change. A button
@@ -68,7 +75,21 @@ move one page per pull request, and the same pull request deletes the module's v
   (`EditorMode.step_input`), so that the bars, which the page reads after it, and what the module draws never show two
   different pages. A finger that was already down when the page changed does nothing until it is lifted: it may rest on a row
   of the module's page while another finger presses a button of the bars. The same when 復原 or another line changes the
-  scene meanwhile: rows may have moved under it.
+  scene meanwhile: rows may have moved under it. And on the page: a finger on a button whose page goes away, or that a menu
+  comes over, presses nothing when it lifts, even if the button is back by then.
+- A row of a list is a button like any other: it sends `press entity 396` or `press asset assets/crate.glb`, the body's
+  handle or the asset's path and never its place in the list. Two more lines change only what the page gets, so they are not
+  journaled: `search <text>` from the field over 物件, and `view entities 120 60`, the 60 rows from the 120th.
+- A long list is as high as all its rows, and the browser scrolls it, but the page has at most 60 of them: those in view and
+  more of the others where the list is going. When a fifth of these is used up it asks for others (`view`), and has them
+  before the next picture. When the module wants a row in view (the body selected last, the top after a search) it says
+  which, and the page scrolls. An asset's page starts at its top each time it is opened, by its row or by an import (`opens`
+  goes up), and stays where it was while another tab is up. A slow phone that is flicked hard can be ahead of its rows for
+  one picture; it then shows the lines between them (seen in 17 to 24 of some 230 pictures with the CPU slowed 4 times and
+  10,007 rows).
+- The search field is the browser's own: it opens the phone's keyboard, has a cursor and takes any input method. Its keys go
+  no further, so Ctrl+Z there takes back letters. What an input method has not finished (ㄑㄧㄡ, qiu) looks for nothing yet,
+  and a tap elsewhere drops it and does what it always does.
 - The page keeps no editor state. What it keeps is what a tap means there: which value is chosen, the step size, which
   values are pinned while playing.
 - What the module draws over these parts shows through them: a menu, and of the shell the console at the top of the window
@@ -78,28 +99,38 @@ move one page per pull request, and the same pull request deletes the module's v
 - A finger presses what lies under its middle. Chrome gives a thumb to the nearest element that takes clicks, so `panel.mjs`
   asks the page what is there, and gives the canvas a click listener: without one 609 of 9165 thumbs over the window went to
   a button though they were on the scene beside it. A button that is off lets the finger through to what is behind it.
-- The browser scrolls the list. A press counts when the finger lifts on the button it went down on, so a thumb may roll and
-  another finger may be down; a finger that stops the list after a flick presses nothing. While one finger turns the camera
-  the browser scrolls for no other, so `panel.mjs` moves the list itself. The other way round nothing can be done: while a
-  finger scrolls the list, the page is told of no other finger until it lifts.
+- The browser scrolls the list. A press counts when the finger lifts on the button it went down on, so a thumb may roll
+  and another finger may be down; a finger that stops the list after a flick presses nothing. With a mouse a list has a
+  scroll bar: 6 dp wide in Chrome, the browser's thin one in Firefox, which has no way to set its width (the checks run
+  in Chrome only). While one finger turns the camera the browser scrolls for no other, so `panel.mjs` moves the list
+  itself. The other way round nothing can be done: while a finger scrolls the list, the page is told of no other finger
+  until it lifts.
 - `scripts/build_web.py --editor` puts every file of `editor/web/` into the page. When a script or the style sheet does not
   load, the start screen says so. A shell without a page (Android, `docs/native-shell.md`) shows the scene without the bars and
-  the 屬性 tab: the editor is used in a browser.
+  the panel's pages: the editor is used in a browser.
 
 Corners, gaps, colours and texts follow the module's own pages (`editor/skin.mojo`; README "Editor module").
 
-`scripts/editor_panel_check.mjs` plays taps recorded from the module's own versions with real touches in headless Chrome:
-132 steps over the buttons of the bars with what each one changed (`tests/data/editor_bars_taps.txt`), and 116 taps in the
-屬性 tab with the 66 lines they send (`tests/data/editor_props_taps.txt`; the scene hash after each is compared with a page
-that got only the lines). It measures every control at six window sizes, and again with larger text, with a font of wide
-digits (each phone has its own), with the tools at the right and beside a camera cut-out (at least 48 dp, none cut, none on
-another), and checks the shape rules (corners only on buttons that stand alone, no sentences). It flicks and stops the list,
-puts a thumb on 4042 places of the window, uses two fingers at once, a mouse, the console, the frame times and photo mode,
-counts how often the bars change when a page opens (once), taps 4200 times in one session, and fails when these parts cost
-over 0.5 ms of CPU per frame, with 413 bodies selected (0.22 ms measured) or while playing (0.15 ms). It counts the cost once
-the browser has optimized the module, which takes a few seconds; before that a frame costs 3.5 times as much. It takes about
-a minute and runs in `build-pages --check`; its first lines list the parts. In `tests/editor_layout.mojo` `bars_module` holds
-which buttons there are in each state and what a press on each does, and `walk_module` presses 6000 buttons and rows at
-random, compares each frame with the next, and now and then lifts a finger that rested on a row meanwhile.
+`scripts/editor_panel_check.mjs` plays taps recorded from the module's own versions with real touches in headless Chrome: 132
+steps over the buttons of the bars with what each one changed (`tests/data/editor_bars_taps.txt`), 116 taps in the 屬性 tab
+with the 66 lines they send (`tests/data/editor_props_taps.txt`; the scene hash after each is compared with a page that got
+only the lines), and 86 steps in 物件 and 素材 with their lines, the selection and the scene hash after each
+(`tests/data/editor_lists_taps.txt`), and 339 steps in 事件表, 狀態機 and 對話 (`tests/data/editor_sheet_taps.txt`). It measures every control in 19 windows (at least 48 dp, none cut, none on another):
+six sizes, and again with larger text, with a font of wide digits (each phone has its own), with the tools at the right,
+beside a camera cut-out and with a mouse. In each it looks at 19 states of the lists and of an asset's page and at 18 of the sheet's, compares names,
+icons, colours and the points of the two views with what the module says, and checks the shape rules (corners only on buttons
+that stand alone, no sentences). In a list of 10,007 bodies it jumps 40 times and flicks 8 times, and no row may be missing
+in any frame; in the search field it types, with an input method too, and no key may reach the module. It flicks and stops
+the lists, puts a thumb on 4042 places of the window, uses two fingers at once, a mouse, the console, the frame times and
+photo mode, counts how often the bars change when a page opens (once), taps 4200 times in one session, and fails when these
+parts cost over 0.5 ms of CPU per frame, with 413 bodies selected (0.24 ms measured), with 10,007 bodies in 物件 (0.19 ms) or
+while playing (0.20 ms). On a slower machine the limit is as much higher as a fixed piece of work takes longer there (CI runs
+on machines up to 1.7 times slower). It counts the cost once the browser has optimized the module, which takes a few seconds; before that
+a frame costs 3.5 times as much. It takes 75 seconds and runs in `build-pages --check`; its first lines and those of
+`scripts/editor_panel_lists.mjs` and `scripts/editor_panel_sheets.mjs` list the parts. In `tests/editor_layout.mojo` `bars_module` holds which buttons there are in
+each state and what a press on each does, and `walk_module` presses 6000 buttons and rows at random, compares each frame with
+the next, and now and then lifts a finger that rested on a row meanwhile; `tests/editor_lists.mojo` compares the rows sent
+with a walk over every body and asset through 4400 random changes, and `tests/editor_sheet_page.mojo` the numbers of the
+sheet's lines with where they went through 20,000 random edits.
 
 A change in `editor/web/` needs no build: copy the file to `build/editor-web/` (or serve it from there) and reload.
