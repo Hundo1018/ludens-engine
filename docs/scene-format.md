@@ -502,7 +502,7 @@ Recovery:
 
 ## 12. Reactive behaviour: three layers, three decisions
 
-What ludens-core already has: `ecs/reactive_backend.mojo` delivers an `ObsEvent` (`EV_ADD`, `EV_SET`, `EV_REMOVE`)
+What ludens-core already has: `ecs/reactive_backend.mojo` delivers an `ObsEvent` (a `ComponentEvent`: `added`, `written`, `removed`)
 to each registered observer at the mutation site (`observe1` / `observe2`), in mutation order, bit-identical on
 replay; `ecs/world.mojo` has change detection (`track_changes`, `changed[C](since)`). The cost is measured in
 ludens-core's `BENCHMARK_REPORT.md`: about 85 to 90 ns per update on the reactive backend, 47 ns on the sparse set,
