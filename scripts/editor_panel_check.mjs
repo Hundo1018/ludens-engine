@@ -1,5 +1,5 @@
-// The parts of the editor that the page draws in HTML (editor/web/panel.mjs, docs/editor-web.md): the bars and the 屬性 tab.
-// Used with real touches and keys in headless Chrome on the hall of 413 bodies.
+// The parts of the editor that the page draws in HTML (editor/web/panel.mjs, docs/editor-web.md): the bars, and the 屬性,
+// 物件 and 素材 tabs. Used with real touches and keys in headless Chrome on the hall of 413 bodies.
 //
 //   node scripts/editor_panel_check.mjs <chrome> <base url of build/editor-web> [<out-dir for pictures>]
 //
@@ -20,8 +20,10 @@
 //   mouse   the same page on a computer: what it lights, what counts as a click, the scroll bar, the shell's own screens over
 //           the panel (console, photo mode, licences, consent), what a screen reader is told, forced colours
 //   broken  a script or style sheet of the panel that does not load: the page says so
-import { mkdirSync, readFileSync } from 'node:fs';
+// 物件 and 素材: lists, rows, typing, held, told and fits, in editor_panel_lists.mjs
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
+import { listParts } from './editor_panel_lists.mjs';
 
 const [chrome, base, outDir] = process.argv.slice(2);
 if (outDir) mkdirSync(outDir, { recursive: true });
@@ -40,9 +42,9 @@ const find = (name) => (CELLS.includes(name) ? `[...document.querySelectorAll('.
 
 const BODY = [378, 262]; // where body 396 is, in a window of 844 x 390
 
-/** The hall with the 屬性 tab up on body 396; `query` adds to the address. */
-async function open({ query = '', ...size } = {}) {
-  const p = await openPage({ chrome, url: `${base}/index.html?offscreen&manual&nomusic&scenefile=hall.scene${query}`, density: 2, draw: false, ...size });
+/** The hall with the 屬性 tab up on body 396; `query` adds to the address, `scene` is a file that starts with the hall's bodies. */
+async function open({ query = '', scene = 'hall.scene', ...size } = {}) {
+  const p = await openPage({ chrome, url: `${base}/index.html?offscreen&manual&nomusic&scenefile=${scene}${query}`, density: 2, draw: false, ...size });
   for (let i = 0; i < 100 && (await p.state()).bodies.length < 400; i++) { await p.step(); await p.sleep(50); }
   await p.line('deselect 396');
   await p.tap(...BODY); // opens the tab
@@ -86,9 +88,10 @@ async function taps() {
 const BARS = ['tools', 'top', 'tabs', 'close', 'shapes'];
 const KEYS = ['tool', 'asset', 'panel', 'tab', 'mirror', 'strip', 'strip_hidden', 'frozen', 'filter_open', 'heat_open', 'help_open', 'merge_open', 'graph_open', 'sheet_open', 'table_open',
   'check_open', 'table_mode', 'sheet_mode', 'sheet_doc', 'sheet_lines', 'dialogue_lines', 'graph_mode', 'graph_nodes', 'graph_edges', 'text_wants', 'pop']; // of state().ui
-/** What a step changed, as tests/data/editor_bars_taps.txt writes it; `a`, `b`: state() before and after. */
-function changes(a, b) {
-  const values = (s) => ({ playing: s.playing, undo: s.can_undo, redo: s.can_redo, sel: s.selection.length, ...Object.fromEntries(KEYS.map((k) => [k, s.ui[k]])) });
+/** What a step changed, as tests/data/editor_bars_taps.txt writes it; `a`, `b`: state() before and after. `more`: other values of
+ *  a state, beside these or in place of them. */
+function changes(a, b, more = () => ({})) {
+  const values = (s) => ({ playing: s.playing, undo: s.can_undo, redo: s.can_redo, sel: s.selection.length, ...Object.fromEntries(KEYS.map((k) => [k, s.ui[k]])), ...more(s) });
   const was = values(a), is = values(b), lines = (s) => s.journal.filter((l) => !/^tick /.test(l)), out = Object.keys(is).filter((k) => was[k] !== is[k]).map((k) => `${k} ${is[k]}`);
   out.push(...lines(b).slice(lines(a).length).map((l) => `"${l}"`));
   if (JSON.stringify(a.ui.clicks) !== JSON.stringify(b.ui.clicks)) out.push(`(${b.ui.clicks.at(-1)})`);
@@ -222,9 +225,22 @@ const BARS_LAYOUT = `(() => {
   return out;
 })()`;
 
-async function sizes() {
-  const run = async (label, { mirror, safe = [0, 0, 0, 0], list, ...page }) => {
-    const p = await open({ ...page, query: `${page.query ?? ''}&safe=${safe}` });
+// The windows that the panel is looked at in: how a message begins, what differs, the sizes
+const WIDE = '.panel { font-family: "DejaVu Sans", monospace !important; }';
+const WINDOWS = [
+  ['', {}, [[844, 390], [915, 412], [800, 360], [800, 280], [568, 320], [1280, 720]]],
+  ['tools at the right, ', { mirror: true }, [[844, 390], [568, 320]]],
+  ['a camera cut-out at both sides, ', { safe: [47, 0, 47, 21] }, [[844, 390], [780, 360]]],
+  ['text at 130 %, ', { query: '&textscale=1.3' }, [[844, 390], [568, 320]]],
+  ['text at 200 %, ', { query: '&textscale=2' }, [[844, 390], [915, 412], [800, 360]]],
+  ['a font with wide digits, ', { style: WIDE, query: '&textscale=1.3', density: 1 }, [[844, 390], [568, 320]]],
+  ['a mouse, ', { mouse: true }, [[844, 390], [1280, 720]]],
+];
+
+/** `look(p, label, w, h, safe)` in each of them; `more`: what else the pages are opened with. */
+async function eachWindow(part, look, more = {}) {
+  for (const [label, { mirror, safe = [0, 0, 0, 0], ...page }, list] of WINDOWS) {
+    const p = await open({ ...page, ...more, query: `${page.query ?? ''}&safe=${safe}` });
     if (mirror) { // 更多 > 工具列放右邊
       const s = await p.state(), m = s.ui.rects.top[3];
       await p.tapAt((m[0] + m[2] / 2) / p.density, (m[1] + m[3] / 2) / p.density);
@@ -233,72 +249,72 @@ async function sizes() {
     }
     for (const [w, h] of list) {
       await p.fit(w, h);
-      const wrong = [];
-      const look = async (what, cutOk = 'none-of-them') => { await p.step(3); for (const t of await p.js(LAYOUT.replace('CUT_OK', JSON.stringify(cutOk)))) wrong.push(`${what}: ${t}`); };
-      await p.line('select 396');
-      await look('one body');
-      wrong.push(...await p.js(SHAPE));
-      await p.line('select 395');
-      await look('a static body');
-      for (const h2 of [396, 397, 398]) await p.line(`select ${h2} add`);
-      await look('four bodies');
-      await p.line('select 396');
-      await p.line('move_body 396 -1234.56 1234.56 -999.99');
-      await p.line('material_new a-material-name-of-32-letters_ok pbr selection');
-      await look('far away, a material name of 32 letters', '.use b');
-      await p.line('material_new stone_floor_dark_wet pbr selection');
-      await look('a material name of 20 letters');
-      await p.line('undo');
-      await p.line('undo');
-      await p.line('undo');
-      await p.line('play');
-      await p.tap('y');
-      await look('playing');
-      await p.line('stop');
-      check(`sizes: ${label}${w} x ${h}`, wrong.length === 0, wrong.slice(0, 6).join('; '));
-      // the bars, in every state that has other buttons
-      const odd = [];
-      let count = 0;
-      const bars = async (what, ...lines) => {
-        for (const l of lines) { await p.js(`game.pageLine(${JSON.stringify(l)})`); await p.step(3); }
-        for (const t of await p.js(BARS_LAYOUT.replace('SAFE', JSON.stringify(safe)))) odd.push(`${what}: ${t}`);
-        count++;
-      };
-      await bars('屬性', 'select 396');
-      await bars('顯示與鎖定', 'press filter');
-      await bars('問題', 'press checks');
-      await bars('playing with a panel', 'press play');
-      await bars('playing, frozen', 'press close', 'press pause');
-      await bars('the scene alone', 'press stop', 'deselect');
-      await bars('畫筆', 'press box');
-      await bars('something to undo and a problem', 'press select', 'add_box 0 9 0 0.5 0.5 0.5 1', 'sheet_insert 0 event 0', 'sheet_insert 1 do remove @9999');
-      for (const page of ['事件表', '對話', '節點圖', '資料表']) {
-        await p.js(`game.pageLine('press more')`);
-        await p.step(3);
-        const { ui } = await p.state(), item = ui.menu.find((r) => r[0] === page)?.[1] ?? [0, 0, 0, 0];
-        await p.tapAt((item[0] + item[2] / 2) / p.density, (item[1] + item[3] / 2) / p.density);
-        await bars(page);
-        await bars(`${page}, playing`, 'press play');
-        await bars(`${page}, stopped`, 'press stop');
-      }
-      await p.line('undo');
-      await p.line('undo');
-      await p.line('undo');
-      await bars('back to the scene', 'press close');
-      await p.fit(844, 390);
-      await p.tapAt(...BODY); // 屬性 opens again, for the next size
-      await p.step(3);
-      check(`sizes: ${label}${w} x ${h}, the bars in ${count} states`, odd.length === 0, odd.slice(0, 6).join('; '));
-      if (outDir) { await p.line('select 396'); await p.step(3); await p.shot(`${outDir}/panel_${label.replace(/\W+/g, '_')}${w}x${h}.png`); }
+      await look(p, label, w, h, safe);
     }
-    done(`sizes ${label}`, p);
-  };
-  await run('', { list: [[844, 390], [915, 412], [800, 360], [800, 280], [568, 320], [1280, 720]] });
-  await run('tools at the right, ', { mirror: true, list: [[844, 390], [568, 320]] });
-  await run('a camera cut-out at both sides, ', { safe: [47, 0, 47, 21], list: [[844, 390], [780, 360]] });
-  await run('text at 130 %, ', { query: '&textscale=1.3', list: [[844, 390], [568, 320]] });
-  await run('text at 200 %, ', { query: '&textscale=2', list: [[844, 390]] });
-  await run('a font with wide digits, ', { style: '.panel { font-family: "DejaVu Sans", monospace !important; }', query: '&textscale=1.3', density: 1, list: [[844, 390], [568, 320]] });
+    done(`${part} ${label}`, p);
+  }
+}
+
+async function sizes() {
+  await eachWindow('sizes', async (p, label, w, h, safe) => {
+    const wrong = [];
+    const look = async (what, cutOk = 'none-of-them') => { await p.step(3); for (const t of await p.js(LAYOUT.replace('CUT_OK', JSON.stringify(cutOk)))) wrong.push(`${what}: ${t}`); };
+    await p.line('select 396');
+    await look('one body');
+    wrong.push(...await p.js(SHAPE));
+    await p.line('select 395');
+    await look('a static body');
+    for (const h2 of [396, 397, 398]) await p.line(`select ${h2} add`);
+    await look('four bodies');
+    await p.line('select 396');
+    await p.line('move_body 396 -1234.56 1234.56 -999.99');
+    await p.line('material_new a-material-name-of-32-letters_ok pbr selection');
+    await look('far away, a material name of 32 letters', '.use b');
+    await p.line('material_new stone_floor_dark_wet pbr selection');
+    await look('a material name of 20 letters');
+    await p.line('undo');
+    await p.line('undo');
+    await p.line('undo');
+    await p.line('play');
+    await p.tap('y');
+    await look('playing');
+    await p.line('stop');
+    check(`sizes: ${label}${w} x ${h}`, wrong.length === 0, wrong.slice(0, 6).join('; '));
+    // the bars, in every state that has other buttons
+    const odd = [];
+    let count = 0;
+    const bars = async (what, ...lines) => {
+      for (const l of lines) { await p.js(`game.pageLine(${JSON.stringify(l)})`); await p.step(3); }
+      for (const t of await p.js(BARS_LAYOUT.replace('SAFE', JSON.stringify(safe)))) odd.push(`${what}: ${t}`);
+      count++;
+    };
+    await bars('屬性', 'select 396');
+    await bars('顯示與鎖定', 'press filter');
+    await bars('問題', 'press checks');
+    await bars('playing with a panel', 'press play');
+    await bars('playing, frozen', 'press close', 'press pause');
+    await bars('the scene alone', 'press stop', 'deselect');
+    await bars('畫筆', 'press box');
+    await bars('something to undo and a problem', 'press select', 'add_box 0 9 0 0.5 0.5 0.5 1', 'sheet_insert 0 event 0', 'sheet_insert 1 do remove @9999');
+    for (const page of ['事件表', '對話', '節點圖', '資料表']) {
+      await p.js(`game.pageLine('press more')`);
+      await p.step(3);
+      const { ui } = await p.state(), item = ui.menu.find((r) => r[0] === page)?.[1] ?? [0, 0, 0, 0];
+      await p.tapAt((item[0] + item[2] / 2) / p.density, (item[1] + item[3] / 2) / p.density);
+      await bars(page);
+      await bars(`${page}, playing`, 'press play');
+      await bars(`${page}, stopped`, 'press stop');
+    }
+    await p.line('undo');
+    await p.line('undo');
+    await p.line('undo');
+    await bars('back to the scene', 'press close');
+    await p.fit(844, 390);
+    await p.tapAt(...BODY); // 屬性 opens again, for the next size
+    await p.step(3);
+    check(`sizes: ${label}${w} x ${h}, the bars in ${count} states`, odd.length === 0, odd.slice(0, 6).join('; '));
+    if (outDir) { await p.line('select 396'); await p.step(3); await p.shot(`${outDir}/panel_${label.replace(/\W+/g, '_')}${w}x${h}.png`); }
+  });
 }
 
 async function hands() {
@@ -357,13 +373,13 @@ async function hands() {
   await p.line('select 396'); // the other finger tapped a body
   await p.step(3);
   await p.touch('touchStart', [plus]);
-  await p.line('deselect'); // the tab closes under the finger
+  await p.line('deselect'); // the button goes away under the finger
   await p.step(3);
-  const gone = await p.js(`document.querySelector('.props').hidden`);
+  const gone = await p.js(`!document.elementFromPoint(${plus})?.closest('button')`);
   n1 = await journal();
   await p.touch('touchEnd', []);
   await p.step(25);
-  check('fingers: a tab that closes under one takes no tap', gone && (await journal()) === n1, `${(await journal()) - n1} new lines, closed ${gone}`);
+  check('fingers: a button that goes away under one takes no tap', gone && (await journal()) === n1, `${(await journal()) - n1} new lines, gone ${gone}`);
   await p.line('select 396');
   await p.step(3);
   // a pressed button shows it, under a finger and under a mouse
@@ -859,7 +875,7 @@ async function mouse() { // a computer's browser: a mouse, no touch screen
 }
 
 async function broken() {
-  for (const file of ['panel.css', 'panel.mjs', 'bars.mjs', 'props.mjs', 'icons.mjs']) { // the last three: panel.mjs, which needs them, does not start
+  for (const file of readdirSync(new URL('editor/web/', root))) { // without one of the others panel.mjs, which needs them all, does not start
     const p = await openPage({ chrome, url: `${base}/index.html?offscreen&nomusic`, block: [`*/${file}`] });
     const text = await p.js(`(() => { const s = document.getElementById('splash'); return s && !s.classList.contains('gone') ? s.innerText : ''; })()`);
     check(`broken: without ${file} the page says so`, text.includes(file === 'panel.css' ? file : 'panel.mjs'), text.slice(0, 120));
@@ -867,7 +883,7 @@ async function broken() {
   }
 }
 
-const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken };
+const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }) };
 await Promise.all(Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)).map(([name, run]) => run().catch((e) => check(`${name}: ${e.message}`, false))));
 console.log(`editor_panel_check: ${failed} failed`);
 process.exit(failed ? 1 : 0);

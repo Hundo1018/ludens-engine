@@ -134,6 +134,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`), tap picking (`pick.mojo`) and hotspots (`hotspot.mojo`) (#10). Mojo only. |
 | `tests/editor_journal.mojo` | Command lines and the journal: every new command, undo and redo to each step, a drag as one line, seeking, 1000 adds, 3000 corrupted lines, the module through its console. |
 | `tests/editor_layout.mojo` | The A2 layout at many window sizes and densities, picking along the view ray, taps through the module, a 10000-body entity list. |
+| `tests/editor_lists.mojo` | The rows of 物件 and 素材 and an asset's page as the page gets them: 4000 random changes against a walk over every body, 10,007 bodies, 1000 assets. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
 | `editor/scene_text.mojo`, `editor/core_main.mojo` | The flat text form of a scene (`path = value` rows) and `ludens-core`, the native process the command line drives. |
 | `game/action_map.mojo`, `game/controls.mojo`, `game/data/demo.actions`, `game/input_strings.mojo`, `app/profile.mojo` | Input actions by intent, analog sticks, rebinding with conflicts, the saved profile, the input buffer, prompts: `docs/input.md` (#117). Test: `pixi run -e wasm test-game`, `test-input`. |
@@ -416,7 +417,8 @@ one body would leave the field's range or while playing. An unset friction (-1 i
 world's default (0.5). Commands: `select_many [add] h...`, `deselect [h]`, `set_body <field> <value>
 [h...]` and `nudge_body <field> <delta> [h...]` (on the selection when no handle is named; every value checked before
 the first body changes, one undo step; mass or static on a body a joint holds is refused; static 1 zeroes mass and
-velocities, static 0 gives mass 1). Search in the entity list is not built: typed text reaches a `GameMode` since step 10c-0 (below), but no field of the entity list takes it yet.
+velocities, static 0 gives mass 1). The field over the entity list leaves the bodies with its text in their name
+(`EntityList.search`, `editor/lists.mojo`).
 
 Measured (2026-12-14): `tests/editor_layout.mojo` 218 checks, `tests/editor_journal.mojo` 57. A box over 10007 bodies
 seen from above selects 9922 in 13 lines (longest 4000 bytes) and opens 屬性 over them, in 81 ms over its 33 frames
@@ -684,8 +686,8 @@ one by one (`editor/line_fields.mojo`), staying open between edits; a line nobod
 `scripts/editor_look.mjs` walks the pages of `scripts/editor_tour.txt` in headless Chrome on the hall of
 `scripts/editor_hall.py` (413 bodies, 20 materials) and takes a picture of each.
 
-The bars of buttons and the 屬性 tab are HTML over the canvas (`editor/web/`), and the other panels follow; that and
-`?scenefile=` are in [docs/editor-web.md](docs/editor-web.md).
+The bars of buttons and the panel's tabs (屬性, 物件, 素材) are HTML over the canvas (`editor/web/`), and the other panels
+follow; that and `?scenefile=` are in [docs/editor-web.md](docs/editor-web.md).
 
 ## Build and run
 

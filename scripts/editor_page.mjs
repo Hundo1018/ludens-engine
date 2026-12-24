@@ -28,8 +28,9 @@ const FREEZE = `(async () => {
  *  is a finger).
  *  `draw: false`: `step`, `tap` and `drag` run frames that draw nothing, for a check that looks at no picture. `block`: files
  *  (URL patterns) that do not load; a page that fails to start then ends the wait at once and is one of the `problems`.
+ *  `files`: name -> text, for files that the server does not have (a scene for ?scenefile=).
  *  `style`: CSS added to the page before its scripts run. */
-export async function openPage({ chrome, url, width = 844, height = 390, density = 1, phone = false, mouse = false, draw = true, block = [], style = '' }) {
+export async function openPage({ chrome, url, width = 844, height = 390, density = 1, phone = false, mouse = false, draw = true, block = [], files = {}, style = '' }) {
   const profile = mkdtempSync(join(tmpdir(), 'editor-page-'));
   const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-sandbox', `--user-data-dir=${profile}`,
     '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader',
@@ -40,13 +41,18 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener('open', r));
-  let id = 0; const pending = new Map(), problems = [], locks = [];
+  let id = 0; const pending = new Map(), heard = new Map(), problems = [], locks = [];
   ws.addEventListener('message', (e) => {
     const m = JSON.parse(e.data);
     if (m.id && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); }
+    heard.get(m.method)?.(m.params);
     if (m.method === 'Runtime.consoleAPICalled') {
       const text = m.params.args.map((a) => a.value ?? a.description).join(' ');
       if (/wgpu uncaptured error|app_frame:|app_step:/.test(text)) problems.push('browser console: ' + text.split('\n')[0]);
+    }
+    if (m.method === 'Fetch.requestPaused') {
+      const text = files[Object.keys(files).find((name) => m.params.request.url.endsWith('/' + name))];
+      send('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200, body: Buffer.from(text).toString('base64') });
     }
     if (m.method === 'Emulation.screenOrientationLockChanged') locks.push(m.params.locked ? m.params.orientation?.type : 'unlocked');
     if (m.method === 'Runtime.exceptionThrown') problems.push('page exception: ' + String(m.params.exceptionDetails.exception?.description).split('\n')[0]);
@@ -57,6 +63,7 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
     if (r?.exceptionDetails) problems.push('page script threw: ' + String(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text).split('\n')[0]);
     return r?.result?.value;
   };
+  const on = (method, act) => heard.set(method, act); // `act` gets the parameters of each such event of Chrome's
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await send('Runtime.enable');
   await send('Page.enable');
@@ -65,6 +72,7 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
   await resize(width, height);
   if (!mouse) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
   if (block.length) { await send('Network.enable'); await send('Network.setBlockedURLs', { urls: block }); }
+  if (Object.keys(files).length) await send('Fetch.enable', { patterns: Object.keys(files).map((name) => ({ urlPattern: `*/${name}` })) });
   if (style) await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('readystatechange', () => document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(style)} })), { once: true })` });
   await send('Page.navigate', { url });
   for (let i = 0; i < 240 && !(await js('!!(window.shell && (window.shell.error || (window.game && window.shell.app)))')); i++) await sleep(250);
@@ -110,5 +118,5 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
     const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } });
     return js(`(async () => { document.getElementById('still').remove(); const c = new OffscreenCanvas(1, 1).getContext('2d'); c.drawImage(await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob()), 0, 0); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); })()`);
   };
-  return { js, send, step, state, line, tap, drag, shot, pixel, seen, touch, point, sleep, resize, locks, problems, close, density };
+  return { js, send, on, step, state, line, tap, drag, shot, pixel, seen, touch, point, sleep, resize, locks, problems, close, density };
 }

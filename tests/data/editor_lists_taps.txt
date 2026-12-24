@@ -1,0 +1,98 @@
+# What a tap in the editor's 物件 and 素材 tabs and on one asset's page does. Recorded from the pages the wasm module drew itself,
+# before the page drew them (editor/web/lists.mjs, asset.mjs); scripts/editor_panel_check.mjs plays it on the page, in the hall
+# of 413 bodies with the 屬性 tab up on body 396.
+#
+#   <step> = what is different after it: values of state() and state().ui, "journal line", (ui.clicks), #end of the scene hash.
+#            `sel`: the selected bodies; `assets`: the scene's assets, `!` failed, `?` not loaded, [their settings]
+#
+# A step: `objects <body>` (its row in 物件), `row n` (the row that is n under the top one in view), `search text` (typed in place of
+# what is there), `assets <name>` (its row in 素材, or 匯入), `page <button>` (of the asset's page), `tools` and `tabs` <button>,
+# `scene x y` (a tap, CSS px), `> command line`. What the browser's file window will give: `pick <file> <its name there>`,
+# `broken <name>` (64 bytes that are nothing), `notes <name>` (a kind no importer reads), `cancel` (nothing).
+# Left out: which of an asset's two values - and + change was the module's and is the page's own now (ui.clicks had it).
+tabs 物件 = tab 1, (tab 物件)
+objects 395 = sel 395, "select 395", (list 395)
+objects 395 = (list 395)
+objects 397 = sel 397, "select 397", (list 397)
+tools 框選 = tool 2, (rail 框選)
+objects 398 = sel 397 398, "select 398 add", (list 398)
+objects 399 = sel 397 398 399, "select 399 add", (list 399)
+objects 397 = sel 398 399, "deselect 397", (list 397)
+tools 選取 = tool 0, (rail 選取)
+objects 398 = sel 398, "select 398", (list 398)
+search 39 =
+row 0 = sel 39, "select 39", (list 39)
+row 1 = sel 139, "select 139", (list 139)
+row 3 = sel 339, "select 339", (list 339)
+search 球 =
+row 0 = sel 330, "select 330", (list 330)
+row 2 = sel 332, "select 332", (list 332)
+search 球 40 =
+row 0 = sel 407, "select 407", (list 407)
+search zzz =
+row 0 =
+search =
+row 0 = sel 0, "select 0", (list 0)
+tools 試玩 = playing true, "play", (rail 試玩)
+row 2 = sel 2, "select 2", (list 2)
+row 2 = (list 2)
+tools 停止 = playing false, sel 0, "stop", "select_many 0", (rail 試玩), #109981
+> deselect = sel , "deselect"
+row 1 = sel 1, "select 1", (list 1)
+scene 378 262 = sel 396, tab 0, "select 396"
+tabs 素材 = tab 2, (tab 素材)
+cancel =
+assets 匯入 = (assets 匯入)
+pick assets/starter/src/humanoid.glb My Hero (1).glb =
+assets 匯入 = undo true, asset_open assets/My_Hero__1_.glb, assets My_Hero__1_, "asset_import assets/My_Hero__1_.glb 66f882ed8f57430fb40aa1ffa67115ab2368b63f9ca45c3c142263b590404354", (assets 匯入)
+page 減少 = assets My_Hero__1_[simplify_tris = 90], "asset_settings assets/My_Hero__1_.glb simplify_tris=90", (asset_tris -)
+page 減少 = assets My_Hero__1_[simplify_tris = 45], "asset_settings assets/My_Hero__1_.glb simplify_tris=45", (asset_tris -)
+page 平滑角度 =
+page 增加 = assets My_Hero__1_[simplify_tris = 45, active_angle_deg = 10], "asset_settings assets/My_Hero__1_.glb simplify_tris=45 active_angle_deg=10", (asset_angle +)
+page 增加 = assets My_Hero__1_[simplify_tris = 45, active_angle_deg = 15], "asset_settings assets/My_Hero__1_.glb simplify_tris=45 active_angle_deg=15", (asset_angle +)
+page 減少 = assets My_Hero__1_[simplify_tris = 45, active_angle_deg = 10], "asset_settings assets/My_Hero__1_.glb simplify_tris=45 active_angle_deg=10", (asset_angle -)
+page 碰撞面數 =
+page 增加 = assets My_Hero__1_[simplify_tris = 72, active_angle_deg = 10], "asset_settings assets/My_Hero__1_.glb simplify_tris=72 active_angle_deg=10", (asset_tris +)
+page 增加 = assets My_Hero__1_[simplify_tris = 144, active_angle_deg = 10], "asset_settings assets/My_Hero__1_.glb simplify_tris=144 active_angle_deg=10", (asset_tris +)
+page 增加 = assets My_Hero__1_[active_angle_deg = 10], "asset_settings assets/My_Hero__1_.glb active_angle_deg=10", (asset_tris +)
+page 預設 = assets My_Hero__1_, "asset_settings assets/My_Hero__1_.glb", (asset_defaults)
+tools 復原 = redo true, assets My_Hero__1_[active_angle_deg = 10], "undo", (rail 復原)
+tools 重做 = redo false, assets My_Hero__1_, "redo", (rail 重做)
+page 返回 = asset_open , (asset_back)
+pick tests/data/stream/calm.mp3 calm.mp3 =
+assets 匯入 = asset_open assets/calm.mp3, assets My_Hero__1_ calm, "asset_import assets/calm.mp3 4a49aee157f3d060a91d3d5e68788874243e49bed8e82b123ddda6393c8d74bb", (assets 匯入)
+page 返回 = asset_open , (asset_back)
+pick tests/data/simcache/monkey.abc monkey.abc =
+assets 匯入 = asset_open assets/monkey.abc, assets My_Hero__1_ calm monkey, "asset_import assets/monkey.abc 16bdeec2c933a717aa9642f18fc35843681ae92098f8edf6c8ff0ad52c8591ca", (assets 匯入)
+page 返回 = asset_open , (asset_back)
+pick tests/data/simcache/smoke.vdb smoke.vdb =
+assets 匯入 = asset_open assets/smoke.vdb, assets My_Hero__1_ calm monkey smoke, "asset_import assets/smoke.vdb 41419f840e1d3e03093931601763ddf7233707d92b94d3653b51341c084a0657", (assets 匯入)
+page 返回 = asset_open , (asset_back)
+broken crate.glb =
+assets 匯入 = asset_open assets/crate.glb, assets My_Hero__1_ calm monkey smoke crate!, "asset_import assets/crate.glb 1a0e0ecf84382961a85aa8629e98aefcfeffdcf0fd74a6dd49d55d9706477ab2", (assets 匯入)
+page 返回 = asset_open , (asset_back)
+notes notes.txt =
+assets 匯入 = (assets 匯入)
+assets My_Hero__1_ = asset_open assets/My_Hero__1_.glb, (asset_open assets/My_Hero__1_.glb)
+page 移除 = asset_open , assets calm monkey smoke crate!, "asset_remove assets/My_Hero__1_.glb", (asset_remove assets/My_Hero__1_.glb)
+tools 復原 = redo true, assets My_Hero__1_ calm monkey smoke crate!, "undo", (rail 復原)
+assets crate = asset_open assets/crate.glb, (asset_open assets/crate.glb)
+page 移除 = redo false, asset_open , assets My_Hero__1_ calm monkey smoke, "asset_remove assets/crate.glb", (asset_remove assets/crate.glb)
+assets calm = asset_open assets/calm.mp3, (asset_open assets/calm.mp3)
+page 返回 = asset_open , (asset_back)
+tools 試玩 = playing true, "play", (rail 試玩)
+assets My_Hero__1_ = asset_open assets/My_Hero__1_.glb, (asset_open assets/My_Hero__1_.glb)
+page 平滑角度 =
+page 增加 =
+page 返回 = asset_open , (asset_back)
+tools 停止 = playing false, "stop", (rail 試玩), #109981
+assets monkey = asset_open assets/monkey.abc, (asset_open assets/monkey.abc)
+tabs 屬性 = tab 0, (tab 屬性)
+tabs 素材 = tab 2, (tab 素材)
+tools 復原 = redo true, assets My_Hero__1_ calm monkey smoke crate!, "undo", (rail 復原)
+tools 復原 = assets My_Hero__1_ calm monkey smoke, "undo", (rail 復原)
+tools 復原 = assets My_Hero__1_ calm monkey, "undo", (rail 復原)
+tools 復原 = assets My_Hero__1_ calm, "undo", (rail 復原)
+tools 復原 = assets My_Hero__1_, "undo", (rail 復原)
+page 返回 = asset_open , (asset_back)
+> asset_import assets/none.glb 0000000000000000000000000000000000000000000000000000000000000000 = REFUSED asset_import assets/none.glb 0000000000000000000000000000000000000000000000000000000000000000: asset_import: the bytes of 0000000000000000000000000000000000000000000000000000000000000000 are not loaded (pick the file again)
