@@ -136,15 +136,20 @@ async function bars() {
 const PACE = `const o = JSON.parse(window.paceText); let n = 0; for (const r of o) for (const k in r) n += r[k].length ?? r[k]; if (JSON.stringify(o).length + n < 0) throw 0;`;
 const PACE_MS = 0.06;
 
+/** A function that gives the page's own CPU ms for one run of its argument (JavaScript), the mean of `runs`. */
+async function stopwatch(p) {
+  await p.send('Performance.enable', { timeDomain: 'threadTicks' });
+  await p.js(`window.paceText = JSON.stringify(Array.from({ length: 120 }, (_, i) => ({ id: i, name: 'body ' + i, rect: [i, 2 * i, 3.5, 4.25], on: 1 }))); 0`);
+  const busy = async () => (await p.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
+  return async (code, runs = 250) => { const t = await busy(); await p.js(`(() => { for (let i = 0; i < ${runs}; i++) { ${code} } })()`); return (await busy() - t) / runs; };
+}
+
 /** The page's own CPU ms for one run of `body` (JavaScript), whatever else the machine does, as on the machine that the limits
  *  were set on: on a slower one (PACE takes longer) it counts for as much less. Chrome runs a new wasm module 3 to 4 times
  *  slower until it has optimized what is called often, and on a busy machine that takes a while: up to 40 batches of 250 runs,
  *  until one costs at most `limit`; else the least. */
 async function cost(p, body, limit) {
-  await p.send('Performance.enable', { timeDomain: 'threadTicks' });
-  await p.js(`window.paceText = JSON.stringify(Array.from({ length: 120 }, (_, i) => ({ id: i, name: 'body ' + i, rect: [i, 2 * i, 3.5, 4.25], on: 1 }))); 0`);
-  const busy = async () => (await p.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
-  const batch = async (code) => { const t = await busy(); await p.js(`(() => { for (let i = 0; i < 250; i++) { ${code} } })()`); return (await busy() - t) / 250; };
+  const batch = await stopwatch(p);
   let least = Infinity, pace = Infinity;
   const ms = () => (pace < Infinity ? least / Math.max(1, pace / PACE_MS) : Infinity);
   for (let k = 0; k < 40 && ms() > limit; k++) {
@@ -897,7 +902,7 @@ async function broken() {
 }
 
 const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
-  ...sheetParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
+  ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }) };
 await Promise.all(Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)).map(([name, run]) => run().catch((e) => check(`${name}: ${e.message}`, false))));
 console.log(`editor_panel_check: ${failed} failed`);
 process.exit(failed ? 1 : 0);
