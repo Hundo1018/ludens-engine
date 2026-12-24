@@ -22,7 +22,8 @@ from editor.a2_layout import (
     TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
 from editor.hotspot import heat_report
-from editor.editor_mode import EditorMode, GraphMode, Popup, TableMode, Visibility
+from editor.editor_mode import EditorMode, GraphMode, Popup, TableMode
+from editor.side_pages import FILTER_COUNT, Visibility, filter_id
 from editor.bars import Bar, BarButton, BarKind
 from editor.icons import DISC
 from editor.json_lite import JsonDoc, JsonKind, json_parse
@@ -717,10 +718,9 @@ def chrome_module(mut c: Check) raises:
     c.ok(r.mode.pop == Popup.closed and not r.mode.panel_open, "the eye beside an open menu: the menu closes")
     r.tap(f[0], f[1])
     c.ok(r.mode.panel_open and r.mode.page == Page.filter, "the eye: 顯示與鎖定 in the panel")
-    # each kind has two switches, 鎖住 and 隱藏 (`filter_rects`: two per kind); neither is 可選
+    # each kind has two switches, 鎖住 and 隱藏; neither is 可選
     # 動態 (row 1) locked: a tap on the tallest box picks what is behind it, never a dynamic body
-    var fl = center(r.mode.filter_rects[2])
-    r.tap(fl[0], fl[1])
+    _press(r, "lock dynamic")
     c.ok(r.mode.filter[1] == Visibility.lock, "動態 → 鎖住")
     var draw_all = len(r.mode.scene())
     tp = r.screen_of(hs[4])
@@ -736,13 +736,11 @@ def chrome_module(mut c: Check) raises:
     r.tap(f[0], f[1])
     _ = r.mode.line("select " + String(hs[0]))
     r.frame()
-    var fh = center(r.mode.filter_rects[1])
-    r.tap(fh[0], fh[1])
-    r.frames(2)
+    _press(r, "hide static")
     c.ok(r.mode.filter[0] == Visibility.hide and len(r.mode.scene()) == len(r.mode.ed.world.bodies()) - 1, "靜態 → 隱藏: the ground is not drawn")
     c.ok(len(r.mode.ed.selection) == 0, "the selected ground is let go")
-    r.tap(fh[0], fh[1])  # a second tap turns a switch off
-    r.tap(fl[0], fl[1])
+    _press(r, "hide static")  # a second tap turns a switch off
+    _press(r, "lock dynamic")
     c.ok(r.mode.filter[0] == Visibility.pick and r.mode.filter[1] == Visibility.pick, "both back to 可選")
     cl = center(r.mode.layout.close)
     r.tap(cl[0], cl[1])
@@ -1844,8 +1842,7 @@ def _table_ids(d: JsonDoc, table: Int) raises -> List[String]:
 
 
 def _page_ids(mut r: Run) raises -> List[String]:
-    """What can be pressed on the panel's page of 物件, 素材, one asset, 事件表, 對話 or 資料表: the rows it has, or the buttons that
-    are on."""
+    """What can be pressed on the page that the panel shows: the rows it has, or the buttons that are on."""
     var out = List[String]()
     var d = json_parse(List[UInt8](r.mode.page_panel().as_bytes()))
     var page = d.get(0, "page")
@@ -1854,7 +1851,23 @@ def _page_ids(mut r: Run) raises -> List[String]:
         return _sheet_ids(d, d.get(page, "sheet"))
     if kind == "table":
         return _table_ids(d, d.get(page, "table"))
+    if kind == "filter":
+        for i in range(FILTER_COUNT):
+            out.append("lock " + filter_id(i))
+            out.append("hide " + filter_id(i))
+        return out^
     var rows = d.get(d.get(page, "list"), "rows")
+    if kind == "check" or kind == "merge":
+        for i in range(d.length(rows)):
+            var says = d.nodes[d.at(d.at(rows, i), 0)].text
+            out.append(("check_go " if kind == "check" else "merge_take ") + says)
+            if kind == "check" and not r.mode.ed.playing and d.nodes[d.at(d.at(rows, i), 2)].text.byte_length() > 0:
+                out.append("check_fix " + says)
+        if kind == "check":
+            out.append("check_heat")
+        else:
+            out += ["merge_ours", "merge_theirs", "merge_apply"]
+        return out^
     for i in range(d.length(rows)):
         out.append(("entity " if kind == "entities" else "asset ") + d.nodes[d.at(d.at(rows, i), 0)].text)
     var asset = d.get(page, "asset")
@@ -2073,8 +2086,7 @@ def walk_module(mut c: Check) raises:
         if covered:
             spots = r.mode.menu_rects.copy()
         elif r.mode.panel_open:
-            for rows in [r.mode.graph_rows.copy(), r.mode.graph_buttons.copy(), r.mode.table_rows.copy(), r.mode.table_buttons.copy(),
-                         r.mode.check_rows.copy(), r.mode.check_buttons.copy(), r.mode.filter_rects.copy()]:
+            for rows in [r.mode.graph_rows.copy(), r.mode.graph_buttons.copy(), r.mode.table_rows.copy(), r.mode.table_buttons.copy()]:
                 for q in rows:
                     var p = center(q)
                     if q.w > 0 and p[0] > 0 and p[1] > 0 and p[0] < Float32(r.w) and p[1] < Float32(r.h) and not r.bar_button(p[0], p[1]):
@@ -2186,9 +2198,7 @@ def heat_module(mut c: Check) raises:
     r.tap(st[0], st[1])
     r.frame()
     c.ok(r.mode.panel_open and r.mode.page == Page.check, "while editing the status chip opens 問題")
-    var perf = center(r.mode.check_buttons[len(r.mode.check_buttons) - 1])
-    r.tap(perf[0], perf[1])
-    r.frame()
+    _press(r, "check_heat")
     c.ok(r.mode.panel_open and r.mode.page == Page.heat and drawn_has(r, "沒有接觸"), "its last button opens 效能; before play: no contacts")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
@@ -2629,18 +2639,18 @@ def draft_module(mut c: Check) raises:
     a2.mode.file_result(FileResult(FILE_OPEN, reqs[0].id, FILE_OK, "x" + DRAFT_SUFFIX, d2^))
     a2.frames(2)
     c.ok(a2.mode.page == Page.merge and len(a2.mode.merge.conflicts) == 1 and abs(_x_of(a2, 0) - 3.0) < 1e-6, "same box moved on both sides: the panel lists 1 conflict, the scene is still A's")
-    var row = center(a2.mode.merge_rects[0])
-    a2.tap(row[0], row[1])
+    var clash = "merge_take " + a2.mode.merge.conflicts[0].label
+    _press(a2, clash)
     c.ok(a2.mode.merge_take[0], "tap a conflict: it takes the other side's rows")
-    a2.tap(row[0], row[1])
+    _press(a2, clash)
     c.ok(not a2.mode.merge_take[0], "tap again: back to mine")
-    var n = len(a2.mode.merge_rects)
-    c.ok(n == 5 and a2.mode.merge_rects[n - 3].w == 0 and a2.mode.merge_rects[n - 2].w == 0 and a2.mode.merge_rects[n - 1].w == 0, "one conflict: no 全用目前, no 全用草稿, no 下頁, only 套用")
-    a2.tap(row[0], row[1])
+    _press(a2, "merge_theirs")
+    _press(a2, "merge_ours")
+    _press(a2, "merge_take 物件 999")
+    c.ok(not a2.mode.merge_take[0], "全用草稿, 全用目前, a conflict that is not there: mine")
+    _press(a2, clash)
     c.ok(a2.mode.merge_take[0], "tap the row: it takes theirs")
-    var apply_r = center(a2.mode.merge_rects[n - 4])
-    a2.tap(apply_r[0], apply_r[1])
-    a2.frames(2)
+    _press(a2, "merge_apply")
     c.ok(a2.mode.page != Page.merge and abs(_x_of(a2, 0) - 9.0) < 1e-6, "套用: box 0 at " + String(_x_of(a2, 0)) + " (theirs)")
     # refused while playing
     var pl = center(a2.mode.layout.rail_buttons[RAIL_PLAY])
@@ -2901,13 +2911,6 @@ def _apart(mut c: Check, r: Run, name: String, rects: List[Rect]):
     c.ok(least >= BUTTON_GAP_DP - 0.01 and least < 1e8, name + ": " + String(least) + " dp apart (" + String(BUTTON_GAP_DP) + ")")
 
 
-def _from_the_line(mut c: Check, r: Run, name: String, first: Rect):
-    """A page's list starts at the line under its title and at the panel's edge, with no strip of panel in between."""
-    var lay = r.mode.layout.copy()
-    c.ok(abs(first.y - lay.close.y - lay.close.h) < 0.01 and abs(first.x - lay.panel.x) < 0.01,
-        name + ": the list starts at the line under the title (" + String(first.y - lay.close.y - lay.close.h) + ", " + String(first.x - lay.panel.x) + ")")
-
-
 def _shut(mut r: Run) raises:
     var close = center(r.mode.layout.close)
     r.tap(close[0], close[1])
@@ -2953,8 +2956,7 @@ def corners_module(mut c: Check) raises:
     r.frames(2)
     var chip = center(r.mode.layout.status)
     r.tap(chip[0], chip[1])
-    _page_corners(c, r, "問題", len(r.mode.check_buttons))  # one 修正 a row, 效能
-    _from_the_line(c, r, "問題", r.mode.check_rows[0])
+    _page_corners(c, r, "問題, the module's part", 0)
     _shut(r)
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
@@ -3430,16 +3432,9 @@ def checks_module(mut c: Check) raises:
     var chip = center(r.mode.layout.status)
     r.tap(chip[0], chip[1])
     r.frames(2)
-    c.ok(r.mode.page == Page.check and len(r.mode.check_rows) == 2 and len(r.mode.check_buttons) == 3, "a tap on the chip opens 檢查: 2 rows, 2 fixes and 效能")
-    var ok56 = True
-    for b in r.mode.check_rows:
-        ok56 = ok56 and b.h >= 52 * r.mode.layout.k
-    for b in r.mode.check_buttons:
-        ok56 = ok56 and b.h >= 52 * r.mode.layout.k and b.x + b.w <= 844.5
-    c.ok(ok56, "rows and buttons are about 56 dp tall and inside the screen")
-    var row = center(r.mode.check_rows[0])
-    r.tap(row[0], row[1])
-    r.frames(2)
+    var ids = _page_ids(r)
+    c.ok(r.mode.page == Page.check and len(ids) == 5 and ids[0].startswith("check_go ") and ids[1].startswith("check_fix "), "a tap on the chip opens 問題: 2 rows, 2 fixes and 效能")
+    _press(r, ids[0])
     c.ok(r.mode.page == Page.sheet and r.mode.sheet.mode == SheetMode.event and r.mode.sheet.at == 0, "a row opens the event sheet at the event holding the line")
     r.tap(chip[0], chip[1])  # the chip closes a page it did not open: tap again to reopen
     r.frames(2)
@@ -3447,20 +3442,20 @@ def checks_module(mut c: Check) raises:
         r.tap(chip[0], chip[1])
         r.frames(2)
     var steps = len(r.mode.ed.order)
-    var fix = center(r.mode.check_buttons[0])
-    r.tap(fix[0], fix[1])
-    r.frames(3)
+    _press(r, ids[1])
+    r.frame()
     c.ok(len(r.mode.check_issues) == 1 and len(r.mode.ed.order) == steps + 1, "刪除 deletes that line as one undo step: 1 left")
-    fix = center(r.mode.check_buttons[0])
-    r.tap(fix[0], fix[1])
-    r.frames(3)
+    _press(r, _page_ids(r)[1])
+    r.frame()
     c.ok(len(r.mode.check_issues) == 0 and len(r.mode.ed.order) == steps + 2, "the second 刪除: none left")
+    _press(r, ids[1])
+    c.ok(len(r.mode.ed.order) == steps + 2, "a press for a problem that is gone: nothing")
     r.frames(2)
     r.tap(chip[0], chip[1])  # closes the open 問題 page
     r.frames(2)
     r.tap(chip[0], chip[1])
     r.frames(2)
-    c.ok(r.mode.page == Page.check and len(r.mode.check_rows) == 0 and drawn_has(r, "沒有問題") and drawn_has(r, "效能"), "with no problem the chip still opens 問題, which says so and offers 效能")
+    c.ok(r.mode.page == Page.check and len(_page_ids(r)) == 1, "with no problem the chip still opens 問題, which offers 效能")
     r.mode.ed.request("undo")
     r.frames(3)
     c.ok(len(r.mode.check_issues) == 1, "undo brings one back")
@@ -3491,17 +3486,15 @@ def checks_module(mut c: Check) raises:
     if r.mode.page != Page.check:
         r.tap(chip[0], chip[1])
         r.frames(2)
-    c.ok(r.mode.page == Page.check and len(r.mode.check_rows) <= 8, "only the rows near the view are drawn (" + String(len(r.mode.check_rows)) + ")")
+    r.mode.page_line("view check 250 60")
+    r.frames(2)
+    ids = _page_ids(r)
+    c.ok(r.mode.page == Page.check and len(ids) == 120 and ids[0] == "check_go " + r.mode.check_issues[242].text, "the page is given the 60 rows it asks for: " + String(len(ids)) + " " + ids[0])
     var t0 = perf_counter_ns()
     r.frame()
     var ms = Float64(perf_counter_ns() - t0) / 1e6
     c.ok(ms < 20, "a frame of the page with 302 rows: " + String(ms) + " ms")
-    var top = center(r.mode.check_rows[0])
-    drag(r, top[0], top[1], top[0], top[1] - 2000)
-    r.frames(30)
-    var row2 = center(r.mode.check_rows[len(r.mode.check_rows) // 2])
-    r.tap(row2[0], row2[1])
-    r.frames(2)
+    _press(r, ids[60])
     c.ok(r.mode.page == Page.sheet and r.mode.sheet.mode == SheetMode.event, "scrolled down, a row opens the event of its line")
 
 

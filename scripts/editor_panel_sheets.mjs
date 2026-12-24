@@ -41,7 +41,7 @@ go patrol angry when var hp < 200
 go angry phase2 when var hp < 120
 go angry patrol when on calm
 go phase2 down when var hp < 1`.split('\n');
-const TALK = `var gold = 5
+export const TALK = `var gold = 5
 === greet
 merchant: 歡迎，旅人。外面的火把還亮著嗎？
 hero: 亮著，可是牆塌了一半。

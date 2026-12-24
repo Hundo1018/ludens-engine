@@ -96,12 +96,6 @@ def button_look(s: Skin, icon: Optional[Int] = None, on: Bool = False, in_grid: 
     return l^
 
 
-def plain_look(s: Skin, icon: Optional[Int] = None) -> Look:
-    """No background: close, a link."""
-    var l = _look(s, icon, 22, TEXT_BODY)
-    return l^
-
-
 def row_look(s: Skin, icon: Optional[Int] = None, var note: String = String(), on: Bool = False) -> Look:
     """A menu or list row: icon and name at the left, a muted note at the right end."""
     var l = _look(s, icon, 20, TEXT_ROW)

@@ -259,6 +259,35 @@
 .table .one .acts { display: flex; gap: calc(6 * var(--dp)); margin-top: calc(8 * var(--dp)); }
 .table .one .act { flex: 1 1 0; }
 
+/* 顯示與鎖定, 問題, 合併 and 說明 (side.mjs). */
+.filter .kind { display: flex; align-items: center; height: calc(56 * var(--dp)); padding-left: calc(12 * var(--dp)); box-shadow: inset 0 calc(-1 * var(--dp)) #3a3d44; }
+.filter .kind:nth-child(2) { height: calc(64 * var(--dp)); border-bottom: calc(8 * var(--dp)) solid #16171a; } /* a body is in one row above this and in one below */
+.filter .kind b { flex: none; min-width: calc(54 * var(--dp)); font-size: calc(16 * var(--t)); }
+.filter .kind small { flex: 1; padding-left: calc(6 * var(--dp)); font-size: calc(12 * var(--t)); color: #b8bbc1; }
+.filter .sq { border: 0; background: none; color: #b8bbc1; }
+.filter .sq.on { color: #9cc2ff; }
+.filter .list { padding-bottom: var(--under); }
+.check .row { display: flex; }
+.check .row > :first-child { flex: 1; min-width: 0; padding-right: calc(6 * var(--dp)); font-size: calc(13 * var(--t)); line-height: 1.4; white-space: normal; }
+.check .row > :first-child > svg { color: #ffb86b; }
+.check .row > .error > svg { color: #ff7a70; }
+.check .row span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.check .large .row span { -webkit-line-clamp: 3; }
+.check .row > .fix { flex: none; width: calc(96 * var(--dp)); justify-content: center; padding: 0; color: #9cc2ff; }
+.check .row > .fix:disabled { color: rgb(156 194 255 / .5); }
+.check .row > .fix span { display: inline; flex: none; }
+.check .bar svg { width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); }
+.merge .row i { flex: none; display: flex; height: calc(36 * var(--dp)); background: #16171a; font-style: normal; font-size: calc(14 * var(--t)); }
+.merge .row b { display: grid; place-items: center; min-width: calc(52 * var(--dp)); padding: 0 calc(6 * var(--dp)); font-weight: 400; }
+.merge .row b.on { background: #3a3d44; font-weight: 700; color: #9cc2ff; }
+.help .list { padding: 0 calc(12 * var(--dp)) var(--under); }
+.help h3 { margin-left: 0; }
+.help dl { display: grid; grid-template-columns: 44% 1fr; margin: 0; line-height: max(26 * var(--dp), 20 * var(--t)); }
+.help dt { font-size: calc(14 * var(--t)); }
+.help dl + h3 + dl dt { font-size: calc(12 * var(--t)); } /* the keys */
+.help dd { margin: 0; color: #b8bbc1; }
+.help div div { line-height: max(24 * var(--dp), 20 * var(--t)); }
+
 /* With a mouse a list has a scroll bar: in the room its right edge has anyway, or beside the rows of a long list. */
 @media (pointer: fine) {
   .page .list { overflow-y: scroll; scrollbar-width: thin; scrollbar-color: #4f5156 transparent; } /* Firefox: as thin as it has them */

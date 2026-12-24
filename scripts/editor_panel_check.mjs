@@ -21,10 +21,12 @@
 //           the panel (console, photo mode, licences, consent), what a screen reader is told, forced colours
 //   broken  a script or style sheet of the panel that does not load: the page says so
 // 物件 and 素材: lists, rows, typing, held, told and fits, in editor_panel_lists.mjs
+// 顯示與鎖定, 問題, 合併 and 說明: pages, many, rests, told_pages and side_windows, in editor_panel_side.mjs
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
-import { listParts } from './editor_panel_lists.mjs';
+import { TOUCHED, listParts } from './editor_panel_lists.mjs';
 import { sheetParts } from './editor_panel_sheets.mjs';
+import { sideParts } from './editor_panel_side.mjs';
 import { tableParts } from './editor_panel_tables.mjs';
 
 const [chrome, base, outDir] = process.argv.slice(2);
@@ -701,10 +703,9 @@ async function glide() { // the list as a phone's browser scrolls it
   const journal = async () => (await p.lines()).length, chosen = () => p.js(`document.querySelector('.props .cell.on small').textContent`);
   const list = `document.querySelector('.props .list')`, top = () => p.js(`${list}.scrollTop`), rewind = async () => { await p.js(`${list}.scrollTop = 0`); await p.sleep(150); };
   const box = await p.js(`(() => { const r = ${list}.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`), x = box[0] + box[2] / 2;
-  await p.js(`(() => { let rested = 0, goes = false; // window.still: the list was at rest when the finger touched the screen, whenever the page heard of it
-    ${list}.addEventListener('scroll', () => { goes = true; });
-    ${list}.addEventListener('scrollend', () => { goes = false; rested = performance.now(); });
-    addEventListener('pointerdown', (e) => { window.under = e.target.closest('.list button')?.innerText.replace(/\\s+/g, ' ') ?? ''; window.still = !goes && e.timeStamp > rested; }, true);
+  await p.js(TOUCHED(list));
+  await p.js(`(() => {
+    addEventListener('pointerdown', (e) => { window.under = e.target.closest('.list button')?.innerText.replace(/\\s+/g, ' ') ?? ''; }, true);
     window.stall = (after, ms) => { setTimeout(() => { const t = performance.now(); while (performance.now() - t < ms); }, after); }; })()`);
   const flick = async () => { // 128 px up in 128 ms: the list goes on after the finger has left
     const start = Date.now(), from = box[1] + box[3] - 20;
@@ -841,9 +842,12 @@ async function mouse() { // a computer's browser: a mouse, no touch screen
     check('mouse: a press whose end the page never saw is over with the next one', (await p.state()).ui.clicks.length === n, JSON.stringify((await p.state()).ui.clicks.slice(n)));
   }
   // from a button that the module draws onto one of the page's: the first is no longer under it
-  await p.js(`game.pageLine('press filter')`);
+  await p.js(`game.pageLine('press more')`);
   await p.step(3);
-  const eye = (await p.state()).ui.rects.filter[0].map((v) => v / p.density), corner = [eye[0] + 6, eye[1] + 6], shades = [];
+  const curve = (await p.state()).ui.menu.find(([name]) => name === '路徑')[1].map((v) => v / p.density);
+  await p.tapAt(curve[0] + curve[2] / 2, curve[1] + curve[3] / 2);
+  await p.step(3);
+  const eye = (await p.state()).ui.rects.curve[0].map((v) => v / p.density), corner = [eye[0] + 6, eye[1] + 6], shades = [];
   const close = await p.js(`(() => { const r = ${button('close', '關閉')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   for (const to of [[300, 200], [eye[0] + eye[2] / 2, eye[1] + eye[3] / 2], close]) { await move(...to); shades.push(String(await p.pixel(...corner))); }
   check('mouse: a button of the module is lit under it, and not once it is on one of the page', shades[1] !== shades[0] && shades[2] === shades[0], shades.join(', '));
@@ -919,7 +923,16 @@ async function broken() {
 }
 
 const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
-  ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
-await Promise.all(Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)).map(([name, run]) => run().catch((e) => check(`${name}: ${e.message}`, false))));
+  ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
+  ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
+const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];
+await Promise.all(Array.from({ length: 6 }, async () => { // so many at a time: each has a Chrome or more, and with all at once 16 GB are not enough
+  for (let one = todo.shift(); one; one = todo.shift()) {
+    const [name, run] = one, t = Date.now();
+    await run().catch((e) => check(`${name}: ${e.message}`, false));
+    took.push([Math.round((Date.now() - t) / 1000), name]);
+  }
+}));
+console.log(`  seconds: ${took.sort((a, b) => b[0] - a[0]).map(([s, name]) => `${name} ${s}`).join(', ')}`);
 console.log(`editor_panel_check: ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -42,6 +42,12 @@ function bigScene(hall) {
 }
 
 // What is wrong with the page of the panel that is up, as it stands: a list of messages
+/** Script: from now on `window.still` says whether `list` was at rest when the last finger touched the screen, whenever the page heard of it. */
+export const TOUCHED = (list) => `(() => { let rested = 0, goes = false;
+  ${list}.addEventListener('scroll', () => { goes = true; });
+  ${list}.addEventListener('scrollend', () => { goes = false; rested = performance.now(); });
+  addEventListener('pointerdown', (e) => { window.still = !goes && e.timeStamp > rested; }, true); })()`;
+
 export const FITS = `(() => {
   const seen = (e) => e.getClientRects().length > 0 && e.checkVisibility({ visibilityProperty: true }), box = (e) => e.getBoundingClientRect(), out = [], root = [...document.querySelectorAll('.page')].find(seen);
   if (!root) return ['no page is up'];
@@ -76,7 +82,7 @@ export const FITS = `(() => {
     if (short && own.width < Math.min(r.width - 0.5, 4 * size)) out.push('only ' + Math.round(own.width / dp) + ' dp of ' + t.data);
     if (own.right > b.right + 0.5) out.push(t.data + ' runs out of its box');
     if (size < 10 * dp - 0.01) out.push(t.data + ' is written in ' + (size / dp).toFixed(1) + ' dp');
-    if (!e.matches('.said b, .lines div, .own span, .sheet .row *') && /[。，？！]|[\\u4e00-\\u9fff]{6}/.test(t.data)) out.push('a sentence: ' + t.data);
+    if (!e.matches('.said b, .lines div, .own span, .sheet .row *, .check .row span') && /[。，？！]|[\\u4e00-\\u9fff]{6}/.test(t.data)) out.push('a sentence: ' + t.data);
   }
   for (const e of root.querySelectorAll('*')) if (seen(e) && getComputedStyle(e).borderRadius !== (e.matches('.act, .board button') ? 4 * dp + 'px' : e.matches('.dot') ? '50%' : '0px')) out.push('a corner of ' + getComputedStyle(e).borderRadius + ' on ' + name(e));
   for (const b of [...root.querySelectorAll('.row > button')].filter(seen)) {
@@ -447,6 +453,7 @@ export function listParts({ base, root, outDir, open, check, done, cost, changes
       for (let i = 1; i <= 8; i++) { await p.touch('touchMove', [[low[0], low[1] - 16 * i, 1]], start / 1000 + i * 0.016); await p.sleep(Math.max(0, start + i * 16 - Date.now())); }
       await p.touch('touchEnd', [], start / 1000 + 0.13);
     };
+    await p.js(TOUCHED(`document.querySelector('.entities .list')`));
     await flick();
     await p.sleep(2000);
     const free = await top(), stops = [];
@@ -459,7 +466,8 @@ export function listParts({ base, root, outDir, open, check, done, cost, changes
       await p.sleep(200);
       await p.step(3);
       const y = await top(), same = (await all(p)) === was;
-      if (y < free - 20) stops.push(same); else if (!same) break; // it had stopped by itself: that was a tap
+      if (y < free - 20 && !(await p.js('window.still'))) stops.push(same); // else it had stopped by itself: that was a tap
+      if (!same) { await p.line('deselect'); await p.step(3); }
     }
     check('held: one that stops the moving list selects nothing', stops.length > 1 && stops.every((v) => v), `the list goes ${Math.round(free)} px by itself; ${stops}`);
     await p.line('deselect');

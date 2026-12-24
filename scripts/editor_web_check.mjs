@@ -665,8 +665,8 @@ if (touchScript) {
   if (!(await settle(`window.game.state().ui.check_open === true`))) problems.push('checks: the status chip did not open 問題');
   c = await state();
   await shot('checks');
-  console.log(`checks: ${checksBefore} before, ${c.ui.checks} after the delete (${c.ui.check_errors} errors), ${c.ui.rects.check_rows.length} rows drawn`);
-  c = await tap(...mid(c.ui.rects.check_buttons[0])); // the sheet line's 刪除 (errors come first, and it is the only row with a fix)
+  console.log(`checks: ${checksBefore} before, ${c.ui.checks} after the delete (${c.ui.check_errors} errors), ${await js(`document.querySelectorAll('.check .row').length`)} rows on the page`);
+  c = await tap(...await js(`(() => { const r = document.querySelector('.check .fix').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`)); // the sheet line's 刪除 (errors come first, and it is the only row with a fix)
   if (!(await settle(`window.game.state().ui.checks === ${checksBefore}`))) problems.push(`checks: 刪除 left ${(await state()).ui.checks}, want ${checksBefore}`);
   c = await state();
   c = await tap(...mid(c.ui.rects.close));
