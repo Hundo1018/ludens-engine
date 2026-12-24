@@ -586,7 +586,7 @@ struct Editor(Movable):
         if self.log.depth == 0:
             self.steps_at_begin = self.log.steps()
             self.bodies_at_begin = self.world.bodies()
-        self.log.begin(name, merge_key if merge_key != 0 else self.merge_key)
+        self.log.begin(self.world, name, merge_key if merge_key != 0 else self.merge_key)
 
     def touch(mut self, h: Int64) raises:
         """Call before changing body `h` inside a transaction."""
@@ -613,7 +613,8 @@ struct Editor(Movable):
                 self._new_step(StepKind.sheet)
 
     def abort(mut self) raises:
-        if self.log.depth > 0:
+        """Give up the whole open transaction: `UndoLog.abort` ends only the innermost level."""
+        while self.log.depth > 0:
             self.log.abort(self.world)
 
     def _new_step(mut self, kind: StepKind):

@@ -7,7 +7,7 @@ from embed.world import EmbedWorld, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.islands import wake_islands
-from physics.joints6 import JOINT_BROKEN
+from physics.joints6 import JointKind
 from std.math import isfinite
 from std.collections import Set
 
@@ -403,7 +403,7 @@ struct DeleteBody(Command):
             var slot = unpack_body(handle).index()
             for j in range(ed.world.joint_count()):
                 var rec = ed.world.joint_record(j)
-                if rec.kind != JOINT_BROKEN and (rec.a == slot or rec.b == slot):
+                if rec.kind != .broken and (rec.a == slot or rec.b == slot):
                     ed.touch_joint(j)
                     ed.world.remove_joint(j)
             ed.touch(handle)
@@ -492,7 +492,7 @@ def _edit_bodies(mut ed: Editor, what: String, args: List[String], relative: Boo
                 var slot = unpack_body(hs[i]).index()
                 for j in range(ed.world.joint_count()):
                     var jr = ed.world.joint_record(j)
-                    if jr.kind != JOINT_BROKEN and (jr.a == slot or jr.b == slot):
+                    if jr.kind != .broken and (jr.a == slot or jr.b == slot):
                         raise Error(what + ": joint " + String(j) + " holds body " + String(hs[i]))
                 ed.world.remove(hs[i])
                 restore_body(ed.world, hs[i], recs[i])
@@ -628,7 +628,7 @@ struct ResizeBody(Command):
         var slot = unpack_body(handle).index()
         for j in range(ed.world.joint_count()):
             var jr = ed.world.joint_record(j)
-            if jr.kind != JOINT_BROKEN and (jr.a == slot or jr.b == slot):
+            if jr.kind != .broken and (jr.a == slot or jr.b == slot):
                 raise Error("resize_body: joint " + String(j) + " holds this body")
         rec.size = Vec3(v[0], v[1], v[2], 0.0) if want == 4 else Vec3(v[0], rec.size[1], rec.size[2], 0.0)
         ed.begin("resize_body")
