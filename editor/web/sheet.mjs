@@ -193,17 +193,31 @@ export function mountSheet(root, ui) {
     } else adds.show({ count: sheet.adds.length, from: 0, rows: sheet.adds, show: 0, start: turn }, returns);
   };
 
+  /** The variables' values. They may all change in every frame, and laying out a text costs 10 µs: the rows out of view get
+   *  theirs five times a second, and when they come into view. */
+  let late = 0; // the timer for that
+  const values = (all) => {
+    const [first, last] = all ? [0, Infinity] : blocks.inView();
+    let i = 0;
+    sheet.list.rows.forEach(([key, words], j) => {
+      if (typeof key !== "string") return;
+      const [value, watched] = sheet.now.vars[i++], r = blocks.rows.get(key), at = sheet.list.from + j;
+      if (at < first - 2 || at > last + 2) return;
+      text(r, [key, words, watched ? "eye" : "sliders", value]);
+      if (r.watched === watched) return;
+      r.watched = watched;
+      r.b.classList.toggle("on", !!watched);
+      r.b.setAttribute("aria-pressed", !!watched);
+    });
+  };
+  blocks.list.addEventListener("scroll", () => { if (sheet?.view === "list" && sheet.now) values(false); });
+
   /** What changes while playing without an edit. */
   let lit = null; // the row of the transition the machine just took
   const live = ({ view, now, list }) => {
     if (view === "list" && now) {
-      const variables = list.rows.filter(([key]) => typeof key === "string");
-      now.vars.forEach(([value, watched], i) => {
-        const [key, words] = variables[i], r = blocks.rows.get(key);
-        text(r, [key, words, watched ? "eye" : "sliders", value]);
-        r.b.classList.toggle("on", !!watched);
-        r.b.setAttribute("aria-pressed", !!watched);
-      });
+      values(false);
+      late ||= setTimeout(() => { late = 0; if (sheet.view === "list" && sheet.now) values(true); }, 200);
       for (const [id, says] of now.states) setText(blocks.rows.get(id).note, says);
     }
     if (view !== "block" || !sheet.board) return;
