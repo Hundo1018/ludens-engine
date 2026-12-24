@@ -219,12 +219,12 @@ if (touchScript) {
     if (!hit) { problems.push(`menu: no item ${label} in ${JSON.stringify(st.ui.menu.map((m) => m[0]))}`); return st; }
     return tap(...mid(hit[1]));
   };
-  // a control of the 屬性 tab, which the page draws (editor/web/panel.mjs), brought into the list's view and tapped
-  const PLUS = '.bar .now + .sq', CELL = '.list button.cell';
+  // a control of the panel's page that the page itself draws (editor/web/panel.mjs), brought into the list's view and tapped
+  const MINUS = '.bar .sq', PLUS = '.bar .now + .sq', CELL = '.list button.cell';
   const press = async (css, nth = 0) => {
-    const at = await js(`(() => { const e = document.querySelectorAll('.props ${css}')[${nth}]; e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
+    const at = await js(`(() => { const e = document.querySelectorAll('.page:not([hidden]) ${css}')[${nth}]; e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
     if (at) return tap(...at);
-    problems.push(`屬性: no ${css} number ${nth} on the page`);
+    problems.push(`panel: no ${css} number ${nth} on its page`);
     return state();
   };
   const emptyOf = (st) => [st.ui.rects.panel[0] + st.ui.rects.panel[2] / 2, 375]; // below a short page's last row
@@ -421,20 +421,20 @@ if (touchScript) {
   if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
   if (!c.ui.strip) problems.push('assets: the strip is not shown');
   else c = await tap(...mid(c.ui.rects.strip[5])); // 匯入
-  if (!(await settle(`window.game.state().ui.assets.length === 1 && window.game.state().ui.rects.asset_buttons.length >= 7`))) problems.push('assets: 匯入 imported nothing or its page is not drawn');
+  if (!(await settle(`window.game.state().ui.assets.length === 1 && document.querySelector('.asset:not([hidden]) h2')?.textContent === 'hero.glb'`))) problems.push('assets: 匯入 imported nothing or its page is not up');
   c = await state();
   const imported = c.ui.assets[0] ?? {};
   if (imported.path !== 'assets/hero.glb' || !imported.ok || c.ui.asset_open !== 'assets/hero.glb' || !c.journal.some((l) => l.startsWith('asset_import assets/hero.glb ')))
     problems.push(`assets: after 匯入: ${JSON.stringify(c.ui.assets)}, open ${c.ui.asset_open}, last line ${c.journal.slice(-1)}`);
   await shot('assets');
-  c = await tap(...mid(c.ui.rects.asset_buttons[5])); // 返回, 移除, 碰撞面數, 平滑角度, 預設, -, +: - on the value chosen at first, 碰撞面數
-  await settle(`window.game.state().ui.assets[0]?.settings !== '' && window.game.state().ui.rects.asset_buttons.length >= 7`);
+  c = await press(MINUS); // on the value chosen at first, 碰撞面數
+  await settle(`(window.game.state().ui.assets[0]?.settings ?? '') !== '' && window.game.state().ui.assets[0].ok`);
   c = await state();
   const tuned = c.ui.assets[0] ?? {};
   if (tuned.settings !== 'simplify_tris = 90\n' || !tuned.ok || tuned.artifact === imported.artifact) problems.push(`assets: - on 碰撞面數: ${JSON.stringify(tuned)}`);
   const pageView = c.ui.view;
   writeFileSync(`${prefix}_assets.json`, JSON.stringify({ imported, tuned, view: pageView }, null, 1));
-  c = await tap(...mid(c.ui.rects.asset_buttons[1])); // 移除
+  c = await press('[aria-label="移除"]');
   await settle(`window.game.state().ui.assets.length === 0`);
   c = await state();
   if (c.ui.assets.length || c.journal[c.journal.length - 1] !== 'asset_remove assets/hero.glb') problems.push(`assets: 移除: ${JSON.stringify(c.ui.assets)}, last line ${c.journal.slice(-1)}`);

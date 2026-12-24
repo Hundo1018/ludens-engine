@@ -21,9 +21,10 @@ desktop keys) come in later steps and only call `ed.request(line)`:
 - The A2 screen (step 3, editor/a2_layout.mojo): the module asks to fill the window (`fills_window`) and lays out the
   rail (選取, 畫筆, 框選, 復原, 重做, 試玩), the status chip and the panel (屬性, 物件, 素材) for the
   window's size, pixel density and safe area. The page draws the bars (the rail, the top row, the strip of shapes, the
-  tabs and the close button: `bars`, editor/bars.mojo) and the 屬性 tab, from `page_panel`; a tap on them comes back as
-  a line (`page_line`). The other pages, the menus and the timeline are drawn here: a finger that goes down on one
-  drives the controls (ui/immediate.mojo, one `Ui` frame per press or release, so a tap inside one frame still clicks).
+  tabs and the close button: `bars`, editor/bars.mojo) and what the three tabs show (editor/lists.mojo,
+  editor/asset_view.mojo), from `page_panel`; a tap on them comes back as a line (`page_line`). The other pages, the
+  menus and the timeline are drawn here: a finger that goes down on one drives the controls (ui/immediate.mojo, one `Ui`
+  frame per press or release, so a tap inside one frame still clicks).
   Any other finger drives the camera.
   A tap in the scene selects the nearest body under it (editor/pick.mojo) with `select <h>` and opens the panel on 屬性,
   or clears the selection on empty space; a long press with two or more bodies under it lists them near to far, and a
@@ -51,22 +52,22 @@ desktop keys) come in later steps and only call `ed.request(line)`:
 - Step 6a, imported assets (ludens-engine #12; editor/shelf.mojo, editor/asset_view.mojo): 匯入 on the strip and in the
   素材 tab opens the host's file picker for the extensions `ludens import` takes; the picked file becomes
   `assets/<name>` and one line, `asset_import <path> <sha256>`, imports it with the same importers and bytes as `ludens
-  import`. The 素材 tab lists the scene's assets (meshes, sounds, simulation caches) with size and state, a failed import
-  with its reason; a row opens the asset: what `ludens bake` / `ludens preview` print for it, its collision vertices or
-  cache points as a top and a front view, for a mesh the collision triangle budget and the active-edge angle (each
-  change is `asset_settings`, a re-import like `ludens bake`), 預設 and a bin button (`asset_remove`)."""
+  import`. The 素材 tab lists the scene's assets (meshes, sounds, simulation caches) with their size, 失敗 or 沒有載入; a
+  row opens the asset: what `ludens bake` / `ludens preview` print for it, or why the import failed, its collision
+  vertices or cache points as a top and a front view, for a mesh the collision triangle budget and the active-edge angle
+  (each change is `asset_settings`, a re-import like `ludens bake`), 預設 and a bin button (`asset_remove`)."""
 from std.collections import Set
-from std.math import ceil, sqrt
+from std.math import sqrt
 from editor.a2_layout import (
     BOARD_W_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
     SHEET_W_DP, STRIP_COUNT, TARGET_DP, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
 from editor.bars import ASSET_IMPORT, Bar, BarKind, Press, Tone, asset_id, asset_label, button_box, rail_id, rail_label, tab_icon, tab_id, tab_label, top_label
-from editor.asset_view import AssetView, asset_view, size_text, view_key
+from editor.asset_view import AssetPage, angle_line, defaults_line, tris_line
 from editor.assets import STATUS_OK
 from editor.builtin import body_field
 from editor.scene_text import SceneField, scene_asset_rows
-from editor.shelf import AssetKind, asset_kind, asset_kind_label, check_asset_path, import_extensions
+from editor.shelf import asset_kind, check_asset_path, import_extensions
 from editor.command import Standard, StandardGraphs
 from editor.sheet_edit import (
     dialogue_templates, event_span, is_header, is_machine, is_section, machine_name, machine_states, next_event_id, next_machine_name,
@@ -88,6 +89,8 @@ from editor.scene_apply import apply_scene_text
 from editor.scene_file import scene_text_of
 from editor.hotspot import heat_report
 from editor.journal import Journal, MAX_MESSAGES
+from editor.json_out import json_bool, json_number, json_rect, json_rects, json_text
+from editor.lists import AssetList, EntityList, body_name
 from editor.report import REPORT_SUFFIX, make_report, replay_load
 from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
 from editor.state import Editor, KeptValue, MarkKind
@@ -509,53 +512,6 @@ def vis_label(v: Visibility) -> String:
     return "可選"
 
 
-def _lmesh_u32(b: List[UInt8], o: Int) -> Int:
-    if o + 4 > len(b):
-        return 0
-    return Int(b[o]) | (Int(b[o + 1]) << 8) | (Int(b[o + 2]) << 16) | (Int(b[o + 3]) << 24)
-
-
-def _setting_int(settings: String, key: String, default: Int) -> Int:
-    """A whole-number setting from `key = value` lines (the ones the 素材 page itself writes), or `default`."""
-    for l in settings.split("\n"):
-        var eq = l.find("=").or_else(-1)
-        if eq > 0 and String(l[byte=:eq].strip()) == key:
-            try:
-                return Int(Float64(String(l[byte = eq + 1 :].strip())))
-            except:
-                return default
-    return default
-
-
-def _settings_line(path: String, settings: String, tris: Int, angle: Int) -> String:
-    """`asset_settings` for a mesh: the collision triangle budget (-1: none) and the active-edge angle (5: the default);
-    other keys of `settings` (weld_tol, simplify_error, set from a script) are kept."""
-    var out = "asset_settings " + path
-    for l in settings.split("\n"):
-        var eq = l.find("=").or_else(-1)
-        if eq <= 0:
-            continue
-        var key = String(l[byte=:eq].strip())
-        if key != "simplify_tris" and key != "active_angle_deg":
-            out += " " + key + "=" + String(l[byte = eq + 1 :].strip())
-    if tris > 0:
-        out += " simplify_tris=" + String(tris)
-    if angle != 5:
-        out += " active_angle_deg=" + String(angle)
-    return out^
-
-
-def body_name(kind: Int, h: Int64) -> String:
-    """The name a list shows for a body until entities have names (step 4): its kind and its slot (the handle's low 32
-    bits; the high ones only count how often the slot was reused)."""
-    var slot = String(h & 0xFFFFFFFF)
-    if kind == BODY_SPHERE:
-        return "球 " + slot
-    if kind == BODY_CAPSULE:
-        return "膠囊 " + slot
-    return "方塊 " + slot
-
-
 def _refusal(name: String, what: String, why: String) -> String:
     """The notice for a picked file that was not taken: another kind of file or a damaged one, else what its reader said."""
     for t in ["too short", "checksum", "magic", "truncated", "not a ludens draft", "not a readable draft"]:
@@ -632,54 +588,15 @@ def _unquoted(text: String) -> String:
     return text
 
 
-def _rect(r: Rect) -> String:
-    return "[" + String(r.x) + "," + String(r.y) + "," + String(r.w) + "," + String(r.h) + "]"
-
-
-def _rects(rs: List[Rect]) -> String:
-    var out = String("[")
-    for i in range(len(rs)):
-        out += ("," if i > 0 else "") + _rect(rs[i])
-    return out + "]"
-
-
-def json_number(x: Float64) -> String:
-    """A number as JSON has it: no NaN and no infinity there, so both are null."""
-    return String(x) if x - x == 0 else String("null")
-
-
-def _json(s: String) -> String:
-    """`s` as a JSON string. Byte by byte, so text that is not ASCII (the controls' Chinese labels) passes unchanged."""
-    var out = List[UInt8]()
-    out.append(34)
-    for b in s.as_bytes():
-        if b == 34 or b == 92:  # " and \
-            out.append(92)
-            out.append(b)
-        elif b == 10:
-            out.append(92)
-            out.append(110)
-        elif b < 32:
-            out.append(32)
-        else:
-            out.append(b)
-    out.append(34)
-    return String(StringSpan(unsafe_from_utf8=Span(out)))
-
-
-def _bool(v: Bool) -> String:
-    return "true" if v else "false"
-
-
 def _bar_json(bar: Bar) -> String:
-    var out = String('{"kind":"') + bar.kind.word() + String('","name":') + _json(bar.kind.title())
-    out += String(',"rect":') + (_rect(bar.rect) if bar.rect.w > 0 else String("null")) + String(',"buttons":[')
+    var out = String('{"kind":"') + bar.kind.word() + String('","name":') + json_text(bar.kind.title())
+    out += String(',"rect":') + (json_rect(bar.rect) if bar.rect.w > 0 else String("null")) + String(',"buttons":[')
     for i in range(len(bar.buttons)):
         ref b = bar.buttons[i]
-        out += ("," if i > 0 else "") + String('{"id":"') + b.id + String('","label":') + _json(b.label) + String(',"icon":"') + b.icon
-        out += String('","rect":') + _rect(b.rect) + String(',"box":') + _rect(b.box) + String(',"tone":"') + b.tone.word()
-        out += String('","on":') + (_bool(b.on.value()) if b.on else String("null")) + String(',"enabled":') + _bool(b.enabled)
-        out += String(',"chip":') + _bool(b.chip) + "}"
+        out += ("," if i > 0 else "") + String('{"id":"') + b.id + String('","label":') + json_text(b.label) + String(',"icon":"') + b.icon
+        out += String('","rect":') + json_rect(b.rect) + String(',"box":') + json_rect(b.box) + String(',"tone":"') + b.tone.word()
+        out += String('","on":') + (json_bool(b.on.value()) if b.on else String("null")) + String(',"enabled":') + json_bool(b.enabled)
+        out += String(',"chip":') + json_bool(b.chip) + "}"
     return out + "]}"
 
 
@@ -758,7 +675,6 @@ struct EditorMode(GameMode):
     var ui_y: Float32
     var popup: Rect  # the hit list, w = 0: closed
     var popup_hits: List[Hit]
-    var list_scroll: ScrollState  # the entity list
     var help_scroll: ScrollState
     var pop: Popup  # what `popup` holds
     var menu_rects: List[Rect]  # the open menu's items as last drawn, and their labels
@@ -778,7 +694,6 @@ struct EditorMode(GameMode):
     var box_y0: Float32
     var box_x1: Float32
     var box_y1: Float32
-    var asset_adjust: Int  # an asset's page: 0 the triangle budget, 1 the active edge angle
     var drawn: DrawList  # the controls as the last `Ui` frame drew them
     var clicks: List[String]  # what the controls did, for state() (the last GESTURE_LOG)
     var scrubbing: Bool  # a finger (or the mouse) holds the timeline: no `tick` while it does
@@ -813,11 +728,8 @@ struct EditorMode(GameMode):
     var next_rect: Rect  # 下一個錯誤 as last drawn
     var import_id: Int  # the 匯入 request waiting for its file, -1 none
     var asset_open: String  # the 素材 tab shows this asset's page (its path); empty: the list
-    var asset_top: Int  # the asset list's first visible row
-    var asset_scroll: ScrollState
-    var aview: AssetView  # the open asset's lines and dots, made when its artifact or settings change
-    var asset_rects: List[Rect]  # the list's rows as last drawn
-    var asset_buttons: List[Rect]  # 匯入 (list) or 返回, 移除, 預設 and the settings' - and + (page), as last drawn
+    var asset_opens: Int  # goes up each time that page is opened: then it starts at its top
+    var asset_page: AssetPage  # that page
     var curve_sel: Int  # the chosen control point, -1 none
     var curve_drag: Int  # the point a finger is dragging, -1 none
     var curve_drag_key: Int  # names the drag so two drags of one point are two undo steps
@@ -849,8 +761,8 @@ struct EditorMode(GameMode):
     var sheet_buttons: List[Rect]
     var filter_rects: List[Rect]  # 鎖住 and 隱藏 of each kind, as last drawn
     var graph_param: String  # the node's number that - and + change
-    var ent_query: String  # what 物件 lists: a part of the name or number
-    var ent_find: Bool  # 物件 was just opened: scroll to the selected body
+    var entities: EntityList  # 物件
+    var assets: AssetList  # 素材
     var sheet_field: Int  # the part of the open line that is a text field (editor/line_fields.mojo), -1 none
     var field_cells: List[Rect]  # the open line's parts as last drawn, then its buttons in `line_buttons`: 中斷點 (a transition), 刪除
     var line_buttons: List[Rect]
@@ -935,8 +847,8 @@ struct EditorMode(GameMode):
         self.ui = Ui(editor_theme())
         self.skin = Skin()
         self.graph_param = String()
-        self.ent_query = String()
-        self.ent_find = True
+        self.entities = EntityList()
+        self.assets = AssetList()
         self.menu_rects = List[Rect]()
         self.menu_labels = List[String]()
         self.toast = String()
@@ -956,7 +868,6 @@ struct EditorMode(GameMode):
         self.ui_y = -1
         self.popup = Rect(0, 0, 0, 0)
         self.popup_hits = List[Hit]()
-        self.list_scroll = ScrollState()
         self.help_scroll = ScrollState()
         self.pop = Popup.closed
         self.menu_body = -1
@@ -976,7 +887,6 @@ struct EditorMode(GameMode):
         self.box_y0 = 0
         self.box_x1 = 0
         self.box_y1 = 0
-        self.asset_adjust = 0
         self.drawn = DrawList()
         self.clicks = List[String]()
         self.scrubbing = False
@@ -1111,11 +1021,8 @@ struct EditorMode(GameMode):
         self.autosaves = 0
         self.autosave_big = False
         self.asset_open = String()
-        self.asset_top = 0
-        self.asset_scroll = ScrollState()
-        self.aview = AssetView()
-        self.asset_rects = List[Rect]()
-        self.asset_buttons = List[Rect]()
+        self.asset_opens = 0
+        self.asset_page = AssetPage()
         self.curve_rects = List[Rect]()
         self.curve_dots = List[Rect]()
         if self.ed.base_text.byte_length() == 0:  # the scene the editor starts from is the first thing a draft can be merged against
@@ -1591,8 +1498,11 @@ struct EditorMode(GameMode):
         self.panel_open = True
         self.page = Page.tabs
         self.tab = Tab.assets
+        self._open_asset(path)
+
+    def _open_asset(mut self, path: String):
         self.asset_open = path
-        self.asset_scroll = ScrollState()
+        self.asset_opens += 1
 
     def save_report(mut self) raises:
         """匯出 bug 回報: the play so far as a file; the host asks where it goes."""
@@ -2582,10 +2492,12 @@ struct EditorMode(GameMode):
         return out^
 
     def press(mut self, id: String) raises:
-        """A tap on the button `id` of a bar; the page sends it as the line `press <id>`. With a menu open it only closes
-        that."""
+        """A tap on the button `id` of a bar, or in 物件 or 素材 (`_press_list`); the page sends it as the line `press <id>`.
+        With a menu open it only closes that."""
         if self.pop != Popup.closed:
             self.close_popup()
+            return
+        if self._press_list(id):
             return
         var found = Optional[Press]()
         var label = String()
@@ -2615,10 +2527,71 @@ struct EditorMode(GameMode):
                 self._asset(i)
             case .tab(t):
                 self.tab = t
-                self.ent_find = True
+                if t == Tab.entities and len(self.ed.selection) > 0:  # the list opens where the body selected last is
+                    self.entities.refresh(self.ed.world)
+                    self.entities.find(self.ed.selection[len(self.ed.selection) - 1])
                 self._log_click("tab " + label)
             case .close():
                 self._close()
+
+    def _press_list(mut self, id: String) raises -> Bool:
+        """A tap in 物件 or 素材; False when `id` is not one of theirs. The id names the body or the asset, so that nothing
+        happens when it went away, or another page came up, since the page drew it."""
+        var at = id.find(" ").or_else(id.byte_length())
+        var what = String(id[byte=:at])
+        var of = String(id[byte = min(at + 1, id.byte_length()) :])
+        if what != "entity" and what != "asset" and not what.startswith("asset_"):
+            return False
+        if not self.panel_open or self.page != Page.tabs or self.tab != (Tab.entities if what == "entity" else Tab.assets):
+            return True
+        var idle = not self.ed.playing
+        var open = self.asset_open.copy()
+        if what == "entity":
+            var h = Int64(Int(of))
+            if self.ed.world.is_alive(h):
+                var on = self.ed.is_selected(h)
+                if self.tool == Tool.marquee:
+                    self.ed.request(("deselect " if on else "select ") + of + ("" if on else " add"))
+                elif not on or len(self.ed.selection) > 1:
+                    self.ed.request("select " + of)
+                self._log_click("list " + of)
+        elif what == "asset_import":
+            if self.import_id < 0 and idle:
+                self.pick_asset()
+                self._log_click("assets 匯入")
+        elif what == "asset":
+            for r in scene_asset_rows(self.ed.asset_text):
+                if r.text == of:
+                    self._open_asset(of)
+                    self._log_click("asset_open " + of)
+                    break
+        elif open == "":
+            pass  # the rest is on the page of one asset
+        elif what == "asset_back":
+            self.asset_open = String()
+            self._log_click("asset_back")
+        elif of != open or not idle:
+            pass
+        elif what == "asset_remove":
+            self.ed.request("asset_remove " + open)
+            self.asset_open = String()
+            self._log_click("asset_remove " + open)
+        else:
+            var way = -1 if what.endswith("_less") else 1
+            var line = String()
+            var said = what.copy()
+            if what == "asset_defaults":
+                line = defaults_line(self.ed.shelf, open)
+            elif what == "asset_tris_less" or what == "asset_tris_more":
+                line = tris_line(self.ed.shelf, open, way)
+                said = "asset_tris " + ("-" if way < 0 else "+")
+            elif what == "asset_angle_less" or what == "asset_angle_more":
+                line = angle_line(self.ed.shelf, open, way)
+                said = "asset_angle " + ("-" if way < 0 else "+")
+            if line != "":
+                self.ed.request(line)
+                self._log_click(said)
+        return True
 
     def _timeline(mut self, lay: A2Layout) raises:
         """While playing: the frames played so far along the scene's bottom; a drag on it seeks (one `seek` line per
@@ -2843,51 +2816,7 @@ struct EditorMode(GameMode):
         if self.page == Page.merge:
             self._merge(lay)
             return
-        var c = lay.content
-        var row = ROW_DP * k
-        if self.tab == Tab.props:
-            if len(self.ed.selection) == 0:
-                self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有選取", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-                return
-            # the page draws the content (page_panel)
-        elif self.tab == Tab.assets:
-            self._assets(lay)
-        elif self.tab == Tab.entities:
-            var page = self._page(lay)
-            var was = self.ent_query.copy()
-            self.ent_query = self._search(Rect(page.x, page.y, page.w, row), was)
-            if self.ent_query != was:
-                self.list_scroll = ScrollState()
-            var hs = List[Int64]()
-            for h in self.ed.world.bodies():
-                if self.ent_query.byte_length() == 0 or String(self.ent_query.strip()) in body_name(body_record(self.ed.world, h).kind, h):
-                    hs.append(h)
-            var area = Rect(page.x, page.y + row, page.w, page.h - row)
-            var all = Float32(len(hs)) * row + self._under(lay)
-            if self.ent_find:  # the selected body is in view when the list opens
-                self.ent_find = False
-                for j in range(len(hs)):
-                    if len(self.ed.selection) > 0 and hs[j] == self.ed.selection[len(self.ed.selection) - 1]:
-                        self.list_scroll.pos = max(min(Float32(j) * row - row, all - area.h), Float32(0))
-            if len(hs) == 0:
-                self.ui.text_in(Rect(c.x, area.y + 20 * k, c.w, 24 * k), "沒有結果", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-            var top = self.ui.begin_scroll(area, self.list_scroll, all)
-            for j in range(len(hs)):
-                var r = Rect(area.x, top + Float32(j) * row, area.w, row)
-                if r.y > area.y + area.h or r.y + r.h < area.y:
-                    self.ui.counter += 1  # out of view: the rows after it keep their ids
-                    continue
-                var h = hs[j]
-                var rec = body_record(self.ed.world, h)
-                var on = self.ed.is_selected(h)
-                var note = self.ed.materials.uses[h] if h in self.ed.materials.uses else String()
-                if self._row(r, body_name(rec.kind, h), row_look(self.skin, body_icon(rec.kind), note, on)):
-                    if self.tool == Tool.marquee:
-                        self.ed.request(("deselect " if on else "select ") + String(h) + ("" if on else " add"))
-                    elif not on or len(self.ed.selection) > 1:
-                        self.ed.request("select " + String(h))
-                    self._log_click("list " + String(h))
-            self.ui.end_scroll()
+        # Page.tabs: the page draws what is on it (`page_panel`)
 
     def _field_ranges(self, mut lo: List[Float64], mut hi: List[Float64]) raises -> Bool:
         """One pass over the selection: every field's range into `lo` and `hi`, and whether a body is static. A friction
@@ -2910,30 +2839,46 @@ struct EditorMode(GameMode):
                 hi[i] = max(hi[i], v)
         return any_static
 
-    def _page_props(self) -> Bool:
-        """The 屬性 tab is up with something selected: the page draws its content."""
-        return self.panel_open and self.page == Page.tabs and self.tab == Tab.props and len(self.ed.selection) > 0 and self.layout.panel.w > 0
-
-    def page_panel(self) raises -> String:
-        """What the page draws in HTML (editor/web/panel.mjs), in window pixels: the bars, and the 屬性 tab's content while it
-        is up with something selected (`props`). `cover`: a menu open over them. "" in portrait, where there is only the
-        notice to turn the phone."""
+    def page_panel(mut self) raises -> String:
+        """What the page draws in HTML (editor/web/panel.mjs), in window pixels: the bars, and what the tab that is up shows
+        (`page`). `cover`: a menu open over them. "" in portrait, where there is only the notice to turn the phone."""
         if self.layout.portrait or self.layout.width <= 0:
             return String()
         var out = String('{"k":') + String(self.layout.k) + String(',"text":') + String(self.env.text_scale)
-        out += String(',"mirror":') + _bool(self.mirror) + String(',"playing":') + _bool(self.ed.playing)
-        out += String(',"cover":') + (_rect(self.popup) if self.popup.w > 0 else String("null")) + String(',"bars":[')
+        out += String(',"mirror":') + json_bool(self.mirror) + String(',"playing":') + json_bool(self.ed.playing)
+        out += String(',"cover":') + (json_rect(self.popup) if self.popup.w > 0 else String("null")) + String(',"bars":[')
         var first = True
         for bar in self.bars():
             out += ("" if first else ",") + _bar_json(bar)
             first = False
-        return out + String('],"props":') + self._props_json() + "}"
+        return out + String('],"page":') + self._page_json() + "}"
+
+    def _page_json(mut self) raises -> String:
+        """The tab that is up: which (`is`: `tab_id`, or `asset` for the page of one), where its content goes (`rect`) and
+        how much of the lower end of that stays empty (`under`), then the content. null while no tab is up."""
+        if not self.panel_open or self.page != Page.tabs or self.layout.panel.w <= 0:
+            return "null"
+        var one = self.tab == Tab.assets and self.asset_open.byte_length() > 0
+        var out = String('{"is":"') + ("asset" if one else tab_id(self.tab)) + String('","rect":') + json_rect(self._page(self.layout))
+        out += String(',"under":') + String(self._under(self.layout))
+        match self.tab:
+            case .props:
+                out += String(',"props":') + self._props_json()
+            case .entities:
+                self.entities.refresh(self.ed.world)
+                out += String(',"query":') + json_text(self.entities.query) + String(',"list":') + self.entities.json(self.ed)
+            case .assets:
+                out += String(',"import":') + json_bool(self.import_id < 0 and not self.ed.playing)
+                if one:
+                    self.asset_page.refresh(self.ed.shelf, self.asset_open)
+                    out += String(',"opens":') + String(self.asset_opens) + String(',"asset":') + self.asset_page.json(self.ed.shelf, self.asset_open, self.ed.playing)
+                else:
+                    self.assets.refresh(self.ed)
+                    out += String(',"failed":') + String(self.assets.failed) + String(',"list":') + self.assets.json()
+        return out + "}"
 
     def _props_json(self) raises -> String:
-        """The selection for the 屬性 tab: where the tab's content goes (`under`: how much of its lower end stays empty), the
-        fields with their ranges and limits, and the material. null while the tab is not up or nothing is selected."""
-        if not self._page_props():
-            return "null"
+        """What is selected, for 屬性: the fields with their ranges and limits, and the material. null: nothing is."""
         var last = Int64(-1)
         var n = 0
         for h in self.ed.selection:
@@ -2945,16 +2890,15 @@ struct EditorMode(GameMode):
         var lo = List[Float64]()
         var hi = List[Float64]()
         var any_static = self._field_ranges(lo, hi)
-        var out = String('{"rect":') + _rect(self._page(self.layout)) + String(',"under":') + String(self._under(self.layout))
-        out += String(',"count":') + String(n) + String(',"title":') + _json(body_name(body_record(self.ed.world, last).kind, last))
-        out += String(',"static":') + _bool(any_static) + String(',"fields":[')
+        var out = String('{"count":') + String(n) + String(',"title":') + json_text(body_name(body_record(self.ed.world, last).kind, last))
+        out += String(',"static":') + json_bool(any_static) + String(',"fields":[')
         for i in range(FIELD_COUNT):
-            out += ("," if i > 0 else "") + String('{"key":"') + field_key(i) + String('","label":') + _json(field_label(i)) + String(',"group":') + _json(field_group(i))
+            out += ("," if i > 0 else "") + String('{"key":"') + field_key(i) + String('","label":') + json_text(field_label(i)) + String(',"group":') + json_text(field_group(i))
             out += String(',"lo":') + json_number(lo[i]) + String(',"hi":') + json_number(hi[i]) + String(',"least":') + String(field_low(i)) + String(',"most":') + String(field_high(i)) + "}"
         var at = self._selected_material()
         out += String('],"material":{"at":') + String(at) + String(',"max":') + String(MAX_MATERIALS) + String(',"max_layer":') + String(MAX_LAYER) + String(',"names":[')
         for i in range(len(self.ed.materials.defs)):
-            out += ("," if i > 0 else "") + _json(self.ed.materials.defs[i].name)
+            out += ("," if i > 0 else "") + json_text(self.ed.materials.defs[i].name)
         out += "]"
         if at >= 0:
             ref d = self.ed.materials.defs[at]
@@ -2962,18 +2906,32 @@ struct EditorMode(GameMode):
             for e in self.ed.materials.uses.items():
                 if e.value == d.name and self.ed.world.is_alive(e.key):
                     users += 1
-            out += String(',"users":') + String(users) + String(',"kind":') + _json(material_kind_label(d.kind)) + String(',"next_kind":"') + kind_name(next_kind(d.kind))
+            out += String(',"users":') + String(users) + String(',"kind":') + json_text(material_kind_label(d.kind)) + String(',"next_kind":"') + kind_name(next_kind(d.kind))
             out += String('","labels":[')
             for i in range(MATERIAL_VALUES):
-                out += ("," if i > 0 else "") + _json(material_label(i))
+                out += ("," if i > 0 else "") + json_text(material_label(i))
             out += String('],"values":[') + String(d.r) + "," + String(d.g) + "," + String(d.b) + "," + String(d.roughness) + "," + String(d.metallic) + "," + String(d.layer) + "]"
         return out + "}}"
 
     def page_line(mut self, line: String) raises:
-        """What a tap on the page asks for: `press <id>`, a button of the bars; else a command line, queued as a tap on a
-        control of the module queues it, one line of the journal."""
+        """What the page asks for. `press <id>`: a tap on a button or a row (`press`). `view <tab> <first> <rows>`: a list was
+        scrolled to rows the page does not have; `search <text>`: what 物件 is to list; both change only what the page gets
+        and are not in the journal. Else a command line, queued as a tap on a control of the module queues it, one line of
+        the journal."""
         if line.startswith("press "):
             self.press(String(line[byte = 6 :]))
+        elif line.startswith("search "):
+            self.entities.search(String(line[byte = 7 :]))
+        elif line.startswith("view "):
+            var w = line.split(" ")
+            if len(w) != 4 or (w[1] != tab_id(Tab.entities) and w[1] != tab_id(Tab.assets)):
+                raise Error("view <entities|assets> <first> <rows>")
+            var first = Int(w[2])
+            var rows = Int(w[3])
+            if w[1] == tab_id(Tab.entities):
+                self.entities.window.view(first, rows)
+            else:
+                self.assets.window.view(first, rows)
         else:
             self.ed.request(line)
 
@@ -3066,212 +3024,6 @@ struct EditorMode(GameMode):
                     kept += " " + String(h)
             if dropped > 0:
                 self.ed.request(kept if dropped < len(self.ed.selection) else "deselect")
-
-    def _assets(mut self, lay: A2Layout) raises:
-        """素材: the scene's assets, or one asset's page (`asset_open`)."""
-        self.asset_rects = List[Rect]()
-        self.asset_buttons = List[Rect]()
-        if self.asset_open.byte_length() > 0:
-            self._asset_page(lay)
-            return
-        var k = lay.k
-        var c = lay.content
-        var row = ROW_DP * k
-        var rows = scene_asset_rows(self.ed.asset_text)
-        var counts = List[Int](length=4, fill=0)
-        var failed = 0
-        for r in rows:
-            counts[asset_kind(r.text).code()] += 1
-            var ek = self.ed.shelf.entry(r.text)
-            if ek < 0 or self.ed.shelf.db.entries[ek].status != STATUS_OK:
-                failed += 1
-        var page = self._page(lay)
-        var ib = Rect(c.x, page.y + 8 * k, 2 * TARGET_DP * k, row - 4 * k)
-        self.asset_buttons.append(ib)
-        if self.ui.face(ib, "匯入", button_look(self.skin, IC_IMPORT, len(rows) == 0), self.import_id < 0 and not self.ed.playing):
-            self.pick_asset()
-            self._log_click("assets 匯入")
-        if len(rows) > 0:
-            var said = String(len(rows)) + " 個素材" + ("，失敗 " + String(failed) if failed > 0 else String())
-            self.ui.text_in(Rect(ib.x + ib.w + 12 * k, ib.y, c.w - ib.w - 12 * k, ib.h), said, TEXT_BODY * self.skin.t, AMBER if failed > 0 else MUTED)
-        var tools = Rect(page.x, page.y, page.w, ib.h + 16 * k)
-        var area = Rect(page.x, page.y + tools.h, page.w, page.h - tools.h)
-        if len(rows) == 0:
-            self.ui.text_in(Rect(area.x, area.y + 20 * k, area.w, 24 * k), "沒有素材", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-            return
-        var order = List[Int]()  # the rows by kind, each kind under its heading
-        for kd in range(4):
-            for i in range(len(rows)):
-                if asset_kind(rows[i].text).code() == kd:
-                    order.append(i)
-        var kinds = 0
-        for n in counts:
-            kinds += 1 if n > 0 else 0
-        self._rule(tools)
-        var y = self.ui.begin_scroll(area, self.asset_scroll, Float32(len(rows)) * row + Float32(kinds) * HEAD_DP * k + self._under(lay))
-        var before = Optional[AssetKind]()
-        for i in order:
-            var path = rows[i].text
-            var kd = asset_kind(path)
-            if before != kd:
-                before = kd
-                y = self._group(c, y, asset_kind_label(path))
-            var ek = self.ed.shelf.entry(path)
-            var state = String("沒有載入")
-            if ek >= 0:
-                ref e = self.ed.shelf.db.entries[ek]
-                state = size_text(len(e.artifact)) if e.status == STATUS_OK else String("失敗")
-            var r = Rect(area.x, y, area.w, row)
-            y += row
-            if r.y > area.y + area.h or r.y + r.h < area.y:
-                self.ui.counter += 1  # out of view: the rows after it keep their ids
-                continue
-            self.asset_rects.append(r)
-            var look = row_look(self.skin, IC_BOX if kd == AssetKind.mesh else (IC_PLAY if kd == AssetKind.sound else IC_TABLE), state)
-            if ek >= 0 and self.ed.shelf.db.entries[ek].status != STATUS_OK:
-                look.note_ink = RED
-            if self._row(r, String(rows[i].path[byte = 6 :]), look):
-                self.asset_open = path
-                self.asset_scroll = ScrollState()
-                self._log_click("asset_open " + path)
-        self.ui.end_scroll()
-
-    def _asset_page(mut self, lay: A2Layout) raises:
-        """One asset: 返回, 移除; what bake / preview say about it; a mesh's settings; its points from above and the front."""
-        var k = lay.k
-        var c = lay.content
-        var row = (ROW_DP + 4) * k  # 56 dp targets, 4 dp apart
-        var page = self._page(lay)
-        var head = Rect(page.x, page.y, page.w, ROW_DP * k)  # back, the name, 移除: a second top row
-        self._rule(head)
-        var path = self.asset_open
-        var ek = self.ed.shelf.entry(path)
-        var si = self.ed.shelf.find(path)
-        var bw = TARGET_DP * k
-        var back = Rect(c.x - 10 * k, head.y, bw, head.h)
-        self.asset_buttons.append(back)
-        if self.ui.face(back, "", plain_look(self.skin, IC_CHEVLEFT)):
-            self.asset_open = String()
-            self.asset_scroll = ScrollState()
-            self._log_click("asset_back")
-            return
-        var rm = Rect(c.x + c.w - bw, head.y, bw, head.h)
-        self.asset_buttons.append(rm)
-        if self._icon_button(rm, IC_DELETE, RED, not self.ed.playing):
-            self.ed.request("asset_remove " + path)
-            self.asset_open = String()
-            self.asset_scroll = ScrollState()
-            self._log_click("asset_remove " + path)
-            return
-        var slash = path.rfind("/").or_else(-1)
-        self.ui.text_in(Rect(back.x + bw, head.y, rm.x - back.x - bw - 4 * k, head.h), String(path[byte = slash + 1 :]), TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
-        var c0 = head.y + head.h
-        if ek < 0 or si < 0:
-            self.ui.text_in(Rect(c.x, c0 + 20 * k, c.w, 24 * k), "沒有載入", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-            var again = Rect(c.x + (c.w - 2 * bw) / 2, c0 + row, 2 * bw, row - 4 * k)
-            self.asset_buttons.append(again)
-            if self.ui.face(again, "匯入", button_look(self.skin, IC_IMPORT, True), self.import_id < 0 and not self.ed.playing):
-                self.pick_asset()
-                self._log_click("assets 匯入")
-            return
-        var settings = self.ed.shelf.sources[si].settings
-        if self.aview.key != view_key(self.ed.shelf.db.entries[ek], settings):  # made once per artifact and settings
-            var b = self.ed.shelf.blob_index(self.ed.shelf.sources[si].sha)
-            self.aview = asset_view(self.ed.shelf.db.entries[ek], self.ed.shelf.blobs[b].data, settings)
-        var line_h = row * 0.5
-        var mesh = asset_kind(path) == AssetKind.mesh and self.ed.shelf.db.entries[ek].status == STATUS_OK
-        var n_set = 2 if mesh else (1 if settings.byte_length() > 0 else 0)
-        var bar_h = 64 * k if mesh else Float32(0)
-        var area = Rect(page.x, c0, page.w, max((c.y + c.h - bar_h if mesh else lay.height) - c0, Float32(0)))
-        var dots_h = min(min(c.w * 0.5, Float32(160) * k), max(area.h - row - 16 * k, 100 * k))  # the two values stay in view below it
-        var wraps = List[Int]()  # a long line (an importer's error, a cache's summary) wraps: give it the lines it takes
-        var text_lines = 0
-        for l in self.aview.lines:
-            var n = max(1, Int(ceil(self.ui.text_width(l) * 1.1 / max(c.w - 4 * k, Float32(1)))))
-            wraps.append(n)
-            text_lines += n
-        var content_h = Float32(text_lines) * line_h + Float32(n_set) * row + (dots_h + 8 * k if len(self.aview.dots) > 0 else Float32(0))
-        var y = self.ui.begin_scroll(area, self.asset_scroll, content_h + 8 * k + self._under(lay)) + 8 * k
-        var col = _lmesh_u32(self.ed.shelf.db.entries[ek].artifact, 24) if mesh else 0
-        var angle = _setting_int(settings, "active_angle_deg", 5)
-        if len(self.aview.dots) > 0:  # what it looks like comes first
-            self._dots(Rect(c.x, y, c.w, dots_h), k)
-            y += dots_h + 8 * k
-        if mesh:
-            var half = (c.w - GRID_DP * k) / 2
-            for f in range(2):  # two values, the chosen one changed by the bar
-                var cr = Rect(c.x + Float32(f) * (half + GRID_DP * k), y, half, row - 4 * k)
-                self.asset_buttons.append(cr)
-                var look = cell_look(self.skin, "碰撞面數" if f == 0 else "平滑角度")
-                if self.asset_adjust == f:
-                    look.edge = BLUE
-                    look.edge_px = 2 * k
-                    look.fill = SURF3
-                if self.ui.face(cr, String(col) if f == 0 else String(angle) + "°", look):
-                    self.asset_adjust = f
-                    self._log_click("asset_value " + String(f))
-            y += row
-        if n_set > 0:
-            var dr = Rect(c.x, y, 2 * TARGET_DP * k, row - 4 * k)
-            self.asset_buttons.append(dr)
-            if self.ui.face(dr, "預設", button_look(self.skin, IC_UNDO), settings.byte_length() > 0 and not self.ed.playing):
-                self.ed.request("asset_settings " + path)
-                self._log_click("asset_defaults")
-            if settings.byte_length() > 0:
-                self.ui.label(Rect(dr.x + dr.w + 8 * k, y, c.w - dr.w - 8 * k, row - 4 * k), settings.replace("\n", "；"))
-            y += row
-        for i in range(len(self.aview.lines)):  # what bake / preview print, last: the shape and the values come first
-            self.ui.label(Rect(c.x, y, c.w, line_h * Float32(wraps[i])), self.aview.lines[i])
-            y += line_h * Float32(wraps[i])
-        self.ui.end_scroll()
-        if not mesh:
-            return
-        # the collision triangle budget: halve or double what the mesh has now; doubling past the draw mesh drops it
-        var edge = self.asset_adjust == 1
-        var tris = _lmesh_u32(self.ed.shelf.db.entries[ek].artifact, 12)
-        var budget = _setting_int(settings, "simplify_tris", -1)
-        var can = not self.ed.playing
-        var bar = self._bar(Rect(c.x, c.y + c.h - bar_h, c.w, bar_h), "平滑角度" if edge else "碰撞面數", String(angle) + "°" if edge else String(col), String(),
-                            can and (angle > 0 if edge else col > 4), can and (angle < 180 if edge else budget > 0))
-        self.asset_buttons.append(bar[1])
-        self.asset_buttons.append(bar[2])
-        var way = bar[0]
-        if way != 0 and edge:
-            self.ed.request(_settings_line(path, settings, budget, min(180, max(0, angle + 5 * way))))
-            self._log_click("asset_angle " + ("-" if way < 0 else "+"))
-        elif way != 0:
-            self.ed.request(_settings_line(path, settings, max(4, col // 2) if way < 0 else (-1 if col * 2 >= tris else col * 2), angle))
-            self._log_click("asset_tris " + ("-" if way < 0 else "+"))
-
-    def _dots(mut self, r: Rect, k: Float32):
-        """The view's points from above (x, z) on the left and from the front (x, y) on the right, each fitted to its half."""
-        var d = self.aview.dots.copy()
-        var n = len(d) // 3
-        var lo = List[Float64](length=3, fill=1e300)
-        var hi = List[Float64](length=3, fill=-1e300)
-        for i in range(n):
-            for a in range(3):
-                lo[a] = min(lo[a], d[3 * i + a])
-                hi[a] = max(hi[a], d[3 * i + a])
-        var half = (r.w - GRID_DP * k) / 2
-        var dot = 2 * k
-        for v in range(2):
-            var box = Rect(r.x + Float32(v) * (half + GRID_DP * k), r.y, half, r.h)
-            self.ui.list.fill(box, BG)
-            var ax = 0
-            var ay = 2 if v == 0 else 1
-            var wide = hi[ax] - lo[ax]
-            var tall = hi[ay] - lo[ay]
-            var span = max(max(wide, tall), 1e-9)
-            var room = min(half, r.h) - 34 * k  # the points stay 12 dp off the sides and under the caption
-            var left = box.x + (half - room) / 2
-            for i in range(n):
-                var fx = (d[3 * i + ax] - lo[ax] + (span - wide) / 2) / span  # the shorter side is centred
-                var fy = (d[3 * i + ay] - lo[ay] + (span - tall) / 2) / span
-                var px = left + Float32(fx) * room - dot / 2
-                var py = box.y + r.h - 10 * k - Float32(fy) * room - dot / 2
-                self.ui.list.image(Rect(px, py, dot * 1.4, dot * 1.4), DISC, BLUE)
-            self.ui.text_in(Rect(box.x + 10 * k, box.y + 4 * k, half - 20 * k, 20 * k), "上視" if v == 0 else "前視", TEXT_SMALL * self.skin.t, MUTED)
 
     def _heat(mut self, lay: A2Layout) raises:
         """效能: each segment's measured ms (mean of the last HEAT_FRAMES frames), then the groups of touching bodies
@@ -5449,7 +5201,7 @@ struct EditorMode(GameMode):
         out += String(',"cam":[') + String(self.cam_yaw) + "," + String(self.cam_pitch) + "," + String(self.cam_dist)
         out += "," + String(t[0]) + "," + String(t[1]) + "," + String(t[2]) + String('],"gestures":[')
         for i in range(len(self.gesture_log)):
-            out += ("," if i > 0 else "") + _json(self.gesture_log[i])
+            out += ("," if i > 0 else "") + json_text(self.gesture_log[i])
         return out + "]}"
 
     def hash(self) -> UInt64:
@@ -5470,10 +5222,10 @@ struct EditorMode(GameMode):
             out += ("," if i > 0 else "") + String(self.ed.selection[i])
         out += String('],"journal":[')
         for i in range(len(self.journal.lines)):
-            out += ("," if i > 0 else "") + _json(self.journal.lines[i])
+            out += ("," if i > 0 else "") + json_text(self.journal.lines[i])
         out += String('],"messages":[')
         for i in range(len(self.ed.messages)):
-            out += ("," if i > 0 else "") + _json(self.ed.messages[i])
+            out += ("," if i > 0 else "") + json_text(self.ed.messages[i])
         out += String('],"refused":') + String(self.journal.refused)
         out += String(',"play_frame":') + String(self.ed.play_frame) + String(',"play_len":') + String(self.ed.play_len)
         out += String(',"touch":') + self.touch_report()
@@ -5500,7 +5252,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == Page.filter else "false")
         out += String(',"heat_open":') + ("true" if self.page == Page.heat else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.table_mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc.code()) + String(',"state_now_row":') + String(self.state_now_row) + String(',"state_flash_row":') + String(self.state_flash_row) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + _json(self.watch_text) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.table_mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc.code()) + String(',"state_now_row":') + String(self.state_now_row) + String(',"state_flash_row":') + String(self.state_flash_row) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self.watch_text) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -5509,7 +5261,7 @@ struct EditorMode(GameMode):
         out += String('],"box":') + ("true" if self.box_on else "false")
         out += String(',"clipboard":') + String(self.clipboard) + String(',"pop":') + String(self.pop.code()) + String(',"menu":[')
         for i in range(len(self.menu_labels) if self.popup.w > 0 else 0):
-            out += ("," if i > 0 else "") + "[" + _json(self.menu_labels[i]) + "," + _rect(self.menu_rects[i]) + "]"
+            out += ("," if i > 0 else "") + "[" + json_text(self.menu_labels[i]) + "," + json_rect(self.menu_rects[i]) + "]"
         out += "]"
         out += String(',"replaying":') + ("true" if self.ed.replaying else "false") + String(',"marks":[')
         for i in range(len(self.ed.marks)):
@@ -5517,7 +5269,7 @@ struct EditorMode(GameMode):
             out += ("," if i > 0 else "") + "[" + String(m.frame) + "," + String(m.kind.code()) + "," + String(m.a) + "," + String(m.b) + "]"
         out += String('],"mark_at":') + String(self.mark_at) + String(',"report_same":') + String(self.ed.report_same)
         out += String(',"open_id":') + String(self.open_id) + String(',"import_id":') + String(self.import_id)
-        out += String(',"asset_open":') + _json(self.asset_open) + String(',"assets":[')
+        out += String(',"asset_open":') + json_text(self.asset_open) + String(',"assets":[')
         var arows = List[SceneField]()
         try:
             arows = scene_asset_rows(self.ed.asset_text)
@@ -5527,32 +5279,32 @@ struct EditorMode(GameMode):
             var path = arows[i].text
             var ek = self.ed.shelf.entry(path)
             var si = self.ed.shelf.find(path)
-            out += ("," if i > 0 else "") + String('{"name":') + _json(String(arows[i].path[byte = 6 :])) + String(',"path":') + _json(path)
+            out += ("," if i > 0 else "") + String('{"name":') + json_text(String(arows[i].path[byte = 6 :])) + String(',"path":') + json_text(path)
             out += String(',"kind":') + String(asset_kind(path).code())
             if ek >= 0:
                 ref e = self.ed.shelf.db.entries[ek]
-                out += String(',"ok":') + ("true" if e.status == STATUS_OK else "false") + String(',"artifact":') + _json(e.artifact_hash)
-                out += String(',"bytes":') + String(len(e.artifact)) + String(',"error":') + _json(e.error)
+                out += String(',"ok":') + ("true" if e.status == STATUS_OK else "false") + String(',"artifact":') + json_text(e.artifact_hash)
+                out += String(',"bytes":') + String(len(e.artifact)) + String(',"error":') + json_text(e.error)
             if si >= 0:
-                out += String(',"sha":') + _json(self.ed.shelf.sources[si].sha) + String(',"settings":') + _json(self.ed.shelf.sources[si].settings)
+                out += String(',"sha":') + json_text(self.ed.shelf.sources[si].sha) + String(',"settings":') + json_text(self.ed.shelf.sources[si].settings)
             out += "}"
         out += String('],"view":[')
-        for i in range(len(self.aview.lines)):
-            out += ("," if i > 0 else "") + _json(self.aview.lines[i])
-        out += String('],"view_dots":') + String(len(self.aview.dots) // 3)
+        for i in range(len(self.asset_page.view.lines)):
+            out += ("," if i > 0 else "") + json_text(self.asset_page.view.lines[i])
+        out += String('],"view_dots":') + String(len(self.asset_page.view.dots) // 3)
         out += String(',"popup":[')
         if self.popup.w > 0 and self.pop == Popup.hits:
             for i in range(len(self.popup_hits)):
                 out += ("," if i > 0 else "") + String(self.popup_hits[i].handle)
-        out += String('],"rects":{"rail":') + _rects(lay.rail_buttons) + String(',"top":') + _rects(lay.top)
-        out += String(',"strip":') + _rects(lay.strip_buttons) + String(',"tabs":') + _rects(lay.tabs)
-        out += String(',"close":') + _rect(lay.close) + String(',"panel":') + _rect(lay.panel)
-        out += String(',"scene":') + _rect(lay.scene) + String(',"popup":') + _rect(self.popup)
-        out += String(',"timeline":') + _rect(lay.timeline)
-        out += String(',"status":') + _rect(lay.status) + String(',"heat":') + _rects(self.heat_rects)
-        out += String(',"next_error":') + _rect(self.next_rect) + String(',"assets":') + _rects(self.asset_rects)
-        out += String(',"asset_buttons":') + _rects(self.asset_buttons) + String(',"graph_rows":') + _rects(self.graph_rows) + String(',"graph_buttons":') + _rects(self.graph_buttons) + String(',"sheet_rows":') + _rects(self.sheet_rows) + String(',"sheet_buttons":') + _rects(self.sheet_buttons) + String(',"filter":') + _rects(self.filter_rects) + String(',"sheet_fields":') + _rects(self.field_cells) + String(',"line_buttons":') + _rects(self.line_buttons) + String(',"check_rows":') + _rects(self.check_rows) + String(',"check_buttons":') + _rects(self.check_buttons) + String(',"table_rows":') + _rects(self.table_rows) + String(',"table_buttons":') + _rects(self.table_buttons) + String(',"text":') + _rects(self.text_rects) + String(',"curve":') + _rects(self.curve_rects) + String(',"curve_dots":') + _rects(self.curve_dots) + String(',"merge":') + _rects(self.merge_rects) + String('}')
+        out += String('],"rects":{"rail":') + json_rects(lay.rail_buttons) + String(',"top":') + json_rects(lay.top)
+        out += String(',"strip":') + json_rects(lay.strip_buttons) + String(',"tabs":') + json_rects(lay.tabs)
+        out += String(',"close":') + json_rect(lay.close) + String(',"panel":') + json_rect(lay.panel)
+        out += String(',"scene":') + json_rect(lay.scene) + String(',"popup":') + json_rect(self.popup)
+        out += String(',"timeline":') + json_rect(lay.timeline)
+        out += String(',"status":') + json_rect(lay.status) + String(',"heat":') + json_rects(self.heat_rects)
+        out += String(',"next_error":') + json_rect(self.next_rect)
+        out += String(',"graph_rows":') + json_rects(self.graph_rows) + String(',"graph_buttons":') + json_rects(self.graph_buttons) + String(',"sheet_rows":') + json_rects(self.sheet_rows) + String(',"sheet_buttons":') + json_rects(self.sheet_buttons) + String(',"filter":') + json_rects(self.filter_rects) + String(',"sheet_fields":') + json_rects(self.field_cells) + String(',"line_buttons":') + json_rects(self.line_buttons) + String(',"check_rows":') + json_rects(self.check_rows) + String(',"check_buttons":') + json_rects(self.check_buttons) + String(',"table_rows":') + json_rects(self.table_rows) + String(',"table_buttons":') + json_rects(self.table_buttons) + String(',"text":') + json_rects(self.text_rects) + String(',"curve":') + json_rects(self.curve_rects) + String(',"curve_dots":') + json_rects(self.curve_dots) + String(',"merge":') + json_rects(self.merge_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
-            out += ("," if i > 0 else "") + _json(self.clicks[i])
+            out += ("," if i > 0 else "") + json_text(self.clicks[i])
         return out + "]}"

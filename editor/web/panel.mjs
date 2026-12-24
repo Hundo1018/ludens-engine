@@ -2,13 +2,21 @@
 // menus and the other pages. These files hold no editor state: they read GameMode.page_panel's JSON after every frame
 // (editor/editor_mode.mojo) and act by sending lines (GameMode.page_line), so the journal, undo and the command line see every
 // change. scripts/editor_panel_check.mjs plays taps on them.
-//   panel.mjs   the root over the whole window; what counts as a press, how a list scrolls; what the parts are made with
-//   bars.mjs    the tools, the top row, the shapes, the panel's tabs and its close button
-//   props.mjs   the 屬性 tab
-//   icons.mjs   the icons (generated)
+//   panel.mjs     the root over the whole window; what counts as a press, how a list scrolls; what the parts are made with
+//   bars.mjs      the tools, the top row, the shapes, the panel's tabs and its close button
+//   props.mjs     the 屬性 tab
+//   lists.mjs     the 物件 and 素材 tabs
+//   asset.mjs     one asset's page
+//   rows.mjs      a long list of which the page has only the rows near those on screen
+//   controls.mjs  buttons, cells, the bar with - and +, text fields
+//   icons.mjs     the icons (generated)
+import { mountAsset } from "./asset.mjs";
 import { mountBars } from "./bars.mjs";
 import { ICONS } from "./icons.mjs";
+import { mountAssets, mountEntities } from "./lists.mjs";
 import { mountProps } from "./props.mjs";
+
+const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset] };
 
 const make = (tag, cls = "", parent = null, text = "") => {
   const el = document.createElement(tag);
@@ -17,7 +25,7 @@ const make = (tag, cls = "", parent = null, text = "") => {
   parent?.append(el);
   return el;
 };
-const svg = (name, cls = "") => `<svg class="${cls}" viewBox="0 0 22 22">${ICONS[name]}</svg>`;
+const svg = (name, cls = "") => `<svg class="${cls}" viewBox="0 0 22 22" aria-hidden="true">${ICONS[name]}</svg>`;
 const setText = (el, text) => { if (el.textContent === text) return false; el.textContent = text; return true; };
 /** A clip path that leaves out what the module draws over the page's parts: the first `top` px, and a rectangle with corners of `r`. */
 const without = (top, [x, y, w, h] = [], r = 0) => {
@@ -35,12 +43,12 @@ export function mountPanel({ game, canvas }) {
   const root = make("div", "panel");
   root.hidden = true;
   root.lang = "zh-Hant"; // which shapes a phone's font gives the characters
-  root.addEventListener("mousedown", (e) => e.preventDefault()); // the canvas keeps the keyboard: Ctrl+Z stays the editor's undo
+  root.addEventListener("mousedown", (e) => { if (e.target.tagName !== "INPUT") e.preventDefault(); }); // the canvas keeps the keyboard: Ctrl+Z stays the editor's undo
   // Chrome gives a finger to the nearest element under it that takes clicks. With this the canvas is one of them; without it the
   // scene is dead for up to 16 px beside every button.
   canvas.addEventListener("click", () => {});
 
-  const acts = new Map(); // button -> what it does
+  const acts = new WeakMap(); // button -> what it does
   const button = (parent, cls, label, act) => {
     const b = make("button", cls, parent, label);
     b.type = "button";
@@ -68,7 +76,7 @@ export function mountPanel({ game, canvas }) {
   // A list (`.list`) as a finger expects it. The browser scrolls it, and it goes on after a flick: a finger that then comes down
   // only stops it. While another finger is down where nothing scrolls (it turns the camera), the browser scrolls for none:
   // the list then follows its finger here.
-  const stops = new Map(); // list -> a finger comes down on it: does that stop it?
+  const stops = new WeakMap(); // list -> a finger comes down on it: does that stop it?
   const away = new Set(), pulls = new Map(); // fingers beside the lists; finger on one -> its last height, once it pulls
   addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "touch") return;
@@ -97,6 +105,7 @@ export function mountPanel({ game, canvas }) {
   // click is lost once a thumb rolls a few px, and while another finger is down.
   const held = new Map(); // pointer -> the button it went down on, and at which height
   const drop = (id) => { const h = held.get(id); held.delete(id); h?.b.classList.remove("held"); return h; };
+  const release = (el) => { for (const [id, h] of held) if (el.contains(h.b)) drop(id); }; // `el` goes away or under a menu: the fingers on it press nothing, though it may be back when they lift
   const counts = ({ b, y }, e) => {
     const r = b.getBoundingClientRect(); // empty once the button is gone
     if (b.disabled || e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) return false;
@@ -123,16 +132,36 @@ export function mountPanel({ game, canvas }) {
     px: 1, dp: 1, t: 1, // one canvas px, one dp and one text dp in CSS px
     make, svg, setText, button, width, makeList,
     line: (text) => { try { game.pageLine(text); } catch (e) { console.error(String(e)); } },
+    /** A line that changes only what the page gets: the answer is on the page when this returns. */
+    ask: (text) => { ui.line(text); poll(); },
     /** Puts an element where the module says (canvas px). */
     place: (el, [x, y, w, h]) => Object.assign(el.style, { left: `${x * ui.px}px`, top: `${y * ui.px}px`, width: `${w * ui.px}px`, height: `${h * ui.px}px` }),
   };
-  const parts = [mountBars(root, ui), mountProps(root, ui)]; // a later one lies over an earlier one
+  /** A page of the panel, `s.page` while it is the one that is up: it lies where the module says. What `mount` returns fills it
+   *  with the module's page; its third argument is whether the page was away. */
+  const mountPage = ([is, [name, mount]]) => {
+    const el = make("section", `page ${is}`, root);
+    el.hidden = true;
+    el.setAttribute("role", "tabpanel");
+    el.setAttribute("aria-label", name);
+    const fill = mount(el, ui);
+    return ({ page, playing }) => {
+      const back = el.hidden;
+      el.hidden = page?.is !== is;
+      if (el.hidden) { release(el); return; }
+      ui.place(el, page.rect);
+      el.style.setProperty("--under", `${page.under * ui.px}px`); // what scrolls goes on under the window's edge, but its end and the bar stay clear of it
+      fill(page, playing, back);
+    };
+  };
+  const parts = [mountBars(root, ui), ...Object.entries(PAGES).map(mountPage)]; // a later one lies over an earlier one
   document.body.append(root);
   if (getComputedStyle(root).position !== "fixed") throw new Error("panel.css did not load");
 
   function show() { // the elements stay, so a tap is never lost
     root.hidden = !s;
-    if (!s) { for (const id of held.keys()) drop(id); return; } // a phone that turns there and back: the finger presses nothing
+    if (!s || s.cover) release(root);
+    if (!s) return;
     ui.px = canvas.clientWidth / canvas.width;
     ui.dp = s.k * ui.px;
     ui.t = ui.dp * s.text;

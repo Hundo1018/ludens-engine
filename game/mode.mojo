@@ -296,7 +296,7 @@ trait GameMode(Movable, Deinitable):
         The default is the hash alone; a game overrides it with the fields a script needs, e.g. positions and counters."""
         return String('{"hash":"') + String(self.hash()) + String('"}')
 
-    def page_panel(self) raises -> String:
+    def page_panel(mut self) raises -> String:
         """A panel of the game that the host page draws over the canvas, in HTML: what the page needs for it, one JSON
         object, or "" while no such panel is up. The game leaves the panel's area empty; the page acts only through
         `page_line`. A host asks after every frame when the page has a script for it (`docs/editor-web.md`). The default
