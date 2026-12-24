@@ -42,10 +42,10 @@ function bigScene(hall) {
 }
 
 // What is wrong with the page of the panel that is up, as it stands: a list of messages
-const FITS = `(() => {
-  const seen = (e) => e.getClientRects().length > 0, box = (e) => e.getBoundingClientRect(), out = [], root = [...document.querySelectorAll('.page')].find(seen);
+export const FITS = `(() => {
+  const seen = (e) => e.getClientRects().length > 0 && e.checkVisibility({ visibilityProperty: true }), box = (e) => e.getBoundingClientRect(), out = [], root = [...document.querySelectorAll('.page')].find(seen);
   if (!root) return ['no page is up'];
-  const dp = parseFloat(getComputedStyle(root).getPropertyValue('--dp')), all = box(root), list = root.querySelector('.list'), view = list && seen(list) ? box(list) : null;
+  const dp = parseFloat(getComputedStyle(root).getPropertyValue('--dp')), all = box(root), list = [...root.querySelectorAll('.list')].find(seen) ?? root.querySelector('.list'), view = list && seen(list) ? box(list) : null;
   const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.className).trim().replace(/\\s+/g, ' ').slice(0, 40), at = (e) => document.elementFromPoint(box(e).left + box(e).width / 2, box(e).top + box(e).height / 2);
   const free = (e, r) => { // is it all its own? A point every 10 px, as far as the list shows it
     const end = Math.min(r.bottom, innerHeight, list.contains(e) ? view.bottom : 1e9);
@@ -67,7 +67,7 @@ const FITS = `(() => {
   });
   const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let t = words.nextNode(); t; t = words.nextNode()) {
-    const e = t.parentElement, short = e.matches('.rows span, .rows small, h2'), range = document.createRange(); // \`short\`: a name that may end in …
+    const e = t.parentElement, short = e.matches('.rows span, .rows small, h2, .cell b, .board b, .board small, .title small'), range = document.createRange(); // \`short\`: a name that may end in …
     if (!t.data.trim() || !seen(e)) continue;
     range.selectNodeContents(t);
     const r = box(range), own = box(e), b = box(e.closest('button, .cell, .now, .views div, .said') ?? e), size = parseFloat(getComputedStyle(e).fontSize);
@@ -76,12 +76,12 @@ const FITS = `(() => {
     if (short && own.width < Math.min(r.width - 0.5, 4 * size)) out.push('only ' + Math.round(own.width / dp) + ' dp of ' + t.data);
     if (own.right > b.right + 0.5) out.push(t.data + ' runs out of its box');
     if (size < 10 * dp - 0.01) out.push(t.data + ' is written in ' + (size / dp).toFixed(1) + ' dp');
-    if (!e.matches('.said b, .lines div, .own span') && /[。，？！]|[\\u4e00-\\u9fff]{6}/.test(t.data)) out.push('a sentence: ' + t.data);
+    if (!e.matches('.said b, .lines div, .own span, .sheet .row *') && /[。，？！]|[\\u4e00-\\u9fff]{6}/.test(t.data)) out.push('a sentence: ' + t.data);
   }
-  for (const e of root.querySelectorAll('*')) if (seen(e) && getComputedStyle(e).borderRadius !== (e.matches('.act') ? 4 * dp + 'px' : '0px')) out.push('a corner of ' + getComputedStyle(e).borderRadius + ' on ' + name(e));
-  for (const b of root.querySelectorAll('.rows button')) {
+  for (const e of root.querySelectorAll('*')) if (seen(e) && getComputedStyle(e).borderRadius !== (e.matches('.act, .board button') ? 4 * dp + 'px' : e.matches('.dot') ? '50%' : '0px')) out.push('a corner of ' + getComputedStyle(e).borderRadius + ' on ' + name(e));
+  for (const b of [...root.querySelectorAll('.row > button')].filter(seen)) {
     if (Math.abs(box(b).left - view.left) > 0.5 || Math.abs(box(b).width - list.clientWidth) > 0.5) out.push(name(b) + ' does not go from edge to edge');
-    if ((getComputedStyle(b).backgroundColor === 'rgb(58, 61, 68)') !== b.classList.contains('on')) out.push(name(b) + ' is ' + getComputedStyle(b).backgroundColor);
+    if ((getComputedStyle(b).backgroundColor === 'rgb(58, 61, 68)') !== (b.classList.contains('on') || b.parentNode.matches('.open:not(.lit)'))) out.push(name(b) + ' is ' + getComputedStyle(b).backgroundColor);
   }
   const values = root.querySelector('.grid'); // of an asset, when the list is at its top
   if (view && root.matches('.asset') && seen(values) && !list.scrollTop && view.height > 131 * dp && box(values).bottom > view.bottom + 0.5) out.push('the two values end ' + Math.round((box(values).bottom - view.bottom) / dp) + ' dp too low');

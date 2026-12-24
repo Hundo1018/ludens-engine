@@ -57,7 +57,6 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   vertices or cache points as a top and a front view, for a mesh the collision triangle budget and the active-edge angle
   (each change is `asset_settings`, a re-import like `ludens bake`), 預設 and a bin button (`asset_remove`)."""
 from std.collections import Set
-from std.math import sqrt
 from editor.a2_layout import (
     BOARD_W_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
     SHEET_W_DP, STRIP_COUNT, TARGET_DP, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
@@ -69,11 +68,7 @@ from editor.builtin import body_field
 from editor.scene_text import SceneField, scene_asset_rows
 from editor.shelf import asset_kind, check_asset_path, import_extensions
 from editor.command import Standard, StandardGraphs
-from editor.sheet_edit import (
-    dialogue_templates, event_span, is_header, is_machine, is_section, machine_name, machine_states, next_event_id, next_machine_name,
-    next_section_name, next_state_name, section_name, section_span, sheet_event_count, sheet_lines, sheet_templates, state_insert_at,
-    state_name,
-)
+from editor.sheet_edit import sheet_event_count, sheet_lines
 from editor.graph_view import NONE_TEXT, board_cells, kind_label, next_node_id, node_title, port_label, param_keys, param_value, source_choices, source_text, type_label
 from editor.curve import sample_curve
 from editor.graph import Graph, GraphType
@@ -91,6 +86,7 @@ from editor.hotspot import heat_report
 from editor.journal import Journal, MAX_MESSAGES
 from editor.json_out import json_bool, json_number, json_rect, json_rects, json_text
 from editor.lists import AssetList, EntityList, body_name
+from editor.sheet_page import LineDoc, SheetMode, SheetPage
 from editor.report import REPORT_SUFFIX, make_report, replay_load
 from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
 from editor.state import Editor, KeptValue, MarkKind
@@ -117,18 +113,16 @@ from ui.draw import Color, DrawList
 from ui.geom import Rect
 from ui.gesture import GestureEvent, GestureKind, GestureRecognizer, TouchPhase
 from editor.icons import DISC, editor_atlas, icon_id, line_image
-from editor.line_fields import LineFieldKind, LineField, line_fields, next_op, with_field
-from editor.sheet_words import dialogue_words, event_actions, event_conditions, event_name, event_rows, go_when, line_icon, line_kind, line_words, op_text, template_name
 from editor.icon_lines import (
-    IC_ADD, IC_BOX, IC_BUG, IC_CAPSULE, IC_CHECK, IC_CHEVLEFT, IC_CHEVRIGHT, IC_CLOCK, IC_CLOSE, IC_COMMENT, IC_CURVE,
-    IC_DELETE, IC_DICE, IC_DUP, IC_EVENT, IC_EYE, IC_EYEOFF, IC_GRAPH, IC_HELP, IC_IMPORT, IC_LINK, IC_LIST, IC_LOCK, IC_MINUS,
-    IC_OPEN, IC_PASTE, IC_PAUSE, IC_PLAY, IC_SEARCH, IC_SLIDERS, IC_SPHERE, IC_SWAP, IC_TABLE, IC_THROUGH, IC_UNDO, IC_WARN,
-    IC_EXPORT, IC_TYPE, IC_UNLOCK,
+    IC_ADD, IC_BOX, IC_BUG, IC_CAPSULE, IC_CHECK, IC_CHEVLEFT, IC_CHEVRIGHT, IC_CLOCK, IC_CLOSE, IC_COMMENT,
+    IC_CURVE, IC_DELETE, IC_DICE, IC_DUP, IC_EVENT, IC_EYE, IC_EYEOFF, IC_GRAPH, IC_HELP, IC_IMPORT, IC_LINK,
+    IC_LOCK, IC_MINUS, IC_OPEN, IC_PASTE, IC_PLAY, IC_SEARCH, IC_SPHERE, IC_SWAP, IC_TABLE, IC_THROUGH, IC_UNDO,
+    IC_WARN, IC_EXPORT, IC_TYPE, IC_UNLOCK,
 )
 from editor.skin import (
-    AMBER, BG, BLUE, GREEN, GLASS, INK, LINE2, MUTED, PRIMARY, RED, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL, TEXT_TITLE,
-    TEXT_VALUE, axis_ink, button_look, card_look, item_look, BUTTON_GAP_DP, CORNER_DP, GRID_DP, cell_look, editor_theme,
-    plain_look, row_look, segment_look, tool_look,
+    AMBER, BG, BLUE, GREEN, GLASS, INK, LINE2, MUTED, PRIMARY, RED, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL,
+    TEXT_TITLE, TEXT_VALUE, axis_ink, button_look, card_look, BUTTON_GAP_DP, CORNER_DP, GRID_DP, cell_look,
+    editor_theme, plain_look, row_look, segment_look, tool_look,
 )
 from game.sprite_atlas import SpriteAtlas
 from ui.immediate import EditKey, Look, TextAlign, Ui
@@ -156,13 +150,8 @@ comptime FOOT_GAP_DP = Float32(8)  # between the line over a page's bottom row a
 comptime TOAST_FRAMES = 210  # how long the newest message shows over the scene
 comptime SIM_SEED = 1  # the simulation's seed: the same table gives the same numbers on every device
 comptime SIM_FRAME_DRAWS = 100000  # draws per frame (about 9 ms native with asserts): a long simulation runs over frames instead of stopping the page
-comptime FLASH_FRAMES = 30  # how long the transition a machine took stays marked (step 12b, T30)
 comptime BREAK_COLOR = Color(0.85, 0.3, 0.25, 1.0)  # a line with a breakpoint (step 12c)
-comptime EVENT_LINE_DP = Float32(20)  # a condition or an action on an event's card
-comptime EVENT_LINES = 5  # lines on a card before it says how many more
-comptime GAP = "\x01"  # a space inside a body's name while the words of its line are still to be told apart (`_named`)
 comptime NOW_FILL = Color(0.13, 0.25, 0.17, 1.0)  # what is running: the state now, its machine in the list
-comptime LIT_FILL = Color(0.30, 0.23, 0.09, 1.0)  # the transition that was just taken
 
 # step 7: the autosave waits for a pause in the edits (frames of 1/60 s), but at most this long while they go on
 comptime AUTOSAVE_IDLE = 30
@@ -193,42 +182,6 @@ enum Visibility(Equatable, ImplicitlyCopyable, Writable):
                 return 1
             case .hide:
                 return 2
-
-
-enum LineDoc(Equatable, ImplicitlyCopyable, Writable):
-    """Which text the page of lines edits."""
-
-    case sheet  # the page edits the event sheet (`sheet_*` commands)
-    case dialogue  # the page edits the dialogue (`dialogue_*` commands)
-
-    def code(self) -> Int:
-        """The number `state()` prints (scripts/editor_web_check.mjs reads it)."""
-        match self:
-            case .sheet:
-                return 0
-            case .dialogue:
-                return 1
-
-
-enum SheetMode(Equatable, ImplicitlyCopyable, Writable):
-    """The view of the event sheet page."""
-
-    case list  # the event sheet page: every event, one row each
-    case event  # one event: its lines, each a text field
-    case add  # which condition or action line to add
-    case pick  # a new transition of a state machine: pick its from state, then its to state (T30)
-
-    def code(self) -> Int:
-        """The number `state()` prints (scripts/editor_web_check.mjs reads it)."""
-        match self:
-            case .list:
-                return 0
-            case .event:
-                return 1
-            case .add:
-                return 2
-            case .pick:
-                return 3
 
 
 enum GraphMode(Equatable, ImplicitlyCopyable, Writable):
@@ -742,36 +695,17 @@ struct EditorMode(GameMode):
     var graph_scroll: ScrollState
     var graph_rows: List[Rect]  # the rows as last drawn (some may be scrolled out of view)
     var graph_buttons: List[Rect]  # the bottom buttons and a row's - and + as last drawn
-    var sheet_mode: SheetMode
-    var sheet_doc: LineDoc  # which text the page edits: LineDoc.sheet (事件表) or LineDoc.dialogue (對話)
-    var sheet_add: Int  # what SheetMode.add lists: 0 conditions / lines, 1 actions / choices, 2 steps (dialogue), 3 a `go` line's condition
+    var sheet: SheetPage  # 事件表 and 對話: what is up, and what the web page gets of it
     var view_key: Int  # what `_controls` drew last (`_view`, the tab, an open panel): a change drops the focus and a held finger
     var laid_out: Tuple[Bool, Bool, Bool, Bool, Int, Int]  # what was open when `layout` was made (`_lay_out`)
-    var state_now_row: Int  # while playing, the sheet line marked as the state a machine is in (-1 = none this frame)
-    var state_flash_row: Int  # and the `go` line marked as the transition it just took
     var break_seen: Int  # Editor.break_hits when play last froze on a breakpoint
-    var break_rows: List[Int]  # the sheet lines drawn with a breakpoint mark this frame
-    var break_buttons: List[Rect]  # the 停 buttons of this frame, in row order
     var watch_text: String  # the strip above the timeline: watched variables and the latest stop
-    var go_from: String  # SheetMode.pick and the `go` SheetMode.add: the chosen from state ("" while picking it) and to state
-    var go_to: String
-    var sheet_at: Int  # the header line of the event the page is on (SheetMode.event, SheetMode.add)
-    var sheet_scroll: ScrollState
-    var sheet_rows: List[Rect]
-    var sheet_buttons: List[Rect]
     var filter_rects: List[Rect]  # 鎖住 and 隱藏 of each kind, as last drawn
     var graph_param: String  # the node's number that - and + change
     var entities: EntityList  # 物件
     var assets: AssetList  # 素材
-    var sheet_field: Int  # the part of the open line that is a text field (editor/line_fields.mojo), -1 none
-    var field_cells: List[Rect]  # the open line's parts as last drawn, then its buttons in `line_buttons`: 中斷點 (a transition), 刪除
-    var line_buttons: List[Rect]
-    var sheet_edit: Int  # the line shown as a text field, -1 none: a tap on a line opens it
-    var sheet_focus: Bool  # the field was just opened: it takes the keyboard
-    var sheet_sel: Int  # SheetMode.event of a machine: the state last tapped (its 刪除 row), -1 none
     var rail_hit: Int  # the tool of its own (`_page_rail`) that the open page has to act on in this `Ui` frame, -1 none
     var rail_hits: List[String]  # those tapped since the last frame, by id
-    var sheet_since: Int  # len(ed.messages) when the page last asked for an edit: a newer `sheet_` message says it was refused
     var table_mode: TableMode
     var table_sel: Int  # the table (index in ed.tables) TableMode.grid and TableMode.cell show
     var table_query: String  # the search text (view state: not a command)
@@ -914,21 +848,9 @@ struct EditorMode(GameMode):
         self.graph_scroll = ScrollState()
         self.graph_rows = List[Rect]()
         self.graph_buttons = List[Rect]()
-        self.sheet_mode = SheetMode.list
-        self.sheet_edit = -1
-        self.sheet_field = -1
-        self.sheet_sel = -1
-        self.sheet_at = -1
-        self.sheet_doc = LineDoc.sheet
-        self.sheet_add = 0
-        self.go_from = String()
-        self.go_to = String()
+        self.sheet = SheetPage()
         self.view_key = -1
-        self.state_now_row = -1
-        self.state_flash_row = -1
         self.break_seen = 0
-        self.break_rows = List[Int]()
-        self.break_buttons = List[Rect]()
         self.watch_text = String()
         self.table_mode = TableMode.list
         self.table_sel = -1
@@ -956,21 +878,11 @@ struct EditorMode(GameMode):
         self.table_sim_key = String()
         self.table_sim_ms = 0
         self.table_seq = List[Int]()
-        self.sheet_scroll = ScrollState()
-        self.sheet_rows = List[Rect]()
-        self.sheet_buttons = List[Rect]()
-        self.field_cells = List[Rect]()
-        self.line_buttons = List[Rect]()
         self.filter_rects = List[Rect]()
         self.table_rows = List[Rect]()
         self.table_buttons = List[Rect]()
-        self.sheet_edit = -1
-        self.sheet_field = -1
-        self.sheet_focus = False
-        self.sheet_sel = -1
         self.rail_hit = -1
         self.rail_hits = List[String]()
-        self.sheet_since = 0
         self.text_typed = List[Int]()
         self.text_preedit = String()
         self.text_cursor = 0
@@ -1223,20 +1135,13 @@ struct EditorMode(GameMode):
 
     def open_sheet(mut self, doc: LineDoc = LineDoc.sheet):
         """事件表 (LineDoc.sheet) or 對話 (LineDoc.dialogue): the page of lines (step 10c). A second call for the same text closes it."""
-        if self.page == Page.sheet and self.panel_open and self.sheet_doc == doc:
+        if self.page == Page.sheet and self.panel_open and self.sheet.doc == doc:
             self.page = Page.tabs
             self.panel_open = False
             return
         self.panel_open = True
         self.page = Page.sheet
-        self.sheet_doc = doc
-        self.sheet_mode = SheetMode.list
-        self.sheet_edit = -1
-        self.sheet_field = -1
-        self.sheet_sel = -1
-        self.sheet_at = -1
-        self.sheet_since = len(self.ed.messages)
-        self.sheet_scroll = ScrollState()
+        self.sheet.open(doc, self.ed)
         self.close_popup()
         self._log_click("sheet" if doc == LineDoc.sheet else "dialogue")
 
@@ -1578,6 +1483,7 @@ struct EditorMode(GameMode):
         if self.ed.playing and not self.was_playing:
             self.phys_frames = 0  # the hotspots' physics time is this play's
             self.phys_at = 0
+            self.sheet.play_began(self.ed)
             if not self.view_saved:
                 self.save_view()
         elif not self.ed.playing and self.was_playing:
@@ -1798,15 +1704,13 @@ struct EditorMode(GameMode):
 
     def _view(self) -> Int:
         """Which page is up, and which of its views."""
-        return self.page.code() * 10000 + self.sheet_doc.code() * 1000 + self.sheet_mode.code() * 100 + self.graph_mode.code() * 10 + self.table_mode.code()
+        return self.page.code() * 10000 + self.sheet.doc.code() * 1000 + self.sheet.mode.code() * 100 + self.graph_mode.code() * 10 + self.table_mode.code()
 
     def _find_gone(mut self):
         """Turns the page to the view above when what it shows went away (an undo, a line), and to a table that arrived."""
         var before = self._view()
-        if self.page == Page.sheet and self.sheet_mode != SheetMode.list:
-            var lines = sheet_lines(self.ed.dialogue_text if self.sheet_doc == LineDoc.dialogue else self.ed.sheet_text)
-            if self.sheet_at < 0 or self.sheet_at >= len(lines) or not self._doc_head(lines[self.sheet_at]):
-                self._sheet_show(SheetMode.list)
+        if self.page == Page.sheet:
+            self.sheet.refresh(self.ed)
         elif self.page == Page.graph:
             var node = self.graph_mode == GraphMode.node or self.graph_mode == GraphMode.source
             var typed = self.graph_mode == GraphMode.kind or self.graph_mode == GraphMode.source
@@ -1944,10 +1848,6 @@ struct EditorMode(GameMode):
         """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
         self.graph_rows = List[Rect]()
         self.graph_buttons = List[Rect]()
-        self.sheet_rows = List[Rect]()
-        self.sheet_buttons = List[Rect]()
-        self.field_cells = List[Rect]()
-        self.line_buttons = List[Rect]()
         self.filter_rects = List[Rect]()
         self.table_rows = List[Rect]()
         self.table_buttons = List[Rect]()
@@ -2087,10 +1987,8 @@ struct EditorMode(GameMode):
             return Float32(4096) if self.table_mode == TableMode.grid or self.table_mode == TableMode.sim else SHEET_W_DP
         if self.page != Page.sheet:
             return PANEL_W_DP
-        if self.sheet_doc == LineDoc.sheet and self.sheet_mode != SheetMode.list:
-            var lines = sheet_lines(self.ed.sheet_text)
-            if self.sheet_at >= 0 and self.sheet_at < len(lines) and is_machine(lines[self.sheet_at]):
-                return BOARD_W_DP
+        if self.sheet.on_machine():
+            return BOARD_W_DP
         return SHEET_W_DP
 
     def _page_rail(self) -> List[RailItem]:
@@ -2113,29 +2011,24 @@ struct EditorMode(GameMode):
             if self.graph_mode == GraphMode.list:
                 out.append(RailItem("add_node", "節點", "add", self.ed.graph.type_name.byte_length() > 0))
             return out^
-        var dlg = self.sheet_doc == LineDoc.dialogue
-        if self.sheet_mode == SheetMode.list:
+        var dlg = self.sheet.doc == LineDoc.dialogue
+        if self.sheet.mode == SheetMode.list:
             if dlg:
                 out.append(RailItem("add_dialogue", "對話", "add", True))
             else:
                 out.append(RailItem("add_event", "事件", "add", True))
                 out.append(RailItem("add_machine", "狀態機", "add", True))
-        elif self.sheet_mode == SheetMode.event:
+        elif self.sheet.mode == SheetMode.event:
             if dlg:
                 out.append(RailItem("add_line", "台詞", "add", True))
                 out.append(RailItem("add_choice", "選項", "add", True))
-            elif self._on_machine():
+            elif self.sheet.on_machine():
                 out.append(RailItem("add_state", "狀態", "add", True))
                 out.append(RailItem("add_transition", "轉換", "add", True))
             else:
                 out.append(RailItem("add_condition", "條件", "add", True))
                 out.append(RailItem("add_action", "動作", "add", True))
         return out^
-
-    def _on_machine(self) -> Bool:
-        """The page of lines shows a state machine, not an event or a dialogue."""
-        var lines = sheet_lines(self.ed.sheet_text)
-        return self.sheet_doc == LineDoc.sheet and self.sheet_at >= 0 and self.sheet_at < len(lines) and is_machine(lines[self.sheet_at])
 
     def _up(self) -> Tuple[String, String]:
         """The page that back goes to from one with tools of its own: a word for the button's id, no two pages the same, and
@@ -2158,46 +2051,14 @@ struct EditorMode(GameMode):
             if self.graph_mode == GraphMode.source:
                 return (String("node"), String("節點"))
             return (String("graph"), String("節點圖"))
-        if self.sheet_mode == SheetMode.list:
+        if self.sheet.mode == SheetMode.list:
             return (String("scene"), String("場景"))
-        var deep = self.sheet_mode != SheetMode.event
-        if self.sheet_doc == LineDoc.dialogue:
+        var deep = self.sheet.mode != SheetMode.event
+        if self.sheet.doc == LineDoc.dialogue:
             return (String("dialogue" if deep else "dialogues"), String("對話"))
         if not deep:
             return (String("sheet"), String("事件表"))
-        return (String("machine"), String("狀態機")) if self._on_machine() else (String("event"), String("事件"))
-
-    def _link(mut self, a: Rect, b: Rect, ink: Color, width: Float32, back: Bool = False):
-        """An arrow from card `a` to card `b`, its head where it enters `b`. `back`: the opposite arrow is there too, so
-        this one leaves and enters at the cards' lower edges and runs below them."""
-        var k = self.skin.k
-        var x0 = a.x + a.w / 2
-        var y0 = a.y + a.h / 2
-        var x1 = b.x + b.w / 2
-        var y1 = b.y + b.h / 2
-        if back:
-            var low = max(a.y + a.h, b.y + b.h) + 7 * k
-            x0 += 14 * k if x1 > x0 else -14 * k
-            x1 += -14 * k if x1 > x0 else 14 * k
-            self.ui.list.line(x0, a.y + a.h, x0, low, width, ink, line_image())
-            self.ui.list.line(x0, low, x1, low, width, ink, line_image())
-            self.ui.list.line(x1, low, x1, b.y + b.h, width, ink, line_image())
-            self._arrow_head(x1, b.y + b.h, 0, -1, ink, width)
-            return
-        var dx = x1 - x0
-        var dy = y1 - y0
-        self.ui.list.line(x0, y0, x1, y1, width, ink, line_image())
-        var out = max(abs(dx) / max(b.w / 2, Float32(1)), abs(dy) / max(b.h / 2, Float32(1)))  # the target's edge, as a share of the way
-        if out > 1:
-            var t = 1 - 1 / out
-            var n = max(sqrt(dx * dx + dy * dy), Float32(1))
-            self._arrow_head(x0 + dx * t, y0 + dy * t, dx / n, dy / n, ink, width)
-
-    def _arrow_head(mut self, x: Float32, y: Float32, dx: Float32, dy: Float32, ink: Color, width: Float32):
-        """Two strokes that meet at (x, y), for a line that arrives in the direction (dx, dy)."""
-        var h = 6 * self.skin.k
-        self.ui.list.line(x, y, x - h * (dx + dy), y - h * (dy - dx), width, ink, line_image())
-        self.ui.list.line(x, y, x - h * (dx - dy), y - h * (dy + dx), width, ink, line_image())
+        return (String("machine"), String("狀態機")) if self.sheet.on_machine() else (String("event"), String("事件"))
 
     def _wire(mut self, x0: Float32, y0: Float32, x1: Float32, y1: Float32, ink: Color, width: Float32):
         """A curve from an output (leaving to the right) to an input (entering from the left), with a dot on each."""
@@ -2217,41 +2078,6 @@ struct EditorMode(GameMode):
         var d = 9 * k
         self.ui.list.image(Rect(x0 - d / 2, y0 - d / 2, d, d), DISC, ink)
         self.ui.list.image(Rect(x1 - d / 2, y1 - d / 2, d, d), DISC, ink)
-
-    def _icon_button(mut self, r: Rect, icon: Int, ink: Color = MUTED, enabled: Bool = True) -> Bool:
-        """A button that is only an icon, for the end of a row."""
-        var look = plain_look(self.skin, icon)
-        look.icon_px = 18 * self.skin.k
-        look.icon = icon_id(icon, look.icon_px)
-        look.ink = ink
-        return self.ui.face(r, "", look, enabled)
-
-    def _named(self, line: String) -> String:
-        """`line` with its body references (`@3`, the fourth body) as the names the lists show. A name's space is GAP, so
-        that the words of the line can still be told apart; `_said` puts it back."""
-        if "@" not in line:
-            return line
-        var out = String()
-        var hs = self.ed.world.bodies()
-        for w in line.split(" "):
-            if out.byte_length() > 0:
-                out += " "
-            if w.startswith("@"):
-                try:
-                    var i = Int(String(w[byte=1:]))
-                    if i >= 0 and i < len(hs):
-                        out += body_name(body_record(self.ed.world, hs[i]).kind, hs[i]).replace(" ", GAP)
-                    else:
-                        out += "已刪除"
-                    continue
-                except:
-                    pass
-            out += w
-        return out^
-
-    def _said(self, line: String) -> String:
-        """A line of an event, a machine or a dialogue as people read it, bodies by their names."""
-        return line_words(self._named(line)).replace(GAP, " ")
 
     def _two_lines(mut self, r: Rect, text: String):
         """Body text on one line, or on two when it is longer, the second cut with …."""
@@ -2492,12 +2318,18 @@ struct EditorMode(GameMode):
         return out^
 
     def press(mut self, id: String) raises:
-        """A tap on the button `id` of a bar, or in 物件 or 素材 (`_press_list`); the page sends it as the line `press <id>`.
+        """A tap on the button `id` of a bar, in 物件 or 素材 (`_press_list`), or on the page of lines (`sheet_…`, `SheetPage.press`);
+        the page sends it as the line `press <id>`.
         With a menu open it only closes that."""
         if self.pop != Popup.closed:
             self.close_popup()
             return
         if self._press_list(id):
+            return
+        if id.startswith("sheet_"):
+            if self.panel_open and self.page == Page.sheet:
+                self.journal.run_requests[Standard](self.ed)  # what was asked for before it comes first
+                self._sheet_did(self.sheet.press(id, self.ed, self.journal))
             return
         var found = Optional[Press]()
         var label = String()
@@ -2516,11 +2348,16 @@ struct EditorMode(GameMode):
             case .tool(i):
                 self._rail(i)
             case .page(i):
+                self._log_click("rail " + label)
                 if i == 1 and self.ed.playing:  # 暫停, 繼續
                     self.frozen = not self.frozen
-                else:
+                elif self.page != Page.sheet:
                     self.rail_hits.append(id.copy())
-                self._log_click("rail " + label)
+                elif i == 0 and self.sheet.mode == SheetMode.list:
+                    self._close()
+                else:
+                    self.journal.run_requests[Standard](self.ed)
+                    self._sheet_did(self.sheet.rail(i, self.ed, self.journal))
             case .top(i):
                 self._top(i)
             case .asset(i):
@@ -2533,6 +2370,15 @@ struct EditorMode(GameMode):
                 self._log_click("tab " + label)
             case .close():
                 self._close()
+
+    def _sheet_did(mut self, what: String):
+        """After a tap on the page of lines: the log of taps, and what it has to say over the scene."""
+        if what.byte_length() > 0:
+            self._log_click(what)
+        var said = self.sheet.take_toast()
+        if said.byte_length() > 0:
+            self.toast = said
+            self.toast_left = TOAST_FRAMES
 
     def _press_list(mut self, id: String) raises -> Bool:
         """A tap in 物件 or 素材; False when `id` is not one of theirs. The id names the body or the asset, so that nothing
@@ -2799,8 +2645,7 @@ struct EditorMode(GameMode):
             self._graph(lay)
             return
         if self.page == Page.sheet:
-            self._sheet(lay)
-            return
+            return  # the page draws it (editor/web/sheet.mjs)
         if self.page == Page.table:
             self._table(lay)
             return
@@ -2855,9 +2700,15 @@ struct EditorMode(GameMode):
 
     def _page_json(mut self) raises -> String:
         """The tab that is up: which (`is`: `tab_id`, or `asset` for the page of one), where its content goes (`rect`) and
-        how much of the lower end of that stays empty (`under`), then the content. null while no tab is up."""
-        if not self.panel_open or self.page != Page.tabs or self.layout.panel.w <= 0:
+        how much of the lower end of that stays empty (`under`), then the content. The page of lines, `sheet`, has its title
+        too (`title`) and the button beside 關閉 (`button`). null while neither is up."""
+        if not self.panel_open or (self.page != Page.tabs and self.page != Page.sheet) or self.layout.panel.w <= 0:
             return "null"
+        if self.page == Page.sheet:
+            self.sheet.refresh(self.ed)
+            return (String('{"is":"sheet","rect":') + json_rect(self._page(self.layout)) + String(',"under":') + String(self._under(self.layout))
+                    + String(',"title":') + json_rect(self._head_title(self.layout, 1 if self.sheet.has_button() else 0)) + String(',"button":')
+                    + json_rect(self._head_button(self.layout, 0)) + String(',"sheet":') + self.sheet.json(self.ed) + "}")
         var one = self.tab == Tab.assets and self.asset_open.byte_length() > 0
         var out = String('{"is":"') + ("asset" if one else tab_id(self.tab)) + String('","rect":') + json_rect(self._page(self.layout))
         out += String(',"under":') + String(self._under(self.layout))
@@ -2924,11 +2775,14 @@ struct EditorMode(GameMode):
             self.entities.search(String(line[byte = 7 :]))
         elif line.startswith("view "):
             var w = line.split(" ")
-            if len(w) != 4 or (w[1] != tab_id(Tab.entities) and w[1] != tab_id(Tab.assets)):
-                raise Error("view <entities|assets> <first> <rows>")
+            var lines = len(w) == 4 and (w[1] == "blocks" or w[1] == "lines")
+            if len(w) != 4 or (not lines and w[1] != tab_id(Tab.entities) and w[1] != tab_id(Tab.assets)):
+                raise Error("view <entities|assets|blocks|lines> <first> <rows>")
             var first = Int(w[2])
             var rows = Int(w[3])
-            if w[1] == tab_id(Tab.entities):
+            if lines:
+                self.sheet.view(String(w[1]), first, rows)
+            elif w[1] == tab_id(Tab.entities):
                 self.entities.window.view(first, rows)
             else:
                 self.assets.window.view(first, rows)
@@ -3379,8 +3233,7 @@ struct EditorMode(GameMode):
 
     def _commit_text_draft(mut self) raises:
         """Send the text being typed as one command, when it changed and is not empty, and drop the draft. The draft key is
-        `graph <node> <key>` (a `graph_set`), `sheet <line>` or `dialogue <line>` (a `sheet_replace` or `dialogue_replace`;
-        spaces stay: a line has many words)."""
+        `graph <node> <key>` (a `graph_set`) or `table <row> <field>` (a `table_set`)."""
         if self.text_draft_key.byte_length() > 0:
             var draft_key = self.text_draft_key.copy()  # the parts below point into it while `self` changes
             var parts = draft_key.split(" ")
@@ -3389,21 +3242,6 @@ struct EditorMode(GameMode):
                 if self.text_draft != cur:
                     self.ed.request("graph_set " + String(parts[1]) + " " + String(parts[2]) + " " + self.text_draft)
                     self._log_click("graph text " + String(parts[2]))
-            elif len(parts) == 2 and (String(parts[0]) == "sheet" or String(parts[0]) == "dialogue") and self.text_draft.byte_length() > 0:
-                var doc = LineDoc.sheet if String(parts[0]) == "sheet" else LineDoc.dialogue
-                var lines = sheet_lines(self.ed.sheet_text if doc == LineDoc.sheet else self.ed.dialogue_text)
-                var at = Int(String(parts[1]))
-                var text = String(self.text_draft.strip())
-                if at >= 0 and at < len(lines) and text != lines[at] and text.byte_length() > 0:
-                    var old = state_name(lines[at]) if doc == LineDoc.sheet else String()
-                    var new = state_name(text)
-                    if old.byte_length() > 0 and new.byte_length() > 0 and len(text.split()) == 2:
-                        self._sheet_ask("sheet_state_rename " + String(at) + " " + new)  # the transitions follow the name
-                    else:
-                        self._sheet_ask(String(parts[0]) + "_replace " + String(at) + " " + text)
-                    self._log_click(String(parts[0]) + " text " + String(at))
-            elif len(parts) == 3 and (String(parts[0]) == "sheet" or String(parts[0]) == "dialogue"):
-                self._field_set(String(parts[0]), Int(String(parts[1])), Int(String(parts[2])), String(self.text_draft.strip()))
             elif len(parts) == 3 and String(parts[0]) == "table" and self.table_sel >= 0 and self.table_sel < len(self.ed.tables):
                 var text = String(self.text_draft.strip())
                 if text.byte_length() > 0:
@@ -3441,13 +3279,7 @@ struct EditorMode(GameMode):
     def _go_line(mut self, doc: LineDoc, line: Int) raises:
         """Open the page of lines at the event or section that holds `line` (0-based)."""
         self.open_sheet(doc)
-        var lines = sheet_lines(self.ed.sheet_text if doc == LineDoc.sheet else self.ed.dialogue_text)
-        var at = min(line, len(lines) - 1)
-        while at > 0 and not (is_header(lines[at]) if doc == LineDoc.sheet else is_section(lines[at])):
-            at -= 1
-        if at >= 0 and at < len(lines):
-            self.sheet_at = at
-            self.sheet_mode = SheetMode.event
+        self.sheet.show_line(line, self.ed)
 
     def _check_go(mut self, i: Int) raises:
         """Open the page where problem i is: the event sheet or dialogue at the event or section holding the line, the
@@ -4140,652 +3972,6 @@ struct EditorMode(GameMode):
         self.file_id += 1
         self.file_out.append(FileRequest.save(self.file_id, t.name + ".table", List[UInt8](out.as_bytes())))
 
-    def _sheet_ask(mut self, line: String):
-        self.sheet_since = len(self.ed.messages)
-        self.sheet_edit = -1
-        self.sheet_field = -1
-        self.ed.request(line)
-
-    def _doc_cmd(self) -> String:
-        return String("sheet") if self.sheet_doc == LineDoc.sheet else String("dialogue")
-
-    def _doc_head(self, line: String) -> Bool:
-        return is_header(line) if self.sheet_doc == LineDoc.sheet else is_section(line)
-
-    def _doc_span(self, lines: List[String], at: Int) -> Int:
-        return event_span(lines, at) if self.sheet_doc == LineDoc.sheet else section_span(lines, at)
-
-    def _typed_field(mut self, r: Rect, shown: String) raises -> String:
-        """The part being typed: a blue frame round a square field, so it keeps the shape of the row or cell it stands in."""
-        var o = 2 * self.skin.k
-        self.ui.list.fill(Rect(r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o), BLUE)
-        return self.ui.text_field(r, shown, True)
-
-    def _doc_line(mut self, r: Rect, at: Int, line: String, words: String, look: Look, busy: Bool) raises:
-        """One line of the text: what it says; a tap turns it into a text field with the line itself. Enter, or a
-        tap elsewhere, sends one `<sheet|dialogue>_replace`."""
-        self.sheet_rows.append(r)
-        self.text_rects.append(r)
-        if self.sheet_edit != at or busy:
-            if self.ui.face(r, words, look, not busy):
-                self._commit_text_draft()
-                self.sheet_edit = at
-                self.sheet_focus = True
-                self._log_click(self._doc_cmd() + " edit " + String(at))
-            return
-        if self.sheet_focus:
-            self.sheet_focus = False
-            self.ui.focus = self.ui.counter  # the field below
-            self.ui.caret = line.byte_length()  # cut to the text's end by the field
-        var id = self._doc_cmd() + " " + String(at)
-        var shown = self.text_draft if self.text_draft_key == id else line
-        var next = self._typed_field(r, shown)
-        self.text_row_drawn = True
-        if next != shown:
-            self.text_draft = next
-            self.text_draft_key = id
-        var elsewhere = self.ui.pressed() and not r.contains(self.ui.mx, self.ui.my)
-        if self.ui.key == EditKey.enter or elsewhere or not self.ui.wants_text():
-            if self.text_draft_key == id:
-                self._commit_text_draft()
-            self.sheet_edit = -1
-            self.ui.focus = -1
-
-    def _machine_of(self, lines: List[String], at: Int) -> String:
-        """The state machine that line `at` is in, or an empty string."""
-        var h = at
-        while h >= 0 and h < len(lines) and not is_header(lines[h]):
-            h -= 1
-        return machine_name(lines[h]) if h >= 0 and h < len(lines) and is_machine(lines[h]) else String()
-
-    def _field_set(mut self, cmd: String, at: Int, j: Int, text: String) raises:
-        """Write one part of a line back as one command (one undo step)."""
-        var lines = sheet_lines(self.ed.sheet_text if cmd == "sheet" else self.ed.dialogue_text)
-        if at < 0 or at >= len(lines):
-            return
-        var fs = line_fields(lines[at], self._machine_of(lines, at) if cmd == "sheet" else String())
-        if j < 0 or j >= len(fs) or (text.byte_length() == 0 and fs[j].mark.byte_length() == 0):
-            return
-        var new = with_field(lines[at], fs[j], text)
-        if new == lines[at]:
-            return
-        if fs[j].kind == LineFieldKind.name:
-            self._sheet_ask("sheet_state_rename " + String(at) + " " + text)  # the transitions follow the name
-        else:
-            self._sheet_ask(cmd + "_replace " + String(at) + " " + new)
-        self.sheet_edit = at  # the line stays open: its other parts are often next
-        self._log_click(cmd + " field " + String(at) + " " + String(j))
-
-    def _field_tap(mut self, lines: List[String], at: Int, j: Int, f: LineField) raises:
-        """A tap on a part: a comparison or a state takes the next one, a body the selected one, the rest is typed."""
-        self._commit_text_draft()
-        var cmd = self._doc_cmd()
-        var cur = f.text(lines[at])
-        if f.kind == LineFieldKind.op:
-            self._field_set(cmd, at, j, next_op(cur))
-        elif f.kind == LineFieldKind.state:
-            for h in range(len(lines)):
-                if is_machine(lines[h]) and machine_name(lines[h]) == f.of:
-                    var names = machine_states(lines, h)
-                    for i in range(len(names)):
-                        if names[i] == cur:
-                            self._field_set(cmd, at, j, names[(i + 1) % len(names)])
-                            break
-                    break
-        elif f.kind == LineFieldKind.body:
-            var hs = self.ed.world.bodies()
-            var i = -1
-            if len(self.ed.selection) == 1:
-                for b in range(len(hs)):
-                    if hs[b] == self.ed.selection[0]:
-                        i = b
-            if i >= 0:
-                self._field_set(cmd, at, j, "@" + String(i))
-            else:
-                self.toast = "先選取一個物件"
-                self.toast_left = TOAST_FRAMES
-        else:
-            self.sheet_field = j
-            self.sheet_focus = True
-            self._log_click(cmd + " edit " + String(at) + " " + String(j))
-
-    def _open_px(self, line: String) -> Float32:
-        """How much taller a line is while it is open: its parts four to a row, then its buttons."""
-        var n = 0 if self.ed.playing else len(line_fields(line))
-        return (Float32((n + 3) // 4) * (56 + GRID_DP) + 68) * self.skin.k
-
-    def _line_card(mut self, r: Rect, at: Int, line: String, words: String, look: Look, busy: Bool) raises:
-        """A line as a row, a state as a box of the board. A tap opens it: its parts become cells and its buttons show, and it
-        says only what kind of line it is (a state keeps its name); another tap closes it."""
-        self.sheet_rows.append(r)
-        var on = self.sheet_edit == at
-        var l = look.copy()
-        var says = words
-        if line.startswith("state "):
-            if on:
-                l.edge = BLUE
-                l.edge_px = 2 * self.skin.k
-        elif on:
-            l.fill = SURF3
-            says = line_kind(line)
-            l.note = String()
-        if self.ui.face(r, says, l, not busy or line.startswith("go ")):
-            self._commit_text_draft()
-            self.sheet_edit = -1 if on else at
-            self.sheet_field = -1
-            self._log_click(self._doc_cmd() + (" close " if on else " open line ") + String(at))
-        if not on and not line.startswith("state "):
-            self._rule(r)
-        if line.startswith("go ") and self._break_on(line):
-            self.break_rows.append(at)
-            var d = 12 * self.skin.k
-            self.ui.list.image(Rect(r.x + r.w - d - 14 * self.skin.k, r.y + (r.h - d) / 2, d, d), DISC, RED)
-
-    def _line_open(mut self, r: Rect, lines: List[String], at: Int, busy: Bool, no_delete: Bool = False) raises:
-        """Under an open line, on the same band: its parts as one grid, then 中斷點 (a transition) and 刪除."""
-        var k = self.skin.k
-        var cmd = self._doc_cmd()
-        var line = lines[at].copy()
-        var y = r.y
-        var grid = GRID_DP * k
-        self.ui.list.fill(self._wide(r), SURF3)
-        if not busy:
-            var fs = line_fields(line, self._machine_of(lines, at) if cmd == "sheet" else String())
-            var n = len(fs)
-            for j in range(n):
-                var row = j // 4
-                var in_row = min(n - row * 4, 4)
-                var w = (r.w + grid) / Float32(in_row)
-                var x = r.x + Float32(j % 4) * w
-                var cw = w - grid
-                if cmd == "dialogue" and n == 2:  # who speaks is short, the line is long
-                    var a = r.w * 0.28
-                    x = r.x if j == 0 else r.x + a + grid
-                    cw = a if j == 0 else r.w - a - grid
-                var cell = Rect(x, y + Float32(row) * (56 * k + grid), cw, 56 * k)
-                self.field_cells.append(cell)
-                var text = fs[j].text(line)
-                if self.sheet_field == j:
-                    if self.sheet_focus:
-                        self.sheet_focus = False
-                        self.ui.focus = self.ui.counter  # the field below
-                        self.ui.caret = text.byte_length()  # cut to the text's end by the field
-                    var id = cmd + " " + String(at) + " " + String(j)
-                    var shown = self.text_draft if self.text_draft_key == id else text
-                    self.text_rects.append(cell)
-                    var next = self._typed_field(cell, shown)
-                    self.text_row_drawn = True
-                    if next != shown:
-                        self.text_draft = next
-                        self.text_draft_key = id
-                    var elsewhere = self.ui.pressed() and not cell.contains(self.ui.mx, self.ui.my)
-                    if self.ui.key == EditKey.enter or elsewhere or not self.ui.wants_text():
-                        if self.text_draft_key == id:
-                            self._commit_text_draft()
-                        self.sheet_field = -1
-                        self.ui.focus = -1
-                    continue
-                var says = self._named(text).replace(GAP, " ")
-                if fs[j].kind == LineFieldKind.op:
-                    says = op_text(text)
-                if text.byte_length() == 0:
-                    says = "不限" if j == 1 else "沒有"
-                var look = cell_look(self.skin, fs[j].label, True)
-                if text.byte_length() == 0:
-                    look.ink = MUTED
-                if self.ui.face(cell, says, look):
-                    self._field_tap(lines, at, j, fs[j])
-            y += Float32((n + 3) // 4) * (56 * k + grid)
-        y += 6 * k
-        var bw = min(170 * k, (r.w - BUTTON_GAP_DP * k) / 2)
-        var x = r.x
-        if line.startswith("go "):
-            var b = Rect(x, y, bw, 52 * k)
-            var on = self._break_on(line)
-            self.break_buttons.append(b)
-            var d = 14 * k
-            var look = button_look(self.skin, lit=True)
-            look.align = TextAlign.left
-            look.pad = 16 * k + d
-            var hit = self.ui.face(b, "　中斷點", look)
-            self.ui.list.image(Rect(b.x + 16 * k, b.y + (b.h - d) / 2, d, d), DISC, RED if on else MUTED)
-            if not on:  # a ring: not set
-                self.ui.list.image(Rect(b.x + 18 * k, b.y + (b.h - d) / 2 + 2 * k, d - 4 * k, d - 4 * k), DISC, SURF)
-            if hit:
-                self._sheet_ask("sheet_break " + String(at))
-                self._log_click("sheet break " + String(at))
-            x += bw + BUTTON_GAP_DP * k
-        if not busy and not no_delete:
-            var b = Rect(x, y, bw, 52 * k)
-            self.line_buttons.append(b)
-            var look = button_look(self.skin, IC_DELETE, lit=True)
-            look.ink = RED
-            var state = line.startswith("state ")
-            if self.ui.face(b, "刪除狀態" if state else "刪除", look):
-                self._commit_text_draft()
-                self._sheet_ask(("sheet_state_delete " if state else cmd + "_delete ") + String(at))
-                self.sheet_edit = -1
-                self._log_click(cmd + (" state delete" if state else " line delete"))
-
-    def _column(mut self, r: Rect, words: List[String], ink: Color):
-        """Words one to a line; past EVENT_LINES the last line counts the rest."""
-        var h = EVENT_LINE_DP * self.skin.k
-        var n = len(words)
-        var shown = n if n <= EVENT_LINES else EVENT_LINES - 1
-        for i in range(shown):
-            self.ui.text_in(Rect(r.x, r.y + Float32(i) * h, r.w, h), words[i].replace(GAP, " "), TEXT_BODY * self.skin.t, ink)
-        if shown < n:
-            self.ui.text_in(Rect(r.x, r.y + Float32(shown) * h, r.w, h), "+" + String(n - shown), TEXT_BODY * self.skin.t, MUTED)
-
-    def _event_row(mut self, r: Rect, block: List[String], dot: Bool) raises -> Bool:
-        """An event of the list: what has to hold on the left, what it does on the right, one to a line; the line between the
-        two runs through all the events, as in a table."""
-        var k = self.skin.k
-        var hit = self._row(r, "", row_look(self.skin))
-        var ifs = event_conditions(block)
-        var dos = event_actions(block)
-        if len(dos) == 0:
-            dos.append("—")
-        var rows = min(max(len(ifs), len(dos)), EVENT_LINES)
-        var y = r.y + (r.h - Float32(rows) * EVENT_LINE_DP * k) / 2
-        var mid = r.x + r.w * 0.48
-        self._column(Rect(r.x + 12 * k, y, mid - r.x - 22 * k, 0), ifs, INK)
-        self.ui.list.fill(Rect(mid, r.y, max(k, Float32(1)), r.h), SURF3)
-        self._column(Rect(mid + 12 * k, y, r.x + r.w - mid - (Float32(36) if dot else Float32(22)) * k, 0), dos, INK)
-        return hit
-
-    def _delete_block(mut self, r: Rect, label: String, span: Int, busy: Bool) raises:
-        """The last row of an event, a machine or a section: delete all of it."""
-        self.sheet_buttons.append(r)
-        var look = row_look(self.skin, IC_DELETE)
-        look.ink = RED
-        if self._row(self._wide(r), label, look, not busy):
-            self._commit_text_draft()
-            self._sheet_ask(self._doc_cmd() + "_delete " + String(self.sheet_at) + " " + String(span))
-            self._sheet_show(SheetMode.list)
-            self._log_click(self._doc_cmd() + " delete block")
-
-    def _sheet_show(mut self, mode: SheetMode):
-        """Another view of the page: its list starts at the top, no line is open."""
-        self.sheet_mode = mode
-        self.sheet_scroll = ScrollState()
-        self.sheet_edit = -1
-        self.sheet_field = -1
-        self.sheet_sel = -1
-
-    def _break_button(mut self, r: Rect, at: Int, line: String, label: Bool = False) raises:
-        """Sets or clears a breakpoint on a line, while playing too."""
-        var on = self._break_on(line)
-        if on and at not in self.break_rows:  # an open card shows its mark and this button
-            self.break_rows.append(at)
-        self.break_buttons.append(r)
-        var hit: Bool
-        if label:
-            var look = tool_look(self.skin, IC_PAUSE)
-            look.icon = DISC  # a round dot: 暫停 has the two bars
-            look.icon_px = 16 * self.skin.k
-            look.ink = RED if on else MUTED
-            hit = self.ui.face(r, "中斷點", look)
-            if not on:  # a ring: a full dot is a breakpoint that is set
-                var d = look.icon_px - 4 * self.skin.k
-                var mid = r.y + (r.h - 3 * self.skin.k - look.size) / 2  # the icon sits over its label (Ui.face, column)
-                self.ui.list.image(Rect(r.x + (r.w - d) / 2, mid - d / 2, d, d), DISC, BG)
-        else:
-            hit = self._icon_button(r, IC_PAUSE, RED if on else MUTED)
-        if hit:
-            self._commit_text_draft()
-            self._sheet_ask("sheet_break " + String(at))
-            self._log_click("sheet break " + String(at))
-
-    def _sheet(mut self, lay: A2Layout) raises:
-        """事件表 and 對話: a text of lines as rows that say it in words (editor/sheet_words.mojo), no drag anywhere. The event
-        sheet (game/eventsheet.mojo) is events of `when` / `do` lines and state machines; the dialogue
-        (game/dialogue_text.mojo) is `=== sections` of lines, `*` choices and `->` / `~` steps.
-
-        The list: one row per event (`_event_row`: conditions, actions), machine or section. Its page: one row per line,
-        an event's under 條件 and 動作; a machine's states are a board with a line for every transition, then the
-        transitions. The rail's first three buttons are the page's: back, and what can be added (`_page_rail`); they list
-        lines that parse (`_insert` at the end of the block). A refused edit
-        (the text no longer parses) leaves the text and the history as they were, and the line under the title says why.
-        Lines: editor/sheet_edit.mojo; commands: editor/builtin_sheet.mojo, editor/builtin_dialogue.mojo.
-
-        A tap on a line opens it (`_line_open`): its parts as cells (`field_cells`) and its 刪除 (`line_buttons`).
-        `sheet_buttons` holds 刪除 of the whole block (the list's last row), then what adds (rail, top row), back (rail)."""
-        var k = lay.k
-        var tap = self.rail_hit
-        var dlg = self.sheet_doc == LineDoc.dialogue
-        var cmd = self._doc_cmd()
-        var lines = sheet_lines(self.ed.dialogue_text if dlg else self.ed.sheet_text)
-        var busy = self.ed.playing
-        self.state_now_row = -1
-        self.state_flash_row = -1
-        self.break_rows = List[Int]()
-        self.break_buttons = List[Rect]()
-        var mode = self.sheet_mode  # a tap changes self.sheet_mode: the rows after it still belong to this frame's page
-        var machine = mode != SheetMode.list and not dlg and is_machine(lines[self.sheet_at])
-        var span = self._doc_span(lines, self.sheet_at) if mode != SheetMode.list else 0
-        # the top row
-        var title = String("對話") if dlg else String("事件表")
-        var sub = String()
-        if mode == SheetMode.event:
-            title = "對話 · " + section_name(lines[self.sheet_at]) if dlg else (line_words(lines[self.sheet_at]) if machine else event_name(lines[self.sheet_at]))
-        elif mode == SheetMode.pick:
-            title = "新增轉換 · " + ("從" if self.go_from.byte_length() == 0 else self.go_from + " →")
-        elif mode == SheetMode.add and self.sheet_add == 3:
-            title = "新增轉換 · " + self.go_from + " → " + self.go_to
-        elif mode == SheetMode.add:
-            title = ("新增台詞" if self.sheet_add == 0 else ("新增選項" if self.sheet_add == 1 else "新增動作")) if dlg else ("新增條件" if self.sheet_add == 0 else "新增動作")
-        var sub_ink = MUTED
-        if busy:
-            sub = "試玩中"
-            sub_ink = AMBER
-        elif len(self.ed.messages) > self.sheet_since and self.ed.messages[len(self.ed.messages) - 1].startswith(cmd + "_"):
-            sub = self.ed.messages[len(self.ed.messages) - 1]
-            sub_ink = AMBER
-        var head_buttons = 0
-        if mode == SheetMode.event:
-            head_buttons = 0 if machine else 1
-        if mode == SheetMode.list and tap == 0:
-            self._close()
-            return
-        if mode != SheetMode.event:
-            self._head(lay, title, sub, 0, sub_ink)
-        else:
-            var look = plain_look(self.skin)
-            look.align = TextAlign.left
-            look.under = True
-            look.bold = True
-            look.size = TEXT_TITLE * self.skin.t
-            look.note = sub
-            look.note_ink = sub_ink
-            look.pad = 0.5
-            self._doc_line(self._head_title(lay, head_buttons), self.sheet_at, lines[self.sheet_at], title, look, busy)
-        var c = lay.content
-        var gap = GRID_DP * k
-        var area = self._page(lay)
-        var under = self._under(lay)
-        if mode == SheetMode.list:
-            var pitch = 58 * k
-            var at = List[Int]()
-            for i in range(len(lines)):
-                if self._doc_head(lines[i]):
-                    at.append(i)
-            var vars = len(self.ed.play_sheet.var_names) if busy and not dlg and self.ed.play_sheet_on else 0
-            var hs = List[Float32]()  # an event is as tall as its longer column
-            var all = Float32(0)
-            for i in range(len(at) + vars):
-                var h = pitch
-                if not dlg and i < len(at) and not is_machine(lines[at[i]]):
-                    h = max(h, Float32(min(event_rows(lines, at[i], self._doc_span(lines, at[i])), EVENT_LINES)) * EVENT_LINE_DP * k + 20 * k)
-                hs.append(h)
-                all += h
-            if len(at) + vars == 0:
-                self.ui.text_in(Rect(c.x, c.y + 20 * k, c.w, 24 * k), "沒有對話" if dlg else "沒有事件", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-            var y = self.ui.begin_scroll(area, self.sheet_scroll, all + under)
-            for i in range(len(at) + vars):
-                var r = Rect(area.x, y, area.w, hs[i])
-                y += hs[i]
-                self.sheet_rows.append(r)
-                if r.y > area.y + area.h or r.y + r.h < area.y:
-                    self.ui.counter += 1  # out of view: not worded, but the rows after it keep their ids
-                    continue
-                if i >= len(at):  # while playing: every variable, a tap watches it
-                    var vn = self.ed.play_sheet.var_names[i - len(at)]
-                    var watched = False
-                    for w in self.ed.watches:
-                        watched = watched or w == vn
-                    var look = row_look(self.skin, IC_EYE if watched else IC_SLIDERS, String(self.ed.play_sheet.var_values[i - len(at)]), watched)
-                    look.note_size = TEXT_BODY * self.skin.t
-                    if self._row(r, "變數 " + vn, look):
-                        self._sheet_tap("var " + vn, lines)
-                    continue
-                var n = self._doc_span(lines, at[i])
-                var block = List[String]()
-                var dot = False  # a breakpoint inside
-                for j in range(at[i], at[i] + n):
-                    block.append(lines[j] if dlg else self._named(lines[j]))
-                    dot = dot or self._break_on(lines[j])
-                var event = not dlg and not is_machine(block[0])
-                var name = String()
-                var note = String()
-                var lit = False
-                if dlg:
-                    name = section_name(block[0]) if is_section(block[0]) else String("開頭")
-                    for j in range(1, n):  # its first line said by someone, else its first line
-                        if not block[j].startswith("*") and block[j].find(":").or_else(-1) > 0:
-                            note = dialogue_words(block[j])[0]
-                            break
-                    if note.byte_length() == 0:
-                        note = dialogue_words(block[1])[0] if n > 1 else String("沒有台詞")
-                elif not event:
-                    var states = machine_states(lines, at[i])
-                    name = line_words(block[0])
-                    note = String(len(states)) + " 狀態 " + String(n - 1 - len(states)) + " 轉換"
-                    if busy and self.ed.play_sheet_on:
-                        if case .some(mi) = self.ed.play_sheet.machine(machine_name(block[0])):
-                            note = "目前 " + self.ed.play_sheet.machines[mi].state()
-                            lit = True
-                var look = item_look(self.skin, note)
-                if lit:
-                    look.note_ink = GREEN
-                    look.fill = NOW_FILL
-                if self._event_row(r, block, dot) if event else self._row(r, name, look):
-                    self._sheet_tap(String(at[i]), lines)
-                if dot:
-                    var d = 12 * k
-                    self.ui.list.image(Rect(r.x + r.w - d - 14 * k, r.y + (r.h - d) / 2, d, d), DISC, RED)
-            self.ui.end_scroll()
-            for b in range(1 if dlg else 2):
-                self.sheet_buttons.append(lay.rail_buttons[b + 1])
-            if tap > 0:
-                var line = ("=== " + next_section_name(lines)) if dlg else ("event " + String(next_event_id(lines)))
-                if tap == 2:
-                    line = "machine " + next_machine_name(lines)
-                self._sheet_ask(cmd + "_insert " + String(len(lines)) + " " + line)
-                self.sheet_at = len(lines)
-                self._sheet_show(SheetMode.event)
-                self._log_click(cmd + (" add head" if tap == 1 else " add machine"))
-            return
-        if mode == SheetMode.event:
-            if machine:
-                self._machine(lay, lines, span, busy)
-            else:
-                var pitch = 56 * k
-                var open = self.sheet_edit
-                var more = self._open_px(lines[open]) if open > self.sheet_at and open < self.sheet_at + span else Float32(0)
-                var heads = 0  # 條件, 動作: above the first line and wherever the kind changes
-                if not dlg:
-                    for i in range(1, span):
-                        var at = self.sheet_at + i
-                        if i == 1 or lines[at].startswith("do ") != lines[at - 1].startswith("do "):
-                            heads += 1
-                var top = self.ui.begin_scroll(area, self.sheet_scroll, Float32(span - 1) * pitch + Float32(heads) * HEAD_DP * k + more + 64 * k + under)
-                var y = top
-                if span == 1:
-                    self.ui.text_in(Rect(c.x, y + 6 * k, c.w, 44 * k), "沒有內容", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-                    y += pitch
-                for i in range(1, span):
-                    var at = self.sheet_at + i
-                    var does = lines[at].startswith("do ")
-                    if not dlg and (i == 1 or does != lines[at - 1].startswith("do ")):
-                        y = self._group(c, y, "動作" if does else "條件")
-                    var inset = 24 * k if dlg and lines[at].startswith("*") else Float32(0)
-                    var words = String()
-                    var look: Look
-                    if dlg:
-                        var w = dialogue_words(lines[at])
-                        words = w[0]
-                        look = item_look(self.skin, w[1])
-                        if lines[at].startswith("*"):
-                            look.bold = False
-                            look.icon_px = 20 * k
-                            look.icon = icon_id(IC_LIST, look.icon_px)
-                    else:
-                        words = self._said(lines[at])
-                        look = row_look(self.skin, line_icon(lines[at]))
-                    look.pad += inset
-                    self._line_card(Rect(area.x, y, area.w, pitch), at, lines[at], words, look, busy)
-                    y += pitch
-                    if at == open and more > 0:
-                        self._line_open(Rect(c.x, y, c.w, more), lines, at, busy)
-                        y += more
-                self._delete_block(Rect(c.x, y + 8 * k, c.w, 56 * k), "刪除對話" if dlg else "刪除事件", span, busy)
-                self.ui.end_scroll()
-            self.sheet_buttons.append(lay.rail_buttons[1])
-            self.sheet_buttons.append(lay.rail_buttons[2])
-            var add = tap - 1 if tap > 0 else -1
-            if dlg:
-                var st = self._head_button(lay, 0)
-                self.sheet_buttons.append(st)
-                var look = tool_look(self.skin, IC_ADD)
-                look.ink = MUTED
-                if self.ui.face(st, "動作", look, not busy):
-                    add = 2
-            elif not machine:
-                self._break_button(self._head_button(lay, 0), self.sheet_at, lines[self.sheet_at], True)
-            self.sheet_buttons.append(lay.rail_buttons[0])
-            if tap >= 0 or add >= 0:
-                self._commit_text_draft()
-                if tap == 0:
-                    self._sheet_show(SheetMode.list)
-                elif machine and add == 0:
-                    self._sheet_ask(cmd + "_insert " + String(state_insert_at(lines, self.sheet_at)) + " state " + next_state_name(lines, self.sheet_at))
-                elif machine:
-                    self.go_from = String()
-                    self.go_to = String()
-                    self._sheet_show(SheetMode.pick)
-                else:
-                    self.sheet_add = add
-                    self._sheet_show(SheetMode.add)
-            return
-        if mode == SheetMode.pick:
-            var names = List[String]()
-            for st in machine_states(lines, self.sheet_at):
-                if st != self.go_from:
-                    names.append(st)
-            var cw = (c.w - 3 * gap) / 4
-            var pitch = 56 * k + gap
-            var top = self.ui.begin_scroll(area, self.sheet_scroll, Float32((len(names) + 3) // 4) * pitch + 8 * k + under) + 8 * k
-            for i in range(len(names)):
-                var r = Rect(c.x + Float32(i % 4) * (cw + gap), top + Float32(i // 4) * pitch, cw, 56 * k)
-                self.sheet_rows.append(r)
-                if self.ui.face(r, names[i], button_look(self.skin, in_grid=True)):
-                    self._sheet_tap(names[i], lines)
-            self.ui.end_scroll()
-        else:
-            var ts = dialogue_templates(self.sheet_add) if dlg else sheet_templates(self.sheet_add != 1)
-            var pitch = 56 * k
-            var top = self.ui.begin_scroll(area, self.sheet_scroll, Float32(len(ts)) * pitch + under)
-            for i in range(len(ts)):
-                var r = Rect(area.x, top + Float32(i) * pitch, area.w, pitch)
-                self.sheet_rows.append(r)
-                var words = String()
-                var note = String()
-                if dlg:
-                    var w = dialogue_words(ts[i])
-                    words = w[0]
-                    note = w[1]
-                else:
-                    words = template_name(ts[i])
-                if self._row(r, words, row_look(self.skin, IC_LIST if dlg and self.sheet_add == 1 else line_icon(ts[i]), note)):
-                    self._sheet_tap(ts[i], lines)
-            self.ui.end_scroll()
-        self.sheet_buttons.append(lay.rail_buttons[0])
-        if tap == 0:
-            self._sheet_show(SheetMode.event)
-            self.go_from = String()
-            self.go_to = String()
-            self._log_click(cmd + " back")
-
-    def _machine(mut self, lay: A2Layout, lines: List[String], span: Int, busy: Bool) raises:
-        """A state machine's page: its states four to a row with a line for every transition, the tapped state's 刪除, then one
-        row per transition. While playing the state it is in is green and the transition it took is lit for a moment."""
-        var k = lay.k
-        var c = lay.content
-        var gap = 26 * k  # room for the lines between two states
-        var bw = 56 * k
-        var now = String()
-        var flash: Optional[Int] = None  # the index of the `go` line among the machine's transitions
-        if busy and self.ed.play_sheet_on:
-            if case .some(mi) = self.ed.play_sheet.machine(machine_name(lines[self.sheet_at])):
-                ref m = self.ed.play_sheet.machines[mi]
-                now = m.state()
-                if m.changed_tick >= 0 and self.ed.play_sheet.tick - 1 - m.changed_tick < FLASH_FRAMES:
-                    flash = m.last_go
-        var names = machine_states(lines, self.sheet_at)
-        var n = len(names)
-        var goes = span - 1 - n
-        var cw = (c.w - 3 * gap) / 4
-        var sp = 74 * k  # a row of states
-        var gp = 56 * k  # a transition
-        var rows_h = Float32((n + 3) // 4) * sp
-        var sel = self.sheet_sel - self.sheet_at - 1  # the tapped state's index
-        var extra = self._open_px(lines[self.sheet_sel]) + 8 * k if sel >= 0 and sel < n and not busy else Float32(0)
-        var open = self.sheet_edit
-        var more = self._open_px(lines[open]) if open > self.sheet_at + n and open < self.sheet_at + span else Float32(0)
-        var wide = self._page(lay)
-        var top = self.ui.begin_scroll(wide, self.sheet_scroll, 6 * k + rows_h + extra + (HEAD_DP * k if goes > 0 else 0) + Float32(goes) * gp + more + 64 * k + self._under(lay)) + 6 * k
-        var cells = List[Rect]()
-        for i in range(n):
-            cells.append(Rect(c.x + Float32(i % 4) * (cw + gap), top + Float32(i // 4) * sp + 2 * k, cw, 56 * k))
-        for pass_ in range(2):  # the lit transition over the others
-            for g in range(goes):
-                if (g == flash) != (pass_ == 1):
-                    continue
-                var w = lines[self.sheet_at + 1 + n + g].split()
-                var a = -1
-                var b = -1
-                for i in range(n):
-                    if len(w) > 2 and names[i] == String(w[1]):
-                        a = i
-                    if len(w) > 2 and names[i] == String(w[2]):
-                        b = i
-                if a >= 0 and b >= 0:
-                    var ink = AMBER if g == flash else (BLUE if a == sel else Color(0.62, 0.63, 0.66, 1))
-                    var back = False  # the way back of an earlier pair
-                    for q in range(g):
-                        var u = lines[self.sheet_at + 1 + n + q].split()
-                        if len(u) > 2 and u[1] == w[2] and u[2] == w[1]:
-                            back = True
-                    self._link(cells[a], cells[b], ink, (Float32(3) if g == flash else Float32(1.6)) * k, back)
-        for i in range(n):
-            var at = self.sheet_at + 1 + i
-            var look = card_look(self.skin, "起始" if i == 0 else String(), i == sel)
-            look.pad = 12 * k
-            if names[i] == now:
-                look.edge = GREEN
-                look.edge_px = 2 * k
-                look.fill = NOW_FILL
-                look.note = "現在"
-                self.state_now_row = at
-            var was = self.sheet_edit
-            self._line_card(cells[i], at, lines[at], names[i], look, busy)
-            if self.sheet_edit != was:
-                self.sheet_sel = self.sheet_edit
-        var y = top + rows_h
-        if extra > 0:  # no title row above its parts here (the state's box is it): 8 dp of the band instead
-            self.ui.list.fill(Rect(wide.x, y, wide.w, 8 * k), SURF3)
-            self._line_open(Rect(c.x, y + 8 * k, c.w, extra - 8 * k), lines, self.sheet_at + 1 + sel, busy)
-            y += extra
-        if goes > 0:
-            y = self._group(c, y, "轉換")
-        for g in range(goes):
-            var at = self.sheet_at + 1 + n + g
-            var w = lines[at].split()
-            var look = item_look(self.skin, go_when(self._named(lines[at])).replace(GAP, " "))
-            if g == flash:
-                look.fill = LIT_FILL
-                self.state_flash_row = at
-            self._line_card(Rect(wide.x, y, wide.w, gp), at, lines[at], (String(w[1]) + " → " + String(w[2])) if len(w) > 2 else lines[at], look, busy)
-            y += gp
-            if at == open and more > 0:
-                self._line_open(Rect(c.x, y, c.w, more), lines, at, busy)
-                y += more
-        self._delete_block(Rect(c.x, y + 8 * k, c.w, 56 * k), "刪除狀態機", span, busy)
-        self.ui.end_scroll()
-        if n == 0:
-            self.ui.text_in(Rect(c.x, c.y + 40 * k, c.w, 20 * k), "沒有狀態", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-
     def _watch_line(self) -> String:
         """The watched variables with their values while playing, then where play last stopped on a breakpoint."""
         if not self.ed.playing or not self.ed.play_sheet_on:
@@ -4799,58 +3985,13 @@ struct EditorMode(GameMode):
             var lines = sheet_lines(self.ed.play_sheet_text if self.ed.replaying else self.ed.sheet_text)
             if out.byte_length() > 0:
                 out += " · "
-            out += "停在 " + (self._said(lines[self.ed.break_line]) if self.ed.break_line < len(lines) else String(self.ed.break_line)) + " 幀 " + String(self.ed.break_frame)
+            out += "停在 " + (self.sheet.said(lines[self.ed.break_line]) if self.ed.break_line < len(lines) else String(self.ed.break_line)) + " 幀 " + String(self.ed.break_frame)
         return out^
 
     def _show_break(mut self):
         """On the 事件表 page, open the event or machine whose line play stopped on."""
-        if self.page != Page.sheet or self.sheet_doc == LineDoc.dialogue or self.ed.replaying:
-            return
-        var lines = sheet_lines(self.ed.sheet_text)
-        var at = self.ed.break_line
-        while at >= 0 and at < len(lines) and not is_header(lines[at]):
-            at -= 1
-        if at >= 0 and at < len(lines):
-            if self.sheet_at != at or self.sheet_mode != SheetMode.event:
-                self.sheet_scroll = ScrollState()
-            self.sheet_at = at
-            self.sheet_mode = SheetMode.event
-
-    def _break_on(self, line: String) -> Bool:
-        for b in self.ed.breaks:
-            if b == line:
-                return True
-        return False
-
-    def _sheet_tap(mut self, key: String, lines: List[String]) raises:
-        var cmd = self._doc_cmd()
-        if self.sheet_mode == SheetMode.list and key.startswith("var "):  # not the condition `var score >= 1` of the 新增條件 list
-            self._sheet_ask("sheet_watch " + String(key[byte=4:]))
-            self._log_click("sheet watch " + String(key[byte=4:]))
-            return
-        if self.sheet_mode == SheetMode.list:
-            self.sheet_at = Int(key)
-            self._sheet_show(SheetMode.event)
-            self._log_click(cmd + " open " + key)
-        elif self.sheet_mode == SheetMode.pick:
-            if self.go_from.byte_length() == 0:
-                self.go_from = key.copy()
-            else:
-                self.go_to = key.copy()
-                self.sheet_add = 3
-                self.sheet_mode = SheetMode.add
-            self._sheet_show(self.sheet_mode)
-            self._log_click(cmd + " pick " + key)
-        elif self.sheet_mode == SheetMode.add:
-            var at = self.sheet_at + self._doc_span(lines, self.sheet_at)
-            var text = key.copy()
-            if self.sheet_doc == LineDoc.sheet and self.sheet_add == 3:
-                text = "go " + self.go_from + " " + self.go_to + " when " + key
-            elif self.sheet_doc == LineDoc.sheet:
-                text = ("when " if self.sheet_add == 0 else "do ") + key
-            self._sheet_ask(cmd + "_insert " + String(at) + " " + text)
-            self._sheet_show(SheetMode.event)
-            self._log_click(cmd + " add " + key)
+        if self.page == Page.sheet and self.sheet.doc == LineDoc.sheet and not self.ed.replaying:
+            self.sheet.show_line(self.ed.break_line, self.ed)
 
     def _curve(mut self, lay: A2Layout) raises:
         """路徑: the control points as a top-down plot (x right, z down) with the spline through them. A finger on a point
@@ -5237,6 +4378,7 @@ struct EditorMode(GameMode):
         whether all six fit, the scene's share of the window, the tool and asset, left-hand mode, the strip, freeze, the
         filter, the clipboard, the open list or menu (`pop`, `Popup.code`), where each control is (`rects`, window pixels, so a
         check can tap them) and what the controls did."""
+        var marks = self.sheet.now_rows(self.ed) if self.page == Page.sheet and self.panel_open else (-1, -1)
         var lay = self.layout.copy()
         var out = String('{"w":') + String(lay.width) + String(',"h":') + String(lay.height) + String(',"k":') + String(lay.k)
         var ins = self.env.insets
@@ -5252,7 +4394,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == Page.filter else "false")
         out += String(',"heat_open":') + ("true" if self.page == Page.heat else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.table_mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet_mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet_doc.code()) + String(',"state_now_row":') + String(self.state_now_row) + String(',"state_flash_row":') + String(self.state_flash_row) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self.watch_text) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.table_mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.table_order)) + String(',"table_bad":') + String(self.table_view.bad_cells) + String(',"table_entry":"') + self.table_entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet.mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet.doc.code()) + String(',"state_now_row":') + String(marks[0]) + String(',"state_flash_row":') + String(marks[1]) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self.watch_text) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -5303,7 +4445,7 @@ struct EditorMode(GameMode):
         out += String(',"timeline":') + json_rect(lay.timeline)
         out += String(',"status":') + json_rect(lay.status) + String(',"heat":') + json_rects(self.heat_rects)
         out += String(',"next_error":') + json_rect(self.next_rect)
-        out += String(',"graph_rows":') + json_rects(self.graph_rows) + String(',"graph_buttons":') + json_rects(self.graph_buttons) + String(',"sheet_rows":') + json_rects(self.sheet_rows) + String(',"sheet_buttons":') + json_rects(self.sheet_buttons) + String(',"filter":') + json_rects(self.filter_rects) + String(',"sheet_fields":') + json_rects(self.field_cells) + String(',"line_buttons":') + json_rects(self.line_buttons) + String(',"check_rows":') + json_rects(self.check_rows) + String(',"check_buttons":') + json_rects(self.check_buttons) + String(',"table_rows":') + json_rects(self.table_rows) + String(',"table_buttons":') + json_rects(self.table_buttons) + String(',"text":') + json_rects(self.text_rects) + String(',"curve":') + json_rects(self.curve_rects) + String(',"curve_dots":') + json_rects(self.curve_dots) + String(',"merge":') + json_rects(self.merge_rects) + String('}')
+        out += String(',"graph_rows":') + json_rects(self.graph_rows) + String(',"graph_buttons":') + json_rects(self.graph_buttons) + String(',"filter":') + json_rects(self.filter_rects) + String(',"check_rows":') + json_rects(self.check_rows) + String(',"check_buttons":') + json_rects(self.check_buttons) + String(',"table_rows":') + json_rects(self.table_rows) + String(',"table_buttons":') + json_rects(self.table_buttons) + String(',"text":') + json_rects(self.text_rects) + String(',"curve":') + json_rects(self.curve_rects) + String(',"curve_dots":') + json_rects(self.curve_dots) + String(',"merge":') + json_rects(self.merge_rects) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + json_text(self.clicks[i])

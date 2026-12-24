@@ -66,30 +66,28 @@ tap close
 tap top 3
 menu 事件表
 shot sheet
-tap sheet_rows 1
+page 1 .row > button
 shot sheet_event
-tap sheet_rows 1
+page 1 .row > button
 frames 2
 shot sheet_open
 tap rail 1
 shot sheet_add
 tap rail 0
 tap rail 0
-drag 650 340 650 100
-frames 40
-tap sheet_rows 5
+page 5 .row > button
 frames 10
 shot machine
-tap sheet_rows 1
+page 1 .board button
 frames 2
 shot machine_state
 tap close
 tap top 3
 menu 對話
 shot dialogue
-tap sheet_rows 0
+page 0 .row > button
 shot dialogue_page
-tap sheet_rows 2
+page 1 .row > button
 frames 2
 shot dialogue_open
 tap close

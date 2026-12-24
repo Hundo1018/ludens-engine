@@ -5,6 +5,7 @@
 //   run <file>            every line of a file as console lines
 //   line <text>           one console line
 //   tap <rects path>      tap a control: `rail 5`, `strip 0`, `status` (state().ui.rects)
+//   page <n> <css>        tap the n-th element of the page the panel shows that matches, scrolled into view first
 //   menu <label>          tap the open menu's item with this label
 //   at <x> <y>            tap a point (CSS px)
 //   drag <x0> <y0> <x1> <y1>
@@ -37,6 +38,9 @@ for (const raw of rows) {
     if (verb === 'tap' && rest[1] !== undefined) r = r?.at(Number(rest[1]));
     if (!r || !(r[2] > 0)) { p.problems.push(`${text}: no such control on screen`); continue; }
     await p.tap((r[0] + r[2] / 2) / p.density, (r[1] + r[3] / 2) / p.density);
+  } else if (verb === 'page') {
+    const at = await p.js(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(`.page:not([hidden]) ${rest.slice(1).join(' ')}`)})].filter((e) => e.getClientRects().length)[${rest[0]}]; e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
+    if (at) await p.tap(...at); else p.problems.push(`${text}: no such element on the page`);
   } else if (verb === 'at') await p.tap(Number(rest[0]), Number(rest[1]));
   else if (verb === 'drag') await p.drag([Number(rest[0]), Number(rest[1])], [Number(rest[2]), Number(rest[3])]);
   else if (verb === 'pick') {

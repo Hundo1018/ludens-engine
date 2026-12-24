@@ -1,0 +1,360 @@
+# What a tap on the editor's 事件表, 狀態機 and 對話 pages does. Recorded from the pages the wasm module drew itself, before the page
+# drew them (editor/web/sheet.mjs); scripts/editor_panel_check.mjs plays it on the page, in the hall of 413 bodies.
+#
+#   <step> = what is different after it: values of state() and state().ui, "journal line", REFUSED and why
+#
+# A step: `open <scene>` (of scripts/editor_panel_sheets.mjs), `top`, `tools`, `menu` <button>, `scene x y` (a tap, CSS px),
+# `> command line`, `frames n`; `row n` of the list, `line n` of an event, a machine (its states come first) or a section, `add n`
+# and `pick n` of what there is to add; `part n` of the open line, `type n text` in one, then Enter, `leave n text` without it; `title
+# text` and `title-leave text` the same in the first line; `delete n`, the n-th 刪除 of a line, `delete-all` that of the whole,
+# `break` and `break open`, 中斷點 of the event and of the open line, `action`, 動作 of a section.
+# events: open one, change its parts, its title
+open hall
+scene 378 262 = sel 396, panel true, strip false, "select 396"
+top 更多 = pop 4
+menu 事件表 = sheet_open true, pop 0
+row 0 = sheet_mode 1
+line 1 =
+type 0 30 = undo true, "sheet_replace 1 when tick_mod 30"
+line 1 =
+line 2 =
+type 1 120 = "sheet_replace 2 do set hp 120"
+line 3 =
+line 3 =
+tools 事件表 = sheet_mode 0
+row 1 = sheet_mode 1
+line 1 =
+part 0 =
+> select 406 = sel 406, "select 406"
+part 0 = REFUSED sheet_replace 5 when touching @406 @406: sheet_replace: line 6: event 1, touching needs two different bodies
+part 1 =
+> select 0 = sel 0, "select 0"
+part 1 = "sheet_replace 5 when touching @396 @0"
+> deselect = sel , "deselect"
+part 0 =
+line 2 =
+type 0 jump = "sheet_replace 6 when pressed jump"
+type 0 jump =
+line 3 =
+type 1 -30 = "sheet_replace 7 do add hp -30"
+type 1 =
+type 1 abc = REFUSED sheet_replace 7 do add hp abc: sheet_replace: line 8: event 1, value must be a whole number, got `abc`
+type 0 two words = REFUSED sheet_replace 7 do add two words -30: sheet_replace: line 8: event 1, add needs <name> <number>
+leave 0 mana =
+line 4 = "sheet_replace 7 do add mana -30"
+type 0 12 = "sheet_replace 8 do sound 12"
+tools 事件表 = sheet_mode 0
+row 2 = sheet_mode 1
+line 1 =
+part 1 = "sheet_replace 10 when var score > 10"
+part 1 = "sheet_replace 10 when var score < 10"
+type 2 25 = "sheet_replace 10 when var score < 25"
+title event 2 = "sheet_replace 9 event 2"
+title event 1 = REFUSED sheet_replace 9 event 1: sheet_replace: line 10: event 1 is defined twice
+title event x = REFUSED sheet_replace 9 event x: sheet_replace: line 10: event id must be a whole number, got `x`
+title =
+title-leave event 9 once =
+line 2 = "sheet_replace 9 event 9 once"
+type 0 level 3 = REFUSED sheet_replace 11 do scene level 3: sheet_replace: line 12: event 9, scene needs a scene name
+line 2 =
+line 3 =
+leave 0 9 =
+tools 條件 = sheet_mode 2, "sheet_replace 12 do sound 9"
+tools 事件 = sheet_mode 1
+title-leave event 12 =
+tools 事件表 = sheet_mode 0, "sheet_replace 9 event 12"
+row 3 = sheet_mode 1
+line 3 =
+type 0 spark2 = "sheet_replace 16 do spawn_sphere spark2 0 6 -7 0.2 1"
+type 1 1 = "sheet_replace 16 do spawn_sphere spark2 1 6 -7 0.2 1"
+type 2 2.5 = "sheet_replace 16 do spawn_sphere spark2 1 2.5 -7 0.2 1"
+type 5 9 = "sheet_replace 16 do spawn_sphere spark2 1 2.5 -7 0.2 9"
+delete = sheet_lines 29, "sheet_delete 16"
+line 2 =
+part 0 =
+part 1 = "sheet_replace 15 when in boss phase2"
+type 1 boss = "sheet_replace 15 when in boss down"
+type 0 nobody = REFUSED sheet_replace 15 when in nobody down: sheet_replace: line 16: no machine `nobody` in this sheet
+tools 事件表 = sheet_mode 0
+# add, set a breakpoint, delete, undo
+row 4 = sheet_mode 1
+tools 條件 = sheet_mode 2
+add 0 = sheet_mode 1, sheet_lines 30, "sheet_insert 20 when tick_mod 30"
+tools 條件 = sheet_mode 2
+add 1 = sheet_mode 1, sheet_lines 31, "sheet_insert 21 when var score >= 1"
+line 5 =
+part 1 = "sheet_replace 21 when var score > 1"
+part 1 = "sheet_replace 21 when var score < 1"
+delete = sheet_lines 30, "sheet_delete 21"
+line 2 =
+tools 條件 = sheet_mode 2
+tools 事件 = sheet_mode 1
+tools 條件 = sheet_mode 2
+add 7 = sheet_mode 1, sheet_lines 31, "sheet_insert 21 when touching @0 @1"
+tools 動作 = sheet_mode 2
+add 0 = sheet_mode 1, sheet_lines 32, "sheet_insert 22 do add score 1"
+tools 動作 = sheet_mode 2
+add 2 = sheet_mode 1, sheet_lines 33, "sheet_insert 23 do velocity @0 0 5 0"
+line 6 =
+type 1 3 = "sheet_replace 22 do add score 3"
+type 0 1 = "sheet_replace 22 do add 1 3"
+tools 動作 = sheet_mode 2
+add 6 = sheet_mode 1, sheet_lines 34, "sheet_insert 24 do spawn_box b 0 5 0 .4 .4 .4 1"
+tools 動作 = sheet_mode 2
+add 9 = sheet_mode 1, sheet_lines 35, "sheet_insert 25 do scene level2"
+break = breaks 1, "sheet_break 16"
+break = breaks 0, "sheet_break 16"
+break = breaks 1, "sheet_break 16"
+tools 復原 = redo true, sheet_lines 34, "undo"
+tools 復原 = sheet_lines 33, "undo"
+tools 重做 = sheet_lines 34, "redo"
+delete-all = redo false, sheet_mode 0, sheet_lines 25, sheet_events 4, "sheet_delete 16 9"
+tools 復原 = redo true, sheet_lines 34, sheet_events 5, "undo"
+row 4 = sheet_mode 1
+tools 事件表 = sheet_mode 0
+tools 事件 = redo false, sheet_mode 1, sheet_lines 35, sheet_events 6, "sheet_insert 34 event 13"
+tools 條件 = sheet_mode 2
+add 4 = sheet_mode 1, sheet_lines 36, "sheet_insert 35 when on go"
+line 1 =
+type 0 start = "sheet_replace 35 when on start"
+tools 動作 = sheet_mode 2
+add 5 = sheet_mode 1, sheet_lines 37, "sheet_insert 36 do emit go"
+tools 事件表 = sheet_mode 0
+row 6 = sheet_mode 1
+tools 事件表 = sheet_mode 0
+tools 場景 = panel false, strip true, sheet_open false
+# a machine: its states, its transitions, a new one
+open hall
+top 更多 = pop 4
+menu 事件表 = panel true, strip false, sheet_open true, pop 0
+row 5 = sheet_mode 1
+line 1 =
+type 0 walk = undo true, "sheet_state_rename 22 walk"
+type 0 angry = REFUSED sheet_state_rename 22 angry: sheet_state_rename: boss already has a state angry
+line 1 =
+line 2 =
+leave 0 rage =
+line 3 = "sheet_state_rename 23 rage"
+delete = sheet_lines 27, "sheet_state_delete 24"
+tools 復原 = redo true, sheet_lines 30, "undo"
+tools 事件表 = sheet_mode 0
+row 5 = sheet_mode 1
+line 5 =
+part 0 = REFUSED sheet_replace 26 go rage rage when var hp < 200: sheet_replace: line 27: machine boss, go: from and to are the same state
+part 1 = redo false, "sheet_replace 26 go walk phase2 when var hp < 200"
+part 1 = "sheet_replace 26 go walk down when var hp < 200"
+type 2 mana = "sheet_replace 26 go walk down when var mana < 200"
+part 3 = "sheet_replace 26 go walk down when var mana <= 200"
+type 4 150 = "sheet_replace 26 go walk down when var mana <= 150"
+line 2 =
+type 0 calm down = REFUSED sheet_state_rename 23 calm down: sheet_state_rename: expected <line> <name>
+type 0 calm = "sheet_state_rename 23 calm"
+line 2 =
+line 5 =
+line 6 =
+break open = breaks 1, "sheet_break 27"
+line 6 =
+break open = breaks 0, "sheet_break 27"
+line 6 =
+line 1 =
+line 6 =
+part 1 = REFUSED sheet_replace 27 go phase2 phase2 when var hp < 120: sheet_replace: line 28: machine boss, go: from and to are the same state
+delete 1 = sheet_lines 29, "sheet_delete 27"
+tools 復原 = redo true, sheet_lines 30, "undo"
+tools 事件表 = sheet_mode 0
+row 5 = sheet_mode 1
+line 7 =
+type 2 quiet = redo false, "sheet_replace 28 go calm walk when on quiet"
+delete = sheet_lines 29, "sheet_delete 28"
+tools 狀態 = sheet_lines 30, "sheet_insert 26 state 狀態5"
+tools 轉換 = sheet_mode 3
+pick 0 =
+pick 2 = sheet_mode 2
+add 0 = sheet_mode 1, sheet_lines 31, "sheet_insert 30 go walk down when tick_mod 30"
+tools 轉換 = sheet_mode 3
+pick 1 =
+tools 狀態機 = sheet_mode 1
+tools 轉換 = sheet_mode 3
+pick 4 =
+tools 狀態機 = sheet_mode 1
+tools 轉換 = sheet_mode 3
+pick 2 =
+pick 1 = sheet_mode 2
+add 7 = sheet_mode 1, sheet_lines 32, "sheet_insert 31 go phase2 calm when touching @0 @1"
+line 10 =
+part 0 = "sheet_replace 31 go down calm when touching @0 @1"
+type 2 1 =
+title machine ogre = REFUSED sheet_replace 21 machine ogre: sheet_replace: line 16: no machine `boss` in this sheet
+title machine = REFUSED sheet_replace 21 machine: sheet_replace: line 22: event 4, `machine` needs one name
+title-leave machine giant =
+tools 事件表 = sheet_mode 0, REFUSED sheet_replace 21 machine giant: sheet_replace: line 16: no machine `boss` in this sheet
+tools 狀態機 = sheet_mode 1, sheet_lines 33, "sheet_insert 32 machine 狀態機1"
+tools 狀態 = sheet_lines 34, "sheet_insert 33 state 狀態1"
+tools 狀態 = sheet_lines 35, "sheet_insert 34 state 狀態2"
+line 1 =
+type 0 idle = "sheet_state_rename 33 idle"
+tools 轉換 = sheet_mode 3
+pick 0 =
+pick 0 = sheet_mode 2
+add 5 = sheet_mode 1, sheet_lines 36, "sheet_insert 35 go idle 狀態2 when key fire"
+tools 轉換 = sheet_mode 3
+tools 狀態機 = sheet_mode 1
+tools 事件表 = sheet_mode 0
+row 6 = sheet_mode 1
+line 1 =
+delete = sheet_lines 34, "sheet_state_delete 33"
+tools 事件表 = sheet_mode 0
+row 6 = sheet_mode 1
+line 1 =
+delete = sheet_lines 33, "sheet_state_delete 33"
+delete-all = sheet_mode 0, sheet_lines 32, "sheet_delete 32 1"
+row 5 = sheet_mode 1
+delete-all = sheet_mode 0, REFUSED sheet_delete 21 11: sheet_delete: line 16: no machine `boss` in this sheet
+tools 復原 = redo true, sheet_lines 33, "undo"
+tools 復原 = sheet_lines 34, "undo"
+tools 重做 = sheet_lines 33, "redo"
+tools 場景 = panel false, strip true, sheet_open false
+# a dialogue: its lines, choices and steps
+open hall
+top 更多 = pop 4
+menu 對話 = panel true, strip false, sheet_open true, sheet_doc 1, pop 0
+row 0 = sheet_mode 1
+line 1 =
+type 1 歡迎。 = undo true, "dialogue_replace 2 merchant: 歡迎。"
+type 0 guard = "dialogue_replace 2 guard: 歡迎。"
+line 1 =
+line 2 =
+leave 1 亮著。 =
+line 3 = "dialogue_replace 3 hero: 亮著。"
+type 0 merchant 2 = "dialogue_replace 4 merchant 2: 那就快點選吧。"
+type 1 a: b = "dialogue_replace 4 merchant 2: a: b"
+line 4 =
+type 0 買一把弓 = "dialogue_replace 5 * 買一把弓 ? gold >= 10 ~ gold += -10 -> bought"
+type 1 gold >= 20 = "dialogue_replace 5 * 買一把弓 ? gold >= 20 ~ gold += -10 -> bought"
+type 2 gold += -20 = "dialogue_replace 5 * 買一把弓 ? gold >= 20 ~ gold += -20 -> bought"
+type 3 END = "dialogue_replace 5 * 買一把弓 ? gold >= 20 ~ gold += -20 -> END"
+type 1 = "dialogue_replace 5 * 買一把弓 ~ gold += -20 -> END"
+type 2 = "dialogue_replace 5 * 買一把弓 -> END"
+type 2 gold == = REFUSED dialogue_replace 5 * 買一把弓 ~ gold == -> END: dialogue_replace: dialogue line 6: expected an integer, got '='
+line 5 =
+type 3 nowhere = REFUSED dialogue_replace 6 * 打聽首領的弱點 -> nowhere: dialogue_replace: dialogue line 7: no section 'nowhere'
+type 0 =
+type 3 =
+delete = dialogue_lines 13, "dialogue_delete 6"
+tools 台詞 = sheet_mode 2
+add 0 = sheet_mode 1, dialogue_lines 14, "dialogue_insert 7 narrator: ..."
+tools 選項 = sheet_mode 2
+add 2 = sheet_mode 1, dialogue_lines 15, "dialogue_insert 8 * Pay ? gold >= 10 ~ gold += -10 -> END"
+line 7 =
+type 1 = "dialogue_replace 8 * Pay ~ gold += -10 -> END"
+tools 選項 = sheet_mode 2
+tools 對話 = sheet_mode 1
+action = sheet_mode 2
+add 1 = sheet_mode 1, REFUSED dialogue_insert 9 ~ met = 1: dialogue_insert: dialogue line 10: a line has either '->' / '~' steps or '*' choices
+tools 台詞 = sheet_mode 2
+add 2 = sheet_mode 1, dialogue_lines 16, "dialogue_insert 9 hero: Where am I?"
+action = sheet_mode 2
+add 1 = sheet_mode 1, dialogue_lines 17, "dialogue_insert 10 ~ met = 1"
+line 9 =
+part 1 =
+part 1 =
+type 2 3 = "dialogue_replace 10 ~ met = 3"
+type 0 seen = "dialogue_replace 10 ~ seen = 3"
+action = sheet_mode 2
+add 0 = sheet_mode 1, dialogue_lines 18, "dialogue_insert 11 -> END"
+line 10 =
+type 0 rumour = "dialogue_replace 11 -> rumour"
+type 0 nowhere = REFUSED dialogue_replace 11 -> nowhere: dialogue_replace: dialogue line 11: no section 'nowhere'
+title === hello = REFUSED dialogue_replace 1 === hello: dialogue_replace: dialogue line 18: no section 'greet'
+title-leave === bought =
+tools 對話 = sheet_mode 0, REFUSED dialogue_replace 1 === bought: dialogue_replace: dialogue line 13: section bought twice
+tools 對話 = sheet_mode 1, dialogue_lines 19, "dialogue_insert 18 === s1"
+tools 台詞 = sheet_mode 2
+add 1 = sheet_mode 1, dialogue_lines 20, "dialogue_insert 19 merchant: Welcome, traveller."
+line 1 =
+type 1 你好 = "dialogue_replace 19 merchant: 你好"
+delete = dialogue_lines 19, "dialogue_delete 19"
+tools 選項 = sheet_mode 2
+add 0 = sheet_mode 1, REFUSED dialogue_insert 19 * Yes -> END: dialogue_insert: dialogue line 20: a choice needs a line above it in its section
+delete-all = sheet_mode 0, dialogue_lines 18, "dialogue_delete 18 1"
+row 1 = sheet_mode 1
+title === shop = "dialogue_replace 12 === shop"
+title === rumour = REFUSED dialogue_replace 12 === rumour: dialogue_replace: dialogue line 16: section rumour twice
+tools 對話 = sheet_mode 0
+row 2 = sheet_mode 1
+delete-all = sheet_mode 0, REFUSED dialogue_delete 15 3: dialogue_delete: dialogue line 11: no section 'rumour'
+tools 復原 = redo true, "undo"
+tools 復原 = dialogue_lines 19, "undo"
+tools 重做 = dialogue_lines 18, "redo"
+tools 場景 = panel false, strip true, sheet_open false
+# while it plays: values, the state now, breakpoints
+open play
+top 更多 = pop 4
+menu 事件表 = panel true, strip false, sheet_open true, pop 0
+tools 試玩 = playing true, "play"
+tools 暫停 = frozen true
+row 5 = watch_text hp 190, "sheet_watch hp"
+row 5 = watch_text , "sheet_watch hp"
+row 6 = watch_text score 3, "sheet_watch score"
+row 6 = watch_text , "sheet_watch score"
+row 1 = sheet_mode 1
+title =
+line 1 =
+line 2 =
+delete-all =
+break = breaks 1, "sheet_break 4"
+tools 繼續 = break_line 4, break_frame 31, watch_text 停在 事件 1 幀 31
+tools 繼續 = break_frame 41, watch_text 停在 事件 1 幀 41
+break = breaks 0, "sheet_break 4"
+tools 事件表 = sheet_mode 0
+row 3 = sheet_mode 1, state_now_row 13, state_flash_row 16
+line 1 =
+line 5 =
+line 6 =
+break open = breaks 1, "sheet_break 17"
+tools 繼續 = state_now_row 14, state_flash_row 17, break_line 17, break_frame 61, watch_text 停在 angry → phase2：hp < 120 幀 61
+frames 30 =
+line 6 =
+break open = breaks 0, "sheet_break 17"
+tools 事件表 = sheet_mode 0, state_now_row -1, state_flash_row -1
+row 4 = sheet_mode 1, state_now_row 21, state_flash_row 24
+tools 繼續 = frozen false, state_flash_row -1
+frames 20 = state_now_row 22, state_flash_row 23
+tools 暫停 = frozen true
+line 3 =
+break open = breaks 1, "sheet_break 23"
+tools 事件表 = sheet_mode 0, state_now_row -1, state_flash_row -1
+tools 繼續 = frozen false
+frames 60 = frozen true, sheet_mode 1, state_now_row 22, state_flash_row 23, break_line 23, break_frame 181, watch_text 停在 shut → open：每 45 幀 幀 181
+tools 事件表 = sheet_mode 0, state_now_row -1, state_flash_row -1
+tools 停止 = playing false, frozen false, break_line -1, watch_text , "stop"
+row 3 = sheet_mode 1
+line 1 =
+line 1 =
+tools 事件表 = sheet_mode 0
+tools 場景 = panel false, strip true, sheet_open false
+# nothing there yet
+open none
+top 更多 = pop 4
+menu 事件表 = panel true, strip false, sheet_open true, pop 0
+tools 狀態機 = undo true, sheet_mode 1, sheet_lines 1, "sheet_insert 0 machine 狀態機1"
+tools 轉換 = sheet_mode 3
+tools 狀態機 = sheet_mode 1
+tools 狀態 = sheet_lines 2, "sheet_insert 1 state 狀態1"
+tools 狀態 = sheet_lines 3, "sheet_insert 2 state 狀態2"
+tools 轉換 = sheet_mode 3
+pick 1 =
+pick 0 = sheet_mode 2
+add 2 = sheet_mode 1, sheet_lines 4, "sheet_insert 3 go 狀態2 狀態1 when exists @0"
+tools 事件表 = sheet_mode 0
+tools 事件 = sheet_mode 1, sheet_lines 5, sheet_events 1, "sheet_insert 4 event 0"
+delete-all = sheet_mode 0, sheet_lines 4, sheet_events 0, "sheet_delete 4 1"
+tools 場景 = panel false, strip true, sheet_open false
+top 更多 = pop 4
+menu 對話 = panel true, strip false, sheet_open true, sheet_doc 1, pop 0
+tools 對話 = sheet_mode 1, dialogue_lines 1, "dialogue_insert 0 === s1"
+tools 台詞 = sheet_mode 2
+add 2 = sheet_mode 1, dialogue_lines 2, "dialogue_insert 1 hero: Where am I?"
+delete-all = sheet_mode 0, dialogue_lines 0, "dialogue_delete 0 2"
+top 更多 = pop 4
+menu 對話 = panel false, strip true, sheet_open false, pop 0
