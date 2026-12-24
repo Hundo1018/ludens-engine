@@ -5,11 +5,21 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Kept by the page for FREEZE: the GPU device that the shell asks for (it comes some time after the page has started).
+const KEEP_GPU = `if (window.GPUAdapter) { const ask = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = async function (...a) { return (window.gpu = await ask.apply(this, a)); }; }`;
 // Reads the module's next frame back and shows it as a picture where its canvas is, under the page's HTML; false: no frame came.
+// Each frame waits until the GPU has done the ones before: on a slow machine that is long after they were asked for, and more
+// frames meanwhile would only make it longer.
 const FREEZE = `(async () => {
   const s = window.shell, x = s.x, app = s.app, c = document.querySelector('canvas');
   x.app_request_capture(app);
-  for (let i = 0; i < 1200 && x.app_capture_ptr(app) === 0n; i++) { window.game.step(1); await new Promise((r) => setTimeout(r, 30)); }
+  const end = performance.now() + 180000;
+  for (let i = 0; i < 60 && x.app_capture_ptr(app) === 0n && performance.now() < end;) {
+    window.game.step(1);
+    if (window.gpu) { i++; await window.gpu.queue.onSubmittedWorkDone(); }
+    await new Promise((r) => setTimeout(r, window.gpu ? 0 : 30));
+  }
   const p = x.app_capture_ptr(app); if (p === 0n) return false;
   const pitch = x.app_capture_pitch(app), w = c.width, h = c.height, d = s.rt.bytes(p, pitch * h).slice();
   x.app_capture_release(app);
@@ -73,6 +83,7 @@ export async function openPage({ chrome, url, width = 844, height = 390, density
   if (!mouse) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 16 });
   if (block.length) { await send('Network.enable'); await send('Network.setBlockedURLs', { urls: block }); }
   if (Object.keys(files).length) await send('Fetch.enable', { patterns: Object.keys(files).map((name) => ({ urlPattern: `*/${name}` })) });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: KEEP_GPU });
   if (style) await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('readystatechange', () => document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(style)} })), { once: true })` });
   await send('Page.navigate', { url });
   for (let i = 0; i < 240 && !(await js('!!(window.shell && (window.shell.error || (window.game && window.shell.app)))')); i++) await sleep(250);

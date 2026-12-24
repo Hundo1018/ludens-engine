@@ -122,7 +122,8 @@ in any frame; in the search field it types, with an input method too, and no key
 the lists, puts a thumb on 4042 places of the window, uses two fingers at once, a mouse, the console, the frame times and
 photo mode, counts how often the bars change when a page opens (once), taps 4200 times in one session, and fails when these
 parts cost over 0.5 ms of CPU per frame, with 413 bodies selected (0.24 ms measured), with 10,007 bodies in 物件 (0.19 ms) or
-while playing (0.20 ms). It counts the cost once the browser has optimized the module, which takes a few seconds; before that
+while playing (0.20 ms). On a slower machine the limit is as much higher as a fixed piece of work takes longer there (CI runs
+on machines up to 1.7 times slower). It counts the cost once the browser has optimized the module, which takes a few seconds; before that
 a frame costs 3.5 times as much. It takes 75 seconds and runs in `build-pages --check`; its first lines and those of
 `scripts/editor_panel_lists.mjs` list the parts. In `tests/editor_layout.mojo` `bars_module` holds which buttons there are in
 each state and what a press on each does, and `walk_module` presses 6000 buttons and rows at random, compares each frame with

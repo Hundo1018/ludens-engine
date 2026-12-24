@@ -304,6 +304,7 @@ export function listParts({ base, root, outDir, open, check, done, cost, changes
     check('rows: a search ends the flick and starts at the top', (await top('entities')) === 0 && seen[0] === '330' && !seen.includes(null), `at ${await top('entities')} dp: ${seen}`);
     const ms = [await cost(p, 'window.shell.panel.poll();', 0.5)];
     await p.js(`game.pageLine('search ')`);
+    await p.step(3);
     ms.push(await cost(p, 'window.shell.panel.poll();', 0.5));
     check(`cost: 物件 takes at most 0.5 ms per frame with ${bodies} bodies, with a search and without`, ms.every((v) => v > 0 && v <= 0.5), ms.map((v) => v.toFixed(3)).join(' and '));
     // the place
@@ -490,7 +491,8 @@ export function listParts({ base, root, outDir, open, check, done, cost, changes
       await p.line(tab === 'props' ? 'select 396' : 'deselect'); // 物件 goes to the body that is selected
       await press(p, tab);
       if (tab === 'entities') await p.js(jump('entities', 0));
-      const at = await p.js(middle(`document.querySelector('${spot}')`));
+      let at = null; // the row comes with the frame after the scroll, which on a slow machine is not the next one
+      for (let i = 0; i < 40 && !at; i++) { if (i) await p.sleep(50); at = await p.js(middle(`document.querySelector('${spot}')`)); }
       if (!at) { through.push(`${spot} is not there`); break; }
       await p.touch('touchStart', [[...at, 1]]);
       await p.step();

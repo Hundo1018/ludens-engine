@@ -129,20 +129,29 @@ async function bars() {
   done('bars', p);
 }
 
-/** The page's own CPU ms for one run of `body` (JavaScript), whatever else the machine does. Chrome runs a new
- *  wasm module 3 to 4 times slower until it has optimized what is called often, and on a busy machine that takes a while: up to
- *  40 batches of 250 runs, until one costs at most `limit`; else the least. */
+// Work that has nothing to do with the editor: the CPU time it takes says how fast the machine is. It takes PACE_MS on the one
+// that the limits were set on; the machines that run this in CI are up to 1.7 times slower, and differ from one run to the next.
+const PACE = `const o = JSON.parse(window.paceText); let n = 0; for (const r of o) for (const k in r) n += r[k].length ?? r[k]; if (JSON.stringify(o).length + n < 0) throw 0;`;
+const PACE_MS = 0.06;
+
+/** The page's own CPU ms for one run of `body` (JavaScript), whatever else the machine does, as on the machine that the limits
+ *  were set on: on a slower one (PACE takes longer) it counts for as much less. Chrome runs a new wasm module 3 to 4 times
+ *  slower until it has optimized what is called often, and on a busy machine that takes a while: up to 40 batches of 250 runs,
+ *  until one costs at most `limit`; else the least. */
 async function cost(p, body, limit) {
   await p.send('Performance.enable', { timeDomain: 'threadTicks' });
+  await p.js(`window.paceText = JSON.stringify(Array.from({ length: 120 }, (_, i) => ({ id: i, name: 'body ' + i, rect: [i, 2 * i, 3.5, 4.25], on: 1 }))); 0`);
   const busy = async () => (await p.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
-  let least = Infinity;
-  for (let k = 0; k < 40 && least > limit; k++) {
+  const batch = async (code) => { const t = await busy(); await p.js(`(() => { for (let i = 0; i < 250; i++) { ${code} } })()`); return (await busy() - t) / 250; };
+  let least = Infinity, pace = Infinity;
+  const ms = () => (pace < Infinity ? least / Math.max(1, pace / PACE_MS) : Infinity);
+  for (let k = 0; k < 40 && ms() > limit; k++) {
     if (k) await p.sleep(250);
-    const t = await busy();
-    await p.js(`(() => { for (let i = 0; i < 250; i++) { ${body} } })()`);
-    least = Math.min(least, (await busy() - t) / 250);
+    pace = Math.min(pace, await batch(PACE));
+    least = Math.min(least, await batch(body));
   }
-  return least;
+  console.log(`  cost: ${least.toFixed(3)} ms here, the pace ${(pace / PACE_MS).toFixed(2)} (${pace.toFixed(3)} ms)`);
+  return ms();
 }
 
 // What is wrong with the panel as it stands: a list of messages
@@ -695,16 +704,18 @@ async function glide() { // the list as a phone's browser scrolls it
   await flick();
   await p.sleep(2500);
   const free = await top(), hit = [];
-  let stops = 0;
-  for (let i = 0; i < 24 && stops < 6; i++) { // on a slow machine many fingers come too late or land beside a button
-    const wait = 60 + 30 * (i % 8);
+  let stops = 0, late = 0;
+  for (let i = 0; i < 90 && stops < 6; i++) { // on a slow machine many fingers come too late or land beside a button
+    const wait = late > 2 ? 0 : 60 + 30 * (i % 8); // too late three times in a row: no longer wait on purpose
     await rewind();
     const [n, c] = [await journal(), await chosen()];
     await flick();
     await p.sleep(wait);
     await press([box[0] + box[2] * [0.17, 0.5, 0.83][i % 3], box[1] + box[3] * [0.3, 0.6][i % 2]]);
     const under = await p.js('window.under');
-    if (!under || (await top()) > free - 20) continue; // on no button, or the list had stopped by itself
+    const over = (await top()) > free - 20; // the list had stopped by itself
+    late = over ? late + 1 : 0;
+    if (!under || over) continue;
     stops++;
     const got = (await p.lines()).slice(n);
     if (got.length || (await chosen()) !== c) hit.push(`${under}: ${got.join(', ') || 'chosen'}`);
