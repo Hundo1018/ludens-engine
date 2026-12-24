@@ -214,8 +214,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       # #425: another app's "isn't responding" dialog (the home app frozen on purpose) over the consent screen, then a
       # tap on Send, ANR_ROUNDS times (any failure fails). Measured on PR #426: without the fix 8/10 taps failed, with
-      # it 0/10; `--anr-probe N --no-focus-fix` counts the first again. A failed round keeps build/android/anr_fail_*
-      # (screenshot, logcat, the Send rect before and after, the focus after): #439, 1 failure in about 100 rounds.
+      # it 0/10; `--anr-probe N --no-focus-fix` counts the first again. It also fails when Android has put the game's
+      # window under the splash screen's exit animation layer, where it can get lost (#439). A failed round keeps
+      # build/android/anr_fail_* (screenshot, logcat, the input, window and SurfaceFlinger dumps).
       - uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 35
         env:

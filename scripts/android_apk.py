@@ -186,7 +186,6 @@ def dump_logcat(adb: str, *filters: str) -> str:
 # one that a fresh emulator opened while booting stays. own_focus closes it by stopping the app it names, and waits
 # until the game's window has the focus. FOCUS_FIX False (--no-focus-fix) leaves this out, for the --anr-probe count.
 FOCUS_FIX = True
-FOCUS_SETTLE_S = 1.0  # after a dialog closed, the focus must stay on the game this long before a tap (--focus-settle-ms)
 ERROR_DIALOG = re.compile(r"Window\{\w+ u\d+ (Application Not Responding|Application Error): ([\w.]+)\}")
 FOCUS = re.compile(r"mCurrentFocus=(?:Window\{\w+ u\d+ ([^}]*)\}|null)")
 
@@ -205,14 +204,73 @@ def current_focus(adb: str) -> str:
     return (m.group(1) or "null") if m else "?"
 
 
-def own_focus(adb: str, why: str, notes: list[str], secs: int = 20) -> bool:
-    """Before a tap or key: no other app's error dialog on screen and the game's window focused. An error dialog of
-    this app is the app's own failure: noted, left on screen. Each dialog closed and each wait is a line in notes."""
+# One window of `dumpsys input`, top first, with the affine map (display's natural orientation to window) under it.
+INPUT_WINDOW = re.compile(r"^ +\d+: name=(.*?), id=\d+, displayId=0, inputConfig=([^,]*), alpha=([\d.]+), .*?touchableRegion=(.*?), ownerPid"
+                          r".*\n +transform .*\n +(\S+) +(\S+) +(\S+)\n +(\S+) +(\S+) +(\S+)", re.M)
+INPUT_VIEWPORT = re.compile(r"Viewport INTERNAL: displayId=0, .*?logicalFrame=\[0, 0, (\d+), (\d+)\]")
+REGION_RECT = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+
+
+def touch_target(dump: str, at: tuple[int, int] | None = None) -> str:
+    """The window a tap at (x, y) of the fullscreen game reaches (None: the game's centre), from a `dumpsys input`: the
+    topmost window that is visible, touchable, not a spy, and has the point in its touchable region (InputDispatcher's
+    rule). "" where the dump has no window of the game: its transform is what maps the point to the dump's coordinates.
+    "a turning display" until the display is landscape for the input side and the game's window fills it: a frozen home
+    app holds the turn back, stopping it lets it through, and a tap in that moment is lost (15 of 673 rounds, #439).
+    "the splash screen" while Android has its window: the app shows it as a view over the game for its last moments."""
+    dump = dump.split("Input Dispatcher State at time of last ANR")[0]  # an old copy of the same lists follows
+    if f"Splash Screen {APP_ID}" in dump:
+        return "the splash screen"
+    windows = INPUT_WINDOW.findall(dump)
+    game = next((w for w in windows if w[0].endswith(f"{APP_ID}.MainActivity") and "Sink" not in w[0]), None)
+    if not game:
+        return ""
+    a, b, tx, c, d, ty = map(float, game[4:])
+    rects, view = REGION_RECT.findall(game[3]), INPUT_VIEWPORT.search(dump)
+    if not rects or not view:
+        return ""
+    l, t, r, b_ = map(int, rects[0])
+    size = (abs(a * (r - l) + b * (b_ - t)), abs(c * (r - l) + d * (b_ - t)))
+    vw, vh = int(view[1]), int(view[2])
+    if vw < vh or size != (vw, vh):
+        return "a turning display"
+    if at:
+        det, x, y = a * d - b * c, at[0] - tx, at[1] - ty
+        px, py = (d * x - b * y) / det, (a * y - c * x) / det
+    else:
+        px, py = (l + r) / 2, (t + b_) / 2
+    for name, config, _alpha, region, *_ in windows:
+        if re.search(r"NOT_VISIBLE|NOT_TOUCHABLE|SPY", config):
+            continue
+        if any(int(l) <= px < int(r) and int(t) <= py < int(b_) for l, t, r, b_ in REGION_RECT.findall(region)):
+            return name
+    return "nothing"
+
+
+def input_target(adb: str, at: tuple[int, int] | None = None) -> str:
+    return touch_target(subprocess.run([adb, "shell", "dumpsys", "input"], capture_output=True, text=True, errors="replace",
+                                       check=False).stdout, at)
+
+
+def reveal_leashes(adb: str) -> set[str]:
+    """The windows SurfaceFlinger holds under a splash-exit animation layer. Android moves the game's own window there
+    unless the app handles the splash exit (MainActivity); with that layer lost the game is black and untouchable (#439)."""
+    dump = subprocess.run([adb, "shell", "dumpsys", "SurfaceFlinger", "--frontend"], capture_output=True, text=True,
+                          errors="replace", check=False).stdout
+    return set(re.findall(r"Surface\(name=([^()]*)\)/@\w+ - animation-leash of starting_reveal", dump))
+
+
+def own_focus(adb: str, why: str, notes: list[str], secs: int = 20, at: tuple[int, int] | None = None) -> bool:
+    """Before a tap or key: no other app's error dialog on screen, the game's window focused, and a touch at `at` (None:
+    the game's centre) reaching the game by the input dispatcher's own window list, which can lag or differ from the
+    window manager's focus (#439). An error dialog of this app is the app's own failure: noted, left on screen. Each
+    dialog closed and each wait that ran out is a line in notes."""
     if not FOCUS_FIX:
         return True
-    t0, closed, settled = time.time(), False, False
+    t0, waits = time.time(), []
     while True:
-        for kind, pkg in error_dialogs(adb):
+        dialogs = error_dialogs(adb)
+        for kind, pkg in dialogs:
             if pkg == APP_ID:
                 notes.append(f"{why}: this app's own '{kind}' dialog")
                 return False
@@ -220,22 +278,19 @@ def own_focus(adb: str, why: str, notes: list[str], secs: int = 20) -> bool:
             subprocess.run([adb, "shell", "am", "force-stop", pkg], capture_output=True, check=False)
             notes.append(f"{why}: '{kind}: {pkg}' covered the app; stopped {pkg}")
             print(f"  focus: {notes[-1]}", flush=True)
-            closed, settled = True, False
-        focus = current_focus(adb)
-        if APP_ID in focus and (not closed or settled or not FOCUS_SETTLE_S):
+        focus, target = current_focus(adb), input_target(adb, at)
+        if not dialogs and APP_ID in focus and target.endswith(f"{APP_ID}.MainActivity"):
+            if waits:
+                notes.append(f"{why}: waited for {', '.join(waits)}")
             return True
-        if APP_ID in focus:
-            # the window manager names the game focused before the input side has dropped the closed dialog's window:
-            # wait, then look again (dialogs and focus) before the tap (#439)
-            time.sleep(FOCUS_SETTLE_S)
-            settled = True
-            continue
-        settled = False
+        cause = "a dialog" if dialogs else target or "no game window" if APP_ID in focus else f"focus on {focus}"
+        if cause not in waits:
+            waits.append(cause)
         if time.time() - t0 > secs:
-            notes.append(f"{why}: the focus stayed on {focus!r} for {secs} s")
+            notes.append(f"{why}: after {secs} s the focus is {focus!r} and a touch reaches {target or 'no game window'!r}")
             print(f"  focus: {notes[-1]}", flush=True)
             return False
-        time.sleep(1)
+        time.sleep(0 if dialogs else 1)
 
 
 def home_package(adb: str) -> str:
@@ -888,26 +943,50 @@ def anr_probe(rounds: int) -> dict:
             sh([adb, "shell", "settings", "put", "global", "hide_error_dialogs", "1"])
             covered = [p for _, p in error_dialogs(adb)]
             sh([adb, "logcat", "-c"])
+            old = reveal_leashes(adb)
             sh([adb, "shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "ludens_collector", url])
+            leashed = reveal_leashes(adb)
             asked = tel(lambda d: d["consentOpen"] and d["consentSend"][2] > 0, 90)
+            leashed = sorted((leashed | reveal_leashes(adb)) - old)
             notes: list[str] = []
             on = None
             if asked:
                 x, y, bw, bh = asked["consentSend"]
-                own_focus(adb, "Send", notes)
+                own_focus(adb, "Send", notes, at=(x + bw // 2, y + bh // 2))
+                target = input_target(adb, (x + bw // 2, y + bh // 2))
                 tap_at = time.strftime("%m-%d %H:%M:%S")
                 sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
                 on = tel(lambda d: d["state"] == 1, 20)
             row = {"round": i, "frozen": frozen, "dialogAtStart": covered, "asked": bool(asked),
-                   "optedIn": bool(on), "focusNotes": notes}
+                   "optedIn": bool(on), "revealLeashes": leashed, "focusNotes": notes}
             if asked and not on:
                 # what the tap met: the screen, the rect the module reports now, the focus, the whole log
                 later = tel(lambda d: d["consentOpen"], 40)
-                row.update({"sendBefore": asked["consentSend"], "sendAfter": later and later["consentSend"],
+                row.update({"target": target, "sendBefore": asked["consentSend"], "sendAfter": later and later["consentSend"],
                             "focusAfter": current_focus(adb), "dialogsAfter": error_dialogs(adb), "tapAt": tap_at})
-                png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
-                (BUILD / f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{FOCUS_SETTLE_S}_{i}.png").write_bytes(png)
-                (BUILD / f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{FOCUS_SETTLE_S}_{i}.txt").write_text(dump_logcat(adb))
+                stem = f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{i}"
+
+                def keep(step: str, stem=stem) -> None:
+                    png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
+                    (BUILD / f"{stem}_{step}.png").write_bytes(png)
+                    for name, args in (("input", ["input"]), ("window", ["window"]), ("sf", ["SurfaceFlinger"]),
+                                       ("front", ["SurfaceFlinger", "--frontend"])):
+                        dump = subprocess.run([adb, "shell", "dumpsys", *args], capture_output=True, text=True, errors="replace",
+                                              check=False).stdout
+                        (BUILD / f"{stem}_{step}_{name}.txt").write_text(dump)
+
+                keep("a")
+                sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
+                row["secondTap"] = bool(tel(lambda d: d["state"] == 1, 12))
+                if not row["secondTap"]:  # home and back: does the window come back?
+                    sh([adb, "shell", "input", "keyevent", "KEYCODE_HOME"])
+                    time.sleep(2)
+                    sh([adb, "shell", "monkey", "-p", APP_ID, "-c", "android.intent.category.LAUNCHER", "1"])
+                    time.sleep(4)
+                    keep("b_home_and_back")
+                    sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
+                    row["tapAfterHome"] = bool(tel(lambda d: d["state"] == 1, 12))
+                (BUILD / f"{stem}.txt").write_text(dump_logcat(adb))
             rows.append(row)
             print(f"  anr probe {i}: {row}", flush=True)
             if frozen:  # the stopped home app: killed (a new one starts) unless own_focus already did
@@ -916,10 +995,11 @@ def anr_probe(rounds: int) -> dict:
     finally:
         srv.shutdown()
     made = [r for r in rows if r["dialogAtStart"]]
-    out = {"focusFix": FOCUS_FIX, "settleS": FOCUS_SETTLE_S, "rounds": rounds, "dialogMade": len(made),
+    lost = sum(any(n.endswith(f"{APP_ID}.MainActivity") for n in r["revealLeashes"]) for r in rows)
+    out = {"focusFix": FOCUS_FIX, "gameUnderSplashExit": lost, "rounds": rounds, "dialogMade": len(made),
            "failed": sum(1 for r in made if not r["optedIn"]), "rows": rows}
-    print(f"anr probe: focus fix {FOCUS_FIX}, settle {FOCUS_SETTLE_S} s, dialog made in {len(made)}/{rounds} rounds, "
-          f"Send failed in {out['failed']}/{len(made)}")
+    print(f"anr probe: focus fix {FOCUS_FIX}, dialog made in {len(made)}/{rounds} rounds, "
+          f"Send failed in {out['failed']}/{len(made)}, the game under the splash exit's layer in {lost}/{rounds}")
     return out
 
 
@@ -1395,8 +1475,6 @@ def main() -> int:
                     "(#147) on the APK built from --wasm, which must be a debug module")
     ap.add_argument("--anr-probe", type=int, default=0, metavar="N", help="with --run: only N rounds of another app's "
                     "'isn't responding' dialog over the consent screen and a tap on Send (#425); build/android/report_anr.json")
-    ap.add_argument("--focus-settle-ms", type=int, default=1000, help="after own_focus closed a dialog, how long the "
-                    "focus must stay on the game before a tap (#439; 0: tap at once, as #425 did)")
     ap.add_argument("--no-focus-fix", action="store_true", help="tap without closing other apps' error dialogs first "
                     "(the behaviour before #425), for --anr-probe")
     ap.add_argument("--version-code", type=int, default=1)
@@ -1429,19 +1507,18 @@ def main() -> int:
         rep["touch"] = run_touch(a.touch, a.wasm, a.timeout)
         (BUILD / "report.json").write_text(json.dumps(rep, indent=1))
         return 0 if rep["touch"]["equal"] else 1
-    global FOCUS_FIX, FOCUS_SETTLE_S
-    FOCUS_SETTLE_S = a.focus_settle_ms / 1000
+    global FOCUS_FIX
     if a.no_focus_fix:
         FOCUS_FIX = False
     if a.run and a.anr_probe:
         if a.no_build:
             fetch_sdk()
         rep["anr"] = anr_probe(a.anr_probe)
-        tag = "_nofix" if a.no_focus_fix else f"_settle{a.focus_settle_ms}"
+        tag = "_nofix" if a.no_focus_fix else ""
         (BUILD / f"report_anr{tag}.json").write_text(json.dumps(rep, indent=1, default=str))
-        if a.no_focus_fix or a.focus_settle_ms == 0:
+        if a.no_focus_fix:
             return 0  # the count before the fix: failures expected
-        return 1 if rep["anr"]["failed"] or not rep["anr"]["dialogMade"] else 0
+        return 1 if rep["anr"]["failed"] or rep["anr"]["gameUnderSplashExit"] or not rep["anr"]["dialogMade"] else 0
     if a.run and a.telemetry_only:
         if a.no_build:
             fetch_sdk()
