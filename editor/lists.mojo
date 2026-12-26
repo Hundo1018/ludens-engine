@@ -13,29 +13,29 @@ from editor.json_out import json_text
 from editor.scene_text import scene_asset_rows
 from editor.shelf import AssetKind, asset_kind
 from editor.state import Editor
-from embed.scene_io import BODY_BOX, BODY_CAPSULE, BODY_SPHERE
+from embed.scene_io import BodyKind
 from embed.world import EmbedWorld
 
 comptime LIST_ROWS = 60  # the rows a page that has not asked yet gets
 comptime MAX_LIST_ROWS = 200  # the most it gets, whatever it asks for
 
 
-def body_kind(world: EmbedWorld, h: Int64) -> Int:
-    """The shape a list shows for the live body `h`: BODY_SPHERE, BODY_CAPSULE, else BODY_BOX. Unlike `body_record` it
+def body_kind(world: EmbedWorld, h: Int64) -> BodyKind:
+    """The shape a list shows for the live body `h`: a sphere, a capsule, else a box. Unlike `body_record` it
     reads one number, so 10,000 bodies a frame cost little."""
     var shape = world.scene.colliders.shape[Int(h & 0xFFFFFFFF)]
     if shape == .sphere:
-        return BODY_SPHERE
-    return BODY_CAPSULE if shape == .capsule else BODY_BOX
+        return .sphere
+    return .capsule if shape == .capsule else .box
 
 
-def body_name(kind: Int, h: Int64) -> String:
+def body_name(kind: BodyKind, h: Int64) -> String:
     """The name a list shows for a body until entities have names (step 4): its kind and its slot (the handle's low 32
     bits; the high ones only count how often the slot was reused)."""
     var slot = String(h & 0xFFFFFFFF)
-    if kind == BODY_SPHERE:
+    if kind == .sphere:
         return "球 " + slot
-    if kind == BODY_CAPSULE:
+    if kind == .capsule:
         return "膠囊 " + slot
     return "方塊 " + slot
 
@@ -82,14 +82,14 @@ struct EntityList(Movable):
     var query: String  # the text in the search field, as it was typed
     var window: RowWindow
     var bodies: List[Int64]  # every live body, by slot
-    var kinds: List[Int]  # the shape of each: a loaded scene can have the same handles with other shapes
+    var kinds: List[BodyKind]  # the shape of each: a loaded scene can have the same handles with other shapes
     var found: List[Int]  # the ones the search leaves, as places in `bodies`
 
     def __init__(out self):
         self.query = String()
         self.window = RowWindow()
         self.bodies = List[Int64]()
-        self.kinds = List[Int]()
+        self.kinds = List[BodyKind]()
         self.found = List[Int]()
 
     def refresh(mut self, world: EmbedWorld):
@@ -102,7 +102,7 @@ struct EntityList(Movable):
             same = now[i] == self.bodies[i] and body_kind(world, now[i]) == self.kinds[i]
         if same:
             return
-        self.kinds = List[Int](capacity=len(now))
+        self.kinds = List[BodyKind](capacity=len(now))
         for h in now:
             self.kinds.append(body_kind(world, h))
         self.bodies = now^
@@ -138,7 +138,7 @@ struct EntityList(Movable):
         for i in range(start, stop):
             var h = self.bodies[self.found[i]]
             var kind = self.kinds[self.found[i]]
-            var icon = "sphere" if kind == BODY_SPHERE else ("capsule" if kind == BODY_CAPSULE else "box")
+            var icon = "sphere" if kind == .sphere else ("capsule" if kind == .capsule else "box")
             out += ("," if i > start else "") + _row(String(h), body_name(kind, h), icon, ed.materials.uses.get(h).or_else(String()), on[i - start])
         return out + "]}"
 
