@@ -22,6 +22,15 @@ def world_from_text(text: String) raises -> EmbedWorld:
     return w^
 
 
+def world_at_tick(text: String, tick: Int) raises -> EmbedWorld:
+    """The scene's world, run to `tick`."""
+    var w = world_from_text(text)
+    for _ in range(tick):
+        for _ in range(w.ticks_due(1.0 / 60.0)):
+            w.physics_tick()
+    return w^
+
+
 def reload_scene(mut ed: Editor, text: String) raises:
     if ed.playing:
         raise Error("reload: stop playing first")
@@ -29,10 +38,7 @@ def reload_scene(mut ed: Editor, text: String) raises:
         raise Error("reload: a transaction is open")
     var w: EmbedWorld
     try:
-        w = world_from_text(text)
-        for _ in range(ed.world.tick):
-            for _ in range(w.ticks_due(1.0 / 60.0)):
-                w.physics_tick()
+        w = world_at_tick(text, ed.world.tick)
     except e:
         ed.messages.append("reload failed: " + String(e))
         raise Error("reload failed: " + String(e))
