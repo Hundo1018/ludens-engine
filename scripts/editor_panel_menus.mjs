@@ -215,11 +215,16 @@ export function menuParts({ base, root, outDir, check, done, cost, eachWindow, r
     check('full_menus: 60 bodies and more at one place: each has a row that can be reached', n >= 60 && got[0] === n && got[1] === n && got[2] === n, `${n}: ${got}`);
     if (outDir) await p.shot(`${outDir}/menu_60.png`);
     const box = await p.js(`(() => { const l = document.querySelector('.menu .list'), r = l.getBoundingClientRect(); l.scrollTop = 0; return [r.x + r.width / 2, r.y + r.height - 30, l.scrollHeight]; })()`), was = await p.state();
+    // a tap on a list that still glides stops it and chooses nothing: wait until it lies still for longer than the page asks for, however slow the machine
+    await p.js(`(() => { const l = document.querySelector('.menu .list'); window.last = ['scrollend', performance.now()]; for (const type of ['scroll', 'scrollend']) l.addEventListener(type, () => { window.last = [type, performance.now()]; }); return 0; })()`);
+    const lies = async () => { for (let i = 0; i < 200 && !await p.js(`window.last[0] === 'scrollend' && performance.now() - window.last[1] > 600`); i++) await p.sleep(50); };
     await p.drag([box[0], box[1]], [box[0], box[1] - 200], 8);
     const s1 = await p.state(), top = await p.js(`document.querySelector('.menu .list').scrollTop`);
     check('full_menus: a finger that drags over the rows scrolls them and chooses none', top > 120 && s1.ui.pop === was.ui.pop && `${s1.selection}` === `${was.selection}`, `${top} px, menu ${s1.ui.pop}`);
-    await p.sleep(300);
-    await p.tap(...await middle(p, `[...document.querySelectorAll('.menu button')].at(-1)`)); await p.step(3);
+    await lies();
+    const last = await middle(p, `[...document.querySelectorAll('.menu button')].at(-1)`);
+    await p.sleep(100); await lies(); // bringing it into view scrolled too
+    await p.tap(...last); await p.step(3);
     const s2 = await p.state();
     check('full_menus: a tap on the last row selects that body', `hit_${s2.selection}` === got[3] && s2.ui.pop === 0, `${s2.selection}, ${got[3]}`);
     await hits(p);
