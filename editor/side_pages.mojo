@@ -6,7 +6,7 @@ from editor.json_out import json_text
 from editor.lists import RowWindow
 from editor.shortcuts import shortcut_table
 from embed.world import EmbedWorld
-from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
+from embed.scene_io import body_record
 
 comptime FILTER_COUNT = 5  # static, dynamic, box, sphere, capsule: a body is in one of the first two and in one of the others
 
@@ -55,7 +55,7 @@ def filter_json(world: EmbedWorld, filter: List[Visibility]) raises -> String:
     for h in world.bodies():
         var rec = body_record(world, h)
         count[0 if rec.is_static else 1] += 1
-        count[3 if rec.kind == BODY_SPHERE else (4 if rec.kind == BODY_CAPSULE else 2)] += 1
+        count[3 if rec.kind == .sphere else (4 if rec.kind == .capsule else 2)] += 1
     var out = String("[")
     for i in range(FILTER_COUNT):
         out += ("," if i > 0 else "") + String('["') + filter_id(i) + String('",') + json_text(filter_label(i)) + "," + String(count[i])

@@ -5,7 +5,7 @@ and tests it against each body as the editor draws it (`EditorMode.scene`): a bo
 sphere, a capsule by the box it is drawn as. A tap selects the nearest hit (`nearest`); a long press lists them all
 (`Hit.t` is the distance along the ray), so a body behind another can be picked (task T10). The world's own ray query
 (core `EmbedWorld.raycast`) returns one hit and uses the collision shapes, which is why this module exists."""
-from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
+from embed.scene_io import body_record
 from embed.world import EmbedWorld
 from game.camera_view import View, ViewRay
 from geometry.vec import Real, Vec3, dot
@@ -68,11 +68,11 @@ def hits_along(world: EmbedWorld, ray: ViewRay) raises -> List[Hit]:
     for h in world.bodies():
         var rec = body_record(world, h)
         var t: Real
-        if rec.kind == BODY_SPHERE:
+        if rec.kind == .sphere:
             t = ray_sphere(ray.origin, ray.dir, rec.pos, rec.size[0])
         else:
             var half = rec.size
-            if rec.kind == BODY_CAPSULE:
+            if rec.kind == .capsule:
                 half = Vec3(rec.size[0], rec.size[1] + rec.size[0], rec.size[0], 0.0)
             var inv = rec.rot.conjugate()
             t = ray_box(inv.rotate(ray.origin - rec.pos), inv.rotate(ray.dir), half)

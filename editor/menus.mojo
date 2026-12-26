@@ -2,7 +2,7 @@
 更多, and what to do with the values that play changed. `EditorMode.menu` says what is in the one that is open, and a tap on an
 item comes back as `press <id>`; an id names what it does, or the body, never a place in the menu."""
 from editor.json_out import json_bool, json_rect, json_text
-from embed.scene_io import BODY_CAPSULE, BODY_SPHERE
+from embed.scene_io import BodyKind
 from ui.geom import Rect
 
 comptime MENU_W_DP = Float32(300)
@@ -65,6 +65,6 @@ struct Menu(Copyable, Movable):
         return out + "]}"
 
 
-def body_icon(kind: Int) -> String:
+def body_icon(kind: BodyKind) -> String:
     """The icon of a body in the menu, as in 物件."""
-    return "sphere" if kind == BODY_SPHERE else ("capsule" if kind == BODY_CAPSULE else "box")
+    return "sphere" if kind == .sphere else ("capsule" if kind == .capsule else "box")

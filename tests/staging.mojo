@@ -78,7 +78,7 @@ def _play(text: String, skip_at: Int, line_skip_at: Int) raises -> Tuple[UInt64,
         if t > 10000:
             raise Error("scene does not end")
     var f = flags.find("gate_open")
-    return (st.hash(), flags.get(f) if f >= 0 else -1, t, ev^)
+    return (st.hash(), flags.get(f.value()) if f else -1, t, ev^)
 
 
 def main() raises:
