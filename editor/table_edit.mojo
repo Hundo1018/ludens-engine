@@ -80,8 +80,15 @@ def entry_name(view: TableView, e: Int) -> String:
 
 
 def percent(x: Float64) -> String:
-    """A share as a percentage with one decimal (0.0275 -> `2.8 %`)."""
-    return real_text(Float64(Int(x * 1000 + 0.5)) / 10) + " %"
+    """A share as a percentage with one decimal (0.0275 -> `2.8 %`), with up to four where it would read 0 or 100 and is not
+    (0.0004 -> `0.04 %`), and `< 0.0001 %` below that."""
+    var ten = 10.0
+    for _ in range(4):
+        var n = Int(x * 100 * ten + 0.5)
+        if (n > 0 or x <= 0) and (n < Int(100 * ten) or x >= 1):
+            return real_text(Float64(n) / ten) + " %"
+        ten *= 10
+    return "< 0.0001 %" if x < 0.5 else "> 99.9999 %"
 
 
 def override_key(entry: String, field: String) -> String:

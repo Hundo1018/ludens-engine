@@ -11,10 +11,15 @@ code, and the journal is that script. Lines that ran are journaled; a drag (a ru
 only its last line and its edits merge into one undo step; consecutive `tick` lines are summed. A refused line changes
 nothing (the registry aborts its transaction) and is counted and reported in `ed.messages`, not journaled.
 
+`draft_merge <sha256>` puts the scene that a merge gave (editor/draft.mojo) in the place of this one, as one undo step. That
+text is too long for a line, so the editor keeps it by its hash (`Editor.shelf`) and the line names it. A journal played where
+the text is not refuses at this line instead of going on without the merge.
+
 `save` is the module's own line: it puts the scene's text (editor/scene_file.mojo) in `export` for the host to hand
 to the shell as a file, and is not journaled (it changes nothing). While a loaded report plays (`ed.replaying`,
 editor/report.mojo) nothing is journaled: the report is not part of the scene, and `stop` puts the scene back."""
 from editor.ext import CommandSet
+from editor.scene_apply import merge_scene_text
 from editor.scene_file import scene_text_of
 from editor.state import Editor
 
@@ -48,7 +53,7 @@ def _is_space(b: UInt8) -> Bool:
 
 
 def run_line[R: CommandSet](mut ed: Editor, line: String) raises:
-    """Run one line: `undo`, `redo`, or a command of `R` with its arguments. Raises when the line is refused; the world
+    """Run one line: `undo`, `redo`, `draft_merge`, or a command of `R` with its arguments. Raises when the line is refused; the world
     and the history are then as they were. A blank line or a `#` comment does nothing."""
     if line.byte_length() > MAX_LINE_BYTES:
         raise Error("line is " + String(line.byte_length()) + " bytes (at most " + String(MAX_LINE_BYTES) + ")")
@@ -63,6 +68,16 @@ def run_line[R: CommandSet](mut ed: Editor, line: String) raises:
         if not (ed.undo() if w[0] == "undo" else ed.redo()):
             raise Error("nothing to " + w[0])
         ed.prune_selection()
+        return
+    if w[0] == "draft_merge":
+        if len(w) != 2:
+            raise Error("expected <sha256>")
+        if ed.playing:
+            raise Error("draft_merge refused while playing; stop first")
+        var at = ed.shelf.blob_index(w[1])
+        if at < 0:
+            raise Error("the merged scene is not loaded (merge the draft again)")
+        merge_scene_text(ed, String(unsafe_from_utf8=ed.shelf.blobs[at].data))
         return
     var args = List[String]()
     var text = R.text_from(w[0])

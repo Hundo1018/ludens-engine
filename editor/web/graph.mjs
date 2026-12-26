@@ -34,13 +34,33 @@ const mountCards = (parent, ui, press) => {
     b.setAttribute("aria-label", [kind, value, ...lacks].filter(Boolean).join("，"));
   };
 
-  const wire = ([a, b, input], nodes) => {
-    const from = cards.get(nodes[a][0]).b, to = cards.get(nodes[b][0]), port = to.ins.children[input];
-    if (!port) return "";
-    const f = from.getBoundingClientRect(), t = to.b.getBoundingClientRect(), p = port.getBoundingClientRect(); // offsetLeft and the like are whole px
-    const x0 = f.right - board.left, y0 = f.top + f.height / 2 - board.top, x1 = t.left - board.left, y1 = p.top + p.height / 2 - board.top;
-    const aside = Math.max(Math.abs(x1 - x0) / 2, (x1 > x0 ? 11 : 40) * ui.dp);
-    return `M${x0} ${y0}C${x0 + aside} ${y0} ${x1 - aside} ${y1} ${x1} ${y1}`;
+  /** The wires as paths. One that would pass under a card, or that goes back, runs along the space between two rows, each at a
+   *  height of its own; and how many the fullest of those spaces holds. */
+  const draw = (nodes, links) => {
+    const boxes = nodes.map(([id]) => cards.get(id).b.getBoundingClientRect()); // offsetLeft and the like are whole px
+    const spaces = [...new Set([-2 * ui.dp, ...boxes.map((r) => r.bottom - board.top)])], tracks = new Map(); // where a space begins -> its wires
+    const all = links.map(([a, b, input]) => {
+      const port = cards.get(nodes[b][0]).ins.children[input];
+      if (!port) return null;
+      const f = boxes[a], t = boxes[b], p = port.getBoundingClientRect(), first = nodes[a][3], last = nodes[b][3];
+      const one = { x0: f.right - board.left, y0: f.top + f.height / 2 - board.top, x1: t.left - board.left, y1: p.top + p.height / 2 - board.top, back: last <= first };
+      if (!one.back && !nodes.some(([, , , column], i) => column > first && column < last && boxes[i].bottom - board.top > Math.min(one.y0, one.y1) && boxes[i].top - board.top < Math.max(one.y0, one.y1))) return one;
+      const far = (y) => Math.abs(one.y0 - y) + Math.abs(one.y1 - y);
+      one.space = spaces.reduce((best, y) => (far(y) < far(best) ? y : best));
+      if (!tracks.has(one.space)) tracks.set(one.space, []);
+      tracks.get(one.space).push(one);
+      return one;
+    });
+    const gap = parseFloat(getComputedStyle(el).rowGap);
+    for (const [y, those] of tracks) those.forEach((one, i) => { one.track = i; one.y = y + gap * (i + 1) / (those.length + 1); });
+    const paths = all.map((one) => {
+      if (!one) return "";
+      const { x0, y0, x1, y1, y, back, track } = one;
+      if (y === undefined) { const aside = Math.max(Math.abs(x1 - x0) / 2, 11 * ui.dp); return `M${x0} ${y0}C${x0 + aside} ${y0} ${x1 - aside} ${y1} ${x1} ${y1}`; }
+      const turn = (back ? 11 + 3 * (track % 3) : 22) * ui.dp, [from, to] = back ? [x0, x1] : [x0 + turn, x1 - turn];
+      return `M${x0} ${y0}C${x0 + turn} ${y0} ${x0 + (back ? turn : 0)} ${y} ${from} ${y}H${to}C${x1 + (back ? -turn : 0)} ${y} ${x1 - turn} ${y1} ${x1} ${y1}`;
+    });
+    return [paths.join(""), Math.max(0, ...[...tracks.values()].map((those) => those.length))];
   };
 
   return { el, show: ({ nodes, links, chosen }) => {
@@ -62,8 +82,15 @@ const mountCards = (parent, ui, press) => {
     if (like === now) return;
     like = now;
     board = el.getBoundingClientRect();
+    let [paths, most] = draw(nodes, links);
+    const gap = Math.min(Math.max(12, 5 * (most + 1)), 40); // dp between two rows
+    if (el.style.getPropertyValue("--below") !== String(gap)) {
+      el.style.setProperty("--below", gap);
+      board = el.getBoundingClientRect();
+      [paths] = draw(nodes, links);
+    }
     svg.setAttribute("viewBox", `0 0 ${board.width} ${board.height}`); // after the cards: the board is as high as they are
-    wires.setAttribute("d", links.map((link) => wire(link, nodes)).join(""));
+    wires.setAttribute("d", paths);
   } };
 };
 

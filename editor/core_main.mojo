@@ -491,7 +491,7 @@ def run_command(args: List[String]) raises:
                 if s.go.page() != "asset":  # `ludens check` checks the asset files on disk itself (scripts/asset_pack.py)
                     issues.append(s.copy())
             for s in issues:
-                print(args[1] + ": " + ("error: " if s.severity == Severity.error else "warning: ") + s.text, file=stderr)
+                print(args[1] + ": " + ("error: " if s.severity == Severity.error else "warning: ") + s.text + (" (" + s.why + ")" if s.why.byte_length() > 0 else String()), file=stderr)
             var errs = error_count(issues)
             if errs > 0:
                 raise Error(String(errs) + " problem(s) in the scene")

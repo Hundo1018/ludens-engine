@@ -1,6 +1,17 @@
 // What the pages of the panel are made of: buttons with an icon, cells, the bar with - and +, and text fields.
 
 /** The page's name on the panel's top row, and under it a word that is read out; what it returns puts them there. */
+/** A heading that is too long for its `room` (CSS px) goes on two lines, in smaller letters; `two`: there is height for them. */
+export const fitTitle = (ui, el, says, room, two = true) => {
+  const wide = ui.width(says);
+  const twice = two && wide * 17 * ui.t > room, at = twice ? says.lastIndexOf(" · ") : -1;
+  el.classList.toggle("twice", twice);
+  if (at >= 0 ? el.children.length === 0 || el.textContent !== says : el.children.length) { // the part after the last dot on a line of its own
+    el.replaceChildren(at < 0 ? says : says.slice(0, at));
+    if (at >= 0) { ui.make("span", "dot", el, " · "); ui.make("small", "", el, says.slice(at + 3)); }
+  }
+  el.style.setProperty("--fit", `${(room / wide).toFixed(2)}px`); // beside a note there is one line: smaller letters
+};
 export const titled = (root, ui) => {
   const el = ui.make("div", "title", root), name = ui.make("h2", "", el), note = ui.make("small", "", el);
   note.setAttribute("role", "status");
@@ -9,6 +20,7 @@ export const titled = (root, ui) => {
     ui.setText(name, says);
     ui.setText(note, word);
     el.classList.toggle("noted", !!word);
+    fitTitle(ui, name, says, w * ui.px, !word);
   };
 };
 
@@ -94,9 +106,9 @@ export function controls(ui) {
 
   /** A field for a text of the module's: `show(text, shown)` gives it, and what stands there while it is not typed in. `done` gets
    *  what was typed, once, when the field is left, and says whether the module refused it: then it stays to be put right, marked as
-   *  wrong, until Escape or another `of`, what the text belongs to. Else the module's text is there again.
+   *  wrong, until Escape (`quiet`: then its reason can go too) or another `of`, what the text belongs to. Else the module's text is there again.
    *  A tap elsewhere keeps what an input method has not finished, which may be a word a phone's keyboard composes, but no bopomofo. */
-  const textField = (parent, label, done) => {
+  const textField = (parent, label, done, quiet = () => {}) => {
     let before = "", part = "", left = null; // the text without what is being composed, that, and what a tap elsewhere leaves
     const el = input(parent, label, "done", () => {
       left = /[\u3105-\u312f\u31a0-\u31bf]/.test(part) ? before : null;
@@ -114,7 +126,7 @@ export function controls(ui) {
       if (wrong === null) el.removeAttribute("aria-invalid"); else el.setAttribute("aria-invalid", true);
     };
     el.addEventListener("focus", () => { if (wrong === null && el.value !== text) el.value = text; });
-    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing) { wrong = null; el.value = text; } }, true); // before `input` leaves it
+    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing) { if (wrong !== null) quiet(); wrong = null; el.value = text; } }, true); // before `input` leaves it
     el.addEventListener("blur", () => {
       const now = left ?? el.value, was = text;
       if (now === wrong) return; // it was asked already

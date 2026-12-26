@@ -17,7 +17,7 @@ export function mountCurve(root, ui) {
   const title = titled(root, ui);
   const add = headButton(root, "", "add", () => press("add")), remove = headButton(root, "red", "delete", () => press("remove"));
   const plot = make("div", "plot", root);
-  make("small", "", plot, "上視");
+  const seen = make("small", "", plot, "上視");
   const nothing = make("div", "empty", plot, "沒有點");
   plot.insertAdjacentHTML("beforeend", `<svg aria-hidden="true"><path/></svg>`);
   const line = plot.querySelector("path");
@@ -63,6 +63,15 @@ export function mountCurve(root, ui) {
     });
   };
 
+  /** What the plot shows, in the first of its corners where no point is. */
+  const corner = (spots) => {
+    const w = 24 * ui.t / ui.dp + 34, h = 16 * ui.t / ui.dp + 34; // the word, and round it the circle of a point with its number
+    const taken = (right, low) => spots.some(([x, y]) => (right ? view.w - x : x) < w && (low ? view.h - y : y) < h);
+    const at = [[0, 0], [1, 0], [0, 1], [1, 1]].find(([right, low]) => !taken(right, low));
+    hide(seen, !at);
+    if (at) seen.className = `${at[0] ? "right" : ""} ${at[1] ? "low" : ""}`;
+  };
+
   const draw = () => {
     if (!drag) fit(); // the plot stays as it is under a finger
     const spots = curve.points.map(at), near = crowded(spots);
@@ -84,6 +93,7 @@ export function mountCurve(root, ui) {
       d.b.disabled = still;
       hide(d.says, bare);
     });
+    if (!drag) corner(spots);
     plot.querySelector("svg").setAttribute("viewBox", `0 0 ${view.w} ${view.h}`);
     line.setAttribute("d", curve.line.map((p, i) => `${i ? "L" : "M"}${at(p).map((v) => v.toFixed(1)).join(" ")}`).join(""));
   };

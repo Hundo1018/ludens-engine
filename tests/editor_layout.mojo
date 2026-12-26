@@ -17,6 +17,7 @@ mirroring, then the mirrored rail working; a brush tap among 10000 bodies (time 
 what the module hands the page to draw (`bars`, `page_panel`) and the lines the page sends back (`page_line`), so a tap on a
 bar's button here is the line `press <id>` (`Run.tap`); the page's side of it, the HTML, is tested in a browser
 (scripts/editor_panel_check.mjs), what the two lists hold in tests/editor_lists.mojo. Writes build/editor_layout_native.json for the browser check."""
+from editor.command import Standard
 from editor.a2_layout import (
     EDGE_DP, GAP_DP, MIN_TARGET_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, TARGET_DP,
     TOP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
@@ -2385,6 +2386,18 @@ def draft_module(mut c: Check) raises:
     c.ok(a2.mode.merge_take[0], "tap the row: it takes theirs")
     _press(a2, "merge_apply")
     c.ok(a2.mode.page != Page.merge and abs(_x_of(a2, 0) - 9.0) < 1e-6, "套用: box 0 at " + String(_x_of(a2, 0)) + " (theirs)")
+    # the merge is a line of the journal: played on the scene as it was, with the merged text at hand, it gives the same scene
+    ref lines = a2.mode.journal.lines
+    c.ok(lines[len(lines) - 1].startswith("draft_merge "), "the journal has the merge: " + lines[len(lines) - 1])
+    var again = Run()
+    var refused = again.mode.journal.refused
+    for l in lines:
+        _ = again.mode.journal.run[Standard](again.mode.ed, l)
+    c.ok(again.mode.journal.refused == refused + 1 and abs(_x_of(again, 0) - 3.0) < 1e-6, "without the merged text the line is refused, not passed over")
+    for b in a2.mode.ed.shelf.blobs:
+        _ = again.mode.ed.shelf.put_blob(b.data.copy())
+    c.ok(again.mode.journal.run[Standard](again.mode.ed, lines[len(lines) - 1]) and scene_hash(again.mode.ed) == scene_hash(a2.mode.ed), "with it: the same scene")
+    c.ok(again.mode.journal.run[Standard](again.mode.ed, "undo") and abs(_x_of(again, 0) - 3.0) < 1e-6, "one undo step")
     # refused while playing
     var pl = center(a2.mode.layout.rail_buttons[RAIL_PLAY])
     a2.tap(pl[0], pl[1])

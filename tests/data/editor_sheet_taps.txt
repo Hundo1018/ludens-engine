@@ -10,7 +10,7 @@
 # `break` and `break open`, 中斷點 of the event and of the open line, `action`, 動作 of a section.
 # Not as when the module drew them: a machine's or a section's new name goes to what names it too (sheet_machine_rename,
 # dialogue_section_rename); 刪除 of a section makes `-> END` of what led to it (dialogue_section_delete), that of a machine an event
-# names does nothing and says which event; a text that was refused stays in its field, marked, until Escape or a right one.
+# names does nothing and says which event; the first line's field takes the name alone; a text that was refused stays in its field, marked, until Escape or a right one.
 # events: open one, change its parts, its title
 open hall
 scene 378 262 = sel 396, panel true, strip false, "select 396"
@@ -188,7 +188,7 @@ line 10 =
 part 0 = "sheet_replace 31 go down calm when touching @0 @1"
 type 2 1 =
 title machine ogre = "sheet_machine_rename 21 ogre"
-title machine = REFUSED sheet_replace 21 machine: sheet_replace: line 22: event 4, `machine` needs one name
+title two names = REFUSED sheet_machine_rename 21 two names: sheet_machine_rename: expected <line> <name>
 title-leave machine giant =
 tools 事件表 = sheet_mode 0, "sheet_machine_rename 21 giant"
 tools 狀態機 = sheet_mode 1, sheet_lines 33, "sheet_insert 32 machine 狀態機1"

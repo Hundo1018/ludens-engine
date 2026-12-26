@@ -12,6 +12,7 @@ from editor.assets import AssetEntry, STATUS_OK
 from editor.importer_simcache import sim_preview
 from editor.importers import check_capture, check_flac, check_mp3
 from editor.json_out import json_bool, json_text
+from editor.reasons import import_reason
 from editor.shelf import AssetKind, Shelf, asset_kind
 from std.memory import bitcast
 
@@ -59,7 +60,7 @@ def asset_view(e: AssetEntry, source: List[UInt8], settings: String) -> AssetVie
     v.key = view_key(e, settings)
     v.lines.append(asset_kind(e.path).label() + " · 來源 " + size_text(len(source)) + (" · 產物 " + size_text(len(e.artifact)) if e.status == STATUS_OK else String()))
     if e.status != STATUS_OK:
-        v.lines.append("匯入失敗：" + e.error)
+        v.lines.append("匯入失敗：" + import_reason(e.error))
         return v^
     var kind = asset_kind(e.path)
     ref a = e.artifact

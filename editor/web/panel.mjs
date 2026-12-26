@@ -182,6 +182,16 @@ export function mountPanel({ game, canvas }) {
   document.body.append(root);
   if (getComputedStyle(root).position !== "fixed") throw new Error("panel.css did not load");
 
+  let back = null; // the button that had the focus when a menu came up
+  /** A menu is up: what is behind it takes no tap and no key, and a screen reader does not read it. */
+  function cover(on) {
+    if (on === root.classList.contains("covered")) return;
+    if (on) back = document.activeElement?.closest("button");
+    root.classList.toggle("covered", on);
+    for (const el of root.children) if (!el.classList.contains("menu")) el.inert = on;
+    if (!on && document.activeElement === document.body) back?.focus({ preventScroll: true });
+  }
+
   function show() { // the elements stay, so a tap is never lost
     hide(root, !s);
     if (!s) {
@@ -193,7 +203,7 @@ export function mountPanel({ game, canvas }) {
     ui.t = ui.dp * s.text;
     root.style.setProperty("--dp", `${ui.dp}px`);
     root.style.setProperty("--t", `${ui.t}px`);
-    root.classList.toggle("covered", !!s.menu);
+    cover(!!s.menu);
     root.classList.toggle("mirror", s.mirror);
     root.style.clipPath = above ? `inset(${above * ui.px}px 0 0)` : "";
     const [x, y, w, h] = (dim ?? []).map((v) => `${v * ui.px}px`);
@@ -203,7 +213,16 @@ export function mountPanel({ game, canvas }) {
   }
 
   let showing = false; // a field that `show` takes away is left, and what it says then asks again: the next frame has the answer
-  function poll() { // the module's answer is compared as text, so an unchanged panel costs no layout
+  let took = 0, polls = 0;
+  function poll() { // each frame. While playing the module shows how long a frame takes: this script's part is in it
+    const t0 = performance.now(), done = update();
+    took += performance.now() - t0;
+    if (++polls < 30) return done;
+    if (s?.time) game.pageLine(`took ${(took / polls).toFixed(3)}`);
+    took = polls = 0;
+    return done;
+  }
+  function update() { // the module's answer is compared as text, so an unchanged panel costs no layout
     if (showing) return false;
     const text = game.pagePanel();
     if (text === last) return true;

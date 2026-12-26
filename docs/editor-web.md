@@ -58,6 +58,7 @@ written in HTML. `ui/` stays what games draw their HUD with.
 | `editor/web/sheet.mjs`, `editor/web/board.mjs` | 事件表, 狀態機 and 對話; a machine's states and transitions as a picture |
 | `editor/web/table.mjs` | 資料表 |
 | `editor/web/sim.mjs` | 模擬掉落 and the drops of one run |
+| `editor/reasons.mojo` | why a command was refused, in a few words of the page's language; without one, 沒有成功 |
 | `editor/web/curve.mjs`, `editor/web/graph.mjs` | 路徑; 節點圖 with its cards and wires, and a node's page |
 | `editor/web/side.mjs` | 顯示與鎖定, 問題, 合併, 效能 and 說明 |
 | `editor/web/menu.mjs`, `editor/web/time.mjs` | the open menu; the timeline while playing |
@@ -73,6 +74,12 @@ written in HTML. `ui/` stays what games draw their HUD with.
   its two views. Rectangles are canvas pixels. "" means there is nothing to draw. The page asks once a frame and touches the
   DOM only when the text changed. The text does not grow with the scene: 3460 bytes in 1.6 ms for 屬性 with 9922 bodies
   selected, 4251 bytes in 0.09 ms for 物件 with 10,007 bodies (native build).
+- While a menu is open everything behind it is `inert`: no tap, no key, nothing for a screen reader. The button that had the
+  focus gets it back.
+- Every 30 frames while playing the page sends `took <ms>`, what its script took in a frame: 效能 lists it as 面板. The
+  browser's own layout and paint are not in it.
+- Arrows of a machine and wires of a graph that join no neighbours run in the spaces between the cards, each at a height of
+  its own; the space grows with their number, up to 40 dp.
 - Page to module: lines, through `game.pageLine(line)` (`app_page_line`, `GameMode.page_line`). The 屬性 tab sends the ones
   the command line takes (`nudge_body x 0.50`, `set_body static 1`, `material_set mat1 color 0.90 0.80 0.80`). The editor
   queues them as it queues a tap on a control it draws, so undo, the journal and the command line see every change. A button
@@ -143,7 +150,7 @@ parts cost over 0.5 ms of CPU per frame, with 413 bodies selected (0.24 ms measu
 while playing (0.20 ms). On a slower machine the limit is as much higher as a fixed piece of work takes longer there (CI runs
 on machines up to 1.7 times slower). It counts the cost once the browser has optimized the module, which takes a few seconds; before that
 a frame costs 3.5 times as much. It takes 75 seconds and runs in `build-pages --check`; its first lines and those of
-`scripts/editor_panel_lists.mjs`, `scripts/editor_panel_sheets.mjs` and `scripts/editor_panel_tables.mjs` list the parts. In `tests/editor_layout.mojo` `bars_module` holds which buttons there are in
+`scripts/editor_panel_lists.mjs`, `scripts/editor_panel_sheets.mjs`, `scripts/editor_panel_tables.mjs` and `scripts/editor_panel_look.mjs` (what lies on what) list the parts. In `tests/editor_layout.mojo` `bars_module` holds which buttons there are in
 each state and what a press on each does, and `walk_module` presses 6000 buttons and rows at random, compares each frame with
 the next; `tests/editor_lists.mojo` compares the rows sent
 with a walk over every body and asset through 4400 random changes, and `tests/editor_sheet_page.mojo` the numbers of the

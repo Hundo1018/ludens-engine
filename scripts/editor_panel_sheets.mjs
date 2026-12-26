@@ -111,7 +111,7 @@ const SHOWS = `(() => {
   const { sheet } = JSON.parse(game.pagePanel()).panel.page, root = document.querySelector('.sheet'), out = [];
   const seen = (e) => e.getClientRects().length > 0, all = (q) => [...root.querySelectorAll(q)].filter(seen), texts = (q) => all(q).map((e) => e.textContent);
   const same = (what, is, want) => { if (JSON.stringify(is) !== JSON.stringify(want)) out.push(what + ': ' + JSON.stringify(is) + ', not ' + JSON.stringify(want)); };
-  same('the title', sheet.raw === null ? texts('h2')[0] : document.activeElement === root.querySelector('.title input') || root.querySelector('.title input[aria-invalid]') ? sheet.title : root.querySelector('.title input').value, sheet.title);
+  same('the title', sheet.name === null ? texts('h2')[0] : document.activeElement === root.querySelector('.title input') || root.querySelector('.title input[aria-invalid]') ? sheet.title : root.querySelector('.title input').value, sheet.title);
   const lists = all('.list');
   if (lists.length !== 1) out.push(lists.length + ' lists are up');
   const rows = all('.row > button');
