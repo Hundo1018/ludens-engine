@@ -1,10 +1,10 @@
 """資料表 as the page draws it (editor/web/table.mjs): the game's data tables (docs/data-tables.md), without a drag anywhere.
-The model: editor/table_edit.mojo; the commands: editor/builtin_table.mojo. 模擬掉落, reached from a cell, is drawn by the
-module (EditorMode._table_sim_page) and takes its column and its entry from here.
+The model: editor/table_edit.mojo; the commands: editor/builtin_table.mojo. 模擬掉落, reached from a cell: editor/drop_page.mojo.
 
 `TablePage.json` is what the page gets:
 
-- `v`: goes up when anything changed; `view`: `list` (the open tables), `grid` (one of them) or `cell` (one value of it); `title`, `note` under it, and `warn`
+- `v`: goes up when anything changed; `view`: `list` (the open tables), `grid` (one of them), `cell` (one value of it), `sim` (模擬掉落
+  for it) or `seq` (one simulated run); `title`, `note` under it, and `warn`
   when that says why something is refused; `opens`: goes up when the view starts at its top again;
 - the list: `tables` of `[name, problems and edits, chosen]`; `lacks`, the `.schema` a picked `.table` still needs, or "";
   `can`: files can be picked;
@@ -14,18 +14,20 @@ module (EditorMode._table_sim_page) and takes its column and its entry from here
   (`RowWindow`), each `[id, bad, [text, tone], ...]`, the tone 1 for a problem and 2 for an edited cell;
 - a cell: `cell`: its `entry`, `field`, `text`, `error`, whether it is `typed` and `edited`, `steps` (- and + stand at its
   ends), `values` (`[words, chosen]`), `fix` (the nearest value that is allowed, or ""), `share` (null, or whether the
-  column shows each number's share of its sum) and `sim`.
+  column shows each number's share of its sum) and `sim`, whether it can be simulated;
+- `sim` and `drops`: editor/drop_page.mojo.
 
 A press names the entry and the field, never a place in the list, so it means the same cell whatever was sorted, undone or
 edited since the page drew it, and nothing once that is gone. It runs its command at once: what the page reads after it is
 the result."""
 from editor.checks import table_reason
 from editor.command import Standard
+from editor.drop_page import DropPage, SIM_FRAME_DRAWS
 from editor.journal import Journal
 from editor.json_out import json_bool, json_text
 from editor.lists import RowWindow
 from editor.state import Editor
-from editor.table_edit import TableView, table_order, table_view
+from editor.table_edit import TableView, entry_name, percent, table_order, table_view
 from game.table import FieldKind, real_text
 
 
@@ -37,6 +39,20 @@ enum TableMode(Equatable, ImplicitlyCopyable, Writable):
     case cell  # one cell: its value, its error
     case sim  # a cell's column as drop weights: how many kills the cell's entry takes (step 14b, T37)
     case seq  # one simulated run, drop by drop
+
+    def word(self) -> String:
+        """What the page calls it."""
+        match self:
+            case .list:
+                return "list"
+            case .grid:
+                return "grid"
+            case .cell:
+                return "cell"
+            case .sim:
+                return "sim"
+            case .seq:
+                return "seq"
 
     def code(self) -> Int:
         """The number `state()` prints (scripts/editor_web_check.mjs reads it)."""
@@ -58,21 +74,6 @@ struct CellValue(Copyable, Movable):
     """A value the page offers for a cell."""
     var label: String  # what its button says; `-` and `+` are at the field's ends
     var text: String  # what `table_set` gets
-
-
-def entry_name(view: TableView, e: Int) -> String:
-    """What a list calls entry `e`: its text field `name` when the table has one, else its id."""
-    for f in range(len(view.schema.fields)):
-        if view.schema.fields[f].name == "name":
-            var t = String(view.cells[e * len(view.schema.fields) + f].text.strip("\""))
-            if t.byte_length() > 0 and t != "none":
-                return t^
-    return view.ids[e]
-
-
-def percent(x: Float64) -> String:
-    """A share as a percentage with one decimal (0.0275 -> `2.8 %`)."""
-    return real_text(Float64(Int(x * 1000 + 0.5)) / 10) + " %"
 
 
 def _unquoted(text: String) -> String:
@@ -122,6 +123,7 @@ struct TablePage(Movable):
     var note: String  # why the last command was refused
     var opens: Int
     var rows: RowWindow
+    var drops: DropPage  # 模擬掉落, for the cell
     var stale: Bool  # `_made` is not what the page should get
     var _order_key: String
     var _toast: String
@@ -152,6 +154,7 @@ struct TablePage(Movable):
         self.note = String()
         self.opens = 0
         self.rows = RowWindow()
+        self.drops = DropPage()
         self.stale = True
         self._order_key = String()
         self._toast = String()
@@ -255,6 +258,17 @@ struct TablePage(Movable):
             self._order_key = order_key
             self.order = table_order(self.view, self.query, self.sort, self.desc, self.bad_only)
             self.stale = True
+        if (self.mode == TableMode.sim or self.mode == TableMode.seq) and not self.drops.keep(self._drop_key()):
+            self._show(TableMode.sim)  # a run drop by drop goes with the numbers it is one of
+
+    def _drop_key(self) -> String:
+        return self.key + "/" + String(self.field) + "/" + self.entry
+
+    def frame(mut self):
+        """Once a frame while the page is up: a simulation goes on, a frame's share of it."""
+        if self.mode == TableMode.sim and self.drops.running():
+            self.drops.sim.step(SIM_FRAME_DRAWS)
+            self.stale = True
 
     def fit(mut self, cols: Int):
         """So many columns fit; at least two are shown."""
@@ -274,6 +288,10 @@ struct TablePage(Movable):
     def scrolled(mut self, first: Int, rows: Int):
         """The page needs `rows` rows from `first`."""
         self.rows.view(first, rows)
+        self.stale = True
+
+    def drops_scrolled(mut self, first: Int, rows: Int):
+        self.drops.rows.view(first, rows)
         self.stale = True
 
     # ---- what a tap does
@@ -353,7 +371,7 @@ struct TablePage(Movable):
         if self.mode == TableMode.grid:
             return self._press_grid(what, of)
         if self.mode != TableMode.cell:
-            return String()
+            return self._press_drops(what, of)
         var c = _words(of, 2)
         guard case .some(at) = self._has(c[0], c[1]) else:
             return String()
@@ -394,6 +412,22 @@ struct TablePage(Movable):
             else:
                 self._toast = "重設：檔案裡的值不合法"
             return "table restore"
+        return String()
+
+    def _press_drops(mut self, what: String, of: String) raises -> String:
+        """A tap on 模擬掉落: the count, 執行, the 99 %."""
+        if self.mode != TableMode.sim:
+            return String()
+        var e = self.view.entry(self.entry).value()  # `refresh` left the page if it is gone
+        self.stale = True
+        if what == "table_runs" and self.drops.choose(of):
+            _ = self.drops.keep(self._drop_key())
+            return "table sim runs " + of
+        if what == "table_run" and self.drops.start(self.view, e, self.field, self._drop_key()):
+            return "table sim run"
+        if what == "table_worst" and self.drops.show_worst(self.view, self.field):
+            self._show(TableMode.seq)
+            return "table sim worst"
         return String()
 
     def _press_grid(mut self, what: String, of: String) -> String:
@@ -483,9 +517,15 @@ struct TablePage(Movable):
                 return "資料表"
             case .grid:
                 return self.name
-            case _:
-                var who = entry_name(self.view, self.view.entry(self.entry).value())
-                return who + " · " + self.view.schema.fields[self.field].name
+            case .cell:
+                return self._who() + " · " + self.view.schema.fields[self.field].name
+            case .sim:
+                return "模擬掉落 · " + self._who()
+            case .seq:
+                return self._who() + " · " + String(len(self.drops.seq)) + " 次"
+
+    def _who(self) -> String:
+        return entry_name(self.view, self.view.entry(self.entry).value())
 
     def json(mut self, ed: Editor) raises -> String:
         """The page. Call `refresh` first."""
@@ -505,15 +545,21 @@ struct TablePage(Movable):
         if not warn and self.mode == TableMode.grid:
             var all = len(self.view.ids)
             note = (String(len(self.order)) + " / " if len(self.order) != all else String()) + String(all) + " 列"
-        var view = "list" if self.mode == TableMode.list else ("grid" if self.mode == TableMode.grid else "cell")
-        var out = '{"v":' + String(self._version) + ',"view":"' + view + '","title":' + json_text(self.title()) + ',"note":' + json_text(note) + ',"warn":' + json_bool(warn)
+        if not warn and self.mode == TableMode.sim:
+            note = self.view.schema.fields[self.field].name
+        var out = '{"v":' + String(self._version) + ',"view":"' + self.mode.word() + '","title":' + json_text(self.title()) + ',"note":' + json_text(note) + ',"warn":' + json_bool(warn)
         out += ',"opens":' + String(self.opens)
-        if self.mode == TableMode.list:
-            out += self._list(ed)
-        elif self.mode == TableMode.grid:
-            out += self._grid()
-        else:
-            out += self._cell()
+        match self.mode:
+            case .list:
+                out += self._list(ed)
+            case .grid:
+                out += self._grid()
+            case .cell:
+                out += self._cell()
+            case .sim:
+                out += ',"sim":' + self.drops.sim_json(self.view, self.view.entry(self.entry).value(), self.field)
+            case .seq:
+                out += ',"drops":' + self.drops.seq_json(self.view, self.view.entry(self.entry).value())
         return out + "}"
 
     def _list(self, ed: Editor) -> String:

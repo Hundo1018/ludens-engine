@@ -1,7 +1,8 @@
-// The parts of editor_panel_check.mjs for 顯示與鎖定, 說明, 問題 and 合併 (editor/web/side.mjs), each in its own Chrome:
+// The parts of editor_panel_check.mjs for 顯示與鎖定, 說明, 問題, 合併 and 效能 (editor/web/side.mjs), each in its own Chrome:
 //   pages       every step of tests/data/editor_pages_taps.txt, recorded when the module still drew these pages, changes the same
 //   many        600 problems and 200 conflicts: at most 61 rows on the page, none missing in view, ms per frame; 顯示與鎖定 too
 //   rests       a finger that is down on a row while the list changes, a draft is replaced or the page goes away presses nothing else
+//   heat        效能 while playing: ms per frame, a finger on a group that moves or goes away, every group can be seen
 //   told_pages  what a screen reader is told, and what is off while playing
 //   side_windows  every page in every window of the part `sizes`: the rules of the part `fits`, and the page shows what the module says
 import { readFileSync } from 'node:fs';
@@ -31,6 +32,14 @@ const SHOWS = `(() => {
   if (page.is === 'check') same('沒有問題', all('.empty').length, +(page.list.count === 0));
   if (page.is === 'merge') same('the conflicts', rows.map((r) => [text(r.querySelector('span')), [...r.querySelectorAll('i b')].findIndex((b) => b.classList.contains('on'))]), page.list.rows);
   if (page.is === 'merge') same('the buttons', all('.bar button').map(text), page.list.count > 1 ? ['全用目前', '全用草稿', '套用'] : ['套用']);
+  if (page.is === 'heat') {
+    same('the times', all('.times').map(text), [page.list.times]);
+    same('沒有接觸', all('.empty').length, +(page.list.count === 0));
+    same('how many', all('h3').map(text), page.list.count ? ['碰撞群組 ' + page.list.count] : []);
+    same('the groups', all('.row').map((r) => [text(r.querySelector('span')), text(r.querySelector('small')), on(r.firstElementChild)]), page.list.groups.map(([, name, points, ms, , on]) => [name, '接觸 ' + points + '　' + ms + ' ms', on]));
+    const wide = all('.row').map((r) => r.querySelector('i').getBoundingClientRect().width / (r.getBoundingClientRect().width || 1));
+    if (page.list.groups.some(([, , , , share], i) => Math.abs(wide[i] - share * wide[0]) > 0.01)) out.push('the bars are ' + wide);
+  }
   if (page.is === 'help') same('the text', [...root.querySelectorAll('h3, dt, dd, dl ~ div > div')].map(text), page.list.flatMap(([name, lines]) => [name, ...lines.flat()]));
   return out;
 })()`;
@@ -43,8 +52,8 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
   const PICKERS = `(() => { window.__saved = null; window.__open = null;
     window.showSaveFilePicker = async ({ suggestedName }) => ({ name: suggestedName, createWritable: async () => { const parts = []; return { write: async (b) => { parts.push(b); }, close: async () => { window.__saved = [...new Uint8Array(await new Blob(parts).arrayBuffer())]; } }; } });
     window.showOpenFilePicker = async () => { await window.__wait; if (!window.__open) throw new DOMException('no', 'AbortError'); const [name, data] = window.__open, f = new File([new Uint8Array(data)], name); return [{ name, getFile: async () => f }]; }; })()`;
-  const open = async (name, more = {}) => {
-    const p = await openPage({ chrome: process.argv[2], url: `${base}/index.html?offscreen&manual&nomusic&scenefile=side.scene`, density: 2, draw: false, files: { 'side.scene': await scene(name) }, ...more });
+  const open = async (name, { query = '', ...more } = {}) => {
+    const p = await openPage({ chrome: process.argv[2], url: `${base}/index.html?offscreen&manual&nomusic&scenefile=side.scene${query}`, density: 2, draw: false, files: { 'side.scene': await scene(name) }, ...more });
     await p.js(PICKERS);
     for (let i = 0; i < 100 && (await p.state()).bodies.length < 400; i++) { await p.step(); await p.sleep(50); }
     await p.step(5); // the page's buttons come with the first frames
@@ -85,7 +94,7 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
   };
   const lines = (s) => s.journal.filter((l) => !/^tick /.test(l));
 
-  const KEYS = ['panel', 'tab', 'filter_open', 'help_open', 'check_open', 'merge_open', 'heat_open', 'sheet_open', 'sheet_doc', 'table_open', 'pop', 'checks', 'check_errors'];
+  const KEYS = ['panel', 'tab', 'filter_open', 'help_open', 'check_open', 'merge_open', 'heat_open', 'sheet_open', 'sheet_doc', 'table_open', 'pop', 'checks', 'check_errors', 'heat_groups'];
   async function pages() {
     const values = (s) => ({ playing: s.playing, undo: s.can_undo, redo: s.can_redo, sel: s.selection.length, ...Object.fromEntries(KEYS.map((k) => [k, s.ui[k]])), filter: s.ui.filter.join('') });
     const changes = (a, b) => {
@@ -111,18 +120,19 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
         else if (verb === '>') await run(p, what);
         else if (verb === 'menu') await menu(p, what);
         else if (verb === 'share') await share(p);
+        else if (verb === 'frames') await p.step(n - 3); // three more come below
         else if (verb === 'mine') for (const l of MINE[what]) await run(p, l);
         else if (verb === 'pick') await pick(p, what);
-        else if (verb === 'top' || verb === 'play') await p.tapAt(...await p.js(`(() => { const r = ${verb === 'play' ? button('tools', was.playing ? '停止' : '試玩') : what === 'status' ? `document.querySelector('.top .chip')` : button('top', what)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+        else if (verb === 'top' || verb === 'play') await p.tapAt(...await p.js(`(() => { const r = ${verb === 'play' ? button('tools', was.playing ? '停止' : '試玩') : button('top', what)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
         else if (verb === 'close') await p.tapAt(...await p.js(`(() => { const r = [...document.querySelectorAll('.close button')].find((b) => b.getClientRects().length).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
         else found = await tap(p, { filter: `all('.kind')[${n}].querySelectorAll('button')[${rest[1]}]`, problem: `all('.row > :first-child').at(${what === 'last' ? -1 : n})`, fix: `all('.fix')[${n}]`, perf: `all('.bar .act')[0]`,
-          conflict: `all('.row > :first-child')[${n}]`, ours: `all('.bar .act')[0]`, theirs: `all('.bar .act')[1]`, apply: `all('.bar .act').at(-1)` }[verb]);
+          conflict: `all('.row > :first-child')[${n}]`, group: `all('.row > button')[${n}]`, ours: `all('.bar .act')[0]`, theirs: `all('.bar .act')[1]`, apply: `all('.bar .act').at(-1)` }[verb]);
         await p.step(3);
         const is = await p.state(), got = changes(was, is);
         was = is;
         // a button that is off is not there to be tapped: right where the step changes nothing
         if (got !== want || (!found && want)) { check(`pages: step ${i + 1} of flow ${flow + 1} \`${step}\``, false, `${found ? got : 'no such button'}, not ${want}`); if (++bad > 3) break; }
-        if (is.ui.panel && (is.ui.filter_open || is.ui.help_open || is.ui.check_open || is.ui.merge_open)) for (const t of await p.js(SHOWS)) { check(`pages: after step ${i + 1} of flow ${flow + 1} \`${step}\``, false, t); if (++bad > 3) break; }
+        if (is.ui.panel && (is.ui.filter_open || is.ui.help_open || is.ui.check_open || is.ui.merge_open || is.ui.heat_open)) for (const t of await p.js(SHOWS)) { check(`pages: after step ${i + 1} of flow ${flow + 1} \`${step}\``, false, t); if (++bad > 3) break; }
       }
       check(`pages: ${steps.length} steps change what they changed when the module drew the pages`, bad === 0, was.hash);
       done('pages', p);
@@ -215,6 +225,41 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
     done('rests in a merge', m);
   }
 
+  async function heat() {
+    const p = await open('none', { phone: true }), groups = () => p.js(`JSON.parse(game.pagePanel()).panel.page.list.groups`), picks = async () => (await p.state()).ui.clicks.filter((c) => c.startsWith('heat_pick')).length;
+    await press(p, 'checks');
+    await press(p, 'check_heat');
+    await press(p, 'play');
+    let held = 0, moved = 0;
+    for (let i = 0; i < 30 && moved < 3; i++) { // a finger rests on a group while the first bodies land: another may take its place
+      const n = (await groups()).length - 1, was = (await groups())[n][0], before = await picks();
+      await p.touch('touchStart', [await find(p, `all('.row > button')[${n}]`)]);
+      await p.step(4);
+      const now = (await groups())[n]?.[0];
+      await p.touch('touchEnd', []); await p.step(3);
+      if (now !== was) { moved++; held += (await picks()) - before; }
+    }
+    check('heat: a finger on a row that another group took selects neither', moved > 0 && held === 0, `${moved} times, ${held} picks`);
+    await p.js(`(() => { const real = game.pagePanel, said = []; for (let i = 0; i < 60; i++) { game.step(1, false); said.push(real()); } window.runs = 0; window.__real = real; game.pagePanel = () => { real(); return said[runs++ % 60]; }; })()`); // 60 real answers of the module in turn
+    const up = await cost(p, `window.shell.panel.poll(); document.querySelector('.panel').getBoundingClientRect();`, 0.5);
+    await p.js('game.pagePanel = window.__real; 0');
+    check('heat: while playing: at most 0.5 ms per frame', up <= 0.5, up.toFixed(3));
+    await press(p, 'pause');
+    const all = await groups(), chosen = [];
+    for (const i of all.keys()) { await tap(p, `all('.row > button')[${i}]`); const s = await p.state(); chosen.push(`${s.selection[0]}` === all[i][0] && (await groups())[i][5] === 1); }
+    check('heat: paused, a tap on each of the groups selects it, the ones below the edge too', all.length === 5 && chosen.every(Boolean), chosen.join());
+    done('heat', p);
+    const q = await open('none', { phone: true, query: '&textscale=2' });
+    await press(q, 'checks');
+    await press(q, 'check_heat');
+    await press(q, 'play');
+    await q.step(60);
+    await press(q, 'pause');
+    const under = await q.js(`[...document.querySelectorAll('.heat .row > button')].filter((e) => e.getClientRects().length).map((e) => { const texts = [...e.children].filter((c) => c.tagName !== 'I').map((c) => c.getBoundingClientRect().bottom); return e.querySelector('i').getBoundingClientRect().top - Math.max(...texts); })`);
+    check('heat: text at 200 %: the bars lie under the text', under.length > 1 && under.every((d) => d >= 0), under.map((d) => d.toFixed(1)).join());
+    done('heat at 200 %', q);
+  }
+
   async function told_pages() {
     let p = await open('bad');
     const tree = async () => (await p.send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value ?? '', on: n.properties?.find((q) => q.name === 'pressed')?.value.value, off: n.properties?.find((q) => q.name === 'disabled')?.value.value }));
@@ -230,6 +275,12 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
     await press(p, 'play');
     b = await buttons();
     check('told_pages: 問題: while playing nothing can be repaired', b.filter((n) => n.name.startsWith('刪除，')).length === 3 && b.filter((n) => n.name.startsWith('刪除，')).every((n) => n.off), JSON.stringify(b.filter((n) => n.name.startsWith('刪除'))));
+    await press(p, 'check_heat');
+    await p.step(60);
+    await press(p, 'pause');
+    await tap(p, `all('.row > button')[0]`);
+    b = (await buttons()).filter((n) => /接觸/.test(n.name));
+    check('told_pages: 效能: each group, its contacts and ms, and which is selected', b.length === 5 && b.every((n) => /^\S+ \d+( \+\d+)? 接觸 \d+　[\d.]+ ms$/.test(n.name)) && b.map((n) => n.on).join() === 'true,false,false,false,false', JSON.stringify(b));
     done('told_pages', p);
     p = await open('none');
     await share(p);
@@ -255,6 +306,10 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
     await p.js(`${LIST}.scrollTop = 1e9`); await look('help_end');
     for (const name of ['one', 'three', 'many']) { await pick(p, name, { of: 'bad' }); await look(`merge_${name}`); }
     await press(p, 'merge_theirs'); await p.js(`${LIST}.scrollTop = 1e9`); await look('merge_end');
+    await press(p, 'checks'); await press(p, 'check_heat'); await look('heat_none');
+    await press(p, 'play'); await p.step(60); await press(p, 'pause'); await look('heat');
+    await tap(p, `all('.row > button')[0]`); await p.js(`${LIST}.scrollTop = 1e9`); await look('heat_end');
+    await press(p, 'stop');
     await press(p, 'close');
   }
   async function side_windows() {
@@ -275,5 +330,5 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
       check(`side_windows: ${label}${w} x ${h}, the pages in ${n} states`, wrong.length === 0, [...new Set(wrong)].slice(0, 6).join('; '));
     }, { files });
   }
-  return { pages, many, rests, told_pages, side_windows };
+  return { pages, many, rests, heat, told_pages, side_windows };
 }

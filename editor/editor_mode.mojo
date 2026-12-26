@@ -82,7 +82,7 @@ from editor.shortcuts import EDITOR_ACTIONS, EditorAction, shortcuts_of, text_ke
 from editor.draft import DRAFT_SUFFIX, Merged, draft_file, draft_payload, lineage_add, lineage_has, merge_scenes, read_draft, read_payload, resolve, text_hash
 from editor.scene_apply import apply_scene_text, merge_scene_text
 from editor.scene_file import scene_text_of
-from editor.hotspot import heat_report
+from editor.hotspot import HeatGroup, HeatReport, heat_report
 from editor.journal import Journal, MAX_MESSAGES
 from editor.json_out import json_bool, json_number, json_rect, json_rects, json_text
 from editor.menus import MENU_W_DP, MORE_H_DP, MORE_W_DP, Menu, body_icon
@@ -92,9 +92,8 @@ from editor.sheet_page import LineDoc, SheetMode, SheetPage
 from editor.report import REPORT_SUFFIX, make_report, replay_load
 from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
 from editor.state import Editor, KeptValue, MarkKind
-from editor.table_edit import TableView, apply_overrides
-from editor.table_page import TableMode, TablePage, entry_name, percent
-from editor.table_sim import LootSim, SIM_CAP, loot_sequence, loot_sim_start
+from editor.table_edit import apply_overrides
+from editor.table_page import TableMode, TablePage
 from editor.checks import (
     IssueTarget, Severity, SceneIssue, error_count, group_issues,
     scene_issues, table_views,
@@ -117,12 +116,12 @@ from ui.geom import Rect
 from ui.gesture import GestureEvent, GestureKind, GestureRecognizer, TouchPhase
 from editor.icons import DISC, editor_atlas, icon_id, line_image
 from editor.icon_lines import (
-    IC_ADD, IC_CHECK, IC_CHEVRIGHT, IC_DELETE, IC_DICE, IC_GRAPH, IC_LINK, IC_MINUS, IC_WARN, IC_TYPE,
+    IC_ADD, IC_CHECK, IC_DELETE, IC_GRAPH, IC_LINK, IC_MINUS, IC_WARN, IC_TYPE,
 )
 from editor.skin import (
-    AMBER, BG, BLUE, GREEN, INK, MUTED, PRIMARY, RED, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL,
+    AMBER, BG, BLUE, INK, MUTED, PRIMARY, RED, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL,
     TEXT_TITLE, TEXT_VALUE, axis_ink, button_look, card_look, CORNER_DP, GRID_DP, cell_look,
-    editor_theme, row_look, segment_look, tool_look,
+    editor_theme, row_look, tool_look,
 )
 from game.sprite_atlas import SpriteAtlas
 from ui.immediate import EditKey, Look, TextAlign, Ui
@@ -147,9 +146,6 @@ comptime TEXT_DP = TEXT_BODY  # the controls' text size, dp, before the player's
 comptime PANEL_COLOR = SURF
 comptime HEAD_DP = Float32(32)  # a group's heading (`_group`)
 comptime TOAST_FRAMES = 210  # how long the newest message shows over the scene
-comptime SIM_SEED = 1  # the simulation's seed: the same table gives the same numbers on every device
-comptime SIM_FRAME_DRAWS = 100000  # draws per frame (about 9 ms native with asserts): a long simulation runs over frames instead of stopping the page
-comptime NOW_FILL = Color(0.13, 0.25, 0.17, 1.0)  # what is running: the state now, its machine in the list
 
 # step 7: the autosave waits for a pause in the edits (frames of 1/60 s), but at most this long while they go on
 comptime AUTOSAVE_IDLE = 30
@@ -484,9 +480,6 @@ struct RailItem(Copyable, ImplicitlyCopyable, Movable):
     var enabled: Bool
 
 
-def _kills_text(n: Int) -> String:
-    return ("超過 " + String(SIM_CAP)) if n > SIM_CAP else String(n) + " 次"
-
 struct EditorMode(GameMode):
     var ed: Editor
     var journal: Journal
@@ -554,7 +547,6 @@ struct EditorMode(GameMode):
     var phys_ms: List[Float64]  # HEAT_FRAMES: ms of the last play frames that ran (frozen frames do not count)
     var phys_at: Int
     var phys_frames: Int
-    var heat_rects: List[Rect]  # the hotspot groups' rows as last drawn
     var check_window: RowWindow  # which rows of 問題 the page has
     var check_opens: Int  # goes up each time 問題 opens: its list begins at the top
     var check_made: Int  # goes up when an edit may have changed what a problem's words name: a finger that rests on one then presses nothing
@@ -562,7 +554,7 @@ struct EditorMode(GameMode):
     var check_issues: List[SceneIssue]  # the scene's problems (editor/checks.mojo), redone when the scene changed
     var check_key: String
     var check_ms: Float64  # what the last run of the checks took
-    var heat_groups: Int  # groups the hotspots last showed (rows may be fewer)
+    var heat: HeatReport  # what 效能 shows: from the last frame it was up
     var file_out: List[FileRequest]  # dialogs to ask the host for (file_requests hands them over)
     var file_id: Int  # the last request's id
     var open_id: Int  # the 開啟 bug 回報 request waiting for its file, -1 none
@@ -594,16 +586,8 @@ struct EditorMode(GameMode):
     var rail_hit: Int  # the tool of its own (`_page_rail`) that the open page has to act on in this `Ui` frame, -1 none
     var rail_hits: List[String]  # those tapped since the last frame, by id
     var tables: TablePage  # 資料表
-    var table_scroll: ScrollState
-    var table_rows: List[Rect]  # the numbers of 模擬掉落, or the drops of a run, as last drawn
-    var table_buttons: List[Rect]  # its buttons, 返回 the last
     var table_pick_id: Int  # 開啟 .table: the .table request waiting, -1 none
     var schema_pick_id: Int  # then the .schema request
-    var table_sim_runs: Int  # 1000, 10000 or 100000
-    var table_sim: LootSim  # the last run of 執行 (runs 0: none yet)
-    var table_sim_key: String  # what it was run on: table, field, entry and the table's state
-    var table_sim_ms: Float64
-    var table_seq: List[Int]  # TableMode.seq: the entries a run dropped
     var text_typed: List[Int]  # code points committed since the last frame (`text_input`), given to the first `Ui` frame
     var text_preedit: String  # the IME's composition
     var text_cursor: Int
@@ -723,16 +707,8 @@ struct EditorMode(GameMode):
         self.view_key = -1
         self.break_seen = 0
         self.tables = TablePage()
-        self.table_scroll = ScrollState()
         self.table_pick_id = -1
         self.schema_pick_id = -1
-        self.table_sim_runs = 10000
-        self.table_sim = LootSim()
-        self.table_sim_key = String()
-        self.table_sim_ms = 0
-        self.table_seq = List[Int]()
-        self.table_rows = List[Rect]()
-        self.table_buttons = List[Rect]()
         self.rail_hit = -1
         self.rail_hits = List[String]()
         self.text_typed = List[Int]()
@@ -750,8 +726,7 @@ struct EditorMode(GameMode):
         self.phys_ms = List[Float64](length=HEAT_FRAMES, fill=0.0)
         self.phys_at = 0
         self.phys_frames = 0
-        self.heat_rects = List[Rect]()
-        self.heat_groups = 0
+        self.heat = HeatReport(List[HeatGroup](), 0, 0)
         self.check_window = RowWindow()
         self.check_opens = 0
         self.check_made = 0
@@ -1759,13 +1734,10 @@ struct EditorMode(GameMode):
         """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
         self.graph_rows = List[Rect]()
         self.graph_buttons = List[Rect]()
-        self.table_rows = List[Rect]()
-        self.table_buttons = List[Rect]()
         self.text_rects = List[Rect]()
         self.text_row_drawn = False
         self.curve_rects = List[Rect]()
         self.curve_dots = List[Rect]()
-        self.heat_rects = List[Rect]()
         self.rail_hit = -1
         self._find_gone()  # a shortcut or a gesture may have opened a page since `_lay_out`
         # widget ids are positions in a frame: on another page the id that had focus belongs to another widget, and a text
@@ -1982,17 +1954,6 @@ struct EditorMode(GameMode):
         var k = self.skin.k
         self.ui.text_in(Rect(c.x + 2 * k, y + 8 * k, c.w - 4 * k, 22 * k), text, TEXT_SMALL * self.skin.t, MUTED, TextAlign.left, True)
         return y + HEAD_DP * k
-
-    def _part(self, r: Rect, i: Int, n: Int) -> Rect:
-        """The i-th of the `n` equal parts of a choice."""
-        return Rect(r.x + r.w * Float32(i) / Float32(n), r.y, r.w / Float32(n), r.h)
-
-    def _track(mut self, r: Rect, n: Int):
-        """Behind a choice of `n` parts: one dark track, a line between two of them."""
-        self.ui.list.fill(r, BG)
-        var h = max(self.skin.k, Float32(1))
-        for i in range(1, n):
-            self.ui.list.fill(Rect(self._part(r, i, n).x - h / 2, r.y + r.h / 5, h, r.h * 3 / 5), SURF3)
 
     def _plate(mut self, r: Rect, c: Color):
         """The background of something that stands alone, over the scene or on a page."""
@@ -2269,8 +2230,6 @@ struct EditorMode(GameMode):
                 self._log_click("table 匯出")
             return
         var what = self.tables.press(id, self.ed, self.journal)
-        if self.tables.mode == TableMode.sim:
-            self.table_scroll = ScrollState()
         if what.byte_length() > 0:
             self._log_click(what)
         var said = self.tables.take_toast()
@@ -2280,14 +2239,13 @@ struct EditorMode(GameMode):
     def _table_back(mut self):
         """A view up; from the list of tables the page shuts."""
         var was = self.tables.mode
-        self.table_scroll = ScrollState()
         if not self.tables.back():
             self._close()
         else:
             self._log_click("table sim back" if was == TableMode.sim else ("table seq back" if was == TableMode.seq else "table back"))
 
     def _press_side(mut self, id: String) raises -> Bool:
-        """A tap in 顯示與鎖定, 問題 or 合併; False when `id` is not one of theirs. The id names what it is for: `lock box`,
+        """A tap in 顯示與鎖定, 問題, 合併 or 效能; False when `id` is not one of theirs. The id names what it is for: `lock box`,
         `check_go <what is wrong>`, `merge_take 物件 3`."""
         var at = id.find(" ").or_else(id.byte_length())
         var what = String(id[byte=:at])
@@ -2299,6 +2257,8 @@ struct EditorMode(GameMode):
             page = Page.check
         elif what.startswith("merge_"):
             page = Page.merge
+        elif what == "heat_pick":
+            page = Page.heat
         else:
             return False
         if not self.panel_open or self.page != page:
@@ -2310,6 +2270,8 @@ struct EditorMode(GameMode):
                     self._set_filter(i, Visibility.lock if what == "lock" else Visibility.hide)
         elif page == Page.check:
             self._press_check(what, of)
+        elif page == Page.heat:
+            self._press_heat(of)
         else:
             self._press_merge(what, of)
         return True
@@ -2596,12 +2558,9 @@ struct EditorMode(GameMode):
         if self.page == Page.sheet:
             return  # the page draws it (editor/web/sheet.mjs)
         if self.page == Page.table:
-            if self.tables.mode == TableMode.sim or self.tables.mode == TableMode.seq:
-                self._table_sim_page(lay)
-            return  # else the page draws it (editor/web/table.mjs)
-        if self.page == Page.heat:
-            self._heat(lay)
-            return
+            self.tables.frame()
+        elif self.page == Page.heat:
+            self.heat = heat_report(self.ed.world)
         # the others: the page draws them (`page_panel`)
 
     def _field_ranges(self, mut lo: List[Float64], mut hi: List[Float64]) raises -> Bool:
@@ -2655,7 +2614,7 @@ struct EditorMode(GameMode):
             case .help:
                 return self._side_json("help", "說明", help_json())
             case .heat:
-                return "null"
+                return self._side_json("heat", "效能", self._heat_json())
             case .curve:
                 return "null"
             case .graph:
@@ -2695,9 +2654,7 @@ struct EditorMode(GameMode):
 
     def _table_json(mut self) raises -> String:
         """The page of data tables: as the page of lines, but with the four buttons of the grid beside 關閉 (`buttons`: <, >,
-        問題, 匯出). null while 模擬掉落, which the module draws, is up."""
-        if self.tables.mode == TableMode.sim or self.tables.mode == TableMode.seq:
-            return "null"
+        問題, 匯出)."""
         ref lay = self.layout
         var k = lay.k
         var grid = self.tables.mode == TableMode.grid
@@ -2770,15 +2727,17 @@ struct EditorMode(GameMode):
                 self.entities.search(String(line[byte = 7 :]))
         elif line.startswith("view "):
             var w = line.split(" ")
-            var names = ["entities", "assets", "blocks", "lines", "cells", "check", "merge"]
+            var names = ["entities", "assets", "blocks", "lines", "cells", "drops", "check", "merge"]
             if len(w) != 4 or String(w[1]) not in names:
-                raise Error("view <entities|assets|blocks|lines|cells|check|merge> <first> <rows>")
+                raise Error("view <entities|assets|blocks|lines|cells|drops|check|merge> <first> <rows>")
             var first = Int(w[2])
             var rows = Int(w[3])
             if w[1] == "blocks" or w[1] == "lines":
                 self.sheet.view(String(w[1]), first, rows)
             elif w[1] == "cells":
                 self.tables.scrolled(first, rows)
+            elif w[1] == "drops":
+                self.tables.drops_scrolled(first, rows)
             elif w[1] == "check":
                 self.check_window.view(first, rows)
             elif w[1] == "merge":
@@ -2838,46 +2797,41 @@ struct EditorMode(GameMode):
                 return False
         return True
 
-    def _heat(mut self, lay: A2Layout) raises:
-        """效能: each segment's measured ms (mean of the last HEAT_FRAMES frames), then the groups of touching bodies
-        with the most contact points; a group's ms is the physics ms split by contact points (an estimate). A tap on a
-        group selects its bodies and turns the camera to them."""
-        var k = lay.k
-        self._head(lay, "效能")
-        var c = lay.content
-        var row = ROW_DP * k
-        var y = c.y
-        var says = String()
+    def _heat_json(self) raises -> String:
+        """效能: each segment's measured ms (mean of the last HEAT_FRAMES frames), then the groups of touching bodies with the most
+        contact points, by their first body: `[body, name, points, ms, share of the first group's points, 1 selected]`. A group's
+        ms is the physics ms split by contact points (an estimate)."""
+        var times = String()
         for i in range(SEG_COUNT):  # a part that took no time is left out
             var part = _fixed(self.seg_mean(i))
             if part != _fixed(0):
-                says += ("　" if says.byte_length() > 0 else "") + seg_label(i) + " " + part
-        if says.byte_length() > 0:
-            self.ui.text_in(Rect(c.x + 2 * k, y, c.w - 4 * k, 24 * k), says + " ms", TEXT_SMALL * self.skin.t, INK)
-        y += 28 * k
+                times += ("　" if times.byte_length() > 0 else "") + seg_label(i) + " " + part
+        var out = '{"times":' + json_text(times + " ms" if times.byte_length() > 0 else times) + ',"count":' + String(self.heat.count) + ',"groups":['
         var physics = self.physics_ms()
-        var report = heat_report(self.ed.world)
-        self.heat_groups = report.count
-        if report.count == 0:
-            self.ui.text_in(Rect(c.x, y + 20 * k, c.w, 24 * k), "沒有接觸", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-            return
-        y = self._group(c, y - 6 * k, "碰撞群組 " + String(report.count))
-        for i in range(len(report.groups)):
-            if y + row > c.y + c.h + Float32(0.001):
-                break
-            ref g = report.groups[i]
-            var ms = physics * Float64(g.points) / Float64(max(report.points, 1))
-            var first = body_name(body_record(self.ed.world, g.bodies[0]).kind, g.bodies[0])
-            var name = first if len(g.bodies) == 1 else first + " +" + String(len(g.bodies) - 1)
-            var r = self._wide(Rect(c.x, y, c.w, row))
-            self.heat_rects.append(r)
-            var hit = self._row(r, name, row_look(self.skin, None, "接觸 " + String(g.points) + "　" + _fixed(ms) + " ms", self._all_selected(g.bodies)))
-            self.ui.list.fill(Rect(c.x + 2 * k, y + row - 12 * k, max((c.w - 4 * k) * Float32(g.points) / Float32(max(report.groups[0].points, 1)), 3 * k), 3 * k), AMBER)
-            if hit:
-                self.request_selection(g.bodies)
-                self.cam_target = g.center
+        var first = True
+        for g in self.heat.groups:
+            var h = g.bodies[0]
+            if not self.ed.world.is_alive(h):
+                continue  # a line removed it since the frame
+            var name = body_name(body_record(self.ed.world, h).kind, h)
+            if len(g.bodies) > 1:
+                name += " +" + String(len(g.bodies) - 1)
+            var ms = physics * Float64(g.points) / Float64(max(self.heat.points, 1))
+            out += ("" if first else ",") + '["' + String(h) + '",' + json_text(name) + "," + String(g.points) + ',"' + _fixed(ms) + '",'
+            out += String(Float64(g.points) / Float64(max(self.heat.groups[0].points, 1))) + (",1]" if self._all_selected(g.bodies) else ",0]")
+            first = False
+        return out + "]}"
+
+    def _press_heat(mut self, of: String) raises:
+        """A tap on a group selects its bodies and turns the camera to them."""
+        self.heat = heat_report(self.ed.world)
+        for i in range(len(self.heat.groups)):
+            if String(self.heat.groups[i].bodies[0]) == of:
+                var bodies = self.heat.groups[i].bodies.copy()
+                self.request_selection(bodies)
+                self.cam_target = self.heat.groups[i].center
                 self._log_click("heat_pick " + String(i))
-            y += row
+                return
 
     def _graph(mut self, lay: A2Layout) raises:
         """節點圖: a graph as lists (editor/graph_view.mojo). 列表: one row per node; a node's page: its inputs (a tap lists
@@ -3272,7 +3226,6 @@ struct EditorMode(GameMode):
             return
         self.panel_open = True
         self.page = Page.table
-        self.table_scroll = ScrollState()
         self.tables.open(self.ed)
         self.close_popup()
         self._log_click("table")
@@ -3317,148 +3270,6 @@ struct EditorMode(GameMode):
         self.journal.run_requests[Standard](self.ed)
         self.tables.take_schema("data/" + result.name, sha, self.ed, self.journal)
         self._log_click("table open")
-
-    def _sim_weights(self, view: TableView) -> Tuple[List[Int], String]:
-        """The column of the cell's field as integer weights, one per entry in file order; or why it cannot be."""
-        var w = List[Int]()
-        var f = self.tables.field
-        for e in range(len(view.ids)):
-            var c = view.cell(e, f)
-            if not c.has_num or c.error.byte_length() > 0 or c.num < 0 or Float64(Int(c.num)) != c.num:
-                return (List[Int](), view.ids[e] + " 的 " + view.schema.fields[f].name + " 不是 0 以上的整數")
-            w.append(Int(c.num))
-        return (w^, String())
-
-    def _table_sim_page(mut self, lay: A2Layout) raises:
-        """模擬掉落 (step 14b, T37): the cell's column read as drop weights, the cell's entry as the drop; 1000, 1 萬 or 10 萬
-        runs of kills until it drops, rolled as ludens-core `LootTable.roll` rolls (editor/table_sim.mojo), from a fixed
-        seed. The page lists the chance of one kill, the mean, the median, 90 % and the worst 1 % (99 %); 最差 1 % shows
-        that run drop by drop. A view: nothing is changed or journaled."""
-        var k = lay.k
-        ref view = self.tables.view
-        var mode = self.tables.mode
-        if mode == TableMode.sim:
-            self._head(lay, "模擬掉落 · " + entry_name(view, view.entry(self.tables.entry).value()), "試玩中" if self.ed.playing else view.schema.fields[self.tables.field].name, 0, AMBER if self.ed.playing else MUTED)
-        else:
-            self._head(lay, entry_name(view, view.entry(self.tables.entry).value()) + " · " + String(len(self.table_seq)) + " 次", "試玩中" if self.ed.playing else "", 0, AMBER)
-        var c = lay.content
-        var gap = 6 * k
-        var bh = 56 * k
-        var row = (ROW_DP + 4) * k
-        var e = view.entry(self.tables.entry).value()  # the page closes when the entry goes
-        var wv = self._sim_weights(view)
-        var weights = wv[0].copy()
-        var key = self.tables.key + "/" + String(self.tables.field) + "/" + self.tables.entry + "/" + String(self.table_sim_runs)
-        if self.table_sim.runs > 0 and key != self.table_sim_key:
-            self.table_sim = LootSim()  # the table or the choice changed: the numbers are stale
-        if mode == TableMode.seq:
-            var per = 4  # a grid: the whole run in a few screens
-            var cw = (c.w - Float32(per - 1) * gap) / Float32(per)
-            var ph = 40 * k
-            var n = len(self.table_seq)
-            var area = self._page(lay)
-            var top = self.ui.begin_scroll(area, self.table_scroll, Float32((n + per - 1) // per) * ph + 8 * k + self._under(lay)) + 8 * k
-            var first = max(Int((area.y - top) / ph) - 1, 0) * per
-            var stop = min(n, first + (Int(area.h / ph) + 3) * per)
-            for i in range(first, stop):
-                var r = Rect(c.x + Float32(i % per) * (cw + gap), top + Float32(i // per) * ph, cw, ph)
-                self.table_rows.append(r)
-                var got = self.table_seq[i] == e
-                if got:
-                    self.ui.list.fill(r, NOW_FILL)
-                self.ui.text_in(Rect(r.x + 10 * k, r.y, r.w * 0.4, r.h), String(i + 1), TEXT_SMALL * self.skin.t, MUTED)
-                self.ui.text_in(Rect(r.x + r.w * 0.3, r.y, r.w * 0.7 - 10 * k, r.h), entry_name(view, self.table_seq[i]), TEXT_BODY * self.skin.t, GREEN if got else INK, TextAlign.right, got)
-            self.ui.end_scroll()
-            self.table_buttons.append(lay.rail_buttons[0])
-            return
-        var total = 0
-        for w in weights:
-            total += w
-        var line = String()
-        if len(weights) == 0:
-            line = wv[1]
-        else:
-            line = "掉落率 " + percent(Float64(weights[e]) / Float64(max(total, 1)))
-        self.ui.text_in(Rect(c.x + 2 * k, c.y, c.w, 26 * k), line, TEXT_BODY * self.skin.t, INK, TextAlign.left, True)
-        var y = c.y + 26 * k + gap
-        var counts = List[Int]()
-        counts.append(1000)
-        counts.append(10000)
-        counts.append(100000)
-        var names = List[String]()
-        names.append("1000 次")
-        names.append("1 萬次")
-        names.append("10 萬次")
-        var q = (c.w - 3 * gap) / 4
-        var many = Rect(c.x, y, 3 * q + 2 * gap, bh)
-        self._track(many, 3)
-        for i in range(3):
-            var r = self._part(many, i, 3)
-            self.table_buttons.append(r)
-            if self.ui.face(r, names[i], segment_look(self.skin, counts[i] == self.table_sim_runs)):
-                self.table_sim_runs = counts[i]
-                self._log_click("table sim runs " + String(counts[i]))
-        var run = Rect(c.x + 3 * (q + gap), y, q, bh)
-        self.table_buttons.append(run)
-        var can = len(weights) > 0 and weights[e] > 0
-        if self.ui.face(run, "執行", button_look(self.skin, IC_DICE, True), can and (self.table_sim.runs == 0 or self.table_sim.finished())):
-            self.table_sim = loot_sim_start(weights, e, self.table_sim_runs, SIM_SEED)
-            self.table_sim_ms = 0
-            self.table_sim_key = self.tables.key + "/" + String(self.tables.field) + "/" + self.tables.entry + "/" + String(self.table_sim_runs)
-            self._log_click("table sim run")
-        y += bh + gap
-        if self.table_sim.runs > 0 and not self.table_sim.finished():
-            var t0 = perf_counter_ns()
-            self.table_sim.step(SIM_FRAME_DRAWS)
-            self.table_sim_ms += Float64(perf_counter_ns() - t0) / 1e6
-            self.ui.text_in(Rect(c.x + 2 * k, y, c.w, 26 * k), "模擬中 " + String(self.table_sim.done) + " / " + String(self.table_sim.runs), TEXT_BODY * self.skin.t, MUTED)
-        elif self.table_sim.runs > 0:
-            # the worst 1 % first, as the one button; the rest as 26 dp lines: a 390 dp landscape panel has room for both
-            var s = self.table_sim.copy()
-            var left = Rect(c.x, y, c.w * 0.42, max(c.y + c.h - y, Float32(0)))
-            var wr = Rect(left.x, y, left.w, bh)
-            self.table_rows.append(wr)
-            var wl = cell_look(self.skin, "99 %")
-            wl.edge = AMBER
-            wl.edge_px = 1.5 * k
-            if self.ui.face(wr, _kills_text(s.percentile(0.99)), wl, s.worst_run >= 0):
-                self.table_seq = loot_sequence(weights, SIM_SEED, s.worst_run, s.kills[s.worst_run])
-                self.tables.mode = TableMode.seq
-                self.table_scroll = ScrollState()
-                self._log_click("table sim worst")
-            self.ui.list.image(Rect(wr.x + wr.w - 28 * k, wr.y + (wr.h - 18 * k) / 2, 18 * k, 18 * k), icon_id(IC_CHEVRIGHT, 18 * k), MUTED)
-            var caps = ["中位數", "90 %", "平均"]
-            var vals = [_kills_text(s.percentile(0.5)), _kills_text(s.percentile(0.9)), real_text(Float64(Int(s.mean * 10 + 0.5)) / 10) + " 次"]
-            var lh = min(48 * k, (left.h - bh) / 4)
-            var ly = y + bh + gap
-            for i in range(3):
-                var lr = Rect(left.x, ly + Float32(i) * lh, left.w, lh)
-                self.table_rows.append(lr)
-                self.ui.text_in(Rect(lr.x + 2 * k, lr.y, lr.w * 0.62, lr.h), caps[i], TEXT_BODY * self.skin.t, MUTED)
-                self.ui.text_in(Rect(lr.x + lr.w * 0.6, lr.y, lr.w * 0.4 - 4 * k, lr.h), vals[i], TEXT_VALUE * self.skin.t, INK, TextAlign.right, True)
-            if s.capped > 0:
-                self.ui.text_in(Rect(left.x + 2 * k, ly + 3 * lh, left.w, 24 * k), "未掉落 " + String(s.capped), TEXT_SMALL * self.skin.t, AMBER)
-            # how many of the runs took how many kills, up to the worst 1 %; what is past it is the last, amber bar
-            var plot = Rect(left.x + left.w + 16 * k, y, c.w - left.w - 16 * k, left.h)
-            self.ui.list.fill(plot, BG)
-            var bins = 24
-            var hist = List[Int](length=bins, fill=0)
-            var span = max(s.percentile(0.99), 1)
-            for v in s.kills:
-                hist[min((v * (bins - 1)) // span, bins - 1)] += 1
-            var most = 1
-            for h in hist:
-                most = max(most, h)
-            var bw = (plot.w - 24 * k) / Float32(bins)
-            var base = plot.y + plot.h - 26 * k
-            for i in range(bins):
-                var bhh = max((plot.h - 60 * k) * Float32(hist[i]) / Float32(most), Float32(1))
-                self.ui.list.fill(Rect(plot.x + 12 * k + Float32(i) * bw, base - bhh, bw - 2 * k, bhh), AMBER if i == bins - 1 else PRIMARY)
-            var small = TEXT_SMALL * self.skin.t
-            self.ui.text_in(Rect(plot.x + 12 * k, plot.y + 6 * k, plot.w - 24 * k, 20 * k), "掉落所需次數", small, MUTED)
-            self.ui.text_in(Rect(plot.x + 12 * k, base + 3 * k, plot.w / 2, 20 * k), "0", small, MUTED)
-            self.ui.text_in(Rect(plot.x + plot.w / 2, base + 3 * k, plot.w / 2 - 12 * k, 20 * k), String(span), small, MUTED, TextAlign.right)
-        self.table_buttons.append(lay.rail_buttons[0])
 
     def export_table(mut self) raises:
         """匯出: the shown table's `.table` with the edited cells written in (comments and order kept)."""
@@ -3785,8 +3596,8 @@ struct EditorMode(GameMode):
         out += String(',"strip_hidden":') + ("true" if self.strip_hidden else "false")
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == Page.filter else "false")
-        out += String(',"heat_open":') + ("true" if self.page == Page.heat else "false") + String(',"heat_groups":') + String(self.heat_groups)
-        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.tables.mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.tables.order)) + String(',"table_bad":') + String(self.tables.view.bad_cells) + String(',"table_entry":"') + self.tables.entry + String('","table_sim_done":') + String(self.table_sim.done) + String(',"table_sim_p99":') + String(self.table_sim.percentile(0.99) if self.table_sim.finished() else -1) + String(',"table_sim_worst":') + String(self.table_sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.table_seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet.mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet.doc.code()) + String(',"state_now_row":') + String(marks[0]) + String(',"state_flash_row":') + String(marks[1]) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self._watch_line()) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"heat_open":') + ("true" if self.page == Page.heat else "false") + String(',"heat_groups":') + String(self.heat.count)
+        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.tables.mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.tables.order)) + String(',"table_bad":') + String(self.tables.view.bad_cells) + String(',"table_entry":"') + self.tables.entry + String('","table_sim_done":') + String(self.tables.drops.sim.done) + String(',"table_sim_p99":') + String(self.tables.drops.sim.percentile(0.99) if self.tables.drops.sim.finished() else -1) + String(',"table_sim_worst":') + String(self.tables.drops.sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.tables.drops.seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet.mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet.doc.code()) + String(',"state_now_row":') + String(marks[0]) + String(',"state_flash_row":') + String(marks[1]) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self._watch_line()) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -3841,8 +3652,8 @@ struct EditorMode(GameMode):
         out += String(',"close":') + json_rect(lay.close) + String(',"panel":') + json_rect(lay.panel)
         out += String(',"scene":') + json_rect(lay.scene) + String(',"popup":') + json_rect(self.popup)
         out += String(',"timeline":') + json_rect(lay.timeline)
-        out += String(',"status":') + json_rect(lay.status) + String(',"heat":') + json_rects(self.heat_rects)
-        out += String(',"graph_rows":') + json_rects(self.graph_rows) + String(',"graph_buttons":') + json_rects(self.graph_buttons) + String(',"table_rows":') + json_rects(self.table_rows) + String(',"table_buttons":') + json_rects(self.table_buttons) + String(',"text":') + json_rects(self.text_rects) + String(',"curve":') + json_rects(self.curve_rects) + String(',"curve_dots":') + json_rects(self.curve_dots) + String('}')
+        out += String(',"status":') + json_rect(lay.status)
+        out += String(',"graph_rows":') + json_rects(self.graph_rows) + String(',"graph_buttons":') + json_rects(self.graph_buttons) + String(',"text":') + json_rects(self.text_rects) + String(',"curve":') + json_rects(self.curve_rects) + String(',"curve_dots":') + json_rects(self.curve_dots) + String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + json_text(self.clicks[i])

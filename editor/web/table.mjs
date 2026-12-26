@@ -1,12 +1,13 @@
-// 資料表: the open tables, one of them as a grid, one of its cells. editor/table_page.mojo says what the module gives for it and
+// 資料表: the open tables, one of them as a grid, one of its cells, and 模擬掉落 for that cell (sim.mjs). editor/table_page.mojo says what the module gives for it and
 // what a press does; a press names the entry and the field, so nothing here depends on where they are in the list.
 import { controls } from "./controls.mjs";
 import { mountRows, textRow } from "./rows.mjs";
+import { mountDrops, mountSim } from "./sim.mjs";
 
 const PAD = 10, GAP = 6; // dp: beside the grid, between its columns (EditorMode._table_json counts how many fit)
 const WORDS = ["前面的欄", "後面的欄", "", "匯出"], ICONS = ["chevleft", "chevright", "warn", "export"], DOES = ["less", "more", "bad", "export"];
 
-/** The three views, one at a time. */
+/** The views, one at a time. */
 export function mountTable(root, ui) {
   const { make, button, setText, hide } = ui;
   const { icon, withIcon, choice, searchField, textField } = controls(ui);
@@ -158,7 +159,9 @@ export function mountTable(root, ui) {
     if (back) one.scrollTop = 0;
   };
 
-  const views = { list: [names.list, files], grid: [heads, cells.list, ...tools], cell: [one, ends] };
+  const rolls = mountSim(root, ui, press), drops = mountDrops(root, ui);
+
+  const views = { list: [names.list, files], grid: [heads, cells.list, ...tools], cell: [one, ends], sim: [rolls.el], seq: [drops.el] };
   return (page, playing, back) => {
     const was = table, cell = (t) => (t.cell ? `${t.cell.entry} ${t.cell.field}` : "");
     table = page.table;
@@ -177,6 +180,8 @@ export function mountTable(root, ui) {
     for (const [view, els] of Object.entries(views)) for (const el of els) hide(el, view !== table.view);
     if (table.view === "list") showList(playing, back || other);
     else if (table.view === "grid") showGrid(page, back || other);
-    else showCell(playing, back || other);
+    else if (table.view === "cell") showCell(playing, back || other);
+    else if (table.view === "sim") rolls.show(table.sim, back || other);
+    else drops.show(table.drops, back || other);
   };
 }

@@ -95,23 +95,23 @@ tap top 3
 menu 資料表
 shot table_empty
 pick build/weapons.table weapons.table
-tap table_buttons 0
-frames 5
+page 0 .bar .act
+frames 20
 pick build/weapons.schema weapons.schema
-tap table_buttons 0
+page 0 .bar .act
 frames 30
 shot table
-tap table_rows 3
+page 3 .row > button
 shot table_cell
 tap rail 0
-tap table_rows 16
+page 14 .row > button
 shot table_weight
-tap table_buttons 3
+page 1 .one .act
 frames 3
-tap table_buttons 3
+page 0 .runs .act
 frames 90
 shot table_sim
-tap table_rows 0
+page 0 .worst
 shot table_seq
 tap close
 tap status

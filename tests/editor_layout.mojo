@@ -1800,6 +1800,16 @@ def _table_ids(d: JsonDoc, table: Int) raises -> List[String]:
             for j in range(min(d.length(rows), 8)):
                 out.append("table_cell " + d.nodes[d.at(d.at(rows, j), 0)].text + " " + field)
         return out^
+    if view == "sim":
+        out += ["table_runs 1000", "table_runs 10000"]  # not 10 萬: it takes 15 s
+        var sim = d.get(table, "sim")
+        if d.nodes[d.get(sim, "can")].num != 0:
+            out.append("table_run")
+        if d.kind(d.get(sim, "got")) == JsonKind.object:
+            out.append("table_worst")
+        return out^
+    if view == "seq":
+        return ["table_worst"]  # text only: nothing answers
     var cell = d.get(table, "cell")
     var of = " " + d.str_of(cell, "entry") + " " + d.str_of(cell, "field")
     out.append("table_done")
@@ -1834,6 +1844,11 @@ def _page_ids(mut r: Run) raises -> List[String]:
         for i in range(FILTER_COUNT):
             out.append("lock " + filter_id(i))
             out.append("hide " + filter_id(i))
+        return out^
+    if kind == "heat":
+        var groups = d.get(d.get(page, "list"), "groups")
+        for i in range(d.length(groups)):
+            out.append("heat_pick " + d.nodes[d.at(d.at(groups, i), 0)].text)
         return out^
     var rows = d.get(d.get(page, "list"), "rows")
     if kind == "check" or kind == "merge":
@@ -1887,7 +1902,11 @@ def _screen(mut r: Run) raises -> List[String]:
             out.append(bar.kind.word() + " " + b.id + says + at(b.rect) + at(b.box))
     if r.mode.pop != Popup.closed:
         out.append("menu " + r.mode.menu().json(r.mode.popup))
-    out.append("drawn " + _page(r))
+    if r.mode.panel_open and r.mode.page == Page.heat:  # its times change with every frame
+        for id in _page_ids(r):
+            out.append("drawn " + id)
+    else:
+        out.append("drawn " + _page(r))
     for cmd in r.mode.drawn.cmds:
         var says = cmd.text_of()
         if " ms" not in says:  # a time: another one in every frame
@@ -2008,15 +2027,11 @@ def _where(r: Run) -> String:
     return out^
 
 
-def _to_longest_run(r: Run) -> Optional[Rect]:
-    """What to press next on the way to the longest run of a simulation, five presses deep: chance alone misses it."""
+def _to_longest_run(r: Run) -> String:
+    """What to press next on the way to the longest run of a simulation, five presses deep: chance alone misses it. Empty: none
+    of them now."""
     if r.mode.tables.mode == TableMode.sim and r.mode.tables.entry == "w001" and r.mode.tables.field == 2:
-        return r.mode.table_rows[0].copy() if len(r.mode.table_rows) > 0 else r.mode.table_buttons[3].copy()  # 執行, then 最差 1 %
-    return None
-
-
-def _to_simulation(r: Run) -> String:
-    """The presses before those: a cell of the grid, then 模擬掉落. Empty: none of them now."""
+        return "table_worst" if r.mode.tables.drops.sim.finished() else "table_run"
     if r.mode.tables.mode == TableMode.grid and r.mode.tables.view.entry("w001"):
         return "table_cell w001 damage"
     if r.mode.tables.mode == TableMode.cell and r.mode.tables.entry == "w001" and r.mode.tables.field == 2:
@@ -2029,7 +2044,8 @@ def walk_module(mut c: Check) raises:
     has tools of its own.
     After each: the bars keep their rules, a button's id says what it does (one name and icon, and for a way back one page),
     nothing is lit without a finger or a mouse, and one frame has shown all of what opened or closed: the next one shows the
-    same. Now and then a finger rests on a row meanwhile: where the page changes under it, lifting it does nothing."""
+    same. Now and then a finger rests on a row that the module draws (the curve and node graph pages) meanwhile: where the page
+    changes under it, lifting it does nothing."""
     print("module: 6000 presses at random")
     var icons = String(unsafe_from_utf8=read_file_bytes("assets/icon/editor_icons.json"))
     var r = Run()
@@ -2074,19 +2090,13 @@ def walk_module(mut c: Check) raises:
         var spots = List[Rect]()
         var go = String()
         if not covered and r.mode.panel_open:
-            for rows in [r.mode.graph_rows.copy(), r.mode.graph_buttons.copy(), r.mode.table_rows.copy(), r.mode.table_buttons.copy()]:
+            for rows in [r.mode.graph_rows.copy(), r.mode.graph_buttons.copy()]:
                 for q in rows:
                     var p = center(q)
                     if q.w > 0 and p[0] > 0 and p[1] > 0 and p[0] < Float32(r.w) and p[1] < Float32(r.h) and not r.bar_button(p[0], p[1]):
                         spots.append(q)
         if place.startswith("Page.table") and not covered and "to_sim" not in goals and r.mode.tables.view.bad_cells == 0:
-            go = _to_simulation(r)
-            var next = _to_longest_run(r)
-            if r.mode.table_sim.runs == 0:
-                r.mode.table_sim_runs = 1000  # not 10 萬: it takes 15 s
-            if next:
-                spots = [next.value().copy()]
-                pick -= pick % 16
+            go = _to_longest_run(r)
         var rests = len(spots) > 0 and pick % 16 == 13
         if rests:
             var p = center(spots[pick // 16 % len(spots)])
@@ -2127,7 +2137,7 @@ def walk_module(mut c: Check) raises:
         var bad = _bars_lie_well(r, icons)
         if r.mode.ui.hot >= 0 and not rests:
             bad = "something is lit"
-        var runs = r.mode.ed.playing or r.mode.table_sim.runs > 0 and not r.mode.table_sim.finished()
+        var runs = r.mode.ed.playing or r.mode.tables.drops.sim.runs > 0 and not r.mode.tables.drops.sim.finished()
         var news = len(r.mode.ed.messages) != said
         for j in range(len(first) if news else max(len(first), len(second))):  # a new message comes a frame later, drawn last
             var a = first[j].copy() if j < len(first) else String()
@@ -2157,7 +2167,7 @@ def walk_module(mut c: Check) raises:
             if changed and (_where(r) != now or _ran(r, lines)):
                 wrong.append(String(i) + ", a finger that rested in " + was + " while " + did + " led to " + now + ": lifted there, it did something")
         for _ in range(2000):  # one simulation runs to its end, or its longest run could not be opened
-            if "to_sim" in goals or r.mode.table_sim.runs == 0 or r.mode.table_sim.finished() or _where(r) != "Page.table TableMode.sim":
+            if "to_sim" in goals or r.mode.tables.drops.sim.runs == 0 or r.mode.tables.drops.sim.finished() or _where(r) != "Page.table TableMode.sim":
                 break
             r.frame()
         for q in r.mode.file_requests():  # the host's file windows: a data table opens, the others are closed again
@@ -2177,7 +2187,7 @@ def walk_module(mut c: Check) raises:
     for j in range(1, min(len(wrong), 12)):
         print("    ", wrong[j])
     c.ok(len(goals) == 12, "every way back was taken:" + ways)
-    c.ok(rested > 50, String(rested) + " times a finger rested on a row while a button changed the page or the scene")
+    c.ok(rested > 30, String(rested) + " times a finger rested on a row while a button changed the page or the scene")
 
 
 def heat_module(mut c: Check) raises:
@@ -2189,12 +2199,12 @@ def heat_module(mut c: Check) raises:
     r.frame()
     c.ok(r.mode.panel_open and r.mode.page == Page.check, "while editing the status chip opens 問題")
     _press(r, "check_heat")
-    c.ok(r.mode.panel_open and r.mode.page == Page.heat and drawn_has(r, "沒有接觸"), "its last button opens 效能; before play: no contacts")
+    c.ok(r.mode.panel_open and r.mode.page == Page.heat and has(r.mode.page_panel(), '"count":0,"groups":[]'), "its last button opens 效能; before play: no contacts")
     var play = center(r.mode.layout.rail_buttons[RAIL_PLAY])
     r.tap(play[0], play[1])
     r.frames(120)
-    c.ok(r.mode.ed.playing and r.mode.page == Page.heat and r.mode.heat_groups >= 1 and len(r.mode.heat_rects) >= 1, "playing 120 frames: " + String(r.mode.heat_groups) + " groups shown")
-    c.ok(r.mode.physics_ms() > 0 and r.mode.seg_mean(3) > 0 and drawn_has(r, "物理"), "physics and controls measured (" + String(r.mode.physics_ms()) + " / " + String(r.mode.seg_mean(3)) + " ms)")
+    c.ok(r.mode.ed.playing and r.mode.page == Page.heat and r.mode.heat.count >= 1 and len(_page_ids(r)) >= 1, "playing 120 frames: " + String(r.mode.heat.count) + " groups shown")
+    c.ok(r.mode.physics_ms() > 0 and r.mode.seg_mean(3) > 0 and has(r.mode.page_panel(), "物理 "), "physics and controls measured (" + String(r.mode.physics_ms()) + " / " + String(r.mode.seg_mean(3)) + " ms)")
     var rep = heat_report(r.mode.ed.world)
     var g0 = rep.groups[0].bodies.copy()
     var h0 = r.mode.ed.world.hash()
@@ -2202,9 +2212,12 @@ def heat_module(mut c: Check) raises:
     r.mode.frozen = True  # hold the world so the row still names the same group
     r.frames(40)
     c.ok(r.mode.physics_ms() == phys and r.mode.seg_mean(1) == 0, "frozen 40 frames: the estimate keeps the last physics time (" + String(phys) + " ms)")
-    c.ok(len(r.mode.heat_rects) >= min(3, r.mode.heat_groups), "frozen: " + String(len(r.mode.heat_rects)) + " group rows fit under the times")
-    var row0 = center(r.mode.heat_rects[0])
-    r.tap(row0[0], row0[1])
+    var ids = _page_ids(r)
+    c.ok(len(ids) == min(5, r.mode.heat.count) and ids[0] == "heat_pick " + String(g0[0]), "frozen: " + String(len(ids)) + " groups, each named by its first body: " + ids[0])
+    _press(r, "heat_pick 999999")
+    _press(r, "heat_pick " + String(g0[len(g0) - 1] + 1000000))
+    c.ok(len(r.mode.ed.selection) == 0, "a press for a body that leads no group selects nothing")
+    _press(r, ids[0])
     var same = len(r.mode.ed.selection) == len(g0)
     for i in range(min(len(g0), len(r.mode.ed.selection))):
         same = same and r.mode.ed.selection[i] == g0[i]
@@ -2243,8 +2256,8 @@ def big_heat(mut c: Check) raises:
     var t1 = perf_counter_ns()
     r.frames(10)
     var without = Float64(perf_counter_ns() - t1) / 1e6 / 10
-    print("    a frame with 效能 open:", with_heat, "ms; with the tabs:", without, "ms;", r.mode.heat_groups, "groups")
-    c.ok(r.mode.heat_groups >= 9000, "10000 boxes on the floor: one group each (" + String(r.mode.heat_groups) + ")")
+    print("    a frame with 效能 open:", with_heat, "ms; with the tabs:", without, "ms;", r.mode.heat.count, "groups")
+    c.ok(r.mode.heat.count >= 9000, "10000 boxes on the floor: one group each (" + String(r.mode.heat.count) + ")")
     c.ok(with_heat - without < 20.0, "效能 adds under 20 ms a frame over 10000 bodies")
 
 
@@ -3354,41 +3367,61 @@ def table_sim_module(mut c: Check) raises:
     c.ok(r.mode.tables.share == 2 and len(r.mode.ed.order) == steps, "顯示 % marks the column and changes no table (no step)")
     _at(r, "sim w001 damage")
     c.ok(r.mode.tables.mode == TableMode.sim, "模擬掉落 opens the simulation page")
-    var run = center(r.mode.table_buttons[3])  # 1000, 1 萬, 10 萬, 執行
-    r.tap(run[0], run[1])
+    r.mode.page_line("press table_worst")
+    r.mode.page_line("press table_runs 7")
+    c.ok(r.mode.tables.mode == TableMode.sim and r.mode.tables.drops.runs == 10000 and has(r.mode.page_panel(), '"can":true,"busy":null,"got":null}'), "nothing has run: no run to show, and only the three counts can be chosen")
+    r.mode.page_line("press table_run")
+    r.mode.page_line("press table_run")
+    c.ok(has(r.mode.page_panel(), '"can":false,"busy":[0,10000],"got":null}'), "執行 is off while it runs")
     var frames = 0
     var worst = 0.0
-    while not r.mode.table_sim.finished() and frames < 500:
+    while not r.mode.tables.drops.sim.finished() and frames < 500:
         var t0 = perf_counter_ns()
         r.frame()
         worst = max(worst, Float64(perf_counter_ns() - t0) / 1e6)
         frames += 1
-    var s = r.mode.table_sim.copy()
+    var s = r.mode.tables.drops.sim.copy()
     var g = geometric_percentile(s.chance, 0.99)
     c.ok(s.finished() and s.runs == 10000 and abs(s.percentile(0.99) - g) <= g // 20,
         "1 萬 runs over " + String(frames) + " frames (slowest " + String(worst) + " ms): worst 1 % " + String(s.percentile(0.99)) + " kills, theory " + String(g))
     c.ok(len(r.mode.ed.order) == steps, "the simulation changes nothing and journals nothing")
     r.frames(2)
-    var w = center(r.mode.table_rows[0])  # 最差 1 %
-    var bottom = r.mode.table_rows[len(r.mode.table_rows) - 1]
-    c.ok(bottom.y + bottom.h <= r.mode.layout.content.y + r.mode.layout.content.h + 0.5 and r.mode.table_rows[0].h >= 56 * r.mode.layout.k - 0.5,
-        "the results fit on a 390 dp landscape phone, the worst 1 % a 56 dp button")
-    r.tap(w[0], w[1])
-    r.frames(2)
-    var seq = r.mode.table_seq.copy()
+    var got = json_parse(List[UInt8](r.mode.page_panel().as_bytes()))
+    var bars = got.get(got.get(got.get(got.get(got.get(0, "page"), "table"), "sim"), "got"), "bars")
+    var all = 0
+    for i in range(got.length(bars)):
+        all += Int(got.nodes[got.at(bars, i)].num)
+    c.ok(got.length(bars) == 24 and all == 10000, "the picture has every run in one of its 24 bars (" + String(all) + ")")
+    _at(r, "worst")
+    var seq = r.mode.tables.drops.seq.copy()
     var ent = r.mode.tables.view.entry("w001").value()
     c.ok(r.mode.tables.mode == TableMode.seq and len(seq) == s.percentile(0.99) and seq[len(seq) - 1] == ent, "最差 1 % shows that run: " + String(len(seq)) + " drops, w001 last")
-    var back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
-    r.tap(back[0], back[1])
+    r.mode.page_line("view drops 800 200")  # the end of the list
+    var list = json_parse(List[UInt8](r.mode.page_panel().as_bytes()))
+    var drops = list.get(list.get(list.get(0, "page"), "table"), "drops")
+    var rows = list.get(drops, "rows")
+    var last = list.at(rows, list.length(rows) - 1)
+    c.ok(Int(list.nodes[list.get(drops, "count")].num) == (len(seq) + 3) // 4 and list.length(rows) == min((len(seq) + 3) // 4, 200)
+        and list.nodes[list.at(list.at(last, list.length(last) - 1), 1)].num == 1, "four in a row, the last one marked as the one that was waited for")
+    # an edit while the run is up: neither it nor the numbers are of this table any more
+    var hash = r.mode.ed.world.hash()
+    r.mode.ed.request("table_set weapons w001 damage 40")
     r.frames(2)
-    back = center(r.mode.table_buttons[len(r.mode.table_buttons) - 1])
-    r.tap(back[0], back[1])
-    r.frames(2)
-    c.ok(r.mode.tables.mode == TableMode.cell, "返回 twice: back on the cell")
+    c.ok(r.mode.tables.mode == TableMode.sim and r.mode.tables.drops.sim.runs == 0 and has(r.mode.page_panel(), '"got":null}'), "the weight changed under it: 模擬掉落 without numbers")
+    _press(r, "undo")
+    c.ok(r.mode.ed.world.hash() == hash and r.mode.tables.drops.sim.runs == 0, "復原 does not bring them back")
+    _at(r, "runs 1000")
+    _at(r, "run")
+    r.frames(200)
+    c.ok(r.mode.tables.drops.sim.finished() and r.mode.tables.drops.sim.runs == 1000, "1000 runs")
+    _at(r, "runs 10000")
+    c.ok(r.mode.tables.drops.sim.runs == 0, "another count: the old numbers are dropped")
+    _press(r, "to_cell")
+    c.ok(r.mode.tables.mode == TableMode.cell, "返回: back on the cell")
     # an edit makes the numbers stale
     _at(r, "value w001 damage +")
     _at(r, "sim w001 damage")
-    c.ok(r.mode.table_sim.runs == 0, "after the weight changed (37 -> 38) the old numbers are dropped")
+    c.ok(r.mode.tables.drops.sim.runs == 0, "after the weight changed (37 -> 38) the old numbers are dropped")
     # a column with an illegal weight cannot be simulated
     var bad = Run()
     bad.frames(2)
@@ -3398,10 +3431,9 @@ def table_sim_module(mut c: Check) raises:
     _at(bad, "cell w001 damage")  # 250, refused
     c.ok(bad.mode.tables.entry == "w001" and "改成 100" in bad.mode.page_panel(), "a refused value offers the nearest legal one")
     _at(bad, "sim w001 damage")
-    run = center(bad.mode.table_buttons[3])
-    bad.tap(run[0], run[1])
-    bad.frames(3)
-    c.ok(bad.mode.tables.mode == TableMode.sim and bad.mode.table_sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
+    _at(bad, "run")
+    c.ok(has(bad.mode.page_panel(), '"says":"w000 的 damage 不是 0 以上的整數"'), "it says which value cannot be a weight")
+    c.ok(bad.mode.tables.mode == TableMode.sim and bad.mode.tables.drops.sim.runs == 0, "a column with a refused value (250 > 100): 執行 is off, nothing runs")
 
 
 def checks_module(mut c: Check) raises:
