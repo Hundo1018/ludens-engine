@@ -21,11 +21,9 @@ desktop keys) come in later steps and only call `ed.request(line)`:
 - The A2 screen (step 3, editor/a2_layout.mojo): the module asks to fill the window (`fills_window`) and lays out the
   rail (選取, 畫筆, 框選, 復原, 重做, 試玩), the status chip and the panel (屬性, 物件, 素材) for the
   window's size, pixel density and safe area. The page draws the bars (the rail, the top row, the strip of shapes, the
-  tabs and the close button: `bars`, editor/bars.mojo) and what the three tabs show (editor/lists.mojo,
-  editor/asset_view.mojo), from `page_panel`; a tap on them comes back as a line (`page_line`). The other pages, the
-  menus and the timeline are drawn here: a finger that goes down on one drives the controls (ui/immediate.mojo, one `Ui`
-  frame per press or release, so a tap inside one frame still clicks).
-  Any other finger drives the camera.
+  tabs and the close button: `bars`, editor/bars.mojo), the tabs, every page, the menus and the timeline, from
+  `page_panel`; a tap on them comes back as a line (`page_line`). Drawn here: the scene, the marks on what is selected,
+  the panel's ground and the newest message. A finger beside the panel and the bars drives the camera.
   A tap in the scene selects the nearest body under it (editor/pick.mojo) with `select <h>` and opens the panel on 屬性,
   or clears the selection on empty space; a long press with two or more bodies under it lists them near to far, and a
   row selects that one. In portrait the editor shows only "請轉成橫向". Every edit is still a command line through the
@@ -58,8 +56,8 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   (each change is `asset_settings`, a re-import like `ludens bake`), 預設 and a bin button (`asset_remove`)."""
 from std.collections import Set
 from editor.a2_layout import (
-    BOARD_W_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO, ROW_DP,
-    SHEET_W_DP, STRIP_COUNT, TARGET_DP, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
+    BOARD_W_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO,
+    SHEET_W_DP, STRIP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
 from editor.bars import ASSET_IMPORT, Bar, BarKind, Press, Tone, asset_id, asset_label, button_box, rail_id, rail_label, tab_icon, tab_id, tab_label, top_label
 from editor.asset_view import AssetPage, angle_line, defaults_line, tris_line
@@ -67,24 +65,19 @@ from editor.assets import STATUS_OK
 from editor.builtin import body_field
 from editor.scene_text import SceneField, scene_asset_rows
 from editor.shelf import asset_kind, check_asset_path, import_extensions
-from editor.command import Standard, StandardGraphs
+from editor.command import Standard
 from editor.sheet_edit import sheet_event_count, sheet_lines
-from editor.graph_view import NONE_TEXT, board_cells, kind_label, next_node_id, node_title, port_label, param_keys, param_value, source_choices, source_text, type_label
-from editor.curve import sample_curve
-from editor.graph import Graph, GraphType
-from editor.curve_view import (
-    AXIS_X, PICK_DP, POINT_DP, PlotView, STEP_COUNT, axis_name, fit_view, nearest, new_point, nudged, page_layout,
-    step_metres, to_plot, to_world,
-)
+from editor.curve_page import CurvePage
+from editor.graph_page import GraphMode, GraphPage
 from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
-from editor.shortcuts import EDITOR_ACTIONS, EditorAction, shortcuts_of, text_key_of
+from editor.shortcuts import EDITOR_ACTIONS, EditorAction, shortcuts_of
 from editor.draft import DRAFT_SUFFIX, Merged, draft_file, draft_payload, lineage_add, lineage_has, merge_scenes, read_draft, read_payload, resolve, text_hash
 from editor.scene_apply import apply_scene_text, merge_scene_text
 from editor.scene_file import scene_text_of
 from editor.hotspot import HeatGroup, HeatReport, heat_report
 from editor.journal import Journal, MAX_MESSAGES
-from editor.json_out import json_bool, json_number, json_rect, json_rects, json_text
+from editor.json_out import fixed, json_bool, json_number, json_rect, json_rects, json_text
 from editor.menus import MENU_W_DP, MORE_H_DP, MORE_W_DP, Menu, body_icon
 from editor.lists import AssetList, EntityList, RowWindow, body_name
 from editor.side_pages import FILTER_COUNT, Visibility, conflicts_json, filter_id, filter_json, filter_label, help_json, problems_json, vis_label
@@ -98,16 +91,14 @@ from editor.checks import (
     IssueTarget, Severity, SceneIssue, error_count, group_issues,
     scene_issues, table_views,
 )
-from game.table import real_text
 from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
 from game.console import CommandSpec, ConsoleLine
 from std.time import perf_counter_ns
 from game.camera_view import View
 from game.draw_item import DrawItem
 from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileRequest, FileResult
-from game.game_input import GameInput, PointerState
+from game.game_input import GameInput
 from game.mode import GameMode
-from game.text import TextWant
 from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
@@ -115,18 +106,11 @@ from ui.draw import Color, DrawList
 from ui.geom import Rect
 from ui.gesture import GestureEvent, GestureKind, GestureRecognizer, TouchPhase
 from editor.icons import DISC, editor_atlas, icon_id, line_image
-from editor.icon_lines import (
-    IC_ADD, IC_CHECK, IC_DELETE, IC_GRAPH, IC_LINK, IC_MINUS, IC_WARN, IC_TYPE,
-)
-from editor.skin import (
-    AMBER, BG, BLUE, INK, MUTED, PRIMARY, RED, SURF, SURF2, SURF3, Skin, TEXT_BODY, TEXT_SMALL,
-    TEXT_TITLE, TEXT_VALUE, axis_ink, button_look, card_look, CORNER_DP, GRID_DP, cell_look,
-    editor_theme, row_look, tool_look,
-)
+from editor.icon_lines import IC_CHECK, IC_WARN
+from editor.skin import BG, INK, SURF, SURF3, Skin, TEXT_BODY, CORNER_DP, editor_theme
 from game.sprite_atlas import SpriteAtlas
-from ui.immediate import EditKey, Look, TextAlign, Ui
+from ui.immediate import Ui
 from ui.sdf_font import FontMetrics
-from ui.scroll import ScrollState
 from ui.scale import UiEnv
 
 comptime STATIC_COLOR = Vec3(0.42, 0.44, 0.48, 0.0)
@@ -144,7 +128,6 @@ comptime DIST_MIN = 1.0
 comptime DIST_MAX = 400.0
 comptime TEXT_DP = TEXT_BODY  # the controls' text size, dp, before the player's text scale
 comptime PANEL_COLOR = SURF
-comptime HEAD_DP = Float32(32)  # a group's heading (`_group`)
 comptime TOAST_FRAMES = 210  # how long the newest message shows over the scene
 
 # step 7: the autosave waits for a pause in the edits (frames of 1/60 s), but at most this long while they go on
@@ -154,30 +137,6 @@ comptime AUTOSAVE_BYTES = 4 * 1024 * 1024 - 64  # the save store's limit for one
 comptime LINE_MAX = 4000  # bytes of one select_many line (the journal takes 4096)
 comptime FIELD_COUNT = 10
 
-
-
-enum GraphMode(Equatable, ImplicitlyCopyable, Writable):
-    """The view of the node graph page."""
-
-    case list  # the node graph page: every node, one row each
-    case node  # one node: its inputs and parameters
-    case kind  # which kind of node to add
-    case source  # which output feeds the input being wired
-    case types  # which graph type the graph is
-
-    def code(self) -> Int:
-        """The number `state()` prints (scripts/editor_web_check.mjs reads it)."""
-        match self:
-            case .list:
-                return 0
-            case .node:
-                return 1
-            case .kind:
-                return 2
-            case .source:
-                return 3
-            case .types:
-                return 4
 
 
 enum Page(Equatable, ImplicitlyCopyable, Writable):
@@ -325,21 +284,7 @@ def field_high(i: Int) -> Float64:
     return 1.0 if i == 6 else 1e30
 
 
-@fieldwise_init
-struct PointerSample(Copyable, ImplicitlyCopyable, Movable):
-    """One state of the finger that drives the controls: a `Ui` frame is built for each (editor_mode `_controls`)."""
-    var x: Float32
-    var y: Float32
-    var down: Bool
-    var cancel: Bool
 
-
-def _is_number(t: String) -> Bool:
-    try:
-        _ = Float64(t)
-        return t.byte_length() > 0
-    except:
-        return False
 
 
 def notice_icon(text: String) -> Int:
@@ -361,7 +306,7 @@ def asset_half_height(i: Int) -> Float64:
 def asset_line(i: Int, x: Float64, y: Float64, z: Float64) -> String:
     """The command that places asset `i` with its center at (x, y, z): until step 6 the strip's assets are these five
     shapes (dynamic 方塊 / 球 / 膠囊 of mass 1, static 平台 and 柱子)."""
-    var at = _fixed(x) + " " + _fixed(y) + " " + _fixed(z)
+    var at = fixed(x) + " " + fixed(y) + " " + fixed(z)
     if i == 1:
         return "add_sphere " + at + " 0.5 1"
     if i == 2:
@@ -401,24 +346,6 @@ def _gesture_name(kind: GestureKind) -> String:
     if kind == GestureKind.double_tap:
         return "double_tap"
     return "?"
-
-
-def _round2(v: Float64) -> Float64:
-    """`v` rounded to two decimals, so repeated 0.1 steps do not pile up float noise (0.30000000000000004)."""
-    return Float64(Int(v * 100.0 + (0.5 if v >= 0 else -0.5))) / 100.0
-
-
-def _port_y(at: Int, count: Int) -> Float32:
-    """Where input `at` of `count` sits on a node card, dp from its top: under the card's title (74 dp high)."""
-    return 47.0 if count == 1 else 36.0 + 34.0 * (Float32(at) + 0.5) / Float32(count)
-
-
-def _fixed(v: Float64) -> String:
-    """`v` with two decimals (the panel's numbers)."""
-    var n = Int(abs(v) * 100.0 + 0.5)
-    var out = ("-" if v < 0 and n > 0 else "") + String(n // 100) + "."
-    var f = n % 100
-    return out + ("0" if f < 10 else "") + String(f)
 
 
 def _turned(v: Vec3, x: Float64, y: Float64, z: Float64, w: Float64) -> Vec3:
@@ -505,10 +432,6 @@ struct EditorMode(GameMode):
     var tab: Tab
     var tool: Tool
     var ui_finger: Int  # the finger driving the controls, -1 = none
-    var ui_mute: Bool  # that finger, or the mouse, closed a menu as it went down: it presses nothing until it lifts
-    var mouse_seen: Bool  # a mouse has moved or pressed on this page
-    var ui_x: Float32
-    var ui_y: Float32
     var popup: Rect  # where the open menu is, w = 0: none is
     var popup_hits: List[Hit]
     var pop: Popup  # what `popup` holds
@@ -564,41 +487,16 @@ struct EditorMode(GameMode):
     var asset_open: String  # the 素材 tab shows this asset's page (its path); empty: the list
     var asset_opens: Int  # goes up each time that page is opened: then it starts at its top
     var asset_page: AssetPage  # that page
-    var curve_sel: Int  # the chosen control point, -1 none
-    var curve_drag: Int  # the point a finger is dragging, -1 none
-    var curve_drag_key: Int  # names the drag so two drags of one point are two undo steps
-    var curve_axis: Int  # the axis - and + move along (AXIS_X ...)
-    var curve_step: Int  # index into the nudge sizes
-    var curve_view: PlotView  # fixed while a finger drags, so the plot does not slide under it
-    var graph_mode: GraphMode
-    var graph_sel: Int  # the node the page is on (GraphMode.node, GraphMode.source), -1 none
-    var graph_port: String  # the input being wired (GraphMode.source)
-    var graph_scroll: ScrollState
-    var graph_rows: List[Rect]  # the rows as last drawn (some may be scrolled out of view)
-    var graph_buttons: List[Rect]  # the bottom buttons and a row's - and + as last drawn
+    var curve: CurvePage  # 路徑
+    var graph: GraphPage  # 節點圖
     var sheet: SheetPage  # 事件表 and 對話: what is up, and what the web page gets of it
-    var view_key: Int  # what `_controls` drew last (`_view`, the tab, an open panel): a change drops the focus and a held finger
     var laid_out: Tuple[Bool, Bool, Bool, Bool, Int, Int]  # what was open when `layout` was made (`_lay_out`)
     var break_seen: Int  # Editor.break_hits when play last froze on a breakpoint
-    var graph_param: String  # the node's number that - and + change
     var entities: EntityList  # 物件
     var assets: AssetList  # 素材
-    var rail_hit: Int  # the tool of its own (`_page_rail`) that the open page has to act on in this `Ui` frame, -1 none
-    var rail_hits: List[String]  # those tapped since the last frame, by id
     var tables: TablePage  # 資料表
     var table_pick_id: Int  # 開啟 .table: the .table request waiting, -1 none
     var schema_pick_id: Int  # then the .schema request
-    var text_typed: List[Int]  # code points committed since the last frame (`text_input`), given to the first `Ui` frame
-    var text_preedit: String  # the IME's composition
-    var text_cursor: Int
-    var text_key: Optional[EditKey]  # the editing key of this frame, given to the first `Ui` frame
-    var text_want_now: TextWant  # what the last frame's focused text field asked of the host
-    var text_draft: String  # a text parameter being typed: nothing is sent to the journal until Enter or the field loses focus
-    var text_draft_key: String  # which one: "<node id> <key>", empty when none
-    var text_rects: List[Rect]  # the text fields as last drawn (a test taps them)
-    var text_row_drawn: Bool  # a text parameter row was drawn this frame: when none was, a draft is sent
-    var curve_dots: List[Rect]  # the control points as drawn, one square each
-    var curve_rects: List[Rect]  # the page as last drawn: add, remove, x, y, z, minus, plus, step, the plot (w = 0: not shown)
     var merge: Merged
     var merge_window: RowWindow  # which conflicts the page has
     var merge_opens: Int  # goes up with each draft
@@ -636,7 +534,6 @@ struct EditorMode(GameMode):
         self.env = UiEnv.default()
         self.ui = Ui(editor_theme())
         self.skin = Skin()
-        self.graph_param = String()
         self.entities = EntityList()
         self.assets = AssetList()
         self.toast = String()
@@ -650,10 +547,6 @@ struct EditorMode(GameMode):
         self.tab = Tab.props
         self.tool = Tool.select
         self.ui_finger = -1
-        self.ui_mute = False
-        self.mouse_seen = False
-        self.ui_x = -1
-        self.ui_y = -1
         self.popup = Rect(0, 0, 0, 0)
         self.popup_hits = List[Hit]()
         self.pop = Popup.closed
@@ -689,37 +582,13 @@ struct EditorMode(GameMode):
         self.saved_target = Vec3(0.0, 0.0, 0.0, 0.0)
         self.saved_sel = List[Int64]()
         self.page = Page.tabs
-        self.curve_sel = -1
-        self.curve_drag = -1
-        self.curve_drag_key = 0
-        self.curve_axis = AXIS_X
-        self.curve_step = 1
-        self.curve_view = PlotView(0, 0, 1)
-        self.curve_rects = List[Rect]()
-        self.curve_dots = List[Rect]()
-        self.graph_mode = GraphMode.list
-        self.graph_sel = -1
-        self.graph_port = String()
-        self.graph_scroll = ScrollState()
-        self.graph_rows = List[Rect]()
-        self.graph_buttons = List[Rect]()
+        self.curve = CurvePage()
+        self.graph = GraphPage()
         self.sheet = SheetPage()
-        self.view_key = -1
         self.break_seen = 0
         self.tables = TablePage()
         self.table_pick_id = -1
         self.schema_pick_id = -1
-        self.rail_hit = -1
-        self.rail_hits = List[String]()
-        self.text_typed = List[Int]()
-        self.text_preedit = String()
-        self.text_cursor = 0
-        self.text_key = None
-        self.text_want_now = TextWant()
-        self.text_draft = String()
-        self.text_draft_key = String()
-        self.text_rects = List[Rect]()
-        self.text_row_drawn = False
         self.seg_ms = List[Float64](length=HEAT_FRAMES * SEG_COUNT, fill=0.0)
         self.seg_at = 0
         self.seg_frames = 0
@@ -764,8 +633,6 @@ struct EditorMode(GameMode):
         self.asset_open = String()
         self.asset_opens = 0
         self.asset_page = AssetPage()
-        self.curve_rects = List[Rect]()
-        self.curve_dots = List[Rect]()
         if self.ed.base_text.byte_length() == 0:  # the scene the editor starts from is the first thing a draft can be merged against
             try:
                 var t = scene_text_of(self.ed)
@@ -940,11 +807,9 @@ struct EditorMode(GameMode):
         if self.page == Page.curve and self.panel_open:
             self.page = Page.tabs
             self.panel_open = False
-            self.curve_drag = -1
             return
         self.panel_open = True
         self.page = Page.curve
-        self.curve_drag = -1
         self.close_popup()
         self._log_click("curve")
 
@@ -956,9 +821,7 @@ struct EditorMode(GameMode):
             return
         self.panel_open = True
         self.page = Page.graph
-        self.graph_mode = GraphMode.list
-        self.graph_sel = -1
-        self.graph_scroll = ScrollState()
+        self.graph.open()
         self.close_popup()
         self._log_click("graph")
 
@@ -1042,8 +905,8 @@ struct EditorMode(GameMode):
         var rec = body_record(self.ed.world, self.clipboard)
         var up = rec.size[0] if rec.kind == BODY_SPHERE else (rec.size[0] + rec.size[1] if rec.kind == BODY_CAPSULE else rec.size[1])
         var p = at[1]
-        self.ed.request("duplicate_body " + String(self.clipboard) + " " + _fixed(Float64(p[0])) + " " +
-                        _fixed(Float64(p[1] + up)) + " " + _fixed(Float64(p[2])))
+        self.ed.request("duplicate_body " + String(self.clipboard) + " " + fixed(Float64(p[0])) + " " +
+                        fixed(Float64(p[1] + up)) + " " + fixed(Float64(p[2])))
         self._log_click("paste " + String(self.clipboard))
 
     def close_popup(mut self):
@@ -1470,16 +1333,6 @@ struct EditorMode(GameMode):
             _ = self.gesture_log.pop(0)
         self.gesture_log.append(text^)
 
-    def text_input(mut self, typed: List[Int], preedit: String, cursor: Int):
-        """Typed text for the panel's text fields (game/text.mojo): kept for the next `Ui` frame."""
-        for cp in typed:
-            self.text_typed.append(cp)
-        self.text_preedit = preedit
-        self.text_cursor = cursor
-
-    def text_want(self) -> TextWant:
-        return self.text_want_now.copy()
-
     def step_input(mut self, mut input: GameInput, frame_dt: Float64) raises:
         var p = input.pointer
         if p.width > 0 and p.height > 0:
@@ -1487,70 +1340,45 @@ struct EditorMode(GameMode):
             self.view_w = Float32(p.width)
             self.view_h = Float32(p.height)
         _ = self._lay_out()
-        var samples = List[PointerSample]()
         if self.layout.portrait:  # only "請轉成橫向": fingers do nothing, and none is held when the phone turns back
             self.gestures = GestureRecognizer()
             self.ui_finger = -1
             self.close_popup()
             self._scrub_end()
-            self.rail_hits.clear()
-            self._controls(PointerSample(-1, -1, False, False))
+            self._controls()
             return
-        if self.text_want_now.wants:
-            self.text_key = text_key_of(input)  # a text field has focus: keys edit it, the shortcuts stand still
-        else:
-            self.run_shortcuts(input)
+        self.run_shortcuts(input)
+        var on_panel = False  # a finger on the panel or a bar came, moved or went
         for e in input.touches:
             if e.id == self.ui_finger:
-                var up = e.phase == TouchPhase.up or e.phase == TouchPhase.cancel
-                samples.append(self._pointer(e.x, e.y, not up, e.phase == TouchPhase.cancel))
-                self.ui_x = e.x
-                self.ui_y = e.y
-                if up:
+                on_panel = True
+                if e.phase == TouchPhase.up or e.phase == TouchPhase.cancel:
                     self.ui_finger = -1
-                    self.ui_mute = False
                 continue
             if e.phase == TouchPhase.down:
-                var closes = self._closes_menu(e.x, e.y)
+                self._close_menu_beside(e.x, e.y)
                 var on = self.layout.hit(e.x, e.y, self.popup)
                 if on == UiHit.panel and self._over_scene(e.x, e.y):
                     on = UiHit.scene
                 if self.ui_finger < 0 and on != UiHit.scene:
-                    self.ui_mute = closes
                     self.ui_finger = e.id
-                    self.ui_x = e.x
-                    self.ui_y = e.y
-                    samples.append(self._pointer(e.x, e.y, True))
+                    on_panel = True
                     continue
             for g in self.gestures.touch(e):
                 self.gesture(g)
         for g in self.gestures.tick(input.touch_ms):
             self.gesture(g)
-        if len(samples) == 0:  # no finger on the controls changed
-            if self.ui_finger < 0:
-                var x = Float32(p.x)
-                var y = Float32(p.y)
-                if p.down and not self.mouse_was_down:
-                    self.ui_mute = self._closes_menu(x, y)
-                elif not p.down and self.mouse_was_down:
-                    self.ui_mute = False
-                self.mouse_was_down = p.down
-                # until a mouse moves its place is (0, 0): with the panel at the left a phone would show what is there lit
-                self.mouse_seen = self.mouse_seen or p.down or p.x != 0 or p.y != 0
-            samples.append(self._resting(p))
-        while len(samples) < len(self.rail_hits):  # each tap on a page's own tools takes a `Ui` frame
-            samples.append(samples[len(samples) - 1])
-        var beside = len(self.ed.requests) > 0 or len(self.rail_hits) > 0  # a button, a key or a finger on the scene asks for something
+        if not on_panel and self.ui_finger < 0:
+            if p.down and not self.mouse_was_down:
+                self._close_menu_beside(Float32(p.x), Float32(p.y))
+            self.mouse_was_down = p.down
         var t0 = perf_counter_ns()
-        for s in samples:
-            self._controls(s)
+        self._controls()
         var t1 = perf_counter_ns()
         if self.ed.playing and self.scrub_to >= 0 and self.scrub_to != self.ed.play_frame:
             self.ed.request("seek " + String(self.scrub_to), self.scrub_key)
         self.scrub_to = -1
         self.journal.run_requests[Standard](self.ed)
-        if beside and not self.scrubbing:  # rows may come, go or move: a finger that waits on one would act on another
-            self.ui.active = -1
         self._play_changed()
         if self.focus_pending:
             self.focus_pending = False
@@ -1574,8 +1402,8 @@ struct EditorMode(GameMode):
             self.phys_at = (self.phys_at + 1) % HEAT_FRAMES
             self.phys_frames = min(self.phys_frames + 1, HEAT_FRAMES)
         var t3 = perf_counter_ns()
-        if self._lay_out():  # this frame opened or closed something: drawn again, or it would show the old page in the old places
-            self._controls(self._resting(p))  # while the bars, which the page reads after it, are the new ones
+        if self._lay_out():  # this frame opened or closed something: drawn again, for the page puts its parts in the new places
+            self._controls()
         self._seg(SEG_UI, t1 - t0 + perf_counter_ns() - t3)
         self._seg(SEG_LINES, t2 - t1)
         self._seg(SEG_PHYSICS, Int(t3 - t2) if ticked else 0)
@@ -1584,23 +1412,17 @@ struct EditorMode(GameMode):
 
     def _view(self) -> Int:
         """Which page is up, and which of its views."""
-        return self.page.code() * 10000 + self.sheet.doc.code() * 1000 + self.sheet.mode.code() * 100 + self.graph_mode.code() * 10 + self.tables.mode.code()
+        return self.page.code() * 10000 + self.sheet.doc.code() * 1000 + self.sheet.mode.code() * 100 + self.graph.mode.code() * 10 + self.tables.mode.code()
 
     def _find_gone(mut self):
         """Turns the page to the view above when what it shows went away (an undo, a line), and to a table that arrived."""
-        var before = self._view()
         if self.page == Page.sheet:
             self.sheet.refresh(self.ed)
         elif self.page == Page.graph:
-            var node = self.graph_mode == GraphMode.node or self.graph_mode == GraphMode.source
-            var typed = self.graph_mode == GraphMode.kind or self.graph_mode == GraphMode.source
-            if (node and self.ed.graph.node_index(self.graph_sel) < 0) or (typed and not self._graph_typed()):
-                self.graph_mode = GraphMode.list
+            self.graph.refresh(self.ed)
         elif self.page == Page.table:
             self.tables.refresh(self.ed)
         self._menu_gone()
-        if self._view() != before:
-            self.rail_hit = -1  # it was for a button of the view that is gone
 
     def _menu_gone(mut self):
         """Closes the menu of a body that went away, and takes such bodies off the list of those at one place."""
@@ -1617,14 +1439,6 @@ struct EditorMode(GameMode):
                 self.popup_hits = left^
                 self.menu_rows = len(self.popup_hits)
                 self._place_menu()
-
-    def _graph_typed(self) -> Bool:
-        """The graph has a type, and it is one that this build knows."""
-        try:
-            _ = StandardGraphs.find(self.ed.graph.type_name)
-            return True
-        except:
-            return False
 
     def _lay_out(mut self) -> Bool:
         """Places everything in the window for what is open now. Returns whether something else was open the last time."""
@@ -1643,22 +1457,10 @@ struct EditorMode(GameMode):
                 self._place_menu()
         return other
 
-    def _closes_menu(mut self, x: Float32, y: Float32) -> Bool:
+    def _close_menu_beside(mut self, x: Float32, y: Float32):
         """Something went down at (x, y): beside an open menu or list it closes that."""
-        if self.popup.w <= 0 or self.popup.contains(x, y):
-            return False
-        self.close_popup()
-        return True
-
-    def _pointer(self, x: Float32, y: Float32, down: Bool, cancel: Bool = False) -> PointerSample:
-        """The finger on the controls, or the mouse, as they see it."""
-        return PointerSample(-1, -1, False, False) if self.ui_mute else PointerSample(x, y, down, cancel)
-
-    def _resting(self, p: PointerState) -> PointerSample:
-        """What is on the controls once this frame's touches are dealt with: the finger that is still held, else the mouse."""
-        if self.ui_finger >= 0:
-            return self._pointer(self.ui_x, self.ui_y, True)
-        return self._pointer(Float32(p.x), Float32(p.y), self.mouse_was_down) if self.mouse_seen else PointerSample(-1, -1, False, False)
+        if self.popup.w > 0 and not self.popup.contains(x, y):
+            self.close_popup()
 
     def _over_scene(self, x: Float32, y: Float32) -> Bool:
         """(x, y) is where the tools are gone while playing: the scene shows there."""
@@ -1730,45 +1532,15 @@ struct EditorMode(GameMode):
                             continue
                         self.ui.list.line(xs[a], ys[a], xs[b], ys[b], (Float32(4) if layer == 0 else Float32(2)) * k, dark if layer == 0 else INK, line_image())
 
-    def _controls(mut self, s: PointerSample) raises:
-        """One `Ui` frame of the controls with the pointer at `s`; what they do goes through `ed.request` like any line."""
-        self.graph_rows = List[Rect]()
-        self.graph_buttons = List[Rect]()
-        self.text_rects = List[Rect]()
-        self.text_row_drawn = False
-        self.curve_rects = List[Rect]()
-        self.curve_dots = List[Rect]()
-        self.rail_hit = -1
+    def _controls(mut self) raises:
+        """Draws what the module draws over the scene; the page draws the rest over it (`page_panel`)."""
         self._find_gone()  # a shortcut or a gesture may have opened a page since `_lay_out`
-        # widget ids are positions in a frame: on another page the id that had focus belongs to another widget, and a text
-        # field there would take the keyboard (and Ctrl+Z) without being touched. So does the id under a finger that was
-        # down before this page was there (a second one led to it): that finger does nothing until it is lifted
-        var at = s
-        var view = (self._view() * 10 + self.tab.code()) * 2 + Int(self.panel_open)
-        if view != self.view_key:
-            self.view_key = view
-            self.ui.focus = -1
-            if self.ui.down or s.down:
-                self.ui_mute = s.down
-                at = PointerSample(-1, -1, False, False)
-        if len(self.rail_hits) > 0:
-            var id = self.rail_hits.pop(0)
-            var own = self._page_rail()
-            for i in range(len(own)):  # none: the tap before it, in the same frame, led to another page
-                if own[i].id == id and own[i].enabled:
-                    self.rail_hit = i
         var lay = self.layout.copy()
         var k = lay.k
         self.skin = Skin(k, self.env.text_scale)
-        self.ui.use_skin(DISC, k, 0)  # a typed field is a cell or a row: square. What has corners says so in its Look
-        self.ui.scroll_slop = 8 * k
+        self.ui.use_skin(DISC, k, 0)
         self.ui.theme.font_size = TEXT_DP * self.skin.t
-        self.ui.compose(self.text_preedit, self.text_cursor)
-        self.ui.begin_frame_typed(at.x, at.y, at.down, self.text_key, self.text_typed)
-        self.text_typed = List[Int]()  # a second `_controls` in the same step must not type it again
-        self.text_key = None
-        if at.cancel:
-            self.ui.cancel_pointer()
+        self.ui.begin_frame(-1, -1, False, None)
         if lay.portrait or lay.width <= 0:
             self.ui.list.fill(Rect(0, 0, lay.width, lay.height), BG)
             self.ui.label(lay.notice, "請轉成橫向")
@@ -1784,11 +1556,7 @@ struct EditorMode(GameMode):
         if lay.panel.w > 0:
             self._panel(lay)
         self._notes(lay)
-        if not self.text_row_drawn and self.text_draft_key.byte_length() > 0:
-            self._commit_text_draft()  # the page was left with a name half typed
         self.ui.end_frame()
-        var tr = self.ui.text_input_rect()
-        self.text_want_now = TextWant(self.ui.wants_text(), tr.x, tr.y, tr.w, tr.h)
         self._keep_overlay()
 
     def _notes(mut self, lay: A2Layout):
@@ -1838,17 +1606,6 @@ struct EditorMode(GameMode):
             return Rect(r.x + cut, r.y, r.w - cut, r.h)
         return Rect(r.x, r.y, r.w - cut, r.h)
 
-    def _head(mut self, lay: A2Layout, title: String, sub: String = String(), buttons: Int = 0, sub_ink: Color = MUTED):
-        """A page's title on the panel's top row, with a muted line under it."""
-        var k = lay.k
-        var r = self._head_title(lay, buttons)
-        if sub.byte_length() == 0:
-            self.ui.text_in(r, title, TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
-            return
-        var y = r.y + (r.h - 44 * k) / 2
-        self.ui.text_in(Rect(r.x, y, r.w, 24 * k), title, TEXT_TITLE * self.skin.t, INK, TextAlign.left, True)
-        self.ui.text_in(Rect(r.x, y + 26 * k, r.w, 18 * k), sub, TEXT_SMALL * self.skin.t, sub_ink)
-
     def _panel_dp(self) -> Float32:
         """How wide the panel is: the pages that show cards or a board take more than the tabs."""
         if self.page == Page.graph:
@@ -1878,7 +1635,7 @@ struct EditorMode(GameMode):
                 out.append(RailItem("page_pause", "暫停", "pause", True))
             return out^
         if self.page == Page.graph:
-            if self.graph_mode == GraphMode.list:
+            if self.graph.mode == GraphMode.list:
                 out.append(RailItem("add_node", "節點", "add", self.ed.graph.type_name.byte_length() > 0))
             return out^
         var dlg = self.sheet.doc == LineDoc.dialogue
@@ -1916,9 +1673,9 @@ struct EditorMode(GameMode):
                 case .seq:
                     return (String("sim"), String("模擬"))
         if self.page == Page.graph:
-            if self.graph_mode == GraphMode.list:
+            if self.graph.mode == GraphMode.list:
                 return (String("scene"), String("場景"))
-            if self.graph_mode == GraphMode.source:
+            if self.graph.mode == GraphMode.source:
                 return (String("node"), String("節點"))
             return (String("graph"), String("節點圖"))
         if self.sheet.mode == SheetMode.list:
@@ -1930,31 +1687,6 @@ struct EditorMode(GameMode):
             return (String("sheet"), String("事件表"))
         return (String("machine"), String("狀態機")) if self.sheet.on_machine() else (String("event"), String("事件"))
 
-    def _wire(mut self, x0: Float32, y0: Float32, x1: Float32, y1: Float32, ink: Color, width: Float32):
-        """A curve from an output (leaving to the right) to an input (entering from the left), with a dot on each."""
-        var k = self.skin.k
-        var bend = max(abs(x1 - x0) * 0.5, 24 * k)
-        var px = x0
-        var py = y0
-        var steps = 14
-        for i in range(1, steps + 1):
-            var t = Float32(i) / Float32(steps)
-            var u = 1 - t
-            var x = u * u * u * x0 + 3 * u * u * t * (x0 + bend) + 3 * u * t * t * (x1 - bend) + t * t * t * x1
-            var y = u * u * u * y0 + 3 * u * u * t * y0 + 3 * u * t * t * y1 + t * t * t * y1
-            self.ui.list.line(px, py, x, y, width, ink, line_image())
-            px = x
-            py = y
-        var d = 9 * k
-        self.ui.list.image(Rect(x0 - d / 2, y0 - d / 2, d, d), DISC, ink)
-        self.ui.list.image(Rect(x1 - d / 2, y1 - d / 2, d, d), DISC, ink)
-
-    def _group(mut self, c: Rect, y: Float32, text: String) -> Float32:
-        """A group's heading at `y`, nearer to its group than to what is above it. Returns where the group starts."""
-        var k = self.skin.k
-        self.ui.text_in(Rect(c.x + 2 * k, y + 8 * k, c.w - 4 * k, 22 * k), text, TEXT_SMALL * self.skin.t, MUTED, TextAlign.left, True)
-        return y + HEAD_DP * k
-
     def _plate(mut self, r: Rect, c: Color):
         """The background of something that stands alone, over the scene or on a page."""
         self.ui.list.round_fill(r, CORNER_DP * self.skin.k, c, DISC)
@@ -1964,25 +1696,14 @@ struct EditorMode(GameMode):
         var h = max(self.skin.k, Float32(1))
         self.ui.list.fill(Rect(r.x, r.y + r.h - h, r.w, h), SURF3)
 
-    def _wide(self, c: Rect) -> Rect:
-        """Where the rows of a list on the page go: `c` out to the panel's edges."""
-        return Rect(c.x - 10 * self.skin.k, c.y, c.w + 20 * self.skin.k, c.h)
-
     def _page(self, lay: A2Layout) -> Rect:
-        """What scrolls on a page: from the line under its top row down to the window's edge, as wide as its rows."""
-        var w = self._wide(lay.content)
+        """What scrolls on a page: from the line under its top row down to the window's edge, out to the panel's edges."""
         var y = lay.close.y + lay.close.h
-        return Rect(w.x, y, w.w, max(lay.height - y, Float32(0)))
+        return Rect(lay.content.x - 10 * lay.k, y, lay.content.w + 20 * lay.k, max(lay.height - y, Float32(0)))
 
     def _under(self, lay: A2Layout) -> Float32:
         """The room to leave after the last row of `_page`, so that it can be scrolled clear of the window's edge."""
         return lay.height - lay.content.y - lay.content.h
-
-    def _row(mut self, r: Rect, label: String, look: Look, enabled: Bool = True) -> Bool:
-        """One row of a list, with the hairline under it."""
-        var hit = self.ui.face(r, label, look, enabled)
-        self._rule(r)
-        return hit
 
     def _keep_overlay(mut self):
         self.drawn = DrawList()
@@ -2046,7 +1767,6 @@ struct EditorMode(GameMode):
 
     def _close(mut self):
         """The panel's close button, and back on a page that nothing leads to."""
-        self.curve_drag = -1
         self.merge = Merged()
         self.merge_take = List[Bool]()
         if self.page != Page.filter:  # which its button in the top row leaves the same way
@@ -2127,13 +1847,6 @@ struct EditorMode(GameMode):
             out.append(close^)
         return out^
 
-    def _leave_field(mut self) raises:
-        """A name half typed goes in first, as when a finger goes down beside its field."""
-        if self.text_draft_key.byte_length() > 0:
-            self._commit_text_draft()
-            self.journal.run_requests[Standard](self.ed)
-        self.ui.focus = -1
-
     def press(mut self, id: String) raises:
         """A tap on the button `id` of a bar, in 物件 or 素材 (`_press_list`), on the page of lines (`sheet_…`, `SheetPage.press`) or of data tables (`table_…`, `_press_table`);
         the page sends it as the line `press <id>`.
@@ -2164,6 +1877,15 @@ struct EditorMode(GameMode):
                 self.journal.run_requests[Standard](self.ed)
                 self._press_table(id)
             return
+        if id.startswith("curve_") or id.startswith("graph_"):
+            if self.panel_open and self.page == (Page.curve if id.startswith("curve_") else Page.graph):
+                self.journal.run_requests[Standard](self.ed)
+                if id == "graph_problems":
+                    self.open_checks()
+                    return
+                self._did(self.curve.press(id, self.ed) if self.page == Page.curve else self.graph.press(id, self.ed))
+                self.journal.run_requests[Standard](self.ed)  # a node that was added is there for its page
+            return
         var found = Optional[Press]()
         var label = String()
         for bar in self.bars():
@@ -2173,7 +1895,6 @@ struct EditorMode(GameMode):
                     label = b.label.copy()
         guard case .some(what) = found else:
             return  # it went away, or was switched off, since the page drew it
-        self._leave_field()
         match what:
             case .tool(i):
                 self._rail(i)
@@ -2184,8 +1905,14 @@ struct EditorMode(GameMode):
                 elif self.page == Page.table:
                     self.journal.run_requests[Standard](self.ed)
                     self._table_back()
-                elif self.page != Page.sheet:
-                    self.rail_hits.append(id.copy())
+                elif self.page == Page.graph:
+                    self.journal.run_requests[Standard](self.ed)
+                    if i > 0:
+                        self._did("graph add_open" if self.graph.add(self.ed) else "")
+                    elif self.graph.back():
+                        self._log_click("graph back")
+                    else:
+                        self._close()
                 elif i == 0 and self.sheet.mode == SheetMode.list:
                     self._close()
                 else:
@@ -2203,6 +1930,11 @@ struct EditorMode(GameMode):
                 self._log_click("tab " + label)
             case .close():
                 self._close()
+
+    def _did(mut self, what: String):
+        """The log of taps, when a tap did something."""
+        if what.byte_length() > 0:
+            self._log_click(what)
 
     def _sheet_did(mut self, what: String):
         """After a tap on the page of lines: the log of taps, and what it has to say over the scene."""
@@ -2481,7 +2213,6 @@ struct EditorMode(GameMode):
         self._menu_gone()
         guard case .some(it) = self.menu().find(id) else:
             return
-        self._leave_field()
         self.journal.run_requests[Standard](self.ed)  # what was asked for before it comes first
         var kind = self.pop
         self.close_popup()
@@ -2549,19 +2280,10 @@ struct EditorMode(GameMode):
         var k = lay.k
         self.ui.list.fill(lay.panel, PANEL_COLOR)
         self._rule(Rect(lay.panel.x, lay.close.y, lay.panel.w, lay.close.h))
-        if self.page == Page.curve:
-            self._curve(lay)
-            return
-        if self.page == Page.graph:
-            self._graph(lay)
-            return
-        if self.page == Page.sheet:
-            return  # the page draws it (editor/web/sheet.mjs)
         if self.page == Page.table:
             self.tables.frame()
         elif self.page == Page.heat:
             self.heat = heat_report(self.ed.world)
-        # the others: the page draws them (`page_panel`)
 
     def _field_ranges(self, mut lo: List[Float64], mut hi: List[Float64]) raises -> Bool:
         """One pass over the selection: every field's range into `lo` and `hi`, and whether a body is static. A friction
@@ -2616,9 +2338,9 @@ struct EditorMode(GameMode):
             case .heat:
                 return self._side_json("heat", "效能", self._heat_json())
             case .curve:
-                return "null"
+                return self._own_json("curve", 2, self.curve.json(self.ed))
             case .graph:
-                return "null"
+                return self._own_json("graph", 1 if self.graph.mode == GraphMode.node else 2, self.graph.json(self.ed))
             case _:
                 pass
         if self.page == Page.table:
@@ -2651,6 +2373,14 @@ struct EditorMode(GameMode):
         """A page of editor/side_pages.mojo: `what` is its rows."""
         return (String('{"is":"') + name + String('","rect":') + json_rect(self._page(self.layout)) + String(',"under":') + String(self._under(self.layout))
                 + String(',"title":') + json_rect(self._head_title(self.layout)) + String(',"name":') + json_text(title) + String(',"list":') + what + "}")
+
+    def _own_json(self, name: String, buttons: Int, what: String) -> String:
+        """節點圖 and 路徑: `buttons`, those beside 關閉, the nearest one first."""
+        var out = String('{"is":"') + name + String('","rect":') + json_rect(self._page(self.layout)) + String(',"under":') + String(self._under(self.layout))
+        out += String(',"title":') + json_rect(self._head_title(self.layout, buttons)) + String(',"buttons":[')
+        for i in range(buttons):
+            out += ("," if i > 0 else "") + json_rect(self._head_button(self.layout, i))
+        return out + String('],"') + name + '":' + what + "}"
 
     def _table_json(mut self) raises -> String:
         """The page of data tables: as the page of lines, but with the four buttons of the grid beside 關閉 (`buttons`: <, >,
@@ -2715,7 +2445,7 @@ struct EditorMode(GameMode):
     def page_line(mut self, line: String) raises:
         """What the page asks for. `press <id>`: a tap on a button or a row (`press`). `view <tab> <first> <rows>`: a list was
         scrolled to rows the page does not have; `search <text>`: what 物件, or the open data table, is to list; both change only what the page gets
-        and are not in the journal. `scrub <frame>`: a finger on the
+        and are not in the journal. `drag <point> <x> <z>`: a finger on 路徑 has that point there. `scrub <frame>`: a finger on the
         timeline is there, `scrub end`: it left (`_scrub`). Else a command line, queued as a tap on a control of the module queues it, one line of
         the journal."""
         if line.startswith("press "):
@@ -2746,6 +2476,9 @@ struct EditorMode(GameMode):
                 self.entities.window.view(first, rows)
             else:
                 self.assets.window.view(first, rows)
+        elif line.startswith("drag "):
+            if self.panel_open and self.page == Page.curve:
+                self.curve.drag(String(line[byte = 5 :]), self.ed)
         elif line == "scrub end":
             self._scrub_end()
         elif line.startswith("scrub "):
@@ -2762,33 +2495,6 @@ struct EditorMode(GameMode):
                 at = m if at == -3 or at == m else -2
         return at
 
-    def _bar(mut self, r: Rect, name: String, value: String, step: String, less: Bool, more: Bool, ink: Color = MUTED) -> Tuple[Int, Rect, Rect, Rect]:
-        """The one - and + of a page, under a line across it: the chosen value's name and number between them, then how much
-        a tap changes it, a cell that goes to the next step (`step` empty: there is only one, and no cell). One row of
-        cells, as the values above it. Returns what was tapped (-1, 1, 2 for the step, 0 nothing) and where -, + and the
-        step are."""
-        var k = self.skin.k
-        var bw = TARGET_DP * k
-        var gap = GRID_DP * k
-        var y = r.y + r.h - bw
-        self._rule(self._wide(Rect(r.x, r.y, r.w, max(k, Float32(1)))))
-        var step_w = 64 * k if step.byte_length() > 0 else Float32(0)
-        var minus = Rect(r.x, y, bw, bw)
-        var plus = Rect(r.x + r.w - bw - (step_w + gap if step_w > 0 else Float32(0)), y, bw, bw)
-        var at = Rect(r.x + r.w - step_w, y, step_w, bw)
-        var mid = Rect(minus.x + bw + gap, y, plus.x - minus.x - bw - 2 * gap, bw)
-        self.ui.list.fill(mid, SURF2)
-        self.ui.text_in(Rect(mid.x, y + 8 * k, mid.w, 16 * k), name, TEXT_SMALL * self.skin.t, ink, TextAlign.center)
-        self.ui.text_in(Rect(mid.x, y + 25 * k, mid.w, 24 * k), value, TEXT_VALUE * self.skin.t, INK, TextAlign.center, True)
-        var way = 0
-        if self.ui.face(minus, "", button_look(self.skin, IC_MINUS, in_grid=True), less):
-            way = -1
-        if self.ui.face(plus, "", button_look(self.skin, IC_ADD, in_grid=True), more):
-            way = 1
-        if step_w > 0 and self.ui.face(at, step, cell_look(self.skin, "步距")):
-            way = 2
-        return (way, minus, plus, at)
-
     def _all_selected(self, bodies: List[Int64]) -> Bool:
         if len(bodies) == 0 or len(bodies) != len(self.ed.selection):
             return False
@@ -2803,8 +2509,8 @@ struct EditorMode(GameMode):
         ms is the physics ms split by contact points (an estimate)."""
         var times = String()
         for i in range(SEG_COUNT):  # a part that took no time is left out
-            var part = _fixed(self.seg_mean(i))
-            if part != _fixed(0):
+            var part = fixed(self.seg_mean(i))
+            if part != fixed(0):
                 times += ("　" if times.byte_length() > 0 else "") + seg_label(i) + " " + part
         var out = '{"times":' + json_text(times + " ms" if times.byte_length() > 0 else times) + ',"count":' + String(self.heat.count) + ',"groups":['
         var physics = self.physics_ms()
@@ -2817,7 +2523,7 @@ struct EditorMode(GameMode):
             if len(g.bodies) > 1:
                 name += " +" + String(len(g.bodies) - 1)
             var ms = physics * Float64(g.points) / Float64(max(self.heat.points, 1))
-            out += ("" if first else ",") + '["' + String(h) + '",' + json_text(name) + "," + String(g.points) + ',"' + _fixed(ms) + '",'
+            out += ("" if first else ",") + '["' + String(h) + '",' + json_text(name) + "," + String(g.points) + ',"' + fixed(ms) + '",'
             out += String(Float64(g.points) / Float64(max(self.heat.groups[0].points, 1))) + (",1]" if self._all_selected(g.bodies) else ",0]")
             first = False
         return out + "]}"
@@ -2832,331 +2538,6 @@ struct EditorMode(GameMode):
                 self.cam_target = self.heat.groups[i].center
                 self._log_click("heat_pick " + String(i))
                 return
-
-    def _graph(mut self, lay: A2Layout) raises:
-        """節點圖: a graph as lists (editor/graph_view.mojo). 列表: one row per node; a node's page: its inputs (a tap lists
-        the outputs that may feed it) and its parameters (- and + for numbers); 節點 lists the kinds of the graph's
-        type. Every tap is one command line (graph_add, graph_wire, graph_disconnect, graph_set, graph_remove,
-        graph_type), so the journal replays it and one undo step takes it back. Nothing needs a drag."""
-        var k = lay.k
-        var g = self.ed.graph.copy()
-        var busy = self.ed.playing
-        var typed = self._graph_typed()
-        var gt = StandardGraphs.find(g.type_name) if typed else GraphType(String("none"))
-        var problems = List[String]()
-        if typed:
-            problems = StandardGraphs.problems(g)
-        var tap = self.rail_hit
-        var mode = self.graph_mode  # a tap changes self.graph_mode: what follows still belongs to this frame's page
-        var title = "節點圖 · " + g.name
-        var head = String()
-        if mode == GraphMode.node:
-            title = node_title(g, self.graph_sel)
-        elif mode == GraphMode.kind:
-            title = "新增節點"
-        elif mode == GraphMode.types:
-            title = "類型"
-        elif mode == GraphMode.source:
-            title = node_title(g, self.graph_sel) + " · " + port_label(self.graph_port)
-        if busy:
-            head = "試玩中"
-        var warn = mode == GraphMode.list and len(problems) > 0
-        var head_btns = (1 if (mode == GraphMode.list and typed) or mode == GraphMode.node else 0) + (1 if warn else 0)
-        self._head(lay, title, head, head_btns, AMBER)
-        var c = lay.content
-        var bh = 56 * k
-        var area = self._page(lay)
-        var row = (ROW_DP + GRID_DP if self.graph_mode == GraphMode.node else ROW_DP) * k  # a node's values are a grid, the rest a list
-        var labels = List[String]()
-        var keys = List[String]()  # what a tap on the row means: a node id, a kind, a type, `src.port`, or `-`
-        if self.graph_mode == GraphMode.list:
-            for n in g.nodes:
-                labels.append(node_title(g, n.id))
-                keys.append(String(n.id))
-        elif self.graph_mode == GraphMode.node:
-            var i = g.node_index(self.graph_sel)
-            var kd = gt.find(g.nodes[i].kind)
-            if kd >= 0:
-                for p in gt.kinds[kd].inputs:
-                    labels.append(port_label(p.name) + "\n" + self._graph_source(g, p.name))
-                    keys.append("in " + p.name)
-            for key in param_keys(g, gt, self.graph_sel):
-                var v = param_value(g, self.graph_sel, key)
-                labels.append(port_label(key) + "\n" + (v if v.byte_length() > 0 else String("未設")))
-                keys.append("param " + key)
-        elif self.graph_mode == GraphMode.kind:
-            for kd in gt.kinds:
-                labels.append(kind_label(kd.name))
-                keys.append(kd.name)
-        elif self.graph_mode == GraphMode.types:
-            for tn in StandardGraphs.names():
-                labels.append(type_label(tn))
-                keys.append(tn)
-        else:
-            labels.append("不接")
-            keys.append(String("-"))
-            for sc in source_choices(g, gt, self.graph_sel, self.graph_port):
-                labels.append(sc.text)
-                keys.append(String(sc.node) + "." + sc.port)
-        if mode == GraphMode.list:
-            if typed:
-                self._graph_board(g, gt, lay)
-        else:
-            var nums = List[String]()  # the node's numeric parameters: one of them is chosen, one - and + change it
-            if mode == GraphMode.node:
-                for key in keys:
-                    if key.startswith("param "):
-                        var pk = String(key[byte=6:])
-                        if not gt.is_text_param(g.nodes[g.node_index(self.graph_sel)].kind, pk) and _is_number(param_value(g, self.graph_sel, pk)):
-                            nums.append(pk)
-                if len(nums) > 0 and not (self.graph_param in nums):
-                    self.graph_param = nums[0].copy()
-            if len(nums) > 0:
-                var br = Rect(c.x, c.y + c.h - 64 * k, c.w, 64 * k)
-                area.h = max(br.y - area.y, Float32(0))
-                var shown = param_value(g, self.graph_sel, self.graph_param)
-                var bar = self._bar(br, port_label(self.graph_param), shown, String(), not busy, not busy)
-                self.graph_buttons.append(bar[1])
-                self.graph_buttons.append(bar[2])
-                var way = bar[0]
-                if way != 0:
-                    var cur = Float64(shown)
-                    self.ed.request("graph_set " + String(self.graph_sel) + " " + self.graph_param + " " + String(_round2(cur + 0.1 * Float64(way))))
-                    self._log_click("graph param " + ("plus" if way > 0 else "minus"))
-            var over = 8 * k if mode == GraphMode.node else Float32(0)
-            var top = self.ui.begin_scroll(area, self.graph_scroll, Float32(len(labels)) * row + over + self._under(lay)) + over
-            for i in range(len(labels)):
-                var r = Rect(c.x if mode == GraphMode.node else area.x, top + Float32(i) * row, c.w if mode == GraphMode.node else area.w, ROW_DP * k)
-                var parts = labels[i].split("\n")
-                if mode == GraphMode.node and keys[i].startswith("param "):
-                    var pk = String(keys[i][byte=6:])
-                    if gt.is_text_param(g.nodes[g.node_index(self.graph_sel)].kind, pk):
-                        self._graph_text_row(g, r, pk, busy, k)
-                        continue
-                    if pk in nums:
-                        self.graph_rows.append(r)
-                        var look = cell_look(self.skin, port_label(pk))
-                        if pk == self.graph_param:
-                            look.edge = BLUE
-                            look.edge_px = 2 * k
-                            look.fill = SURF3
-                        if self.ui.face(r, param_value(g, self.graph_sel, pk), look):
-                            self.graph_param = pk
-                            self._log_click("graph value " + pk)
-                        continue
-                self.graph_rows.append(r)
-                var hit = False
-                if len(parts) == 2:
-                    var look = cell_look(self.skin, String(parts[0]))
-                    hit = self.ui.face(r, String(parts[1]), look, not busy)
-                else:
-                    hit = self._row(r, labels[i], row_look(self.skin, IC_LINK if mode == GraphMode.source else IC_GRAPH), not busy)
-                if hit:
-                    self._graph_tap(keys[i], g)
-            self.ui.end_scroll()
-        # what adds and removes: the rail and the top row
-        var back = lay.rail_buttons[0]
-        if mode == GraphMode.list:
-            var ty = self._head_button(lay, 0) if typed else Rect(c.x, c.y, c.w, bh)
-            self.graph_buttons.append(lay.rail_buttons[1])
-            self.graph_buttons.append(ty)
-            if tap == 1 and typed and not busy:
-                self.graph_mode = GraphMode.kind
-                self.graph_scroll = ScrollState()
-                self._log_click("graph add_open")
-            if self.ui.face(ty, type_label(g.type_name) if typed else "選擇類型", tool_look(self.skin, IC_TYPE) if typed else button_look(self.skin, IC_TYPE, True), not busy):
-                self.graph_mode = GraphMode.types
-                self.graph_scroll = ScrollState()
-                self._log_click("graph type_open")
-            if warn:
-                var pr = self._head_button(lay, 1)
-                self.graph_buttons.append(pr)
-                var look = tool_look(self.skin, IC_WARN)
-                look.ink = AMBER
-                if self.ui.face(pr, "問題 " + String(len(problems)), look, not busy):
-                    self.open_checks()
-                    return
-            if tap == 0:
-                self._close()
-            return
-        self.graph_buttons.append(back)
-        if mode == GraphMode.node:
-            var rm = self._head_button(lay, 0)
-            self.graph_buttons.append(rm)
-            var gone = tool_look(self.skin, IC_DELETE)
-            gone.ink = RED
-            if self.ui.face(rm, "刪除", gone, not busy):
-                self.ed.request("graph_remove " + String(self.graph_sel))
-                self.graph_mode = GraphMode.list
-                self.graph_scroll = ScrollState()
-                self._log_click("graph remove")
-        if tap == 0:
-            self.graph_mode = GraphMode.node if mode == GraphMode.source else GraphMode.list
-            self.graph_scroll = ScrollState()
-            self._log_click("graph back")
-
-    def _graph_source(self, g: Graph, port: String) -> String:
-        """What feeds the chosen node's input, by the node's name."""
-        for e in g.edges:
-            if e.dst == self.graph_sel and e.dst_port == port:
-                return node_title(g, e.src)
-        return "沒接"
-
-    def _port(mut self, x: Float32, y: Float32, ink: Color):
-        """A port that has no wire: a ring on the card's edge."""
-        var k = self.skin.k
-        self.ui.list.image(Rect(x - 5 * k, y - 5 * k, 10 * k, 10 * k), DISC, ink)
-        self.ui.list.image(Rect(x - 3 * k, y - 3 * k, 6 * k, 6 * k), DISC, BG)
-
-    def _graph_board(mut self, g: Graph, gt: GraphType, lay: A2Layout) raises:
-        """The nodes as cards, each right of what feeds it (`board_cells`), with a wire per edge from the source's right edge
-        to the input's dot at the left edge, and a ring on every port without one (amber: an input that needs it); a tap on
-        a card opens the node. `graph_rows` is in the order of the nodes."""
-        var k = self.skin.k
-        var cells = board_cells(g)
-        var rows = 0
-        for q in cells:
-            rows = max(rows, q[1] + 1)
-        var gx = 22 * k
-        var c = lay.content
-        var cw = (c.w - 3 * gx - 12 * k) / 4
-        var ch = 74 * k
-        var pitch = ch + 12 * k
-        var top = self.ui.begin_scroll(self._page(lay), self.graph_scroll, Float32(rows) * pitch + 8 * k + self._under(lay)) + 8 * k
-        var rects = List[Rect]()
-        for q in cells:
-            rects.append(Rect(c.x + 6 * k + Float32(q[0]) * (cw + gx), top + Float32(q[1]) * pitch, cw, ch))
-        for i in range(len(g.nodes)):
-            ref n = g.nodes[i]
-            var r = rects[i]
-            self.graph_rows.append(r)
-            var look = card_look(self.skin, String(), n.id == self.graph_sel)
-            if self.ui.face(r, "", look):
-                self._graph_tap(String(n.id), g)
-            var name = param_value(g, n.id, "name")
-            var small = TEXT_SMALL * self.skin.t
-            self.ui.text_in(Rect(r.x + 12 * k, r.y + 14 * k, r.w - 20 * k, 20 * k), kind_label(n.kind), 13 * self.skin.t, INK, TextAlign.left, True)
-            var sub = name
-            if sub.byte_length() == 0:
-                for key in param_keys(g, gt, n.id):
-                    var v = param_value(g, n.id, key)
-                    if v.byte_length() > 0:
-                        sub = port_label(key) + " " + v
-                        break
-            var kd = gt.find(n.kind)
-            var has_in = kd >= 0 and len(gt.kinds[kd].inputs) > 0
-            # with inputs the value goes to the right, beside the input names
-            self.ui.text_in(Rect(r.x + 12 * k, r.y + 38 * k, r.w - 20 * k, 18 * k), sub, small, BLUE, TextAlign.right if has_in else TextAlign.left)
-            var used = kd >= 0 and len(gt.kinds[kd].outputs) == 0  # the output node feeds nothing by design
-            for e in g.edges:
-                used = used or e.src == n.id
-            if not used:
-                self._port(r.x + r.w, r.y + r.h / 2, MUTED)
-            if kd >= 0:  # each input's name beside the dot its wire ends in
-                var np = len(gt.kinds[kd].inputs)
-                for j in range(np):
-                    var py = r.y + _port_y(j, np) * k
-                    ref p = gt.kinds[kd].inputs[j]
-                    self.ui.text_in(Rect(r.x + 12 * k, py - 9 * k, r.w - 20 * k, 18 * k), port_label(p.name), small, MUTED)
-                    var wired = False
-                    for e in g.edges:
-                        wired = wired or (e.dst == n.id and e.dst_port == p.name)
-                    if not wired:
-                        self._port(r.x, py, AMBER if p.required else MUTED)
-        for e in g.edges:
-            var a = g.node_index(e.src)
-            var d = g.node_index(e.dst)
-            if a < 0 or d < 0:
-                continue
-            var kd = gt.find(g.nodes[d].kind)
-            var at = 0
-            var count = 1
-            if kd >= 0:
-                count = max(len(gt.kinds[kd].inputs), 1)
-                for j in range(len(gt.kinds[kd].inputs)):
-                    if gt.kinds[kd].inputs[j].name == e.dst_port:
-                        at = j
-            var ra = rects[a]
-            var rd = rects[d]
-            self._wire(ra.x + ra.w, ra.y + ra.h / 2, rd.x, rd.y + _port_y(at, count) * k, BLUE, 2 * k)
-        self.ui.end_scroll()
-
-    def _graph_tap(mut self, key: String, g: Graph) raises:
-        """A row of the graph page was tapped: `key` says which (see `_graph`)."""
-        if self.graph_mode == GraphMode.list:
-            self.graph_sel = Int(key)
-            self.graph_mode = GraphMode.node
-            self.graph_scroll = ScrollState()
-            self._log_click("graph node " + key)
-        elif self.graph_mode == GraphMode.node:
-            if key.startswith("in "):
-                self.graph_port = String(key[byte=3:])
-                self.graph_mode = GraphMode.source
-                self.graph_scroll = ScrollState()
-                self._log_click("graph input " + self.graph_port)
-            else:
-                self.ed.request("graph_set " + String(self.graph_sel) + " " + String(key[byte=6:]) + " 0")
-                self._log_click("graph param set")
-        elif self.graph_mode == GraphMode.kind:
-            var id = next_node_id(g)
-            self.ed.request("graph_add " + String(id) + " " + key)
-            self.graph_sel = id
-            self.graph_mode = GraphMode.node
-            self.graph_scroll = ScrollState()
-            self._log_click("graph add " + key)
-        elif self.graph_mode == GraphMode.types:
-            self.ed.request("graph_type " + key)
-            self.graph_mode = GraphMode.list
-            self.graph_scroll = ScrollState()
-            self._log_click("graph type " + key)
-        else:
-            var target = String(self.graph_sel) + "." + self.graph_port
-            if key == "-":
-                if source_text(g, self.graph_sel, self.graph_port) != String(NONE_TEXT):
-                    self.ed.request("graph_disconnect " + target)
-            else:
-                self.ed.request("graph_wire " + key + " " + target)
-            self.graph_mode = GraphMode.node
-            self.graph_scroll = ScrollState()
-            self._log_click("graph wire " + key)
-
-    def _graph_text_row(mut self, g: Graph, r: Rect, key: String, busy: Bool, k: Float32) raises:
-        """A text parameter (the `name` of a clip): the key, then a text field. What is typed stays a draft; Enter, or leaving
-        the field, sends one `graph_set`, so a name is one journal line and one undo step, not one per letter. A space
-        becomes `_`: a value is one word in a `graph_set` line."""
-        var id = "graph " + String(self.graph_sel) + " " + key
-        var cur = param_value(g, self.graph_sel, key)
-        var shown = self.text_draft if self.text_draft_key == id else cur
-        var half = (r.w - 6 * k) * 0.35
-        self.graph_rows.append(Rect(r.x, r.y, half, r.h))
-        self.ui.text_in(Rect(r.x + 2 * self.skin.k, r.y, half, r.h), port_label(key), TEXT_BODY * self.skin.t, MUTED)
-        var field = Rect(r.x + half + 6 * k, r.y, r.w - half - 6 * k, r.h)
-        self.text_rects.append(field)
-        var next = self.ui.text_field(field, shown, not busy)
-        self.text_row_drawn = True
-        var at = next.replace(" ", "_")
-        if at != shown:
-            self.text_draft = at
-            self.text_draft_key = id
-        if self.text_draft_key == id:
-            var elsewhere = self.ui.pressed() and not field.contains(self.ui.mx, self.ui.my)
-            if self.ui.key == EditKey.enter or elsewhere or not self.ui.wants_text():
-                self._commit_text_draft()
-                self.ui.focus = -1  # the field is done: the host's keyboard closes
-
-    def _commit_text_draft(mut self) raises:
-        """Send the text being typed as one command, when it changed and is not empty, and drop the draft. The draft key is
-        `graph <node> <key>` (a `graph_set`)."""
-        if self.text_draft_key.byte_length() > 0:
-            var draft_key = self.text_draft_key.copy()  # the parts below point into it while `self` changes
-            var parts = draft_key.split(" ")
-            if len(parts) == 3 and String(parts[0]) == "graph" and self.text_draft.byte_length() > 0:
-                var cur = param_value(self.ed.graph, Int(String(parts[1])), String(parts[2]))
-                if self.text_draft != cur:
-                    self.ed.request("graph_set " + String(parts[1]) + " " + String(parts[2]) + " " + self.text_draft)
-                    self._log_click("graph text " + String(parts[2]))
-        self.text_draft = String()
-        self.text_draft_key = String()
 
     def _check_refresh(mut self):
         """The scene's problems, redone only when a command changed the scene (an undo step, a redo, a loaded file) or
@@ -3301,115 +2682,6 @@ struct EditorMode(GameMode):
         """On the 事件表 page, open the event or machine whose line play stopped on."""
         if self.page == Page.sheet and self.sheet.doc == LineDoc.sheet and not self.ed.replaying:
             self.sheet.show_line(self.ed.break_line, self.ed)
-
-    def _curve(mut self, lay: A2Layout) raises:
-        """路徑: the control points as a top-down plot (x right, z down) with the spline through them. A finger on a point
-        drags it (one undo step per drag); every move also has buttons: a tap on x, y or z chooses the value the bar
-        changes; 新增點 puts a point after the chosen one, 刪除點 removes it. Geometry: editor/curve_view.mojo."""
-        var k = lay.k
-        var n = len(self.ed.curve)
-        var pg = page_layout(lay.content, k, n == 0)
-        pg.add = self._head_button(lay, 1)
-        pg.remove = self._head_button(lay, 0)
-        if self.curve_sel >= n:
-            self.curve_sel = n - 1
-        if n > 0 and self.curve_sel < 0:
-            self.curve_sel = 0
-        var sel = self.curve_sel
-        var busy = self.ed.playing
-        self._head(lay, "路徑", "試玩中" if busy else String(), 2, AMBER)
-        if pg.fits:
-            var plot = pg.plot
-            self.ui.list.fill(plot, BG)
-            if self.curve_drag < 0:
-                self.curve_view = fit_view(self.ed.curve, plot)
-            if n >= 2:
-                var line = sample_curve(self.ed.curve, 48)
-                var from_ = to_plot(self.curve_view, plot, line[0])
-                for j in range(1, len(line)):
-                    var s = to_plot(self.curve_view, plot, line[j])
-                    self.ui.list.line(from_[0], from_[1], s[0], s[1], 2.5 * k, BLUE, line_image())
-                    from_ = s
-            for i in range(n):
-                var s = to_plot(self.curve_view, plot, self.ed.curve[i])
-                var on = i == sel
-                var h = (POINT_DP if on else Float32(10)) * k / 2
-                self.ui.list.image(Rect(s[0] - h - k, s[1] - h - k, 2 * h + 2 * k, 2 * h + 2 * k), DISC, INK if on else MUTED)
-                self.ui.list.image(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h), DISC, PRIMARY if on else SURF3)
-                self.curve_dots.append(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h))
-                if on:
-                    self.ui.text_in(Rect(s[0] - h, s[1] - h, 2 * h, 2 * h), String(i + 1), TEXT_SMALL * self.skin.t, INK, TextAlign.center, True)
-                    continue
-                var clear = True  # its number goes above it unless another point is that near
-                for j in range(n):
-                    var o = to_plot(self.curve_view, plot, self.ed.curve[j])
-                    clear = clear and (j == i or abs(o[0] - s[0]) > 16 * k or abs(o[1] - s[1]) > 30 * k)
-                if clear:
-                    self.ui.text_in(Rect(s[0] - 12 * k, s[1] - 24 * k, 24 * k, 16 * k), String(i + 1), TEXT_SMALL * self.skin.t, MUTED, TextAlign.center)
-            if n == 0:
-                self.ui.text_in(plot, "沒有點", TEXT_BODY * self.skin.t, MUTED, TextAlign.center)
-            else:
-                self.ui.text_in(Rect(plot.x + 10 * k, plot.y + 6 * k, plot.w, 18 * k), "上視", TEXT_SMALL * self.skin.t, MUTED)
-            var mx = min(max(self.ui.mx, plot.x), plot.x + plot.w)
-            var my = min(max(self.ui.my, plot.y), plot.y + plot.h)
-            if not busy and self.ui.pressed() and plot.contains(self.ui.mx, self.ui.my):
-                var hit = nearest(self.ed.curve, self.curve_view, plot, self.ui.mx, self.ui.my, PICK_DP * k)
-                if hit >= 0:
-                    self.curve_sel = hit
-                    sel = hit
-                    self.curve_drag = hit
-                    self.curve_drag_key += 1
-                    self._log_click("curve_pick " + String(hit))
-            if self.curve_drag >= 0 and self.curve_drag < n and self.ui.down and not busy:
-                var w = to_world(self.curve_view, plot, mx, my)
-                var y = self.ed.curve[self.curve_drag][1]
-                self.ed.request(
-                    "curve_move " + String(self.curve_drag) + " " + String(Float64(w[0])) + " " + String(Float64(y)) + " " + String(Float64(w[1]))
-                    + " drag " + String(self.curve_drag_key),
-                    self.curve_drag_key,
-                )
-            elif not self.ui.down:
-                self.curve_drag = -1
-        if self.ui.face(pg.add, "新增點", tool_look(self.skin, IC_ADD), not busy):
-            var np = new_point(self.ed.curve, sel)
-            self.ed.request("curve_add " + String(Float64(np[1][0])) + " " + String(Float64(np[1][1])) + " " + String(Float64(np[1][2])) + " " + String(np[0]))
-            self.curve_sel = np[0]
-            self._log_click("curve add")
-        var gone = tool_look(self.skin, IC_DELETE)
-        gone.ink = RED
-        if self.ui.face(pg.remove, "刪除點", gone, not busy and sel >= 0):
-            self.ed.request("curve_delete " + String(sel))
-            self.curve_sel = min(sel, n - 2)
-            self._log_click("curve delete")
-        var none = Rect(0, 0, 0, 0)
-        self.curve_rects = [pg.add, pg.remove, none, none, none, none, none, none, pg.plot]
-        if n == 0:
-            return
-        for i in range(3):
-            self.curve_rects[2 + i] = pg.cells[i]
-            var look = cell_look(self.skin, axis_name(i))
-            look.note_ink = axis_ink(i)
-            if i == self.curve_axis:
-                look.edge = BLUE
-                look.edge_px = 2 * k
-                look.fill = SURF3
-            if self.ui.face(pg.cells[i], _fixed(Float64(self.ed.curve[sel][i])), look):
-                self.curve_axis = i
-                self._log_click("curve axis " + axis_name(i))
-        var a = self.curve_axis
-        var step = real_text(Float64(Int(Float64(step_metres(self.curve_step)) * 10 + 0.5)) / 10)
-        var bar = self._bar(pg.bar, axis_name(a), _fixed(Float64(self.ed.curve[sel][a])), step, not busy, not busy, axis_ink(a))
-        self.curve_rects[5] = bar[1]
-        self.curve_rects[6] = bar[2]
-        self.curve_rects[7] = bar[3]
-        var way = bar[0]
-        if way == 2:
-            self.curve_step = (self.curve_step + 1) % STEP_COUNT
-            self._log_click("curve step")
-        elif way != 0:
-            var q = nudged(self.ed.curve[sel], a, Real(way) * step_metres(self.curve_step))
-            self.ed.request("curve_move " + String(sel) + " " + String(Float64(q[0])) + " " + String(Float64(q[1])) + " " + String(Float64(q[2])))
-            self._log_click("curve plus" if way > 0 else "curve minus")
 
     def console_commands(self) -> List[CommandSpec]:
         var out = List[CommandSpec]()
@@ -3597,7 +2869,7 @@ struct EditorMode(GameMode):
         out += String(',"frozen":') + ("true" if self.frozen else "false")
         out += String(',"filter_open":') + ("true" if self.page == Page.filter else "false")
         out += String(',"heat_open":') + ("true" if self.page == Page.heat else "false") + String(',"heat_groups":') + String(self.heat.count)
-        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.tables.mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.tables.order)) + String(',"table_bad":') + String(self.tables.view.bad_cells) + String(',"table_entry":"') + self.tables.entry + String('","table_sim_done":') + String(self.tables.drops.sim.done) + String(',"table_sim_p99":') + String(self.tables.drops.sim.percentile(0.99) if self.tables.drops.sim.finished() else -1) + String(',"table_sim_worst":') + String(self.tables.drops.sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.tables.drops.seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet.mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet.doc.code()) + String(',"state_now_row":') + String(marks[0]) + String(',"state_flash_row":') + String(marks[1]) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self._watch_line()) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"text_wants":') + ("true" if self.text_want_now.wants else "false") + String(',"graph_mode":') + String(self.graph_mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve_sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
+        out += String(',"help_open":') + ("true" if self.page == Page.help else "false") + String(',"merge_open":') + ("true" if self.page == Page.merge else "false") + String(',"graph_open":') + ("true" if self.page == Page.graph else "false") + String(',"sheet_open":') + ("true" if self.page == Page.sheet else "false") + String(',"table_open":') + ("true" if self.page == Page.table else "false") + String(',"check_open":') + ("true" if self.page == Page.check else "false") + String(',"checks":') + String(len(self.check_issues)) + String(',"check_errors":') + String(error_count(self.check_issues)) + String(',"table_mode":') + String(self.tables.mode.code()) + String(',"tables":') + String(len(self.ed.tables)) + String(',"table_listed":') + String(len(self.tables.order)) + String(',"table_bad":') + String(self.tables.view.bad_cells) + String(',"table_entry":"') + self.tables.entry + String('","table_sim_done":') + String(self.tables.drops.sim.done) + String(',"table_sim_p99":') + String(self.tables.drops.sim.percentile(0.99) if self.tables.drops.sim.finished() else -1) + String(',"table_sim_worst":') + String(self.tables.drops.sim.worst_run) + String(',"table_seq_fnv":"') + String(_fnv(self.tables.drops.seq)) + String('"') + String(',"table_pick":') + String(self.table_pick_id if self.table_pick_id >= 0 else self.schema_pick_id) + String(',"sheet_mode":') + String(self.sheet.mode.code()) + String(',"sheet_events":') + String(sheet_event_count(self.ed.sheet_text)) + String(',"sheet_lines":') + String(len(sheet_lines(self.ed.sheet_text))) + String(',"sheet_doc":') + String(self.sheet.doc.code()) + String(',"state_now_row":') + String(marks[0]) + String(',"state_flash_row":') + String(marks[1]) + String(',"break_line":') + String(self.ed.break_line) + String(',"break_frame":') + String(self.ed.break_frame) + String(',"breaks":') + String(len(self.ed.breaks)) + String(',"watch_text":') + json_text(self._watch_line()) + String(',"dialogue_lines":') + String(len(sheet_lines(self.ed.dialogue_text))) + String(',"graph_mode":') + String(self.graph.mode.code()) + String(',"graph_nodes":') + String(len(self.ed.graph.nodes)) + String(',"graph_edges":') + String(len(self.ed.graph.edges)) + String(',"curve_open":') + ("true" if self.page == Page.curve else "false") + String(',"curve_sel":') + String(self.curve.sel) + String(',"curve_points":') + String(len(self.ed.curve)) + String(',"merge_conflicts":') + String(len(self.merge.conflicts))
         out += String(',"edits":') + String(self.ed.edits) + String(',"saved_edits":') + String(self.saved_edits) + String(',"autosaves":') + String(self.autosaves)
         out += String(',"base_bytes":') + String(self.ed.base_text.byte_length()) + String(',"lineage":') + String(len(self.ed.lineage))
         out += String(',"filter":[')
@@ -3653,7 +2925,7 @@ struct EditorMode(GameMode):
         out += String(',"scene":') + json_rect(lay.scene) + String(',"popup":') + json_rect(self.popup)
         out += String(',"timeline":') + json_rect(lay.timeline)
         out += String(',"status":') + json_rect(lay.status)
-        out += String(',"graph_rows":') + json_rects(self.graph_rows) + String(',"graph_buttons":') + json_rects(self.graph_buttons) + String(',"text":') + json_rects(self.text_rects) + String(',"curve":') + json_rects(self.curve_rects) + String(',"curve_dots":') + json_rects(self.curve_dots) + String('}')
+        out += String('}')
         out += String(',"clicks":[')
         for i in range(len(self.clicks)):
             out += ("," if i > 0 else "") + json_text(self.clicks[i])

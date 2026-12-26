@@ -1,5 +1,5 @@
 /* The parts of the editor that the page draws (panel.mjs). Lengths are in dp: --dp is one dp in CSS px, --t one text dp. The
-   rules for corners, gaps and colours are those of editor/skin.mojo, which draws the other pages. */
+   module draws the scene's marks in some of the same colours (editor/skin.mojo). A box that stands alone has corners of 4 dp; what fills a bar, a list or a grid is square. */
 .panel { position: fixed; inset: 0; z-index: 5; pointer-events: none; color: #ecedee; font-family: "Noto Sans TC", "Noto Sans CJK TC", system-ui, sans-serif;
   font-variant-ligatures: none; /* => and -> as they were typed */
   font-size: calc(14 * var(--t)); line-height: 1.3; font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none;
@@ -13,7 +13,7 @@
 .panel .menu, .panel .menu * { pointer-events: auto; }
 .panel svg { flex: none; width: calc(22 * var(--dp)); height: calc(22 * var(--dp)); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .panel .ruler { position: absolute; visibility: hidden; font-size: 16px; white-space: nowrap; }
-/* As the module lights its buttons (Ui.face): 5 % white under a mouse, 14 % while pressed (`held`, panel.mjs). */
+/* Buttons light up: 5 % white under a mouse, 14 % while pressed (`held`, panel.mjs). */
 @media (hover: hover) { .panel button:hover:not(:disabled) { background-image: linear-gradient(#ffffff0d, #ffffff0d); } }
 .panel button.held:not(:disabled) { background-image: linear-gradient(#ffffff24, #ffffff24); }
 
@@ -118,10 +118,10 @@
 .props .list { padding: calc(8 * var(--dp)) calc(10 * var(--dp)) calc(9 * var(--dp)); }
 .props .grid + .grid { margin-top: calc(2 * var(--dp)); }
 .props .acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(6 * var(--dp)); margin: calc(8 * var(--dp)) 0; }
-.props small.x { color: #ff7470; }
-.props .cell.on small.x { color: #ff8480; } /* 4.5:1 on the lighter cell */
-.props small.y { color: #8dd562; }
-.props small.z { color: #6fa8ff; }
+.page small.x { color: #ff7470; }
+.page .cell.on small.x { color: #ff8480; } /* 4.5:1 on the lighter cell */
+.page small.y { color: #8dd562; }
+.page small.z { color: #6fa8ff; }
 .props svg.pin { display: none; position: absolute; top: calc(5 * var(--dp)); right: calc(5 * var(--dp)); width: calc(14 * var(--dp));
   height: calc(14 * var(--dp)); color: #b8bbc1; }
 .props.playing svg.pin { display: block; }
@@ -139,7 +139,7 @@
 .props .use span { position: absolute; right: calc(48 * var(--dp)); font-size: calc(12 * var(--t)); color: #b8bbc1; }
 .props .use i { position: absolute; right: calc(12 * var(--dp)); width: calc(28 * var(--dp)); height: calc(28 * var(--dp));
   border: 1px solid #b8bbc1; }
-.props .bar .step { flex: none; min-width: calc(64 * var(--dp)); }
+.page .bar .step { flex: none; min-width: calc(64 * var(--dp)); }
 
 /* The 物件 and 素材 tabs (lists.mjs, rows.mjs). A row goes from edge to edge. */
 .search, .head.lined, .row > button { box-shadow: inset 0 calc(-1 * var(--dp)) #3a3d44; }
@@ -268,6 +268,42 @@
 .board button.now small { color: #78d690; }
 .page .pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(2 * var(--dp)); align-content: start; padding: calc(8 * var(--dp)) calc(10 * var(--dp)) var(--under); }
 .pick button { padding: 0 calc(6 * var(--dp)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 節點圖 (graph.mjs): .board's cards, with an input's name beside each dot on the left edge. */
+.cards { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(max(74 * var(--dp), 62 * var(--t)), auto); gap: calc(12 * var(--dp)) calc(22 * var(--dp)); padding: calc(8 * var(--dp)) calc(16 * var(--dp)) var(--under); }
+.cards svg { color: #9cc2ff; stroke-width: calc(2 * var(--dp)); overflow: visible; }
+.cards button { display: flex; flex-flow: row wrap; justify-content: flex-start; align-content: center; align-items: center; gap: calc(2 * var(--dp)) calc(4 * var(--dp)); padding: calc(6 * var(--dp)) calc(10 * var(--dp)) calc(6 * var(--dp)) calc(12 * var(--dp)); }
+.cards b { flex: 0 0 100%; font-size: min(15 * var(--t), 76 * var(--dp) / var(--w, 1)); }
+.cards small { max-width: 100%; font-size: min(12 * var(--t), 22 * var(--dp)); margin-left: auto; color: #9cc2ff; } /* on a line of its own where the inputs leave too little */
+.cards .plain small { margin-left: 0; }
+.cards .ins:empty { display: none; } /* no gap beside it */
+.cards button:disabled small { color: rgb(156 194 255 / .6); }
+.cards .ins > span { display: block; font-size: calc(12 * var(--t)); line-height: calc(17 * var(--t)); color: #b8bbc1; }
+.cards .port { position: absolute; left: calc(-5 * var(--dp)); width: calc(10 * var(--dp)); height: calc(10 * var(--dp)); margin-top: calc(8.5 * var(--t) - 5 * var(--dp)); border: calc(2 * var(--dp)) solid #9cc2ff; border-radius: 50%; background: #9cc2ff; }
+.cards .out { left: auto; right: calc(-5 * var(--dp)); top: calc(50% - 5 * var(--dp)); margin: 0; }
+.cards .free .port, .cards .out.free { border-color: #b8bbc1; background: #16171a; }
+.cards .needed .port { border-color: #ffb86b; background: #16171a; }
+.page .warned, .page .warned span { color: #ffb86b; }
+.graph .main { width: calc(100% - 20 * var(--dp)); margin: calc(8 * var(--dp)) calc(10 * var(--dp)); }
+.values { padding: calc(8 * var(--dp)) calc(10 * var(--dp)) var(--under); }
+.values .cell { width: 100%; min-height: max(56 * var(--dp), 36.4 * var(--t) + 4 * var(--dp)); background: #32353a; border: calc(2 * var(--dp)) solid transparent; }
+.values .cell.on { background: #3a3d44; border-color: #9cc2ff; }
+.values .cell + .cell { margin-top: calc(2 * var(--dp)); }
+.values div.cell small { position: absolute; top: calc(50% - 18.2 * var(--t)); pointer-events: none; }
+.values input { position: absolute; inset: calc(-2 * var(--dp)); width: calc(100% + 4 * var(--dp)); height: calc(100% + 4 * var(--dp)); padding: calc(15.6 * var(--t)) calc(12 * var(--dp)) 0; font-size: calc(16 * var(--t)); font-weight: 700; }
+
+/* 路徑 (curve.mjs) */
+.plot { flex: 1; min-height: 0; position: relative; overflow: clip; margin: calc(8 * var(--dp)) calc(10 * var(--dp)) calc(6 * var(--dp)); background: #16171a; touch-action: none; }
+.plot > small { position: absolute; left: calc(10 * var(--dp)); top: calc(6 * var(--dp)); font-size: calc(12 * var(--t)); color: #b8bbc1; }
+.plot .empty { position: absolute; inset: calc(50% - 12 * var(--t)) 0 auto; margin: 0; }
+.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; color: #9cc2ff; pointer-events: none; }
+.plot path { stroke-width: 2.5; }
+.panel .plot button { position: absolute; left: calc(var(--x) * var(--dp)); top: calc(var(--y) * var(--dp)); width: calc(12 * var(--dp)); height: calc(12 * var(--dp)); min-height: 0; margin: calc(-6 * var(--dp)); border: calc(1 * var(--dp)) solid #b8bbc1; border-radius: 50%; background: #3a3d44; pointer-events: none; }
+.plot button span { position: absolute; left: 50%; bottom: calc(11 * var(--dp)); translate: -50%; font-size: calc(12 * var(--t)); line-height: 1.3; color: #b8bbc1; }
+.panel .plot button.on { z-index: 1; display: grid; place-items: center; width: calc(26 * var(--dp)); height: calc(26 * var(--dp)); margin: calc(-13 * var(--dp)); border-color: #ecedee; background: #2f6fd6; }
+.plot button.high span { bottom: auto; top: calc(11 * var(--dp)); }
+.plot button.on span { position: static; translate: none; font-size: min(12 * var(--t), 16 * var(--dp)); font-weight: 700; color: #fff; }
+.curve .grid { flex: none; margin: 0 calc(10 * var(--dp)) calc(7 * var(--dp)); }
 
 /* 資料表 (table.mjs). The columns of the grid are as wide as the page says: a scroll bar beside the rows moves none of them. */
 .page .title .calm { color: #b8bbc1; }

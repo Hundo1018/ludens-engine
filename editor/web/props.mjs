@@ -7,7 +7,7 @@ const FIELDS = 10, MASS = 4, FRICTION = 5, RED = 10, ROUGH = 13, LAYER = 15, VAL
 const AXES = ["x", "y", "z"]; // their names have the colours 3D editors give the axes
 const NO_VALUE = "—"; // the selection's values differ, or it has none
 
-/** `v` with two decimals, rounded as the module's `_fixed` rounds (away from zero at .5). */
+/** `v` with two decimals, rounded as the module's `fixed` (editor/json_out.mojo) rounds (away from zero at .5). */
 function fixed(v) {
   if (v === null) return NO_VALUE; // the module writes infinity and NaN as null
   const n = Math.floor(Math.abs(v) * 100 + 0.5);

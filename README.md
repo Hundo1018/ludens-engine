@@ -543,33 +543,29 @@ frames, no error), `tests/test_unsupported.mjs` 10, `editor-web-check` in Chrome
 hash, and an iPhone user agent without WebGPU shows the page on the first screen with 48 px buttons. Not done: search in the entity list
 (a field for it is not built; see step 10c-0), mouse wheel and right-drag, right-hand modifier keys.
 
-Step 10a, the curve page (#10, #19; `editor/curve_view.mojo`): 更多 > 路徑 opens a whole-panel page for the control points of
+Step 10a, the curve page (#10, #19; `editor/curve_page.mojo`, `editor/web/curve.mjs`): 更多 > 路徑 opens a page for the control points of
 `ed.curve` (the `curve.*` rows of the scene file). A top-down plot (x right, z down, y shown as a number) draws the Catmull-Rom curve through the
 points (`sample_curve`, the engine's own evaluation); a finger on a point drags it (`curve_move ... drag <key>`, one undo step per drag, the key
-is new for each drag). Every move also has a button that needs no drag: a tap on a point or on its x, y or z cell chooses what − and ＋ nudge, the step
-between them goes round 1, 0.5 and 0.1 m, 新增點 inserts after the chosen point (halfway to the next, or 1 m further along the last segment),
-刪除點 removes it. Every button is at least 56 x 56 dp at every density; nothing edits while playing. Not done: tangent handles (the spline has none), the
-other graph editors (material graph, dialogue graph, event sheet: step 10c), the curve as an asset of its own.
+is new for each drag) and keeps its distance from it; a tap only chooses. Every move also has a button that needs no drag: a tap on a point or on its
+x, y or z cell chooses what − and ＋ nudge, the step between them goes round 1, 0.5 and 0.1 m, 新增點 inserts after the chosen point (halfway to the
+next, or 1 m further along the last segment), 刪除點 removes it. Nothing edits while playing. Not done: tangent handles (the spline has none), the
+curve as an asset of its own.
 
-Step 10b, the node graph page (#10, #19; `editor/graph_view.mojo`): 更多 > 節點圖 opens a whole-panel page for the graph
-of the chosen type (`graph_type`; the animation graph declares `clip`, `blend2`, `param` and `output`). The page draws each node as a card right of what
+Step 10b, the node graph page (#10, #19; `editor/graph_page.mojo`, `editor/graph_view.mojo`, `editor/web/graph.mjs`): 更多 > 節點圖 opens a page for the graph
+of the chosen type (`graph_type`; the animation graph declares `clip`, `blend2`, `param` and `output`). The page shows each node as a card right of what
 feeds it, with a wire per edge (`board_cells`), the number of problems (`validate`), which opens the 問題 page, 節點 with a plus, and the graph's
 type. A tap on a card opens the node's page: each input with the node that feeds it, and each parameter; a
 number is changed with − and ＋ (0.1 a step, rounded to 2 decimals), and an unset one is set to 0 by a tap. Choosing an input opens a list of
 the sources that are allowed: the same signal, never a node downstream of this one (`source_choices`), plus 不接. Every change is a command
-(`graph_add`, `graph_wire`, `graph_set`, `graph_remove`), so it is a journal line and one undo step. `graph_wire <src>.<port> <dst>.<port>` is
-new: it replaces the edge into that input as one step and changes nothing if it fails. Every row and button is at least 56 dp tall, the page
-scrolls by a drag, and nothing edits while playing. A text parameter (the `name` of a `clip`) has a text field (step 10c-0). Not done: a wire
-dragged from node to node (an input's source is chosen from a list).
+(`graph_add`, `graph_wire`, `graph_set`, `graph_remove`), so it is a journal line and one undo step. `graph_wire <src>.<port> <dst>.<port>`
+replaces the edge into that input as one step and changes nothing if it fails. Nothing edits while playing. A text parameter (the `name` of a
+`clip`) has a text field, sent as one `graph_set` when Enter is pressed, another place is tapped or the page is left; a space becomes `_`, as a
+value is one word of a line. Not done: a wire dragged from node to node (an input's source is chosen from a list).
 
-Step 10c-0, typed text for the panel (#10, #8; `game/text.mojo`, `app/game_text.mojo`): `GameMode.text_input(typed, preedit, cursor)` gives a game the code
+Step 10c-0, typed text for a game (#10, #8; `game/text.mojo`, `app/game_text.mojo`): `GameMode.text_input(typed, preedit, cursor)` gives a game the code
 points the system keyboard or an IME committed and the composition since the last frame, and `GameMode.text_want()` says whether a text field has focus and
 where its caret is; the shell opens, moves and closes its text input to match (`OsTextInput`, the hidden `<textarea>` on the web), and calls the
-imports only when the answer changed. The editor feeds both to `Ui.begin_frame_typed`, and while a field has focus the shortcuts stand still and
-Backspace, Delete, the arrows, Home, End and Enter edit it (`text_key_of`; `Home` and `End` joined the key names of `game/action_map.mojo`). A text
-parameter keeps what is typed as a draft and sends one `graph_set` when Enter is pressed, another place is tapped or the page is left, so a name is one
-journal line and one undo step, not one per letter; a space becomes `_`, as a value is one word of a line. Not done: search in the entity list (the
-first place that wants a field of its own), and an on-screen keyboard that pushes the page up (`Ui.set_keyboard` exists; the editor does not call it).
+imports only when the answer changed. A game feeds both to `Ui.begin_frame_typed`. The editor's own fields are the page's.
 
 Step 10c-1, the event sheet page (#10, #24; `editor/sheet_edit.mojo`, `editor/builtin_sheet.mojo`): 更多 > 事件表 opens a
 whole-panel page for the scene's event sheet (`game/eventsheet.mojo`). The list has one row per event, its
@@ -677,22 +673,21 @@ event breakpoint stops every 10 frames as the plain run; 1000 events with 100 br
 and an `event` header hit at ticks 61 and 129 on native and wasm64). Not done: the node graph lit while it runs: graphs are
 data the editor edits and checks, and nothing runs one during play yet.
 
-The look (#10): every page is drawn after the A2 design at 844×390. `editor/skin.mojo` holds its colours and sizes,
-`editor/icons.mojo` its 83 icons (`assets/icon/editor_icons.json`; `scripts/assets/make_editor_icons.py` writes them for the
-module and, as `editor/web/icons.mjs`, for the page), and
+The look (#10): every page is drawn after the A2 design at 844×390. `editor/web/panel.css` holds its colours and sizes
+(`editor/skin.mojo` the few of what the module draws over the scene), `editor/web/icons.mjs` its 83 icons
+(`assets/icon/editor_icons.json`; `scripts/assets/make_editor_icons.py` writes them), and
 `ui/` got what it lacked: rounded rectangles, buttons with an icon, a label and a note (`Ui.face`), one line of text cut
 with …, smooth lines at any angle, and layers, so a menu covers the text under it. Corners have one radius, 4 dp, and
 only a box that stands alone has them (a button that does one thing, a menu, a node); what fills a bar, a list or a grid
-is square, the cells of values and their − / ＋ too (`editor/skin.mojo`; `corners_module` in `tests/editor_layout.mojo`
-counts them on 24 pages). What is chosen is a grey band with light blue text; solid blue is 試玩 or a page's main button.
+is square, the cells of values and their − / ＋ too (`scripts/editor_panel_check.mjs` looks at
+every page). What is chosen is a grey band with light blue text; solid blue is 試玩 or a page's main button.
 A page with numbers has one pair of − / ＋ at its foot, and its values are cells: a tap on a cell chooses what the pair
 changes. Event sheet and dialogue lines read as sentences (`editor/sheet_words.mojo`), and a line's page edits its parts
 one by one (`editor/line_fields.mojo`), staying open between edits; a line nobody understands is shown as it is.
 `scripts/editor_look.mjs` walks the pages of `scripts/editor_tour.txt` in headless Chrome on the hall of
 `scripts/editor_hall.py` (413 bodies, 20 materials) and takes a picture of each.
 
-The bars of buttons and the panel's tabs (屬性, 物件, 素材) are HTML over the canvas (`editor/web/`), and the other panels
-follow; that and `?scenefile=` are in [docs/editor-web.md](docs/editor-web.md).
+The bars of buttons, the panel with all its pages and the menus are HTML over the canvas (`editor/web/`); that and `?scenefile=` are in [docs/editor-web.md](docs/editor-web.md).
 
 ## Build and run
 

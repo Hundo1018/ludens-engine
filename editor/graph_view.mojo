@@ -1,10 +1,6 @@
-"""The node graph page's data (plan step 10b, ludens-engine #20): what a phone shows of a `Graph` without wires to drag.
-
-A graph on a phone is a list, not a canvas: one row per node (`node_label`), a node's page lists its input ports with
-what feeds each (`source_text`) and its parameters, and tapping an input lists every output that may feed it
-(`source_choices`: the signal types match and no cycle would form). Everything a finger does is one command line
-(`graph_add`, `graph_wire`, `graph_disconnect`, `graph_set`, `graph_remove`, `graph_type`), so the journal replays it
-and one undo step takes it back. Nothing here draws or touches the editor; tests/editor_graph_view.mojo checks it alone.
+"""The node graph page's data (plan step 10b, ludens-engine #20): the words for a `Graph`'s nodes, inputs and parameters, where its
+cards go, and the outputs that may feed an input (`source_choices`: the signal types match and no cycle would form).
+Nothing here draws or touches the editor; tests/editor_graph_view.mojo checks it alone.
 """
 from editor.graph import Graph, GraphType
 
@@ -26,23 +22,6 @@ def source_text(g: Graph, id: Int, port: String) -> String:
         if e.dst == id and e.dst_port == port:
             return String(e.src) + "." + e.src_port
     return String(NONE_TEXT)
-
-
-def node_label(g: Graph, t: GraphType, id: Int) -> String:
-    """`3 blend2 ← 1.out 2.out`: the node's id and kind, then the source of each input in port order. An unknown kind or
-    an unconnected input shows as it is (`NONE_TEXT`), so a problem is visible in the list."""
-    var i = g.node_index(id)
-    if i < 0:
-        return String()
-    var out = String(id) + " " + g.nodes[i].kind
-    var k = t.find(g.nodes[i].kind)
-    if k < 0:
-        return out + " (?)"
-    var first = True
-    for p in t.kinds[k].inputs:
-        out += (" ← " if first else " ") + source_text(g, id, p.name)
-        first = False
-    return out
 
 
 def reaches(g: Graph, from_id: Int, to_id: Int) -> Bool:
@@ -73,7 +52,6 @@ def reaches(g: Graph, from_id: Int, to_id: Int) -> Bool:
 struct Source(Copyable, Movable):
     var node: Int
     var port: String
-    var text: String  # `3 clip.out`, what the row says
 
 
 def source_choices(g: Graph, t: GraphType, id: Int, port: String) -> List[Source]:
@@ -113,7 +91,7 @@ def source_choices(g: Graph, t: GraphType, id: Int, port: String) -> List[Source
             continue
         for o in t.kinds[sk].outputs:
             if o.signal == signal:
-                out.append(Source(sid, o.name, String(sid) + " " + g.nodes[si].kind + "." + o.name))
+                out.append(Source(sid, o.name))
     return out^
 
 
@@ -177,13 +155,26 @@ def port_label(port: String) -> String:
     return port
 
 
-def node_title(g: Graph, id: Int) -> String:
-    """`動畫片段 run`: the kind, and the node's name parameter when it has one."""
+def node_number(g: Graph, id: Int) -> String:
+    """` #3` for a node that reads the same as another one, by its kind and its name; else nothing."""
     var i = g.node_index(id)
     if i < 0:
         return String()
     var name = param_value(g, id, "name")
-    return kind_label(g.nodes[i].kind) + ("" if name.byte_length() == 0 else " " + name)
+    for n in g.nodes:
+        if n.id != id and n.kind == g.nodes[i].kind and param_value(g, n.id, "name") == name:
+            return " #" + String(id)
+    return String()
+
+
+def node_title(g: Graph, id: Int) -> String:
+    """`動畫片段 run`, what every page calls the node: the kind, the node's name parameter when it has one, and its number when
+    another node reads the same."""
+    var i = g.node_index(id)
+    if i < 0:
+        return String()
+    var name = param_value(g, id, "name")
+    return kind_label(g.nodes[i].kind) + ("" if name.byte_length() == 0 else " " + name) + node_number(g, id)
 
 
 def board_cells(g: Graph) -> List[Tuple[Int, Int]]:
@@ -218,16 +209,13 @@ def board_cells(g: Graph) -> List[Tuple[Int, Int]]:
 
 
 def problem_words(g: Graph, msg: String) -> String:
-    """`node 3: required input `a` has no edge`, as the pages say it: the node by its kind and name, or by its number
-    where it has no name (two blends would read the same). A message this does not know stays as it is."""
+    """`node 3: required input `a` has no edge`, as the pages say it: the node by its title. A message this does not know stays as it is."""
     if not msg.startswith("node ") or ": " not in msg:
         return msg
     var who = String()
     try:
         var id = Int(String(msg[byte = 5 : msg.find(": ").or_else(-1)]))
         who = node_title(g, id)
-        if param_value(g, id, "name").byte_length() == 0:
-            who += " #" + String(id)
     except:
         return msg
     var rest = String(msg[byte = msg.find(": ").or_else(-1) + 2 :])
