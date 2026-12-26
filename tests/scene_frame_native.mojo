@@ -100,7 +100,7 @@ def _capture_hash(device: Device, mut cap: FrameCapture, target: Texture) raises
     for y in range(Int(H)):
         for x in range(Int(W)):
             for c in range(4):
-                h = (h ^ UInt64(px[unsafe_offset=y * pitch + x * 4 + c])) * UInt64(0x100000001B3)
+                h = (h ^ UInt64(px.unsafe_offset(y * pitch + x * 4 + c)[])) * UInt64(0x100000001B3)
     cap.unmap()
     return h
 
@@ -114,7 +114,7 @@ def _capture_pixels(device: Device, mut cap: FrameCapture, target: Texture) rais
     var out = List[UInt8]()
     for y in range(Int(H)):
         for x in range(Int(W) * 4):
-            out.append(px[unsafe_offset=y * pitch + x])
+            out.append(px.unsafe_offset(y * pitch + x)[])
     cap.unmap()
     return out^
 
@@ -455,10 +455,10 @@ def main() raises:
                     var o = y * pitch + x * 4
                     var t = ((y // TILE) * tx + x // TILE) * 3
                     for c in range(4):
-                        hash = (hash ^ UInt64(px[unsafe_offset=o + c])) * UInt64(0x100000001B3)
-                        full.append(px[unsafe_offset=o + c])
+                        hash = (hash ^ UInt64(px.unsafe_offset(o + c)[])) * UInt64(0x100000001B3)
+                        full.append(px.unsafe_offset(o + c)[])
                     for c in range(3):
-                        sums[t + c] += Int(px[unsafe_offset=o + c])
+                        sums[t + c] += Int(px.unsafe_offset(o + c)[])
             if dump.byte_length() > 0:
                 with open(dump, "w") as f:
                     f.write_bytes(full)
@@ -468,7 +468,7 @@ def main() raises:
                 for x in range(Int(W)):
                     var o = y * pitch + x * 4
                     var q = (y * Int(W) + x) * 4
-                    if px[unsafe_offset=o] != full[q] or px[unsafe_offset=o + 1] != full[q + 1] or px[unsafe_offset=o + 2] != full[q + 2]:
+                    if px.unsafe_offset(o)[] != full[q] or px.unsafe_offset(o + 1)[] != full[q + 1] or px.unsafe_offset(o + 2)[] != full[q + 2]:
                         changed += 1
             print(names[k], "changes", changed, "of", Int(W) * Int(H), "pixels")
             s.check(changed > 500, names[k] + ": the option is visible in the reference frame (more than 500 pixels change)")

@@ -70,7 +70,7 @@ def _bytes(ptr: UInt64, n: UInt64) -> List[UInt8]:
     var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     var out = List[UInt8](capacity=Int(n))
     for i in range(Int(n)):
-        out.append(p[unsafe_offset=i])
+        out.append(p.unsafe_offset(i)[])
     return out^
 
 
@@ -81,7 +81,7 @@ def audio_stream_parity_run(flac_ptr: UInt64, flac_len: UInt64, mp3_ptr: UInt64,
         var v = stream_parity_values(_bytes(flac_ptr, flac_len), _bytes(mp3_ptr, mp3_len))
         var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(STREAM_PARITY_VALUES):
-            out[unsafe_offset=i] = v[i]
+            out.unsafe_offset(i)[] = v[i]
         return 0
     except e:
         print("audio_stream_parity_run:", e)

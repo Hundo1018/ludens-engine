@@ -97,7 +97,7 @@ def hs_save_impl(h: UInt64, buf: UInt64, cap: UInt64) -> Int64:
             return -Int64(len(blob))
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         for i in range(len(blob)):
-            p[unsafe_offset=i] = blob[i]
+            p.unsafe_offset(i)[] = blob[i]
         return Int64(len(blob))
     except e:
         print("hs_save:", e)
@@ -110,7 +110,7 @@ def hs_load_impl(h: UInt64, buf: UInt64, n: UInt64) -> Int32:
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         var blob = List[UInt8](capacity=Int(n))
         for i in range(Int(n)):
-            blob.append(p[unsafe_offset=i])
+            blob.append(p.unsafe_offset(i)[])
         transfer_load(game(h)[].w, blob, registered())
         return 0
     except e:

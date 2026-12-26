@@ -178,7 +178,7 @@ struct Gallery(Movable):
         var out = List[UInt8]()
         for y in range(Int(H)):
             for x in range(Int(W) * 4):
-                out.append(px[unsafe_offset=y * pitch + x])
+                out.append(px.unsafe_offset(y * pitch + x)[])
         self.cap.unmap()
         var tw = Int(W) // 16
         var th = Int(H) // 9

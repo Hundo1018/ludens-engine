@@ -205,7 +205,7 @@ struct EnvProbe(Movable):
         var out = List[UInt8]()
         for y in range(ENV_SIZE):
             for x in range(ENV_SIZE * 4):
-                out.append(p[unsafe_offset=y * pitch + x])
+                out.append(p.unsafe_offset(y * pitch + x)[])
         self.capture.unmap()
         self.pixels[face] = out^
 

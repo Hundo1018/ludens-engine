@@ -37,8 +37,8 @@ def phys_profile_run(n: Int32, ticks: Int32, iters: Int32, substeps: Int32, warm
             w.physics_tick()
         var t1 = perf_counter_ns()
         var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[unsafe_offset=0] = UInt64(t1 - t0) // UInt64(ticks)
-        out[unsafe_offset=1] = w.hash()
+        out.unsafe_offset(0)[] = UInt64(t1 - t0) // UInt64(ticks)
+        out.unsafe_offset(1)[] = w.hash()
         return 0
     except e:
         print("phys_profile_run:", e)

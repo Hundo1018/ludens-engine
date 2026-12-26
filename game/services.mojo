@@ -116,11 +116,11 @@ struct ServiceResult(Copyable, Movable):
     def from_packet(buf: UInt64, n: Int) -> ServiceResult:
         """The packet of length `n` at `buf` (`[kind u8][id u32 LE][status u8][payload]`)."""
         var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
-        var id = Int(p[unsafe_offset=1]) | (Int(p[unsafe_offset=2]) << 8) | (Int(p[unsafe_offset=3]) << 16) | (Int(p[unsafe_offset=4]) << 24)
+        var id = Int(p.unsafe_offset(1)[]) | (Int(p.unsafe_offset(2)[]) << 8) | (Int(p.unsafe_offset(3)[]) << 16) | (Int(p.unsafe_offset(4)[]) << 24)
         var data = List[UInt8](capacity=max(n - PACKET_HEADER, 0))
         for i in range(PACKET_HEADER, n):
-            data.append(p[unsafe_offset=i])
-        return ServiceResult(Int(p[unsafe_offset=0]), id, Int(p[unsafe_offset=5]), data^)
+            data.append(p.unsafe_offset(i)[])
+        return ServiceResult(Int(p.unsafe_offset(0)[]), id, Int(p.unsafe_offset(5)[]), data^)
 
     def service(self) -> Optional[Service]:
         return kind_service(self.kind)

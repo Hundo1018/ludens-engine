@@ -45,9 +45,9 @@ def main() raises:
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     var pitch = Int(padded_row_pitch(W))
     var off = (Int(H) // 2) * pitch + (Int(W) // 2) * 4
-    var r = Int(px[unsafe_offset=off])
-    var g = Int(px[unsafe_offset=off + 1])
-    var b = Int(px[unsafe_offset=off + 2])
+    var r = Int(px.unsafe_offset(off)[])
+    var g = Int(px.unsafe_offset(off + 1)[])
+    var b = Int(px.unsafe_offset(off + 2)[])
     cap.unmap()
     _ = target.handle().raw  # keep the texture alive until the readback has finished
     print("C3 centre rgb", r, g, b, "expected about 119 18 18")

@@ -48,9 +48,9 @@ def main() raises:
         var ptr = req.take()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         var off = (Int(H) // 2) * pitch + (Int(W) // 2) * 4
-        var r = Float64(px[unsafe_offset=off])
-        var g = Float64(px[unsafe_offset=off + 1])
-        var b = Float64(px[unsafe_offset=off + 2])
+        var r = Float64(px.unsafe_offset(off)[])
+        var g = Float64(px.unsafe_offset(off + 1)[])
+        var b = Float64(px.unsafe_offset(off + 2)[])
         cap.unmap()
         var want = expect[mode - 1].copy()
         var worst = max(abs(r - want[0]), max(abs(g - want[1]), abs(b - want[2])))

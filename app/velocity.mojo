@@ -103,23 +103,23 @@ def _build(device: Device, shader: ShaderModule, layout: PipelineLayout, color_f
     var fs_name = String("fs_main")
     var label_name = String("velocity_pipeline")
     var a0 = raw_alloc[WGPUVertexAttribute](1)
-    a0[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
+    a0.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
     var vb = raw_alloc[WGPUVertexBufferLayout](1)
-    vb[unsafe_offset=0] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
+    vb.unsafe_offset(0)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
     var vertex_state = WGPUVertexState(
         None, shader.handle().raw, str_to_sv(vs_name), UInt(0), None, UInt(1), vb,
     )
     var target_p = raw_alloc[WGPUColorTargetState](1)
-    target_p[unsafe_offset=0] = WGPUColorTargetState(None, color_format, None, UInt64(0xF))
+    target_p.unsafe_offset(0)[] = WGPUColorTargetState(None, color_format, None, UInt64(0xF))
     var fragment_p = raw_alloc[WGPUFragmentState](1)
-    fragment_p[unsafe_offset=0] = WGPUFragmentState(
+    fragment_p.unsafe_offset(0)[] = WGPUFragmentState(
         None, shader.handle().raw, str_to_sv(fs_name), UInt(0), None, UInt(1), target_p,
     )
     var primitive = WGPUPrimitiveState(None, 4, UInt32(0), UInt32(1), UInt32(0), UInt32(0))
     var multisample = WGPUMultisampleState(None, UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
-    dp[unsafe_offset=0] = WGPUDepthStencilState(
+    dp.unsafe_offset(0)[] = WGPUDepthStencilState(
         None, depth_format, UInt32(1), UInt32(4), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )

@@ -26,7 +26,7 @@ def _str(ptr: UInt64, n: Int) -> String:
     var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
     var out = String()
     for i in range(n):
-        out += chr(Int(p[unsafe_offset=i]))
+        out += chr(Int(p.unsafe_offset(i)[]))
     return out^
 
 

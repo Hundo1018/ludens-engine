@@ -107,12 +107,12 @@ def u32_bytes(v: Int) -> List[UInt8]:
 def write_f32(addr: UInt64, index: Int, v: Float32):
     """Write one f32 at `addr + 4 * index` (little endian, the host's layout)."""
     var p = Pointer[Float32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(addr))
-    p[unsafe_offset=index] = v
+    p.unsafe_offset(index)[] = v
 
 
 def read_f32(addr: UInt64, index: Int) -> Float32:
     var p = Pointer[Float32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(addr))
-    return p[unsafe_offset=index]
+    return p.unsafe_offset(index)[]
 
 
 struct PermissionGate(Movable):

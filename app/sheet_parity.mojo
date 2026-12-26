@@ -59,15 +59,15 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
             ev_tick = t
         for _ in range(w.ticks_due(1.0 / 60.0)):
             w.physics_tick()
-    res[unsafe_offset=0] = w.hash()
-    res[unsafe_offset=1] = UInt64(sheet.get("kicks"))
-    res[unsafe_offset=2] = UInt64(sheet.get("fell"))
-    res[unsafe_offset=3] = UInt64(sheet.cut)
+    res.unsafe_offset(0)[] = w.hash()
+    res.unsafe_offset(1)[] = UInt64(sheet.get("kicks"))
+    res.unsafe_offset(2)[] = UInt64(sheet.get("fell"))
+    res.unsafe_offset(3)[] = UInt64(sheet.cut)
     var m = sheet.machine("mood").value()
-    res[unsafe_offset=4] = UInt64(sheet.machines[m].current)
-    res[unsafe_offset=5] = UInt64(sheet.machines[m].changed_tick)
-    res[unsafe_offset=6] = UInt64(go_tick + 1)  # 0 = never
-    res[unsafe_offset=7] = UInt64(ev_tick + 1)
+    res.unsafe_offset(4)[] = UInt64(sheet.machines[m].current)
+    res.unsafe_offset(5)[] = UInt64(sheet.machines[m].changed_tick)
+    res.unsafe_offset(6)[] = UInt64(go_tick + 1)  # 0 = never
+    res.unsafe_offset(7)[] = UInt64(ev_tick + 1)
 
 
 @export

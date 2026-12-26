@@ -118,7 +118,7 @@ def bake_probes[P: RenderPass, F: PostEffect, A: AuxTarget](
             var face = List[UInt8]()
             for y in range(BAKE_FACE):
                 for x in range(BAKE_FACE * 4):
-                    face.append(px[unsafe_offset=y * pitch + x])
+                    face.append(px.unsafe_offset(y * pitch + x)[])
             cap.unmap()
             faces.append(face^)
         var env = cube_environment(faces, BAKE_FACE, linear)

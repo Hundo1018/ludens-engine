@@ -28,7 +28,7 @@ def main() raises:
     var out = List[UInt8](capacity=Int(WIDTH) * Int(HEIGHT) * 4)
     for y in range(Int(HEIGHT)):
         for x in range(Int(WIDTH) * 4):
-            out.append(src[unsafe_offset=y * pitch + x])
+            out.append(src.unsafe_offset(y * pitch + x)[])
     reference.release()
     with open(path, "w") as f:
         f.write_bytes(out)

@@ -206,7 +206,7 @@ struct RtJob(Movable):
         var f = Pointer[Float32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(raw))
         var out = List[Float32]()
         for i in range(self.n_rays * 4):
-            out.append(f[unsafe_offset=i])
+            out.append(f.unsafe_offset(i)[])
         self.readback.unmap()
         return out^
 

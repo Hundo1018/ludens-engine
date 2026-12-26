@@ -23,7 +23,7 @@ def main() raises:
     var out = List[UInt8](capacity=Int(SPRITE_FRAME_W) * Int(SPRITE_FRAME_H) * 4)
     for y in range(Int(SPRITE_FRAME_H)):
         for x in range(Int(SPRITE_FRAME_W) * 4):
-            out.append(src[unsafe_offset=y * pitch + x])
+            out.append(src.unsafe_offset(y * pitch + x)[])
     reference.release()
     with open(path, "w") as f:
         f.write_bytes(out)

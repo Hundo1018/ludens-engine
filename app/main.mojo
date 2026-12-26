@@ -552,7 +552,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var dst = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         var bytes = self.export_file.as_bytes()
         for i in range(n):
-            dst[unsafe_offset=i] = bytes[i]
+            dst.unsafe_offset(i)[] = bytes[i]
         self.export_file = String()
         return Int32(n)
 
@@ -1246,7 +1246,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             return Int32(-n)
         var dst = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(n):
-            dst[unsafe_offset=i] = self.photo_png[i]
+            dst.unsafe_offset(i)[] = self.photo_png[i]
         self.photo_png = List[UInt8]()
         return Int32(n)
 
@@ -1579,7 +1579,7 @@ def app_audio_render(app: UInt64, dst_ptr: UInt64, frames: UInt32) abi("C") -> I
         var t0 = now_ns()
         a[].sim.render_audio(Int(frames))
         for i in range(Int(frames) * 2):
-            dst[unsafe_offset=i] = a[].sim.pcm[i]
+            dst.unsafe_offset(i)[] = a[].sim.pcm[i]
         a[].stats.add_audio(Int64(now_ns() - t0))
         return 0
     except e:
@@ -1977,7 +1977,7 @@ def app_load_font(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
         var bytes = List[UInt8](length=Int(length), fill=0)
         var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         for i in range(Int(length)):
-            bytes[i] = src[unsafe_offset=i]
+            bytes[i] = src.unsafe_offset(i)[]
         var probe = SdfFont(bytes.copy())  # parse once here so a bad file is reported to the page
         a[].font_metrics = probe.m.copy()
         a[].font_data = bytes^
@@ -2240,12 +2240,12 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
         var name_src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(name_ptr))
         var name_bytes = List[UInt8](length=Int(name_len), fill=0)
         for i in range(Int(name_len)):
-            name_bytes[i] = name_src[unsafe_offset=i]
+            name_bytes[i] = name_src.unsafe_offset(i)[]
         var name = String(unsafe_from_utf8=Span(name_bytes))
         var bytes = List[UInt8](length=Int(length), fill=0)
         var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         for i in range(Int(length)):
-            bytes[i] = src[unsafe_offset=i]
+            bytes[i] = src.unsafe_offset(i)[]
         if name.endswith(".lsound"):
             _ = a[].sim.mixer.add_clip_mono(String(name[byte = 0 : name.byte_length() - 7]), lsound_to_mono(bytes))
             if a[].game:
@@ -2277,11 +2277,11 @@ def app_load_mesh(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, 
         var name_src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(name_ptr))
         var name_bytes = List[UInt8](length=Int(name_len), fill=0)
         for i in range(Int(name_len)):
-            name_bytes[i] = name_src[unsafe_offset=i]
+            name_bytes[i] = name_src.unsafe_offset(i)[]
         var bytes = List[UInt8](length=Int(length), fill=0)
         var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
         for i in range(Int(length)):
-            bytes[i] = src[unsafe_offset=i]
+            bytes[i] = src.unsafe_offset(i)[]
         var mesh = read_lmesh(bytes)
         var name = String(unsafe_from_utf8=Span(name_bytes))
         a[].meshes_in.append(mesh^)
@@ -2371,7 +2371,7 @@ def app_music(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32
     var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(name_ptr))
     var bytes = List[UInt8](length=Int(name_len), fill=0)
     for i in range(Int(name_len)):
-        bytes[i] = src[unsafe_offset=i]
+        bytes[i] = src.unsafe_offset(i)[]
     guard case .some(id) = a[].sim.mixer.track_id(String(unsafe_from_utf8=Span(bytes))) else:
         return -1
     a[].sim.mixer.music.request_track(id)
@@ -2388,7 +2388,7 @@ def app_stream(app: UInt64, name_ptr: UInt64, name_len: UInt64, bus: Int32, gain
         var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(name_ptr))
         var bytes = List[UInt8](length=Int(name_len), fill=0)
         for i in range(Int(name_len)):
-            bytes[i] = src[unsafe_offset=i]
+            bytes[i] = src.unsafe_offset(i)[]
         guard case .some(id) = a[].sim.mixer.stream_id(String(unsafe_from_utf8=Span(bytes))) else:
             return -1
         if bus < 0:
@@ -2742,7 +2742,7 @@ def app_load_notices(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt6
     var data = List[UInt8](capacity=Int(length))
     var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
     for i in range(Int(length)):
-        data.append(p[unsafe_offset=i])
+        data.append(p.unsafe_offset(i)[])
     return Int32(a[].licenses.add_file(_text_of(name_ptr, name_len), data))
 
 

@@ -104,13 +104,13 @@ def pulled_pipeline(
         UInt(0), None,
     )
     var blend_p = raw_alloc[WGPUBlendState](1)
-    blend_p[unsafe_offset=0] = blend_state(blend)
+    blend_p.unsafe_offset(0)[] = blend_state(blend)
     var target_p = raw_alloc[WGPUColorTargetState](1)
-    target_p[unsafe_offset=0] = WGPUColorTargetState(
+    target_p.unsafe_offset(0)[] = WGPUColorTargetState(
         None, color_format, blend_p if blend != .replace else CPtr[WGPUBlendState](None), UInt64(0xF),
     )
     var fragment_p = raw_alloc[WGPUFragmentState](1)
-    fragment_p[unsafe_offset=0] = WGPUFragmentState(
+    fragment_p.unsafe_offset(0)[] = WGPUFragmentState(
         None, shader.handle().raw, str_to_sv(fs_name), UInt(0), None, UInt(1), target_p,
     )
     var primitive = WGPUPrimitiveState(
@@ -119,7 +119,7 @@ def pulled_pipeline(
     var multisample = WGPUMultisampleState(None, samples, UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
-    dp[unsafe_offset=0] = WGPUDepthStencilState(
+    dp.unsafe_offset(0)[] = WGPUDepthStencilState(
         None, depth_format, UInt32(1) if depth_write else UInt32(0), depth_compare.wgpu(), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )

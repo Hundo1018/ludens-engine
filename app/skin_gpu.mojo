@@ -115,9 +115,9 @@ struct SkinJob(Movable):
         var result = List[Vec3]()
         for v in range(self.n):
             result.append(Vec3(
-                Real(Float64(f[unsafe_offset=4 * v])),
-                Real(Float64(f[unsafe_offset=4 * v + 1])),
-                Real(Float64(f[unsafe_offset=4 * v + 2])),
+                Real(Float64(f.unsafe_offset(4 * v)[])),
+                Real(Float64(f.unsafe_offset(4 * v + 1)[])),
+                Real(Float64(f.unsafe_offset(4 * v + 2)[])),
                 Real(0),
             ))
         self.readback.unmap()
