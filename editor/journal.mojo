@@ -6,7 +6,7 @@
     write_file("edit.script", j.script())   # `ludens script edit.script` gives the same world hash
 
 `run_line` is the line `ludens script` runs (editor/core_main.mojo uses it too): a command name and its arguments split
-on spaces, or `undo` / `redo`. So a session of the editor module and a script of the same lines go through the same
+on spaces (the text a command ends with keeps its own: `Command.text_from`), or `undo` / `redo`. So a session of the editor module and a script of the same lines go through the same
 code, and the journal is that script. Lines that ran are journaled; a drag (a run of requests with one merge key) keeps
 only its last line and its edits merge into one undo step; consecutive `tick` lines are summed. A refused line changes
 nothing (the registry aborts its transaction) and is counted and reported in `ed.messages`, not journaled.
@@ -30,6 +30,23 @@ def words(line: String) -> List[String]:
     return out^
 
 
+def _from_word(line: String, n: Int) -> String:
+    """`line` from its word `n` (0 the first) to its end, as it was typed but for the spaces around it."""
+    var s = line.as_bytes()
+    var i = 0
+    for k in range(n + 1):
+        while i < len(s) and _is_space(s[i]):
+            i += 1
+        if k < n:
+            while i < len(s) and not _is_space(s[i]):
+                i += 1
+    return String(String(line[byte=i:]).strip())
+
+
+def _is_space(b: UInt8) -> Bool:
+    return b == 32 or (b >= 9 and b <= 13)
+
+
 def run_line[R: CommandSet](mut ed: Editor, line: String) raises:
     """Run one line: `undo`, `redo`, or a command of `R` with its arguments. Raises when the line is refused; the world
     and the history are then as they were. A blank line or a `#` comment does nothing."""
@@ -48,8 +65,12 @@ def run_line[R: CommandSet](mut ed: Editor, line: String) raises:
         ed.prune_selection()
         return
     var args = List[String]()
-    for i in range(1, len(w)):
+    var text = R.text_from(w[0])
+    var plain = min(len(w), text) if text > 0 else len(w)
+    for i in range(1, plain):
         args.append(w[i])
+    if plain < len(w):
+        args.append(_from_word(line, plain))
     R.run(ed, w[0], args)
 
 

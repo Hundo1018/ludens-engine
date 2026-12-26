@@ -194,9 +194,9 @@ def main() raises:
     run_line[Standard](ed, open_line)
     c.ok(len(ed.tables) == 1 and ed.tables[0].name == "weapons" and len(ed.order) == 1, "table_open: one table, one undo step")
     run_line[Standard](ed, "table_set weapons w000 damage 99")
-    run_line[Standard](ed, "table_set weapons w005 note \"two words\"")
+    run_line[Standard](ed, "table_set weapons w005 note \"two  words\"")
     var cv = ed.table_view_of(0)
-    c.ok(cv.bad_cells == 2 and cv.cell(0, dmg).text == "99" and cv.cell(5, cv.schema.find("note").value()).text == "\"two words\"" and len(ed.order) == 3,
+    c.ok(cv.bad_cells == 2 and cv.cell(0, dmg).text == "99" and cv.cell(5, cv.schema.find("note").value()).text == "\"two  words\"" and len(ed.order) == 3,
         "two cells: one undo step each, the bad cell fixed, a value with a space kept whole")
     var refusals = 0
     for line in [String("table_set weapons w000 damage 101"), String("table_set weapons w000 damage 99"), String("table_set weapons nope damage 1"),
@@ -209,7 +209,7 @@ def main() raises:
             refusals += 1
     c.ok(refusals == 9 and len(ed.order) == 3, "out of range, the same value, no such entry or table, a list, a dotted entry, a mismatched name, `..`, a table as schema: all refused, no step (" + String(refusals) + "/9)")
     var text = scene_text_of(ed)
-    c.ok(("table.weapons = data/weapons.schema " + ssha) in text and "table_value.weapons.w000.damage = 99" in text and "table_value.weapons.w005.note = \"two words\"" in text,
+    c.ok(("table.weapons = data/weapons.schema " + ssha) in text and "table_value.weapons.w000.damage = 99" in text and "table_value.weapons.w005.note = \"two  words\"" in text,
         "the scene file names the table and keeps each edited cell as a row")
     var back = tables_from_text(text)
     c.ok(len(back) == 1 and back[0].keys == ed.tables[0].keys and back[0].values == ed.tables[0].values, "and reads them back")

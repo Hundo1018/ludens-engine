@@ -26,7 +26,7 @@ from editor.line_fields import LineFieldKind, line_fields, next_op, with_field
 from editor.line_ids import LineIds
 from editor.lists import RowWindow, body_kind, body_name
 from editor.sheet_edit import (
-    dialogue_templates, event_span, is_header, is_machine, is_section, machine_name, machine_states, next_event_id, next_machine_name,
+    dialogue_templates, event_span, is_header, is_machine, is_section, machine_name, machine_states, machine_user, next_event_id, next_machine_name,
     next_section_name, next_state_name, section_name, section_span, sheet_templates, state_insert_at, state_name,
 )
 from editor.sheet_words import (
@@ -414,7 +414,7 @@ struct SheetPage(Movable):
         var at = self._line_at(w[1])
         if at < 0:
             return String()
-        ref line = self.ids.lines[at]
+        var line = self.ids.lines[at].copy()
         if w[0] == "sheet_break" and self.doc == LineDoc.sheet and (at == self.at or line.startswith("go ")):
             _ = self._ask("sheet_break " + String(at), ed, journal)
             return "sheet break " + String(at)
@@ -430,18 +430,37 @@ struct SheetPage(Movable):
         if w[0] == "sheet_title" and at == self.at:
             if w[2].byte_length() == 0 or w[2] == line:
                 return String()
-            _ = self._ask(cmd + "_replace " + String(at) + " " + w[2], ed, journal)
+            var ask = cmd + "_replace " + String(at) + " " + w[2]
+            if self.on_machine() and is_machine(w[2]) and machine_name(w[2]) != machine_name(line) and w[2].strip() == "machine " + machine_name(w[2]):
+                ask = "sheet_machine_rename " + String(at) + " " + machine_name(w[2])
+            elif is_section(line) and is_section(w[2]) and section_name(w[2]) != section_name(line):
+                ask = "dialogue_section_rename " + String(at) + " " + section_name(w[2])
+            _ = self._ask(ask, ed, journal)
             return cmd + " text " + String(at)
         if w[0] == "sheet_delete" and at != self.at:
             var state = line.startswith("state ")
+            if state and self._in_use(at):
+                return String()
             _ = self._ask(("sheet_state_delete " if state else cmd + "_delete ") + String(at), ed, journal)
             return cmd + (" state delete" if state else " line delete")
         if w[0] == "sheet_remove" and at == self.at:
-            var ask = cmd + "_delete " + String(at) + " " + String(self._span_of(at))
+            if self.on_machine() and self._in_use(at):
+                return String()
+            var span = " " + String(self._span_of(at))
             self._leave()
-            _ = self._ask(ask, ed, journal)
+            _ = self._ask(("dialogue_section_delete " + String(at)) if is_section(line) else "sheet_delete " + String(at) + span, ed, journal)
             return cmd + " delete block"
         return String()
+
+    def _in_use(mut self, at: Int) -> Bool:
+        """A line elsewhere names the machine or state at `at`, so it cannot go; `note` says which block that line is in."""
+        guard case .some(user) = machine_user(self.ids.lines, at) else:
+            return False
+        var head = user
+        while head > 0 and not self._is_head(head):
+            head -= 1
+        self.note = "正被 " + (line_words(self.ids.lines[head]) if is_machine(self.ids.lines[head]) else event_name(self.ids.lines[head])) + " 使用"
+        return True
 
     def _toggle(mut self, at: Int, playing: Bool) -> String:
         """A tap on a line opens it, another shuts it. A state is chosen beside an open transition, which the tap shuts."""
@@ -532,18 +551,25 @@ struct SheetPage(Movable):
             self.rows.go(len(self._line_rows()) - 1)
         return self.cmd() + " add " + line
 
+    def back(mut self) -> Bool:
+        """A view up; False from the list, where the page shuts."""
+        if self.mode == SheetMode.list:
+            return False
+        self.stale = True
+        if self.mode == SheetMode.event:
+            self._leave()
+        else:
+            self._show(SheetMode.event)
+        return True
+
     def rail(mut self, i: Int, mut ed: Editor, mut journal: Journal) raises -> String:
         """One of the page's tools at the left edge: 0 goes back a view (from the list the caller shuts the page), 1 and 2
         add what the view has: an event or a machine, a line, a state or a transition."""
         self.refresh(ed)
         self.stale = True
         if i == 0:
-            if self.mode == SheetMode.event:
-                self._leave()
-            elif self.mode != SheetMode.list:
-                self._show(SheetMode.event)
-                return self.cmd() + " back"
-            return String()
+            var inner = self.mode != SheetMode.event
+            return self.cmd() + " back" if self.back() and inner else String()
         if ed.playing:
             return String()
         ref lines = self.ids.lines

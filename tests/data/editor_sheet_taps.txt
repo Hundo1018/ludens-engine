@@ -8,6 +8,9 @@
 # and `pick n` of what there is to add; `part n` of the open line, `type n text` in one, then Enter, `leave n text` without it; `title
 # text` and `title-leave text` the same in the first line; `delete n`, the n-th 刪除 of a line, `delete-all` that of the whole,
 # `break` and `break open`, 中斷點 of the event and of the open line, `action`, 動作 of a section.
+# Not as when the module drew them: a machine's or a section's new name goes to what names it too (sheet_machine_rename,
+# dialogue_section_rename); 刪除 of a section makes `-> END` of what led to it (dialogue_section_delete), that of a machine an event
+# names does nothing and says which event; a text that was refused stays in its field, marked, until Escape or a right one.
 # events: open one, change its parts, its title
 open hall
 scene 378 262 = sel 396, panel true, strip false, "select 396"
@@ -184,10 +187,10 @@ add 7 = sheet_mode 1, sheet_lines 32, "sheet_insert 31 go phase2 calm when touch
 line 10 =
 part 0 = "sheet_replace 31 go down calm when touching @0 @1"
 type 2 1 =
-title machine ogre = REFUSED sheet_replace 21 machine ogre: sheet_replace: line 16: no machine `boss` in this sheet
+title machine ogre = "sheet_machine_rename 21 ogre"
 title machine = REFUSED sheet_replace 21 machine: sheet_replace: line 22: event 4, `machine` needs one name
 title-leave machine giant =
-tools 事件表 = sheet_mode 0, REFUSED sheet_replace 21 machine giant: sheet_replace: line 16: no machine `boss` in this sheet
+tools 事件表 = sheet_mode 0, "sheet_machine_rename 21 giant"
 tools 狀態機 = sheet_mode 1, sheet_lines 33, "sheet_insert 32 machine 狀態機1"
 tools 狀態 = sheet_lines 34, "sheet_insert 33 state 狀態1"
 tools 狀態 = sheet_lines 35, "sheet_insert 34 state 狀態2"
@@ -209,7 +212,8 @@ line 1 =
 delete = sheet_lines 33, "sheet_state_delete 33"
 delete-all = sheet_mode 0, sheet_lines 32, "sheet_delete 32 1"
 row 5 = sheet_mode 1
-delete-all = sheet_mode 0, REFUSED sheet_delete 21 11: sheet_delete: line 16: no machine `boss` in this sheet
+delete-all =
+tools 事件表 = sheet_mode 0
 tools 復原 = redo true, sheet_lines 33, "undo"
 tools 復原 = sheet_lines 34, "undo"
 tools 重做 = sheet_lines 33, "redo"
@@ -265,9 +269,9 @@ add 0 = sheet_mode 1, dialogue_lines 18, "dialogue_insert 11 -> END"
 line 10 =
 type 0 rumour = "dialogue_replace 11 -> rumour"
 type 0 nowhere = REFUSED dialogue_replace 11 -> nowhere: dialogue_replace: dialogue line 11: no section 'nowhere'
-title === hello = REFUSED dialogue_replace 1 === hello: dialogue_replace: dialogue line 18: no section 'greet'
+title === hello = "dialogue_section_rename 1 hello"
 title-leave === bought =
-tools 對話 = sheet_mode 0, REFUSED dialogue_replace 1 === bought: dialogue_replace: dialogue line 13: section bought twice
+tools 對話 = sheet_mode 0, REFUSED dialogue_section_rename 1 bought: dialogue_section_rename: dialogue line 13: section bought twice
 tools 對話 = sheet_mode 1, dialogue_lines 19, "dialogue_insert 18 === s1"
 tools 台詞 = sheet_mode 2
 add 1 = sheet_mode 1, dialogue_lines 20, "dialogue_insert 19 merchant: Welcome, traveller."
@@ -276,16 +280,16 @@ type 1 你好 = "dialogue_replace 19 merchant: 你好"
 delete = dialogue_lines 19, "dialogue_delete 19"
 tools 選項 = sheet_mode 2
 add 0 = sheet_mode 1, REFUSED dialogue_insert 19 * Yes -> END: dialogue_insert: dialogue line 20: a choice needs a line above it in its section
-delete-all = sheet_mode 0, dialogue_lines 18, "dialogue_delete 18 1"
+delete-all = sheet_mode 0, dialogue_lines 18, "dialogue_section_delete 18"
 row 1 = sheet_mode 1
-title === shop = "dialogue_replace 12 === shop"
-title === rumour = REFUSED dialogue_replace 12 === rumour: dialogue_replace: dialogue line 16: section rumour twice
+title === shop = "dialogue_section_rename 12 shop"
+title === rumour = REFUSED dialogue_section_rename 12 rumour: dialogue_section_rename: dialogue line 16: section rumour twice
 tools 對話 = sheet_mode 0
 row 2 = sheet_mode 1
-delete-all = sheet_mode 0, REFUSED dialogue_delete 15 3: dialogue_delete: dialogue line 11: no section 'rumour'
-tools 復原 = redo true, "undo"
-tools 復原 = dialogue_lines 19, "undo"
-tools 重做 = dialogue_lines 18, "redo"
+delete-all = sheet_mode 0, dialogue_lines 15, "dialogue_section_delete 15"
+tools 復原 = redo true, dialogue_lines 18, "undo"
+tools 復原 = "undo"
+tools 重做 = "redo"
 tools 場景 = panel false, strip true, sheet_open false
 # while it plays: values, the state now, breakpoints
 open play
@@ -355,6 +359,6 @@ menu 對話 = panel true, strip false, sheet_open true, sheet_doc 1, pop 0
 tools 對話 = sheet_mode 1, dialogue_lines 1, "dialogue_insert 0 === s1"
 tools 台詞 = sheet_mode 2
 add 2 = sheet_mode 1, dialogue_lines 2, "dialogue_insert 1 hero: Where am I?"
-delete-all = sheet_mode 0, dialogue_lines 0, "dialogue_delete 0 2"
+delete-all = sheet_mode 0, dialogue_lines 0, "dialogue_section_delete 0"
 top 更多 = pop 4
 menu 對話 = panel false, strip true, sheet_open false, pop 0

@@ -17,6 +17,7 @@
 //   frames  what one press opens and closes comes and goes in one frame
 //   glide   the list after a flick: a finger that stops it presses nothing. Pulled while another finger turns the camera.
 //           It stays put when a material comes back
+//   mouse_scene  the mouse on the scene (a click, a drag, a click beside a menu), Tab, Space and Enter on the buttons
 //   mouse   the same page on a computer: what it lights, what counts as a click, the scroll bar, the shell's own screens over
 //           the panel (console, photo mode, licences, consent), what a screen reader is told, forced colours
 //   broken  a script or style sheet of the panel that does not load: the page says so
@@ -596,7 +597,7 @@ async function tools() { // fingers on the bars
     await p.tapAt(...await at('tools', '重做'));
     edits.push(await wants(), (await p.lines()).at(-1));
   }
-  check('off: with a text field open, a tap on 重做 ends the edit, and the field opens again', `${edits}` === 'true,false,dialogue_replace 0 === s1kk,true,false,dialogue_replace 0 === s1kkm', `${edits}`);
+  check('off: with a text field open, a tap on 重做 ends the edit, and the field opens again', `${edits}` === 'true,false,dialogue_section_rename 0 s1kk,true,false,dialogue_section_rename 0 s1kkm', `${edits}`);
   await p.js(`while (game.state().can_undo) { game.console('undo'); game.step(1, false); }`);
   for (const id of ['close', 'checks', 'checks']) { await p.js(`game.pageLine('press ${id}')`); await p.step(3); }
   // beside an open menu
@@ -800,6 +801,59 @@ async function glide() { // the list as a phone's browser scrolls it
   done('glide', p);
 }
 
+async function mouse_scene() { // the mouse on the scene, and the keys that go through the page
+  const p = await open({ mouse: true, density: 1 });
+  await p.fit(1280, 720);
+  await p.sleep(400);
+  const cam = async () => (await p.state()).touch.cam.join();
+  await p.line('deselect');
+  await p.js(`game.pageLine('press close')`);
+  await p.step(3);
+  const press = async (type, x, y, more) => { await p.point(type, x, y, more); await p.step(2); };
+  const click = async (x, y) => { await press('mouseMoved', x, y, { button: 'none', buttons: 0 }); await press('mousePressed', x, y); await press('mouseReleased', x, y); await p.step(25); };
+  const n0 = (await p.lines()).length;
+  await click(640, 400);
+  const lines = (await p.lines()).slice(n0);
+  check('mouse on the scene: a click selects what is under it', lines.some((l) => /select \d+/.test(l)), lines.join('; ') || 'no line');
+  const drag = async (x0, y0, x1, y1) => {
+    await press('mouseMoved', x0, y0, { button: 'none', buttons: 0 });
+    await press('mousePressed', x0, y0);
+    for (let i = 1; i <= 8; i++) await press('mouseMoved', x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8);
+    await press('mouseReleased', x1, y1);
+    await p.step(25);
+  };
+  await p.js(`game.pageLine('press close')`);
+  await p.step(3);
+  const was = await cam(), chosen = (await p.lines()).length;
+  await drag(500, 500, 700, 420);
+  check('mouse on the scene: a drag turns the camera and selects nothing', was !== await cam() && (await p.lines()).length === chosen, await cam());
+  // beside an open menu a click only closes it
+  await p.js(`game.pageLine('press more')`);
+  await p.step(3);
+  const n1 = (await p.lines()).length, open1 = await p.js(`!!document.querySelector('.panel .menu')`);
+  await click(1000, 600);
+  check('mouse on the scene: a click beside 更多 closes it and selects nothing', open1 && (await p.lines()).length === n1 && await p.js(`JSON.parse(game.pagePanel()).panel.menu === null`), (await p.lines()).slice(n1).join('; '));
+  // Tab goes through the buttons, which show it; Space and Enter press one
+  const key = async (name, code, vk, text) => { for (const type of ['keyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && text ? { text } : {}) }); await p.step(3); } };
+  const names = [], rings = [];
+  for (let i = 0; i < 6; i++) {
+    await key('Tab', 'Tab', 9);
+    names.push(await p.js(`(() => { const e = document.activeElement; return e.closest?.('.panel') ? (e.getAttribute('aria-label') || e.textContent) : ''; })()`));
+    rings.push(await p.js(`getComputedStyle(document.activeElement).outlineStyle`));
+  }
+  check('keys: Tab goes from button to button, each with a ring', names.every(Boolean) && new Set(names).size === 6 && rings.every((r) => r === 'solid'), `${names.join('、')} / ${rings}`);
+  const tool = async () => p.js(`${button('tools', '畫筆')}.classList.contains('on')`);
+  await p.js(`${button('tools', '畫筆')}.focus()`);
+  const off = !await tool();
+  await key(' ', 'Space', 32, ' ');
+  check('keys: Space presses the button that has it', off && await tool());
+  await p.js(`${button('tools', '框選')}.focus()`);
+  await key('Enter', 'Enter', 13, '\r');
+  check('keys: Enter too', await p.js(`${button('tools', '框選')}.classList.contains('on')`));
+  if (outDir) await p.shot(`${outDir}/panel_focus.png`);
+  done('mouse_scene', p);
+}
+
 async function mouse() { // a computer's browser: a mouse, no touch screen
   const p = await open({ mouse: true, density: 1 });
   await p.fit(1280, 720);
@@ -910,7 +964,7 @@ async function broken() {
   }
 }
 
-const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
+const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
   ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
   ...graphParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];

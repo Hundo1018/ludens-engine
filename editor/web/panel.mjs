@@ -157,7 +157,7 @@ export function mountPanel({ game, canvas }) {
     make, svg, setText, hide, button, width, makeList, release,
     line: (text) => { try { game.pageLine(text); } catch (e) { console.error(String(e)); } },
     /** A line that changes only what the page gets: the answer is on the page when this returns. */
-    ask: (text) => { ui.line(text); poll(); },
+    ask: (text) => { ui.line(text); return poll(); }, // false: the page has no answer yet
     /** Puts an element where the module says (canvas px). */
     place: (el, [x, y, w, h]) => Object.assign(el.style, { left: `${x * ui.px}px`, top: `${y * ui.px}px`, width: `${w * ui.px}px`, height: `${h * ui.px}px` }),
   };
@@ -204,13 +204,14 @@ export function mountPanel({ game, canvas }) {
 
   let showing = false; // a field that `show` takes away is left, and what it says then asks again: the next frame has the answer
   function poll() { // the module's answer is compared as text, so an unchanged panel costs no layout
-    if (showing) return;
+    if (showing) return false;
     const text = game.pagePanel();
-    if (text === last) return;
+    if (text === last) return true;
     last = text;
     ({ above, dim, panel: s } = text ? JSON.parse(text) : { above: 0, dim: null, panel: null });
     showing = true;
     try { show(); } finally { showing = false; }
+    return true;
   }
   return { poll, root };
 }

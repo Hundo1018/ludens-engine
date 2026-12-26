@@ -5,12 +5,13 @@
 #   long, tap: a finger on the window at x y. bar: a button of the bars. item, hit: a row of the open menu. at, scrub: a tap and a drag
 #   on the timeline, 0 to 1. next: 下一個錯誤. save, load: an item that opens a window of the browser's, answer: load gets what save gave. wait: so many frames.
 #   Two things were not so when the module drew it: its right end counts (at 1), and a drag ends where the finger lifts, not one
-#   move before that. The steps after them have other frames for it.
+#   move before that. The steps after them have other frames for it. And a tap beside an open menu selects nothing, it closes the menu;
+#   貼上 is off while it plays.
 open
 # a body's menu
 long 378 262 = sel 396, pop 2, "select 396", (menu 396)
-tap 150 120 = sel , pop 0, "deselect"
-long 378 262 = sel 396, pop 2, "select 396", (menu 396)
+tap 150 120 = pop 0
+long 378 262 = pop 2, (menu 396)
 tap 700 250 = undo true, sel , n 412, pop 0, "delete_body 396", (menu 刪除), #230104
 long 378 262 = sel 382, pop 2, "select 382", (menu 382)
 item 複製 = pop 0, clipboard 382, (menu 複製)
@@ -34,7 +35,7 @@ item 同位置物件 = pop 1, (hit_list 6)
 key Escape = pop 0, (key escape)
 long 600 200 = pop 2, (menu 328)
 item 同位置物件 = pop 1, (hit_list 6)
-tap 150 200 = sel , pop 0, "deselect"
+tap 150 200 = pop 0
 long 378 262 = sel 382, pop 2, "select 382", (menu 382)
 bar brush = pop 0
 bar select = (rail 選取)
@@ -60,7 +61,7 @@ wait 30 = frame 61, #589764
 long 378 262 = sel 0, frame 113, pop 2, "select 0", (menu 0), #647017
 item 刪除 = frame 142, #171554
 item 從這裡試玩 = frame 171, #976242
-item 貼上 = frame 200, pop 0, (paste 382), #600083, SAID duplicate_body 382 -17.80 0.05 12.39: edit refused while playing; stop first
+item 貼上 = frame 200, #600083
 long 150 200 = frame 252, pop 3, (menu space), #712625
 item 放方塊 = frame 281, #233529
 key Escape = frame 286, pop 0, (key escape), #659871
@@ -74,11 +75,11 @@ open
 bar more = pop 4, (top 更多)
 bar more = pop 0
 bar more = pop 4, (top 更多)
-tap 700 300 = sel 274, panel true, pop 0, "select 274"
+tap 700 300 = pop 0
 bar more = pop 4, (top 更多)
 bar filter = pop 0
 bar more = pop 4, (top 更多)
-item 事件表 = pop 0, sheet_open true, (sheet)
+item 事件表 = panel true, pop 0, sheet_open true, (sheet)
 bar more = pop 4, (top 更多)
 item 事件表 = panel false, pop 0, sheet_open false, (menu 事件表)
 bar more = pop 4, (top 更多)
@@ -103,7 +104,7 @@ bar more = pop 4, (top 更多)
 item 工具列放左邊 = pop 0, mirror false, (menu 工具列放左邊)
 bar more = pop 4, (top 更多)
 item 開啟 bug 回報 = pop 0, (menu 開啟 bug 回報)
-key Escape = sel , "deselect", (key escape)
+key Escape = "deselect", (key escape)
 bar more = pop 4, (top 更多)
 item 匯出 bug 回報 = 
 key Escape = pop 0, (key escape)
