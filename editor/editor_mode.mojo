@@ -91,7 +91,7 @@ from editor.checks import (
     IssueTarget, Severity, SceneIssue, error_count, group_issues,
     scene_issues, table_views,
 )
-from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
+from embed.scene_io import body_record
 from game.console import CommandSpec, ConsoleLine
 from std.time import perf_counter_ns
 from game.camera_view import View
@@ -861,7 +861,7 @@ struct EditorMode(GameMode):
         """The visibility of a body under the filter: the strictest of its kind's and its static or dynamic setting."""
         var rec = body_record(self.ed.world, h)
         var v = self.filter[0] if rec.is_static else self.filter[1]
-        var kv = self.filter[3] if rec.kind == BODY_SPHERE else (self.filter[4] if rec.kind == BODY_CAPSULE else self.filter[2])
+        var kv = self.filter[3] if rec.kind == .sphere else (self.filter[4] if rec.kind == .capsule else self.filter[2])
         return kv if kv.code() > v.code() else v
 
     def hits_at(self, x: Float32, y: Float32) raises -> List[Hit]:
@@ -903,7 +903,7 @@ struct EditorMode(GameMode):
         if not at[0]:
             return
         var rec = body_record(self.ed.world, self.clipboard)
-        var up = rec.size[0] if rec.kind == BODY_SPHERE else (rec.size[0] + rec.size[1] if rec.kind == BODY_CAPSULE else rec.size[1])
+        var up = rec.size[0] if rec.kind == .sphere else (rec.size[0] + rec.size[1] if rec.kind == .capsule else rec.size[1])
         var p = at[1]
         self.ed.request("duplicate_body " + String(self.clipboard) + " " + fixed(Float64(p[0])) + " " +
                         fixed(Float64(p[1] + up)) + " " + fixed(Float64(p[2])))
@@ -1510,9 +1510,9 @@ struct EditorMode(GameMode):
                 continue
             var rec = body_record(self.ed.world, hb)
             var half = rec.size
-            if rec.kind == BODY_SPHERE:
+            if rec.kind == .sphere:
                 half = Vec3(rec.size[0], rec.size[0], rec.size[0], 0.0)
-            elif rec.kind == BODY_CAPSULE:
+            elif rec.kind == .capsule:
                 half = Vec3(rec.size[0], rec.size[1] + rec.size[0], rec.size[0], 0.0)
             var xs = List[Float32]()
             var ys = List[Float32]()
@@ -2722,7 +2722,7 @@ struct EditorMode(GameMode):
             var color = STATIC_COLOR if rec.is_static else BODY_COLOR
             if hb in picked:
                 color = color * (1 - tint) + SELECTED_COLOR * tint
-            var kind = 1 if rec.kind == BODY_SPHERE else (2 if rec.kind == BODY_CAPSULE else 0)
+            var kind = 1 if rec.kind == .sphere else (2 if rec.kind == .capsule else 0)
             var size = rec.size
             var m = self.ed.materials.of_body(hb)
             if m < 0:

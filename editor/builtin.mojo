@@ -2,7 +2,7 @@
 reaches them (ludens-engine #18)."""
 from editor.ext import Command
 from editor.state import BODY_FIELDS, Editor, KeptValue, with_field
-from embed.scene_io import BODY_BOX, BODY_SPHERE, SceneBody, add_body_record, body_record, refresh_flags, restore_body, same_shape, write_body_record
+from embed.scene_io import SceneBody, add_body_record, body_record, refresh_flags, restore_body, same_shape, write_body_record
 from embed.world import EmbedWorld, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
@@ -614,7 +614,7 @@ struct ResizeBody(Command):
         if not ed.world.is_alive(handle):
             raise Error("resize_body: the handle is not a live body")
         var rec = body_record(ed.world, handle)
-        var want = 4 if rec.kind == BODY_BOX else (2 if rec.kind == BODY_SPHERE else 0)
+        var want = 4 if rec.kind == .box else (2 if rec.kind == .sphere else 0)
         if want == 0:
             raise Error("resize_body: only boxes and spheres")
         if len(args) != want:

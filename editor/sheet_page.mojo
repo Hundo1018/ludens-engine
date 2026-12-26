@@ -33,6 +33,7 @@ from editor.sheet_words import (
     dialogue_words, event_actions, event_conditions, event_name, event_rows, go_when, line_icon, line_kind, line_words, op_text, template_name,
 )
 from editor.state import Editor
+from embed.scene_io import BodyKind
 from embed.world import EmbedWorld
 
 comptime EVENT_LINES = 5  # the most conditions, or actions, of an event the list shows
@@ -142,7 +143,7 @@ struct SheetPage(Movable):
     var _heads: List[Int]  # the place of every block's first line
     var _sizes: String
     var _bodies: List[Int64]  # what `@<i>` means, and each one's shape
-    var _kinds: List[Int]
+    var _kinds: List[BodyKind]
     var _edits: Int  # `ed.edits` when they were read, -1: read them again
     var _breaks: List[String]
     var _playing: Bool
@@ -170,7 +171,7 @@ struct SheetPage(Movable):
         self._heads = List[Int]()
         self._sizes = String()
         self._bodies = List[Int64]()
-        self._kinds = List[Int]()
+        self._kinds = List[BodyKind]()
         self._edits = -1
         self._breaks = List[String]()
         self._playing = False
@@ -279,7 +280,7 @@ struct SheetPage(Movable):
     def _take_bodies(mut self, world: EmbedWorld) -> Bool:
         """Reads what `@<i>` means now; False when it means what it did."""
         var hs = world.bodies()
-        var kinds = List[Int](capacity=len(hs))
+        var kinds = List[BodyKind](capacity=len(hs))
         var same = len(hs) == len(self._bodies)
         for i in range(len(hs)):
             kinds.append(body_kind(world, hs[i]))

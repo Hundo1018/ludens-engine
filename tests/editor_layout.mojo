@@ -29,7 +29,7 @@ from editor.icons import DISC
 from editor.json_lite import JsonDoc, JsonKind, json_parse
 from editor.json_out import json_number
 from editor.editor_mode import Page
-from embed.scene_io import BODY_BOX, body_record
+from embed.scene_io import body_record
 from editor.scene_file import scene_hash, scene_text_of
 from editor.builtin import body_field, body_value
 from editor.pick import NO_HIT, pixel_hits, ray_box, ray_sphere
@@ -624,7 +624,7 @@ def chrome_module(mut c: Check) raises:
     var first = r.mode.hits_at(tp[0], tp[1])[0].handle
     r.tap(tp[0], tp[1])
     var ball = r.mode.ed.world.bodies()[len(r.mode.ed.world.bodies()) - 1]
-    c.ok(body_record(r.mode.ed.world, ball).kind != BODY_BOX and Float64(body_record(r.mode.ed.world, ball).pos[1]) > Float64(body_record(r.mode.ed.world, first).pos[1]), "brush on a body: the ball sits above the body under the finger")
+    c.ok(body_record(r.mode.ed.world, ball).kind != .box and Float64(body_record(r.mode.ed.world, ball).pos[1]) > Float64(body_record(r.mode.ed.world, first).pos[1]), "brush on a body: the ball sits above the body under the finger")
     # above the horizon: nothing placed
     var n2 = len(r.mode.ed.world.bodies())
     var sky = View(r.mode.camera(), Real(844.0 / 390.0)).unproject(Real(600), Real(20), 844, 390)
