@@ -37,6 +37,7 @@ await send('Runtime.enable');
 const GRAB = `(async () => {
   const s = window.shell, x = s.x, app = s.app;
   x.app_request_capture(app);
+  (window.drawnAt ??= []).push(s.frames + 1); // the next frame draws it
   for (let i = 0; i < 900 && x.app_capture_ptr(app) === 0n; i++) await new Promise((r) => requestAnimationFrame(r));
   const p = x.app_capture_ptr(app); if (p === 0n) return null;
   const pitch = x.app_capture_pitch(app), c = document.querySelector('canvas'), w = c.width, h = c.height;
@@ -84,7 +85,8 @@ const stats = await js(`(() => {
   const frames = s.x.app_frame_stats(s.app, p);
   const v = new BigUint64Array(rt.mem().buffer ?? rt.mem(), Number(p), 16 * 6 + 7 * 3);
   const c = document.querySelector('canvas');
-  return { frames, w: c.width, h: c.height, seg: Array.from(v.subarray(0, 96), Number), ctr: Array.from(v.subarray(96), Number) };
+  const asked = (window.drawnAt ?? []).filter((f) => f > s.frames - 300).length;
+  return { frames, asked, w: c.width, h: c.height, seg: Array.from(v.subarray(0, 96), Number), ctr: Array.from(v.subarray(96), Number) };
 })()`);
 const SEG = ['net', 'step', 'physics', 'scene', 'push', 'hud', 'draw', 'present', 'frame', 'ai', 'audio', 'gpu_shadow', 'gpu_scene', 'gpu_post', 'gpu_frame', 'input'];
 const CTR = ['draw_calls', 'triangles', 'texture_bytes', 'particles', 'bodies', 'ai_agents', 'long_frames'];
@@ -100,8 +102,11 @@ if (ctr('triangles')[2] < 9 * 384) problems.push(`triangles max ${ctr('triangles
 const expectBytes = 24423072 + stats.w * stats.h * 4; // the texture array, atlas, environment, shadow map, IES table (128 KB) and light cookies (2 MB) + the depth buffer
 if (ctr('texture_bytes')[2] !== expectBytes) problems.push(`texture bytes ${ctr('texture_bytes')[2]}, expected ${expectBytes}`);
 for (const n of ['gpu_shadow', 'gpu_scene', 'gpu_post', 'gpu_frame']) if (seg(n)[5] !== 0) problems.push(`${n} has ${seg(n)[5]} frames in a browser without timestamp queries`);
-// ?offscreen draws on capture requests only, so `draw` ran in the frames that were captured, not in all 300
-if (seg('draw')[5] < 10 || seg('frame')[5] !== 300) problems.push(`draw ran in ${seg('draw')[5]} frames and frame in ${seg('frame')[5]}`);
+// ?offscreen draws on capture requests only, so `draw` ran in the frames that were captured, not in all 300. How many captures
+// fit in 300 frames depends on how fast the machine draws one (9 to 23 on CI), so the count is held to what was asked for;
+// one more or less is a capture at the edge of the 300.
+console.log(`captures asked for in the last 300 frames: ${stats.asked}, drawn: ${seg('draw')[5]}`);
+if (stats.asked < 1 || Math.abs(seg('draw')[5] - stats.asked) > 1 || seg('frame')[5] !== 300) problems.push(`draw ran in ${seg('draw')[5]} frames, ${stats.asked} captures were asked for, and frame ran in ${seg('frame')[5]}`);
 // input to frame (#200): the four F3 key events went through app_input_at with their event times
 const inp = seg('input');
 console.log(`input to frame: ${inp[5]} samples, p50 ${(inp[1] / 1e6).toFixed(2)} ms, p95 ${(inp[2] / 1e6).toFixed(2)} ms, max ${(inp[4] / 1e6).toFixed(2)} ms; long frames ${ctr('long_frames')[0]} of 300`);
