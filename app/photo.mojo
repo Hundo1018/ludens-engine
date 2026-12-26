@@ -79,13 +79,13 @@ struct PhotoCapture(Movable):
             for x in range(w):
                 var o = y * pitch + 4 * x
                 if bgra:
-                    rows.append(p[unsafe_offset=o + 2])
-                    rows.append(p[unsafe_offset=o + 1])
-                    rows.append(p[unsafe_offset=o])
+                    rows.append(p.unsafe_offset(o + 2)[])
+                    rows.append(p.unsafe_offset(o + 1)[])
+                    rows.append(p.unsafe_offset(o)[])
                 else:
-                    rows.append(p[unsafe_offset=o])
-                    rows.append(p[unsafe_offset=o + 1])
-                    rows.append(p[unsafe_offset=o + 2])
+                    rows.append(p.unsafe_offset(o)[])
+                    rows.append(p.unsafe_offset(o + 1)[])
+                    rows.append(p.unsafe_offset(o + 2)[])
                 rows.append(255)
         self.capture.unmap()
         self.png = encode_png(rows, w, h, 4 * w)

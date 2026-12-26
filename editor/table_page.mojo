@@ -485,12 +485,12 @@ struct TablePage(Movable):
             var step = 1.0 if whole or abs(num) >= 10 else 0.1
             var lo = num - step
             var hi = num + step
-            if fd.has_min:  # a value out of range steps back into it
-                lo = max(lo, fd.lo)
-                hi = max(hi, fd.lo)
-            if fd.has_max:
-                hi = min(hi, fd.hi)
-                lo = min(lo, fd.hi)
+            if case .some(least) = fd.min:  # a value out of range steps back into it
+                lo = max(lo, least)
+                hi = max(hi, least)
+            if case .some(most) = fd.max:
+                hi = min(hi, most)
+                lo = min(lo, most)
             out.append(CellValue("-", String(Int(lo)) if whole else real_text(lo)))
             out.append(CellValue("+", String(Int(hi)) if whole else real_text(hi)))
         if fd.optional:
@@ -503,8 +503,14 @@ struct TablePage(Movable):
         ref fd = self.view.schema.fields[self.field]
         if self._steps():
             var num = self.view.cell(self.view.entry(self.entry).value(), self.field).num
-            if (fd.has_max and num > fd.hi) or (fd.has_min and num < fd.lo):
-                var near = fd.hi if fd.has_max and num > fd.hi else fd.lo
+            var near = num
+            if case .some(least) = fd.min:
+                if num < least:
+                    near = least
+            if case .some(most) = fd.max:
+                if num > most:
+                    near = most
+            if near < num or near > num:  # not `!=`: a number that is not a number has no nearest value
                 out.append(CellValue("改成 " + real_text(near), String(Int(near)) if fd.kind == FieldKind.integer else real_text(near)))
         return out^
 

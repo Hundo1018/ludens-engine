@@ -104,16 +104,16 @@ def begin_msaa_pass(
     pass ends and then discarded; the depth is kept only if `keep_depth` (a pass that reads it, DepthResolve)."""
     var label = String("scene_pass_msaa")
     var color_att_p = raw_alloc[WGPURenderPassColorAttachment](1)
-    color_att_p[unsafe_offset=0] = WGPURenderPassColorAttachment(
+    color_att_p.unsafe_offset(0)[] = WGPURenderPassColorAttachment(
         None, color_ms.handle().raw, UInt32(0xFFFFFFFF), resolve.handle().raw, UInt32(2), UInt32(2), clear,
     )
     var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
-    depth_att_p[unsafe_offset=0] = WGPURenderPassDepthStencilAttachment(
+    depth_att_p.unsafe_offset(0)[] = WGPURenderPassDepthStencilAttachment(
         None, depth_ms.handle().raw, UInt32(2), UInt32(1) if keep_depth else UInt32(2), Float32(1.0), UInt32(0),
         UInt32(0), UInt32(0), UInt32(0), UInt32(0),
     )
     var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)
-    rp_desc_p[unsafe_offset=0] = WGPURenderPassDescriptor(
+    rp_desc_p.unsafe_offset(0)[] = WGPURenderPassDescriptor(
         None, str_to_sv(label), UInt(1), color_att_p, depth_att_p, None, None,
     )
     var result = device.lib()[].command_encoder_begin_render_pass(enc.handle().raw, rp_desc_p)
@@ -151,7 +151,7 @@ struct DepthResolve(Movable):
             UInt(0), None,
         )
         var fragment_p = raw_alloc[WGPUFragmentState](1)
-        fragment_p[unsafe_offset=0] = WGPUFragmentState(
+        fragment_p.unsafe_offset(0)[] = WGPUFragmentState(
             None, shader.handle().raw, str_to_sv(fs_name), UInt(0), None,
             UInt(0), None,
         )
@@ -159,7 +159,7 @@ struct DepthResolve(Movable):
         var multisample = WGPUMultisampleState(None, UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
         var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
         var dp = raw_alloc[WGPUDepthStencilState](1)
-        dp[unsafe_offset=0] = WGPUDepthStencilState(
+        dp.unsafe_offset(0)[] = WGPUDepthStencilState(
             None, depth_format, UInt32(1), UInt32(8), face, face, UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF),
             Int32(0), Float32(0.0), Float32(0.0),
         )
@@ -189,12 +189,12 @@ struct DepthResolve(Movable):
         """A depth-only pass over `depth_view`, replacing its contents."""
         var label = String("depth_resolve")
         var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
-        depth_att_p[unsafe_offset=0] = WGPURenderPassDepthStencilAttachment(
+        depth_att_p.unsafe_offset(0)[] = WGPURenderPassDepthStencilAttachment(
             None, depth_view.handle().raw, UInt32(2), UInt32(1), Float32(1.0), UInt32(0),
             UInt32(0), UInt32(0), UInt32(0), UInt32(0),
         )
         var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)
-        rp_desc_p[unsafe_offset=0] = WGPURenderPassDescriptor(
+        rp_desc_p.unsafe_offset(0)[] = WGPURenderPassDescriptor(
             None, str_to_sv(label), UInt(0), None, depth_att_p, None,
             None,
         )

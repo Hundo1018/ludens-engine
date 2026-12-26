@@ -91,7 +91,7 @@ struct Rig(Movable):
         self.px.clear()
         for y in range(Int(self.h)):
             for x in range(Int(self.w) * 4):
-                self.px.append(p[unsafe_offset=y * pitch + x])
+                self.px.append(p.unsafe_offset(y * pitch + x)[])
         self.cap.unmap()
         return Float64(t1 - t0) / 1e6
 

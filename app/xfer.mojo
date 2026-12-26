@@ -55,13 +55,13 @@ def xfer_save_impl(before: Int32, after: Int32, buf: UInt64, cap: UInt64, out_pt
     try:
         var r = save_run(Int(before), Int(after))
         var o = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        o[unsafe_offset=0] = r[1]
-        o[unsafe_offset=1] = UInt64(len(r[0]))
+        o.unsafe_offset(0)[] = r[1]
+        o.unsafe_offset(1)[] = UInt64(len(r[0]))
         if UInt64(len(r[0])) > cap:
             return -2
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         for i in range(len(r[0])):
-            p[unsafe_offset=i] = r[0][i]
+            p.unsafe_offset(i)[] = r[0][i]
         return 0
     except e:
         print("xfer_save:", e)
@@ -74,9 +74,9 @@ def xfer_load_impl(buf: UInt64, n: UInt64, after: Int32, out_ptr: UInt64) -> Int
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         var blob = List[UInt8](capacity=Int(n))
         for i in range(Int(n)):
-            blob.append(p[unsafe_offset=i])
+            blob.append(p.unsafe_offset(i)[])
         var o = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        o[unsafe_offset=0] = load_run(blob, Int(after))
+        o.unsafe_offset(0)[] = load_run(blob, Int(after))
         return 0
     except e:
         print("xfer_load:", e)

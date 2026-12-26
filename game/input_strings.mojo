@@ -81,7 +81,7 @@ def prompt_text(map: ActionMap, mut loc: Localizer, action: String, slot: Slot, 
             if sb.slot == slot and sb.b.device == InputDevice.key:
                 var pos = key_name(sb.b.code)
                 for i in range(len(map.key_labels)):
-                    var eq = map.key_labels[i].find("=").or_else(-1)
+                    var eq = map.key_labels[i].find("=").or_else(0)
                     if eq > 0 and String(map.key_labels[i][byte=:eq]) == pos:
                         return String(map.key_labels[i][byte = eq + 1 :])
                 break

@@ -14,11 +14,11 @@ def font_parity_run(file_ptr: UInt64, file_len: UInt64, out_ptr: UInt64) abi("C"
         var bytes = List[UInt8](length=Int(file_len), fill=0)
         var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(file_ptr))
         for i in range(Int(file_len)):
-            bytes[i] = src[unsafe_offset=i]
+            bytes[i] = src.unsafe_offset(i)[]
         var vals = font_parity_values(bytes^)
         var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(FONT_PARITY_VALUES):
-            out[unsafe_offset=i] = vals[i]
+            out.unsafe_offset(i)[] = vals[i]
         return 0
     except e:
         print("font_parity_run:", e)

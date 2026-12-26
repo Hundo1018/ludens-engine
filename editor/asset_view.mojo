@@ -152,7 +152,7 @@ struct MeshValues(Movable):
         """`asset_settings` with these two values. The other keys (weld_tol, simplify_error, set from a script) stay."""
         var out = "asset_settings " + path
         for l in self.settings.split("\n"):
-            var eq = l.find("=").or_else(-1)
+            var eq = l.find("=").or_else(0)
             if eq <= 0:
                 continue
             var key = String(l[byte=:eq].strip())
@@ -168,7 +168,7 @@ struct MeshValues(Movable):
 def _setting(settings: String, key: String, default: Int) -> Int:
     """A whole number from `key = value` lines (the ones the page itself writes), or `default`."""
     for l in settings.split("\n"):
-        var eq = l.find("=").or_else(-1)
+        var eq = l.find("=").or_else(0)
         if eq > 0 and String(l[byte=:eq].strip()) == key:
             try:
                 return Int(Float64(String(l[byte = eq + 1 :].strip())))
@@ -233,7 +233,7 @@ struct AssetPage(Movable):
         """Its file name, what its buttons can do (`remove`, `defaults`, and `less` and `more` of a mesh's two values: null
         where there is no such button), its settings, its lines and points. Only the first four while it is not loaded."""
         var loaded = shelf.entry(path) >= 0 and shelf.find(path) >= 0
-        var out = '{"path":' + json_text(path) + ',"name":' + json_text(String(path[byte = path.rfind("/").or_else(-1) + 1 :]))
+        var out = '{"path":' + json_text(path) + ',"name":' + json_text(String(path[byte = path.rfind("/").value() + 1 if "/" in path else 0 :]))
         out += ',"loaded":' + json_bool(loaded) + ',"remove":' + json_bool(not playing)
         if not loaded:
             return out + "}"

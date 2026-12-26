@@ -107,15 +107,15 @@ def _build_pipeline(
     """Vertex buffers: 0 positions (per vertex), 1 the instance records (locations 3 to 6). No fragment stage, no
     colour targets: the pass has a depth attachment only."""
     var a0 = raw_alloc[WGPUVertexAttribute](1)
-    a0[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
+    a0.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
     var ai = raw_alloc[WGPUVertexAttribute](4)
-    ai[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
-    ai[unsafe_offset=1] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
-    ai[unsafe_offset=2] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
-    ai[unsafe_offset=3] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
+    ai.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
+    ai.unsafe_offset(1)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
+    ai.unsafe_offset(2)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
+    ai.unsafe_offset(3)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
     var vb = raw_alloc[WGPUVertexBufferLayout](2)
-    vb[unsafe_offset=0] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
-    vb[unsafe_offset=1] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(4), ai)
+    vb.unsafe_offset(0)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
+    vb.unsafe_offset(1)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(4), ai)
     var vertex_state = WGPUVertexState(
         None, shader.handle().raw, str_to_sv("vs_main"),
         UInt(0), None,
@@ -125,7 +125,7 @@ def _build_pipeline(
     var multisample = WGPUMultisampleState(None, UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
-    dp[unsafe_offset=0] = WGPUDepthStencilState(
+    dp.unsafe_offset(0)[] = WGPUDepthStencilState(
         None, depth_format, UInt32(1), UInt32(4), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
@@ -149,22 +149,22 @@ def _build_skin_pipeline(
     """Vertex buffers: 0 positions, 1 joints (4 x u16), 2 weights (4 x f32), per vertex; 3 the instance records (model
     columns at locations 3 to 6, the palette base at 8). Same depth state as the static pipeline."""
     var a0 = raw_alloc[WGPUVertexAttribute](1)
-    a0[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
+    a0.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
     var a1 = raw_alloc[WGPUVertexAttribute](1)
-    a1[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Uint16x4, UInt64(0), UInt32(9))
+    a1.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Uint16x4, UInt64(0), UInt32(9))
     var a2 = raw_alloc[WGPUVertexAttribute](1)
-    a2[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(10))
+    a2.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(10))
     var ai = raw_alloc[WGPUVertexAttribute](5)
-    ai[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
-    ai[unsafe_offset=1] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
-    ai[unsafe_offset=2] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
-    ai[unsafe_offset=3] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
-    ai[unsafe_offset=4] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(80), UInt32(8))
+    ai.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
+    ai.unsafe_offset(1)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
+    ai.unsafe_offset(2)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
+    ai.unsafe_offset(3)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
+    ai.unsafe_offset(4)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(80), UInt32(8))
     var vb = raw_alloc[WGPUVertexBufferLayout](4)
-    vb[unsafe_offset=0] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
-    vb[unsafe_offset=1] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), a1)
-    vb[unsafe_offset=2] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(16), UInt(1), a2)
-    vb[unsafe_offset=3] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(5), ai)
+    vb.unsafe_offset(0)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
+    vb.unsafe_offset(1)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), a1)
+    vb.unsafe_offset(2)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(16), UInt(1), a2)
+    vb.unsafe_offset(3)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(5), ai)
     var vertex_state = WGPUVertexState(
         None, shader.handle().raw, str_to_sv("vs_skin"),
         UInt(0), None,
@@ -174,7 +174,7 @@ def _build_skin_pipeline(
     var multisample = WGPUMultisampleState(None, UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
-    dp[unsafe_offset=0] = WGPUDepthStencilState(
+    dp.unsafe_offset(0)[] = WGPUDepthStencilState(
         None, depth_format, UInt32(1), UInt32(4), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
@@ -199,7 +199,7 @@ def begin_depth_pass(enc: CommandEncoder, depth_view: TextureView) -> RenderPass
     encoder's creation and its finish."""
     var label = String("shadow_depth")
     var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
-    depth_att_p[unsafe_offset=0] = WGPURenderPassDepthStencilAttachment(
+    depth_att_p.unsafe_offset(0)[] = WGPURenderPassDepthStencilAttachment(
         None,
         depth_view.handle().raw,
         UInt32(2),  # depth load: Clear
@@ -209,7 +209,7 @@ def begin_depth_pass(enc: CommandEncoder, depth_view: TextureView) -> RenderPass
         UInt32(0), UInt32(0), UInt32(0), UInt32(0),  # stencil: unused
     )
     var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)
-    rp_desc_p[unsafe_offset=0] = WGPURenderPassDescriptor(
+    rp_desc_p.unsafe_offset(0)[] = WGPURenderPassDescriptor(
         None,
         str_to_sv(label),
         UInt(0),

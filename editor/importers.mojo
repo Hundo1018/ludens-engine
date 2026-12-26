@@ -311,8 +311,8 @@ def parse_glb(data: List[UInt8]) raises -> MeshData:
 def _uri_bytes(uri: String, i: Int) raises -> List[UInt8]:
     if not uri.startswith("data:"):
         raise Error("buffer " + String(i) + " is the external file `" + uri + "`: import a .glb, or embed the buffer as a data: URI")
-    var comma = uri.find(",").or_else(-1)
-    if comma < 0 or ";base64" not in uri or uri.find(";base64").or_else(-1) > comma:
+    var comma = uri.find(",").or_else(0)  # 0 cannot be: the URI starts with `data:`
+    if comma == 0 or ";base64" not in uri or uri.find(";base64").value() > comma:
         raise Error("buffer " + String(i) + ": only base64 data: URIs are read")
     return base64_decode(String(uri[byte = comma + 1 :]))
 

@@ -147,38 +147,38 @@ def _build_skin_pipeline(
     var fs_name = String("fs_skin")
     var label_name = String("skin_pipeline")
     var a0 = raw_alloc[WGPUVertexAttribute](1)
-    a0[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
+    a0.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(0))
     var a1 = raw_alloc[WGPUVertexAttribute](1)
-    a1[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(1))
+    a1.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x3, UInt64(0), UInt32(1))
     var a2 = raw_alloc[WGPUVertexAttribute](1)
-    a2[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x2, UInt64(0), UInt32(2))
+    a2.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x2, UInt64(0), UInt32(2))
     var ai = raw_alloc[WGPUVertexAttribute](6)
-    ai[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
-    ai[unsafe_offset=1] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
-    ai[unsafe_offset=2] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
-    ai[unsafe_offset=3] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
-    ai[unsafe_offset=4] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(64), UInt32(7))
-    ai[unsafe_offset=5] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(80), UInt32(8))
+    ai.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(3))
+    ai.unsafe_offset(1)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(16), UInt32(4))
+    ai.unsafe_offset(2)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(32), UInt32(5))
+    ai.unsafe_offset(3)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(48), UInt32(6))
+    ai.unsafe_offset(4)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(64), UInt32(7))
+    ai.unsafe_offset(5)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(80), UInt32(8))
     var aj = raw_alloc[WGPUVertexAttribute](1)
-    aj[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Uint16x4, UInt64(0), UInt32(9))
+    aj.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Uint16x4, UInt64(0), UInt32(9))
     var aw = raw_alloc[WGPUVertexAttribute](1)
-    aw[unsafe_offset=0] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(10))
+    aw.unsafe_offset(0)[] = WGPUVertexAttribute(None, WGPUVertexFormat.Float32x4, UInt64(0), UInt32(10))
     var vb = raw_alloc[WGPUVertexBufferLayout](6)
-    vb[unsafe_offset=0] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
-    vb[unsafe_offset=1] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a1)
-    vb[unsafe_offset=2] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), a2)
-    vb[unsafe_offset=3] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(6), ai)
-    vb[unsafe_offset=4] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), aj)
-    vb[unsafe_offset=5] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(16), UInt(1), aw)
+    vb.unsafe_offset(0)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
+    vb.unsafe_offset(1)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a1)
+    vb.unsafe_offset(2)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), a2)
+    vb.unsafe_offset(3)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(6), ai)
+    vb.unsafe_offset(4)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), aj)
+    vb.unsafe_offset(5)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(16), UInt(1), aw)
     var vertex_state = WGPUVertexState(
         None, shader.handle().raw, str_to_sv(vs_name),
         UInt(0), None,
         UInt(6), vb,
     )
     var target_p = raw_alloc[WGPUColorTargetState](1)
-    target_p[unsafe_offset=0] = WGPUColorTargetState(None, color_format, None, UInt64(0xF))
+    target_p.unsafe_offset(0)[] = WGPUColorTargetState(None, color_format, None, UInt64(0xF))
     var fragment_p = raw_alloc[WGPUFragmentState](1)
-    fragment_p[unsafe_offset=0] = WGPUFragmentState(
+    fragment_p.unsafe_offset(0)[] = WGPUFragmentState(
         None, shader.handle().raw, str_to_sv(fs_name),
         UInt(0), None,
         UInt(1), target_p,
@@ -187,7 +187,7 @@ def _build_skin_pipeline(
     var multisample = WGPUMultisampleState(None, samples, UInt32(0xFFFFFFFF), UInt32(0))
     var face = WGPUStencilFaceState(UInt32(8), UInt32(1), UInt32(1), UInt32(1))
     var dp = raw_alloc[WGPUDepthStencilState](1)
-    dp[unsafe_offset=0] = WGPUDepthStencilState(
+    dp.unsafe_offset(0)[] = WGPUDepthStencilState(
         None, depth_format, UInt32(1), UInt32(4), face, face,
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )

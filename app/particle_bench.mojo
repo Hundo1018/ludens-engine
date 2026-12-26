@@ -60,9 +60,9 @@ def particle_bench_run(n: Int32, frames: Int32, out_ptr: UInt64) abi("C") -> Int
     try:
         var r = run(Int(n), Int(frames))
         var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[unsafe_offset=0] = r[0]
-        out[unsafe_offset=1] = r[1]
-        out[unsafe_offset=2] = r[2]
+        out.unsafe_offset(0)[] = r[0]
+        out.unsafe_offset(1)[] = r[1]
+        out.unsafe_offset(2)[] = r[2]
         return 0
     except e:
         print("particle_bench_run:", e)

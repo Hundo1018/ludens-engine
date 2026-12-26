@@ -106,7 +106,7 @@ def main() raises:
     c.ok(v.bad_cells == 3 and len(v.errors) == 3 and len(v.loose) == 0, "3 out-of-range cells, each named (" + String(v.bad_cells) + ", " + String(len(v.errors)) + " errors)")
     var dmg = v.schema.find("damage").value()
     var c0 = v.cell(0, dmg)
-    c.ok(c0.text == "250" and "250 is above the maximum 100" in c0.error and c0.error.find("weapons.table:").or_else(-1) == 0,
+    c.ok(c0.text == "250" and "250 is above the maximum 100" in c0.error and c0.error.startswith("weapons.table:"),
         "the bad cell shows 250 and `ludens check`'s message: " + c0.error)
     c.ok(v.cell(4, v.schema.find("rarity").value()).text == "common" and v.cell(4, v.schema.find("note").value()).text == "none", "a missing row shows the default, an optional field `none`")
     c.ok(v.cell(0, v.schema.find("tags").value()).text == "1 項" and v.cell(1, v.schema.find("tags").value()).text == "0 項", "a list shows its element count")

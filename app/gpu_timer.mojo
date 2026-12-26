@@ -85,7 +85,7 @@ struct GpuTimer(Movable):
             return out^
         var raw = self.readback.map_read(UInt64(0), UInt64(self.marks * 8)).unsafe_bitcast[UInt64]()
         for i in range(self.marks - 1):
-            var d = raw[unsafe_offset=i + 1] - raw[unsafe_offset=i]
+            var d = raw.unsafe_offset(i + 1)[] - raw.unsafe_offset(i)[]
             out.append(Int64(Float64(d) * Float64(self.period_ns)))
         self.readback.unmap()
         return out^

@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import ludens_wasm_rt
+import native_libs
 
 ROOT = Path(__file__).resolve().parent.parent
 D = ROOT / "build/deps"
@@ -60,6 +61,7 @@ PARTICLES = {1000: 20, 10000: 20, 100000: 5}
 def particles_report() -> bool:
     """#121: CPU frame cost of the particle simulation (step + sort + pack) for 1k / 10k / 100k live particles, native
     against wasm64, and whether the packed records are the same bytes."""
+    native_libs.build_all()  # libwasmrt_math.a etc., which wasm.toml's [native] section names
     build("--target", "native", "-o", "build/particle_bench", engine=serial_engine(), entry="app/particle_bench.mojo")
     build("--target", "wasm64", "-o", "build/particle_bench.wasm", "--export", "particle_bench_*", entry="app/particle_bench.mojo")
     native = subprocess.run([str(ROOT / "build/particle_bench")], capture_output=True, text=True, check=True).stdout

@@ -3,10 +3,9 @@ name, a position, three half sizes and a mass, each a cell, so that nobody types
 
 `line_fields` gives each part's name and where it is in the line; `with_field` writes one back and leaves the rest of the
 line byte for byte. An optional part of a dialogue choice (its condition, its effect) is a field of no length with the
-mark that has to come before it. The parser of the format still decides whether the new line is valid. Standard library
-only; tests/editor_line_fields.mojo."""
-
-
+mark that has to come before it. The parser of the format still decides whether the new line is valid. The parts of a
+condition or an action are its row in game/sheet_vocab.mojo. Standard library and that table only; tests/editor_line_fields.mojo."""
+from game.sheet_vocab import Word, action, condition
 
 enum LineFieldKind(Equatable, ImplicitlyCopyable, Writable):
     """How a field of a sheet or dialogue line is changed."""
@@ -67,51 +66,37 @@ def _names(mut out: List[LineField], w: List[_Word], at: Int, labels: List[Strin
             _add(out, labels[i], LineFieldKind.text, w[at + i])
 
 
-def _part_fields(line: String, w: List[_Word], at: Int, machine: String, mut out: List[LineField]) -> Bool:
+def _word_fields[K: Equatable & ImplicitlyCopyable & Deinitable](word: Word[K], line: String, w: List[_Word], at: Int, mut out: List[LineField]) -> Bool:
+    """The arguments of `word`, whose first word is w[at]. False: not as many as it takes."""
+    if len(w) - at != word.args() + 1:
+        return False
+    var i = at
+    for part in String(word.fields).split("|"):
+        i += 1
+        var colon = part.find(":").or_else(part.byte_length())
+        var label = String(part[byte=:colon])
+        var kind = String(part[byte = min(colon + 1, part.byte_length()) :])
+        if kind == "op":
+            _add(out, label, LineFieldKind.op, w[i])
+        elif kind == "body":
+            _add(out, label, LineFieldKind.body, w[i])
+        elif kind == "state":  # a state of the machine named before it
+            _add(out, label, LineFieldKind.state, w[i], String(line[byte = w[i - 1].a : w[i - 1].b]))
+        else:
+            _add(out, label, LineFieldKind.text, w[i])
+    return True
+
+
+def _part_fields(line: String, w: List[_Word], at: Int, mut out: List[LineField]) -> Bool:
     """The fields of the condition or action whose first word is w[at]. False: not one of the format's."""
-    var n = len(w) - at
-    if n < 1:
+    if at >= len(w):
         return False
     var k = String(line[byte = w[at].a : w[at].b])
-    if k == "tick_mod" and n == 2:
-        _add(out, "每幾幀", LineFieldKind.text, w[at + 1])
-    elif k == "var" and n == 4:
-        _add(out, "變數", LineFieldKind.text, w[at + 1])
-        _add(out, "比較", LineFieldKind.op, w[at + 2])
-        _add(out, "數值", LineFieldKind.text, w[at + 3])
-    elif (k == "exists" or k == "remove") and n == 2:
-        _add(out, "物件", LineFieldKind.body, w[at + 1])
-    elif k == "below" and n == 3:
-        _add(out, "物件", LineFieldKind.body, w[at + 1])
-        _add(out, "高度", LineFieldKind.text, w[at + 2])
-    elif (k == "on" or k == "emit") and n == 2:
-        _add(out, "訊號", LineFieldKind.text, w[at + 1])
-    elif (k == "key" or k == "pressed") and n == 2:
-        _add(out, "按鍵", LineFieldKind.text, w[at + 1])
-    elif k == "touching" and n == 3:
-        _add(out, "物件", LineFieldKind.body, w[at + 1])
-        _add(out, "碰到", LineFieldKind.body, w[at + 2])
-    elif (k == "in" or k == "enter") and n == 3:
-        _add(out, "狀態機", LineFieldKind.text, w[at + 1])
-        _add(out, "狀態", LineFieldKind.state, w[at + 2], String(line[byte = w[at + 1].a : w[at + 1].b]))
-    elif k == "add" and n == 3:
-        _names(out, w, at + 1, ["變數", "數值"])
-    elif k == "set" and n == 3:
-        _names(out, w, at + 1, ["變數", "數值"])
-    elif (k == "velocity" or k == "impulse") and n == 5:
-        _add(out, "物件", LineFieldKind.body, w[at + 1])
-        _names(out, w, at + 2, ["x", "y", "z"])
-    elif k == "spawn_box" and n == 9:
-        _names(out, w, at + 1, ["名稱", "x", "y", "z", "半寬 x", "半高 y", "半深 z", "質量"])
-    elif k == "spawn_sphere" and n == 7:
-        _names(out, w, at + 1, ["名稱", "x", "y", "z", "半徑", "質量"])
-    elif k == "sound" and n == 2:
-        _add(out, "音效", LineFieldKind.text, w[at + 1])
-    elif k == "scene" and n == 2:
-        _add(out, "場景", LineFieldKind.text, w[at + 1])
-    else:
-        return False
-    return True
+    if case .some(word) = condition(k):
+        return _word_fields(word, line, w, at, out)
+    if case .some(word) = action(k):
+        return _word_fields(word, line, w, at, out)
+    return False
 
 
 def _trimmed(line: String, a: Int, b: Int) -> _Word:
@@ -128,26 +113,26 @@ def _trimmed(line: String, a: Int, b: Int) -> _Word:
 def _choice_fields(line: String, mut out: List[LineField]):
     """`* text ? condition ~ effect -> target`: the condition and the effect may be absent."""
     var end = line.byte_length()
-    var to = line.find("->").or_else(-1)
-    var body_end = to if to >= 0 else end
-    var fx = String(line[byte=:body_end]).find(" ~ ").or_else(-1)
-    var cond_end = fx if fx >= 0 else body_end
-    var q = String(line[byte=:cond_end]).find(" ? ").or_else(-1)
-    var said = _trimmed(line, 1, q if q >= 0 else cond_end)
+    var to = line.find("->")
+    var body_end = to.or_else(end)
+    var fx = String(line[byte=:body_end]).find(" ~ ")
+    var cond_end = fx.or_else(body_end)
+    var q = String(line[byte=:cond_end]).find(" ? ")
+    var said = _trimmed(line, 1, q.or_else(cond_end))
     _add(out, "選項", LineFieldKind.text, said)
-    if q >= 0:
-        var c = _trimmed(line, q + 3, cond_end)
-        out.append(LineField("條件", LineFieldKind.text, q, c.a, c.b, " ? ", String()))
+    if case .some(at) = q:
+        var c = _trimmed(line, at + 3, cond_end)
+        out.append(LineField("條件", LineFieldKind.text, at, c.a, c.b, " ? ", String()))
     else:
         out.append(LineField("條件", LineFieldKind.text, said.b, said.b, said.b, " ? ", String()))
-    if fx >= 0:
-        var e = _trimmed(line, fx + 3, body_end)
-        out.append(LineField("效果", LineFieldKind.text, fx, e.a, e.b, " ~ ", String()))
+    if case .some(at) = fx:
+        var e = _trimmed(line, at + 3, body_end)
+        out.append(LineField("效果", LineFieldKind.text, at, e.a, e.b, " ~ ", String()))
     else:
         var at = out[1].end
         out.append(LineField("效果", LineFieldKind.text, at, at, at, " ~ ", String()))
-    if to >= 0:
-        _add(out, "前往", LineFieldKind.text, _trimmed(line, to + 2, end))
+    if case .some(at) = to:
+        _add(out, "前往", LineFieldKind.text, _trimmed(line, at + 2, end))
 
 
 def line_fields(line: String, machine: String = String()) -> List[LineField]:
@@ -160,14 +145,14 @@ def line_fields(line: String, machine: String = String()) -> List[LineField]:
     var ok = False
     var k = String(line[byte = w[0].a : w[0].b]) if n > 0 else String()
     if k == "when" or k == "do":
-        ok = _part_fields(line, w, 1, machine, out)
+        ok = _part_fields(line, w, 1, out)
     elif k == "state" and n == 2:
         _add(out, "名稱", LineFieldKind.name, w[1])
         ok = True
     elif k == "go" and n > 4:
         _add(out, "從", LineFieldKind.state, w[1], machine)
         _add(out, "到", LineFieldKind.state, w[2], machine)
-        ok = _part_fields(line, w, 4, machine, out)
+        ok = _part_fields(line, w, 4, out)
     elif k == "->" and n == 2:
         _add(out, "前往", LineFieldKind.text, w[1])
         ok = True
@@ -179,8 +164,8 @@ def line_fields(line: String, machine: String = String()) -> List[LineField]:
     elif line.startswith("*"):
         _choice_fields(line, out)
         ok = True
-    elif not line.startswith("===") and not line.startswith("var ") and k != "event" and k != "machine" and line.find(":").or_else(-1) > 0:
-        var c = line.find(":").or_else(-1)
+    elif not line.startswith("===") and not line.startswith("var ") and k != "event" and k != "machine" and line.find(":").or_else(0) > 0:
+        var c = line.find(":").value()
         _add(out, "角色", LineFieldKind.text, _trimmed(line, 0, c))
         _add(out, "台詞", LineFieldKind.text, _trimmed(line, c + 1, end))
         ok = True

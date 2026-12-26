@@ -121,7 +121,7 @@ use, so a trail and a particle of the same age and values match. A style is came
 
 Shared with the particle pass (#121): the camera header, the blend pipelines (`pulled_pipeline`, alpha and additive,
 depth tested, not written), alpha segments of all trails sorted far to near along the camera's forward axis with the
-particles' `merge_order` (ties by index, so the order is total) and drawn first, additive ones after unsorted, and on the
+particles' `far_to_near` (ties by index, so the order is total) and drawn first, additive ones after unsorted, and on the
 CPU `curve_at` / `color3`. It is a pass of its own because a particle is one point and a segment is two. The tangent at
 a point (previous to next) is shared by the two segments meeting there, so their edges join.
 

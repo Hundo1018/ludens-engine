@@ -83,7 +83,7 @@ def svc_request_bytes(op: ServiceOp, id: Int, head: String, ptr: UInt64, length:
     b.extend(head.as_bytes())
     var src = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
     for i in range(length):
-        b.append(src[unsafe_offset=i])
+        b.append(src.unsafe_offset(i)[])
     var r = os_svc_request(op, id, UInt64(Int(b.unsafe_ptr())), len(b))
     _ = b^
     return r
@@ -94,7 +94,7 @@ def _payload(buf: UInt64, n: Int) -> String:
     var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
     var out = String("")
     for i in range(PACKET_HEADER, n):
-        out += chr(Int(p[unsafe_offset=i]))
+        out += chr(Int(p.unsafe_offset(i)[]))
     return out
 
 
@@ -227,19 +227,19 @@ struct OsIdentity(Identity):
         if n <= PACKET_HEADER:
             return n
         var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
-        if Int(p[unsafe_offset=5]) != STATUS_OK:
+        if Int(p.unsafe_offset(5)[]) != STATUS_OK:
             return n
         var tab = n
         for i in range(PACKET_HEADER, n):
-            if p[unsafe_offset=i] == 9:
+            if p.unsafe_offset(i)[] == 9:
                 tab = i
                 break
         self._player = String("")
         for i in range(PACKET_HEADER, tab):
-            self._player += chr(Int(p[unsafe_offset=i]))
+            self._player += chr(Int(p.unsafe_offset(i)[]))
         self._token = List[UInt8]()
         for i in range(tab + 1, n):
-            self._token.append(p[unsafe_offset=i])
+            self._token.append(p.unsafe_offset(i)[])
         return tab
 
     def dropped(self) -> Int:
@@ -307,7 +307,7 @@ struct OsAchievements(Achievements):
         if n > PACKET_HEADER:
             var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
             var name = _payload(buf, n)
-            if Int(p[unsafe_offset=5]) == STATUS_OK and not self.is_unlocked(name):
+            if Int(p.unsafe_offset(5)[]) == STATUS_OK and not self.is_unlocked(name):
                 self._unlocked.append(name)
         if n != 0:
             return n

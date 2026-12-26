@@ -200,14 +200,14 @@ struct AssetList(Movable):
             for r in known:
                 if asset_kind(r.text) != kind:
                     continue
-                var at = entries.get(r.text).or_else(-1)
+                var at = entries.get(r.text)
                 var note = String("沒有載入")
                 var bad = False
-                if at >= 0:
-                    ref e = ed.shelf.db.entries[at]
+                if case .some(i) = at:
+                    ref e = ed.shelf.db.entries[i]
                     bad = e.status != STATUS_OK
                     note = String("失敗") if bad else size_text(len(e.artifact))
-                self.failed += 1 if bad or at < 0 else 0
+                self.failed += 1 if bad or not at else 0
                 var icon = "box" if kind == AssetKind.mesh else ("play" if kind == AssetKind.sound else "table")
                 self.rows.append(_row(r.text, String(r.path[byte = 6 :]), icon, note, bad))
             if len(self.rows) > before:

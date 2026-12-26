@@ -58,8 +58,7 @@ struct RemoteConfig(Copyable, Movable):
         for raw in text.split("\n"):
             n += 1
             var whole = String(raw)
-            var hash = whole.find("#").or_else(-1)
-            var cut = String(whole[byte=0:hash]) if hash >= 0 else whole
+            var cut = String(whole[byte = : whole.find("#").or_else(whole.byte_length())])
             var line = String(cut.strip())
             if line.byte_length() == 0:
                 continue
@@ -69,8 +68,7 @@ struct RemoteConfig(Copyable, Movable):
                     return c^
                 saw_header = True
                 continue
-            var eq = line.find("=").or_else(-1)
-            if eq >= 0:
+            if case .some(eq) = line.find("="):
                 var key = String(String(line[byte=0:eq]).strip())
                 var value = String(String(line[byte = eq + 1 :]).strip())
                 var parts = key.split(".")

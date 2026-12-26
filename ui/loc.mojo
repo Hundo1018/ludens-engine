@@ -104,9 +104,9 @@ struct StringTable(Movable):
             self.index[e.key] = len(self.entries)
             self.entries.append(e^)
 
-    def find(self, key: String) -> Int:
-        var at = self.index.get(key)
-        return at.value() if at else -1
+    def find(self, key: String) -> Optional[Int]:
+        """The index in `entries` of `key`."""
+        return self.index.get(key)
 
 
 def _accent(cp: Int) -> Int:
@@ -224,18 +224,18 @@ struct Localizer(Movable):
     def add_table(mut self, var t: StringTable):
         self.tables.append(t^)
 
-    def table_of(self, tag: String) -> Int:
+    def table_of(self, tag: String) -> Optional[Int]:
+        """The index in `tables` of locale `tag`."""
         for i in range(len(self.tables)):
             if self.tables[i].locale == tag:
                 return i
-        return -1
+        return None
 
     def locale(self) -> String:
         return self.tables[self.current].locale if len(self.tables) > 0 else String()
 
     def set_locale(mut self, tag: String) -> Bool:
-        var i = self.table_of(tag)
-        if i < 0:
+        guard case .some(i) = self.table_of(tag) else:
             return False
         self.current = i
         self.version += 1
@@ -250,19 +250,18 @@ struct Localizer(Movable):
         self.missing_keys = 0
         self.last_missing = String()
 
-    def _find(self, key: String, mut table: Int, mut entry: Int) -> Bool:
-        """The first table of the chain from the current locale that has `key`."""
+    def _find(self, key: String) -> Optional[Tuple[Int, Int]]:
+        """Where `key` is: the first table of the chain from the current locale that has it, and its entry there."""
         var t = self.current
-        var steps = 0
-        while t >= 0 and steps <= len(self.tables):
-            var e = self.tables[t].find(key)
-            if e >= 0:
-                table = t
-                entry = e
-                return True
-            t = self.table_of(self.tables[t].fallback) if self.tables[t].fallback.byte_length() > 0 else -1
-            steps += 1
-        return False
+        for _ in range(len(self.tables) + 1):  # a chain that loops ends here
+            if case .some(e) = self.tables[t].find(key):
+                return (t, e)
+            if self.tables[t].fallback.byte_length() == 0:
+                return None
+            guard case .some(next) = self.table_of(self.tables[t].fallback) else:
+                return None
+            t = next
+        return None
 
     def _out(self, text: String) -> String:
         return pseudo_text(text) if self.pseudo else text
@@ -273,17 +272,15 @@ struct Localizer(Movable):
         return String(MISSING_TEXT)
 
     def get(mut self, key: String) -> String:
-        var t = 0
-        var e = 0
-        if not self._find(key, t, e):
+        guard case .some(at) = self._find(key) else:
             return self._missing(key)
+        var t, e = at
         return self._out(self.tables[t].entries[e].forms[CAT_OTHER])
 
     def plural(mut self, key: String, n: Int) -> String:
-        var t = 0
-        var e = 0
-        if not self._find(key, t, e):
+        guard case .some(at) = self._find(key) else:
             return self._missing(key)
+        var t, e = at
         var cat = plural_category(self.tables[t].plural_rule, n)
         var text = self.tables[t].entries[e].forms[cat]
         if text.byte_length() == 0:
@@ -301,21 +298,20 @@ struct Localizer(Movable):
         return self._out(out)
 
     def format(mut self, key: String, args: List[String]) -> String:
-        var t = 0
-        var e = 0
-        if not self._find(key, t, e):
+        guard case .some(at) = self._find(key) else:
             return self._missing(key)
+        var t, e = at
         return self._out(fmt(self.tables[t].entries[e].forms[CAT_OTHER], args))
 
     def untranslated(self, tag: String) -> List[String]:
         """The source locale's keys that `tag` does not define itself (the fallback chain would supply them)."""
         var out = List[String]()
-        var t = self.table_of(tag)
-        if t <= 0:
+        var t = self.table_of(tag).or_else(0)  # the source locale lacks nothing of itself
+        if t == 0:
             return out^
         for i in range(len(self.tables[0].entries)):
             var k = self.tables[0].entries[i].key
-            if self.tables[t].find(k) < 0:
+            if not self.tables[t].find(k):
                 out.append(k)
         return out^
 
@@ -335,10 +331,10 @@ struct Localizer(Movable):
             for i in range(len(self.tables[t].entries)):
                 ref e = self.tables[t].entries[i]
                 var src = self.tables[0].find(e.key)
-                if t > 0 and src < 0:
+                if t > 0 and not src:
                     out.append(self.tables[t].locale + ": key '" + e.key + "' is not in the source locale")
                     continue
-                var limit = e.max_len if e.max_len > 0 else (self.tables[0].entries[src].max_len if src >= 0 else 0)
+                var limit = e.max_len if e.max_len > 0 else (self.tables[0].entries[src.value()].max_len if src else 0)
                 if limit <= 0:
                     continue
                 for f in range(len(e.forms)):

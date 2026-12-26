@@ -47,10 +47,10 @@ def game_loop_parity_run(out_ptr: UInt64) abi("C") -> Int32:
     try:
         var r = run()
         var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[unsafe_offset=0] = r[0]
-        out[unsafe_offset=1] = r[1]
-        out[unsafe_offset=2] = r[2]
-        out[unsafe_offset=3] = r[3]
+        out.unsafe_offset(0)[] = r[0]
+        out.unsafe_offset(1)[] = r[1]
+        out.unsafe_offset(2)[] = r[2]
+        out.unsafe_offset(3)[] = r[3]
         return 0
     except e:
         print("game_loop_parity_run:", e)

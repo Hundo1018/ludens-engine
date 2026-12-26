@@ -153,8 +153,7 @@ def scene_sheet(ed: Editor) raises -> Sheet:
 
 def sheet_error(msg: String, scene_text: String) raises -> String:
     """A sheet error says `line K` of the sheet; name the scene row that line came from."""
-    var at = msg.find("line ").or_else(-1)
-    if at < 0:
+    guard case .some(at) = msg.find("line ") else:
         return "event sheet: " + msg
     var k = 0
     var i = at + 5
@@ -592,7 +591,7 @@ def run_command(args: List[String]) raises:
         var text = read_file(args[2])
         var tuner = Tuner(table_load(read_file(args[1]), args[1], text, args[2]), text)
         for i in range(3, len(args), 2):
-            var dot = args[i].find(".").or_else(-1)
+            var dot = args[i].find(".").or_else(0)
             if dot < 1:
                 raise Error("`" + args[i] + "` is not <entry>.<field>")
             tuner.set(String(args[i][byte=:dot]), String(args[i][byte = dot + 1 :]), args[i + 1])

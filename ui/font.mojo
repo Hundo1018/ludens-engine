@@ -17,10 +17,10 @@ comptime _UNKNOWN = "OAAAAAO"
 def glyph_row(ch: String, row: Int) -> Int:
     """The 5 dots of one row (0 = top) of `ch` as a bit mask; bit 4 is the leftmost dot."""
     var up = ch.upper()
-    var i = String(_CHARS).find(up).or_else(-1)
-    if up.byte_length() != 1 or i < 0:
+    var i = String(_CHARS).find(up)
+    if up.byte_length() != 1 or not i:
         return Int(StaticString(_UNKNOWN).as_bytes()[row]) - 48
-    return Int(StaticString(_ROWS).as_bytes()[i * 7 + row]) - 48
+    return Int(StaticString(_ROWS).as_bytes()[i.value() * 7 + row]) - 48
 
 
 def text_width(s: String, scale: Float32) -> Float32:

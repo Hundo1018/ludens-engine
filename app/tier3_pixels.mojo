@@ -50,7 +50,7 @@ def main() raises:
         var out = List[UInt8](capacity=Int(T3_W) * Int(T3_H) * 4)
         for y in range(Int(T3_H)):
             for x in range(Int(T3_W) * 4):
-                out.append(src[unsafe_offset=y * pitch + x])
+                out.append(src.unsafe_offset(y * pitch + x)[])
         t.release()
         var path = dir + "/tier3_" + tier3_name(scene) + ".rgba"
         with open(path, "w") as f:

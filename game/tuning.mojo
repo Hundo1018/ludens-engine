@@ -117,7 +117,7 @@ struct Tuner(Movable):
                 var s = String(lines[i].strip())
                 if s.byte_length() == 0 or s.startswith("#"):
                     continue
-                var eq = s.find("=").or_else(-1)
+                var eq = s.find("=").or_else(0)
                 if eq > 0 and String(s[byte=:eq].strip()) == key:
                     at = i
             if at >= 0:
@@ -133,7 +133,7 @@ struct Tuner(Movable):
                 if not seen_header:
                     seen_header = True
                     continue
-                var eq = s.find("=").or_else(-1)
+                var eq = s.find("=").or_else(0)
                 if eq > 0 and String(s[byte=:eq].strip()) > key:
                     pos = i
                     break
@@ -153,9 +153,15 @@ def _loaded_table(t: Tuner) raises -> Table:
     return tbl^
 
 
-def slider_range(f: Field) -> Tuple[Float64, Float64, Bool]:
-    """The range of a slider for a number field and whether it is usable (both `min` and `max` are set)."""
-    return (f.lo, f.hi, f.has_min and f.has_max)
+def slider_range(f: Field) -> Optional[Tuple[Float64, Float64]]:
+    """The range of a slider for a number or vector field; None when `min` or `max` is not set or the kind has none."""
+    if f.kind != FieldKind.integer and f.kind != FieldKind.real and f.kind != FieldKind.vector:
+        return None
+    guard case .some(lo) = f.min else:
+        return None
+    guard case .some(hi) = f.max else:
+        return None
+    return (lo, hi)
 
 
 def is_tunable(f: Field) -> Bool:

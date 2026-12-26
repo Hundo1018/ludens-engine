@@ -143,7 +143,7 @@ def main() raises:
         for y in range(SIZE):
             for x in range(SIZE):
                 for c in range(3):
-                    var got = Int(px[unsafe_offset=(y * SIZE + x) * 4 + c])
+                    var got = Int(px.unsafe_offset((y * SIZE + x) * 4 + c)[])
                     var want = 0
                     if p[0] == 0:
                         want = _nearest(levels, p[2], x, y, c)

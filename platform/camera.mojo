@@ -149,7 +149,7 @@ struct MemoryCamera(Camera):
             return -1
         var d = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
         for i in range(n):
-            d[unsafe_offset=i] = self._frame[i]
+            d.unsafe_offset(i)[] = self._frame[i]
         self._fresh = False
         return n
 

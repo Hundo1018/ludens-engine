@@ -281,9 +281,60 @@ def _fnv(h: UInt64, bits: UInt64) -> UInt64:
     return (h ^ bits) * UInt64(0x100000001B3)
 
 
-def merge_order(mut order: List[Int], key: List[Float64]):
-    """Sort `order` by key descending, ties by the smaller index first. Bottom-up merge sort: O(n log n), the result
-    does not depend on the sort's stability because the comparison is a total order."""
+comptime RADIX_FROM = 256  # keys; measured: the merge sort is faster at 100, the radix sort at 300 (docs/particles.md)
+
+
+def far_to_near(mut order: List[Int], key: List[Float64]):
+    """Fill `order` with the indices of `key` by key descending, equal keys by the smaller index (0.0 equals -0.0). `key`
+    has no NaN. Below RADIX_FROM keys a merge sort, from there a radix sort: the order is total, so both give the same."""
+    var n = len(key)
+    order.clear()
+    order.reserve(n)
+    for i in range(n):
+        order.append(i)
+    if n < RADIX_FROM:
+        _merge_order(order, key)
+    else:
+        _radix_order(order, key)
+
+
+def _radix_order(mut order: List[Int], key: List[Float64]):
+    """`order` holds 0..n-1. Least significant byte first over the keys' bits, which are mapped so that ascending
+    integers are descending keys. Each pass is stable, so equal keys keep the smaller index first. A byte that is the
+    same in every key is skipped."""
+    var n = len(key)
+    var bits = List[UInt64](unsafe_uninit_length=n)
+    var bits_to = List[UInt64](unsafe_uninit_length=n)
+    var order_to = List[Int](unsafe_uninit_length=n)
+    var count = List[Int](length=8 * 256, fill=0)
+    for i in range(n):
+        var b = UInt64((key[i] + 0.0).to_bits())  # + 0.0 turns -0.0 into 0.0
+        b = b if b >> 63 == 1 else ~b & 0x7FFFFFFFFFFFFFFF
+        bits[i] = b
+        for p in range(8):
+            count[p * 256 + Int((b >> UInt64(p * 8)) & 255)] += 1
+    for p in range(8):
+        var at = 0
+        var same = False
+        for d in range(p * 256, p * 256 + 256):
+            var c = count[d]
+            same = same or c == n
+            count[d] = at
+            at += c
+        if same:
+            continue
+        for i in range(n):
+            var d = p * 256 + Int((bits[i] >> UInt64(p * 8)) & 255)
+            var to = count[d]
+            count[d] = to + 1
+            bits_to[to] = bits[i]
+            order_to[to] = order[i]
+        swap(bits, bits_to)
+        swap(order, order_to)
+
+
+def _merge_order(mut order: List[Int], key: List[Float64]):
+    """Bottom-up merge sort of `order` by key descending, ties by the smaller index."""
     var n = len(order)
     var tmp = List[Int](length=n, fill=0)
     var width = 1
@@ -401,10 +452,8 @@ struct ParticleSystem(Movable):
             for i in range(len(em.px)):
                 self.key.append((em.px[i] - cam_x) * fx + (em.py[i] - cam_y) * fy + (em.pz[i] - cam_z) * fz)
                 self.who.append(e * 4294967296 + i)
-        var order = List[Int](capacity=len(self.key))
-        for i in range(len(self.key)):
-            order.append(i)
-        merge_order(order, self.key)
+        var order = List[Int]()
+        far_to_near(order, self.key)
         var n_alpha = 0
         for k in range(len(order)):
             if n_alpha >= max_records:
@@ -476,8 +525,7 @@ def particles_component(rows: String, file: String = "particles component") rais
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             raise Error(file + ":" + String(i + 1) + ": expected `particles.<field> = <value>`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())
         var value = String(line[byte = eq + 1 :].strip())

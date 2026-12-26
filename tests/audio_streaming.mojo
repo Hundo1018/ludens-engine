@@ -38,11 +38,10 @@ def read_file(path: String) raises -> List[UInt8]:
 
 def json_string_field(text: String, key: String) raises -> String:
     """The value of `"key": "value"` in a flat JSON file (tests/data/stream/stream.json)."""
-    var at = text.find('"' + key + '": "').or_else(-1)
-    if at < 0:
+    guard case .some(at) = text.find('"' + key + '": "') else:
         raise Error("no " + key + " in stream.json")
     var start = at + key.byte_length() + 5
-    var end = text.find('"', start).or_else(-1)
+    var end = text.find('"', start).value()
     return String(text[byte=start:end])
 
 

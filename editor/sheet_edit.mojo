@@ -6,6 +6,7 @@ scene is written), so a line number means the same in the page, in a command and
 
 An event is its header line and the `when` / `do` lines after it, up to the next header: `event_span` says how many lines that
 is, so deleting an event is one command. A state machine (`machine`, then `state` and `go` lines) is a block the same way. `next_event_id` is the lowest id above every id in the sheet."""
+from game.sheet_vocab import ACTIONS, CONDITIONS, examples
 
 
 def sheet_lines(text: String) -> List[String]:
@@ -243,28 +244,7 @@ def sheet_event_count(text: String) -> Int:
 
 def sheet_templates(conditions: Bool) -> List[String]:
     """Lines worth adding (the page's 新增條件 / 新增動作 lists): each parses as it stands; the rest of the line is edited in its field."""
-    var out = List[String]()
-    if conditions:
-        out.append("tick_mod 30")
-        out.append("var score >= 1")
-        out.append("exists @0")
-        out.append("below @0 -2")
-        out.append("on go")
-        out.append("key fire")
-        out.append("pressed fire")
-        out.append("touching @0 @1")
-    else:
-        out.append("add score 1")
-        out.append("set score 0")
-        out.append("velocity @0 0 5 0")
-        out.append("impulse @0 0 5 0")
-        out.append("remove @0")
-        out.append("emit go")
-        out.append("spawn_box b 0 5 0 .4 .4 .4 1")
-        out.append("spawn_sphere b 0 5 0 .3 1")
-        out.append("sound 0")
-        out.append("scene level2")
-    return out^
+    return examples(materialize[CONDITIONS]()) if conditions else examples(materialize[ACTIONS]())
 
 
 def is_section(line: String) -> Bool:

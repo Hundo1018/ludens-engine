@@ -92,7 +92,7 @@ struct Rig(Movable):
         self.px.clear()
         for y in range(Int(H)):
             for x in range(Int(W) * 4):
-                self.px.append(p[unsafe_offset=y * pitch + x])
+                self.px.append(p.unsafe_offset(y * pitch + x)[])
         self.cap.unmap()
 
     def pixel(self, x: Float64, z: Float64) -> Tuple[Int, Int]:

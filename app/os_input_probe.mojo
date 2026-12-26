@@ -91,7 +91,7 @@ def _put(s: String, buf: UInt64, cap: Int32) -> Int32:
         return -1
     var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
     for i in range(len(b)):
-        p[unsafe_offset=i] = b[i]
+        p.unsafe_offset(i)[] = b[i]
     return Int32(len(b))
 
 
