@@ -19,7 +19,7 @@ from editor.lists import AssetList, LIST_ROWS, MAX_LIST_ROWS, EntityList, body_n
 from editor.scene_text import scene_asset_rows
 from editor.shelf import asset_kind
 from editor.state import Editor
-from embed.scene_io import BODY_CAPSULE, BODY_SPHERE, body_record
+from embed.scene_io import body_record
 from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
 from std.time import perf_counter_ns
@@ -111,7 +111,7 @@ def every_body(ed: Editor, query: String) raises -> List[String]:
         var on = False
         for s in ed.selection:
             on = on or s == h
-        var icon = "sphere" if kind == BODY_SPHERE else ("capsule" if kind == BODY_CAPSULE else "box")
+        var icon = "sphere" if kind == .sphere else ("capsule" if kind == .capsule else "box")
         out.append(String(h) + "|" + name + "|" + icon + "|" + (ed.materials.uses[h] if h in ed.materials.uses else String()) + "|" + ("1" if on else "0"))
     return out^
 

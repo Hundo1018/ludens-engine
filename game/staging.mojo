@@ -279,8 +279,10 @@ struct SceneRun(Movable):
             self.cursors[i].advance(stage.seqs[s].seq, stage.seqs[s].seq.length, fired)  # to the end
             stage._pose_at_cursor(s, self.cursors[i])
         elif c.kind == .set_flag:
-            var f = flags.find(c.target)
-            if f < 0:
+            var f: Int
+            if case .some(i) = flags.find(c.target):
+                f = i
+            else:
                 f = flags.declare(c.target, FlagKind.int)
             flags.set(f, c.value)
         self.started[i] = True
