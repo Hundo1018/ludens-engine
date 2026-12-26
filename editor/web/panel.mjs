@@ -1,5 +1,5 @@
 // The parts of the editor that the page draws: HTML over the canvas (docs/editor-web.md). The wasm module draws the scene,
-// 節點圖, 曲線, the drop simulation and 效能. These files hold no editor state: they read GameMode.page_panel's JSON after every frame
+// 節點圖 and 曲線. These files hold no editor state: they read GameMode.page_panel's JSON after every frame
 // (editor/editor_mode.mojo) and act by sending lines (GameMode.page_line), so the journal, undo and the command line see every
 // change. scripts/editor_panel_check.mjs plays taps on them.
 //   panel.mjs     the root over the whole window; what counts as a press, how a list scrolls; what the parts are made with
@@ -10,7 +10,8 @@
 //   sheet.mjs     事件表, 狀態機 and 對話
 //   board.mjs     a state machine as a picture
 //   table.mjs     資料表
-//   side.mjs      顯示與鎖定, 問題, 合併 and 說明
+//   sim.mjs       模擬掉落
+//   side.mjs      顯示與鎖定, 問題, 合併, 效能 and 說明
 //   menu.mjs      the menus and 更多
 //   time.mjs      the timeline while playing
 //   rows.mjs      a long list of which the page has only the rows near those on screen
@@ -23,12 +24,12 @@ import { mountAssets, mountEntities } from "./lists.mjs";
 import { mountMenu } from "./menu.mjs";
 import { mountProps } from "./props.mjs";
 import { mountSheet } from "./sheet.mjs";
-import { mountCheck, mountFilter, mountHelp, mountMerge } from "./side.mjs";
+import { mountCheck, mountFilter, mountHeat, mountHelp, mountMerge } from "./side.mjs";
 import { mountTable } from "./table.mjs";
 import { mountTime } from "./time.mjs";
 
 const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset], sheet: ["事件表", mountSheet],
-  table: ["資料表", mountTable], filter: ["顯示與鎖定", mountFilter], check: ["問題", mountCheck], merge: ["合併", mountMerge], help: ["說明", mountHelp] };
+  table: ["資料表", mountTable], filter: ["顯示與鎖定", mountFilter], check: ["問題", mountCheck], merge: ["合併", mountMerge], heat: ["效能", mountHeat], help: ["說明", mountHelp] };
 
 const make = (tag, cls = "", parent = null, text = "") => {
   const el = document.createElement(tag);

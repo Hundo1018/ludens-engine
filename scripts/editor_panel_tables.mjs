@@ -4,6 +4,7 @@
 //   typed      a value that is typed in: what ends it, an input method, a refusal, a phone's keyboard
 //   follow     復原 and 重做, playing, fingers, a table that is closed
 //   odd        an empty table, an enumeration with the words - and +, a long reason, the line under the heads
+//   drops      模擬掉落: a run of 100,000 drops, ms per frame while a simulation runs, what stops one, fingers
 //   told_table what a screen reader is told
 //   windows    every page in every window of the part `sizes`: the rules of the part `fits`, and the page shows what the module says
 import { readFileSync } from 'node:fs';
@@ -61,6 +62,25 @@ const SHOWS = `(() => {
     same('what is wrong', all('.error').map((e) => e.textContent).join(), cell.error);
     same('− and ＋', all('.edit .sq').length, cell.steps ? 2 : 0);
   }
+  if (table.view === 'sim') {
+    const { sim } = table, { got } = sim, one = (q) => all(q)[0];
+    same('the chance', texts('.says'), [sim.says]);
+    same('the counts', all('.track button').map((b) => [parseInt(b.textContent) * (b.textContent.includes('萬') ? 1e4 : 1), b.getAttribute('aria-pressed') === 'true']), [1000, 10000, 100000].map((n) => [n, n === sim.runs]));
+    same('執行', !one('.runs .act').disabled, sim.can);
+    same('how far', texts('.busy'), sim.busy ? ['模擬中 ' + sim.busy.join(' / ')] : []);
+    same('the results', [...texts('.worst b'), ...texts('.sim dd'), ...texts('.never')], got ? [got.p99, got.p50, got.p90, got.mean, ...(got.capped ? ['未掉落 ' + got.capped] : [])] : []);
+    if (got) {
+      const room = one('.bars').getBoundingClientRect(), most = Math.max(...got.bars);
+      if (room.height < 60) out.push('the picture is ' + room.height + ' px high');
+      same('the bars', all('.bars i').map((e) => Math.abs(e.getBoundingClientRect().height - room.height * got.bars[[...e.parentNode.children].indexOf(e)] / most) < 0.6).filter((ok) => !ok).length, 0);
+      same('the end of the axis', texts('.axis span'), ['0', String(got.span)]);
+    }
+  }
+  if (table.view === 'seq') {
+    const rows = new Map(all('.row').map((r) => [r.getAttribute('aria-posinset'), [...r.querySelectorAll('span')].map((e) => [e.textContent, +e.classList.contains('got')])]));
+    same('how many rows', rows.size, table.drops.rows.length);
+    for (const [first, ...drops] of table.drops.rows) same('the row of ' + first, rows.get(String((first + 3) / 4)), Array.from({ length: 4 }, (_, i) => (drops[i] ? [first + i + drops[i][0], drops[i][1]] : ['', 0])));
+  }
   return out;
 })()`;
 
@@ -105,9 +125,12 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
   };
   const load = async (p, name, files = FILES) => { if (!(await p.state()).ui.table_open) await menu(p, '資料表'); await pick(p, `${name}.table`, files); await pick(p, `${name}.schema`, files); await p.step(3); };
   const page = (p) => p.js(`JSON.parse(game.pagePanel()).panel.page.table`);
+  const LIST = `[...document.querySelectorAll('.page.table .list')].find((l) => l.getClientRects().length)`;
   const frames = `await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`;
 
-  const KEYS = ['panel', 'tab', 'check_open', 'table_open', 'table_mode', 'tables', 'table_listed', 'table_bad', 'table_entry', 'pop'];
+  const KEYS = ['panel', 'tab', 'check_open', 'table_open', 'table_mode', 'tables', 'table_listed', 'table_bad', 'table_entry', 'table_sim_p99', 'table_sim_worst', 'table_seq_fnv', 'pop'];
+  /** Frames until the simulation is done. */
+  const finish = async (p) => { for (let i = 0; i < 4000 && (await page(p)).sim?.busy; i += 5) await p.step(5); };
   async function tables() {
     const values = (s) => ({ playing: s.playing, undo: s.can_undo, redo: s.can_redo, sel: s.selection.join(' '), ...Object.fromEntries(KEYS.map((k) => [k, s.ui[k]])) });
     const changes = (a, b) => {
@@ -120,9 +143,9 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     const flows = [];
     for (const row of read('editor_tables_taps.txt').split('\n')) {
       if (!row || row[0] === '#') continue;
-      if (row.startsWith('open ')) flows.push([]); else flows.at(-1).push(row);
+      if (row.startsWith('open ')) flows.push([row.slice(5)]); else flows.at(-1).push(row);
     }
-    await Promise.all(flows.map(async (steps, flow) => {
+    await Promise.all(flows.map(async ([name, ...steps], flow) => {
       const p = await open();
       let was = await p.state(), bad = 0;
       for (const [i, row] of steps.entries()) {
@@ -131,10 +154,12 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
         if (verb === 'frames') await p.step(n);
         else if (verb === 'menu') await p.tapAt(...await p.item(what));
         else if (verb === 'top' || verb === 'tools') await p.tapAt(...await p.js(`(() => { const r = ${button(verb, what)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
-        else if (verb === 'pick') found = await pick(p, what);
+        else if (verb === 'pick') found = await pick(p, what, name === 'stats' ? loot(600, 2) : FILES);
+        else if (verb === 'wait') await finish(p);
         else {
           found = await tap(p, { table: `all('.rows .row > button')[${n}]`, close: `all('.bar .act')[1]`, search: `all('.search input')[0]`, sort: `all('.heads > button')[${n}]`, columns: `all('.more')[${what === '>' ? 1 : 0}]`, bad: `all('.more')[2]`, export: `all('.more')[3]`,
             cell: `all('.row').find((r) => r.getAttribute('aria-posinset') === '${n + 1}')?.children[${1 + Number(rest[1])}]`, text: `all('.edit input')[0]`, 'text-leave': `all('.edit input')[0]`, reset: `all('.bar .act')[0]`, done: `all('.bar .act')[1]`,
+            runs: `all('.sim .track button')[${n}]`, run: `all('.sim .act')[0]`, worst: `all('.sim .worst')[0]`,
             value: { '-': `all('.edit .sq')[0]`, '+': `all('.edit .sq')[1]` }[what] ?? `all('.grid button, .one .act').find((b) => b.textContent === ${JSON.stringify(what)})` }[verb]);
           if (verb === 'search' || verb.startsWith('text')) await write(p, what);
           if (verb === 'text') await key(p, 'Enter', 'Enter', 13);
@@ -154,7 +179,8 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
 
   /** The pages in the states that the pictures of the drawn ones were taken in. */
   const TOUR = [['empty'], ['half', 'pick loot.table'], ['grid', 'pick loot.schema'], ['bad', 'damage', 'bad'], ['int', 'cell w000 damage'], ['enum', 'done', 'bad', 'cell w002 kind'],
-    ['wide', 'done', 'back', 'load wide', 'more', 'more'], ['long', 'cell w003 critical_hit_chance_9'], ['bool', 'done', 'back', 'load weapons', 'cell bow two_handed', 'value bow two_handed true'], ['edited', 'done'], ['list', 'back']];
+    ['wide', 'done', 'back', 'load wide', 'more', 'more'], ['long', 'cell w003 critical_hit_chance_9'], ['bool', 'done', 'back', 'load weapons', 'cell bow two_handed', 'value bow two_handed true'], ['edited', 'done'],
+    ['sim_off', 'back', 'open loot', 'cell w000 damage', 'sim w000 damage'], ['sim', 'back', 'done', 'cell w002 weight', 'sim w002 weight'], ['sim_done', 'runs 1000', 'run', 'finish'], ['drops', 'worst'], ['drops_end', 'end'], ['list', 'back', 'back', 'done', 'back']];
   async function tour(p, look) {
     await menu(p, '資料表');
     for (const [name, ...steps] of TOUR) {
@@ -162,10 +188,15 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
         const [verb, ...rest] = step.split(' '), what = rest.join(' ');
         if (verb === 'pick') await pick(p, what);
         else if (verb === 'load') await load(p, what);
-        else if (verb === 'back') await press(p, 'to_tables');
+        else if (verb === 'open') await press(p, `table_pick ${what}`);
+        else if (verb === 'back') await press(p, { grid: 'to_tables', sim: 'to_cell', seq: 'to_sim' }[(await page(p)).view]);
+        else if (verb === 'finish') await finish(p);
+        else if (verb === 'end') { await p.js(`${LIST}.scrollTop = 1e9`); await p.sleep(100); await p.step(4); }
         else if (verb === 'damage') await press(p, 'table_sort damage');
         else await press(p, `table_${step}`);
       }
+      const { view } = await page(p), want = name.startsWith('sim') ? 'sim' : name.startsWith('drops') ? 'seq' : view;
+      if (view !== want) check(`tour: ${name} is up`, false, view);
       await look(name);
     }
   }
@@ -174,7 +205,6 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     await load(p, 'loot', text);
     const up = await cost(p, 'game.step(1, false);', 0.5);
     check('big: 7,000 rows of 14 fields: at most 0.5 ms per frame', up <= 0.5, up.toFixed(3));
-    const LIST = `[...document.querySelectorAll('.page.table .list')].find((l) => l.getClientRects().length)`;
     const GAPS = `(() => { const l = ${LIST}, r = l.getBoundingClientRect(), a = l.querySelector('.all').getBoundingClientRect(), out = []; for (let y = Math.max(r.top, a.top) + 3; y < Math.min(r.bottom, innerHeight, a.bottom) - 3; y += 9) if (!document.elementFromPoint(r.left + r.width / 2, y)?.closest('.row')) out.push(y); return out; })()`;
     const info = await p.js(`(async () => { const l = ${LIST}; let most = 0, gaps = 0; for (let i = 0; i <= 40; i++) { l.scrollTop = (l.scrollHeight - l.clientHeight) * ((i * 17) % 41) / 40; ${frames}; game.step(1, false); ${frames}; most = Math.max(most, l.querySelectorAll('.row').length); gaps += ${GAPS}.length; } l.scrollTop = 0; return [most, gaps]; })()`);
     check('big: at most 61 rows on the page, none missing in 41 places', info[0] <= 61 && info[1] === 0, `${info}`);
@@ -299,6 +329,78 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     done('odd', p);
   }
 
+  /** ms per frame for the page while what it shows changes with every frame: 60 real answers of the module in turn. */
+  const busy = async (p) => {
+    await p.js(`(() => { const real = game.pagePanel, said = []; for (let i = 0; i < 60; i++) { game.step(1, false); said.push(real()); } window.runs = 0; window.__real = real; game.pagePanel = () => { real(); return said[runs++ % 60]; }; })()`);
+    const ms = await cost(p, `window.shell.panel.poll(); document.querySelector('.panel').getBoundingClientRect();`, 0.5);
+    await p.js('game.pagePanel = window.__real; 0');
+    return ms;
+  };
+  async function drops() {
+    const p = await open({ phone: true });
+    await load(p, 'loot', loot(600, 2));
+    await press(p, 'table_cell w000 stat_1'); // 1 of 600,000 or so: some runs never drop it
+    await press(p, 'table_sim w000 stat_1');
+    await tap(p, `all('.sim .track button')[2]`);
+    await tap(p, `all('.sim .act')[0]`);
+    const runs = await page(p), slow = await busy(p);
+    check('drops: while 100,000 runs go on: at most 0.5 ms per frame for the page', slow <= 0.5 && !!runs.sim.busy, `${slow.toFixed(3)}, ${runs.sim.busy}`);
+    await press(p, 'to_cell');
+    const left = await page(p);
+    await press(p, 'table_sim w000 stat_1');
+    const again = await page(p);
+    check('drops: 返回 works meanwhile, and the runs are there when it is opened again', left.view === 'cell' && again.sim.busy?.[1] === 100000, `${left.view}, ${again.sim.busy}`);
+    await tap(p, `all('.sim .track button')[0]`);
+    check('drops: another count stops them', !(await page(p)).sim.busy && (await page(p)).sim.can, JSON.stringify((await page(p)).sim));
+    // a finger rests on 執行 while the way back is taken, then on 99 % while the table changes
+    await p.touch('touchStart', [await find(p, `all('.sim .act')[0]`)]);
+    await press(p, 'to_cell');
+    await press(p, 'table_sim w000 stat_1');
+    await p.touch('touchEnd', []); await p.step(4);
+    const still = !(await page(p)).sim.busy;
+    await tap(p, `all('.sim .act')[0]`);
+    await finish(p);
+    await p.touch('touchStart', [await find(p, `all('.sim .worst')[0]`)]);
+    await p.line('table_set loot w009 stat_1 500'); await p.step(4);
+    await p.touch('touchEnd', []); await p.step(4);
+    const stale = await page(p);
+    check('drops: a finger on a button that went away or whose numbers did presses nothing', still && stale.view === 'sim' && !stale.sim.got, `${still} ${stale.view} ${JSON.stringify(stale.sim)}`);
+    await press(p, 'undo');
+    await tap(p, `all('.sim .act')[0]`);
+    await finish(p);
+    await tap(p, `all('.sim .worst')[0]`);
+    const up = await busy(p);
+    check('drops: a run of 100,000: at most 0.5 ms per frame', up <= 0.5, up.toFixed(3));
+    const info = await p.js(`(async () => { const l = ${LIST}; let most = 0, gaps = 0; for (let i = 0; i <= 40; i++) { l.scrollTop = (l.scrollHeight - l.clientHeight) * ((i * 17) % 41) / 40; ${frames}; game.step(1, false); ${frames}; most = Math.max(most, l.querySelectorAll('.row').length);
+      const r = l.getBoundingClientRect(), a = l.querySelector('.all').getBoundingClientRect(); for (let y = Math.max(r.top, a.top) + 3; y < Math.min(r.bottom, innerHeight, a.bottom) - 3; y += 9) gaps += ![...l.querySelectorAll('.row')].some((e) => { const q = e.getBoundingClientRect(); return y >= q.top - 1 && y <= q.bottom + 1; }); } l.scrollTop = 1e9; ${frames}; game.step(3, false); return [most, gaps, l.clientHeight, l.scrollHeight]; })()`);
+    const wrong = await p.js(SHOWS), end = await page(p);
+    check('drops: at most 61 rows on the page, none missing in 41 places, the end as the module says', end.drops.count === 25000 && info[0] <= 61 && info[1] === 0 && !wrong.length && end.drops.rows.at(-1)[0] === 99997, `${info}; ${end.drops.count}; ${wrong.slice(0, 2).join('; ')}`);
+    done('drops', p);
+  }
+
+  /** 640 x 360, at normal text and twice as large: the numbers of a run in which some never drop, and names too long for four in a row. */
+  async function small_sim() {
+    const LONG = Object.fromEntries(Object.entries(loot(600, 2)).map(([name, text]) => [name, text.replaceAll(/"(?:item|劍) (\d+)"/g, '"傳說級火焰劍 $1"')]));
+    for (const query of ['', '&textscale=2']) {
+      const p = await open({ phone: true, width: 640, height: 360, query }), at = query ? 'small, text at 200 %' : 'small';
+      await load(p, 'loot', LONG);
+      await press(p, 'table_cell w000 stat_1');
+      await press(p, 'table_sim w000 stat_1');
+      await press(p, 'table_runs 1000');
+      await press(p, 'table_run');
+      await finish(p);
+      const looks = await p.js(`(() => { const el = document.querySelector('.sim'), texts = [...el.querySelectorAll('dt, dd, .never')]; return [el.scrollHeight - el.clientHeight, texts.filter((e) => !e.textContent || e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(e).lineHeight)).map((e) => e.textContent).join(), el.querySelector('.never').textContent]; })()`);
+      check(`${at}: 模擬掉落 with 未掉落: ${query ? 'no number breaks' : 'all of it is on screen, no number breaks'}`, (query || looks[0] <= 0) && looks[1] === '' && /^未掉落 \d+$/.test(looks[2]), looks.join('; '));
+      await press(p, 'table_worst');
+      await p.step(3);
+      const names = await p.js(`(() => { const all = [...document.querySelectorAll('.drops b')]; return [all.length, all.filter((e) => e.scrollWidth > e.clientWidth + 1).length]; })()`);
+      if (!query) check(`${at}: long names in the list of drops are whole`, names[0] > 8 && names[1] === 0, names.join()); // at 200 % six characters end in an ellipsis
+      const tree = (await p.send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored), rows = tree.filter((n) => n.role?.value === 'group' && /^1 傳說級火焰劍 \d+，2 /.test(n.name?.value ?? ''));
+      check(`${at}: a row of drops is heard as text, not as a button`, rows.length === 1, tree.filter((n) => /^1 /.test(n.name?.value ?? '')).map((n) => `${n.role?.value} ${n.name.value}`).join());
+      done(at, p);
+    }
+  }
+
   async function read_out() {
     const p = await open();
     await load(p, 'loot');
@@ -309,6 +411,15 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     await press(p, 'table_cell w000 damage');
     const cell = await names('button');
     check('heard: one cell', ['減少', '增加', '改成 100', '重設', '完成'].every((n) => cell.includes(n)) && (await names('textbox')).join() === 'damage', cell.join(' | '));
+    await press(p, 'table_done');
+    await press(p, 'table_cell w002 weight');
+    await press(p, 'table_sim w002 weight');
+    await press(p, 'table_runs 1000');
+    await press(p, 'table_run');
+    await finish(p);
+    const all = (await p.send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value ?? '', on: n.properties?.find((q) => q.name === 'pressed')?.value.value }));
+    const says = (name, on) => all.some((n) => n.name === name && /button/i.test(n.role) && (on === undefined || n.on === on));
+    check('heard: 模擬掉落: the counts and which is chosen, 執行, the 99 %, the picture in words', says('1000 次', 'true') && says('1 萬次', 'false') && says('執行') && says('99 % 4650 次') && all.some((n) => /^掉落所需次數：中位數 \d+ 次，90 % \d+ 次，99 % 4650 次，平均 [\d.]+ 次$/.test(n.name)), all.map((n) => `${n.role} ${n.name}`).join(' | ').slice(-900));
     done('heard', p);
   }
 
@@ -327,5 +438,5 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
       check(`windows: ${label}${w} x ${h}, the pages in ${TOUR.length} states`, wrong.length === 0, [...new Set(wrong)].slice(0, 6).join('; '));
     });
   }
-  return { tables, big, typed, follow, odd, told_table: read_out, windows };
+  return { tables, big, typed, follow, odd, drops, small_sim, told_table: read_out, windows };
 }

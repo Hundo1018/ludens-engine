@@ -16,7 +16,7 @@ compared without case), sorted by one field (numbers as numbers, the rest as tex
 file order; an enumeration sorts in the order its schema lists the words. Standard library only; nothing here reads a file."""
 from game.table import (
     FieldKind, Field, Schema, Table, TABLE_HEADER, parse_field_value,
-    schema_from_text, table_from_text, value_text,
+    real_text, schema_from_text, table_from_text, value_text,
 )
 
 comptime MAX_TABLE_ROWS = 100000  # rows of one table file the page takes (a 600 x 14 table has 8400)
@@ -67,6 +67,21 @@ struct TableView(Copyable, Movable):
             if self.ids[i] == id:
                 return i
         return None
+
+
+def entry_name(view: TableView, e: Int) -> String:
+    """What a list calls entry `e`: its text field `name` when the table has one, else its id."""
+    for f in range(len(view.schema.fields)):
+        if view.schema.fields[f].name == "name":
+            var t = String(view.cells[e * len(view.schema.fields) + f].text.strip("\""))
+            if t.byte_length() > 0 and t != "none":
+                return t^
+    return view.ids[e]
+
+
+def percent(x: Float64) -> String:
+    """A share as a percentage with one decimal (0.0275 -> `2.8 %`)."""
+    return real_text(Float64(Int(x * 1000 + 0.5)) / 10) + " %"
 
 
 def override_key(entry: String, field: String) -> String:

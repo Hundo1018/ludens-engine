@@ -65,7 +65,7 @@ export const FITS = `(() => {
   if (view && box(root.lastElementChild).bottom > all.bottom + 0.5) out.push('the page is higher than its room');
   const parts = [...root.querySelectorAll('button, input, .empty, .said, h2, h3, .views small, .own span, .lines div')].filter(seen).map((e) => ({ e, r: box(e), in: !!view && list.contains(e) }));
   parts.forEach(({ e, r, in: inside }, i) => {
-    if (/^(BUTTON|INPUT)$/.test(e.tagName) && (r.width < 48 * dp - 0.5 || r.height < 48 * dp - 0.5)) out.push(name(e) + ' is ' + Math.round(r.width / dp) + ' x ' + Math.round(r.height / dp) + ' dp');
+    if (/^(BUTTON|INPUT)$/.test(e.tagName) && !e.matches('.drops') && (r.width < 48 * dp - 0.5 || r.height < 48 * dp - 0.5)) out.push(name(e) + ' is ' + Math.round(r.width / dp) + ' x ' + Math.round(r.height / dp) + ' dp');
     if (r.left < all.left - 0.5 || r.right > all.right + 0.5 || (!inside && r.bottom > all.bottom + 0.5)) out.push(name(e) + ' leaves the page');
     if (!inside && view && meet(r, view)) out.push(name(e) + ' lies on the list');
     if (/^(BUTTON|INPUT)$/.test(e.tagName) ? !e.disabled && !free(e, r) : !inside && !(at(e) && (e.contains(at(e)) || at(e).contains(e)))) out.push(name(e) + ' is covered');
@@ -82,7 +82,7 @@ export const FITS = `(() => {
     if (short && own.width < Math.min(r.width - 0.5, 4 * size)) out.push('only ' + Math.round(own.width / dp) + ' dp of ' + t.data);
     if (own.right > b.right + 0.5) out.push(t.data + ' runs out of its box');
     if (size < 10 * dp - 0.01) out.push(t.data + ' is written in ' + (size / dp).toFixed(1) + ' dp');
-    if (!e.matches('.said b, .lines div, .own span, .sheet .row *, .check .row span') && /[。，？！]|[\\u4e00-\\u9fff]{6}/.test(t.data)) out.push('a sentence: ' + t.data);
+    if (!e.matches('.said b, .lines div, .own span, .sheet .row *, .check .row span, .plot small') && /[。，？！]|[\\u4e00-\\u9fff]{6}/.test(t.data)) out.push('a sentence: ' + t.data);
   }
   for (const e of root.querySelectorAll('*')) if (seen(e) && getComputedStyle(e).borderRadius !== (e.matches('.act, .board button') ? 4 * dp + 'px' : e.matches('.dot') ? '50%' : '0px')) out.push('a corner of ' + getComputedStyle(e).borderRadius + ' on ' + name(e));
   for (const b of [...root.querySelectorAll('.row > button')].filter(seen)) {

@@ -39,8 +39,8 @@ An editor panel is HTML over the canvas, in `editor/web/`. The module draws the 
 2026-12-23, after both versions of the 屬性 tab had been tried on a phone: a change of a panel's look shows after a reload
 (0.1 s measured) instead of a build (3 to 5 minutes), and the browser does the text layout, the scrolling and the clipping
 that `ui/` has to write itself. HTML now: the bars of buttons (the tools, the top row, the shapes, the panel's tabs and its
-close button), the panel's tabs (屬性, 物件, and 素材 with the page of one asset), 事件表, 對話, 資料表 except its drop
-simulation, 顯示與鎖定, 問題, 合併 and 說明. The menus, the timeline, 節點圖, 曲線, the drop simulation and 效能 are still drawn by the
+close button), the panel's tabs (屬性, 物件, and 素材 with the page of one asset), 事件表, 對話, 資料表 with its drop
+simulation, 顯示與鎖定, 問題, 合併, 效能 and 說明, the menus and the timeline. 節點圖 and 曲線 are still drawn by the
 module with `ui/`; what moves to HTML is deleted from the module in the same pull request. A new panel is written in HTML. `ui/` stays what games draw their HUD with.
 
 | File | What |
@@ -49,13 +49,15 @@ module with `ui/`; what moves to HTML is deleted from the module in the same pul
 | `editor/lists.mojo`, `editor/asset_view.mojo` | 物件 and 素材 as data: their rows, and which of them the page has; one asset's page |
 | `editor/sheet_page.mojo`, `editor/line_ids.mojo` | 事件表, 狀態機 and 對話 as data, and a number for each line that it keeps while others come and go |
 | `editor/table_page.mojo` | 資料表 as data: the open tables, the grid of one, one cell; the rows a search, a sort and 問題 leave |
-| `editor/side_pages.mojo` | 顯示與鎖定, 問題, 合併 and 說明 as data |
+| `editor/drop_page.mojo` | 模擬掉落 of a cell as data, and one of its runs drop by drop |
+| `editor/side_pages.mojo` | 顯示與鎖定, 問題, 合併 and 說明 as data (效能: `EditorMode._heat_json`) |
 | `editor/menus.mojo` | an open menu as data: 更多, the ones of a long press, 保留／捨棄 |
 | `editor/web/panel.mjs` | the layer over the canvas: asks the module, tells a press from a scroll, moves the lists |
 | `editor/web/bars.mjs`, `editor/web/props.mjs`, `editor/web/lists.mjs`, `editor/web/asset.mjs` | the bars, 屬性, 物件 and 素材, one asset's page |
 | `editor/web/sheet.mjs`, `editor/web/board.mjs` | 事件表, 狀態機 and 對話; a machine's states and transitions as a picture |
 | `editor/web/table.mjs` | 資料表 |
-| `editor/web/side.mjs` | 顯示與鎖定, 問題, 合併 and 說明 |
+| `editor/web/sim.mjs` | 模擬掉落 and the drops of one run |
+| `editor/web/side.mjs` | 顯示與鎖定, 問題, 合併, 效能 and 說明 |
 | `editor/web/menu.mjs`, `editor/web/time.mjs` | the open menu; the timeline while playing |
 | `editor/web/rows.mjs` | a long list: the page has only the rows near those on screen |
 | `editor/web/controls.mjs` | what the pages are made of: buttons with an icon, cells with a value, the bar with − and ＋, a text field |
@@ -126,10 +128,10 @@ Corners, gaps, colours and texts follow the module's own pages (`editor/skin.moj
 steps over the buttons of the bars with what each one changed (`tests/data/editor_bars_taps.txt`), 116 taps in the 屬性 tab
 with the 66 lines they send (`tests/data/editor_props_taps.txt`; the scene hash after each is compared with a page that got
 only the lines), and 86 steps in 物件 and 素材 with their lines, the selection and the scene hash after each
-(`tests/data/editor_lists_taps.txt`), and 339 steps in 事件表, 狀態機 and 對話 (`tests/data/editor_sheet_taps.txt`), 84
-steps in 資料表 (`tests/data/editor_tables_taps.txt`), and 77 in 顯示與鎖定, 問題, 合併 and 說明 (`tests/data/editor_pages_taps.txt`). It measures every control in 19 windows (at least 48 dp, none cut, none on another):
+(`tests/data/editor_lists_taps.txt`), and 339 steps in 事件表, 狀態機 and 對話 (`tests/data/editor_sheet_taps.txt`), 137
+steps in 資料表 with its drop simulation (`tests/data/editor_tables_taps.txt`), and 103 in 顯示與鎖定, 問題, 合併, 說明 and 效能 (`tests/data/editor_pages_taps.txt`). It measures every control in 19 windows (at least 48 dp, none cut, none on another):
 six sizes, and again with larger text, with a font of wide digits (each phone has its own), with the tools at the right,
-beside a camera cut-out and with a mouse. In each it looks at 19 states of the lists and of an asset's page, at 18 of the sheet's, at 11 of the data tables' and at 10 of the four small pages', compares names,
+beside a camera cut-out and with a mouse. In each it looks at 19 states of the lists and of an asset's page, at 18 of the sheet's, at 16 of the data tables' and at 13 of the five small pages', compares names,
 icons, colours and the points of the two views with what the module says, and checks the shape rules (corners only on buttons
 that stand alone, no sentences). In a list of 10,007 bodies it jumps 40 times and flicks 8 times, and no row may be missing
 in any frame; in the search field it types, with an input method too, and no key may reach the module. It flicks and stops

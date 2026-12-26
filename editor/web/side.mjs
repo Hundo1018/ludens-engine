@@ -1,5 +1,5 @@
-// 顯示與鎖定, 問題, 合併 and 說明. editor/side_pages.mojo says what the module gives for them; a press names the kind of body, the
-// problem or the conflict it is for.
+// 顯示與鎖定, 問題, 合併, 效能 and 說明. editor/side_pages.mojo says what the module gives for them (效能: EditorMode._heat_json); a press names the kind of body, the
+// problem, the conflict or the group of bodies it is for.
 import { controls } from "./controls.mjs";
 import { mountRows } from "./rows.mjs";
 
@@ -101,6 +101,42 @@ export function mountMerge(root, ui) {
     title(page);
     for (const b of all) ui.hide(b, page.list.count < 2);
     rows.show(page.list, back);
+  };
+}
+
+/** 效能: where a frame's time went, and the bodies that touch, the most contacts first: a tap selects them. */
+export function mountHeat(root, ui) {
+  const title = titled(root, ui), list = ui.makeList(root);
+  const times = ui.make("div", "times", list), name = ui.make("h3", "", list), nothing = ui.make("div", "empty", list, "沒有接觸");
+  const groups = ui.make("div", "groups", list), rows = new Map(); // the first body of a group -> its row
+  groups.setAttribute("role", "list");
+  const create = (id) => {
+    const el = ui.make("div", "row"), b = ui.button(el, "", "", () => ui.line(`press heat_pick ${id}`));
+    el.setAttribute("role", "listitem");
+    return { el, b, name: ui.make("span", "", b), says: ui.make("small", "", b), bar: ui.make("i", "", b) };
+  };
+  return ({ list: heat, ...page }, playing, back) => {
+    title(page);
+    ui.setText(times, heat.times);
+    ui.setText(name, `碰撞群組 ${heat.count}`);
+    ui.hide(name, !heat.count);
+    ui.hide(nothing, heat.count > 0);
+    const ids = new Set(heat.groups.map(([id]) => id));
+    for (const [id, { el }] of rows) if (!ids.has(id)) { el.remove(); rows.delete(id); }
+    heat.groups.forEach(([id, bodies, points, ms, share, on], i) => {
+      if (!rows.has(id)) rows.set(id, create(id));
+      const r = rows.get(id);
+      if (groups.children[i] !== r.el) { // a finger on a row that moves presses nothing
+        ui.release(r.b);
+        groups.insertBefore(r.el, groups.children[i] ?? null);
+      }
+      ui.setText(r.name, bodies);
+      ui.setText(r.says, `接觸 ${points}　${ms} ms`);
+      r.bar.style.setProperty("--n", share);
+      r.b.classList.toggle("on", !!on);
+      r.b.setAttribute("aria-pressed", !!on);
+    });
+    if (back) list.scrollTop = 0;
   };
 }
 

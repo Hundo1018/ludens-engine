@@ -336,10 +336,11 @@ if (touchScript) {
   c = await state();
   c = await tap(...mid(c.ui.rects.status));
   c = await tap(...mid(c.ui.rects.top[1])); // 暫停 (on the top row only while playing): the groups stay where they are
-  if (!c.ui.heat_open || c.ui.heat_groups < 1 || !c.ui.rects.heat.length) problems.push(`heat: open ${c.ui.heat_open}, ${c.ui.heat_groups} groups, ${c.ui.rects.heat.length} rows`);
+  const heatRows = await js(`document.querySelectorAll('.page.heat .row > button').length`);
+  if (!c.ui.heat_open || c.ui.heat_groups < 1 || !heatRows) problems.push(`heat: open ${c.ui.heat_open}, ${c.ui.heat_groups} groups, ${heatRows} rows`);
   else {
     const hashHeat = c.hash;
-    c = await tap(...mid(c.ui.rects.heat[0]));
+    c = await press('.row > button');
     if (!c.selection.length || c.hash !== hashHeat || !c.ui.clicks.includes('heat_pick 0')) problems.push(`heat: group 1 picked: ${c.selection.length} selected, hash kept ${c.hash === hashHeat}`);
     await shot('heat');
   }
@@ -640,12 +641,10 @@ if (touchScript) {
   await press('.one .act', 1); // 顯示 %, 模擬掉落
   await settle(`window.game.state().ui.table_mode === 3`);
   c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[0])); // 1000 次
-  c = await state();
-  c = await tap(...mid(c.ui.rects.table_buttons[3])); // 執行
+  await press('.sim .track button'); // 1000 次
+  await press('.runs .act'); // 執行
   if (!(await settle(`window.game.state().ui.table_sim_p99 >= 0`))) problems.push('table sim: 1000 runs did not finish');
-  c = await state();
-  c = await tap(...mid(c.ui.rects.table_rows[0])); // 99 %
+  await press('.worst'); // 99 %
   if (!(await settle(`window.game.state().ui.table_mode === 4`))) problems.push('table sim: 99 % did not show the run');
   c = await state();
   if (c.ui.table_entry !== 'w002') problems.push(`table sim: opened ${c.ui.table_entry}, not w002`);
