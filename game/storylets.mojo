@@ -59,8 +59,10 @@ def _parse_cond(s: String, mut flags: Flags, line_no: Int) raises -> Cond:
     guard case .some(cmp) = op else:
         raise Error("storylets:" + String(line_no) + ": a condition is `flag op number`, got `" + s + "`")
     var name = String(parts[0])
-    var f = flags.find(name)
-    if f < 0:
+    var f: Int
+    if case .some(i) = flags.find(name):
+        f = i
+    else:
         f = flags.declare(name, FlagKind.int)
     try:
         return Cond(f, cmp, Int(String(parts[2])))

@@ -66,7 +66,7 @@ def test_parse(mut c: Check) raises:
     c.ok(s.key_of(g.choices[g.nodes[1].first].text) == "shop.ask.c1" and s.key_of(g.choices[g.nodes[1].first + 2].text) == "shop.war", "choice keys: line key + .cN, or explicit")
     var step = g.choices[g.nodes[2].first]
     c.ok(g.nodes[2].count == 1 and step.eff == FlagWrite.set and step.eff_value == 1 and step.next == -1, "'~ sold = 1' then '-> END' is one step")
-    c.ok(flags.get(flags.find("gold")) == 12 and flags.find("sold") >= 0, "var gold = 12; sold declared")
+    c.ok(flags.get(flags.find("gold").value()) == 12 and flags.find("sold") is not None, "var gold = 12; sold declared")
     c.ok(s.text_of(g.nodes[2].line) == "A [em]fine[/em] choice.", "markup stays in the source text")
     c.ok(g.nodes[4].count == 0, "the last line of a section ends")
     var war_ctx = String()

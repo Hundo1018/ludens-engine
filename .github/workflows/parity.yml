@@ -74,6 +74,8 @@ jobs:
 
       - name: Native wgpu runtime (libwgpu_native, callback bridge)
         run: |
+          # setup-native.sh fetches wgpu_callbacks.c with a plain curl; a 503 from raw.githubusercontent.com failed the job
+          printf 'retry = 6\nretry-connrefused\n' >> ~/.curlrc
           bash scripts/deps.sh
           pixi run -e wasm bash -c 'CONDA_PREFIX="$CONDA_PREFIX" bash build/deps/wgpu-mojo/scripts/setup-native.sh'
 
