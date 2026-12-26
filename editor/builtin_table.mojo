@@ -42,6 +42,10 @@ struct TableSet(Command):
     def source() -> String:
         return "editor.builtin_table"
 
+    @staticmethod
+    def text_from() -> Int:
+        return 4
+
     def run(self, mut ed: Editor, args: List[String]) raises:
         """See `Editor.table_set` (editor/state.mojo)."""
         ed.table_set(args)

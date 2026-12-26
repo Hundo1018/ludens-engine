@@ -590,7 +590,8 @@ Step 10c-2, the dialogue page (#10, #161; `editor/builtin_dialogue.mojo`, the sa
 flag += n -> target`, `-> target`, `~ flag = n`). The list has one row per section with its lines and choices, and 對話 with a plus (`=== s<k>`, the
 first free name). A section's page shows each line as a text field with a 56 dp x; 新增台詞, 新增選項 and 新增動作 list 3, 4 and 2 lines that
 parse after a line, and put the chosen one at the end of the section; 刪除對話 takes the section and its lines. The commands
-`dialogue_insert`, `dialogue_replace` and `dialogue_delete` go through `Editor.dialogue_commit`, which runs the dialogue's own parser
+`dialogue_insert`, `dialogue_replace`, `dialogue_delete`, `dialogue_section_rename` (what leads to the section follows) and
+`dialogue_section_delete` (what led to it ends the dialogue) go through `Editor.dialogue_commit`, which runs the dialogue's own parser
 first: a choice with no line above it, a section twice, or a `->` to a section that does not exist changes nothing and adds no history,
 and the page shows the parser's message. Each edit is one undo step of a sixth history (`StepKind.dialogue`); the scene file keeps the
 dialogue as `dialogue.<n>` rows (a `#key` inside a line stays), `ludens` loads them and refuses a scene whose dialogue does not parse, and
@@ -649,8 +650,9 @@ holds `machine` blocks (`state` lines, then `go <from> <to> when <condition>` li
 and do `enter <machine> <state>`. Machines step after the events of a tick, at most one transition each, in line order. The
 事件表 page lists events and machines (事件 and 狀態機, each with a plus); a machine's page lists its states and transitions with 狀態 and
 轉換, each with a plus (pick 從 and 到, then a condition from the same templates as an event), and 刪除狀態機. Renaming a state rewrites every `go`, `in`
-and `enter` that names it (`sheet_state_rename`), deleting one deletes its transitions (`sheet_state_delete`); each is one
-undo step. 試玩 now runs the sheet the way `ludens run` does (events and machines, then the physics ticks), without sounds or
+and `enter` that names it (`sheet_state_rename`), as renaming a machine in its title does (`sheet_machine_rename`); deleting a state
+deletes its transitions (`sheet_state_delete`); each is one undo step. A machine or state that an event names cannot be deleted: the
+page says which event. 試玩 now runs the sheet the way `ludens run` does (events and machines, then the physics ticks), without sounds or
 scene changes; seeking puts the sheet's variables and states back with the world, stopping drops them, and a bug report keeps the
 sheet so its replay runs the same. While playing, the machine's page fills the row of the state it is in and flashes the
 transition it took for 30 frames. Measured: `eventsheet` (200 machines x 12 states x 30 transitions 10.2 us a tick, 47367

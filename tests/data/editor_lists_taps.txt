@@ -9,6 +9,7 @@
 # what is there), `assets <name>` (its row in 素材, or 匯入), `page <button>` (of the asset's page), `tools` and `tabs` <button>,
 # `scene x y` (a tap, CSS px), `> command line`. What the browser's file window will give: `pick <file> <its name there>`,
 # `broken <name>` (64 bytes that are nothing), `notes <name>` (a kind no importer reads), `cancel` (nothing).
+# Not as when the module drew them: undoing an import closes that asset's page.
 # Left out: which of an asset's two values - and + change was the module's and is the page's own now (ui.clicks had it).
 tabs 物件 = tab 1, (tab 物件)
 objects 395 = sel 395, "select 395", (list 395)
@@ -92,7 +93,6 @@ tabs 素材 = tab 2, (tab 素材)
 tools 復原 = redo true, assets My_Hero__1_ calm monkey smoke crate!, "undo", (rail 復原)
 tools 復原 = assets My_Hero__1_ calm monkey smoke, "undo", (rail 復原)
 tools 復原 = assets My_Hero__1_ calm monkey, "undo", (rail 復原)
-tools 復原 = assets My_Hero__1_ calm, "undo", (rail 復原)
+tools 復原 = asset_open , assets My_Hero__1_ calm, "undo", (rail 復原)
 tools 復原 = assets My_Hero__1_, "undo", (rail 復原)
-page 返回 = asset_open , (asset_back)
 > asset_import assets/none.glb 0000000000000000000000000000000000000000000000000000000000000000 = REFUSED asset_import assets/none.glb 0000000000000000000000000000000000000000000000000000000000000000: asset_import: the bytes of 0000000000000000000000000000000000000000000000000000000000000000 are not loaded (pick the file again)

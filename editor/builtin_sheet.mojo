@@ -6,6 +6,7 @@ parser first, so a line that would not parse changes nothing. Lines are numbered
     sheet_replace <line> <text...>    change one line
     sheet_delete <line> [count]       remove count lines (1 when none): an event with its conditions and actions is its
                                       header's `event_span`
+    sheet_machine_rename <line> <name>  rename the machine on `machine` line <line>, with every `in` and `enter` naming it
     sheet_state_rename <line> <name>  rename the state on `state` line <line>, with every `go`, `in` and `enter` naming it
     sheet_state_delete <line>         remove the state on `state` line <line> and every `go` of its machine from or to it
     sheet_break <line>                set or clear a breakpoint on an `event` or `go` line: play stops after a tick that ran it
@@ -14,7 +15,7 @@ parser first, so a line that would not parse changes nothing. Lines are numbered
 
 A body is written `@<i>`, the scene's i-th body, as in the scene file."""
 from editor.ext import Command
-from editor.state import Editor, delete_lines, delete_state, insert_line, rename_state, replace_line, sheet_join, sheet_lines
+from editor.state import Editor, delete_lines, delete_state, insert_line, rename_machine, rename_state, replace_line, sheet_join, sheet_lines
 
 
 def _whole(text: String, what: String) raises -> Int:
@@ -45,6 +46,10 @@ struct SheetInsert(Command):
     def source() -> String:
         return "editor.builtin_sheet"
 
+    @staticmethod
+    def text_from() -> Int:
+        return 2
+
     def run(self, mut ed: Editor, args: List[String]) raises:
         """sheet_insert <line> <text...>"""
         if len(args) < 2:
@@ -64,6 +69,10 @@ struct SheetReplace(Command):
     @staticmethod
     def source() -> String:
         return "editor.builtin_sheet"
+
+    @staticmethod
+    def text_from() -> Int:
+        return 2
 
     def run(self, mut ed: Editor, args: List[String]) raises:
         """sheet_replace <line> <text...>"""
@@ -112,6 +121,26 @@ struct SheetStateRename(Command):
             raise Error("sheet_state_rename: expected <line> <name>")
         var at = _whole(args[0], "sheet_state_rename: line")
         ed.sheet_commit(sheet_join(rename_state(sheet_lines(ed.sheet_text), at, args[1])), "sheet_state_rename")
+
+
+struct SheetMachineRename(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "sheet_machine_rename"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_sheet"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """sheet_machine_rename <line> <name>"""
+        if len(args) != 2:
+            raise Error("sheet_machine_rename: expected <line> <name>")
+        var at = _whole(args[0], "sheet_machine_rename: line")
+        ed.sheet_commit(sheet_join(rename_machine(sheet_lines(ed.sheet_text), at, args[1])), "sheet_machine_rename")
 
 
 struct SheetStateDelete(Command):

@@ -242,7 +242,7 @@ def main() -> int:
         r = core_run("commands")
         names = r.stdout.split()
         want = ["move_body", "play", "tick", "stop", "seek", "select", "deselect", "select_many", "rotate_body", "add_box", "add_sphere", "add_capsule", "duplicate_body", "delete_body", "resize_body", "set_body", "nudge_body", "keep_tuned", "curve_add", "curve_move", "curve_delete",
-                "graph_add", "graph_set", "graph_connect", "graph_wire", "graph_disconnect", "graph_remove", "graph_type", "sheet_insert", "sheet_replace", "sheet_delete", "sheet_state_rename", "sheet_state_delete", "sheet_break", "sheet_watch", "dialogue_insert", "dialogue_replace", "dialogue_delete", "asset_import", "asset_settings", "asset_remove",
+                "graph_add", "graph_set", "graph_connect", "graph_wire", "graph_disconnect", "graph_remove", "graph_type", "sheet_insert", "sheet_replace", "sheet_delete", "sheet_machine_rename", "sheet_state_rename", "sheet_state_delete", "sheet_break", "sheet_watch", "dialogue_insert", "dialogue_replace", "dialogue_delete", "dialogue_section_rename", "dialogue_section_delete", "asset_import", "asset_settings", "asset_remove",
                 "material_new", "material_set", "material_delete", "body_material", "table_open", "table_set", "table_close"]
         check(r.returncode == 0 and names == want, f"commands: the {len(want)} built-ins, in registry order ({names})")
         want_names = want

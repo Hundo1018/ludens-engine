@@ -56,7 +56,7 @@ const SHOWS = `(() => {
   }
   if (table.view === 'cell') {
     const { cell } = table, input = root.querySelector('.edit input');
-    if (document.activeElement !== input) same('the value', input.value, cell.text);
+    if (document.activeElement !== input && !input.ariaInvalid) same('the value', input.value, cell.text);
     same('the choices', all('.grid button').map((b) => [b.textContent, +(b.getAttribute('aria-pressed') === 'true')]), cell.values.map(([label, on]) => [label, +on]));
     same('the buttons', texts('.one .act'), [cell.fix, ...(cell.share === null ? [] : ['顯示 %']), ...(cell.sim ? ['模擬掉落'] : [])].filter(Boolean));
     same('what is wrong', all('.error').map((e) => e.textContent).join(), cell.error);
@@ -167,6 +167,8 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
         }
         await p.step(3);
         const is = await p.state(), saved = await p.js('window.__saved.splice(0).join()'), got = changes(was, is) + (saved ? `, saved ${saved}` : '');
+        const held = verb === 'text' && got.includes('REFUSED') ? await p.js(`document.querySelector('.table .edit input[aria-invalid]')?.value`) : what;
+        if (held !== what) { bad++; check(`tables: step ${i + 1} of flow ${flow + 1} \`${step}\` keeps what was refused`, false, `${held}`); }
         was = is;
         // a button that is off is not there to be tapped: right where the step changes nothing
         if (got !== want || (!found && want)) { check(`tables: step ${i + 1} of flow ${flow + 1} \`${step}\``, false, `${found ? got : 'no such button'}, not ${want}`); if (++bad > 3) break; }
@@ -239,13 +241,16 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     for (const text of ['ㄑ', 'ㄑㄧ']) await p.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
     await tap(p, `all('.bar .act')[1]`); // 完成
     check('typed: 完成 takes what was typed, without unfinished bopomofo', `${await since()}` === 'table_set loot w005 name "斧頭"' && (await page(p)).view === 'grid', `${await since()}`);
-    // refused: the reason is under the title and the old value is back
+    // refused: the reason is under the title and what was typed stays, marked; Escape brings the old value back
     await press(p, 'table_cell w005 damage');
     await tap(p, INPUT);
     await write(p, '900');
     await key(p, 'Enter', 'Enter', 13);
     const said = await p.js(`[document.querySelector('.page.table .title small').textContent, document.querySelector('.page.table .edit input').value]`);
-    check('typed: a refused value: why, and the old one is back', /100/.test(said[0]) && said[1] === String((5 * 37) % 101), `${said}`);
+    await tap(p, INPUT);
+    await key(p, 'Escape', 'Escape', 27);
+    said.push(await p.js(`document.querySelector('.page.table .edit input').value`));
+    check('typed: a refused value: why, it stays, and Escape brings the old one back', /100/.test(said[0]) && said[1] === '900' && said[2] === String((5 * 37) % 101), `${said}`);
     await tap(p, INPUT);
     const where = await p.js(`(() => { const r = document.activeElement.getBoundingClientRect(); return [Math.round(r.bottom), innerHeight]; })()`);
     check("typed: the field is above a phone's keyboard, which covers 60 % of the window", where[0] <= 0.4 * where[1] + 1, `${where}`);

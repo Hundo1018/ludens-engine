@@ -77,7 +77,7 @@ export function mountTable(root, ui) {
   const edit = make("div", "edit", one);
   const minus = icon(button(edit, "sq", "", () => value("-")), "minus", "減少");
   let of = ""; // the cell that is typed in: leaving the page ends that too
-  const typed = textField(make("div", "", edit), "值", (words) => ui.ask(`press table_text ${of} ${words}`));
+  const typed = textField(make("div", "", edit), "值", (words) => ui.ask(`press table_text ${of} ${words}`) && table.warn);
   typed.el.addEventListener("focus", () => { of = own(); });
   const plus = icon(button(edit, "sq", "", () => value("+")), "add", "增加");
   const grid = make("div", "grid", one), acts = make("div", "acts", one), choices = new Map();
@@ -137,7 +137,7 @@ export function mountTable(root, ui) {
     minus.disabled = plus.disabled = playing;
     typed.el.setAttribute("aria-label", table.cell.field);
     typed.el.disabled = playing || !may;
-    typed.show(is);
+    typed.show(is, is, `${table.title} ${own()}`);
     const labels = new Set(values.map(([label]) => label));
     for (const [label, b] of choices) if (!labels.has(label)) { b.remove(); choices.delete(label); }
     values.forEach(([label, on], i) => {

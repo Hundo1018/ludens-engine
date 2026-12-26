@@ -6,9 +6,11 @@ checked by the dialogue's own parser first, so a line that would not parse chang
     dialogue_insert <line> <text...>     put one line before line <line> (the line count appends); `=== shop`,
                                          `merchant: Welcome.`, `* Buy ? gold >= 10 ~ gold += -10 -> bought`, `-> END`
     dialogue_replace <line> <text...>    change one line
-    dialogue_delete <line> [count]       remove count lines (1 when none): a section with its lines is its `section_span`"""
+    dialogue_delete <line> [count]       remove count lines (1 when none): a section with its lines is its `section_span`
+    dialogue_section_rename <line> <name>  another name for the section at <line>, there and where a choice or step leads to it
+    dialogue_section_delete <line>       remove that section; what led to it ends the dialogue (`-> END`)"""
 from editor.ext import Command
-from editor.state import Editor, delete_lines, insert_line, replace_line, sheet_join, sheet_lines
+from editor.state import Editor, delete_lines, delete_section, insert_line, rename_section, replace_line, sheet_join, sheet_lines
 
 
 def _whole(text: String, what: String) raises -> Int:
@@ -39,6 +41,10 @@ struct DialogueInsert(Command):
     def source() -> String:
         return "editor.builtin_dialogue"
 
+    @staticmethod
+    def text_from() -> Int:
+        return 2
+
     def run(self, mut ed: Editor, args: List[String]) raises:
         """dialogue_insert <line> <text...>"""
         if len(args) < 2:
@@ -58,6 +64,10 @@ struct DialogueReplace(Command):
     @staticmethod
     def source() -> String:
         return "editor.builtin_dialogue"
+
+    @staticmethod
+    def text_from() -> Int:
+        return 2
 
     def run(self, mut ed: Editor, args: List[String]) raises:
         """dialogue_replace <line> <text...>"""
@@ -86,3 +96,43 @@ struct DialogueDelete(Command):
         var at = _whole(args[0], "dialogue_delete: line")
         var n = _whole(args[1], "dialogue_delete: count") if len(args) == 2 else 1
         ed.dialogue_commit(sheet_join(delete_lines(sheet_lines(ed.dialogue_text), at, n)), "dialogue_delete")
+
+
+struct DialogueSectionRename(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "dialogue_section_rename"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_dialogue"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """dialogue_section_rename <line> <name>"""
+        if len(args) != 2:
+            raise Error("dialogue_section_rename: expected <line> <name>")
+        var at = _whole(args[0], "dialogue_section_rename: line")
+        ed.dialogue_commit(sheet_join(rename_section(sheet_lines(ed.dialogue_text), at, args[1])), "dialogue_section_rename")
+
+
+struct DialogueSectionDelete(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "dialogue_section_delete"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin_dialogue"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """dialogue_section_delete <line>"""
+        if len(args) != 1:
+            raise Error("dialogue_section_delete: expected <line>")
+        var at = _whole(args[0], "dialogue_section_delete: line")
+        ed.dialogue_commit(sheet_join(delete_section(sheet_lines(ed.dialogue_text), at)), "dialogue_section_delete")

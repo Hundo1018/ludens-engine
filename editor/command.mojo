@@ -14,8 +14,8 @@ from editor.builtin_material import BodyMaterial, MaterialDelete, MaterialNew, M
 from editor.builtin_curve import CurveAdd, CurveMove, CurveDelete
 from editor.builtin_anim_graph import AnimationGraph
 from editor.builtin_graph import GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd, GraphWire
-from editor.builtin_dialogue import DialogueDelete, DialogueInsert, DialogueReplace
-from editor.builtin_sheet import SheetBreak, SheetDelete, SheetInsert, SheetReplace, SheetStateDelete, SheetStateRename, SheetWatch
+from editor.builtin_dialogue import DialogueDelete, DialogueInsert, DialogueReplace, DialogueSectionDelete, DialogueSectionRename
+from editor.builtin_sheet import SheetBreak, SheetDelete, SheetInsert, SheetMachineRename, SheetReplace, SheetStateDelete, SheetStateRename, SheetWatch
 from editor.builtin_table import TableClose, TableOpen, TableSet
 from editor.ext import GraphTypeRegistry, Registry
 from editor.state import Editor
@@ -24,8 +24,8 @@ comptime Standard = Registry[
     MoveBody, Play, Tick, Stop, Seek, Select, Deselect, SelectMany, RotateBody, AddBox, AddSphere, AddCapsule, DuplicateBody,
     DeleteBody, ResizeBody, SetBody, NudgeBody, KeepTuned,
     CurveAdd, CurveMove, CurveDelete,
-    GraphAdd, GraphSet, GraphConnect, GraphWire, GraphDisconnect, GraphRemove, GraphTypeCmd, SheetInsert, SheetReplace, SheetDelete, SheetStateRename, SheetStateDelete, SheetBreak, SheetWatch,
-    DialogueInsert, DialogueReplace, DialogueDelete,
+    GraphAdd, GraphSet, GraphConnect, GraphWire, GraphDisconnect, GraphRemove, GraphTypeCmd, SheetInsert, SheetReplace, SheetDelete, SheetMachineRename, SheetStateRename, SheetStateDelete, SheetBreak, SheetWatch,
+    DialogueInsert, DialogueReplace, DialogueDelete, DialogueSectionRename, DialogueSectionDelete,
     AssetImport, AssetSettings, AssetRemove,
     MaterialNew, MaterialSet, MaterialDelete, BodyMaterial,
     TableOpen, TableSet, TableClose,

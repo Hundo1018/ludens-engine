@@ -346,6 +346,9 @@ struct Run(Movable):
         ptr.height = self.h
         ptr.x = 0  # where the shell leaves the mouse until one moves: a phone has none, and the first button is there
         ptr.y = 0
+        self.frame_with(f, ptr)
+
+    def frame_with(mut self, f: InputFrame, ptr: PointerState) raises:
         var input = self.ctl.poll_input(f, ptr)
         input.touches = self.queue.frame(FRAME_MS)
         input.touch_ms = self.queue.now_ms()
@@ -3385,6 +3388,171 @@ def key_module(mut c: Check) raises:
     c.ok(text.byte_length() > 0 and len(m.mode.ed.world.bodies()) >= 0, "2000 random key frames: no error, the scene still writes as text (" + String(text.byte_length()) + " bytes)")
 
 
+def _held_mouse(mut r: Run, x: Float32, y: Float32, down: Bool, pressed: Bool, released: Bool, cancelled: Bool = False) raises:
+    """One frame with the mouse at (x, y), as the shell reads it."""
+    var ptr = PointerState()
+    ptr.width = r.w
+    ptr.height = r.h
+    ptr.x = Float64(x)
+    ptr.y = Float64(y)
+    ptr.down = down
+    ptr.pressed = pressed
+    ptr.released = released
+    ptr.cancelled = cancelled
+    r.frame_with(InputFrame(), ptr)
+
+
+def _camera(r: Run) -> String:
+    return String(r.mode.cam_yaw) + " " + String(r.mode.cam_pitch) + " " + String(r.mode.cam_dist)
+
+
+def input_module(mut c: Check) raises:
+    print("module: fingers, mouse and keys that did the wrong thing or nothing")
+    var r = Run()
+    r.frames(2)
+    var hs = r.mode.ed.world.bodies()
+    var at = r.screen_of(hs[4])
+    # a tap on the scene beside an open menu only closes it
+    r.mode.open_menu(Popup.space, 80, 380, 3)
+    c.ok(r.mode.popup.w > 0 and not r.mode.popup.contains(at[0], at[1]), "the scene's menu at the left, a body beside it")
+    var lines = len(r.mode.journal.lines)
+    r.tap(at[0], at[1])
+    c.ok(r.mode.pop == Popup.closed and len(r.mode.ed.selection) == 0 and len(r.mode.journal.lines) == lines, "a tap on that body: the menu closes, nothing is selected")
+    var cam = _camera(r)
+    r.mode.open_menu(Popup.space, 80, 380, 3)
+    r.queue.record(1, TouchPhase.down, Float64(at[0]), Float64(at[1]), Float64(r.queue.now_ms()) + 2)
+    for i in range(10):
+        r.queue.record(1, TouchPhase.move, Float64(at[0]) + Float64(i) * 12, Float64(at[1]), Float64(r.queue.now_ms()) + 2)
+        r.frame()
+    r.queue.record(1, TouchPhase.up, Float64(at[0]) + 108, Float64(at[1]), Float64(r.queue.now_ms()) + 2)
+    r.frames(20)
+    c.ok(r.mode.pop == Popup.closed and _camera(r) != cam and len(r.mode.ed.selection) == 0, "a drag that starts beside it closes the menu and turns the camera")
+    var now = r.screen_of(hs[4])
+    r.mode.open_menu(Popup.space, 80, 380, 3)
+    r.queue.record(1, TouchPhase.down, Float64(now[0]), Float64(now[1]), Float64(r.queue.now_ms()) + 2)
+    r.frames(45)
+    r.queue.record(1, TouchPhase.up, Float64(now[0]), Float64(now[1]), Float64(r.queue.now_ms()) + 2)
+    r.frames(2)
+    c.ok(r.mode.pop == Popup.body and len(r.mode.ed.selection) == 1, "a long press beside it opens the menu of what is there")
+    r.mode.close_popup()
+    r.mode.ed.request("deselect")
+    r.frames(2)
+    r.tap(now[0], now[1])
+    c.ok(len(r.mode.ed.selection) == 1, "the next tap selects")
+    # the mouse is one finger
+    var m = Run()
+    m.frames(2)
+    _held_mouse(m, at[0], at[1], True, True, False)
+    _held_mouse(m, at[0], at[1], False, False, True)
+    for _ in range(20):
+        _held_mouse(m, at[0], at[1], False, False, False)
+    c.ok(len(m.mode.ed.selection) == 1 and m.mode.ed.selection[0] == r.mode.ed.selection[0] and m.mode.panel_open, "a click selects what a tap does")
+    _ = m.mode.line("deselect")
+    _held_mouse(m, at[0], at[1], False, True, True)
+    for _ in range(20):
+        _held_mouse(m, at[0], at[1], False, False, False)
+    c.ok(len(m.mode.ed.selection) == 1, "a click that begins and ends in one frame selects too")
+    cam = _camera(m)
+    _held_mouse(m, 200, 300, True, True, False)
+    for i in range(10):
+        _held_mouse(m, 200 + Float32(i) * 12, 300, True, False, False)
+    _held_mouse(m, 308, 300, False, False, True)
+    c.ok(_camera(m) != cam and len(m.mode.ed.selection) == 1, "a drag turns the camera")
+    cam = _camera(m)
+    for i in range(5):
+        _held_mouse(m, 200 + Float32(i) * 12, 200, False, False, False)
+    c.ok(_camera(m) == cam and m.mode.gestures.fingers() == 0, "moved without its button: nothing, no finger left down")
+    _held_mouse(m, 200, 300, True, True, False)
+    _held_mouse(m, 200, 300, False, False, True, True)
+    m.frames(20)
+    c.ok(m.mode.gestures.fingers() == 0 and len(m.mode.ed.selection) == 1, "a press the platform takes away: no click")
+    # a menu of the scene has no 貼上 while playing
+    var g = Run()
+    g.frames(2)
+    g.mode.clipboard = hs[4]
+    _press(g, "play")
+    g.mode.menu_body = hs[4]
+    g.mode.open_menu(Popup.body, 300, 200, 5)
+    c.ok(g.mode.ed.playing and g.mode.menu().find("menu_copy") is not None and g.mode.menu().find("menu_paste") is None, "playing: 貼上 of a body's menu is off")
+    g.mode.close_popup()
+    g.mode.open_menu(Popup.space, 300, 200, 3)
+    c.ok(g.mode.menu().find("menu_paste") is None, "and that of the scene's menu")
+    # a box that is being drawn goes with its tool
+    var b = Run()
+    b.frames(2)
+    for how in ["select", "brush", "KeyV", "marquee"]:
+        if b.mode.tool != Tool.marquee:
+            _press(b, "marquee")
+        b.queue.record(1, TouchPhase.down, 120, 100, Float64(b.queue.now_ms()) + 2)
+        for i in range(8):
+            b.queue.record(1, TouchPhase.move, 120 + Float64(i) * 60, 100 + Float64(i) * 30, Float64(b.queue.now_ms()) + 2)
+            b.frame()
+        var drawn = b.mode.box_on
+        if how == "KeyV":
+            b.key("KeyV")
+        else:
+            _press(b, String(how))
+        var gone = not b.mode.box_on
+        b.queue.record(1, TouchPhase.move, 600, 330, Float64(b.queue.now_ms()) + 2)
+        b.frame()
+        b.queue.record(1, TouchPhase.up, 600, 330, Float64(b.queue.now_ms()) + 2)
+        b.frames(20)
+        c.ok(drawn and gone and not b.mode.box_on and len(b.mode.ed.selection) == 0, "a box while " + String(how) + " is pressed: it goes, nothing is selected")
+    # 保留／捨棄 outlives a turn of the phone; another menu does not
+    var k = Run()
+    k.frames(2)
+    _press(k, "play")
+    k.frames(3)
+    _ = k.mode.line("select " + String(hs[4]))
+    _ = k.mode.line("nudge_body x 0.50")
+    k.frames(1)
+    _press(k, "stop")
+    c.ok(k.mode.pop == Popup.keep, "stopped with a kept change: 保留／捨棄")
+    k.w = 390
+    k.h = 844
+    k.frames(3)
+    c.ok(k.mode.page_panel() == "" and len(k.mode.ed.kept) == 1, "turned: only the notice")
+    k.w = 844
+    k.h = 390
+    k.frames(3)
+    c.ok(k.mode.pop == Popup.keep and len(k.mode.ed.kept) == 1 and k.mode.popup.w > 0 and k.mode.popup.x + k.mode.popup.w <= 844 and k.mode.popup.y + k.mode.popup.h <= 390, "turned back: it still asks, inside the window")
+    k.mode.close_popup()
+    _press(k, "more")
+    k.w = 390
+    k.h = 844
+    k.frames(3)
+    k.w = 844
+    k.h = 390
+    k.frames(3)
+    c.ok(k.mode.pop == Popup.closed, "更多 closes as before")
+    # an import that was undone leaves no page of it
+    var a = Run()
+    a.frames(2)
+    a.mode.ed.request("add_box 0 5 0 0.5 0.5 0.5 1")
+    a.frames(2)
+    _press(a, "undo")  # one from before the import has nothing to do with its page
+    _ = pick_file(a, "hero.glb", read_file_bytes("assets/starter/src/humanoid.glb"))
+    var opened = a.mode.asset_open
+    _press(a, "undo")
+    c.ok(opened == "assets/hero.glb" and a.mode.asset_open == "" and has(a.mode.page_panel(), '"is":"assets"'), "匯入, then 復原: back to the list of 素材 (" + opened + ")")
+    _press(a, "redo")
+    _press(a, "asset assets/hero.glb")
+    c.ok(a.mode.asset_open == "assets/hero.glb", "重做: its row opens it again")
+    # Escape goes up one view, then shuts the panel
+    a.key("Escape")
+    c.ok(a.mode.asset_open == "" and a.mode.panel_open, "Esc on the page of one asset: the list")
+    a.key("Escape")
+    c.ok(not a.mode.panel_open, "and then the panel shuts")
+    more_tap(a, "節點圖")
+    _ = a.mode.line("graph_type animation")
+    a.frames(1)
+    a.mode.graph.mode = GraphMode.kind
+    a.key("Escape")
+    c.ok(a.mode.graph.mode == GraphMode.list and a.mode.panel_open, "Esc among the kinds of 節點圖: its list")
+    a.key("Escape")
+    c.ok(not a.mode.panel_open, "Esc in the list: shut")
+
+
 def main() raises:
     var c = Check()
     layouts(c)
@@ -3401,6 +3569,7 @@ def main() raises:
     report_module(c)
     draft_module(c)
     key_module(c)
+    input_module(c)
     assets_module(c)
     material_module(c)
     curve_module(c)

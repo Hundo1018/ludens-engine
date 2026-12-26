@@ -175,6 +175,55 @@ def delete_state(lines: List[String], at: Int) raises -> List[String]:
     return out^
 
 
+def _refers_at(line: String) -> Int:
+    """Which word of a sheet line is a state machine's name, its state after it: `when in <m> <s>`, `do enter <m> <s>`, and in a
+    `go`'s condition. -1 when none is."""
+    if (line.startswith("when ") and _w(line, 1) == "in") or (line.startswith("do ") and _w(line, 1) == "enter"):
+        return 2
+    return 5 if line.startswith("go ") and _w(line, 4) == "in" else -1
+
+
+def rename_machine(lines: List[String], at: Int, new: String) raises -> List[String]:
+    """The sheet with the machine at `at` named `new`, there and in every line that asks for or sets its state."""
+    if at < 0 or at >= len(lines) or not is_machine(lines[at]):
+        raise Error("sheet_machine_rename: line " + String(at) + " is not a `machine` line")
+    if not _ok_name(new):
+        raise Error("sheet_machine_rename: a machine's name is one word without `#` and not starting with `@`")
+    var old = machine_name(lines[at])
+    var out = lines.copy()
+    out[at] = "machine " + new
+    for i in range(len(lines)):
+        var k = _refers_at(lines[i])
+        if k > 0 and _w(lines[i], k) == old:
+            var t = String()
+            var n = 0
+            for w in lines[i].split():
+                t += (" " if n > 0 else "") + (new if n == k else String(w))
+                n += 1
+            out[i] = t
+    return out^
+
+
+def machine_user(lines: List[String], at: Int) -> Optional[Int]:
+    """The first line outside the machine that names it, or when `at` is one of its states that names this state. While there
+    is one, the machine or the state cannot be deleted."""
+    var head = at
+    while head > 0 and not is_machine(lines[head]):
+        head -= 1
+    var state = state_name(lines[at])
+    var end = head + event_span(lines, head)
+    for i in range(len(lines)):
+        var k = _refers_at(lines[i])
+        if k < 0 or _w(lines[i], k) != machine_name(lines[head]):
+            continue
+        if state.byte_length() == 0:
+            if i < head or i >= end:
+                return i
+        elif _w(lines[i], k + 1) == state and not (i > head and i < end and (_w(lines[i], 1) == state or _w(lines[i], 2) == state)):
+            return i  # a transition of the state itself goes with it
+    return None
+
+
 def event_id(line: String) -> Int:
     """The id of an `event <id> ...` header, -1 when there is none or it is not a whole number."""
     var w = line.split()
@@ -262,6 +311,40 @@ def section_span(lines: List[String], at: Int) -> Int:
     while at + n < len(lines) and not is_section(lines[at + n]):
         n += 1
     return n
+
+
+def _with_target(line: String, old: String, new: String) -> String:
+    """A dialogue line that leads to the section `old`, leading to `new`; any other as it is."""
+    if not line.startswith("*") and not line.startswith("->"):
+        return line
+    guard case .some(arrow) = line.rfind("->") else:
+        return line
+    return String(line[byte = : arrow]) + "-> " + new if String(line[byte = arrow + 2 :]).strip() == old else line
+
+
+def rename_section(lines: List[String], at: Int, new: String) raises -> List[String]:
+    """The dialogue with the section at `at` named `new`, there and in every choice and step that leads to it."""
+    if at < 0 or at >= len(lines) or not is_section(lines[at]):
+        raise Error("dialogue_section_rename: line " + String(at) + " is not a `===` line")
+    if new == "END":
+        raise Error("dialogue_section_rename: `END` is where a dialogue ends")
+    var old = section_name(lines[at])
+    var out = List[String]()
+    for i in range(len(lines)):
+        out.append("=== " + new if i == at else _with_target(lines[i], old, new))
+    return out^
+
+
+def delete_section(lines: List[String], at: Int) raises -> List[String]:
+    """The dialogue without the section at `at`; what led to it ends the dialogue."""
+    if at < 0 or at >= len(lines) or not is_section(lines[at]):
+        raise Error("dialogue_section_delete: line " + String(at) + " is not a `===` line")
+    var end = at + section_span(lines, at)
+    var out = List[String]()
+    for i in range(len(lines)):
+        if i < at or i >= end:
+            out.append(_with_target(lines[i], section_name(lines[at]), "END"))
+    return out^
 
 
 def next_section_name(lines: List[String]) -> String:
