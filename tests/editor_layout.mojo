@@ -828,6 +828,26 @@ def curve_module(mut c: Check) raises:
             if r.mode.ed.curve[1][0] == 77:
                 late.append(what + " taken back")
     c.ok(len(late) == 0, "a drag after its point went away moves none" + (": " + late[0] if len(late) > 0 else String()))
+    # another finger's tap, a console line and the move in one frame: whichever comes first is done first
+    for what in ["curve_delete 1", "undo"]:
+        _ = r.mode.line("curve_move 1 5 0 5")
+        _press(r, "curve_pick 1")
+        r.mode.ed.request(what)
+        r.mode.page_line("drag 1 77 77")
+        r.frame()
+        for v in r.mode.ed.curve:
+            if v[0] == 77:
+                late.append(what + " in the same frame")
+        r.key("KeyZ", ctrl=True)
+    _press(r, "curve_pick 1")
+    r.mode.page_line("drag 1 77 77")
+    _ = r.mode.line("curve_delete 1")
+    r.frame()
+    for v in r.mode.ed.curve:
+        if v[0] == 77:
+            late.append("a delete after it in the same frame")
+    r.key("KeyZ", ctrl=True)
+    c.ok(len(late) == 0, "nor in the frame in which it goes" + (": " + late[len(late) - 1] if len(late) > 0 else String()))
     var refused = 0
     for bad in ["drag ", "drag 1 2", "drag 1 2 3 4", "drag x 1 2", "drag 1 a 2"]:
         try:

@@ -2478,7 +2478,9 @@ struct EditorMode(GameMode):
                 self.assets.window.view(first, rows)
         elif line.startswith("drag "):
             if self.panel_open and self.page == Page.curve:
+                self.journal.run_requests[Standard](self.ed)  # what was asked for before it comes first: it may take the point away
                 self.curve.drag(String(line[byte = 5 :]), self.ed)
+                self.journal.run_requests[Standard](self.ed)
         elif line == "scrub end":
             self._scrub_end()
         elif line.startswith("scrub "):
