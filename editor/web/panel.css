@@ -301,7 +301,45 @@
 .table .one .acts { display: flex; gap: calc(6 * var(--dp)); margin-top: calc(8 * var(--dp)); }
 .table .one .act { flex: 1 1 0; }
 
-/* 顯示與鎖定, 問題, 合併 and 說明 (side.mjs). */
+/* 模擬掉落 (sim.mjs). */
+.table .sim { display: flex; flex-direction: column; padding: calc(6 * var(--dp)) calc(10 * var(--dp)) var(--under); }
+.sim > * { flex: none; }
+.sim .says { padding: 0 calc(4 * var(--dp)); font-weight: 700; line-height: max(32 * var(--dp), 20 * var(--t)); }
+.sim .runs { display: flex; gap: calc(6 * var(--dp)); }
+.sim .runs > .track { flex: 3; display: flex; background: #16171a; }
+.sim .track button { flex: 1 1 0; background: none; border: 0; }
+.sim .track button:not(.on) + button:not(.on) { background: linear-gradient(#3a3d44, #3a3d44) left / calc(1 * var(--dp)) 60% no-repeat; } /* a line between two that are alike */
+.sim .track .on { background-color: #3a3d44; font-weight: 700; color: #9cc2ff; }
+.sim .runs .act { flex: 1; }
+.sim .runs svg { width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); }
+.sim .busy { padding: calc(8 * var(--dp)) calc(4 * var(--dp)); color: #b8bbc1; }
+.sim .got { flex: 1 0 auto; display: grid; grid-template-columns: 42% 1fr; gap: calc(16 * var(--dp)); margin-top: calc(6 * var(--dp)); }
+.sim .worst { position: relative; display: flex; flex-direction: column; justify-content: center; width: 100%; padding: 0 calc(44 * var(--dp)) 0 calc(10 * var(--dp)); border-color: #ffb86b; text-align: left; }
+.sim .worst small, .sim .plot small { font-size: calc(12 * var(--t)); color: #b8bbc1; }
+.sim .worst b { font-size: calc(17 * var(--t)); }
+.sim .worst svg { position: absolute; right: calc(12 * var(--dp)); width: calc(18 * var(--dp)); height: calc(18 * var(--dp)); }
+.sim dl { margin: calc(6 * var(--dp)) 0 0; }
+.sim dl div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: calc(8 * var(--dp)); padding: 0 calc(4 * var(--dp)) 0 calc(2 * var(--dp)); line-height: max(40 * var(--dp), 24 * var(--t)); }
+.sim dl:has(+ .never:not([hidden])) div { line-height: max(32 * var(--dp), 24 * var(--t)); } /* one line more, in a window 360 high too */
+.sim dt { white-space: nowrap; color: #b8bbc1; }
+.sim dd { margin: 0 0 0 auto; white-space: nowrap; font-size: calc(16 * var(--t)); font-weight: 700; }
+.sim .never { padding: 0 calc(2 * var(--dp)); line-height: calc(24 * var(--t)); color: #ffb86b; }
+.sim .plot { display: flex; flex-direction: column; min-height: calc(150 * var(--dp)); padding: calc(6 * var(--dp)) calc(12 * var(--dp)); background: #16171a; }
+.sim .bars { flex: 1; display: flex; align-items: flex-end; gap: calc(1 * var(--dp)); margin: calc(8 * var(--dp)) 0 calc(4 * var(--dp)); }
+.sim .bars i { flex: 1; height: calc(var(--n) * 100%); background: #2f6fd6; }
+.sim .bars i:last-child { background: #ffb86b; }
+.sim .axis { display: flex; justify-content: space-between; font-size: calc(12 * var(--t)); color: #b8bbc1; }
+.table .rows:has(.drops) { padding-top: calc(8 * var(--dp)); }
+.rows .row > .drops { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(2 * var(--dp)) calc(6 * var(--dp)); padding: 0 calc(12 * var(--dp)); box-shadow: none; font-size: calc(13 * var(--t)); }
+.panel .rows .row > .drops, .panel .rows .row > .drops.held { background: none; cursor: default; } /* text only: a press does nothing and shows nothing */
+.rows .row > .drops.large { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.drops span { display: flex; align-items: baseline; gap: calc(4 * var(--dp)); padding: calc(5 * var(--dp)) 0; overflow: hidden; }
+.drops small { flex: none; min-width: 3ch; font-size: calc(12 * var(--t)); color: #b8bbc1; }
+.drops b { flex: 1; min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
+.drops .got { background: #21402b; box-shadow: 0 0 0 calc(4 * var(--dp)) #21402b; }
+.drops .got b { font-weight: 700; color: #78d690; }
+
+/* 顯示與鎖定, 問題, 合併, 效能 and 說明 (side.mjs). */
 .filter .kind { display: flex; align-items: center; height: calc(56 * var(--dp)); padding-left: calc(12 * var(--dp)); box-shadow: inset 0 calc(-1 * var(--dp)) #3a3d44; }
 .filter .kind:nth-child(2) { height: calc(64 * var(--dp)); border-bottom: calc(8 * var(--dp)) solid #16171a; } /* a body is in one row above this and in one below */
 .filter .kind b { flex: none; min-width: calc(54 * var(--dp)); font-size: calc(16 * var(--t)); }
@@ -322,6 +360,13 @@
 .merge .row i { flex: none; display: flex; height: calc(36 * var(--dp)); background: #16171a; font-style: normal; font-size: calc(14 * var(--t)); }
 .merge .row b { display: grid; place-items: center; min-width: calc(52 * var(--dp)); padding: 0 calc(6 * var(--dp)); font-weight: 400; }
 .merge .row b.on { background: #3a3d44; font-weight: 700; color: #9cc2ff; }
+.heat .list { padding-bottom: var(--under); }
+.heat .times { padding: calc(10 * var(--dp)) calc(12 * var(--dp)) 0; font-size: calc(13 * var(--t)); word-break: keep-all; }
+.heat h3 { margin-left: calc(12 * var(--dp)); }
+.heat .row > button { contain: layout paint; flex-wrap: wrap; align-content: center; height: auto; min-height: max(56 * var(--dp), 40 * var(--t)); padding-top: calc(3 * var(--dp)); padding-bottom: calc(14 * var(--dp)); }
+.heat .row i { position: absolute; left: calc(12 * var(--dp)); bottom: calc(8 * var(--dp)); width: calc((100% - 24 * var(--dp)) * var(--n)); height: calc(3 * var(--dp)); background: #ffb86b; }
+.heat .row > button > :not(i) { flex: 0 0 auto; }
+.heat .row small { max-width: none; margin-left: auto; }
 .help .list { padding: 0 calc(12 * var(--dp)) var(--under); }
 .help h3 { margin-left: 0; }
 .help dl { display: grid; grid-template-columns: 44% 1fr; margin: 0; line-height: max(26 * var(--dp), 20 * var(--t)); }

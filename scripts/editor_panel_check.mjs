@@ -22,7 +22,7 @@
 //   broken  a script or style sheet of the panel that does not load: the page says so
 // 物件 and 素材: lists, rows, typing, held, told and fits, in editor_panel_lists.mjs
 // 更多, the menus of the scene, 保留 / 捨棄 and the timeline: menus, held_menus, menu_windows, full_menus and told_menus, in editor_panel_menus.mjs
-// 顯示與鎖定, 問題, 合併 and 說明: pages, many, rests, told_pages and side_windows, in editor_panel_side.mjs
+// 顯示與鎖定, 問題, 合併, 效能 and 說明: pages, many, rests, heat, told_pages and side_windows, in editor_panel_side.mjs
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
 import { TOUCHED, listParts } from './editor_panel_lists.mjs';

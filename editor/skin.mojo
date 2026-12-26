@@ -27,7 +27,6 @@ comptime BLUE = Color(0.6118, 0.7608, 1.0, 1.0)  # #9CC2FF: the icon and label o
 comptime PRIMARY = Color(0.1843, 0.4353, 0.8392, 1.0)  # #2F6FD6: a page's main button, never what is only chosen
 comptime AMBER = Color(1.0, 0.7216, 0.4196, 1.0)  # #FFB86B: warnings
 comptime RED = Color(1.0, 0.4784, 0.4392, 1.0)
-comptime GREEN = Color(0.4706, 0.8392, 0.5647, 1.0)
 comptime AXIS_X = Color(1.0, 0.4549, 0.4392, 1.0)  # #FF7470: the names of x, y and z, as 3D editors colour the axes
 comptime AXIS_Y = Color(0.5529, 0.8353, 0.3843, 1.0)  # #8DD562
 comptime AXIS_Z = Color(0.4353, 0.6588, 1.0, 1.0)  # #6FA8FF
@@ -137,14 +136,4 @@ def cell_look(s: Skin, var caption: String, lit: Bool = False) -> Look:
     l.bold = True
     l.pad = 12 * s.k
     l.fill = SURF if lit else SURF2
-    return l^
-
-
-def segment_look(s: Skin, on: Bool) -> Look:
-    """One part of a choice (its dark track is drawn behind)."""
-    var l = _look(s, None, 20, TEXT_BODY)
-    if on:
-        l.fill = SURF3
-        l.ink = BLUE
-        l.bold = True
     return l^
