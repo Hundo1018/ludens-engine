@@ -384,7 +384,10 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
   addEventListener("keydown", (e) => {
     const k = keyCode(e.code);
     if (k < 0) return;
-    if (GAME_CODES.has(e.code)) e.preventDefault();
+    if (GAME_CODES.has(e.code)) {
+      // The program that fills the window (the editor) has buttons of the page's: Tab goes through them, Space presses one.
+      if (!captureBrowserKeys) e.preventDefault();
+    }
     // A program that fills the window (the editor) owns its shortcuts: F5, Delete and Ctrl/Cmd+D, Z, Y, F, C, V are not the browser's.
     else if (captureBrowserKeys && (e.code === "F5" || e.code === "Delete" || e.code === "Backspace" || ((e.ctrlKey || e.metaKey) && /^Key[DZYFCV]$/.test(e.code)))) e.preventDefault();
     send(EV.KEY, k, e.repeat ? ACTION.REPEAT : ACTION.DOWN, mods(e), 0, 0, inputMs(e.timeStamp));

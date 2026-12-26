@@ -12,7 +12,7 @@ comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a s
 from editor.graph import Graph, GraphHistory
 from editor.materials import MaterialDef, MaterialStep, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
 from editor.scene_text import scene_asset_rows, sheet_missing_refs, sheet_renumber, sheet_with_handles
-from editor.sheet_edit import delete_lines, delete_state, insert_line, rename_state, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
+from editor.sheet_edit import delete_lines, delete_section, delete_state, insert_line, rename_machine, rename_section, rename_state, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
 from editor.tables import EdTable, MAX_TABLE_VALUE, MAX_TABLES, TableStep, check_cell_key, check_table_path, same_tables, table_find, table_name_of

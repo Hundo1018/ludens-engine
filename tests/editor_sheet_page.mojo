@@ -12,6 +12,8 @@ from editor.journal import Journal
 from editor.json_lite import JsonDoc, JsonKind, json_parse
 from editor.line_ids import LineIds
 from editor.lists import MAX_LIST_ROWS
+from editor.scene_apply import apply_scene_text
+from editor.scene_file import scene_text_of
 from editor.sheet_page import LineDoc, SheetMode, SheetPage
 from editor.state import Editor
 from std.time import perf_counter_ns
@@ -412,9 +414,9 @@ def block_module(mut c: Check) raises:
     r.press("sheet_add ~ met = 1")
     c.ok(r.ran() == "dialogue_insert 7 ~ met = 1" and r.says("note") == "" and r.says("list count") == "6" and r.says("list at") == "5", "after a line it is added as it is: " + r.ran())
     r.press("sheet_remove " + greet)
-    c.ok(r.says("view") == "list" and r.says("note").startswith("dialogue_delete 1 7: ") and r.says("list count") == "4", "a section others lead to stays, and the page says so: " + r.says("note"))
+    c.ok(r.ran() == "dialogue_section_delete 1" and r.says("view") == "list" and r.says("note") == "" and r.says("list count") == "3" and "風停了。\n-> END\n" in r.ed.dialogue_text, "a section another one leads to goes: " + r.ran() + " " + r.says("note"))
     r.rail(1)
-    c.ok(r.ran() == "dialogue_insert 15 === s1" and r.says("title") == "對話 · s1" and r.says("note") == "", "a new one: " + r.ran())
+    c.ok(r.ran() == "dialogue_insert 8 === s1" and r.says("title") == "對話 · s1" and r.says("note") == "", "a new one: " + r.ran())
 
 
 def machine_module(mut c: Check) raises:
@@ -472,7 +474,7 @@ def machine_module(mut c: Check) raises:
     r.press("sheet_head 22")
     r.press("sheet_line 24")
     r.press("sheet_delete 24")
-    c.ok(r.says("note").startswith("sheet_state_delete 23: ") and r.says("board chosen") == "1", "a state an event asks for stays: " + r.says("note"))
+    c.ok(r.says("note") == "正被 事件 3 使用" and r.says("board chosen") == "1", "a state an event asks for stays: " + r.says("note"))
 
 
 def numbers_module(mut c: Check) raises:
@@ -655,6 +657,46 @@ def cost_module(mut c: Check) raises:
     c.ok(least < 2000.0, "after an edit: " + String(least) + " us")
 
 
+def names_module(mut c: Check) raises:
+    print("a machine or a section that others name, renamed and deleted from its page; the spaces of what is typed")
+    var r = Rig(SHEET, TALK)
+    r.page.open(LineDoc.sheet, r.ed)
+    var head = r.id(21)
+    r.press("sheet_head " + head)
+    r.press("sheet_title " + head + " machine rex")
+    c.ok(r.ran() == "sheet_machine_rename 21 rex" and r.says("title") == "狀態機 · rex" and "when in rex angry" in r.ed.sheet_text and "boss" not in r.ed.sheet_text, "a machine's new name reaches the events: " + r.ran() + " " + r.says("note"))
+    r.line("undo")
+    c.ok(r.ed.sheet_text == SHEET, "one step back")
+    var before = len(r.journal.lines)
+    r.press("sheet_remove " + head)
+    c.ok(len(r.journal.lines) == before and r.says("view") == "block" and r.says("title") == "狀態機 · boss" and r.says("note") == "正被 事件 3 使用", "a machine an event asks for stays, on its page, and the page says which event: " + r.says("note"))
+    r.line("sheet_replace 15 when tick_mod 9")
+    r.press("sheet_remove " + head)
+    c.ok(r.ran() == "sheet_delete 21 9" and r.says("view") == "list" and r.says("note") == "", "without that line it goes: " + r.ran())
+    r.page.open(LineDoc.dialogue, r.ed)
+    head = r.id(6)
+    r.press("sheet_head " + head)
+    r.press("sheet_title " + head + " === sold")
+    c.ok(r.ran() == "dialogue_section_rename 6 sold" and r.says("title") == "對話 · sold" and "gold += -10 -> sold\n" in r.ed.dialogue_text and "bought" not in r.ed.dialogue_text, "a section's new name reaches the choices: " + r.ran() + " " + r.says("note"))
+    r.press("sheet_title " + head + " === greet")
+    c.ok("twice" in r.says("note") and r.says("title") == "對話 · sold", "a name there is already is refused: " + r.says("note"))
+    r.press("sheet_remove " + head)
+    c.ok(r.ran() == "dialogue_section_delete 6" and r.says("view") == "list" and "gold += -10 -> END\n" in r.ed.dialogue_text and "sold" not in r.ed.dialogue_text, "deleted, what led to it ends the talk: " + r.ran() + " " + r.says("note"))
+    r.line("undo")
+    r.line("undo")
+    c.ok(r.ed.dialogue_text == TALK, "a step back each")
+    # spaces
+    r.line("dialogue_replace 2 merchant: a  b   c")
+    c.ok("merchant: a  b   c\n" in r.ed.dialogue_text, "two spaces stay two")
+    r.line("dialogue_insert 3   hero:  x  y  ")
+    c.ok("\nhero:  x  y\n" in r.ed.dialogue_text, "around the text they go")
+    r.line("sheet_replace 5  when   touching @1  @2")
+    c.ok(r.journal.refused == 1 and "when   touching @1  @2\n" in r.ed.sheet_text, "an event's line takes them as well")
+    var again = demo()
+    apply_scene_text(again, scene_text_of(r.ed))
+    c.ok(again.sheet_text == r.ed.sheet_text and again.dialogue_text == r.ed.dialogue_text, "and the scene file gives both texts back as they are")
+
+
 def main() raises:
     var c = Check()
     ids_module(c)
@@ -665,6 +707,7 @@ def main() raises:
     play_module(c)
     kept_module(c)
     cost_module(c)
+    names_module(c)
     print("editor_sheet_page:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_sheet_page failed")

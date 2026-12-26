@@ -104,7 +104,7 @@ from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
 from ui.draw import Color, DrawList
 from ui.geom import Rect
-from ui.gesture import GestureEvent, GestureKind, GestureRecognizer, TouchPhase
+from ui.gesture import GestureEvent, GestureKind, GestureRecognizer, TouchEvent, TouchPhase
 from editor.icons import DISC, editor_atlas, icon_id, line_image
 from editor.icon_lines import IC_CHECK, IC_WARN
 from editor.skin import BG, INK, SURF, SURF3, Skin, TEXT_BODY, CORNER_DP, editor_theme
@@ -120,6 +120,7 @@ comptime SELECTED_MIX = Real(0.22)  # its own colour stays readable; the white f
 comptime SELECTED_MIX_MANY = Real(0.35)  # above FRAMES_MOST bodies, which have no frames
 comptime FRAMES_MOST = 6  # up to this many selected bodies get a frame each, more get a dot each
 comptime MAX_ARGS = 64  # the most arguments a console line may carry (a graph node's settings)
+comptime MOUSE_FINGER = 1 << 40  # the id of the mouse among the fingers: no shell numbers one so high
 comptime GESTURE_LOG = 256  # gestures kept for `state()`
 comptime TURN_PER_PX = 0.008  # radians of orbit per pixel of one-finger drag
 comptime PAN_PER_PX = 0.0015  # world units per pixel of two-finger movement, per unit of camera distance
@@ -456,7 +457,7 @@ struct EditorMode(GameMode):
     var scrubbing: Bool  # a finger (or the mouse) holds the timeline: no `tick` while it does
     var scrub_key: Int  # the drag key of the current scrub: its `seek` lines are one journal line
     var scrub_to: Int  # the frame the timeline was dragged to since the last step, -1: it was not
-    var mouse_was_down: Bool
+    var mouse_was_down: Bool  # its button went down as the finger MOUSE_FINGER and has not come up
     var was_playing: Bool  # playing at the end of the last frame (play start and stop are seen as they happen)
     var view_saved: Bool  # the camera and selection from before play are kept (restored on stop)
     var saved_yaw: Float64
@@ -485,6 +486,8 @@ struct EditorMode(GameMode):
     var focus_pending: Bool  # turn the camera to the selection once the frame's lines ran (after 下一個錯誤)
     var import_id: Int  # the 匯入 request waiting for its file, -1 none
     var asset_open: String  # the 素材 tab shows this asset's page (its path); empty: the list
+    var shut_menu: Bool  # the finger on the scene closed a menu: its tap does no more, a drag or a long press does what it always does
+    var asset_undos: Int  # `ed.undos` when the page was opened, or when the asset was last seen to be there
     var asset_opens: Int  # goes up each time that page is opened: then it starts at its top
     var asset_page: AssetPage  # that page
     var curve: CurvePage  # 路徑
@@ -631,6 +634,8 @@ struct EditorMode(GameMode):
         self.autosaves = 0
         self.autosave_big = False
         self.asset_open = String()
+        self.shut_menu = False
+        self.asset_undos = 0
         self.asset_opens = 0
         self.asset_page = AssetPage()
         if self.ed.base_text.byte_length() == 0:  # the scene the editor starts from is the first thing a draft can be merged against
@@ -782,6 +787,8 @@ struct EditorMode(GameMode):
             elif sc == EditorAction.escape:
                 if self.pop != Popup.closed:
                     self.close_popup()
+                elif self.panel_open and self._view_up():
+                    pass
                 elif self.panel_open:
                     self.panel_open = False
                     self.page = Page.tabs
@@ -1155,6 +1162,7 @@ struct EditorMode(GameMode):
 
     def _open_asset(mut self, path: String):
         self.asset_open = path
+        self.asset_undos = self.ed.undos  # the file's own line runs after this
         self.asset_opens += 1
 
     def save_report(mut self) raises:
@@ -1294,7 +1302,9 @@ struct EditorMode(GameMode):
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
         every gesture is logged."""
-        if g.kind == GestureKind.tap:
+        if self.shut_menu and g.kind == GestureKind.tap:
+            self.shut_menu = False
+        elif g.kind == GestureKind.tap:
             self.tap_scene(g.x, g.y, False)
         elif g.kind == GestureKind.long_press:
             self.tap_scene(g.x, g.y, True)
@@ -1343,12 +1353,16 @@ struct EditorMode(GameMode):
         if self.layout.portrait:  # only "請轉成橫向": fingers do nothing, and none is held when the phone turns back
             self.gestures = GestureRecognizer()
             self.ui_finger = -1
-            self.close_popup()
+            self.mouse_was_down = False
+            self.box_on = False
+            if self.pop != Popup.keep:  # that one asks what becomes of the changes: it still does when the phone turns back
+                self.close_popup()
             self._scrub_end()
             self._controls()
             return
         self.run_shortcuts(input)
         var on_panel = False  # a finger on the panel or a bar came, moved or went
+        self._mouse_finger(input)
         for e in input.touches:
             if e.id == self.ui_finger:
                 on_panel = True
@@ -1356,7 +1370,9 @@ struct EditorMode(GameMode):
                     self.ui_finger = -1
                 continue
             if e.phase == TouchPhase.down:
-                self._close_menu_beside(e.x, e.y)
+                var shut = self._close_menu_beside(e.x, e.y)
+                if shut or self.gestures.fingers() == 0:
+                    self.shut_menu = shut
                 var on = self.layout.hit(e.x, e.y, self.popup)
                 if on == UiHit.panel and self._over_scene(e.x, e.y):
                     on = UiHit.scene
@@ -1368,10 +1384,6 @@ struct EditorMode(GameMode):
                 self.gesture(g)
         for g in self.gestures.tick(input.touch_ms):
             self.gesture(g)
-        if not on_panel and self.ui_finger < 0:
-            if p.down and not self.mouse_was_down:
-                self._close_menu_beside(Float32(p.x), Float32(p.y))
-            self.mouse_was_down = p.down
         var t0 = perf_counter_ns()
         self._controls()
         var t1 = perf_counter_ns()
@@ -1422,6 +1434,10 @@ struct EditorMode(GameMode):
             self.graph.refresh(self.ed)
         elif self.page == Page.table:
             self.tables.refresh(self.ed)
+        if self.asset_open.byte_length() > 0 and self.ed.undos != self.asset_undos:
+            self.asset_undos = self.ed.undos
+            if self.ed.shelf.find(self.asset_open) < 0 and self.asset_open not in self.ed.asset_text:
+                self.asset_open = String()  # an undo took the import back
         self._menu_gone()
 
     def _menu_gone(mut self):
@@ -1457,10 +1473,28 @@ struct EditorMode(GameMode):
                 self._place_menu()
         return other
 
-    def _close_menu_beside(mut self, x: Float32, y: Float32):
-        """Something went down at (x, y): beside an open menu or list it closes that."""
+    def _close_menu_beside(mut self, x: Float32, y: Float32) -> Bool:
+        """Something went down at (x, y): beside an open menu or list it closes that. Returns whether it did."""
         if self.popup.w > 0 and not self.popup.contains(x, y):
             self.close_popup()
+            return True
+        return False
+
+    def _mouse_finger(mut self, mut input: GameInput):
+        """The mouse's button is a finger like the others: what it did this frame goes to the end of `input.touches`. Not
+        while a finger is down: some shells send the first finger as the mouse too."""
+        var p = input.pointer
+        var x = Float32(p.x)
+        var y = Float32(p.y)
+        var t = input.touch_ms
+        if p.pressed and not self.mouse_was_down and self.gestures.fingers() == 0 and self.ui_finger < 0 and len(input.touches) == 0:
+            input.touches.append(TouchEvent(MOUSE_FINGER, TouchPhase.down, x, y, t))
+            self.mouse_was_down = True
+        elif self.mouse_was_down and p.down:
+            input.touches.append(TouchEvent(MOUSE_FINGER, TouchPhase.move, x, y, t))
+        if self.mouse_was_down and not p.down:
+            input.touches.append(TouchEvent(MOUSE_FINGER, TouchPhase.cancel if p.cancelled else TouchPhase.up, x, y, t))
+            self.mouse_was_down = False
 
     def _over_scene(self, x: Float32, y: Float32) -> Bool:
         """(x, y) is where the tools are gone while playing: the scene shows there."""
@@ -1722,6 +1756,8 @@ struct EditorMode(GameMode):
             self.tool = Tool.brush
         elif i == RAIL_MARQUEE:
             self.tool = Tool.select if self.tool == Tool.marquee else Tool.marquee
+        if i <= RAIL_MARQUEE:
+            self.box_on = False  # the box another finger is drawing was the tool's from before
         self._log_click("rail " + rail_label(i))
 
     def _top(mut self, i: Int):
@@ -1968,6 +2004,19 @@ struct EditorMode(GameMode):
         if said.byte_length() > 0:
             self.say(said)
 
+    def _view_up(mut self) -> Bool:
+        """What 返回 of the open page does, as long as there is a view above; False where the page would shut."""
+        if self.page == Page.table:
+            return self.tables.back()
+        if self.page == Page.graph:
+            return self.graph.back()
+        if self.page == Page.sheet:
+            return self.sheet.back()
+        if self.page == Page.tabs and self.tab == Tab.assets and self.asset_open.byte_length() > 0:
+            self.asset_open = String()
+            return True
+        return False
+
     def _table_back(mut self):
         """A view up; from the list of tables the page shuts."""
         var was = self.tables.mode
@@ -2162,7 +2211,7 @@ struct EditorMode(GameMode):
                 var m = Menu(body_name(body_record(self.ed.world, self.menu_body).kind, self.menu_body), True)
                 m.group()
                 m.add("menu_copy", "複製", "dup")
-                m.add("menu_paste", "貼上", "paste", can_paste)
+                m.add("menu_paste", "貼上", "paste", idle and can_paste)
                 m.add("menu_delete", "刪除", "delete", idle)
                 if len(self.popup_hits) >= 2:
                     m.add("menu_hits", "同位置物件（" + String(len(self.popup_hits)) + "）", "through")
@@ -2171,7 +2220,7 @@ struct EditorMode(GameMode):
             case .space:
                 var m = Menu("場景")
                 m.group()
-                m.add("menu_paste", "貼上", "paste", can_paste)
+                m.add("menu_paste", "貼上", "paste", idle and can_paste)
                 m.add("menu_place", "放" + asset_label(self.asset), "add", idle)
                 m.add("menu_play", "從這裡試玩", "play", idle and self.place_point(self.menu_x, self.menu_y)[0])
                 return m^

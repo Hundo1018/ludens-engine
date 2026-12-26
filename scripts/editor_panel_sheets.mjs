@@ -106,12 +106,12 @@ function bigTalk(lines) {
   return out;
 }
 
-// Where the page shows something else than the module says: a list of messages
+// Where the page shows something else than the module says: a list of messages. A field marked wrong holds what was refused.
 const SHOWS = `(() => {
   const { sheet } = JSON.parse(game.pagePanel()).panel.page, root = document.querySelector('.sheet'), out = [];
   const seen = (e) => e.getClientRects().length > 0, all = (q) => [...root.querySelectorAll(q)].filter(seen), texts = (q) => all(q).map((e) => e.textContent);
   const same = (what, is, want) => { if (JSON.stringify(is) !== JSON.stringify(want)) out.push(what + ': ' + JSON.stringify(is) + ', not ' + JSON.stringify(want)); };
-  same('the title', sheet.raw === null ? texts('h2')[0] : document.activeElement === root.querySelector('.title input') ? sheet.title : root.querySelector('.title input').value, sheet.title);
+  same('the title', sheet.raw === null ? texts('h2')[0] : document.activeElement === root.querySelector('.title input') || root.querySelector('.title input[aria-invalid]') ? sheet.title : root.querySelector('.title input').value, sheet.title);
   const lists = all('.list');
   if (lists.length !== 1) out.push(lists.length + ' lists are up');
   const rows = all('.row > button');
@@ -125,7 +125,7 @@ const SHOWS = `(() => {
     sheet.list.rows.forEach(([key, words]) => same('line ' + key, rows.find((r) => r.dataset.id === String(key)).querySelector('span').textContent, key === sheet.open?.id ? sheet.open.says : words));
     if (sheet.board) same('the states', texts('.board b'), sheet.board.states.map(([, name]) => name));
     const parts = [sheet.state, sheet.open].filter(Boolean).flatMap((o) => o.parts);
-    same('the parts', all('.parts .cell').map((c) => [c.querySelector('small').textContent, ((i) => (i ? i.value || i.placeholder : c.querySelector('b').textContent))(c.querySelector('input'))]), parts.map(([label, , , says]) => [label, says]));
+    same('the parts', all('.parts .cell').map((c, n) => [c.querySelector('small').textContent, ((i) => (i?.ariaInvalid ? parts[n]?.[3] : i ? i.value || i.placeholder : c.querySelector('b').textContent))(c.querySelector('input'))]), parts.map(([label, , , says]) => [label, says]));
   }
   if (sheet.view === 'pick') same('the names', texts('.pick button'), sheet.names);
   if (sheet.view === 'add') same('what there is to add', texts('.row span'), sheet.adds.map(([, words]) => words));
@@ -183,17 +183,20 @@ export function sheetParts({ base, root, outDir, check, done, cost, stopwatch, P
         const cut = row.search(/ =( |$)/), step = row.slice(0, cut), want = row.slice(cut + 3), [verb, ...rest] = step.split(' '), what = rest.join(' '), n = Number(rest[0]), text = rest.slice(1).join(' ');
         const at = { scene: () => p.tapAt(...rest.map(Number)), '>': () => p.js(`(() => { try { game.console(${JSON.stringify(what)}); } catch { } })()`), frames: () => p.step(n),
           menu: async () => { const at = await p.item(what); return at && p.tapAt(...at); } }[verb];
+        let typed = null;
         if (at) await at();
         else if (verb === 'top' || verb === 'tools') await p.tapAt(...await p.js(`(() => { const r = ${button(verb, what)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
         else {
           const found = await tap(p, { row: `row(${n})`, add: `row(${n})`, pick: `all('.pick button')[${n}]`, line: `all('.board button')[${n - 1}] ?? row(${n - 1} - all('.board button').length)`, part: `all('.parts .cell')[${n}]`, type: `all('.parts .cell')[${n}]`,
             leave: `all('.parts .cell')[${n}]`, title: `all('.title')[0]`, 'title-leave': `all('.title')[0]`, delete: `all('.parts .act.red')[${n || 0}]`, 'delete-all': `all('.remove')[0]`, action: `all('.more')[0]`, break: what ? `all('.parts .stop').at(-1)` : `all('.more')[0]` }[verb]);
-          const typed = /^title/.test(verb) ? what : /^(type|leave)$/.test(verb) ? text : null;
+          typed = /^title/.test(verb) ? what : /^(type|leave)$/.test(verb) ? text : null;
           if (found && typed !== null && (typed || verb !== 'title')) { await write(p, typed); if (!/leave/.test(verb)) await key(p, 'Enter', 'Enter', 13); }
           if (!found) was = { ...was, refused: -1, messages: ['no such button'] };
         }
         await p.step(3);
         const is = await p.state(), got = changes(was, is);
+        const held = typed !== null && !/leave/.test(verb) && got.includes('REFUSED') ? await p.js(`[...document.querySelectorAll('.sheet input[aria-invalid]')].map((e) => e.value)`) : null;
+        if (held && !held.includes(typed)) { bad++; check(`sheets: step ${i + 1} of flow ${flow + 1} \`${step}\` keeps what was refused`, false, `${held}`); }
         was = is;
         if (got !== want) { check(`sheets: step ${i + 1} of flow ${flow + 1} \`${step}\``, false, `${got}, not ${want}`); if (++bad > 3) break; }
         if (verb !== 'leave' && verb !== 'title-leave' && is.ui.sheet_open && await p.js(`!!document.querySelector('.page.sheet:not([hidden])') && !document.querySelector('.panel').hidden && document.activeElement.tagName !== 'INPUT'`)) for (const t of await p.js(SHOWS)) { check(`sheets: after step ${i + 1} of flow ${flow + 1} \`${step}\``, false, t); if (++bad > 3) break; }
@@ -306,8 +309,26 @@ export function sheetParts({ base, root, outDir, check, done, cost, stopwatch, P
     await tap(p, `all('.parts .cell')[0]`);
     await write(p, 'abc');
     await key(p, 'Enter', 'Enter', 13);
-    const says = await p.js(`(() => { const n = document.querySelector('.page.sheet .title small'); return [n.textContent, document.querySelector('.page.sheet .open input').value]; })()`);
-    check('fields: a refused text: the reason is under the title and the old one is back', /./.test(says[0]) && says[1] === '3', `${says}`);
+    const held = `(() => { const n = document.querySelector('.page.sheet .title small'), e = document.querySelector('.page.sheet .open input'); return [n.textContent, e.value, e.ariaInvalid]; })()`;
+    const says = await p.js(held);
+    check('fields: a refused text stays in its field, marked, and the reason is under the title', /./.test(says[0]) && says[1] === 'abc' && says[2] === 'true', `${says}`);
+    await tap(p, `all('.parts .cell')[0]`);
+    const again = await field(p), asked = (await p.state()).refused;
+    await key(p, 'Enter', 'Enter', 13);
+    check('fields: it is there to go on with, and is not asked again as it is', again.endsWith('=abc') && (await p.state()).refused === asked && (await p.js(held))[1] === 'abc', `${again}, ${(await p.state()).refused - asked}`);
+    await tap(p, `all('.parts .cell')[0]`);
+    await key(p, 'Escape', 'Escape', 27);
+    const old = await p.js(held);
+    check('fields: Esc brings the old one back', old[1] === '3' && old[2] === null, `${old}`);
+    await tap(p, `all('.parts .cell')[0]`);
+    await write(p, 'abc');
+    await key(p, 'Enter', 'Enter', 13);
+    await tap(p, `all('.parts .cell')[0]`);
+    await write(p, '4');
+    await key(p, 'Enter', 'Enter', 13);
+    const right = await p.js(held);
+    check('fields: put right, the mark goes', right[0] === '' && right[1] === '4' && right[2] === null, `${right}`);
+    await p.line('undo');
     // the keyboard covers the lower half
     const room = await p.js(`(async () => { const l = [...document.querySelectorAll('.page.sheet .list')].find((l) => l.getClientRects().length), e = l.querySelector('.open input'); document.activeElement.blur(); l.scrollTop = 0; ${frames}; return [e.getBoundingClientRect().top - l.getBoundingClientRect().top, innerHeight]; })()`);
     await tap(p, `all('.parts .cell')[0]`);

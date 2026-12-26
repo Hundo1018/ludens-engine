@@ -93,7 +93,8 @@ export function controls(ui) {
   };
 
   /** A field for a text of the module's: `show(text, shown)` gives it, and what stands there while it is not typed in. `done` gets
-   *  what was typed, once, when the field is left; Escape takes it back. Then the module's text is there again, new or not.
+   *  what was typed, once, when the field is left, and says whether the module refused it: then it stays to be put right, marked as
+   *  wrong, until Escape or another `of`, what the text belongs to. Else the module's text is there again.
    *  A tap elsewhere keeps what an input method has not finished, which may be a word a phone's keyboard composes, but no bopomofo. */
   const textField = (parent, label, done) => {
     let before = "", part = "", left = null; // the text without what is being composed, that, and what a tap elsewhere leaves
@@ -106,12 +107,24 @@ export function controls(ui) {
     el.addEventListener("compositionupdate", (e) => { part = e.data; });
     el.addEventListener("compositionend", () => { part = ""; });
     el.maxLength = 1200; // the module takes a line of 4096 bytes
-    let text = "", shown = "";
-    const rest = () => { el.value = text && shown; el.placeholder = text ? "" : shown; };
-    el.addEventListener("focus", () => { if (el.value !== text) el.value = text; });
-    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing) el.value = text; }, true); // before `input` leaves it
-    el.addEventListener("blur", () => { const now = left ?? el.value; rest(); if (now !== text) done(now); });
-    return { el, show: (is, says = is) => { text = is; shown = says; if (document.activeElement !== el) rest(); } };
+    let text = "", shown = "", whose, wrong = null; // the refused text
+    const rest = () => {
+      el.value = wrong ?? (text && shown);
+      el.placeholder = text ? "" : shown;
+      if (wrong === null) el.removeAttribute("aria-invalid"); else el.setAttribute("aria-invalid", true);
+    };
+    el.addEventListener("focus", () => { if (wrong === null && el.value !== text) el.value = text; });
+    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing) { wrong = null; el.value = text; } }, true); // before `input` leaves it
+    el.addEventListener("blur", () => {
+      const now = left ?? el.value, was = text;
+      if (now === wrong) return; // it was asked already
+      wrong = null;
+      rest();
+      if (now === was || !done(now) || text !== was || !now.trim()) return;
+      wrong = now;
+      rest();
+    });
+    return { el, show: (is, says = is, of = whose) => { if (is !== text || of !== whose) wrong = null; whose = of; text = is; shown = says; if (document.activeElement !== el) rest(); } };
   };
 
   return { icon, withIcon, headButton, cell, setNumber, choice, plusMinus, searchField, textField };

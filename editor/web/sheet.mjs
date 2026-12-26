@@ -18,7 +18,7 @@ export function mountSheet(root, ui) {
   // it; a button.
   const head = make("div", "title", root);
   const name = make("h2", "", head);
-  const title = textField(head, "標題", (line) => ui.ask(`press sheet_title ${sheet.id} ${line}`));
+  const title = textField(head, "標題", (line) => ui.ask(`press sheet_title ${sheet.id} ${line}`) && !!sheet.note);
   const note = make("small", "", head);
   note.setAttribute("role", "status");
   const more = button(root, "more", "", () => press(sheet.head === "step" ? "step" : `break ${sheet.id}`));
@@ -84,7 +84,7 @@ export function mountSheet(root, ui) {
         return { typed, el: c.b, show: (label, is, says) => { setText(c.name, label); setText(c.value, says); } };
       }
       const box = make("div", "cell", cells), label = make("small", "", box);
-      const field = textField(box, "", (typed) => ui.ask(`press sheet_text ${id} ${j} ${typed}`));
+      const field = textField(box, "", (typed) => ui.ask(`press sheet_text ${id} ${j} ${typed}`) && !!sheet.note);
       return { typed, el: box, show: (name, is, says) => { setText(label, name); field.el.setAttribute("aria-label", name); field.show(is, says); } };
     };
     const show = ({ parts, break: on, remove }) => {
@@ -141,7 +141,7 @@ export function mountSheet(root, ui) {
     title.el.hidden = sheet.raw === null;
     title.el.disabled = playing;
     setText(name, sheet.title);
-    title.show(sheet.raw ?? "", sheet.title);
+    title.show(sheet.raw ?? "", sheet.title, `${sheet.doc} ${sheet.id}`);
     const says = playing ? "試玩中" : sheet.note;
     setText(note, says);
     head.classList.toggle("noted", !!says);

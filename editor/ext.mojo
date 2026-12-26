@@ -41,6 +41,12 @@ trait Command(Defaultable, Deinitable):
         """The package that registers it; named in a duplicate-name error."""
         ...
 
+    @staticmethod
+    def text_from() -> Int:
+        """Which word of a console line begins the text the command ends with (the name is word 0): `run_line` hands that text
+        over as one argument, its spaces as typed. 0 for a command without one."""
+        return 0
+
     def run(self, mut ed: Editor, args: List[String]) raises:
         """Execute. Errors must leave the world unchanged (use `ed.begin` / `touch` / `commit`: an open transaction is aborted when the command raises)."""
         ...
@@ -51,6 +57,11 @@ trait CommandSet:
 
     @staticmethod
     def names() -> List[String]:
+        ...
+
+    @staticmethod
+    def text_from(name: String) -> Int:
+        """`Command.text_from` of the command `name`, 0 when there is none."""
         ...
 
     @staticmethod
@@ -82,6 +93,13 @@ struct Registry[*Cmds: Command](CommandSet):
             for j in range(i + 1, len(names)):
                 if names[i] == names[j]:
                     raise Error("duplicate command '" + names[i] + "' registered by " + sources[i] + " and " + sources[j])
+
+    @staticmethod
+    def text_from(name: String) -> Int:
+        comptime for i in range(len(Self.Cmds)):
+            if Self.Cmds[i].name() == name:
+                return Self.Cmds[i].text_from()
+        return 0
 
     @staticmethod
     def run(mut ed: Editor, name: String, args: List[String]) raises:
