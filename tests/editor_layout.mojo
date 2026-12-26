@@ -3073,7 +3073,7 @@ def machine_debug_module(mut c: Check) raises:
     var mi = r.mode.ed.play_sheet.machine("boss").value()
     c.ok(r.mode.ed.play_sheet.machines[mi].state() == "phase2" and r.mode.ed.play_sheet.get("hp") == 9, "there: phase2, hp 9")
     c.ok(r.mode.sheet.mode == SheetMode.event and r.mode.sheet.at == 4 and r.mode.sheet.now_rows(r.mode.ed)[1] == 9, "the machine's page stays open, the transition lit")
-    c.ok(has(r.mode._watch_line(), "停在 ") and r.mode._watch_line().find("phase2").or_else(-1) > 0 and has(r.mode.page_panel(), r.mode._watch_line()), "the strip above the timeline: " + r.mode._watch_line())
+    c.ok(has(r.mode._watch_line(), "停在 ") and r.mode._watch_line().find("phase2").or_else(0) > 0 and has(r.mode.page_panel(), r.mode._watch_line()), "the strip above the timeline: " + r.mode._watch_line())
     var f0 = r.mode.ed.play_frame
     r.frames(10)
     c.ok(r.mode.ed.play_frame == f0, "frozen: 10 frames, play does not move")
