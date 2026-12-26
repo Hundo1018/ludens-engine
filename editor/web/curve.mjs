@@ -50,23 +50,39 @@ export function mountCurve(root, ui) {
   const clamp = (v, most) => Math.min(Math.max(v, EDGE), most - EDGE);
   const at = ([x, z]) => [clamp(((x ?? -Infinity) - view.x) * view.scale + view.w / 2, view.w), clamp(((z ?? -Infinity) - view.z) * view.scale + view.h / 2, view.h)];
 
+  /** For each of `spots`, if another one lies within NEAR of it: only those of its own and the next cells of a grid are looked at. */
+  const crowded = (spots) => {
+    const grid = new Map(), cellOf = ([x, y]) => [Math.floor(x / NEAR[0]), Math.floor(y / NEAR[1])], key = (i, j) => i * 65536 + j;
+    spots.forEach((p, i) => { const k = key(...cellOf(p)), c = grid.get(k); if (c) c.push(i); else grid.set(k, [i]); });
+    return spots.map(([x, y], i) => {
+      const [cx, cy] = cellOf([x, y]);
+      for (let u = cx - 1; u <= cx + 1; u++) for (let v = cy - 1; v <= cy + 1; v++) for (const j of grid.get(key(u, v)) ?? []) {
+        if (j !== i && Math.abs(spots[j][0] - x) <= NEAR[0] && Math.abs(spots[j][1] - y) <= NEAR[1]) return true;
+      }
+      return false;
+    });
+  };
+
   const draw = () => {
     if (!drag) fit(); // the plot stays as it is under a finger
-    const spots = curve.points.map(at);
+    const spots = curve.points.map(at), near = crowded(spots);
     while (dots.length > spots.length) dots.pop().b.remove();
     spots.forEach(([x, y], i) => {
       if (!dots[i]) {
         const b = button(plot, "", "", () => press(`pick ${i}`)); // a finger never gets here: `take`
-        dots.push({ b, says: make("span", "", b, String(i + 1)), place: "" });
+        dots.push({ b, says: make("span", "", b, String(i + 1)), place: "", looks: -1 });
         b.setAttribute("aria-label", `點 ${i + 1}`);
       }
       const d = dots[i], on = i === curve.chosen, place = `${x.toFixed(2)} ${y.toFixed(2)}`;
       if (d.place !== place) { d.b.style.setProperty("--x", x.toFixed(2)); d.b.style.setProperty("--y", y.toFixed(2)); }
       d.place = place;
+      const high = y < 12 + 16 * ui.t / ui.dp, bare = !on && near[i], looks = on + 2 * high + 4 * still + 8 * bare;
+      if (d.looks === looks) return; // so it is for most points in most frames
+      d.looks = looks;
       choice(d.b, on);
-      d.b.classList.toggle("high", y < 12 + 16 * ui.t / ui.dp); // its number goes below it
+      d.b.classList.toggle("high", high); // its number goes below it
       d.b.disabled = still;
-      hide(d.says, !on && spots.some(([x1, y1], j) => j !== i && Math.abs(x1 - x) <= NEAR[0] && Math.abs(y1 - y) <= NEAR[1]));
+      hide(d.says, bare);
     });
     plot.querySelector("svg").setAttribute("viewBox", `0 0 ${view.w} ${view.h}`);
     line.setAttribute("d", curve.line.map((p, i) => `${i ? "L" : "M"}${at(p).map((v) => v.toFixed(1)).join(" ")}`).join(""));
@@ -113,7 +129,7 @@ export function mountCurve(root, ui) {
     bar.minus.disabled = bar.plus.disabled = playing;
     setText(step.value, curve.step);
     if (drag && (back || playing || drag.i !== curve.chosen || drag.count !== curve.points.length)) drag = null; // its point went away
-    plot.style.visibility = plot.clientHeight < LEAST * ui.dp ? "hidden" : "";
+    if (!drag) plot.style.visibility = plot.clientHeight < LEAST * ui.dp ? "hidden" : ""; // reading it lays the page out: not in each frame of a drag
     draw();
   };
 }
