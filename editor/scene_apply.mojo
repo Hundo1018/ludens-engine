@@ -2,37 +2,53 @@
 
 `apply_scene_text(ed, text)` is what `ludens` `load` does for a file (editor/core_main.mojo), for an editor that is already
 running: the world, the event sheet's and the assets' rows, the draw materials, the curve and the node graph all come from
-`text`. Everything is parsed first; a text with a bad row (or an editor that is playing or inside a transaction) is
-refused with the reason and `ed` is as it was. The undo history is cleared (it names bodies of the old scene) and the
-selection keeps the handles that are alive."""
-from editor.graph import Graph, graph_from_text
+`text`. The undo history is cleared (it names bodies of the old scene) and the selection keeps the handles that are alive.
+`merge_scene_text(ed, text)` does it as one undo step instead (`Editor.scene_commit`, #487): undo brings the scene before it
+back with its history.
+
+Both parse everything first; a text with a bad row (or an editor that is playing or inside a transaction) is refused with
+the reason and `ed` is as it was."""
+from editor.graph import graph_from_text
 from editor.materials import materials_from_text
-from editor.reload import reload_scene, world_from_text
+from editor.reload import reload_scene, world_at_tick
 from editor.scene_text import DIALOGUE_PREFIX, GRAPH_PREFIX, curve_from_text, numbered_rows, rows_to_lines, scene_asset_text, scene_sheet_from_text
-from editor.state import Editor
+from editor.state import Editor, SceneState
 from editor.tables import tables_from_text
 
 
-def apply_scene_text(mut ed: Editor, text: String) raises:
-    var w = world_from_text(text)
-    var materials = materials_from_text(text, w.bodies())
-    var curve = curve_from_text(text)
-    var graph = Graph(String("graph"))
+def scene_state(text: String, tick: Int) raises -> SceneState:
+    """The scene in `text`, its world run to `tick`, with no history."""
+    var out = SceneState(world_at_tick(text, tick))
+    out.materials = materials_from_text(text, out.world.bodies())
+    out.curve = curve_from_text(text)
     var graph_rows = numbered_rows(text, GRAPH_PREFIX)
     if len(graph_rows) > 0:
         try:
-            graph = graph_from_text(rows_to_lines(graph_rows))
+            out.graph = graph_from_text(rows_to_lines(graph_rows))
         except e:
             raise Error("graph rows: " + String(e))
-    var sheet = scene_sheet_from_text(text)
-    var dialogue = rows_to_lines(numbered_rows(text, DIALOGUE_PREFIX))
-    var assets = scene_asset_text(text)
-    var tables = tables_from_text(text)
+    out.sheet_text = scene_sheet_from_text(text)
+    out.dialogue_text = rows_to_lines(numbered_rows(text, DIALOGUE_PREFIX))
+    out.asset_text = scene_asset_text(text)
+    out.tables = tables_from_text(text)  # the bytes stay in the shelf if they were loaded; a table without them is listed as such
+    return out^
+
+
+def apply_scene_text(mut ed: Editor, text: String) raises:
+    var s = scene_state(text, 0)
     reload_scene(ed, text)  # refuses while playing or inside a transaction, before anything changes
-    ed.sheet_text = sheet^
-    ed.dialogue_text = dialogue^
-    ed.asset_text = assets^
-    ed.tables = tables^  # the bytes stay in the shelf if they were loaded; a table without them is listed as such
-    ed.materials = materials^
-    ed.curve = curve^
-    ed.graph = graph^
+    swap(ed.sheet_text, s.sheet_text)
+    swap(ed.dialogue_text, s.dialogue_text)
+    swap(ed.asset_text, s.asset_text)
+    swap(ed.tables, s.tables)
+    swap(ed.materials, s.materials)
+    swap(ed.curve, s.curve)
+    swap(ed.graph, s.graph)
+
+
+def merge_scene_text(mut ed: Editor, text: String) raises:
+    """The base and the lineage stay as they are: the caller moves them, and undo puts the old ones back."""
+    var s = scene_state(text, ed.world.tick)
+    s.base_text = ed.base_text.copy()
+    s.lineage = ed.lineage.copy()
+    ed.scene_commit(s^)

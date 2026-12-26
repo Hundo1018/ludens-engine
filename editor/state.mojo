@@ -66,6 +66,7 @@ enum StepKind(Equatable, ImplicitlyCopyable, Writable):
     case sheet  # an event sheet edit (SheetStep: the text before and after)
     case dialogue  # a dialogue edit (SheetStep too: the text before and after)
     case table  # a data table change (editor.tables.TableStep: every table before and after)
+    case scene  # another scene in the place of this one (`SceneState`): a draft merged in
 
 
 def with_field(rec: SceneBody, field: String, v: Real, what: String) raises -> SceneBody:
@@ -161,6 +162,66 @@ struct SheetStep(Copyable, Movable):
         self.linked = linked
 
 
+struct SceneState(Movable):
+    """A whole authored scene with its own undo history, which names that scene's bodies. `Editor.scene_commit` puts one in the
+    place of the editor's and keeps the old one for `undo`. What sources are imported (`Editor.shelf`) is not in it: only
+    their undo steps are, and a scene comes back with the sources it was left with."""
+    var world: EmbedWorld
+    var log: UndoLog
+    var curve: List[Vec3]
+    var curve_past: List[CurveStep]
+    var curve_future: List[CurveStep]
+    var graph: Graph
+    var graph_hist: GraphHistory
+    var order: List[StepKind]
+    var redo_order: List[StepKind]
+    var sheet_text: String
+    var dialogue_text: String
+    var asset_text: String
+    var asset_past: List[ShelfStep]
+    var asset_future: List[ShelfStep]
+    var materials: MaterialTable
+    var mat_past: List[MaterialStep]
+    var mat_future: List[MaterialStep]
+    var sheet_past: List[SheetStep]
+    var sheet_future: List[SheetStep]
+    var dialogue_past: List[SheetStep]
+    var dialogue_future: List[SheetStep]
+    var tables: List[EdTable]
+    var table_past: List[TableStep]
+    var table_future: List[TableStep]
+    var base_text: String
+    var lineage: List[UInt64]
+
+    def __init__(out self, var world: EmbedWorld):
+        self.world = world^
+        self.log = UndoLog()
+        self.curve = List[Vec3]()
+        self.curve_past = List[CurveStep]()
+        self.curve_future = List[CurveStep]()
+        self.graph = Graph(String("graph"))
+        self.graph_hist = GraphHistory()
+        self.order = List[StepKind]()
+        self.redo_order = List[StepKind]()
+        self.sheet_text = String()
+        self.dialogue_text = String()
+        self.asset_text = String()
+        self.asset_past = List[ShelfStep]()
+        self.asset_future = List[ShelfStep]()
+        self.materials = MaterialTable()
+        self.mat_past = List[MaterialStep]()
+        self.mat_future = List[MaterialStep]()
+        self.sheet_past = List[SheetStep]()
+        self.sheet_future = List[SheetStep]()
+        self.dialogue_past = List[SheetStep]()
+        self.dialogue_future = List[SheetStep]()
+        self.tables = List[EdTable]()
+        self.table_past = List[TableStep]()
+        self.table_future = List[TableStep]()
+        self.base_text = String()
+        self.lineage = List[UInt64]()
+
+
 struct Editor(Movable):
     var world: EmbedWorld
     var log: UndoLog
@@ -210,6 +271,8 @@ struct Editor(Movable):
     var tables: List[EdTable]  # the data tables the scene edits (step 14a, editor/tables.mojo)
     var table_past: List[TableStep]
     var table_future: List[TableStep]
+    var scene_past: List[SceneState]  # the scenes before each StepKind.scene, each with its own history
+    var scene_future: List[SceneState]
     var requests: List[String]  # command lines the interface asked for; editor.journal.Journal runs them (#10)
     var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
     var merge_key: Int  # != 0 while a drag's line runs: `begin` merges the drag's transactions into one undo step
@@ -266,6 +329,8 @@ struct Editor(Movable):
         self.tables = List[EdTable]()
         self.table_past = List[TableStep]()
         self.table_future = List[TableStep]()
+        self.scene_past = List[SceneState]()
+        self.scene_future = List[SceneState]()
         self.requests = List[String]()
         self.request_keys = List[Int]()
         self.merge_key = 0
@@ -322,6 +387,8 @@ struct Editor(Movable):
         self.tables = move.tables^
         self.table_past = move.table_past^
         self.table_future = move.table_future^
+        self.scene_past = move.scene_past^
+        self.scene_future = move.scene_future^
         self.requests = move.requests^
         self.request_keys = move.request_keys^
         self.merge_key = move.merge_key
@@ -617,8 +684,53 @@ struct Editor(Movable):
         while self.log.depth > 0:
             self.log.abort(self.world)
 
+    def scene_commit(mut self, var scene: SceneState) raises:
+        """Put `scene` in the place of this one, as one undo step: undo brings this scene back with its history (its base and
+        lineage too, so a draft merged in, undone and merged again is compared with the same start)."""
+        if self.playing:
+            raise Error("scene: stop playing first")
+        if self.log.depth > 0:
+            raise Error("scene: a transaction is open")
+        self._swap_scene(scene)
+        scene.redo_order = List[StepKind]()  # a new step ends the redo chain
+        self.scene_past.append(scene^)
+        self._new_step(StepKind.scene)
+
+    def _swap_scene(mut self, mut other: SceneState) raises:
+        var same = self.world.bodies() == other.world.bodies()
+        swap(self.world, other.world)
+        swap(self.log, other.log)
+        swap(self.curve, other.curve)
+        swap(self.curve_past, other.curve_past)
+        swap(self.curve_future, other.curve_future)
+        swap(self.graph, other.graph)
+        swap(self.graph_hist, other.graph_hist)
+        swap(self.order, other.order)
+        swap(self.redo_order, other.redo_order)
+        swap(self.sheet_text, other.sheet_text)
+        swap(self.dialogue_text, other.dialogue_text)
+        swap(self.asset_text, other.asset_text)
+        swap(self.shelf.past, other.asset_past)
+        swap(self.shelf.future, other.asset_future)
+        swap(self.materials, other.materials)
+        swap(self.mat_past, other.mat_past)
+        swap(self.mat_future, other.mat_future)
+        swap(self.sheet_past, other.sheet_past)
+        swap(self.sheet_future, other.sheet_future)
+        swap(self.dialogue_past, other.dialogue_past)
+        swap(self.dialogue_future, other.dialogue_future)
+        swap(self.tables, other.tables)
+        swap(self.table_past, other.table_past)
+        swap(self.table_future, other.table_future)
+        swap(self.base_text, other.base_text)
+        swap(self.lineage, other.lineage)
+        self.kept = List[KeptValue]()  # they name bodies of the other scene
+        if not same:
+            self.selection = List[Int64]()  # so does the selection: a handle may be another body's here
+
     def _new_step(mut self, kind: StepKind):
         self.order.append(kind)
+        self.scene_future = List[SceneState]()
         self.redo_order = List[StepKind]()
         self.curve_future = List[CurveStep]()
         self.shelf.future = List[ShelfStep]()
@@ -652,6 +764,8 @@ struct Editor(Movable):
         self.table_future = List[TableStep]()
         self.order = List[StepKind]()
         self.redo_order = List[StepKind]()
+        self.scene_past = List[SceneState]()
+        self.scene_future = List[SceneState]()
 
     # ---- imported assets (step 6a): a change is a ShelfStep in the same history as the world's
 
@@ -969,6 +1083,7 @@ struct Editor(Movable):
         if len(self.graph_hist.past) > before:  # a merged drag adds no step
             self.order.append(StepKind.graph)
             self.redo_order = List[StepKind]()
+            self.scene_future = List[SceneState]()
             self.curve_future = List[CurveStep]()
             self.shelf.future = List[ShelfStep]()
             self.mat_future = List[MaterialStep]()
@@ -989,6 +1104,12 @@ struct Editor(Movable):
         if len(self.order) == 0:
             return False
         var kind = self.order[len(self.order) - 1]
+        if kind == StepKind.scene:  # each scene has its own history: this one's steps stay in it for the redo
+            var was = self.scene_past.pop()
+            self._swap_scene(was)
+            self.scene_future.append(was^)
+            self.redo_order.append(kind)
+            return True
         if kind == StepKind.world:
             if not self.log.undo(self.world):
                 return False
@@ -1029,6 +1150,12 @@ struct Editor(Movable):
         if len(self.redo_order) == 0:
             return False
         var kind = self.redo_order[len(self.redo_order) - 1]
+        if kind == StepKind.scene:
+            _ = self.redo_order.pop()
+            var next = self.scene_future.pop()
+            self._swap_scene(next)
+            self.scene_past.append(next^)
+            return True
         if kind == StepKind.world:
             if not self.log.redo(self.world):
                 return False
@@ -1092,4 +1219,6 @@ struct Editor(Movable):
             return String("dialogue")
         if k == StepKind.table:
             return String("table")
+        if k == StepKind.scene:
+            return String("merge")
         return String("graph") if k == StepKind.graph else String("curve")

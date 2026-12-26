@@ -530,7 +530,8 @@ byte-identical to the one `ludens-core script` writes after the page's journal.
 
 Step 7, drafts and the autosave (#10; `editor/draft.mojo`, `editor/scene_apply.mojo`, `docs/drafts.md`). Every change is kept in the
 browser after 30 quiet frames and read back at the next start; 更多 > 匯出草稿 saves the scene as a `.ludensdraft` file and 合併草稿 merges one
-from someone else, row by row, with a panel for the rows both changed. Measured: 10000 bodies merge in 1.76 s; 800 random cases
+from someone else, row by row, with a panel for the rows both changed. A merge is one undo step and keeps what was edited while
+the panel was open (#487, `editor_merge`). Measured: 10000 bodies merge in 1.76 s; 800 random cases
 against `ludens merge` give the same verdict and rows; in Chrome a reload gives back the same scene text byte for byte.
 
 Step 9, desktop keys and the page for a device that cannot run Ludens (#10; `editor/shortcuts.mojo`, `docs/shortcuts.md`). Keys go through the

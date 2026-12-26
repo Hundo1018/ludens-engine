@@ -54,7 +54,7 @@ problem last = check_open false, sheet_open true, sheet_doc 1, (check go 4)
 top status = check_open true, sheet_open false, (checks)
 perf = check_open false, heat_open true, (heat)
 top status = heat_open false, (status close)
-# 合併草稿
+# 合併草稿: the last of these edits the scene while the page is open (#487), and takes the merge back
 open none
 share = (menu 匯出草稿), SAID 已匯出 ludens-scene.ludensdraft
 pick cancel = (menu 合併草稿)
@@ -74,13 +74,13 @@ play = playing true, "play", (rail 試玩)
 play = playing false, "stop", (rail 試玩), #459370
 theirs = (merge_all_theirs)
 conflict 1 = (merge_swap 1)
-apply = undo false, merge_open false, (merge_apply), #754797, SAID 合併完成，復原紀錄已清空
+apply = merge_open false, (merge_apply), #754797, SAID 合併完成
 open none
 share = (menu 匯出草稿), SAID 已匯出 ludens-scene.ludensdraft
 mine one = undo true, "set_body x 6 396", #191906
 pick one = panel true, merge_open true, (menu 合併草稿)
 conflict 0 = (merge_swap 0)
-apply = undo false, merge_open false, (merge_apply), #010290, SAID 合併完成，復原紀錄已清空
+apply = merge_open false, (merge_apply), #010290, SAID 合併完成
 open none
 share = (menu 匯出草稿), SAID 已匯出 ludens-scene.ludensdraft
 mine many = undo true, "set_body x -1 200", "set_body x -1.25 201", "set_body x -1.5 202", "set_body x -1.75 203", "set_body x -2 204", "set_body x -2.25 205", "set_body x -2.5 206", "set_body x -2.75 207", "set_body x -3 208", "set_body x -3.25 209", "set_body x -3.5 210", "set_body x -3.75 211", "set_body x -4 212", "set_body x -4.25 213", "set_body x -4.5 214", "set_body x -4.75 215", "set_body x -5 216", "set_body x -5.25 217", "set_body x -5.5 218", "set_body x -5.75 219", "set_body x -6 220", "set_body x -6.25 221", "set_body x -6.5 222", "set_body x -6.75 223", "set_body x -7 224", "set_body x -7.25 225", "set_body x -7.5 226", "set_body x -7.75 227", "set_body x -8 228", "set_body x -8.25 229", "set_body x -8.5 230", "set_body x -8.75 231", "set_body x -9 232", "set_body x -9.25 233", "set_body x -9.5 234", "set_body x -9.75 235", "set_body x -10 236", "set_body x -10.25 237", "set_body x -10.5 238", "set_body x -10.75 239", #227635
@@ -88,6 +88,14 @@ pick many = panel true, merge_open true, (menu 合併草稿)
 conflict 1 = (merge_swap 1)
 ours = (merge_all_ours)
 theirs = (merge_all_theirs)
-apply = undo false, merge_open false, (merge_apply), #033139, SAID 合併完成，復原紀錄已清空
-> undo = SAID undo: nothing to undo
-
+apply = merge_open false, (merge_apply), #033139, SAID 合併完成
+> undo = redo true, "undo", #227635
+open none
+share = (menu 匯出草稿), SAID 已匯出 ludens-scene.ludensdraft
+mine one = undo true, "set_body x 6 396", #191906
+pick one = panel true, merge_open true, (menu 合併草稿)
+conflict 0 = (merge_swap 0)
+> set_body z 3 399 = "set_body z 3 399", #559338
+apply = merge_open false, (merge_apply), #431514, SAID 合併完成
+> undo = redo true, "undo", #559338
+> undo = "undo", #191906

@@ -37,10 +37,20 @@ sides changed structure rows, the editor reports one conflict on the scene struc
 a wrong scene (the python tool does that about 2 % of the time).
 
 No conflict: the merge is in at once. Conflicts: the panel lists one row each with 目前 (the scene) and 草稿 (the file), a tap
-takes the other one; 套用 puts the merge in, 全用目前 / 全用草稿 set every row. A merge clears the undo history (the bodies' numbers may move).
+takes the other one; 套用 puts the merge in, 全用目前 / 全用草稿 set every row.
+
+The scene can be edited while the list is open. A tap on the page first compares again with the scene as it is now
+(`EditorMode.refresh_merge`); 套用 that finds a new conflict, or an edit of a body whose conflict takes 草稿 (it goes back to
+目前), shows the list again and puts nothing in until the next 套用.
+
+A merge is one undo step (`Editor.scene_commit`): the scene before it is kept with its own history, base and lineage, and
+undo puts all of it back. A merge that changes nothing makes no step. The selection is dropped when the bodies are not the
+same ones. A merge is not a line of the journal.
 
 ## Measured (2026-12-17)
 
+- `tests/editor_merge.mojo` 25 checks: edits of every kind made while the list is open, new clashes, playing, undo and redo; 65
+  merges among random edits with 263 undos and redos, each back at the same scene and handles (#487).
 - `tests/editor_draft.mojo` 26 checks. 10000 bodies (10564 KiB of scene text): two edits merge in 1.76 s, a draft file is
   written in 0.75 s and read in 0.30 s.
 - `tests/editor_layout.mojo` `step 7`: 20 checks. Save, cancel, half a file, a foreign file, a merge with no conflict

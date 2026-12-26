@@ -80,7 +80,7 @@ from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
 from editor.shortcuts import EDITOR_ACTIONS, EditorAction, shortcuts_of, text_key_of
 from editor.draft import DRAFT_SUFFIX, Merged, draft_file, draft_payload, lineage_add, lineage_has, merge_scenes, read_draft, read_payload, resolve, text_hash
-from editor.scene_apply import apply_scene_text
+from editor.scene_apply import apply_scene_text, merge_scene_text
 from editor.scene_file import scene_text_of
 from editor.hotspot import heat_report
 from editor.journal import Journal, MAX_MESSAGES
@@ -620,6 +620,8 @@ struct EditorMode(GameMode):
     var merge_opens: Int  # goes up with each draft
     var merge_take: List[Bool]  # per conflict: True = the draft's rows, False = ours
     var merge_theirs: String  # the draft's scene text
+    var merge_base: String  # what both sides are compared with ("" = no common start)
+    var merge_ours: String  # the scene text that `merge` compares: older than the scene once that is edited
     var merge_lineage: List[UInt64]  # the draft's lineage
     var merge_name: String
     var draft_open_id: Int  # the 合併草稿 request waiting for its file, -1 none
@@ -768,6 +770,8 @@ struct EditorMode(GameMode):
         self.merge_opens = 0
         self.merge_take = List[Bool]()
         self.merge_theirs = String()
+        self.merge_base = String()
+        self.merge_ours = String()
         self.merge_lineage = List[UInt64]()
         self.merge_name = String()
         self.draft_open_id = -1
@@ -1180,7 +1184,9 @@ struct EditorMode(GameMode):
             var known = lineage_has(d.lineage, text_hash(self.ed.base_text)) and self.ed.base_text.byte_length() > 0
             if not known:
                 self.say(name + "：來源場景不同")
-            self.merge = merge_scenes(self.ed.base_text if known else String(), ours, theirs)
+            self.merge_base = self.ed.base_text.copy() if known else String()
+            self.merge = merge_scenes(self.merge_base, ours, theirs)
+            self.merge_ours = ours^
             self.merge_name = name
             self.merge_theirs = theirs^
             self.merge_lineage = d.lineage.copy()
@@ -1197,12 +1203,54 @@ struct EditorMode(GameMode):
         except e:
             self.say(_refusal(name, "草稿檔", String(e)))
 
+    def refresh_merge(mut self) raises -> Bool:
+        """Compare again when the scene was edited since `merge` was made (#487). A conflict keeps its choice, except that one
+        taking the draft's rows goes back to the scene's when the scene's side of it changed: what was done last stays.
+        True when the page has something new to look at: such a conflict, or one that was not there."""
+        var ours = scene_text_of(self.ed)
+        if ours == self.merge_ours:
+            return False
+        var now = merge_scenes(self.merge_base, ours, self.merge_theirs)
+        var take = List[Bool]()
+        var news = False
+        for k in now.conflicts:
+            var was = -1
+            for i in range(len(self.merge.conflicts)):
+                if self.merge.conflicts[i].label == k.label:
+                    was = i
+                    break
+            var theirs = was >= 0 and self.merge_take[was]
+            if was < 0:
+                news = True
+            elif theirs:
+                var same = len(k.paths) == len(self.merge.conflicts[was].paths)
+                for p in k.paths:
+                    same = same and now.ours.get(p, "\0") == self.merge.ours.get(p, "\0")
+                if not same:
+                    theirs = False
+                    news = True
+            take.append(theirs)
+        self.merge = now^
+        self.merge_take = take^
+        self.merge_ours = ours^
+        if news:  # the page shows its list from the top
+            self.merge_window = RowWindow()
+            self.merge_opens += 1
+        return news
+
     def apply_merge(mut self):
-        """Put the merge in, each conflict taken as `merge_take` says; the draft's scene becomes the base. The undo history
-        is cleared (the bodies' numbers may have moved)."""
+        """Put the merge in as one undo step, each conflict taken as `merge_take` says; the draft's scene becomes the base.
+        Edits made since the page opened are in it; one that clashes with the draft is shown first (`refresh_merge`)."""
+        if self.ed.playing:
+            self.say("合併：先停止試玩")
+            return
         try:
+            if self.refresh_merge():
+                self.say("合併：場景改過，有新的衝突")
+                return
             var text = resolve(self.merge, self.merge_take)
-            apply_scene_text(self.ed, text)
+            if text != self.merge_ours:  # the draft may hold nothing new: no step then
+                merge_scene_text(self.ed, text)
         except e:
             self.say("合併：" + String(e))
             return
@@ -1212,9 +1260,11 @@ struct EditorMode(GameMode):
             lineage_add(self.ed.lineage, h)
         lineage_add(self.ed.lineage, text_hash(self.merge_theirs))
         self.ed.edits += 1
-        self.say("合併完成，復原紀錄已清空")
+        self.say("合併完成")
         self.page = Page.tabs
         self.merge_theirs = String()
+        self.merge_base = String()
+        self.merge_ours = String()
         self.merge = Merged()
         self.merge_take = List[Bool]()
         self.prune_selection_now()
@@ -2297,11 +2347,17 @@ struct EditorMode(GameMode):
 
     def _press_merge(mut self, what: String, of: String):
         """合併: whose rows each conflict takes, the scene's (目前) or the draft's (草稿), then 套用."""
-        var n = len(self.merge.conflicts)
         if what == "merge_apply":
             self._log_click("merge_apply")
             self.apply_merge()
-        elif what == "merge_take":
+            return
+        if not self.ed.playing:  # a choice is made about the scene as it is now
+            try:
+                _ = self.refresh_merge()
+            except e:
+                self.say("合併：" + String(e))
+        var n = len(self.merge.conflicts)
+        if what == "merge_take":
             for i in range(n):
                 if self.merge.conflicts[i].label == of:
                     self.merge_take[i] = not self.merge_take[i]
