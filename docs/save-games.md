@@ -70,7 +70,7 @@ save writes the file that does not hold the newest generation. A write that is c
 holds the previous save, complete. A load reads both and takes the valid one with the higher generation. Tested by cutting
 a write at every length from 0 to 33 bytes of a 34-byte file: the previous generation is offered each time.
 
-A slot must be loaded before it is saved (`SaveStore.save` returns -1 and sets `last_error` otherwise), because the store
+A slot must be loaded before it is saved (`SaveStore.save` returns `None` and sets `last_error` otherwise), because the store
 needs to know which file is free. Loading a slot first is also how a game lists its slots.
 
 ## Slots, autosave, profile

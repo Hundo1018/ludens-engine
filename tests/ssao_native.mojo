@@ -78,7 +78,7 @@ struct Rig(Movable):
         var out = List[UInt8]()
         for y in range(Int(self.h)):
             for x in range(Int(self.w) * 4):
-                out.append(p[unsafe_offset=y * pitch + x])
+                out.append(p.unsafe_offset(y * pitch + x)[])
         self.cap.unmap()
         return out^
 

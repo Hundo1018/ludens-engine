@@ -210,21 +210,22 @@ def board_cells(g: Graph) -> List[Tuple[Int, Int]]:
 
 def problem_words(g: Graph, msg: String) -> String:
     """`node 3: required input `a` has no edge`, as the pages say it: the node by its title. A message this does not know stays as it is."""
-    if not msg.startswith("node ") or ": " not in msg:
+    guard case .some(colon) = msg.find(": ") else:
+        return msg
+    if not msg.startswith("node "):
         return msg
     var who = String()
     try:
-        var id = Int(String(msg[byte = 5 : msg.find(": ").or_else(-1)]))
+        var id = Int(String(msg[byte = 5 : colon]))
         who = node_title(g, id)
     except:
         return msg
-    var rest = String(msg[byte = msg.find(": ").or_else(-1) + 2 :])
+    var rest = String(msg[byte = colon + 2 :])
     var port = String()
-    var a = rest.find("`").or_else(-1)
-    if a >= 0:
+    if case .some(a) = rest.find("`"):
         var tail = String(rest[byte = a + 1 :])
-        var b = tail.find("`").or_else(-1)
-        port = String(tail[byte = : b]) if b >= 0 else String()
+        if case .some(b) = tail.find("`"):
+            port = String(tail[byte = : b])
     if rest.endswith("has no edge"):
         return who + "：" + port_label(port) + " 沒有接"
     if rest.startswith("unknown kind"):

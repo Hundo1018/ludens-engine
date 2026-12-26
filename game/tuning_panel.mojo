@@ -9,7 +9,7 @@ boolean, one button per word for an enumeration, a slider per component for a ve
 `frame` takes the pointer and the key as plain values, so the panel is the same under the web shell, a native window
 and a test that scripts the pointer."""
 from game.table import FieldKind, Field, Value, real_text, value_text
-from game.tuning import Tuner
+from game.tuning import Tuner, slider_range
 from ui.draw import Color, DrawList
 from ui.font import draw_text
 from ui.geom import Rect
@@ -75,7 +75,7 @@ struct TuningPanel(Movable):
                             tuner.set(id, f.name, f.values[k])
                     self.rows += 1
                     cy += ROW_H
-                elif (f.kind == FieldKind.integer or f.kind == FieldKind.real or f.kind == FieldKind.vector) and f.has_min and f.has_max:
+                elif case .some(range_) = slider_range(f):
                     var comps = f.size if f.kind == FieldKind.vector else 1
                     var changed = False
                     var out = String()
@@ -84,7 +84,7 @@ struct TuningPanel(Movable):
                         var r = Rect(cx + lw, cy, cw - lw, ROW_H)
                         if c == 0:
                             self.ui.label(Rect(cx, cy, lw, ROW_H), f.name + " " + (String(Int(cur.nums[0])) if f.kind == FieldKind.integer else real_text(cur.nums[0])))
-                        var v = self.ui.slider(r, old, Float32(f.lo), Float32(f.hi))
+                        var v = self.ui.slider(r, old, Float32(range_[0]), Float32(range_[1]))
                         if f.kind == FieldKind.integer:
                             v = Float32(Int(v + 0.5)) if v >= 0 else Float32(-Int(-v + 0.5))
                         if v != old:

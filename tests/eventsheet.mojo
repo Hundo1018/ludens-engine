@@ -205,7 +205,7 @@ def main() raises:
         + "  go patrol angry when var hp < 80\n  go angry phase2 when var hp < 50\n  go angry patrol when on calm\n"
         + "  go phase2 calm when var hp < 0\n"))
     var mi = boss.machine("boss")
-    c.ok(mi == 0 and boss.machines[0].state() == "patrol" and len(boss.machines[0].t_from) == 4, "parsed: 4 states, 4 transitions, starts in the first state")
+    c.ok(mi == 0 and boss.machines[0].state() == "patrol" and len(boss.machines[0].transitions) == 4, "parsed: 4 states, 4 transitions, starts in the first state")
     var path = List[String]()
     var at = List[Int]()
     for t in range(130):
@@ -249,7 +249,7 @@ def main() raises:
                 to = (to + 1) % 12
             big += "  go s" + String(frm) + " s" + String(to) + " when var hp < " + String(1000 - 10 * (t + 1) - m) + "\n"
     var bs = Sheet.parse(big)
-    c.ok(len(bs.machines) == 200 and len(bs.machines[199].states) == 12 and len(bs.machines[199].t_from) == 30, "200 machines of 12 states and 30 transitions parse")
+    c.ok(len(bs.machines) == 200 and len(bs.machines[199].states) == 12 and len(bs.machines[199].transitions) == 30, "200 machines of 12 states and 30 transitions parse")
     var bs2 = Sheet.parse(big)
     var same = True
     var moves = 0

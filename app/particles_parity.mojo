@@ -50,7 +50,7 @@ def particles_parity_run(out_ptr: UInt64) abi("C") -> Int32:
         var r = run()
         var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
         for i in range(PARTICLES_VALUES):
-            out[unsafe_offset=i] = r[i]
+            out.unsafe_offset(i)[] = r[i]
         return 0
     except e:
         print("particles_parity_run:", e)

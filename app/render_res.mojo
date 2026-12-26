@@ -39,7 +39,7 @@ comptime ENV_MIPS = 8  # 128 down to 1
 def env_sub_view(tex: Texture, dimension: Int, mip: Int, mips: Int, layer: Int, layers: Int) raises -> TextureView:
     """A view of part of a layered texture: dimension 2 (one face as a 2D texture) or 4 (a cube)."""
     var d = raw_alloc[WGPUTextureViewDescriptor](1)
-    d[unsafe_offset=0] = WGPUTextureViewDescriptor(
+    d.unsafe_offset(0)[] = WGPUTextureViewDescriptor(
         None, WGPUStringView.null_view(), UInt32(0), UInt32(dimension), UInt32(mip), UInt32(mips),
         UInt32(layer), UInt32(layers), UInt32(1), UInt64(0),
     )

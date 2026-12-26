@@ -99,7 +99,7 @@ struct Rig(Movable):
         self.px.clear()
         for y in range(Int(self.h)):
             for x in range(Int(self.w) * 4):
-                self.px.append(p[unsafe_offset=y * pitch + x])
+                self.px.append(p.unsafe_offset(y * pitch + x)[])
         self.cap.unmap()
 
     def at(self, x: Float64, z: Float64) -> Vec3:

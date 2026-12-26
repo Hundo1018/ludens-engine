@@ -177,17 +177,14 @@ struct Field(Copyable, Movable):
     var of_kind: Optional[FieldKind]  # list: the element kind
     var required: Bool
     var optional: Bool  # `none` is a legal value, and the default when none is given
-    var has_default: Bool
-    var default_text: String
-    var has_min: Bool
-    var has_max: Bool
-    var lo: Float64
-    var hi: Float64
+    var default: Optional[String]  # its text
+    var min: Optional[Float64]
+    var max: Optional[Float64]
     var values: List[String]  # enumeration words
     var size: Int  # vector components
     var ref_table: String
-    var min_count: Int  # list length bounds; -1 = none
-    var max_count: Int
+    var min_count: Optional[Int]  # list length bounds
+    var max_count: Optional[Int]
     var line: Int  # in the schema file
 
     def __init__(out self, name: String):
@@ -196,17 +193,14 @@ struct Field(Copyable, Movable):
         self.of_kind = None
         self.required = False
         self.optional = False
-        self.has_default = False
-        self.default_text = String()
-        self.has_min = False
-        self.has_max = False
-        self.lo = 0
-        self.hi = 0
+        self.default = None
+        self.min = None
+        self.max = None
         self.values = List[String]()
         self.size = 0
         self.ref_table = String()
-        self.min_count = -1
-        self.max_count = -1
+        self.min_count = None
+        self.max_count = None
         self.line = 0
 
     def elem_kind(self) -> Optional[FieldKind]:
@@ -269,10 +263,12 @@ struct Value(Copyable, Movable):
 
 
 def _check_range(f: Field, v: Float64, shown: String) raises:
-    if f.has_min and v < f.lo:
-        raise Error(shown + " is below the minimum " + real_text(f.lo))
-    if f.has_max and v > f.hi:
-        raise Error(shown + " is above the maximum " + real_text(f.hi))
+    if case .some(lo) = f.min:
+        if v < lo:
+            raise Error(shown + " is below the minimum " + real_text(lo))
+    if case .some(hi) = f.max:
+        if v > hi:
+            raise Error(shown + " is above the maximum " + real_text(hi))
 
 
 def _parse_scalar(f: Field, kind: Optional[FieldKind], text: String, mut v: Value) raises:
@@ -389,6 +385,12 @@ def _element_text(f: Field, v: Value, i: Int) -> String:
     return v.strs[i]
 
 
+def _count_attr(text: String) raises -> Optional[Int]:
+    """A list length bound; a negative number is no bound."""
+    var n = _parse_int(text)
+    return Optional(n) if n >= 0 else None
+
+
 def _bool_attr(text: String) raises -> Bool:
     if text == "true":
         return True
@@ -420,8 +422,7 @@ def _rows(text: String, file: String, header: String, mut errors: List[String]) 
                 continue
             errors.append(_loc(file, i + 1, "the first row must be the header `" + header + "`, got `" + line + "`"))
             out.append([String("0"), String(), String()])
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             errors.append(_loc(file, i + 1, "expected `path = value`, got `" + line + "`"))
             continue
         var key = String(line[byte=:eq].strip())
@@ -504,14 +505,11 @@ def schema_from_text(text: String, file: String, mut errors: List[String]) raise
                     raise Error("a list holds boolean, integer, real, enumeration, ref, asset or string elements, not `" + value + "`")
                 s.fields[fi].of_kind = k
             elif attr == "default":
-                s.fields[fi].has_default = True
-                s.fields[fi].default_text = value
+                s.fields[fi].default = value
             elif attr == "min":
-                s.fields[fi].has_min = True
-                s.fields[fi].lo = _parse_real(value)
+                s.fields[fi].min = _parse_real(value)
             elif attr == "max":
-                s.fields[fi].has_max = True
-                s.fields[fi].hi = _parse_real(value)
+                s.fields[fi].max = _parse_real(value)
             elif attr == "values":
                 s.fields[fi].values = _words(value)
             elif attr == "size":
@@ -523,9 +521,9 @@ def schema_from_text(text: String, file: String, mut errors: List[String]) raise
             elif attr == "optional":
                 s.fields[fi].optional = _bool_attr(value)
             elif attr == "min_count":
-                s.fields[fi].min_count = _parse_int(value)
+                s.fields[fi].min_count = _count_attr(value)
             elif attr == "max_count":
-                s.fields[fi].max_count = _parse_int(value)
+                s.fields[fi].max_count = _count_attr(value)
             elif attr == "doc":
                 pass
             else:
@@ -557,21 +555,21 @@ def schema_from_text(text: String, file: String, mut errors: List[String]) raise
         if f.elem_kind() == FieldKind.ref_ and f.ref_table.byte_length() == 0:
             errors.append(at + "a ref needs `ref = <table>`")
             continue
-        if f.has_min and f.has_max and f.lo > f.hi:
-            errors.append(at + "min " + real_text(f.lo) + " is above max " + real_text(f.hi))
-        if f.required and f.has_default:
+        if f.min and f.max and f.min.value() > f.max.value():
+            errors.append(at + "min " + real_text(f.min.value()) + " is above max " + real_text(f.max.value()))
+        if f.required and f.default:
             errors.append(at + "a field is either `required` or has a `default`, not both")
             continue
         if f.kind == FieldKind.list:
-            if f.has_default:
+            if f.default:
                 errors.append(at + "a list has no `default`; it is empty unless it is `required`")
             continue
-        if not f.required and not f.has_default and not f.optional:
+        if not f.required and not f.default and not f.optional:
             errors.append(at + "needs one of `required = true`, a `default` or `optional = true`")
             continue
-        if f.has_default:
+        if case .some(text) = f.default:
             try:
-                _ = parse_field_value(f, f.default_text)
+                _ = parse_field_value(f, text)
             except e:
                 errors.append(at + "default: " + String(e))
     return s^
@@ -800,19 +798,22 @@ def table_from_text(var schema: Schema, text: String, file: String, mut errors: 
             if tbl.entries[ei].values[fi].explicit:
                 if f.kind == FieldKind.list:
                     var n = len(tbl.entries[ei].values[fi].idx)
-                    if f.min_count >= 0 and n < f.min_count:
-                        errors.append(_loc(file, first, at + ": " + String(n) + " elements, the minimum is " + String(f.min_count)))
-                    if f.max_count >= 0 and n > f.max_count:
-                        errors.append(_loc(file, first, at + ": " + String(n) + " elements, the maximum is " + String(f.max_count)))
+                    if case .some(least) = f.min_count:
+                        if n < least:
+                            errors.append(_loc(file, first, at + ": " + String(n) + " elements, the minimum is " + String(least)))
+                    if case .some(most) = f.max_count:
+                        if n > most:
+                            errors.append(_loc(file, first, at + ": " + String(n) + " elements, the maximum is " + String(most)))
                 continue
             if f.required:
                 errors.append(_loc(file, first, at + ": required field has no row"))
             elif f.kind == FieldKind.list:
-                if f.min_count > 0:
-                    errors.append(_loc(file, first, at + ": 0 elements, the minimum is " + String(f.min_count)))
-            elif f.has_default:
+                if case .some(least) = f.min_count:
+                    if least > 0:
+                        errors.append(_loc(file, first, at + ": 0 elements, the minimum is " + String(least)))
+            elif case .some(text) = f.default:
                 try:
-                    var v = parse_field_value(f, f.default_text)
+                    var v = parse_field_value(f, text)
                     v.lines.append(0)
                     tbl.entries[ei].values[fi] = v^
                 except:
@@ -855,7 +856,7 @@ def check_refs(tables: List[Table], mut errors: List[String]) raises:
 
 def _asset_id(ref_text: String) -> String:
     """`@<id>:<name>` -> `@<id>`."""
-    var c = ref_text.find(":").or_else(-1)
+    var c = ref_text.find(":").or_else(0)
     if c > 0:
         return String(ref_text[byte=:c])
     return ref_text

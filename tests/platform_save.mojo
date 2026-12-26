@@ -162,8 +162,8 @@ def main() raises:
     var p1 = bytes_of([10, 20, 30])
 
     # A save must follow a load of the slot
-    c.check(store.save("a", 1, p1) == -1 and store.last_error.byte_length() > 0, "save before load is refused, with a message")
-    c.check(store.begin_load("../x", 1) == -1 and store.begin_load("", 1) == -1 and store.begin_load("a b", 1) == -1, "slot names outside 1-32 of A-Z a-z 0-9 - _ are refused")
+    c.check(store.save("a", 1, p1) is None and store.last_error.byte_length() > 0, "save before load is refused, with a message")
+    c.check(store.begin_load("../x", 1) is None and store.begin_load("", 1) is None and store.begin_load("a b", 1) is None, "slot names outside 1-32 of A-Z a-z 0-9 - _ are refused")
     var e = load(store, "a", 1)
     c.check(e.status == SaveStatus.not_found and not e.usable(), "load of a slot never written: SaveStatus.not_found")
 
@@ -183,7 +183,7 @@ def main() raises:
 
     # A new store (a new session) sees the same slot after a load
     var store2 = SaveStore[FaultyCloudSave](FaultyCloudSave())
-    c.check(store2.save("a", 1, p1) == -1, "a fresh store cannot save a slot it has not loaded")
+    c.check(store2.save("a", 1, p1) is None, "a fresh store cannot save a slot it has not loaded")
 
     # Slots, autosave and profile do not touch each other
     e = load(store, "b", 1)
@@ -239,7 +239,7 @@ def main() raises:
     e = load(n, "n", 4)
     c.check(e.status == SaveStatus.newer and not e.usable() and "newer than this build" in e.message and len(e.payload) == 0,
             "a version 5 save loaded by a version 4 build is refused: " + e.message)
-    c.check(n.save("n", 4, bytes_of([9])) == -1, "after the refusal this build cannot overwrite that slot")
+    c.check(n.save("n", 4, bytes_of([9])) is None, "after the refusal this build cannot overwrite that slot")
     var before = read_file(n, "run/n.0")
     c.check(len(before) == HEADER_BYTES + 3, "the newer build's file is intact")
     var fmt = read_file(n, "run/n.0")
@@ -248,7 +248,7 @@ def main() raises:
     put_file(n, "run/n.0", fmt)
     e = load(n, "n", 5)
     c.check(e.status == SaveStatus.newer and "file format 9" in e.message, "a file format newer than SAVE_FORMAT, checksum valid, is refused: " + e.message)
-    c.check(n.save("n", 5, bytes_of([9])) == -1, "and that slot cannot be overwritten either")
+    c.check(n.save("n", 5, bytes_of([9])) is None, "and that slot cannot be overwritten either")
 
     # One damaged byte in `format` is corruption, not a newer build: the other copy is offered and the slot stays writable
     var all_cut_ok = True
@@ -287,7 +287,7 @@ def main() raises:
     var bevents = big.poll()
     c.check(len(bevents) == 1 and bevents[0].status == SaveStatus.corrupt and "larger than max_payload (64 bytes)" in bevents[0].message,
             "a file over max_payload: the load ends with SaveStatus.corrupt naming the limit: " + (bevents[0].message if len(bevents) == 1 else String("no event")))
-    c.check(big.save("z", 1, bytes_of([4])) == -1, "and the slot is not writable, since an unread file may be the newest save")
+    c.check(big.save("z", 1, bytes_of([4])) is None, "and the slot is not writable, since an unread file may be the newest save")
     c.check(big.cloud.dropped() == 1, "the backend counted the dropped result (1)")
 
     # A backup written by an older version: the offer says it needs migrating
@@ -397,8 +397,8 @@ def main() raises:
     # Size limit and the encoder
     var small = SaveStore[FaultyCloudSave](FaultyCloudSave(), 8)
     _ = load(small, "s", 1)
-    c.check(small.save("s", 1, List[UInt8](length=9, fill=1)) == -1 and "over the limit" in small.last_error, "a payload over max_payload is refused: " + small.last_error)
-    c.check(small.save("s", 0, bytes_of([1])) == -1, "version 0 is refused (versions start at 1)")
+    c.check(small.save("s", 1, List[UInt8](length=9, fill=1)) is None and "over the limit" in small.last_error, "a payload over max_payload is refused: " + small.last_error)
+    c.check(small.save("s", 0, bytes_of([1])) is None, "version 0 is refused (versions start at 1)")
     var enc = encode_save(3, 7, bytes_of([1, 2]))
     var dec = decode_save(enc)
     c.check(len(enc) == HEADER_BYTES + 2 and dec.version == 3 and dec.generation == 7 and same(dec.payload, bytes_of([1, 2])), "encode / decode round trip: version 3, generation 7, 30 + 2 bytes")

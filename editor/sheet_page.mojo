@@ -669,7 +669,7 @@ struct SheetPage(Movable):
         if self.doc == LineDoc.dialogue:
             var note = String()
             for i in range(at + 1, at + n):  # the first line someone says, else the first line
-                if not lines[i].startswith("*") and lines[i].find(":").or_else(-1) > 0:
+                if not lines[i].startswith("*") and lines[i].find(":").or_else(0) > 0:
                     note = dialogue_words(lines[i])[0]
                     break
             if note.byte_length() == 0:

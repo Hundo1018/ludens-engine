@@ -79,13 +79,13 @@ def parse_storylets(text: String, mut flags: Flags) raises -> List[Storylet]:
             continue
         var fields = String(l[byte=12:]).split("|")
         var head = String(String(fields[0]).strip())
-        var q = head.find("?").or_else(-1)
-        var name = String(String(head[byte=:q]).strip()) if q >= 0 else head
+        var q = head.find("?")
+        var name = String(String(head[byte = : q.or_else(head.byte_length())]).strip())
         if name.byte_length() == 0 or " " in name:
             raise Error("storylets:" + String(line_no) + ": a storylet needs one section name, got `" + name + "`")
         var conds = List[Cond]()
-        if q >= 0:
-            for c in String(head[byte=q + 1:]).split(","):
+        if case .some(at) = q:
+            for c in String(head[byte = at + 1 :]).split(","):
                 var t = String(String(c).strip())
                 if t.byte_length() > 0:
                     conds.append(_parse_cond(t, flags, line_no))

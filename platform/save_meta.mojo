@@ -210,9 +210,9 @@ def make_thumbnail(ptr: UInt64, width: Int, height: Int, pitch: Int, bgra: Bool,
                 var row = sy * pitch
                 for sx in range(sx0, sx1):
                     var o = row + sx * 4
-                    r += Int(p[unsafe_offset=o + r_off])
-                    g += Int(p[unsafe_offset=o + 1])
-                    b += Int(p[unsafe_offset=o + b_off])
+                    r += Int(p.unsafe_offset(o + r_off)[])
+                    g += Int(p.unsafe_offset(o + 1)[])
+                    b += Int(p.unsafe_offset(o + b_off)[])
             var n = (sy1 - sy0) * (sx1 - sx0)
             var d = (ty * tw + tx) * 4
             out[d] = UInt8((r + n // 2) // n)

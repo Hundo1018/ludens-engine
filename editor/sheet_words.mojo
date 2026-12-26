@@ -3,7 +3,10 @@
 
 The stored text stays what game/eventsheet.mojo and game/dialogue_text.mojo parse; these functions only say it. The caller
 replaces body references (`@3`) by names first. A line that is not understood is returned as it is, never hidden.
-Standard library only; tests/editor_sheet_words.mojo checks every condition and action of the two formats."""
+What each word means here is its row in game/sheet_vocab.mojo. Standard library and that table only;
+tests/editor_sheet_words.mojo checks every condition and action of the two formats."""
+from game.sheet_vocab import Word, action, condition
+
 comptime TICKS_PER_SECOND = 60
 
 
@@ -54,60 +57,49 @@ def _ticks(n: String) -> String:
     return "每 " + n + " 幀"
 
 
+def _argument(w: List[String], at: Int, how: String) -> String:
+    """Argument `at` as the sentences of game/sheet_vocab.mojo ask for it: `{2}` as written, `{2:point}` with the two after it."""
+    if how == "ticks":
+        return _ticks(w[at])
+    if how == "op":
+        return op_text(w[at])
+    if how == "point":
+        return _point(w, at)
+    if how == "change":
+        if w[at].startswith("-") and w[at].byte_length() > 1:
+            return "減 " + String(w[at][byte=1:])
+        return "加 " + w[at]
+    return w[at]
+
+
+def _say[K: Equatable & ImplicitlyCopyable & Deinitable](word: Word[K], w: List[String]) -> String:
+    """The sentence of `word` with the arguments of the line `w`; `{n}` and `{n:how}` name them."""
+    var out = String()
+    for part in String(word.says).split("}"):
+        var piece = String(part)
+        guard case .some(at) = piece.find("{") else:
+            out += piece
+            continue
+        out += String(piece[byte=:at])
+        var token = String(piece[byte = at + 1 :])
+        out += _argument(w, Int(token.as_bytes()[0]) - 48, String(token[byte = 2 :]) if token.byte_length() > 2 else String())
+    return out^
+
+
 def condition_words(text: String) -> String:
     """What a condition says; `text` is the line without `when`."""
     var w = _words(text)
-    var n = len(w)
-    if n == 2 and w[0] == "tick_mod":
-        return _ticks(w[1])
-    if n == 4 and w[0] == "var":
-        return w[1] + " " + op_text(w[2]) + " " + w[3]
-    if n == 2 and w[0] == "exists":
-        return w[1] + " 還在"
-    if n == 3 and w[0] == "below":
-        return w[1] + " 低於高度 " + w[2]
-    if n == 2 and w[0] == "on":
-        return "收到訊號 " + w[1]
-    if n == 2 and w[0] == "key":
-        return "按住 " + w[1]
-    if n == 2 and w[0] == "pressed":
-        return "按下 " + w[1]
-    if n == 3 and w[0] == "touching":
-        return w[1] + " 碰到 " + w[2]
-    if n == 3 and w[0] == "in":
-        return w[1] + " 在狀態 " + w[2]
-    return text
+    guard case .some(word) = condition(w[0] if len(w) > 0 else String()) else:
+        return text
+    return _say(word, w) if len(w) == word.args() + 1 else text
 
 
 def action_words(text: String) -> String:
     """What an action does; `text` is the line without `do`."""
     var w = _words(text)
-    var n = len(w)
-    if n == 3 and w[0] == "add":
-        if w[2].startswith("-") and w[2].byte_length() > 1:
-            return w[1] + " 減 " + String(w[2][byte=1:])
-        return w[1] + " 加 " + w[2]
-    if n == 3 and w[0] == "set":
-        return "設定 " + w[1] + " = " + w[2]
-    if n == 5 and w[0] == "velocity":
-        return "設定 " + w[1] + " 的速度 " + _point(w, 2)
-    if n == 5 and w[0] == "impulse":
-        return "推 " + w[1] + " " + _point(w, 2)
-    if n == 2 and w[0] == "remove":
-        return "移除 " + w[1]
-    if n == 2 and w[0] == "emit":
-        return "送出訊號 " + w[1]
-    if n == 9 and w[0] == "spawn_box":
-        return "產生方塊 " + w[1] + " 在 " + _point(w, 2)
-    if n == 7 and w[0] == "spawn_sphere":
-        return "產生球 " + w[1] + " 在 " + _point(w, 2)
-    if n == 2 and w[0] == "sound":
-        return "播放音效 " + w[1]
-    if n == 2 and w[0] == "scene":
-        return "換到場景 " + w[1]
-    if n == 3 and w[0] == "enter":
-        return w[1] + " 切到狀態 " + w[2]
-    return text
+    guard case .some(word) = action(w[0] if len(w) > 0 else String()) else:
+        return text
+    return _say(word, w) if len(w) == word.args() + 1 else text
 
 
 def line_icon(line: String) -> String:
@@ -116,34 +108,12 @@ def line_icon(line: String) -> String:
     if len(w) > 1 and (w[0] == "when" or w[0] == "do"):
         w = _words(_from(w, 1))
     var k = w[0] if len(w) > 0 else String()
-    if k == "tick_mod":
-        return "clock"
-    if k == "var" or k == "add" or k == "set":
-        return "sliders"
-    if k == "exists":
-        return "eye"
-    if k == "below":
-        return "download"
-    if k == "on" or k == "emit":
-        return "event"
-    if k == "key" or k == "pressed":
-        return "keyboard"
-    if k == "touching":
-        return "trigger"
-    if k == "in" or k == "enter" or k == "state":
+    if case .some(word) = condition(k):
+        return String(word.icon)
+    if case .some(word) = action(k):
+        return String(word.icon)
+    if k == "state":
         return "state"
-    if k == "velocity" or k == "impulse":
-        return "move"
-    if k == "remove":
-        return "delete"
-    if k == "spawn_box":
-        return "box"
-    if k == "spawn_sphere":
-        return "sphere"
-    if k == "sound":
-        return "sound"
-    if k == "scene":
-        return "map"
     if k == "->" or k == "go":
         return "arrow"
     return "comment"
@@ -260,27 +230,23 @@ def line_kind(line: String) -> String:
 
 def template_name(text: String) -> String:
     """What a condition or an action does, by its first word: the lists that add one, the heading of an open one."""
-    var names = [
-        "tick_mod", "計時", "var", "比較變數", "exists", "物件存在", "below", "高度低於", "on", "收到訊號", "key", "按住按鍵",
-        "pressed", "按下按鍵", "touching", "物件碰撞", "in", "處於狀態", "add", "變數加減", "set", "設定變數", "velocity", "設定速度",
-        "impulse", "施加衝量", "remove", "移除物件", "emit", "送出訊號", "spawn_box", "產生方塊", "spawn_sphere", "產生球",
-        "sound", "播放音效", "scene", "切換場景", "enter", "切換狀態",
-    ]
     var w = _words(text)
-    for i in range(0, len(names), 2):
-        if len(w) > 0 and names[i] == w[0]:
-            return String(names[i + 1])
+    var k = w[0] if len(w) > 0 else String()
+    if case .some(word) = condition(k):
+        return String(word.name)
+    if case .some(word) = action(k):
+        return String(word.name)
     return text
 
 
 def _after(text: String, mark: String) -> String:
-    var at = text.find(mark).or_else(-1)
-    return String(text[byte = at + mark.byte_length() :].strip()) if at >= 0 else String()
+    guard case .some(at) = text.find(mark) else:
+        return String()
+    return String(text[byte = at + mark.byte_length() :].strip())
 
 
 def _before(text: String, mark: String) -> String:
-    var at = text.find(mark).or_else(-1)
-    return String((text[byte=:at] if at >= 0 else text[byte=:]).strip())
+    return String(text[byte = : text.find(mark).or_else(text.byte_length())].strip())
 
 
 def _effect_words(text: String) -> String:
@@ -323,7 +289,7 @@ def dialogue_words(line: String) -> Tuple[String, String]:
         var w = _words(line)
         if len(w) == 4:
             return ("變數 " + w[1] + " = " + w[3], String())
-    var at = line.find(":").or_else(-1)
+    var at = line.find(":").or_else(0)
     if at > 0:
         return (String(line[byte=:at].strip()) + "：" + String(line[byte = at + 1 :].strip()), String())
     return (line, String())

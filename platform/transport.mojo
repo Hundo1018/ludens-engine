@@ -84,4 +84,4 @@ def copy_bytes(dst: UInt64, src: UInt64, n: Int):
     var d = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(dst))
     var s = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(src))
     for i in range(n):
-        d[unsafe_offset=i] = s[unsafe_offset=i]
+        d.unsafe_offset(i)[] = s.unsafe_offset(i)[]

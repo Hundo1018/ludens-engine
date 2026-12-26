@@ -85,8 +85,7 @@ def parse_rows(text: String) raises -> List[Row]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             raise Error("line " + String(i + 1) + ": expected `path = value`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())
         var value = String(line[byte = eq + 1 :].strip())
@@ -160,13 +159,19 @@ def draft_file(scene: String, base: String, lineage: List[UInt64], generation: I
     return encode_save(DRAFT_VERSION, generation, draft_payload(scene, base, lineage))
 
 
-def _num(t: String) -> Int:
+def _line_end(raw: String, pos: Int, why: String) raises -> Int:
+    guard case .some(at) = raw.find("\n", pos) else:
+        raise Error(why)
+    return at
+
+
+def _num(t: String) -> Optional[Int]:
     if t.byte_length() == 0 or t.byte_length() > 9:
-        return -1
+        return None
     var n = 0
     for b in t.as_bytes():
         if b < 48 or b > 57:
-            return -1
+            return None
         n = n * 10 + Int(b) - 48
     return n
 
@@ -177,8 +182,8 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
     if not raw.startswith(DRAFT_HEADER):
         raise Error("not a ludens draft")
     var pos = DRAFT_HEADER.byte_length()
-    var nl = raw.find("\n", pos).or_else(-1)
-    if nl < 0 or not String(raw[byte=pos:nl]).startswith("lineage"):
+    var nl = _line_end(raw, pos, "the draft has no lineage line")
+    if not String(raw[byte=pos:nl]).startswith("lineage"):
         raise Error("the draft has no lineage line")
     var lineage = List[UInt64]()
     var parts = String(raw[byte=pos:nl]).split()
@@ -196,11 +201,10 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
     if len(lineage) > MAX_LINEAGE:
         raise Error("the draft's lineage has " + String(len(lineage)) + " entries (at most " + String(MAX_LINEAGE) + ")")
     pos = nl + 1
-    nl = raw.find("\n", pos).or_else(-1)
-    if nl < 0 or not String(raw[byte=pos:nl]).startswith("scene "):
+    nl = _line_end(raw, pos, "the draft has no scene")
+    if not String(raw[byte=pos:nl]).startswith("scene "):
         raise Error("the draft has no scene")
-    var n = _num(String(raw[byte = pos + 6 : nl]))
-    if n < 0:
+    guard case .some(n) = _num(String(raw[byte = pos + 6 : nl])) else:
         raise Error("the draft's scene length is `" + String(raw[byte = pos + 6 : nl]) + "`")
     pos = nl + 1
     if pos + n + 1 > raw.byte_length():
@@ -210,8 +214,8 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
     if raw.as_bytes()[pos] != 10:
         raise Error("the draft's scene is longer than it says")
     pos += 1
-    nl = raw.find("\n", pos).or_else(-1)
-    if nl < 0 or String(raw[byte=pos:nl]) != "base-delta":
+    nl = _line_end(raw, pos, "the draft has no base")
+    if String(raw[byte=pos:nl]) != "base-delta":
         raise Error("the draft has no base")
     # the base is the scene with the delta put over it
     var rows = parse_rows(scene)
@@ -228,8 +232,7 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
         if line.startswith("-"):
             gone[String(line[byte=1:])] = True
             continue
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             raise Error("the draft's base: expected `path = value`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())
         var value = String(line[byte = eq + 1 :].strip())

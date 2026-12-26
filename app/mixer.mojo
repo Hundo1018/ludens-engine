@@ -719,7 +719,7 @@ def map_cue_events(mut mixer: Mixer, names: List[String], count: Int) raises -> 
             ev.spatial = True
             ev.min_distance = 8.0
             _ = mixer.add_event(ev^)
-        ids.append(mixer.event_id(name).or_else(-1))
+        ids.append(mixer.event_id(name).or_else(-1))  # -1 is this list's contract: a host keeps it as plain numbers
     return ids^
 
 

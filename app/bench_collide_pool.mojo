@@ -153,10 +153,10 @@ def bench_collide_run(scene: Int32, n: Int32, steps: Int32, mode: Int32, out_ptr
     try:
         var r = run(Int(scene), Int(n), Int(steps), Int(mode), 0)
         var out = Pointer[UInt64, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(out_ptr))
-        out[unsafe_offset=0] = r[0]
-        out[unsafe_offset=1] = r[1]
-        out[unsafe_offset=2] = UInt64(r[2])
-        out[unsafe_offset=3] = r[3]
+        out.unsafe_offset(0)[] = r[0]
+        out.unsafe_offset(1)[] = r[1]
+        out.unsafe_offset(2)[] = UInt64(r[2])
+        out.unsafe_offset(3)[] = r[3]
         return 0
     except e:
         print("bench_collide_run:", e)

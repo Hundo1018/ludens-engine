@@ -426,7 +426,7 @@ struct ReadSet(Copyable, Movable, Sized):
                 if f == "":
                     continue
                 try:
-                    var dash = f.find("-").or_else(-1)
+                    var dash = f.find("-").or_else(0)
                     if dash > 0:
                         var a = Int(f[byte=:dash])
                         var z = Int(f[byte=dash + 1 :])

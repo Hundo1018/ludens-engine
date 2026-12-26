@@ -219,11 +219,11 @@ struct FrameStats(Movable):
         for s in range(SEGMENTS):
             var r = self.summary(s)
             for k in range(STAT_FIELDS):
-                out[unsafe_offset=s * STAT_FIELDS + k] = r[k]
+                out.unsafe_offset(s * STAT_FIELDS + k)[] = r[k]
         for c in range(COUNTERS):
             var r = self.counter_summary(c)
             for k in range(CTR_FIELDS):
-                out[unsafe_offset=SEGMENTS * STAT_FIELDS + c * CTR_FIELDS + k] = r[k]
+                out.unsafe_offset(SEGMENTS * STAT_FIELDS + c * CTR_FIELDS + k)[] = r[k]
         return Int32(self.filled)
 
     def write_ring(self, out_ptr: UInt64) -> Int32:
@@ -234,9 +234,9 @@ struct FrameStats(Movable):
         for k in range(self.filled):
             var slot = self._slot(k)
             for s in range(SEGMENTS):
-                out[unsafe_offset=k * w + s] = self.ring[slot * SEGMENTS + s]
+                out.unsafe_offset(k * w + s)[] = self.ring[slot * SEGMENTS + s]
             for c in range(COUNTERS):
-                out[unsafe_offset=k * w + SEGMENTS + c] = self.ctr_ring[slot * COUNTERS + c]
+                out.unsafe_offset(k * w + SEGMENTS + c)[] = self.ctr_ring[slot * COUNTERS + c]
         return Int32(self.filled)
 
     def frame_ns(self, k: Int, seg: Int) -> Int64:

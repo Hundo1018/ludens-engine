@@ -53,8 +53,7 @@ def scene_rows_from_text(text: String) raises -> List[SceneField]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             raise Error("line " + String(i + 1) + ": expected `path = value`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())
         var value = String(line[byte = eq + 1 :].strip())
@@ -95,8 +94,7 @@ def numbered_rows(text: String, prefix: String) raises -> List[SceneField]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             continue  # scene_rows_from_text reports it
         var key = String(line[byte=:eq].strip())
         if not key.startswith(prefix):
@@ -272,8 +270,7 @@ def scene_asset_rows(text: String) raises -> List[SceneField]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             continue
         var key = String(line[byte=:eq].strip())
         if not key.startswith(ASSET_PREFIX):

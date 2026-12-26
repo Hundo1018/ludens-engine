@@ -2482,12 +2482,12 @@ def machine_module(mut c: Check) raises:
             _press(r, ids[pick])
         taps += 4
     sheet = Sheet.parse(r.mode.ed.sheet_text)
-    c.ok(len(sheet.machines[0].t_from) == 30 and taps == 133,
+    c.ok(len(sheet.machines[0].transitions) == 30 and taps == 133,
         "30 transitions, each 轉換 + from + to + condition: " + String(taps) + " taps for the whole machine")
     c.ok(len(r.mode.ed.order) - steps == 43, "one undo step per line: 1 + 12 + 30 = " + String(len(r.mode.ed.order) - steps))
     var froms = 0
     for t in range(30):
-        if sheet.machines[0].t_from[t] == t % 12:
+        if sheet.machines[0].transitions[t].src == t % 12:
             froms += 1
     c.ok(froms == 30, "each transition leaves the state it was picked from")
     # rename a state in its field: every transition from and to it follows, one step
@@ -2508,21 +2508,21 @@ def machine_module(mut c: Check) raises:
         "renaming 狀態2 to 憤怒 rewrites the state and its " + String(named - 1) + " transitions in one step")
     # x on a state line removes it with its transitions
     lines = sheet_lines(r.mode.ed.sheet_text)
-    var n_go = len(sheet.machines[0].t_from)
+    var n_go = len(sheet.machines[0].transitions)
     var touching = 0
     for t in range(n_go):
-        if sheet.machines[0].t_from[t] == 1 or sheet.machines[0].t_to[t] == 1:
+        if sheet.machines[0].transitions[t].src == 1 or sheet.machines[0].transitions[t].dst == 1:
             touching += 1
     r.mode.ed.request("sheet_state_delete " + String(st))
     r.frames(2)
     sheet = Sheet.parse(r.mode.ed.sheet_text)
-    c.ok(len(sheet.machines[0].states) == 11 and len(sheet.machines[0].t_from) == n_go - touching,
+    c.ok(len(sheet.machines[0].states) == 11 and len(sheet.machines[0].transitions) == n_go - touching,
         "deleting 憤怒 removes it and its " + String(touching) + " transitions in one step")
     r.key("KeyZ", ctrl=True)
     r.frames(2)
     sheet = Sheet.parse(r.mode.ed.sheet_text)
-    c.ok(len(sheet.machines[0].states) == 12 and len(sheet.machines[0].t_from) == 30,
-        "Ctrl+Z puts them back (" + String(len(sheet.machines[0].states)) + " states, " + String(len(sheet.machines[0].t_from)) + " transitions, focus " + String(r.mode.ui.focus) + ", last message " + last_line(r) + ")")
+    c.ok(len(sheet.machines[0].states) == 12 and len(sheet.machines[0].transitions) == 30,
+        "Ctrl+Z puts them back (" + String(len(sheet.machines[0].states)) + " states, " + String(len(sheet.machines[0].transitions)) + " transitions, focus " + String(r.mode.ui.focus) + ", last message " + last_line(r) + ")")
     # the list row of the machine says its size
     _press(r, "to_sheet")
     c.ok(r.mode.sheet.mode == SheetMode.list and _page_has(r, "12 狀態 30 轉換"), "the list shows `machine 狀態機1 · 12 狀態 30 轉換`")
@@ -2706,7 +2706,7 @@ def machine_debug_module(mut c: Check) raises:
     var mi = r.mode.ed.play_sheet.machine("boss").value()
     c.ok(r.mode.ed.play_sheet.machines[mi].state() == "phase2" and r.mode.ed.play_sheet.get("hp") == 9, "there: phase2, hp 9")
     c.ok(r.mode.sheet.mode == SheetMode.event and r.mode.sheet.at == 4 and r.mode.sheet.now_rows(r.mode.ed)[1] == 9, "the machine's page stays open, the transition lit")
-    c.ok(has(r.mode._watch_line(), "停在 ") and r.mode._watch_line().find("phase2").or_else(-1) > 0 and has(r.mode.page_panel(), r.mode._watch_line()), "the strip above the timeline: " + r.mode._watch_line())
+    c.ok(has(r.mode._watch_line(), "停在 ") and r.mode._watch_line().find("phase2").or_else(0) > 0 and has(r.mode.page_panel(), r.mode._watch_line()), "the strip above the timeline: " + r.mode._watch_line())
     var f0 = r.mode.ed.play_frame
     r.frames(10)
     c.ok(r.mode.ed.play_frame == f0, "frozen: 10 frames, play does not move")

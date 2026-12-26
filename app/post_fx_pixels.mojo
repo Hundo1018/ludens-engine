@@ -22,7 +22,7 @@ def _write[F: PostEffect, S: Int](device: Device, path: String) raises:
     var out = List[UInt8](capacity=Int(POST_FX_W) * Int(POST_FX_H) * 4)
     for y in range(Int(POST_FX_H)):
         for x in range(Int(POST_FX_W) * 4):
-            out.append(src[unsafe_offset=y * pitch + x])
+            out.append(src.unsafe_offset(y * pitch + x)[])
     frame.release()
     with open(path, "w") as f:
         f.write_bytes(out)

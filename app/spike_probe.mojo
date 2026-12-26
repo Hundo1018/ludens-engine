@@ -116,15 +116,15 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
     var fired = List[TimerFire]()
     heap.advance(23, fired)
 
-    res[unsafe_offset=0] = w.hash()
-    res[unsafe_offset=1] = UInt64(lost)
-    res[unsafe_offset=2] = UInt64(2 if last == .running else 1 if last == .failure else 0)  # the numbers tests compare
-    res[unsafe_offset=3] = UInt64(host.runs0)
-    res[unsafe_offset=4] = UInt64(mesh.poly_count())
-    res[unsafe_offset=5] = UInt64(1 if path.found else 0)
-    res[unsafe_offset=6] = UInt64(rnd)
-    res[unsafe_offset=7] = UInt64(len(fired))
-    res[unsafe_offset=8] = UInt64(cam_ok)
+    res.unsafe_offset(0)[] = w.hash()
+    res.unsafe_offset(1)[] = UInt64(lost)
+    res.unsafe_offset(2)[] = UInt64(2 if last == .running else 1 if last == .failure else 0)  # the numbers tests compare
+    res.unsafe_offset(3)[] = UInt64(host.runs0)
+    res.unsafe_offset(4)[] = UInt64(mesh.poly_count())
+    res.unsafe_offset(5)[] = UInt64(1 if path.found else 0)
+    res.unsafe_offset(6)[] = UInt64(rnd)
+    res.unsafe_offset(7)[] = UInt64(len(fired))
+    res.unsafe_offset(8)[] = UInt64(cam_ok)
 
 
 @export

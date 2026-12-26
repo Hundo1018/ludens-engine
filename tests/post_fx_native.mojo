@@ -61,7 +61,7 @@ def read(device: Device, mut cap: FrameCapture, tex: WGPUTextureHandle, w: UInt3
     var out = List[UInt8]()
     for y in range(Int(h)):
         for x in range(Int(w) * 4):
-            out.append(p[unsafe_offset=y * pitch + x])
+            out.append(p.unsafe_offset(y * pitch + x)[])
     cap.unmap()
     return out^
 

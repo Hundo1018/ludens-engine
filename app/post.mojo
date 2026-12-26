@@ -970,17 +970,17 @@ def begin_load_pass(device: Device, enc: CommandEncoder, var view: TextureView, 
     """A render pass over `view` that keeps what is there (load, not clear), with `depth_view` attached and kept too:
     for what is drawn on top of a finished frame, the HUD after the stages."""
     var color_att_p = raw_alloc[WGPURenderPassColorAttachment](1)
-    color_att_p[unsafe_offset=0] = WGPURenderPassColorAttachment(
+    color_att_p.unsafe_offset(0)[] = WGPURenderPassColorAttachment(
         None, view.handle().raw, UInt32(0xFFFFFFFF), None, UInt32(1), UInt32(1),
         WGPUColor(0.0, 0.0, 0.0, 1.0),
     )
     var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
-    depth_att_p[unsafe_offset=0] = WGPURenderPassDepthStencilAttachment(
+    depth_att_p.unsafe_offset(0)[] = WGPURenderPassDepthStencilAttachment(
         None, depth_view.handle().raw, UInt32(1), UInt32(1), Float32(1.0), UInt32(0),
         UInt32(0), UInt32(0), UInt32(0), UInt32(0),
     )
     var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)
-    rp_desc_p[unsafe_offset=0] = WGPURenderPassDescriptor(
+    rp_desc_p.unsafe_offset(0)[] = WGPURenderPassDescriptor(
         None, WGPUStringView.null_view(), UInt(1), color_att_p, depth_att_p, None,
         None,
     )

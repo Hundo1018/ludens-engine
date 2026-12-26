@@ -51,7 +51,7 @@ def _floats(b: List[UInt8], off: Int, n: Int) raises -> List[Float32]:
     var p = Pointer[Float32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(b.unsafe_ptr()) + off)
     var out = List[Float32]()
     for i in range(n):
-        out.append(p[unsafe_offset=i])
+        out.append(p.unsafe_offset(i)[])
     return out^
 
 
@@ -161,14 +161,14 @@ def parse_character(b: List[UInt8], clip_kind: Int) raises -> Character:
     var joints = List[UInt16]()
     var jp = Pointer[UInt16, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(b.unsafe_ptr()) + jb[0])
     for i in range(4 * nv):
-        joints.append(jp[unsafe_offset=i])
+        joints.append(jp.unsafe_offset(i)[])
     var wb = _blob(b, 5)
     var weights = _floats(b, wb[0], 4 * nv)
     var ib = _blob(b, 6)
     var indices = List[UInt32]()
     var ip = Pointer[UInt32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(b.unsafe_ptr()) + ib[0])
     for i in range(ib[1] // 4):
-        indices.append(ip[unsafe_offset=i])
+        indices.append(ip.unsafe_offset(i)[])
     var ibmb = _blob(b, 7)
     var joint_count = ibmb[1] // 64
     var ibm = _floats(b, ibmb[0], 16 * joint_count)
@@ -178,7 +178,7 @@ def parse_character(b: List[UInt8], clip_kind: Int) raises -> Character:
     var parents = List[Int]()
     var pp = Pointer[Int32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(b.unsafe_ptr()) + parb[0])
     for i in range(joint_count):
-        parents.append(Int(pp[unsafe_offset=i]))
+        parents.append(Int(pp.unsafe_offset(i)[]))
     var rootb = _blob(b, 10)
     var root = _floats(b, rootb[0], 16)
     var clipb = _blob(b, clip_kind)
@@ -204,9 +204,9 @@ def parse_static_mesh(b: List[UInt8]) raises -> MeshData:
     var indices = List[UInt32]()
     var ip = Pointer[UInt32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(b.unsafe_ptr()) + ib[0])
     for i in range(ib[1] // 4):
-        if Int(ip[unsafe_offset=i]) >= nv:
-            raise Error("lcharacter: index " + String(ip[unsafe_offset=i]) + " past " + String(nv) + " vertices")
-        indices.append(ip[unsafe_offset=i])
+        if Int(ip.unsafe_offset(i)[]) >= nv:
+            raise Error("lcharacter: index " + String(ip.unsafe_offset(i)[]) + " past " + String(nv) + " vertices")
+        indices.append(ip.unsafe_offset(i)[])
     return MeshData(_floats(b, pos[0], 3 * nv), _floats(b, nrm[0], 3 * nv), _floats(b, uvb[0], 2 * nv), indices^)
 
 
