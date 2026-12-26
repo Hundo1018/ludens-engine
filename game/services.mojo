@@ -145,8 +145,7 @@ struct ServiceResult(Copyable, Movable):
         if self.kind != KIND_ADS_SHOW or self.status != 0:
             return String("")
         var t = self.text()
-        var tab = t.find("\t").or_else(-1)
-        return String(t[byte=:tab]) if tab >= 0 else t
+        return String(t[byte = : t.find("\t").or_else(t.byte_length())])
 
     def location(self) -> Location:
         """A KIND_LOCATION fix (all zero for anything else)."""

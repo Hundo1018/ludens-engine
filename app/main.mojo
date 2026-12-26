@@ -41,7 +41,7 @@ from ui.geom import Rect
 from ui.immediate import EditKey, Theme, Ui
 from geometry.vec import Real
 from game.camera_view import View
-from game.action_map import GAMEPADS, InputDevice, pad_button_key, parse_source, slot_of
+from game.action_map import GAMEPADS, InputDevice, action_and_slot, pad_button_key, parse_source, slot_of
 from game.controls import Controls
 from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
@@ -668,7 +668,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var meta = SlotMeta(Int(self.wall_ms), Int(self.play_ms), m.save_summary())
             var has_thumb = len(self.thumb) == THUMB_W * THUMB_H * 4
             var op = self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta, self.thumb, THUMB_W, THUMB_H) if has_thumb else self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta)
-            if op >= 0:
+            if op:
                 self.autosave_meta = meta^
                 self.autosave_meta.thumb_w = THUMB_W if has_thumb else 0
                 self.autosave_meta.thumb_h = THUMB_H if has_thumb else 0
@@ -2456,11 +2456,9 @@ def app_rebind(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
             words.append(String(w))
         if len(words) < 2 or len(words) > 3 or (len(words) == 3 and words[2] != "take"):
             raise Error("expected `<action>[.<slot>] <source> [take]`")
-        var dot = words[0].find(".").or_else(-1)
-        var name = words[0] if dot < 0 else String(words[0][byte=:dot])
+        var name, sn = action_and_slot(words[0])
         guard case .some(ai) = a[].controls.actions.index(name) else:
             raise Error("no action `" + name + "`")
-        var sn = "main" if dot < 0 else String(words[0][byte = dot + 1 :])
         if len(words) == 2 and (sn == "trigger" or sn == "toggle" or sn == "invert_x" or sn == "invert_y" or sn == "sensitivity"):
             a[].controls.actions.set_option(name, sn, words[1])  # a player setting (docs/input.md "Triggers")
             _ = a[].profile.save(a[].controls.actions.profile())
@@ -2495,12 +2493,10 @@ def app_prompt(app: UInt64, ptr: UInt64, length: UInt64, device: Int32) abi("C")
     """What to show for an action: `<action>[.<slot>]` on `device` (0 keyboard, 1 mouse, 2 gamepad, 3 on-screen pad), in the
     text buffer (`Space`, `A`, `W`), in the UI locale. Returns its byte length, 0 = no binding on that device, -1 = no such action."""
     var a = _app(app)
-    var name = _text_of(ptr, length)
-    var dot = name.find(".").or_else(-1)
-    var an = name if dot < 0 else String(name[byte=:dot])
+    var an, sn = action_and_slot(_text_of(ptr, length))
     guard case .some(ai) = a[].controls.actions.index(an) else:
         return -1
-    guard case .some(slot) = slot_of(a[].controls.actions.actions[ai].kind, "main" if dot < 0 else String(name[byte = dot + 1 :])) else:
+    guard case .some(slot) = slot_of(a[].controls.actions.actions[ai].kind, sn) else:
         return -1
     var dev: InputDevice
     try:
@@ -2671,12 +2667,11 @@ def app_captions_load(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int3
 def app_caption_say(app: UInt64, ptr: UInt64, length: UInt64, duration_ms: Int32) abi("C") -> Int32:
     """Show a line of dialogue as a caption: the text is `<speaker>`, a tab, `<line>` (no tab: no speaker). 0 = ok."""
     var line = _text_of(ptr, length)
-    var tab = line.find("\t").or_else(-1)
     var a = _app(app)
-    if tab < 0:
-        a[].acc.captions.say(String(), line, Int(duration_ms))
-    else:
+    if case .some(tab) = line.find("\t"):
         a[].acc.captions.say(String(line[byte=:tab]), String(line[byte = tab + 1 :]), Int(duration_ms))
+    else:
+        a[].acc.captions.say(String(), line, Int(duration_ms))
     return 0
 
 

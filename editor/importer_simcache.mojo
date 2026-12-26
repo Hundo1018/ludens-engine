@@ -341,7 +341,7 @@ def vdb_grids(d: List[UInt8]) raises -> VdbFile:
 
 def _vdb_display(name: String) -> String:
     """OpenVDB writes a second grid of the same name as `name` + byte 0x1e + index; `_text` shows 0x1e as `?`."""
-    var q = name.find("?").or_else(-1)
+    var q = name.find("?").or_else(0)
     return String(name[byte=:q]) if q > 0 else name
 
 
@@ -797,12 +797,10 @@ def _world(d: List[UInt8], xfs: List[_Xf], i: Int) raises -> List[Float64]:
 
 
 def _schema(meta: String) -> String:
-    var at = meta.find("schema=").or_else(-1)
-    if at < 0:
+    guard case .some(at) = meta.find("schema=") else:
         return String()
     var rest = String(meta[byte = at + 7 :])
-    var semi = rest.find(";").or_else(-1)
-    return String(rest[byte=:semi]) if semi >= 0 else rest
+    return String(rest[byte = : rest.find(";").or_else(rest.byte_length())])
 
 
 @fieldwise_init
@@ -1211,8 +1209,9 @@ struct SimPreview(Movable):
 
 def _ext(path: String) -> String:
     var p = path.lower()
-    var dot = p.rfind(".").or_else(-1)
-    return String(p[byte = dot + 1 :]) if dot >= 0 else String()
+    guard case .some(dot) = p.rfind(".") else:
+        return String()
+    return String(p[byte = dot + 1 :])
 
 
 def sim_preview(path: String, data: List[UInt8], settings: String, frame: Int) raises -> SimPreview:

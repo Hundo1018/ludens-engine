@@ -306,7 +306,7 @@ def asset_settings_text(args: List[String], what: String) raises -> String:
     """`key=value` words as settings lines; the importer checks the keys and values when it runs."""
     var out = String()
     for i in range(1, len(args)):
-        var eq = args[i].find("=").or_else(-1)
+        var eq = args[i].find("=").or_else(0)
         if eq <= 0 or eq == args[i].byte_length() - 1:
             raise Error(what + ": `" + args[i] + "` is not key=value")
         out += String(args[i][byte=:eq]) + " = " + String(args[i][byte = eq + 1 :]) + "\n"

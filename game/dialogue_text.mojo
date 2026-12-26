@@ -32,7 +32,7 @@ merchant: [em]Dark[/em] times.
   section and `<prefix>.<section>.<n>.c<m>` for its m-th choice. Speakers are `speaker.<name>`.
 
 `parse(text, prefix, flags)` declares the flags it names (integers) and returns a `DialogueScript`: the graph, every key
-with its source text and a context (speaker, section) for translators (`keys`, `texts`, `contexts`), and the sections.
+with its source text and a context (speaker, section) for translators (`texts`), and the sections.
 A mistake raises with the line number. `write(script)` prints the canonical text: `parse(write(s))` gives the same graph,
 keys and texts (`same(a, b)` checks it). Importers from Ink, Yarn Spinner and Twine write this format
 (`scripts/dialogue_import.py`, docs/dialogue-format.md).
@@ -80,60 +80,87 @@ struct _Line(Copyable, Movable):
         self.line_no = line_no
 
 
+@fieldwise_init
+struct Section(Copyable, Equatable, Movable):
+    var name: String
+    var node: Optional[Int]  # its first line; None: a section without lines
+
+
+@fieldwise_init
+struct ScriptText(Copyable, Equatable, Movable):
+    """A text to translate."""
+    var key: String
+    var text: String  # the source text
+    var context: String  # for translators: "speaker merchant, section greet"
+
+
+@fieldwise_init
+struct ScriptVar(Copyable, Equatable, Movable):
+    """A `var name = n` line: a flag with a starting value."""
+    var name: String
+    var value: Int
+
+
 struct DialogueScript(Movable):
     var graph: DialogueGraph
-    var sections: List[String]
-    var section_node: List[Int]
-    var keys: List[String]  # every line, choice and speaker key, in order of first use
-    var texts: List[String]  # source text of each key
-    var contexts: List[String]  # for translators: "speaker merchant, section greet"
+    var sections: List[Section]
+    var texts: List[ScriptText]  # every line, choice and speaker key, in order of first use
     var flag_names: List[String]  # by flag index, the names the script uses
     var lines: List[_Line]  # what `write` prints
-    var vars: List[String]  # `var name = n` lines: flags with a starting value
-    var var_values: List[Int]
+    var vars: List[ScriptVar]
 
     def __init__(out self):
         self.graph = DialogueGraph()
-        self.sections = List[String]()
-        self.section_node = List[Int]()
-        self.keys = List[String]()
-        self.texts = List[String]()
-        self.contexts = List[String]()
+        self.sections = List[Section]()
+        self.texts = List[ScriptText]()
         self.flag_names = List[String]()
         self.lines = List[_Line]()
-        self.vars = List[String]()
-        self.var_values = List[Int]()
+        self.vars = List[ScriptVar]()
 
     def start_of(self, section: String) -> Optional[Int]:
-        for i in range(len(self.sections)):
-            if self.sections[i] == section:
-                return self.section_node[i]
+        """The node `section` begins at; None: no such section, or one without lines."""
+        guard case .some(i) = self._section(section) else:
+            return None
+        return self.sections[i].node
+
+    def _section(self, name: String) -> Optional[Int]:
+        for i, s in enumerate(self.sections):
+            if s.name == name:
+                return i
         return None
+
+    def starts(self) -> List[Int]:
+        """The node each section begins at, in order; a section without lines has none."""
+        return [s.node.value() for s in self.sections if s.node]
+
+    def section_names(self) -> List[String]:
+        return [s.name for s in self.sections]
+
+    def var_names(self) -> List[String]:
+        return [v.name for v in self.vars]
 
     def text_of(self, id: Int) -> String:
         """The source text of a key id (a node's `line` or a choice's `text`)."""
-        for i in range(len(self.keys)):
-            if loc_id(self.keys[i]) == id:
-                return self.texts[i]
+        for t in self.texts:
+            if loc_id(t.key) == id:
+                return t.text
         return String()
 
     def key_of(self, id: Int) -> String:
-        for i in range(len(self.keys)):
-            if loc_id(self.keys[i]) == id:
-                return self.keys[i]
+        for t in self.texts:
+            if loc_id(t.key) == id:
+                return t.key
         return String()
 
     def _key(mut self, key: String, text: String, context: String, line_no: Int) raises:
-        for i in range(len(self.keys)):
-            if self.keys[i] == key:
-                if self.texts[i] != text:
+        for t in self.texts:
+            if t.key == key:
+                if t.text != text:
                     raise Error("dialogue line " + String(line_no) + ": key " + key + " already has another text")
                 return
-            if loc_id(self.keys[i]) == loc_id(key):
-                raise Error("dialogue line " + String(line_no) + ": keys " + key + " and " + self.keys[i] + " hash to the same id")
-        self.keys.append(key)
-        self.texts.append(text)
-        self.contexts.append(context)
+            if loc_id(t.key) == loc_id(key):
+                raise Error("dialogue line " + String(line_no) + ": keys " + key + " and " + t.key + " hash to the same id")
+        self.texts.append(ScriptText(key, text, context))
 
 
 def _ident(s: String) -> Bool:
@@ -163,8 +190,7 @@ def _int(s: String, line_no: Int) raises -> Int:
 
 def _take_key(mut text: String) -> String:
     """Split a trailing ` #key` off `text`; returns the key or ""."""
-    var i = text.rfind(" #").or_else(-1)
-    if i < 0:
+    guard case .some(i) = text.rfind(" #") else:
         return String()
     var k = String(text[byte=i + 2:])
     if not _ident(k):
@@ -175,8 +201,9 @@ def _take_key(mut text: String) -> String:
 
 def _effect(s: String, mut ch: _Choice, line_no: Int) raises:
     var e = String(s.strip())
-    var add = e.find("+=").or_else(-1)
-    var eq = e.find("=").or_else(-1)
+    # a mark at 0 has no flag name before it, so it reads like no mark
+    var add = e.find("+=").or_else(0)
+    var eq = e.find("=").or_else(0)
     if add > 0:
         ch.eff = FlagWrite.add
         ch.eff_flag = String(String(e[byte=0:add]).strip())
@@ -195,7 +222,7 @@ def _condition(s: String, mut ch: _Choice, line_no: Int) raises:
     var c = String(s.strip())
     var ops = ["==", "!=", ">=", "<=", ">", "<"]
     for o in ops:
-        var i = c.find(o).or_else(-1)
+        var i = c.find(o).or_else(0)
         if i > 0:
             ch.cmp_flag = String(String(c[byte=0:i]).strip())
             var v = _int(String(c[byte=i + o.byte_length():]), line_no)
@@ -223,16 +250,13 @@ def _condition(s: String, mut ch: _Choice, line_no: Int) raises:
 def _choice(body: String, line_no: Int) raises -> _Choice:
     var ch = _Choice(String(), String(), False, String(), FlagTest.always, String(), 0, FlagWrite.none, String(), 0, line_no, False)
     var rest = body
-    var arrow = rest.rfind("->").or_else(-1)
-    if arrow >= 0:
+    if case .some(arrow) = rest.rfind("->"):
         ch.target = String(String(rest[byte=arrow + 2:]).strip())
         rest = String(String(rest[byte=0:arrow]).strip())
-    var tilde = rest.rfind(" ~ ").or_else(-1)
-    if tilde >= 0:
+    if case .some(tilde) = rest.rfind(" ~ "):
         _effect(String(rest[byte=tilde + 3:]), ch, line_no)
         rest = String(String(rest[byte=0:tilde]).strip())
-    var q = rest.rfind(" ? ").or_else(-1)
-    if q >= 0:
+    if case .some(q) = rest.rfind(" ? "):
         _condition(String(rest[byte=q + 3:]), ch, line_no)
         rest = String(String(rest[byte=0:q]).strip())
     var key = _take_key(rest)
@@ -256,25 +280,22 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
         if l.byte_length() == 0 or l.startswith("#"):
             continue
         if l.startswith("var ") and section.byte_length() == 0:
-            var eq = l.find("=").or_else(-1)
+            var eq = l.find("=").or_else(0)
             var name = String(String(l[byte=4:eq]).strip()) if eq > 0 else String()
             if not _ident(name):
                 raise Error("dialogue line " + String(line_no) + ": expected 'var name = n'")
             var v = _int(String(l[byte=eq + 1:]), line_no)
             var fi = flags.declare(name, FlagKind.int, v)
             flags.values[fi] = v
-            s.vars.append(name)
-            s.var_values.append(v)
+            s.vars.append(ScriptVar(name, v))
             continue
         if l.startswith("==="):
             section = String(String(l[byte=3:]).strip())
             if not _ident(section):
                 raise Error("dialogue line " + String(line_no) + ": bad section name '" + section + "'")
-            for i in range(len(s.sections)):
-                if s.sections[i] == section:
-                    raise Error("dialogue line " + String(line_no) + ": section " + section + " twice")
-            s.sections.append(section)
-            s.section_node.append(-1)
+            if s._section(section):
+                raise Error("dialogue line " + String(line_no) + ": section " + section + " twice")
+            s.sections.append(Section(section, None))
             counter = 0
             continue
         if section.byte_length() == 0:
@@ -305,7 +326,7 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
             continue
         var speaker = String("narrator")
         var body = l
-        var colon = l.find(": ").or_else(-1)
+        var colon = l.find(": ").or_else(0)
         if colon > 0 and _ident(String(l[byte=0:colon])):
             speaker = String(l[byte=0:colon])
             body = String(String(l[byte=colon + 2:]).strip())
@@ -314,8 +335,8 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
         var explicit = key.byte_length() > 0
         if not explicit:
             key = prefix + "." + section + "." + String(counter)
-        if s.section_node[len(s.section_node) - 1] < 0:
-            s.section_node[len(s.section_node) - 1] = len(s.lines)
+        if not s.sections[len(s.sections) - 1].node:
+            s.sections[len(s.sections) - 1].node = len(s.lines)
         s.lines.append(_Line(speaker, body, key, explicit, section, line_no))
     # keys of lines and speakers; a line without choices that has a next line in its section continues to it
     for i in range(len(s.lines)):
@@ -343,9 +364,9 @@ def parse(text: String, prefix: String, mut flags: Flags) raises -> DialogueScri
             if ch.target.byte_length() == 0:
                 next = i + 1 if (i + 1 < len(s.lines) and s.lines[i + 1].section == ln.section) else -1
             elif ch.target != "END":
-                guard case .some(start) = s.start_of(ch.target) else:
+                guard case .some(to) = s._section(ch.target) else:
                     raise Error("dialogue line " + String(ch.line_no) + ": no section '" + ch.target + "'")
-                next = start
+                next = s.sections[to].node.or_else(-1)  # -1 ends the conversation, as the graph has it
             var cf = -1
             var ef = -1
             if ch.cmp != FlagTest.always:
@@ -382,8 +403,8 @@ def _eff_text(ch: _Choice) -> String:
 def write(s: DialogueScript) -> String:
     """The canonical text of `s` (explicit keys kept, automatic ones left out)."""
     var out = String()
-    for i in range(len(s.vars)):
-        out += "var " + s.vars[i] + " = " + String(s.var_values[i]) + "\n"
+    for v in s.vars:
+        out += "var " + v.name + " = " + String(v.value) + "\n"
     var section = String()
     for i in range(len(s.lines)):
         ref ln = s.lines[i]
@@ -409,10 +430,13 @@ def write(s: DialogueScript) -> String:
 
 def same(a: DialogueScript, b: DialogueScript) -> Bool:
     """The same graph, keys and texts."""
-    if len(a.graph.nodes) != len(b.graph.nodes) or len(a.graph.choices) != len(b.graph.choices) or a.keys != b.keys or a.texts != b.texts:
+    if len(a.graph.nodes) != len(b.graph.nodes) or len(a.graph.choices) != len(b.graph.choices):
         return False
-    if a.sections != b.sections or a.section_node != b.section_node or a.vars != b.vars or a.var_values != b.var_values:
+    if len(a.texts) != len(b.texts) or a.sections != b.sections or a.vars != b.vars:
         return False
+    for i in range(len(a.texts)):  # not the context: it is a note to the translator
+        if a.texts[i].key != b.texts[i].key or a.texts[i].text != b.texts[i].text:
+            return False
     for i in range(len(a.graph.nodes)):
         var x = a.graph.nodes[i]
         var y = b.graph.nodes[i]

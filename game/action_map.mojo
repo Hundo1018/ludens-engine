@@ -344,6 +344,13 @@ struct Binding(Copyable, ImplicitlyCopyable, Movable):
         return s + dev + ("a" if self.analog else "b") + String(self.code)
 
 
+def action_and_slot(text: String) -> Tuple[String, String]:
+    """`<action>[.<slot>]` as its two names; the slot left out is `main`."""
+    guard case .some(dot) = text.find(".") else:
+        return (text, String("main"))
+    return (String(text[byte=:dot]), String(text[byte = dot + 1 :]))
+
+
 def parse_source(text: String) raises -> Binding:
     """`key:KeyW`, `mouse:0`, `mouse:drag0`, `pad:b0`, `pad:a1`, `vpad:b0`, with an optional leading `-`. Raises for anything else."""
     var s = text
@@ -352,8 +359,7 @@ def parse_source(text: String) raises -> Binding:
         sign = -1
         var tail = String(s[byte=1:])
         s = tail
-    var colon = s.find(":").or_else(-1)
-    if colon < 0:
+    guard case .some(colon) = s.find(":") else:
         raise Error("`" + text + "` is not a source: expected device:code, for example key:KeyW")
     var dev = String(s[byte=:colon])
     var rest = String(s[byte = colon + 1 :])
@@ -1009,9 +1015,7 @@ struct ActionMap(Copyable, Movable):
         var first = True
         for n in range(len(lines)):
             var line = String(lines[n].strip())
-            var hash = line.find("#").or_else(-1)
-            if hash >= 0:
-                line = String(String(line[byte=:hash]).strip())
+            line = String(String(line[byte = : line.find("#").or_else(line.byte_length())]).strip())
             if line.byte_length() == 0:
                 continue
             var ln = String(n + 1)
@@ -1033,8 +1037,7 @@ struct ActionMap(Copyable, Movable):
                 var a = Action(w[1], kind)
                 a.context = 0 if len(m.contexts) == 1 else 1  # the first declared context, else the implicit one
                 for k in range(3, len(w)):
-                    var eq = w[k].find("=").or_else(-1)
-                    if eq < 0:
+                    guard case .some(eq) = w[k].find("=") else:
                         raise Error(ln + ": `" + w[k] + "` is not key=value")
                     var key = String(w[k][byte=:eq])
                     var val = String(w[k][byte = eq + 1 :])
@@ -1075,11 +1078,9 @@ struct ActionMap(Copyable, Movable):
             elif w[0] == "bind":
                 if len(w) != 3:
                     raise Error(ln + ": expected `bind <action>[.<slot>] <source>`")
-                var dot = w[1].find(".").or_else(-1)
-                var an = w[1] if dot < 0 else String(w[1][byte=:dot])
+                var an, sn = action_and_slot(w[1])
                 guard case .some(ai) = m.index(an) else:
                     raise Error(ln + ": `" + an + "` is not an action; define it with `action` above")
-                var sn = "main" if dot < 0 else String(w[1][byte = dot + 1 :])
                 guard case .some(slot) = slot_of(m.actions[ai].kind, sn) else:
                     raise Error(ln + ": `" + sn + "` is not a slot of `" + an + "`")
                 var b: Binding
@@ -1262,12 +1263,10 @@ struct ActionMap(Copyable, Movable):
             if w[0] != "set" or len(w) < 2:
                 problems.append(ln + ": expected `set <action>.<slot> <sources...>`")
                 continue
-            var dot = w[1].find(".").or_else(-1)
-            var an = w[1] if dot < 0 else String(w[1][byte=:dot])
+            var an, sn = action_and_slot(w[1])
             guard case .some(ai) = self.index(an) else:
                 problems.append(ln + ": no action `" + an + "`")
                 continue
-            var sn = "main" if dot < 0 else String(w[1][byte = dot + 1 :])
             if sn == "trigger" or sn == "toggle" or sn == "invert_x" or sn == "invert_y" or sn == "sensitivity":
                 if len(w) != 3:
                     problems.append(ln + ": expected `set " + an + "." + sn + " <value>`")

@@ -61,7 +61,7 @@ def main() raises:
     var st = parse_storylets(text, flags)
     c.ok(len(st) == 5 and st[0].name == "rumor_bandits" and st[0].weight == 5 and st[0].cooldown == 3 and st[0].max_plays == 2 and len(st[0].conds) == 2,
          "five storylets parsed with their fields")
-    c.ok(len(missing_sections(st, script.sections)) == 0, "every storylet names a section")
+    c.ok(len(missing_sections(st, script.section_names())) == 0, "every storylet names a section")
     var a = _run(42, text, 300)
     var b = _run(42, text, 300)
     var other = _run(7, text, 300)
@@ -116,14 +116,14 @@ def main() raises:
     var bad = unmeetable(st, flags, ranges)
     c.ok(len(bad) == 1 and st[bad[0]].name == "royal_visit", "royal_visit (rep >= 100) is reported as unmeetable")
     var keys = List[Int]()
-    for k in script.keys:
-        keys.append(loc_id(k))
+    for t in script.texts:
+        keys.append(loc_id(t.key))
     var game = List[String]()
     game.append("rep")
     game.append("quest_hunt")
-    var issues = check_dialogue(script.graph, flags, script.section_node, keys, game, script.vars)
+    var issues = check_dialogue(script.graph, flags, script.starts(), keys, game, script.var_names())
     c.ok(len(issues) == 0, "the dialogue validator finds nothing, got " + String(len(issues)))
-    var walk = walk_dialogue(script.graph, flags, script.section_node, ranges)
+    var walk = walk_dialogue(script.graph, flags, script.starts(), ranges)
     c.ok(len(walk.unreached()) == 0 and len(walk.stuck) == 0, "every section reached, none stuck")
     var e1 = False
     var f1 = Flags()

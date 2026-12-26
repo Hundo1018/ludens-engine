@@ -476,8 +476,7 @@ def particles_component(rows: String, file: String = "particles component") rais
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             raise Error(file + ":" + String(i + 1) + ": expected `particles.<field> = <value>`, got `" + line + "`")
         var key = String(line[byte=:eq].strip())
         var value = String(line[byte = eq + 1 :].strip())

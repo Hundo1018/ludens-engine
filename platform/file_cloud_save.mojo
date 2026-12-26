@@ -62,8 +62,7 @@ struct FileCloudSave(CloudSave):
         var status = STATUS_OK
         try:
             var path = self._path(slot)
-            var cut = path.rfind("/").or_else(-1)
-            makedirs(String(path[byte=0:cut]), exist_ok=True)
+            makedirs(String(path[byte = : path.rfind("/").value()]), exist_ok=True)  # there is one: `_path` puts it there
             with open(path, "w") as f:
                 f.write_bytes(data)
         except:

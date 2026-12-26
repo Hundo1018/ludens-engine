@@ -93,9 +93,9 @@ def check_table_path(path: String, suffix: String, what: String) raises:
 
 def table_name_of(path: String) -> String:
     """`data/weapons.table` -> `weapons`."""
-    var slash = path.rfind("/").or_else(-1)
-    var base = String(path[byte = slash + 1 :]) if slash >= 0 else path
-    var dot = base.rfind(".").or_else(-1)
+    var slash = path.rfind("/")
+    var base = String(path[byte = slash.value() + 1 :]) if slash else path
+    var dot = base.rfind(".").or_else(0)
     return String(base[byte=:dot]) if dot > 0 else base
 
 
@@ -123,8 +123,7 @@ def tables_from_text(text: String) raises -> List[EdTable]:
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
             continue
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             continue  # scene_rows_from_text reports it
         var key = String(line[byte=:eq].strip())
         var value = String(line[byte = eq + 1 :].strip())
@@ -140,7 +139,7 @@ def tables_from_text(text: String) raises -> List[EdTable]:
             values.append((i + 1, String(key[byte = TABLE_VALUE_PREFIX.byte_length() :]), value))
     for v in values:
         var rest = v[1]
-        var dot = rest.find(".").or_else(-1)
+        var dot = rest.find(".").or_else(0)
         var t = table_find(out, String(rest[byte=:dot])) if dot > 0 else -1
         if t < 0:
             raise Error("line " + String(v[0]) + ": `" + TABLE_VALUE_PREFIX + rest + "` names no `table.` row")

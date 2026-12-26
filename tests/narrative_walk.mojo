@@ -47,15 +47,16 @@ def _files(mut c: Check) raises -> String:
         var s = parse(open("tests/data/dialogue/" + stem + ".ldlg", "r").read(), "dlg." + stem, flags)
         var ranges = List[FlagRange]()
         for i in range(len(s.vars)):  # each variable over a range around its starting value
-            var f = flags.find(s.vars[i])
-            var v0 = s.var_values[i]
+            var f = flags.find(s.vars[i].name)
+            var v0 = s.vars[i].value
             ranges.append(FlagRange(f, _vals(0, v0, v0 + 20) if v0 != 0 else _vals(0, 1)))
         var names = List[String]()
         for _ in range(len(s.graph.nodes)):
             names.append(String())
-        for i in range(len(s.sections)):
-            names[s.section_node[i]] = s.sections[i]
-        var w = walk_dialogue(s.graph, flags, s.section_node, ranges)
+        for sec in s.sections:
+            if case .some(node) = sec.node:
+                names[node] = sec.name
+        var w = walk_dialogue(s.graph, flags, s.starts(), ranges)
         var t = coverage_text(stem + ".ldlg", w, names)
         print("narrative_walk:", t)
         all += t + "\n"

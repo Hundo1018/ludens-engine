@@ -420,8 +420,7 @@ def _rows(text: String, file: String, header: String, mut errors: List[String]) 
                 continue
             errors.append(_loc(file, i + 1, "the first row must be the header `" + header + "`, got `" + line + "`"))
             out.append([String("0"), String(), String()])
-        var eq = line.find("=").or_else(-1)
-        if eq < 0:
+        guard case .some(eq) = line.find("=") else:
             errors.append(_loc(file, i + 1, "expected `path = value`, got `" + line + "`"))
             continue
         var key = String(line[byte=:eq].strip())
@@ -855,7 +854,7 @@ def check_refs(tables: List[Table], mut errors: List[String]) raises:
 
 def _asset_id(ref_text: String) -> String:
     """`@<id>:<name>` -> `@<id>`."""
-    var c = ref_text.find(":").or_else(-1)
+    var c = ref_text.find(":").or_else(0)
     if c > 0:
         return String(ref_text[byte=:c])
     return ref_text

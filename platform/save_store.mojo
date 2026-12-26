@@ -300,7 +300,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         """The name of file `i` of the metadata (what 1) or the thumbnail (what 2) of `key`."""
         return key + (String(".m") if what == .meta else String(".t")) + String(i)
 
-    def _begin_load(mut self, key: String, current_version: Int, what: SavePart = .slot) -> Int:
+    def _begin_load(mut self, key: String, current_version: Int, what: SavePart = .slot) -> Optional[Int]:
         var id = self._next_op
         self._next_op += 1
         var op = _Op(id, key, True)
@@ -310,25 +310,25 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
             var name = self._file(key, i) if what == .slot else self._side(key, what, i)
             if self.cloud.read_request(id * _IDS_PER_OP + 2 * what.code() + i, name) != REQ_QUEUED:
                 self.last_error = String("storage refused the read of ") + name
-                return -1
+                return None
         self._ops.append(op^)
         return id
 
-    def _begin_save(mut self, key: String, version: Int, payload: List[UInt8]) -> Int:
+    def _begin_save(mut self, key: String, version: Int, payload: List[UInt8]) -> Optional[Int]:
         var no_meta = SlotMeta()
         return self._begin_save(key, version, payload, no_meta, List[UInt8](), 0, 0)
 
-    def _begin_save(mut self, key: String, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8], tw: Int, th: Int) -> Int:
+    def _begin_save(mut self, key: String, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8], tw: Int, th: Int) -> Optional[Int]:
         if version < 1 or version > 0x7FFFFFFF:
             self.last_error = String("save version must be 1 or more")
-            return -1
+            return None
         if len(payload) > self.max_payload:
             self.last_error = String("payload of ") + String(len(payload)) + String(" bytes is over the limit of ") + String(self.max_payload)
-            return -1
+            return None
         var s = self._slot(key)
         if not self._slots[s].known:
             self.last_error = String("slot ") + key + String(" has not been loaded: a save could overwrite a file this build has not looked at (a newer build's save, or the only valid copy)")
-            return -1
+            return None
         var meta_bytes = List[UInt8]()
         var thumb_bytes = List[UInt8]()
         if meta.present:
@@ -342,7 +342,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
                     thumb_bytes = encode_thumb(thumb, tw, th)
                 except e:
                     self.last_error = String(e)
-                    return -1
+                    return None
                 m.thumb_w = tw
                 m.thumb_h = th
                 m.thumb_hash = thumb_hash(thumb_bytes)
@@ -373,7 +373,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         if accepted != REQ_QUEUED:
             self.last_error = String("storage refused the write of ") + self._file(key, op.write_target)
             self._slots[s].known = False
-            return -1
+            return None
         self._slots[s].repair_both = False
         self._slots[s].generation = op.write_generation
         self._slots[s].target = 1 - op.write_target
@@ -386,59 +386,59 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         self._slots = List[_Slot]()
         self._ops = List[_Op]()
 
-    def begin_load(mut self, slot: String, current_version: Int) -> Int:
+    def begin_load(mut self, slot: String, current_version: Int) -> Optional[Int]:
         """Read run slot `slot` (two files). `current_version` is this build's payload version."""
         if not valid_slot_name(slot):
             self.last_error = String("invalid slot name `") + slot + String("`: 1 to 32 of A-Z a-z 0-9 - _")
-            return -1
+            return None
         return self._begin_load(String("run/") + slot, current_version)
 
-    def save(mut self, slot: String, version: Int, payload: List[UInt8]) -> Int:
+    def save(mut self, slot: String, version: Int, payload: List[UInt8]) -> Optional[Int]:
         """Write run slot `slot`. The slot must have been loaded in this session (a missing slot counts: the load says NOT_FOUND)."""
         if not valid_slot_name(slot):
             self.last_error = String("invalid slot name `") + slot + String("`")
-            return -1
+            return None
         return self._begin_save(String("run/") + slot, version, payload)
 
-    def autosave(mut self, version: Int, payload: List[UInt8]) -> Int:
+    def autosave(mut self, version: Int, payload: List[UInt8]) -> Optional[Int]:
         """Write the AUTOSAVE_SLOT run slot. Call it at a safe point: between ticks, never inside one."""
         return self._begin_save(String("run/") + String(AUTOSAVE_SLOT), version, payload)
 
-    def save_with_meta(mut self, slot: String, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8] = List[UInt8](), thumb_w: Int = 0, thumb_h: Int = 0) -> Int:
+    def save_with_meta(mut self, slot: String, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8] = List[UInt8](), thumb_w: Int = 0, thumb_h: Int = 0) -> Optional[Int]:
         """`save`, plus the slot's metadata (`meta.present` must be True; its generation and thumbnail fields are filled in
         here) and, when `thumb` is not empty, a `thumb_w` x `thumb_h` RGBA thumbnail. One event when every file is written."""
         if not valid_slot_name(slot):
             self.last_error = String("invalid slot name `") + slot + String("`")
-            return -1
+            return None
         return self._begin_save(String("run/") + slot, version, payload, meta, thumb, thumb_w, thumb_h)
 
-    def autosave_with_meta(mut self, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8] = List[UInt8](), thumb_w: Int = 0, thumb_h: Int = 0) -> Int:
+    def autosave_with_meta(mut self, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8] = List[UInt8](), thumb_w: Int = 0, thumb_h: Int = 0) -> Optional[Int]:
         return self._begin_save(String("run/") + String(AUTOSAVE_SLOT), version, payload, meta, thumb, thumb_w, thumb_h)
 
-    def begin_load_meta(mut self, slot: String) -> Int:
+    def begin_load_meta(mut self, slot: String) -> Optional[Int]:
         """Read only the metadata of run slot `slot` (two small files, no save and no pixels). The event has `what`
         SavePart.meta, status SaveStatus.ok with `meta` set, or SaveStatus.not_found with an empty `meta` (no metadata: an older
         build's save, a `save` without it, or no save). It does not count as a load: `save` still needs `begin_load`."""
         if not valid_slot_name(slot):
             self.last_error = String("invalid slot name `") + slot + String("`")
-            return -1
+            return None
         return self._begin_load(String("run/") + slot, 0, .meta)
 
-    def begin_load_thumbnail(mut self, slot: String, meta: SlotMeta) -> Int:
+    def begin_load_thumbnail(mut self, slot: String, meta: SlotMeta) -> Optional[Int]:
         """Read the thumbnail that `meta` (from `begin_load_meta`) names. The event's `payload` is `meta.thumb_w` x
         `meta.thumb_h` RGBA, or empty with SaveStatus.not_found when there is none or it belongs to another write."""
         if not valid_slot_name(slot):
             self.last_error = String("invalid slot name `") + slot + String("`")
-            return -1
+            return None
         var id = self._begin_load(String("run/") + slot, 0, .thumb)
-        if id > 0:
+        if id:
             self._ops[len(self._ops) - 1].meta = meta.copy()
         return id
 
-    def begin_load_profile(mut self, current_version: Int) -> Int:
+    def begin_load_profile(mut self, current_version: Int) -> Optional[Int]:
         return self._begin_load(String("profile"), current_version)
 
-    def save_profile(mut self, version: Int, payload: List[UInt8]) -> Int:
+    def save_profile(mut self, version: Int, payload: List[UInt8]) -> Optional[Int]:
         """Settings and progress that outlive a run. A separate slot, so deleting or corrupting a run save leaves it alone."""
         return self._begin_save(String("profile"), version, payload)
 

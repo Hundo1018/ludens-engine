@@ -115,11 +115,7 @@ def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
     var flags = Flags()
     try:
         var script = parse_dialogue(ed.dialogue_text, "dlg", flags)
-        var starts = List[Int]()
-        for s in script.section_node:
-            if s >= 0:
-                starts.append(s)
-        var issues = check_dialogue(script.graph, flags, starts, List[Int](), List[String](), script.vars)
+        var issues = check_dialogue(script.graph, flags, script.starts(), List[Int](), List[String](), script.var_names())
         for d in issues:
             var sev: Severity
             var what: String
@@ -156,27 +152,22 @@ def _graph_issues(ed: Editor, mut out: List[SceneIssue]):
 def table_reason(msg: String) -> String:
     """`ludens check`'s message as the pages say it: without its `file:line: table.entry.field: ` prefix (the row already
     names the cell) and in the pages' language. A message this does not know stays as it is."""
-    var at = msg.rfind(": ").or_else(-1)
-    if "is not one of: " in msg:  # the list of names follows a colon of its own
-        at = String(msg[byte = : msg.find("is not one of: ").or_else(-1)]).rfind(": ").or_else(-1)
-    var m = String(msg[byte = at + 2 :]) if at >= 0 else msg
+    # the list of names after `is not one of: ` follows a colon of its own
+    var at = String(msg[byte = : msg.find("is not one of: ").or_else(msg.byte_length())]).rfind(": ")
+    var m = String(msg[byte = at.value() + 2 :]) if at else msg
     var ends = [" is above the maximum ", " is below the minimum ", " is not one of: "]
     var says = [" 超過上限 ", " 低於下限 ", " 不在可選的值裡："]
     for i in range(3):
-        var k = m.find(ends[i]).or_else(-1)
-        if k >= 0:
+        if case .some(k) = m.find(ends[i]):
             return String(m[byte=:k]).replace("`", "") + says[i] + String(m[byte = k + ends[i].byte_length() :])
     var tails = [" is not a whole number", " is not a number", " is not a boolean (true or false)", " is not a string: it needs double quotes"]
     var tail_says = [" 不是整數", " 不是數字", " 不是 true 或 false", " 不是文字，要加雙引號"]
     for i in range(4):
-        var k = m.find(tails[i]).or_else(-1)
-        if k >= 0:
+        if case .some(k) = m.find(tails[i]):
             return String(m[byte=:k]).replace("`", "") + tail_says[i]
-    var k = m.find(" is not an entry of table ").or_else(-1)
-    if k >= 0:
+    if case .some(k) = m.find(" is not an entry of table "):
         var rest = String(m[byte = k + 26 :])
-        var end = rest.find(" (").or_else(-1)
-        return "資料表 " + String(rest[byte = : end if end >= 0 else rest.byte_length()]).replace("`", "") + " 沒有 " + String(m[byte=:k]).replace("`", "")
+        return "資料表 " + String(rest[byte = : rest.find(" (").or_else(rest.byte_length())]).replace("`", "") + " 沒有 " + String(m[byte=:k]).replace("`", "")
     if "not optional" in m:
         return "不可空白"
     return m
@@ -287,7 +278,7 @@ def group_issues(issues: List[SceneIssue]) -> List[SceneIssue]:
                 field = f.copy()
             var t = out[i].text
             var cell = String(t[byte = : t.find("." + field)])
-            var name = String(cell[byte = : cell.rfind(" ").or_else(-1)])
+            var name = String(cell[byte = : cell.rfind(" ").or_else(cell.byte_length())])
             var p = _problem(t)
             out[i].text = String(name) + " 的 " + field + " 有 " + String(counts[i]) + " 格" + String(p.strip())
     return out^
@@ -295,6 +286,5 @@ def group_issues(issues: List[SceneIssue]) -> List[SceneIssue]:
 
 def _problem(text: String) -> String:
     """「超過上限 100」 of 「資料表 weapons w001.damage：250 超過上限 100」: the reason without the value."""
-    var r = String(text[byte = text.find("：").or_else(-1) + 3 :]) if "：" in text else text
-    var at = r.find(" ").or_else(-1)
-    return String(r[byte=at:]) if at >= 0 else r
+    var r = String(text[byte = text.find("：").value() + 3 :]) if "：" in text else text
+    return String(r[byte = r.find(" ").or_else(0) :])

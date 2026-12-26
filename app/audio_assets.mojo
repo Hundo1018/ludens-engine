@@ -53,8 +53,7 @@ def parse_music(text: String) raises -> List[TrackSpec]:
     var lines = text.split("\n")
     for n in range(len(lines)):
         var raw = String(lines[n])
-        var hash = raw.find("#").or_else(-1)
-        var body = String(raw[byte = 0 : hash]) if hash >= 0 else raw
+        var body = String(raw[byte = : raw.find("#").or_else(raw.byte_length())])
         var toks = List[String]()
         for t in body.split():
             toks.append(String(t))

@@ -70,9 +70,9 @@ def test_parse(mut c: Check) raises:
     c.ok(s.text_of(g.nodes[2].line) == "A [em]fine[/em] choice.", "markup stays in the source text")
     c.ok(g.nodes[4].count == 0, "the last line of a section ends")
     var war_ctx = String()
-    for i in range(len(s.keys)):
-        if s.keys[i] == "dlg.shop.war.2":
-            war_ctx = s.contexts[i]
+    for i in range(len(s.texts)):
+        if s.texts[i].key == "dlg.shop.war.2":
+            war_ctx = s.texts[i].context
     c.ok(war_ctx == "speaker merchant, section war", "a context for translators: " + war_ctx)
 
 

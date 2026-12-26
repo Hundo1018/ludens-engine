@@ -82,12 +82,18 @@ def _int(text: String, what: String) raises -> Int:
     return v
 
 
+@fieldwise_init
+struct CaptionString(Copyable, Movable):
+    """One `text <locale> <key> <string>` row."""
+    var locale: Int  # index into Captions.locales
+    var key: String
+    var text: String
+
+
 struct Captions(Movable):
     var rows: List[CaptionRow]
     var locales: List[String]  # tags in order of first appearance
-    var str_locale: List[Int]  # the strings: locale index, key, text
-    var str_key: List[String]
-    var str_text: List[String]
+    var strings: List[CaptionString]
     var locale: Int
     var active: List[CaptionLine]
     var shown_total: Int  # captions raised since the start, for a test or a log
@@ -95,9 +101,7 @@ struct Captions(Movable):
     def __init__(out self):
         self.rows = List[CaptionRow]()
         self.locales = List[String]()
-        self.str_locale = List[Int]()
-        self.str_key = List[String]()
-        self.str_text = List[String]()
+        self.strings = List[CaptionString]()
         self.locale = 0
         self.active = List[CaptionLine]()
         self.shown_total = 0
@@ -106,18 +110,12 @@ struct Captions(Movable):
         """Parse a track; replaces the rows. Raises with the line number for a row it cannot read; the old rows stay."""
         var rows = List[CaptionRow]()
         var locales = List[String]()
-        var str_locale = List[Int]()
-        var str_key = List[String]()
-        var str_text = List[String]()
+        var strings = List[CaptionString]()
         var seen_header = False
         var n = 0
         for raw in text.split("\n"):
             n += 1
-            var line = String(raw)
-            var hash = line.find("#").or_else(-1)
-            if hash >= 0:
-                var head = String(line[byte=:hash])
-                line = head^
+            var line = String(raw[byte = : raw.find("#").or_else(raw.byte_length())])
             var words = List[String]()
             for w in line.split():
                 words.append(String(w))
@@ -132,20 +130,17 @@ struct Captions(Movable):
                 if words[0] == "text":
                     if len(words) < 4:
                         raise Error("expected `text <locale> <key> <string>`")
-                    var li = -1
-                    for j in range(len(locales)):
-                        if locales[j] == words[1]:
+                    var li = len(locales)
+                    for j, tag in enumerate(locales):
+                        if tag == words[1]:
                             li = j
-                    if li < 0:
-                        li = len(locales)
+                    if li == len(locales):
                         locales.append(words[1])
-                    for j in range(len(str_key)):
-                        if str_locale[j] == li and str_key[j] == words[2]:
+                    for s in strings:
+                        if s.locale == li and s.key == words[2]:
                             raise Error("a second string for `" + words[2] + "` in " + words[1])
                     var at = line.find(words[2], line.find(words[1]).value() + words[1].byte_length()).value() + words[2].byte_length()
-                    str_locale.append(li)
-                    str_key.append(words[2])
-                    str_text.append(String(String(line[byte=at:]).strip()))
+                    strings.append(CaptionString(li, words[2], String(String(line[byte=at:]).strip())))
                     continue
                 if words[0] != "caption" or len(words) < 3:
                     raise Error("expected `caption <event> duration=<ms> text=<key> [speaker=<key>]`")
@@ -153,8 +148,7 @@ struct Captions(Movable):
                 var key = String()
                 var speaker = String()
                 for i in range(2, len(words)):
-                    var eq = words[i].find("=").or_else(-1)
-                    if eq < 0:
+                    guard case .some(eq) = words[i].find("=") else:
                         raise Error("`" + words[i] + "` is not key=value")
                     var k = String(words[i][byte=:eq])
                     var v = String(words[i][byte = eq + 1 :])
@@ -180,9 +174,7 @@ struct Captions(Movable):
             raise Error("empty caption track: expected `ludens-captions 1`")
         self.rows = rows^
         self.locales = locales^
-        self.str_locale = str_locale^
-        self.str_key = str_key^
-        self.str_text = str_text^
+        self.strings = strings^
         if self.locale >= len(self.locales):
             self.locale = 0
 
@@ -202,9 +194,9 @@ struct Captions(Movable):
         """The string of a key in the current locale, else in the first locale, else the key."""
         for pass_ in range(2):
             var want = self.locale if pass_ == 0 else 0
-            for i in range(len(self.str_key)):
-                if self.str_locale[i] == want and self.str_key[i] == key:
-                    return self.str_text[i]
+            for s in self.strings:
+                if s.locale == want and s.key == key:
+                    return s.text
         return key
 
     def trigger(mut self, event: String) -> Bool:

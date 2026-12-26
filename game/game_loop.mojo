@@ -334,18 +334,19 @@ struct InputLatch(Copyable, Movable):
         var look_x = List[Float64]()
         var look_y = List[Float64]()
         for a in input.actions:
-            var j = old.index(a.name).or_else(-1)  # the same action in the previous frame (maps can change between frames)
-            var wp = j >= 0 and self.pressed[j]
-            var wr = j >= 0 and self.released[j]
-            var wms = self.press_ms[j] if j >= 0 else -1.0
+            var was = old.index(a.name)  # the same action in the previous frame (maps can change between frames)
+            var j = was.or_else(0)
+            var wp = was and self.pressed[j]
+            var wr = was and self.released[j]
+            var wms = self.press_ms[j] if was else -1.0
             if a.pressed and not wp:
                 wms = a.press_ms
             pressed.append(wp or a.pressed)
             released.append(wr or a.released)
             press_ms.append(wms)
-            presses.append((self.presses[j] if j >= 0 else 0) + (1 if a.pressed else 0))
-            var lx = self.look_x[j] if j >= 0 else 0.0
-            var ly = self.look_y[j] if j >= 0 else 0.0
+            presses.append((self.presses[j] if was else 0) + (1 if a.pressed else 0))
+            var lx = self.look_x[j] if was else 0.0
+            var ly = self.look_y[j] if was else 0.0
             if a.kind == ActionKind.look:
                 lx += a.x
                 ly += a.y
