@@ -8,7 +8,7 @@ shader from the two end points (vertex pulling, as the particle pass does).
 
 What it shares with the particle pass (#121): the camera header (gpu_mesh.cam_floats), the blend pipelines
 (gpu_blend.pulled_pipeline with BlendMode.alpha / BlendMode.add, depth tested, not written), the split into a sorted
-alpha draw followed by an unsorted additive draw, and on the CPU side `curve_at`, `color3` and `merge_order`
+alpha draw followed by an unsorted additive draw, and on the CPU side `curve_at`, `color3` and `far_to_near`
 (game/particles.mojo). A separate pass because a particle is one point and a segment is two.
 
 Strip edge: at each end the strip is offset by +-width/2 along normalize(cross(tangent, eye - p)) (facing the camera) or

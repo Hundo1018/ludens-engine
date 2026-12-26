@@ -13,12 +13,12 @@ values have the same size and colour.
 [tangent A, flat] [pB, wB] [colour B] [tangent B, flat]. The tangent at a point is the direction from the previous point to
 the next (one-sided at the ends), so two segments that meet at a point turn the strip's edge by the same vector and
 the strip has no gap at the joint. Alpha-blended segments of all trails are sorted far to near along the camera's
-forward axis (particles' `merge_order`, ties by index), additive ones follow in trail order.
+forward axis (particles' `far_to_near`, ties by index), additive ones follow in trail order.
 
 Determinism: + - * / and sqrt on Float64 only; the same calls give the same bytes (`app/tier2_parity.mojo` compares
 native and wasm64)."""
 from std.math import sqrt
-from game.particles import curve_at, color3, merge_order
+from game.particles import curve_at, color3, far_to_near
 from game.sprites import Blend
 
 comptime TRAIL_SEGMENT_FLOATS = 24
@@ -189,10 +189,8 @@ struct TrailSystem(Movable):
                 var mz = (tr.pz[i] + tr.pz[i + 1]) * 0.5 - cam_z
                 self.key.append(mx * fx + my * fy + mz * fz)
                 self.who.append(e * 4294967296 + i)
-        var order = List[Int](capacity=len(self.key))
-        for i in range(len(self.key)):
-            order.append(i)
-        merge_order(order, self.key)
+        var order = List[Int]()
+        far_to_near(order, self.key)
         var n_alpha = 0
         for k in range(len(order)):
             if n_alpha >= max_segments:

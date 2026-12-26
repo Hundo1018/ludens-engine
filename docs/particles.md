@@ -111,19 +111,23 @@ The disc rims fade over 10 texels: with hard rims the texture, minified about 2 
 
 ## Measured
 
-Machine: this session's container (shared CPU), Mojo 1.2.0, 2026-11-23.
+Machine: a shared cloud container (4 cores), Mojo 1.2.0, 2026-11-23, where a table does not say otherwise.
 
 CPU cost of one frame (`step` + sort + pack) for n live alpha particles, native serial against wasm64 under node
-(`pixi run -e wasm bench`, medians of 20 frames, 5 at 100 000). The packed bytes are equal on both.
+(`pixi run -e wasm bench`, medians of 20 frames, 5 at 100 000; measured 2026-12-26 with Mojo 1.3.0, both versions one
+after the other). The packed bytes are equal on both.
 
-| live particles | native ms (step + pack) | wasm64 ms (step + pack) | wasm / native |
-|---:|---:|---:|---:|
-| 1 000 | 0.10 (0.01 + 0.10) | 0.23 (0.01 + 0.22) | 2.23 |
-| 10 000 | 1.57 (0.06 + 1.51) | 2.55 (0.07 + 2.48) | 1.62 |
-| 100 000 | 31.26 (0.72 + 30.54) | 33.49 (0.73 + 32.75) | 1.07 |
+| live particles | native ms: merge sort | native ms: now | wasm64 ms: merge sort | wasm64 ms: now |
+|---:|---:|---:|---:|---:|
+| 1 000 | 0.07 | 0.03 | 0.23 | 0.13 |
+| 10 000 | 1.10 | 0.39 | 3.02 | 0.89 to 1.44 (two runs) |
+| 100 000 | 20.51 | 7.16 | 39.17 | 12.00 |
 
-At 100 000 the sort is nearly all of the pack time, and 31 ms is two frames at 60 Hz. For that many particles the next
-step is a GPU sort or an additive-only effect (additive particles skip the sort).
+`far_to_near` sorts fewer than 256 keys with a merge sort and more with a radix sort over the keys' bits (#486): at 100
+keys the merge sort took 1.9 us and the radix sort 2.4, at 300 keys 7.0 and 4.5, at 16 000 keys 1626 and 258. The
+integration of the step is not vectorised: at 16 000 particles it is 0.06 ms of the frame's 2.4 (before the radix sort),
+and SIMD would save 0.03. For many more particles the next step is a GPU sort or an additive-only effect (additive
+particles skip the sort).
 
 Whole frame on lavapipe (software Vulkan, a CPU rasteriser: `pixi run -e wasm test-particles-native`, 480 x 270, median
 of 5, draw + readback). These are not GPU times; they show that the instanced draw scales with the particle count and

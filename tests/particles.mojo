@@ -5,6 +5,7 @@
 from std.math import sqrt
 from harness.runner import Suite
 from game.particles import (
+    RADIX_FROM, Rng, far_to_near,
     ParticleSystem, ParticlesComponent, Emitter, particles_component, curve_at, lod_scale, cos_taylor, float_hash,
 )
 from game.particles_table import particles_default_table, particles_row, ParticlesRow, ParticlesBlend
@@ -283,6 +284,33 @@ def main() raises:
     var moved = List[Float32]()
     _ = po.pack(0.0, 0.0, -100.0, 0.0, 0.0, -1.0, moved, 100)  # camera looks the other way: the alpha order reverses
     s.check(float_hash(rec) != float_hash(moved), "a different camera gives different bytes (the sort order changes)")
+
+    # draw order: a merge sort below RADIX_FROM keys, a radix sort from there; both against the definition of the order
+    var draws = Rng(11)
+    for n in [0, 1, 2, RADIX_FROM - 1, RADIX_FROM, RADIX_FROM + 1, 5000]:
+        for kind in range(3):
+            var key = List[Float64]()
+            for i in range(n):
+                var k = (draws.next_f() - 0.5) * 100.0
+                if kind == 1:  # many equal keys, both zeros, infinities, the smallest and the largest numbers
+                    var special = [0.0, -0.0, 1.0, -1.0, 5e-324, -5e-324, 1.7976931348623157e308, -1.7976931348623157e308, 1.0 / Float64(0.0), -1.0 / Float64(0.0)]
+                    k = special[Int(draws.next_f() * 10.0)]
+                elif kind == 2:  # all equal
+                    k = 3.25
+                key.append(k)
+            var order: List[Int] = [7, 7, 7]  # what it held before does not matter
+            far_to_near(order, key)
+            var ok = len(order) == n
+            var seen = List[Bool](length=n, fill=False)
+            for i in range(min(n, len(order))):
+                seen[order[i]] = True
+                if i > 0:
+                    var a = order[i - 1]
+                    var b = order[i]
+                    ok = ok and (key[a] > key[b] or (key[a] == key[b] and a < b))
+            for i in range(n):
+                ok = ok and seen[i]
+            s.check(ok, String(t"far_to_near of {n} keys, kind {kind}: every index once, far first, equal keys by index"))
 
     # scene component
     var comp = particles_component("particles.rate = 30\nparticles.size_curve.0 = 0.2\nparticles.seed = 42\nparticles.cone_deg = 10\nparticles.blend = add\n")
