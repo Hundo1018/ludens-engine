@@ -60,6 +60,7 @@ from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
 
 from game.narrative_cond import Cmp
+from game.sheet_vocab import ACTIONS, CONDITIONS, action, condition, word_list
 
 comptime MAX_SPAWNS = 1000  # per sheet; further spawns are dropped and counted in `spawn_cut`
 comptime MAX_PENDING_SOUNDS = 64  # cues not yet taken by the host; further ones are dropped and counted in `sound_cut`
@@ -105,17 +106,23 @@ struct Event(Copyable, Movable):
 
 
 @fieldwise_init
+struct Transition(Copyable, Movable):
+    """One `go <from> <to> when <condition>` line; the states are indices into `Machine.states`."""
+    var src: Int
+    var dst: Int
+    var cond: Cond
+    var line: Int  # sheet line (1-based)
+
+
+@fieldwise_init
 struct Machine(Copyable, Movable):
     """A state machine of a sheet: flat states, transitions `go <from> <to> when <condition>` tried in order."""
     var name: String
     var states: List[String]
-    var t_from: List[Int]
-    var t_to: List[Int]
-    var t_cond: List[Cond]
-    var t_line: List[Int]  # sheet line of each transition (1-based)
+    var transitions: List[Transition]  # tried in this order
     var current: Int  # index into states
     var changed_tick: Int  # the tick of the latest transition or `enter`, -1 = none yet
-    var last_go: Optional[Int]  # the transition taken in the latest tick that took one
+    var last_go: Optional[Int]  # index into transitions: the one taken in the latest tick that took one
 
     def state_index(self, name: String) -> Optional[Int]:
         for i in range(len(self.states)):
@@ -154,6 +161,10 @@ def _int(t: String, what: String) raises -> Int:
         return Int(t)
     except:
         raise Error(what + " must be a whole number, got `" + t + "`")
+
+
+def _point(w: List[String], at: Int) raises -> Vec3:
+    return Vec3(_num(w[at], "x"), _num(w[at + 1], "y"), _num(w[at + 2], "z"), 0)
 
 
 def _words(line: String) -> List[String]:
@@ -215,13 +226,7 @@ struct Sheet(Copyable, Movable):
         var lines = text.split("\n")
         for ln in range(len(lines)):
             var raw = String(lines[ln])
-            var hash_at = raw.find("#").or_else(-1)
-            var w: List[String]
-            if hash_at >= 0:
-                var head = String(raw[byte=0:hash_at])
-                w = _words(head)
-            else:
-                w = _words(raw)
+            var w = _words(String(raw[byte = : raw.find("#").or_else(raw.byte_length())]))
             if len(w) == 0:
                 continue
             var at = "line " + String(ln + 1) + ": "
@@ -259,7 +264,7 @@ struct Sheet(Copyable, Movable):
                     for m in s.machines:
                         if m.name == w[1]:
                             raise Error("machine " + w[1] + " is defined twice")
-                    s.machines.append(Machine(w[1], List[String](), List[Int](), List[Int](), List[Cond](), List[Int](), 0, -1, None))
+                    s.machines.append(Machine(w[1], List[String](), List[Transition](), 0, -1, None))
                     mcur = len(s.machines) - 1
                     cur = -1
                 elif w[0] == "state":
@@ -287,10 +292,7 @@ struct Sheet(Copyable, Movable):
                     for k in range(4, len(w)):
                         cw.append(w[k])
                     var c = s._cond(cw, ln + 1)
-                    s.machines[mcur].t_from.append(fi)
-                    s.machines[mcur].t_to.append(ti)
-                    s.machines[mcur].t_cond.append(c^)
-                    s.machines[mcur].t_line.append(ln + 1)
+                    s.machines[mcur].transitions.append(Transition(fi, ti, c^, ln + 1))
                 elif w[0] == "when" or w[0] == "do":
                     if cur < 0:
                         raise Error("`" + w[0] + "` before any `event`" if mcur < 0 else "`" + w[0] + "` inside a machine (a machine has `state` and `go` lines)")
@@ -319,113 +321,89 @@ struct Sheet(Copyable, Movable):
         return s^
 
     def _cond(mut self, w: List[String], line: Int) raises -> Cond:
-        var k = w[1]
-        if k == "tick_mod":
-            if len(w) != 3:
-                raise Error("tick_mod needs one number")
-            var n = _int(w[2], "divisor")
-            if n < 1:
-                raise Error("tick_mod divisor must be >= 1")
-            return Cond.tick_mod(n)
-        if k == "var":
-            if len(w) != 5:
-                raise Error("var needs <name> <op> <number>")
-            guard case .some(op) = Cmp.parse(w[3]) else:
-                raise Error("unknown comparison `" + w[3] + "`")
-            var value = _int(w[4], "value")
-            return Cond.compare(self._slot(w[2]), op, value)
-        if k == "exists":
-            if len(w) != 3:
-                raise Error("exists needs a body handle")
-            return Cond.exists(Int64(_int(w[2], "handle")))
-        if k == "below":
-            if len(w) != 4:
-                raise Error("below needs <handle> <y>")
-            return Cond.below(Int64(_int(w[2], "handle")), _num(w[3], "y"))
-        if k == "on":
-            if len(w) != 3:
-                raise Error("on needs a signal name")
-            return Cond.on(w[2])
-        if k == "key" or k == "pressed":
-            if len(w) != 3:
-                raise Error(k + " needs an input name")
-            return Cond.key(w[2], k == "pressed")
-        if k == "touching":
-            if len(w) != 4:
-                raise Error("touching needs two body handles")
-            var a = _int(w[2], "handle")
-            var b = _int(w[3], "handle")
-            if a == b:
-                raise Error("touching needs two different bodies")
-            return Cond.touching(Int64(a), Int64(b))
-        if k == "in":
-            if len(w) != 4:
-                raise Error("in needs <machine> <state>")
-            return Cond.in_state(self._ref(w[2], w[3], line))
-        raise Error("unknown condition `" + k + "` (tick_mod, var, exists, below, on, key, pressed, touching, in)")
+        guard case .some(word) = condition(w[1]) else:
+            raise Error("unknown condition `" + w[1] + "` (" + word_list(materialize[CONDITIONS]()) + ")")
+        if len(w) != word.args() + 2:
+            raise Error(String(word.word) + " needs " + String(word.needs))
+        match word.kind:
+            case .tick_mod:
+                var n = _int(w[2], "divisor")
+                if n < 1:
+                    raise Error("tick_mod divisor must be >= 1")
+                return Cond.tick_mod(n)
+            case .compare:
+                guard case .some(op) = Cmp.parse(w[3]) else:
+                    raise Error("unknown comparison `" + w[3] + "`")
+                var value = _int(w[4], "value")
+                return Cond.compare(self._slot(w[2]), op, value)
+            case .exists:
+                return Cond.exists(Int64(_int(w[2], "handle")))
+            case .below:
+                return Cond.below(Int64(_int(w[2], "handle")), _num(w[3], "y"))
+            case .on:
+                return Cond.on(w[2])
+            case .key:
+                return Cond.key(w[2], False)
+            case .pressed:
+                return Cond.key(w[2], True)
+            case .touching:
+                var a = _int(w[2], "handle")
+                var b = _int(w[3], "handle")
+                if a == b:
+                    raise Error("touching needs two different bodies")
+                return Cond.touching(Int64(a), Int64(b))
+            case .in_state:
+                return Cond.in_state(self._ref(w[2], w[3], line))
 
     def _act(mut self, w: List[String], line: Int) raises -> Act:
-        var k = w[1]
-        if k == "add" or k == "set":
-            if len(w) != 4:
-                raise Error(k + " needs <name> <number>")
-            var value = _int(w[3], "value")
-            var slot = self._slot(w[2])
-            return Act.add(slot, value) if k == "add" else Act.assign(slot, value)
-        if k == "velocity" or k == "impulse":
-            if len(w) != 6:
-                raise Error(k + " needs <handle> <x> <y> <z>")
-            var body = Int64(_int(w[2], "handle"))
-            var v = Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0)
-            return Act.velocity(body, v) if k == "velocity" else Act.impulse(body, v)
-        if k == "remove":
-            if len(w) != 3:
-                raise Error("remove needs a body handle")
-            return Act.remove(Int64(_int(w[2], "handle")))
-        if k == "emit":
-            if len(w) != 3:
-                raise Error("emit needs a signal name")
-            return Act.emit(w[2])
-        if k == "spawn_box":
-            if len(w) != 10:
-                raise Error("spawn_box needs <var> <x> <y> <z> <hx> <hy> <hz> <mass>")
-            var hx = _num(w[6], "hx")
-            var hy = _num(w[7], "hy")
-            var hz = _num(w[8], "hz")
-            var m = _num(w[9], "mass")
-            if not (hx > 0 and hy > 0 and hz > 0) or not (m > 0):
-                raise Error("spawn_box: half extents and mass must be > 0")
-            var at = Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0)
-            return Act.spawn_box(self._slot(w[2]), at, Vec3(hx, hy, hz, 0), m)
-        if k == "spawn_sphere":
-            if len(w) != 8:
-                raise Error("spawn_sphere needs <var> <x> <y> <z> <radius> <mass>")
-            var r = _num(w[6], "radius")
-            var m = _num(w[7], "mass")
-            if not (r > 0) or not (m > 0):
-                raise Error("spawn_sphere: radius and mass must be > 0")
-            var at = Vec3(_num(w[3], "x"), _num(w[4], "y"), _num(w[5], "z"), 0)
-            return Act.spawn_sphere(self._slot(w[2]), at, r, m)
-        if k == "sound":
-            if len(w) != 3:
-                raise Error("sound needs a cue number")
-            var cue = _int(w[2], "cue")
-            if cue < 0:
-                raise Error("sound: the cue number must be >= 0")
-            return Act.sound(cue)
-        if k == "scene":
-            if len(w) != 3:
-                raise Error("scene needs a scene name")
-            for b in w[2].as_bytes():
-                var ok = (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 or b == 45
-                if not ok:
-                    raise Error("scene: the name `" + w[2] + "` may only have letters, digits, `_` and `-`")
-            return Act.scene(w[2])
-        if k == "enter":
-            if len(w) != 4:
-                raise Error("enter needs <machine> <state>")
-            return Act.enter(self._ref(w[2], w[3], line))
-        raise Error("unknown action `" + k + "` (add, set, velocity, impulse, remove, emit, spawn_box, spawn_sphere, sound, scene, enter)")
+        guard case .some(word) = action(w[1]) else:
+            raise Error("unknown action `" + w[1] + "` (" + word_list(materialize[ACTIONS]()) + ")")
+        if len(w) != word.args() + 2:
+            raise Error(String(word.word) + " needs " + String(word.needs))
+        match word.kind:
+            case .add:
+                var amount = _int(w[3], "value")
+                return Act.add(self._slot(w[2]), amount)
+            case .assign:
+                var value = _int(w[3], "value")
+                return Act.assign(self._slot(w[2]), value)
+            case .velocity:
+                return Act.velocity(Int64(_int(w[2], "handle")), _point(w, 3))
+            case .impulse:
+                return Act.impulse(Int64(_int(w[2], "handle")), _point(w, 3))
+            case .remove:
+                return Act.remove(Int64(_int(w[2], "handle")))
+            case .emit:
+                return Act.emit(w[2])
+            case .spawn_box:
+                var hx = _num(w[6], "hx")
+                var hy = _num(w[7], "hy")
+                var hz = _num(w[8], "hz")
+                var m = _num(w[9], "mass")
+                if not (hx > 0 and hy > 0 and hz > 0) or not (m > 0):
+                    raise Error("spawn_box: half extents and mass must be > 0")
+                var at = _point(w, 3)
+                return Act.spawn_box(self._slot(w[2]), at, Vec3(hx, hy, hz, 0), m)
+            case .spawn_sphere:
+                var r = _num(w[6], "radius")
+                var m = _num(w[7], "mass")
+                if not (r > 0) or not (m > 0):
+                    raise Error("spawn_sphere: radius and mass must be > 0")
+                var at = _point(w, 3)
+                return Act.spawn_sphere(self._slot(w[2]), at, r, m)
+            case .sound:
+                var cue = _int(w[2], "cue")
+                if cue < 0:
+                    raise Error("sound: the cue number must be >= 0")
+                return Act.sound(cue)
+            case .scene:
+                for b in w[2].as_bytes():
+                    var ok = (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 or b == 45
+                    if not ok:
+                        raise Error("scene: the name `" + w[2] + "` may only have letters, digits, `_` and `-`")
+                return Act.scene(w[2])
+            case .enter:
+                return Act.enter(self._ref(w[2], w[3], line))
 
     # ------------------------------------------------------------ running
 
@@ -488,7 +466,7 @@ struct Sheet(Copyable, Movable):
             if m.changed_tick != self.tick - 1:
                 continue
             if case .some(t) = m.last_go:
-                if m.t_line[t] == line:
+                if m.transitions[t].line == line:
                     return True
         return False
 
@@ -619,11 +597,11 @@ struct Sheet(Copyable, Movable):
                             self.machines[mi].last_go = None
         for m in range(len(self.machines)):
             var cur = self.machines[m].current
-            for t in range(len(self.machines[m].t_from)):
-                if self.machines[m].t_from[t] != cur:
+            for t in range(len(self.machines[m].transitions)):
+                if self.machines[m].transitions[t].src != cur:
                     continue
-                if self._holds(self.machines[m].t_cond[t], world):
-                    self.machines[m].current = self.machines[m].t_to[t]
+                if self._holds(self.machines[m].transitions[t].cond, world):
+                    self.machines[m].current = self.machines[m].transitions[t].dst
                     self.machines[m].changed_tick = self.tick
                     self.machines[m].last_go = t
                     break
