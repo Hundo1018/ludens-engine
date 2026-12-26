@@ -40,14 +40,15 @@ An editor panel is HTML over the canvas, in `editor/web/`. The module draws the 
 (0.1 s measured) instead of a build (3 to 5 minutes), and the browser does the text layout, the scrolling and the clipping
 that `ui/` has to write itself. HTML now: the bars of buttons (the tools, the top row, the shapes, the panel's tabs and its
 close button), the panel's tabs (屬性, 物件, and 素材 with the page of one asset), 事件表, 對話, 資料表 with its drop
-simulation, 顯示與鎖定, 問題, 合併, 效能 and 說明, the menus and the timeline. 節點圖 and 曲線 are still drawn by the
-module with `ui/`; what moves to HTML is deleted from the module in the same pull request. A new panel is written in HTML. `ui/` stays what games draw their HUD with.
+simulation, 路徑, 節點圖, 顯示與鎖定, 問題, 合併, 效能 and 說明, the menus and the timeline: every panel. A new one is
+written in HTML. `ui/` stays what games draw their HUD with.
 
 | File | What |
 |---|---|
 | `editor/bars.mojo` | the bars as data: each button's id, name, icon, place and tone, whether it is chosen, whether it is off |
 | `editor/lists.mojo`, `editor/asset_view.mojo` | 物件 and 素材 as data: their rows, and which of them the page has; one asset's page |
 | `editor/sheet_page.mojo`, `editor/line_ids.mojo` | 事件表, 狀態機 and 對話 as data, and a number for each line that it keeps while others come and go |
+| `editor/curve_page.mojo`, `editor/graph_page.mojo` | 路徑 and 節點圖 as data |
 | `editor/table_page.mojo` | 資料表 as data: the open tables, the grid of one, one cell; the rows a search, a sort and 問題 leave |
 | `editor/drop_page.mojo` | 模擬掉落 of a cell as data, and one of its runs drop by drop |
 | `editor/side_pages.mojo` | 顯示與鎖定, 問題, 合併 and 說明 as data (效能: `EditorMode._heat_json`) |
@@ -57,6 +58,7 @@ module with `ui/`; what moves to HTML is deleted from the module in the same pul
 | `editor/web/sheet.mjs`, `editor/web/board.mjs` | 事件表, 狀態機 and 對話; a machine's states and transitions as a picture |
 | `editor/web/table.mjs` | 資料表 |
 | `editor/web/sim.mjs` | 模擬掉落 and the drops of one run |
+| `editor/web/curve.mjs`, `editor/web/graph.mjs` | 路徑; 節點圖 with its cards and wires, and a node's page |
 | `editor/web/side.mjs` | 顯示與鎖定, 問題, 合併, 效能 and 說明 |
 | `editor/web/menu.mjs`, `editor/web/time.mjs` | the open menu; the timeline while playing |
 | `editor/web/rows.mjs` | a long list: the page has only the rows near those on screen |
@@ -122,16 +124,16 @@ module with `ui/`; what moves to HTML is deleted from the module in the same pul
   load, the start screen says so. A shell without a page (Android, `docs/native-shell.md`) shows the scene without the bars and
   the panel's pages: the editor is used in a browser.
 
-Corners, gaps, colours and texts follow the module's own pages (`editor/skin.mojo`; README "Editor module").
+Corners, gaps, colours and texts follow the rules at the top of `editor/web/panel.css` (README "Editor module").
 
 `scripts/editor_panel_check.mjs` plays taps recorded from the module's own versions with real touches in headless Chrome: 132
 steps over the buttons of the bars with what each one changed (`tests/data/editor_bars_taps.txt`), 116 taps in the 屬性 tab
 with the 66 lines they send (`tests/data/editor_props_taps.txt`; the scene hash after each is compared with a page that got
 only the lines), and 86 steps in 物件 and 素材 with their lines, the selection and the scene hash after each
 (`tests/data/editor_lists_taps.txt`), and 339 steps in 事件表, 狀態機 and 對話 (`tests/data/editor_sheet_taps.txt`), 137
-steps in 資料表 with its drop simulation (`tests/data/editor_tables_taps.txt`), and 103 in 顯示與鎖定, 問題, 合併, 說明 and 效能 (`tests/data/editor_pages_taps.txt`). It measures every control in 19 windows (at least 48 dp, none cut, none on another):
+steps in 資料表 with its drop simulation (`tests/data/editor_tables_taps.txt`), 103 in 顯示與鎖定, 問題, 合併, 說明 and 效能 (`tests/data/editor_pages_taps.txt`), and 111 in 路徑 and 節點圖 (`tests/data/editor_graph_taps.txt`). It measures every control in 19 windows (at least 48 dp, none cut, none on another):
 six sizes, and again with larger text, with a font of wide digits (each phone has its own), with the tools at the right,
-beside a camera cut-out and with a mouse. In each it looks at 19 states of the lists and of an asset's page, at 18 of the sheet's, at 16 of the data tables' and at 13 of the five small pages', compares names,
+beside a camera cut-out and with a mouse. In each it looks at 19 states of the lists and of an asset's page, at 18 of the sheet's, at 16 of the data tables' at 13 of the five small pages' and at 13 of 路徑 and 節點圖, compares names,
 icons, colours and the points of the two views with what the module says, and checks the shape rules (corners only on buttons
 that stand alone, no sentences). In a list of 10,007 bodies it jumps 40 times and flicks 8 times, and no row may be missing
 in any frame; in the search field it types, with an input method too, and no key may reach the module. It flicks and stops
@@ -143,7 +145,7 @@ on machines up to 1.7 times slower). It counts the cost once the browser has opt
 a frame costs 3.5 times as much. It takes 75 seconds and runs in `build-pages --check`; its first lines and those of
 `scripts/editor_panel_lists.mjs`, `scripts/editor_panel_sheets.mjs` and `scripts/editor_panel_tables.mjs` list the parts. In `tests/editor_layout.mojo` `bars_module` holds which buttons there are in
 each state and what a press on each does, and `walk_module` presses 6000 buttons and rows at random, compares each frame with
-the next, and now and then lifts a finger that rested on a row meanwhile; `tests/editor_lists.mojo` compares the rows sent
+the next; `tests/editor_lists.mojo` compares the rows sent
 with a walk over every body and asset through 4400 random changes, and `tests/editor_sheet_page.mojo` the numbers of the
 sheet's lines with where they went through 20,000 random edits.
 

@@ -318,7 +318,7 @@ def main() -> int:
         miss = root / "no_input.scene"
         core_run("cmd", str(gs), "-o", str(miss), "--", "graph_disconnect", "8.pose")
         r = core_run("check", str(miss))
-        check(r.returncode == 1 and "輸出 #8：姿勢 沒有接" in r.stderr, "graph: a missing required input names node 8 and the port")
+        check(r.returncode == 1 and "輸出：姿勢 沒有接" in r.stderr, "graph: a missing required input names the only output node, without a number, and the port")
         unk = root / "unknown.scene"
         unk.write_text(text.replace("graph.1 = graph locomotion animation", "graph.1 = graph locomotion ragdoll"))
         r = core_run("check", str(unk))

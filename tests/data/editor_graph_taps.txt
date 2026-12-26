@@ -1,0 +1,124 @@
+# What a tap on the editor's 路徑 and 節點圖 pages does. Recorded from the pages the wasm module drew itself, before the page drew
+# them (editor/web/curve.mjs, graph.mjs); scripts/editor_panel_check.mjs plays it on the page (scripts/editor_panel_graph.mjs).
+#
+#   <step> = what is different after it: values of state() and state().ui, "journal line", (the click it logs)
+#
+# One line is not as it was recorded: a tap on a point (`point`) also moved it to the middle of the finger; now it only chooses it.
+#
+# 路徑 from nothing: points added, chosen, moved, removed, undone; what is off while playing
+open
+menu 路徑 = panel true, curve_open true, (curve)
+add = undo true, curve_points 1, curve_sel 0, "curve_add 0.0 0.0 0.0 0", (curve add)
+add = curve_points 2, curve_sel 1, "curve_add 1.0 0.0 0.0 1", (curve add)
+more = "curve_move 1 1.5 0.0 0.0", (curve plus)
+axis 2 = (curve axis z)
+more = "curve_move 1 1.5 0.0 0.5", (curve plus)
+add = curve_points 3, curve_sel 2, "curve_add 2.4487 0.0 0.8162 2", (curve add)
+axis 1 = (curve axis y)
+step = (curve step)
+less = "curve_move 2 2.4487 -0.1 0.8162", (curve minus)
+step = (curve step)
+less = "curve_move 2 2.4487 -1.1 0.8162", (curve minus)
+point 0 = curve_sel 0, (curve_pick 0)
+axis 0 = (curve axis x)
+more = "curve_move 0 1.0 0.0 0.0", (curve plus)
+add = curve_points 4, curve_sel 1, "curve_add 1.25 0.0 0.25 1", (curve add)
+point 2 = curve_sel 2, (curve_pick 2)
+del = curve_points 3, "curve_delete 2", (curve delete)
+undo = redo true, curve_points 4, "undo", (rail 復原)
+redo = redo false, curve_points 3, "redo", (rail 重做)
+undo = redo true, curve_points 4, "undo", (rail 復原)
+play = playing true, "play", (rail 試玩)
+axis 2 = (curve axis z)
+step = (curve step)
+more =
+add =
+del =
+point 1 =
+stop = playing false, "stop", (rail 試玩)
+del = redo false, curve_points 3, "curve_delete 2", (curve delete)
+del = curve_points 2, curve_sel 1, "curve_delete 2", (curve delete)
+del = curve_points 1, curve_sel 0, "curve_delete 1", (curve delete)
+del = curve_points 0, curve_sel -1, "curve_delete 0", (curve delete)
+undo = redo true, curve_points 1, curve_sel 0, "undo", (rail 復原)
+close = panel false, curve_open false, (close)
+# 節點圖 from nothing: the type first, then nodes, wires, numbers and names
+open
+menu 節點圖 = panel true, graph_open true, (graph)
+rail 1 =
+main = graph_mode 4, (graph type_open)
+row 0 = undo true, graph_mode 0, "graph_type animation", (graph type animation)
+undo = undo false, redo true, "undo", (rail 復原)
+redo = undo true, redo false, "redo", (rail 重做)
+rail 1 = graph_mode 2, (graph add_open)
+rail 0 = graph_mode 0, (graph back)
+rail 1 = graph_mode 2, (graph add_open)
+row 0 = graph_mode 1, graph_nodes 1, "graph_add 0 clip", (graph add clip)
+rail 0 = graph_mode 0, (graph back)
+rail 1 = graph_mode 2, (graph add_open)
+row 0 = graph_mode 1, graph_nodes 2, "graph_add 1 clip", (graph add clip)
+rail 0 = graph_mode 0, (graph back)
+rail 1 = graph_mode 2, (graph add_open)
+row 1 = graph_mode 1, graph_nodes 3, "graph_add 2 blend2", (graph add blend2)
+part 0 = graph_mode 3, (graph input a)
+row 1 = graph_mode 1, graph_edges 1, "graph_wire 0.out 2.a", (graph wire 0.out)
+part 1 = graph_mode 3, (graph input b)
+row 2 = graph_mode 1, graph_edges 2, "graph_wire 1.out 2.b", (graph wire 1.out)
+part 2 = "graph_set 2 weight 0", (graph param set)
+more = "graph_set 2 weight 0.1", (graph param plus)
+more = "graph_set 2 weight 0.2", (graph param plus)
+less = "graph_set 2 weight 0.1", (graph param minus)
+less = "graph_set 2 weight 0.0", (graph param minus)
+less = "graph_set 2 weight -0.1", (graph param minus)
+part 0 = graph_mode 3, (graph input a)
+row 0 = graph_mode 1, graph_edges 1, "graph_disconnect 2.a", (graph wire -)
+part 0 = graph_mode 3, (graph input a)
+row 0 = graph_mode 1, (graph wire -)
+part 0 = graph_mode 3, (graph input a)
+rail 0 = graph_mode 1, (graph back)
+rail 0 = graph_mode 0, (graph back)
+type = graph_mode 4, (graph type_open)
+rail 0 = graph_mode 0, (graph back)
+problems = graph_open false, check_open true, (checks)
+menu 節點圖 = graph_open true, check_open false, (graph)
+> graph_set 0 name run = "graph_set 0 name run"
+> graph_set 1 name walk = "graph_set 1 name walk"
+> graph_add 7 output = graph_nodes 4, "graph_add 7 output"
+> graph_wire 2.out 7.pose = graph_edges 2, "graph_wire 2.out 7.pose"
+node 3 = graph_mode 1, (graph node 7)
+part 0 = graph_mode 3, (graph input pose)
+row 1 = graph_mode 1, "graph_wire 0.out 7.pose", (graph wire 0.out)
+undo = redo true, "undo", (rail 復原)
+rail 0 = graph_mode 0, (graph back)
+node 2 = graph_mode 1, (graph node 2)
+play = playing true, "play", (rail 試玩)
+part 0 =
+part 2 = (graph value weight)
+more =
+del =
+rail 0 = graph_mode 0, (graph back)
+type =
+rail 1 = (rail 暫停)
+node 0 = graph_mode 1, (graph node 0)
+stop = playing false, "stop", (rail 試玩)
+del = redo false, graph_mode 0, graph_nodes 3, "graph_remove 0", (graph remove)
+undo = redo true, graph_nodes 4, "undo", (rail 復原)
+rail 0 = panel false, graph_open false, (close)
+# blend_w has an input that need not be fed and param a number; a line takes away what is shown
+open
+> graph_type animation = undo true, "graph_type animation"
+> graph_add 0 param = graph_nodes 1, "graph_add 0 param"
+> graph_add 1 blend_w = graph_nodes 2, "graph_add 1 blend_w"
+> graph_add 2 clip = graph_nodes 3, "graph_add 2 clip"
+menu 節點圖 = panel true, graph_open true, (graph)
+node 0 = graph_mode 1, (graph node 0)
+rail 0 = graph_mode 0, (graph back)
+node 1 = graph_mode 1, (graph node 1)
+part 2 = graph_mode 3, (graph input weight)
+row 1 = graph_mode 1, graph_edges 1, "graph_wire 0.v 1.weight", (graph wire 0.v)
+part 0 = graph_mode 3, (graph input a)
+> graph_remove 1 = graph_mode 0, graph_nodes 2, graph_edges 0, "graph_remove 1"
+node 0 = graph_mode 1, (graph node 0)
+> graph_remove 0 = graph_mode 0, graph_nodes 1, "graph_remove 0"
+node 0 = graph_mode 1, (graph node 2)
+close = panel false, graph_open false, (close)

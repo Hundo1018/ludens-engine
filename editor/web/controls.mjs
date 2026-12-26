@@ -1,5 +1,17 @@
 // What the pages of the panel are made of: buttons with an icon, cells, the bar with - and +, and text fields.
 
+/** The page's name on the panel's top row, and under it a word that is read out; what it returns puts them there. */
+export const titled = (root, ui) => {
+  const el = ui.make("div", "title", root), name = ui.make("h2", "", el), note = ui.make("small", "", el);
+  note.setAttribute("role", "status");
+  return ({ rect: [x0, y0], title: [x, y, w, h], name: says }, word = "") => {
+    ui.place(el, [x - x0, y - y0, w, h]);
+    ui.setText(name, says);
+    ui.setText(note, word);
+    el.classList.toggle("noted", !!word);
+  };
+};
+
 /** `ui`: what panel.mjs gives the parts. */
 export function controls(ui) {
   const { make, button, setText } = ui;
@@ -12,6 +24,15 @@ export function controls(ui) {
     b.innerHTML = ui.svg(name);
     make("span", "", b, label);
     return b;
+  };
+  /** One of the buttons on the panel's top row; `show(page, i, label)` puts it on the page's place `i`. */
+  const headButton = (parent, cls, name, act) => {
+    const b = withIcon(parent, `more ${cls}`, name, "", act);
+    return { b, show: ({ rect: [x0, y0], buttons }, i, label) => {
+      const [x, y, w, h] = buttons[i];
+      ui.place(b, [x - x0, y - y0, w, h]);
+      setText(b.lastChild, label);
+    } };
   };
   /** A value under its name. */
   const cell = (parent, act) => {
@@ -93,5 +114,5 @@ export function controls(ui) {
     return { el, show: (is, says = is) => { text = is; shown = says; if (document.activeElement !== el) rest(); } };
   };
 
-  return { icon, withIcon, cell, setNumber, choice, plusMinus, searchField, textField };
+  return { icon, withIcon, headButton, cell, setNumber, choice, plusMinus, searchField, textField };
 }

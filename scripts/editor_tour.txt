@@ -48,19 +48,19 @@ shot help
 tap close
 tap top 3
 menu 路徑
-tap curve 0
-tap curve 0
-tap curve 0
-tap curve 0
-tap curve 4
-tap curve 6
+page 0 .more
+page 0 .more
+page 0 .more
+page 0 .more
+page 2 .grid .cell
+page 1 .bar .sq
 frames 5
 shot curve
 tap close
 tap top 3
 menu 節點圖
 shot graph
-tap graph_rows 2
+page 2 .cards button
 shot graph_node
 tap close
 tap top 3

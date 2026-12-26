@@ -277,6 +277,7 @@ struct Editor(Movable):
     var request_keys: List[Int]  # the drag each request belongs to (0 = none), parallel to `requests`
     var merge_key: Int  # != 0 while a drag's line runs: `begin` merges the drag's transactions into one undo step
     var edits: Int  # counts the lines that changed the authored scene (editor/journal.mojo); the autosave looks at it
+    var undos: Int  # undos and redos so far: a finger that drags something lets go of it when one comes
     var base_text: String  # the scene as last shared with a draft (exported, or merged in): the start of the next merge
     var lineage: List[UInt64]  # hashes of the scenes this one descends from, shared or loaded, newest last (editor/draft.mojo)
 
@@ -335,6 +336,7 @@ struct Editor(Movable):
         self.request_keys = List[Int]()
         self.merge_key = 0
         self.edits = 0
+        self.undos = 0
         self.base_text = String()
         self.lineage = List[UInt64]()
 
@@ -393,6 +395,7 @@ struct Editor(Movable):
         self.request_keys = move.request_keys^
         self.merge_key = move.merge_key
         self.edits = move.edits
+        self.undos = move.undos
         self.base_text = move.base_text^
         self.lineage = move.lineage^
 
@@ -1103,6 +1106,7 @@ struct Editor(Movable):
         """Undo the latest step of either history. False when there is nothing to undo."""
         if len(self.order) == 0:
             return False
+        self.undos += 1
         var kind = self.order[len(self.order) - 1]
         if kind == StepKind.scene:  # each scene has its own history: this one's steps stay in it for the redo
             var was = self.scene_past.pop()
@@ -1149,6 +1153,7 @@ struct Editor(Movable):
     def redo(mut self) raises -> Bool:
         if len(self.redo_order) == 0:
             return False
+        self.undos += 1
         var kind = self.redo_order[len(self.redo_order) - 1]
         if kind == StepKind.scene:
             _ = self.redo_order.pop()

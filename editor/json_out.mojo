@@ -1,5 +1,5 @@
 """How the editor writes JSON: for the page that draws its panels (`GameMode.page_panel`) and for `state()`, which tests and
-scripts read. Each function gives one value as text; the reader is editor/json_lite.mojo."""
+scripts read. Each function gives one value as text; the reader is editor/json_lite.mojo. `fixed` is the text of a number."""
 from ui.geom import Rect
 
 
@@ -25,6 +25,15 @@ def json_text(s: String) -> String:
             out.append(b)
     out.append(34)
     return String(StringSpan(unsafe_from_utf8=Span(out)))
+
+
+def fixed(v: Float64) -> String:
+    """`v` with two decimals, as the panel writes a number."""
+    if not abs(v) < 1e12:  # nothing after the point is left of it; also NaN
+        return String(v)
+    var n = Int(abs(v) * 100.0 + 0.5)
+    var f = n % 100
+    return ("-" if v < 0 and n > 0 else "") + String(n // 100) + "." + ("0" if f < 10 else "") + String(f)
 
 
 def json_number(x: Float64) -> String:

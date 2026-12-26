@@ -9,7 +9,7 @@
 //   bars    every step of tests/data/editor_bars_taps.txt, recorded when the module still drew the bars, changes the same
 //   sizes   window sizes from 568 x 320 up, the tools at the right, a camera cut-out, larger text, a wider font, long names and
 //           numbers: each control is at least 48 dp, inside the window or the panel and on no other; no name or number is cut.
-//           Corners, gaps and texts are those of the module's own pages (editor/skin.mojo)
+//           Corners, gaps and texts follow the rules at the top of editor/web/panel.css
 //   hands   a menu over the panel, fingers that roll, scroll or come in twos, Ctrl+Z after a tap, what is off while playing,
 //           the scene's selection box, ms per frame, 4200 taps in one session
 //   tools   the same for the bars: fingers that slide off one, onto one or from one into the scene, two hands, a button that
@@ -22,11 +22,13 @@
 //   broken  a script or style sheet of the panel that does not load: the page says so
 // 物件 and 素材: lists, rows, typing, held, told and fits, in editor_panel_lists.mjs
 // 更多, the menus of the scene, 保留 / 捨棄 and the timeline: menus, held_menus, menu_windows, full_menus and told_menus, in editor_panel_menus.mjs
+// 路徑 and 節點圖: graph_taps, plot, many_nodes, told_graph and graph_windows, in editor_panel_graph.mjs
 // 顯示與鎖定, 問題, 合併, 效能 and 說明: pages, many, rests, heat, told_pages and side_windows, in editor_panel_side.mjs
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
 import { TOUCHED, listParts } from './editor_panel_lists.mjs';
 import { sheetParts } from './editor_panel_sheets.mjs';
+import { graphParts } from './editor_panel_graph.mjs';
 import { menuParts } from './editor_panel_menus.mjs';
 import { sideParts } from './editor_panel_side.mjs';
 import { tableParts } from './editor_panel_tables.mjs';
@@ -93,7 +95,7 @@ async function taps() {
 
 const BARS = ['tools', 'top', 'tabs', 'close', 'shapes'];
 const KEYS = ['tool', 'asset', 'panel', 'tab', 'mirror', 'strip', 'strip_hidden', 'frozen', 'filter_open', 'heat_open', 'help_open', 'merge_open', 'graph_open', 'sheet_open', 'table_open',
-  'check_open', 'table_mode', 'sheet_mode', 'sheet_doc', 'sheet_lines', 'dialogue_lines', 'graph_mode', 'graph_nodes', 'graph_edges', 'text_wants', 'pop']; // of state().ui
+  'check_open', 'table_mode', 'sheet_mode', 'sheet_doc', 'sheet_lines', 'dialogue_lines', 'graph_mode', 'graph_nodes', 'graph_edges', 'pop']; // of state().ui
 /** What a step changed, as tests/data/editor_bars_taps.txt writes it; `a`, `b`: state() before and after. `more`: other values of
  *  a state, beside these or in place of them. */
 function changes(a, b, more = () => ({})) {
@@ -107,7 +109,7 @@ function changes(a, b, more = () => ({})) {
 }
 
 async function bars() {
-  const p = await open(), mid = ([x, y, w, h]) => [(x + w / 2) / p.density, (y + h / 2) / p.density];
+  const p = await open();
   let was = await p.state(), rows = 0, bad = 0;
   for (const row of readFileSync(new URL('tests/data/editor_bars_taps.txt', root), 'utf8').split('\n')) {
     if (!row || row[0] === '#') continue;
@@ -116,8 +118,7 @@ async function bars() {
     let at = null; // where the tap goes; null for a step without one
     if (BARS.includes(verb)) at = await p.js(`(() => { const r = ${button(verb, what)}?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : false; })()`);
     else if (verb === 'menu') at = await p.item(what);
-    else if (verb === 'row') at = await p.js(`(() => { const r = [...document.querySelectorAll('.sheet .row > button')].filter((e) => e.getClientRects().length)[${what}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-    else if (/_rows$/.test(verb)) at = mid(was.ui.rects[verb][what]);
+    else if (verb === 'row' || verb === 'graph_rows') at = await p.js(`(() => { const r = [...document.querySelectorAll('.page .row > button, .page .cards button')].filter((e) => e.getClientRects().length)[${what}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     else if (verb === 'scene') at = rest.map(Number);
     else if (verb === 'size') await p.fit(...rest.map(Number));
     else if (verb === '>') await p.line(what);
@@ -200,7 +201,7 @@ const LAYOUT = `(() => {
   return out;
 })()`;
 
-// Corners, gaps, repeated controls and texts against the rules the module's pages follow (corners_module in tests/editor_layout.mojo)
+// Corners, gaps, repeated controls and texts against the rules at the top of editor/web/panel.css
 const SHAPE = `(() => {
   const root = document.querySelector('.props'), out = [], dp = parseFloat(getComputedStyle(root).getPropertyValue('--dp'));
   const seen = (e) => e.getClientRects().length > 0, box = (e) => e.getBoundingClientRect(), acts = [...root.querySelectorAll('.acts button')].filter(seen);
@@ -257,7 +258,7 @@ const WINDOWS = [
   ['text at 200 %, ', { style: WIDE, query: '&textscale=2' }, [[844, 390], [915, 412], [800, 360]]],
   ['a font with wide digits, ', { style: WIDE, query: '&textscale=1.3', density: 1 }, [[844, 390], [568, 320]]],
   ['a mouse, ', { mouse: true }, [[844, 390], [1280, 720]]],
-];
+].filter((_, i) => !process.env.WINDOWS || process.env.WINDOWS.split(',').includes(String(i)));
 
 /** `look(p, label, w, h, safe)` in each of them; `more`: what else the pages are opened with. */
 async function eachWindow(part, look, more = {}) {
@@ -838,17 +839,8 @@ async function mouse() { // a computer's browser: a mouse, no touch screen
     await p.step(3);
     check('mouse: a press whose end the page never saw is over with the next one', (await p.state()).ui.clicks.length === n, JSON.stringify((await p.state()).ui.clicks.slice(n)));
   }
-  // from a button that the module draws onto one of the page's: the first is no longer under it
-  await p.js(`game.pageLine('press more')`);
-  await p.step(3);
-  await p.tapAt(...await p.item('路徑'));
-  await p.step(3);
-  const eye = (await p.state()).ui.rects.curve[0].map((v) => v / p.density), corner = [eye[0] + 6, eye[1] + 6], shades = [];
-  const close = await p.js(`(() => { const r = ${button('close', '關閉')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-  for (const to of [[300, 200], [eye[0] + eye[2] / 2, eye[1] + eye[3] / 2], close]) { await move(...to); shades.push(String(await p.pixel(...corner))); }
-  check('mouse: a button of the module is lit under it, and not once it is on one of the page', shades[1] !== shades[0] && shades[2] === shades[0], shades.join(', '));
   await p.line('select 396');
-  for (const id of ['select', 'checks', 'checks', 'props']) { await p.js(`game.pageLine('press ${id}')`); await p.step(3); } // 問題 and back to the tabs
+  for (const id of ['select', 'props']) { await p.js(`game.pageLine('press ${id}')`); await p.step(3); }
   // the list
   const top = () => p.js(`document.querySelector('.props .list').scrollTop`), wide = await p.js(`(() => { const l = document.querySelector('.props .list'); return l.offsetWidth - l.clientWidth; })()`);
   await p.fit(1280, 360);
@@ -920,7 +912,7 @@ async function broken() {
 
 const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
   ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
-  ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
+  ...graphParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];
 await Promise.all(Array.from({ length: 6 }, async () => { // so many at a time: each has a Chrome or more, and with all at once 16 GB are not enough
   for (let one = todo.shift(); one; one = todo.shift()) {

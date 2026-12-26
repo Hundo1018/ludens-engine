@@ -2,7 +2,7 @@
 `pixi run -e wasm test-editor`."""
 from editor.builtin_anim_graph import AnimationGraph
 from editor.graph import Graph
-from editor.graph_view import NONE_TEXT, next_node_id, node_label, param_keys, param_value, problem_words, reaches, source_choices, source_text
+from editor.graph_view import NONE_TEXT, next_node_id, node_title, param_keys, param_value, problem_words, reaches, source_choices, source_text
 
 
 struct Check:
@@ -39,16 +39,8 @@ def main() raises:
     var c = Check()
     var t = AnimationGraph().make()
     var g = sample()
-    print("labels")
-    c.ok(node_label(g, t, 3) == "3 blend2 ← 1.out 2.out", "a blend lists what feeds a and b: " + node_label(g, t, 3))
-    c.ok(node_label(g, t, 1) == "1 clip", "a clip has no inputs")
-    c.ok(node_label(g, t, 99) == "", "an unknown node has no label")
     var bad = sample()
     bad.add_node(7, "teleport")
-    c.ok(node_label(bad, t, 7) == "7 teleport (?)", "an unknown kind is marked")
-    var lone = Graph("x")
-    lone.add_node(5, "blend2")
-    c.ok(node_label(lone, t, 5) == "5 blend2 ← " + String(NONE_TEXT) + " " + String(NONE_TEXT), "unconnected inputs show as " + String(NONE_TEXT))
     c.ok(source_text(g, 4, "pose") == "3.out" and source_text(g, 4, "x") == String(NONE_TEXT), "source_text")
 
     print("ids")
@@ -62,8 +54,8 @@ def main() raises:
     var a = source_choices(g, t, 3, "a")
     var names = String()
     for s in a:
-        names += s.text + ";"
-    c.ok(names == "1 clip.out;2 clip.out;", "blend2.a may take either clip, not itself and not downstream: " + names)
+        names += String(s.node) + " " + s.port + ";"
+    c.ok(names == "1 out;2 out;", "blend2.a may take either clip, not itself and not downstream: " + names)
     var pose = source_choices(g, t, 4, "pose")
     c.ok(len(pose) == 3, "the output's input takes the 2 clips and the blend (" + String(len(pose)) + ")")
     c.ok(len(source_choices(g, t, 1, "out")) == 0, "a clip has no input `out`")
@@ -93,8 +85,14 @@ def main() raises:
     c.ok(len(kb) == 1 and kb[0] == "weight", "a blend declares weight though it is unset")
 
     print("problems")
-    c.ok(problem_words(p, "node 3: required input `a` has no edge") == "混合 2 個 #3：輸入 a 沒有接", "a node without a name is said by its number: " + problem_words(p, "node 3: required input `a` has no edge"))
+    c.ok(problem_words(p, "node 3: required input `a` has no edge") == "混合 2 個：輸入 a 沒有接", "the only node of its kind is said by the kind: " + problem_words(p, "node 3: required input `a` has no edge"))
     c.ok(problem_words(p, "node 1: is part of, or fed by, a cycle") == "動畫片段 walk：形成循環", "a named node by its name: " + problem_words(p, "node 1: is part of, or fed by, a cycle"))
+    p.add_node(8, "blend2")
+    c.ok(node_title(p, 3) == "混合 2 個 #3" and node_title(p, 8) == "混合 2 個 #8" and problem_words(p, "node 8: required input `a` has no edge") == "混合 2 個 #8：輸入 a 沒有接", "two that read the same have their numbers, everywhere")
+    p.set_param(2, "name", "walk")
+    c.ok(node_title(p, 1) == "動畫片段 walk #1" and node_title(p, 2) == "動畫片段 walk #2", "two clips of one name too: " + node_title(p, 1))
+    p.set_param(2, "name", "run")
+    c.ok(node_title(p, 1) == "動畫片段 walk" and node_title(p, 2) == "動畫片段 run", "and none once their names differ")
     for m in ["", "node", "node x: y", "unknown graph type `ragdoll`"]:
         c.ok(problem_words(p, m) == m, "not understood, so as it is: `" + m + "`")
     print("editor_graph_view:", c.passed, "passed,", c.failed, "failed")

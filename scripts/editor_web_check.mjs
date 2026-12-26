@@ -462,17 +462,13 @@ if (touchScript) {
   c = await state();
   if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
   c = await more('路徑');
-  if (!(await settle(`window.game.state().ui.curve_open === true && window.game.state().ui.rects.curve.length === 9`))) problems.push('curve: 路徑 did not open the page');
-  c = await state();
-  for (let i = 0; i < 3; i++) c = await tap(...mid(c.ui.rects.curve[0])); // 新增點
-  await settle(`window.game.state().ui.curve_points === 3`);
-  c = await state();
+  if (!(await settle(`window.game.state().ui.curve_open === true`))) problems.push('curve: 路徑 did not open the page');
+  await step();
+  for (let i = 0; i < 3; i++) c = await press('.more', 0); // 新增點
   if (c.ui.curve_points !== 3 || c.ui.curve_sel !== 2) problems.push(`curve: after three 新增點: ${c.ui.curve_points} points, chosen ${c.ui.curve_sel}`);
-  const curveButtonsOk = c.ui.rects.curve.slice(0, 8).every((r) => r[2] >= 55 * c.ui.k && r[3] >= 55 * c.ui.k); // 新增點 刪除點 x y z - + 步距
-  if (!curveButtonsOk) problems.push(`curve: a button is smaller than 55 dp: ${JSON.stringify(c.ui.rects.curve)}`);
-  c = await tap(...mid(c.ui.rects.curve[6])); // +, on x: the value chosen at first
+  c = await press(PLUS); // on x: the value chosen at first
   if (!c.journal[c.journal.length - 1].startsWith('curve_move 2 ')) problems.push(`curve: + sent ${c.journal.slice(-1)}`);
-  const dot = mid(c.ui.rects.curve_dots[0]);
+  const dot = await middle(`document.querySelector('.curve .plot button')`);
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: dot[0], y: dot[1], id: 41 }] });
   await step();
   for (let i = 1; i <= 8; i++) {
@@ -492,40 +488,33 @@ if (touchScript) {
   c = await more('節點圖');
   if (!(await settle(`window.game.state().ui.graph_open === true`))) problems.push('graph: 節點圖 did not open the page');
   c = await state();
-  c = await tap(...mid(c.ui.rects.graph_buttons[1])); // 選擇類型
-  c = await tap(...mid(c.ui.rects.graph_rows[0])); // animation
+  await step();
+  c = await press('.main'); // 選擇類型
+  c = await press('.row > button', 0); // animation
+  const rail = async (label) => tap(...(await middle(`[...document.querySelectorAll('.tools button')].find((e) => e.getClientRects().length && e.textContent === '${label}')`)));
   for (const kind of [0, 1]) { // clip, blend2
-    c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 節點
-    c = await tap(...mid(c.ui.rects.graph_rows[kind]));
-    c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 返回 (the node page's first button)
+    await rail('節點');
+    await press('.row > button', kind);
+    await rail('節點圖');
   }
-  c = await tap(...mid(c.ui.rects.graph_rows[1])); // the blend's page
-  c = await tap(...mid(c.ui.rects.graph_rows[0])); // its input a
-  c = await tap(...mid(c.ui.rects.graph_rows[1])); // 0 clip.out
-  c = await state();
+  await press('.cards button', 1); // the blend's page
+  await press('.values .cell', 0); // its input a
+  c = await press('.row > button', 1); // the clip
   const gl = c.journal.filter((l) => l.startsWith('graph_'));
   if (JSON.stringify(gl) !== JSON.stringify(['graph_type animation', 'graph_add 0 clip', 'graph_add 1 blend2', 'graph_wire 0.out 1.a']))
     problems.push(`graph: journal ${JSON.stringify(gl)}`);
   if (c.ui.graph_nodes !== 2 || c.ui.graph_edges !== 1) problems.push(`graph: ${c.ui.graph_nodes} nodes, ${c.ui.graph_edges} edges`);
-  const graphButtonsOk = [...c.ui.rects.graph_rows, ...c.ui.rects.graph_buttons].every((r) => r[3] >= 55 * c.ui.k);
-  if (!graphButtonsOk) problems.push(`graph: a row or button is shorter than 55 dp`);
-  await shot('graph');
+  // no picture: these pages leave a strip of the scene with nothing in it, and the panel is not on the canvas (editor_panel_check.mjs has its pictures)
   console.log(`graph: ${JSON.stringify(gl)}`);
-  // step 10c: a clip's name typed with the system keyboard. The shell opens a hidden <textarea> where the field's caret is
-  // (os_text_input_start); the check inserts text into it as the IME would (CDP Input.insertText) and taps outside the field,
-  // which sends one graph_set.
-  c = await tap(...mid(c.ui.rects.graph_buttons[0])); // 返回 from the blend's page (its weight is unset: no - and +)
-  c = await tap(...mid(c.ui.rects.graph_rows[0])); // clip 0's page
-  if (c.ui.rects.text.length !== 1) problems.push(`text: ${c.ui.rects.text.length} text fields on a clip's page`);
-  c = await tap(...mid(c.ui.rects.text[0]));
-  if (!(await settle(`window.game.state().ui.text_wants === true`))) problems.push('text: a tap on the field did not ask for the keyboard');
-  const focused = await js(`document.activeElement ? document.activeElement.tagName : ''`);
-  if (focused !== 'TEXTAREA') problems.push(`text: the host's text input is ${JSON.stringify(focused)}, not a TEXTAREA`);
+  // step 10c: a clip's name typed into its field as the system keyboard does (CDP Input.insertText); a tap outside the field
+  // sends one graph_set.
+  await rail('節點圖');
+  await press('.cards button', 0); // clip 0's page
+  await press('.values input');
+  const focused = await js(`document.activeElement.getAttribute('aria-label')`);
+  if (focused !== '名稱') problems.push(`text: a tap on the field gave the focus to ${JSON.stringify(focused)}`);
   await send('Input.insertText', { text: 'run' });
-  await step();
-  c = await tap(...mid([c.ui.rects.graph_rows[0][0], c.ui.rects.graph_rows[0][1] + 150, 10, 10])); // elsewhere: the edit ends
-  if (!(await settle(`window.game.state().ui.text_wants === false`))) problems.push('text: leaving the field did not close the keyboard');
-  c = await state();
+  c = await rail('節點圖');
   const nameSet = c.journal.filter((l) => l.startsWith('graph_set'));
   if (JSON.stringify(nameSet) !== JSON.stringify(['graph_set 0 name run'])) problems.push(`text: journal ${JSON.stringify(nameSet)}`);
   console.log(`text: ${JSON.stringify(nameSet)}`);

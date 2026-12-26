@@ -1,19 +1,10 @@
 // 顯示與鎖定, 問題, 合併, 效能 and 說明. editor/side_pages.mojo says what the module gives for them (效能: EditorMode._heat_json); a press names the kind of body, the
 // problem, the conflict or the group of bodies it is for.
-import { controls } from "./controls.mjs";
+import { controls, titled } from "./controls.mjs";
 import { mountRows } from "./rows.mjs";
 
 const words = (key) => key.split("\n")[0]; // rows.mjs gives the second row of the same words a key of its own
 const height = (ui) => () => Math.max(56, (56 * ui.t) / ui.dp); // a row with three lines of text in it
-
-/** The page's name on the panel's top row; what it returns puts it there. */
-const titled = (root, ui) => {
-  const el = ui.make("div", "title", root), name = ui.make("h2", "", el);
-  return ({ rect: [x0, y0], title: [x, y, w, h], name: says }) => {
-    ui.place(el, [x - x0, y - y0, w, h]);
-    ui.setText(name, says);
-  };
-};
 
 /** 顯示與鎖定: each kind of body with a lock and an eye. Neither on: it is seen and can be selected. */
 export function mountFilter(root, ui) {

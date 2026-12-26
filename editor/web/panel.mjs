@@ -1,5 +1,5 @@
-// The parts of the editor that the page draws: HTML over the canvas (docs/editor-web.md). The wasm module draws the scene,
-// 節點圖 and 曲線. These files hold no editor state: they read GameMode.page_panel's JSON after every frame
+// The parts of the editor that the page draws: HTML over the canvas (docs/editor-web.md). The wasm module draws the scene
+// and its messages. These files hold no editor state: they read GameMode.page_panel's JSON after every frame
 // (editor/editor_mode.mojo) and act by sending lines (GameMode.page_line), so the journal, undo and the command line see every
 // change. scripts/editor_panel_check.mjs plays taps on them.
 //   panel.mjs     the root over the whole window; what counts as a press, how a list scrolls; what the parts are made with
@@ -11,6 +11,8 @@
 //   board.mjs     a state machine as a picture
 //   table.mjs     資料表
 //   sim.mjs       模擬掉落
+//   curve.mjs     路徑
+//   graph.mjs     節點圖
 //   side.mjs      顯示與鎖定, 問題, 合併, 效能 and 說明
 //   menu.mjs      the menus and 更多
 //   time.mjs      the timeline while playing
@@ -19,6 +21,8 @@
 //   icons.mjs     the icons (generated)
 import { mountAsset } from "./asset.mjs";
 import { mountBars } from "./bars.mjs";
+import { mountCurve } from "./curve.mjs";
+import { mountGraph } from "./graph.mjs";
 import { ICONS } from "./icons.mjs";
 import { mountAssets, mountEntities } from "./lists.mjs";
 import { mountMenu } from "./menu.mjs";
@@ -29,7 +33,8 @@ import { mountTable } from "./table.mjs";
 import { mountTime } from "./time.mjs";
 
 const PAGES = { props: ["屬性", mountProps], entities: ["物件", mountEntities], assets: ["素材", mountAssets], asset: ["素材", mountAsset], sheet: ["事件表", mountSheet],
-  table: ["資料表", mountTable], filter: ["顯示與鎖定", mountFilter], check: ["問題", mountCheck], merge: ["合併", mountMerge], heat: ["效能", mountHeat], help: ["說明", mountHelp] };
+  table: ["資料表", mountTable], filter: ["顯示與鎖定", mountFilter], check: ["問題", mountCheck], merge: ["合併", mountMerge], heat: ["效能", mountHeat], help: ["說明", mountHelp],
+  curve: ["路徑", mountCurve], graph: ["節點圖", mountGraph] };
 
 const make = (tag, cls = "", parent = null, text = "") => {
   const el = document.createElement(tag);
@@ -139,7 +144,12 @@ export function mountPanel({ game, canvas }) {
     const h = drop(e.pointerId);
     if (h && e.type === "pointerup" && counts(h, e)) press(h.b);
   });
-  root.addEventListener("click", (e) => { const b = e.detail === 0 && e.target.closest("button"); if (b) press(b); }); // no pointer made it: a screen reader, a script
+  root.addEventListener("click", (e) => { // no pointer made it: a screen reader, a script
+    const b = e.detail === 0 && e.target.closest("button");
+    if (!b) return;
+    if (document.activeElement?.matches(".panel input")) document.activeElement.blur(); // what was typed goes out before the button takes its page away
+    press(b);
+  });
 
   /** What the parts are made with. */
   const ui = {
