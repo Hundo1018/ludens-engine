@@ -25,7 +25,7 @@
 .tools .ground { box-shadow: inset calc(-1 * var(--dp)) 0 #3a3d44; } /* a line towards the scene */
 .mirror .tools .ground { box-shadow: inset calc(1 * var(--dp)) 0 #3a3d44; }
 .buttons .on { color: #9cc2ff; }
-.tools .on, .shapes .on { background-color: #3a3d44; }
+.tools .on, .shapes .on, .handles .on { background-color: #3a3d44; }
 .tabs button:not(.on) { color: #b8bbc1; }
 .tabs .on::after, .top .on::after { content: ""; position: absolute; inset: auto 0 0; height: calc(2 * var(--dp)); background: #9cc2ff; }
 .top .on::after { inset: auto calc(10 * var(--dp)) calc(4 * var(--dp)); } /* over the bar's edge, where no sky as light as the line touches it */

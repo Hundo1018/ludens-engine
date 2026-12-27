@@ -59,9 +59,10 @@ from editor.a2_layout import (
     BOARD_W_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO,
     SHEET_W_DP, STRIP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
 )
-from editor.bars import ASSET_IMPORT, Bar, BarKind, Press, Tone, asset_id, asset_label, button_box, rail_id, rail_label, tab_icon, tab_id, tab_label, top_label
+from editor.bars import ASSET_IMPORT, Bar, BarKind, Press, Tone, asset_id, asset_label, button_box, handle_id, handle_label, rail_id, rail_label, tab_icon, tab_id, tab_label, top_label
 from editor.asset_view import AssetPage, angle_line, defaults_line, tris_line
 from editor.assets import STATUS_OK
+from editor.gizmo import Gizmo, GizmoKind
 from editor.builtin import body_field
 from editor.scene_text import SceneField, scene_asset_rows
 from editor.shelf import asset_kind, check_asset_path, import_extensions
@@ -434,6 +435,9 @@ struct EditorMode(GameMode):
     var panel_open: Bool
     var tab: Tab
     var tool: Tool
+    var gizmo: Gizmo  # the handles over the selection
+    var grip_key: Int  # names the drag of a handle for the journal
+    var grip_edits: Int  # `Editor.edits` after the drag's last line: another number is somebody else's change
     var ui_finger: Int  # the finger driving the controls, -1 = none
     var popup: Rect  # where the open menu is, w = 0: none is
     var popup_hits: List[Hit]
@@ -496,7 +500,7 @@ struct EditorMode(GameMode):
     var curve: CurvePage  # 路徑
     var graph: GraphPage  # 節點圖
     var sheet: SheetPage  # 事件表 and 對話: what is up, and what the web page gets of it
-    var laid_out: Tuple[Bool, Bool, Bool, Bool, Int, Int]  # what was open when `layout` was made (`_lay_out`)
+    var laid_out: Tuple[Bool, Bool, Bool, Bool, Int, Int, Bool]  # what was open when `layout` was made (`_lay_out`)
     var break_seen: Int  # Editor.break_hits when play last froze on a breakpoint
     var entities: EntityList  # 物件
     var assets: AssetList  # 素材
@@ -549,7 +553,7 @@ struct EditorMode(GameMode):
         self.view_w = 844
         self.view_h = 390
         self.layout = A2Layout(self.view_w, self.view_h, 1, self.env.insets, False, True, False)
-        self.laid_out = (False, True, False, False, 0, 0)
+        self.laid_out = (False, True, False, False, 0, 0, False)
         self.panel_open = False
         self.tab = Tab.props
         self.tool = Tool.select
@@ -579,6 +583,9 @@ struct EditorMode(GameMode):
         self.clicks = List[String]()
         self.scrubbing = False
         self.scrub_key = 0
+        self.gizmo = Gizmo()
+        self.grip_key = 1_000_000  # above the keys of the other drags
+        self.grip_edits = 0
         self.scrub_to = -1
         self.mouse_was_down = False
         self.was_playing = False
@@ -1315,6 +1322,13 @@ struct EditorMode(GameMode):
             self.tap_scene(g.x, g.y, False)
         elif g.kind == GestureKind.long_press:
             self.tap_scene(g.x, g.y, True)
+        elif g.kind == GestureKind.drag_start and self._take_handle(g.x, g.y):
+            pass
+        elif self.gizmo.held is not None and (g.kind == GestureKind.drag or g.kind == GestureKind.drag_end):
+            if g.kind == GestureKind.drag:
+                self._drag_handle(g.x, g.y)
+            else:
+                self.gizmo.held = None
         elif self.tool == Tool.marquee and (g.kind == GestureKind.drag_start or g.kind == GestureKind.drag or g.kind == GestureKind.drag_end):
             if g.kind == GestureKind.drag_start:
                 self.box_on = True
@@ -1332,6 +1346,7 @@ struct EditorMode(GameMode):
             self.cam_yaw -= Float64(g.dx) * TURN_PER_PX
             self.cam_pitch = min(max(self.cam_pitch + Float64(g.dy) * TURN_PER_PX, -PITCH_LIMIT), PITCH_LIMIT)
         elif g.kind == GestureKind.pinch_start:
+            self.gizmo.held = None  # the second finger moves the camera; what the first did stays
             self.pinch_dist = self.cam_dist
         elif g.kind == GestureKind.pinch:
             if g.scale > 0:
@@ -1359,6 +1374,7 @@ struct EditorMode(GameMode):
         _ = self._lay_out()
         if self.layout.portrait:  # only "請轉成橫向": fingers do nothing, and none is held when the phone turns back
             self.gestures = GestureRecognizer()
+            self.gizmo.hide()
             self.ui_finger = -1
             self.mouse_was_down = False
             self.box_on = False
@@ -1467,12 +1483,13 @@ struct EditorMode(GameMode):
         """Places everything in the window for what is open now. Returns whether something else was open the last time."""
         self._find_gone()
         var strip = not self.panel_open and not self.strip_hidden and not self.ed.playing
-        var now = (self.panel_open, strip, self.mirror, self.ed.playing, self._view(), self.tab.code())
+        var handles = self._has_handles()
+        var now = (self.panel_open, strip, self.mirror, self.ed.playing, self._view(), self.tab.code(), handles)
         var other = now != self.laid_out
         self.laid_out = now
         var room = self.layout.safe.copy()
         var scale = self.layout.k
-        self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open, strip, self.mirror, self.ed.playing, self._panel_dp())
+        self.layout = A2Layout(self.view_w, self.view_h, self.env.px_per_dp, self.env.insets, self.panel_open, strip, self.mirror, self.ed.playing, self._panel_dp(), handles)
         if self.pop != Popup.closed and (self.layout.safe.x, self.layout.safe.y, self.layout.safe.w, self.layout.safe.h, self.layout.k) != (room.x, room.y, room.w, room.h, scale):  # a window of another size
             if self.pop == Popup.space:
                 self.close_popup()  # what it does goes where the finger was in the old one
@@ -1535,6 +1552,48 @@ struct EditorMode(GameMode):
             sum += self.seg_mean(i)
         return sum + self.panel_ms
 
+    def _has_handles(self) -> Bool:
+        """The selection has handles to drag: not while playing, under the brush, or beside a page with tools of its own."""
+        return len(self.ed.selection) > 0 and not self.ed.playing and self.tool != Tool.brush and len(self._page_rail()) == 0
+
+    def _place_handles(mut self) raises:
+        if not self._has_handles():
+            self.gizmo.hide()
+            return
+        var sum = Vec3(0.0, 0.0, 0.0, 0.0)
+        var n = 0
+        for h in self.ed.selection:
+            if self.ed.world.is_alive(h):
+                sum += self.ed.world.state(h).pos
+                n += 1
+        if n == 0:
+            self.gizmo.hide()
+            return
+        self.gizmo.place(self.view(), self.layout.width, self.layout.height, self.layout.k, sum / Real(n), Optional(body_record(self.ed.world, self.ed.selection[0])) if n == 1 else None)
+
+    def _take_handle(mut self, x: Float32, y: Float32) raises -> Bool:
+        """A finger began to move at (x, y): on a handle it drags that, not the camera or a box."""
+        self._place_handles()  # where they are now: a line may have moved the selection since they were drawn
+        guard case .some(grip) = self.gizmo.hit(x, y) else:
+            return False
+        self.gizmo.take(grip, x, y, body_record(self.ed.world, self.ed.selection[0]))
+        self.grip_key += 1
+        self.grip_edits = self.ed.edits
+        return True
+
+    def _drag_handle(mut self, x: Float32, y: Float32) raises:
+        if self.ed.edits != self.grip_edits or self.ed.playing or not self._has_handles():  # an undo, another finger on a button
+            self.gizmo.held = None
+            return
+        if case .some(line) = self.gizmo.drag(x, y, self.ed.selection[0]):
+            var n = len(self.journal.lines)
+            var mine = n > 0 and self.journal.keys[n - 1] == self.grip_key
+            if line == (self.journal.lines[n - 1] if mine else String()):
+                return
+            if not self.journal.run_whole[Standard](self.ed, line, self.grip_key):
+                self.gizmo.held = None
+            self.grip_edits = self.ed.edits
+
     def _selection_marks(mut self, lay: A2Layout) raises:
         """What is selected, over the scene and under every control: a white frame around each body (its box's twelve edges)
         with a dark edge, so that it shows on any background. Above FRAMES_MOST bodies the frames would cover the scene:
@@ -1589,6 +1648,8 @@ struct EditorMode(GameMode):
             self._keep_overlay()
             return
         self._selection_marks(lay)
+        self._place_handles()
+        self.gizmo.draw(self.ui.list, line_image(), INK)
         if self.box_on:  # in the scene, so under the bars and the panel, whichever of them the page draws
             var bx = Rect(min(self.box_x0, self.box_x1), min(self.box_y0, self.box_y1), abs(self.box_x1 - self.box_x0), abs(self.box_y1 - self.box_y0))
             self.ui.list.fill(bx, Color(1.0, 0.58, 0.12, 0.15))
@@ -1622,6 +1683,12 @@ struct EditorMode(GameMode):
         var y = max(lay.bar.h, lay.safe.y) + 6 * k
         if w < 80 * k:
             return
+        if self.gizmo.held is not None and self.gizmo.said.byte_length() > 0:  # how far, over the finger
+            var tw = self.ui.text_width(self.gizmo.said) * TEXT_BODY / TEXT_DP + 24 * k
+            var tx = min(max(self.gizmo.last_x - tw / 2, lay.scene.x + 8 * k), lay.scene.x + lay.scene.w - 8 * k - tw)
+            var r = Rect(tx, max(self.gizmo.last_y - 84 * k, y), tw, 32 * k)
+            self._plate(r, BG)
+            self.ui.text_in(Rect(r.x + 11 * k, r.y, r.w - 20 * k, r.h), self.gizmo.said, TEXT_BODY * self.skin.t, INK)
         if self.toast_left > 0:
             self.toast_left -= 1
             var r = Rect(x, y, min(w, self.ui.text_width(self.toast) + 60 * k), 40 * k)
@@ -1876,6 +1943,12 @@ struct EditorMode(GameMode):
                 var on = Optional(i == self.tool.code()) if i <= RAIL_MARQUEE else Optional[Bool]()
                 tools.add(rail_id(i), rail_label(i), rail_id(i), r, box, Press.tool(i), on, can)
         out.append(tools^)
+        if lay.handles.w > 0:
+            var handles = Bar(BarKind.handles, lay.handles)
+            for i in range(len(lay.handle_buttons)):
+                var r = lay.handle_buttons[i]
+                handles.add(handle_id(i), handle_label(i), ["move", "rotate", "scale"][i], r, r, Press.handle(i), i == self.gizmo.kind.code())
+            out.append(handles^)
         if lay.strip.w > 0:
             var shapes = Bar(BarKind.shapes, lay.strip)
             for i in range(STRIP_COUNT):
@@ -1980,6 +2053,10 @@ struct EditorMode(GameMode):
                 self._log_click("tab " + label)
             case .close():
                 self._close()
+            case .handle(i):
+                self.gizmo.kind = GizmoKind.of(i)
+                self.gizmo.held = None
+                self._log_click(id)
 
     def _did(mut self, what: String):
         """The log of taps, when a tap did something."""
@@ -2935,6 +3012,11 @@ struct EditorMode(GameMode):
         out += String(',"target":') + String(lay.target) + String(',"fits":') + ("true" if lay.fits else "false")
         out += String(',"scene_share":') + String(lay.scene_share())
         out += String(',"tool":') + String(self.tool.code()) + String(',"asset":') + String(self.asset)
+        out += String(',"handles":[')
+        for i in range(len(self.gizmo.parts)):
+            var m = self.gizmo.parts[i].middle()
+            out += ("," if i > 0 else "") + '["' + self.gizmo.parts[i].grip.word() + '",' + String(m[0]) + "," + String(m[1]) + "]"
+        out += String('],"held":') + ("true" if self.gizmo.held is not None else "false")
         out += String(',"mirror":') + ("true" if self.mirror else "false")
         out += String(',"strip":') + ("true" if lay.strip.w > 0 else "false")
         out += String(',"strip_hidden":') + ("true" if self.strip_hidden else "false")

@@ -1150,6 +1150,13 @@ struct Editor(Movable):
             _ = self.undo()  # the world step that moved the bodies
         return True
 
+    def drop_step(mut self) raises:
+        """Take the latest step back for good: a drag puts another in its place (`Journal.run_whole`). Not an undo: there
+        is nothing to redo, and `undos` does not count it."""
+        if self.undo():
+            self.undos -= 1
+            self.redo_order = List[StepKind]()
+
     def redo(mut self) raises -> Bool:
         if len(self.redo_order) == 0:
             return False
