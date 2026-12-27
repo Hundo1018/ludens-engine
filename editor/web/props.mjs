@@ -1,5 +1,5 @@
 // The editor's 屬性 tab: what is selected, and one pair of - and + for the chosen value. The module says what the values are
-// (EditorMode.page_panel's `props`); what is kept here is what a tap means on this page alone: the chosen value, the step, the
+// (EditorMode.page_panel's `props`). The value between them can be typed. What is kept here is what a tap means on this page alone: the chosen value, the step, the
 // values that may change while playing (`pinned`).
 import { controls } from "./controls.mjs";
 
@@ -13,6 +13,13 @@ function fixed(v) {
   const n = Math.floor(Math.abs(v) * 100 + 0.5);
   return `${v < 0 && n > 0 ? "-" : ""}${Math.floor(n / 100)}.${String(n % 100).padStart(2, "0")}`;
 }
+
+/** What a person typed as a number, in digits of either width; null: it is none. */
+function number(words) {
+  const t = words.normalize("NFKC").replace("−", "-").replace("。", ".").trim();
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : null;
+}
+const plain = (v) => String(Number(v.toFixed(6))); // no exponent: values have six decimals at most
 
 const shown = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)); // linear colour -> sRGB byte
 
@@ -32,6 +39,7 @@ export function mountProps(root, ui) {
   const choose = (i) => () => {
     const again = chosen === i;
     chosen = i;
+    if (again && !s.playing) bar.value.focus();
     if (s.playing && i < FIELDS && i !== MASS) { if (again && pinned.has(i)) pinned.delete(i); else pinned.add(i); }
   };
   const place = make("div", "grid", list);
@@ -74,22 +82,35 @@ export function mountProps(root, ui) {
     return { lo: v, hi: v, least: 0, most: chosen === LAYER ? s.material.max_layer : 1 };
   };
   const stepOf = () => (chosen === LAYER ? 1 : chosen <= MASS ? coarse : fine);
+  const setMaterial = (v, say) => { // what gives the chosen material value `v`; `say` writes a number
+    if (chosen === LAYER) return `material_set ${own()} layer ${Math.trunc(v)}`;
+    if (chosen >= ROUGH) return `material_set ${own()} ${chosen === ROUGH ? "roughness" : "metallic"} ${say(v)}`;
+    const rgb = s.material.values.slice(0, 3);
+    rgb[chosen - RED] = v;
+    return `material_set ${own()} color ${rgb.map(say).join(" ")}`;
+  };
+  let typing = ""; // whose value is typed: what was chosen when the field was entered
   const bar = plusMinus(root, (way) => {
     const step = stepOf();
     if (chosen < FIELDS) return line(`nudge_body ${s.fields[chosen].key} ${fixed(step * way)}`);
-    const r = range(), v = Math.min(Math.max(r.lo + step * way, r.least), r.most);
-    if (chosen === LAYER) return line(`material_set ${own()} layer ${Math.trunc(v)}`);
-    if (chosen >= ROUGH) return line(`material_set ${own()} ${chosen === ROUGH ? "roughness" : "metallic"} ${fixed(v)}`);
-    const rgb = s.material.values.slice(0, 3);
-    rgb[chosen - RED] = v;
-    line(`material_set ${own()} color ${rgb.map(fixed).join(" ")}`);
+    const r = range();
+    line(setMaterial(Math.min(Math.max(r.lo + step * way, r.least), r.most), fixed));
+  }, (words) => { // true: refused
+    const v = number(words), r = range();
+    if (typing !== whose() || !words.trim()) return false; // another finger chose something else, or nothing was typed
+    if (v === null || v < r.least || v > r.most || (chosen === LAYER && !Number.isInteger(v))) return true;
+    ui.ask(chosen < FIELDS ? `set_body ${s.fields[chosen].key} ${plain(v)}` : setMaterial(v, plain));
+    return false;
   });
+  const whose = () => `${chosen} ${s.count} ${s.title} ${chosen < FIELDS ? "" : own()}`;
+  bar.value.addEventListener("focus", () => { typing = whose(); bar.value.select(); });
   const after = (sizes, size) => sizes[(sizes.indexOf(size) + 1) % sizes.length];
   const size = cell(bar.el, () => { if (chosen <= MASS) coarse = after([1, 0.5, 0.1], coarse); else fine = after([0.1, 0.05, 0.01], fine); });
   size.b.classList.add("step");
   size.name.textContent = "步距";
   cells.slice(0, FIELDS).forEach((c, i) => { if (c && i !== MASS) c.b.insertAdjacentHTML("beforeend", ui.svg("pin", "pin")); }); // shown while playing
 
+  let now = ""; // the chosen value as it is shown
   const show = (i, name, value) => {
     const c = cells[i];
     setText(c.name, name);
@@ -98,7 +119,7 @@ export function mountProps(root, ui) {
     c.b.classList.toggle("pinned", pinned.has(i));
     if (chosen === i) {
       setText(bar.name, name);
-      setNumber(bar.value, value);
+      now = value;
       bar.name.className = AXES[i] ?? "";
     }
   };
@@ -140,6 +161,11 @@ export function mountProps(root, ui) {
     const may = can || (chosen < FIELDS && chosen !== MASS && pinned.has(chosen));
     bar.minus.disabled = !may || !(ends ? r.lo > r.least + 1e-9 : r.lo - step >= r.least - 1e-9);
     bar.plus.disabled = !may || !(ends ? r.hi < r.most - 1e-9 : r.hi + step <= r.most + 1e-9);
+    bar.value.disabled = !may;
+    bar.value.setAttribute("aria-label", bar.name.textContent);
+    bar.value.inputMode = r.least < 0 ? "text" : chosen === LAYER ? "numeric" : "decimal"; // the number pad of an iPhone has no minus
+    bar.value.style.setProperty("--w", ui.width(now).toFixed(2));
+    bar.field.show(now === NO_VALUE ? "" : now, now, whose());
     size.b.hidden = chosen === LAYER; // whole layers only
     setText(size.value, String(step));
   };

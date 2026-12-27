@@ -55,13 +55,14 @@ export function controls(ui) {
   const setNumber = (el, text) => { if (setText(el, text)) el.style.setProperty("--w", ui.width(text).toFixed(2)); };
   const choice = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); };
 
-  /** The one - and + of a page, with the chosen value between them; `nudge(way)` is what they do. */
-  const plusMinus = (parent, nudge) => {
+  /** The one - and + of a page, with the chosen value between them; `nudge(way)` is what they do. With `typed` the value is a
+   *  field to type in (`textField`'s `done`), which is `field`. */
+  const plusMinus = (parent, nudge, typed) => {
     const el = make("div", "bar", parent);
     const minus = icon(button(el, "sq", "", () => nudge(-1)), "minus", "減少");
-    const now = make("div", "now", el), name = make("small", "", now), value = make("b", "", now);
+    const now = make("div", "now", el), name = make("small", "", now), field = typed && textField(now, "", typed), value = field ? field.el : make("b", "", now);
     const plus = icon(button(el, "sq", "", () => nudge(1)), "add", "增加");
-    return { el, minus, name, value, plus };
+    return { el, minus, name, value, plus, field };
   };
 
   const leaving = new WeakMap(); // text field -> what a tap elsewhere does to it, before it does what it would have done

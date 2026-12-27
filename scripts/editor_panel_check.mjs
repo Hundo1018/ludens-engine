@@ -6,6 +6,7 @@
 // Exit 0 = every check passed. The parts run side by side, each in its own Chrome; PARTS=bars,sizes runs only those:
 //   taps    every row of tests/data/editor_props_taps.txt: the tap sends that row's lines and no others. A second page gets
 //           only the lines, and its scene hash is the same after every row
+//   numbers the value between - and + typed: numbers, what is none, what is out of range, taps meanwhile
 //   bars    every step of tests/data/editor_bars_taps.txt, recorded when the module still drew the bars, changes the same
 //   sizes   window sizes from 568 x 320 up, the tools at the right, a camera cut-out, larger text, a wider font, long names and
 //           numbers: each control is at least 48 dp, inside the window or the panel and on no other; no name or number is cut.
@@ -189,6 +190,9 @@ const LAYOUT = `(() => {
       for (const o of cs.slice(i + 1)) if (Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) out.push(name(e) + ' lies on ' + name(o.e));
     });
   }
+  const typed = bar.querySelector('input');
+  if (typed.scrollWidth > typed.clientWidth) out.push('cut: ' + typed.value + ' in its field');
+  if (typed.clientWidth < 48 * dp || typed.clientHeight < 48 * dp) out.push('the field is ' + Math.round(typed.clientWidth / dp) + ' x ' + Math.round(typed.clientHeight / dp) + ' dp');
   const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let t = words.nextNode(); t; t = words.nextNode()) {
     const box = t.parentElement;
@@ -966,7 +970,85 @@ async function broken() {
   }
 }
 
-const parts = { taps, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
+async function numbers() {
+  const p = await open(), field = `document.querySelector('.props .bar input')`;
+  const at = (e) => p.js(`(() => { const r = ${e}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const key = async (name) => { for (const type of ['rawKeyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[name] }); await p.step(3); };
+  const words = (text) => p.send('Input.insertText', { text });
+  const is = () => p.js(`(() => { const e = ${field}; return { value: e.value, hint: e.placeholder, wrong: e.hasAttribute('aria-invalid'), on: document.activeElement === e, off: e.disabled, mode: e.inputMode }; })()`);
+  /** The lines that typing `text` for the chosen value sends. */
+  const type = async (text, end = 'Enter') => { const n = (await p.lines()).length; await p.tapAt(...await at(field)); await words(text); await key(end); return (await p.lines()).slice(n).join(' | '); };
+  const value = () => p.js(`document.querySelector('.props .cell.on b').textContent`);
+  const wrong = [], same = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); };
+
+  await p.tap('x');
+  for (const [text, line, shown] of [['2.5', 'set_body x 2.5', '2.50'], ['-3', 'set_body x -3', '-3.00'], ['1.234567', 'set_body x 1.234567', '1.23'], ['.5', 'set_body x 0.5', '0.50'], ['\uff11\uff0e\uff15', 'set_body x 1.5', '1.50'], ['\u22122', 'set_body x -2', '-2.00']]) {
+    same(`x typed ${text}`, await type(text), line);
+    same(`x shows`, [await value(), (await is()).value], [shown, shown]);
+  }
+  const hash = (await p.state()).hash;
+  await p.line('undo'); await p.line('redo'); await p.step(3);
+  same('undo and redo', (await p.state()).hash, hash);
+  check('numbers: a position is typed, one line each, digits of both widths', wrong.length === 0, wrong.splice(0).slice(0, 5).join('; '));
+
+  for (const text of ['abc', '1e3', '--2', '1,5', '0x10', 'NaN', '1e999', '9'.repeat(60)]) { same(`${text} sends`, await type(text), ''); same(`${text} stays, marked`, [(await is()).value, (await is()).wrong], [text, true]); }
+  await p.tapAt(...await at(field)); await key('Escape');
+  same('Escape', [(await is()).value, (await is()).wrong], ['-2.00', false]);
+  same('nothing typed', [await type(''), (await is()).value], ['', '-2.00']);
+  await p.tapAt(...await at(field)); await p.js(`${field}.value = ''; 1`); await key('Enter');
+  same('emptied', [(await is()).value, (await is()).wrong], ['-2.00', false]);
+  await p.tap('\u6469\u64e6');
+  same('friction below 0', [await type('-0.1'), (await is()).wrong, (await is()).mode], ['', true, 'decimal']);
+  await p.tap('\u8cea\u91cf');
+  same('mass 0', [await type('0'), (await is()).wrong], ['', true]);
+  same('mass', await type('0.001'), 'set_body mass 0.001');
+  same('refused by the module', (await p.state()).refused, 0);
+  check('numbers: what is no number or out of range sends nothing and stays to be put right', wrong.length === 0, wrong.splice(0).slice(0, 5).join('; '));
+
+  // a tap elsewhere ends it with what is typed; what is chosen next gets nothing of it
+  await p.tap('x');
+  let n = (await p.lines()).length;
+  await p.tapAt(...await at(field)); await words('4');
+  await p.tap('y');
+  same('a tap on y', (await p.lines()).slice(n), ['set_body x 4']);
+  await p.tap('y');
+  same('a second tap on the chosen value', (await is()).on, true);
+  await key('Escape');
+  n = (await p.lines()).length;
+  await p.tapAt(...await at(field)); await words('7'); await p.tapAt(...await at(find('\u589e\u52a0')));
+  same('a tap on + while typing', (await p.lines()).slice(n), ['set_body y 7', 'nudge_body y 0.50']);
+  await p.tapAt(...await at(field)); await words('8'); n = (await p.lines()).length;
+  await p.line('select 397');
+  await p.step(3); await key('Enter');
+  same('another body meanwhile', (await p.lines()).slice(n), ['select 397']);
+  // several bodies with different values
+  await p.line('select 396'); for (const h of [397, 398]) await p.line(`select ${h} add`);
+  await p.tap('x');
+  same('three that differ', [(await is()).value, (await is()).hint], ['', '\u2014']);
+  same('three get one value', [await type('6'), await value()], ['set_body x 6', '6.00']);
+  check('numbers: a tap elsewhere, another selection and several bodies', wrong.length === 0, wrong.splice(0).slice(0, 5).join('; '));
+
+  await p.line('select 396'); await p.line('material_new typed pbr selection'); await p.step(3);
+  await p.tap('\u7da0');
+  const line = await type('0.25');
+  same('green', /^material_set typed color \S+ 0\.25 \S+$/.test(line), true);
+  same('green over 1', [await type('1.01'), (await is()).wrong], ['', true]);
+  await p.tap('\u7c97\u7cd9\u5ea6'); same('roughness', await type('0.333'), 'material_set typed roughness 0.333');
+  await p.tap('\u8cbc\u5716\u5c64');
+  same('half a layer', [await type('1.5'), (await is()).wrong], ['', true]);
+  same('layer', await type('2'), 'material_set typed layer 2');
+  await p.tap('x'); await p.line('play'); await p.step(3);
+  same('playing, not pinned', (await is()).off, true);
+  await p.tap('x'); await p.tap('y'); await p.step(2);
+  if ((await is()).off) await p.tap('y');
+  same('playing, pinned', [(await is()).off, await type('9')], [false, 'set_body y 9']);
+  await p.line('stop');
+  same('refused by the module', (await p.state()).refused, 0);
+  check('numbers: a material, and while playing', wrong.length === 0, wrong.splice(0).slice(0, 5).join('; '));
+  done('numbers', p);
+}
+
+const parts = { taps, numbers, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
   ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
   ...graphParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...lookParts({ base, root, outDir, check, done }), ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];
