@@ -88,6 +88,8 @@ written in HTML. `ui/` stays what games draw their HUD with.
   the button is: a way back is `to_` and the page it leads to, 暫停 is `pause` or `page_pause`. So a press on a button that
   is off, or that went away since the page drew it, does nothing, and never what stands in its place now. The lines do not
   go through the console: it refuses them after its 4096th, and a release build has none.
+- The value between - and + on 屬性 is a text field: a number typed there is `set_body <field> <value>` for the whole selection, or
+  `material_set`. What is no number, or outside the field's limits, sends nothing and stays there marked in red.
 - A menu lies over everything: while one is open, a touch beside it goes to the canvas, and the module closes it. Its items send
   `press <id>` too (`press menu_delete`); one that is off, or that the menu no longer has, does nothing. A finger on the timeline
   sends `scrub <frame>` as it moves and `scrub end` when it leaves: play holds in between, and the drag is one `seek` line of

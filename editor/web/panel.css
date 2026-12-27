@@ -141,6 +141,10 @@
 .props .use span { position: absolute; right: calc(48 * var(--dp)); font-size: calc(12 * var(--t)); color: #b8bbc1; }
 .props .use i { position: absolute; right: calc(12 * var(--dp)); width: calc(28 * var(--dp)); height: calc(28 * var(--dp));
   border: 1px solid #b8bbc1; }
+.props .bar .now { position: relative; background: #16171a; }
+.props .bar .now small { position: absolute; inset: calc(50% - 18.2 * var(--t)) 0 auto; pointer-events: none; }
+.props .bar .now input { position: absolute; inset: 0; padding: calc(15.6 * var(--t)) 0 0; text-align: center; font-weight: 700; font-size: min(calc(16 * var(--t)), calc(100cqw / var(--w, 1))); }
+.props .bar .now input:disabled { color: rgb(236 237 238 / .6); }
 .page .bar .step { flex: none; min-width: calc(64 * var(--dp)); }
 
 /* The 物件 and 素材 tabs (lists.mjs, rows.mjs). A row goes from edge to edge. */
