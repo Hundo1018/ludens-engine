@@ -186,6 +186,17 @@ def _table_issues(ed: Editor, views: List[TableView], mut out: List[SceneIssue])
                     continue
                 var s = SceneIssue.at(Severity.error, IssueTarget.table(t, v.ids[e], v.schema.fields[f].name), "資料表 " + v.name + " " + v.ids[e] + "." + v.schema.fields[f].name + "：" + table_reason(c.error))
                 out.append(s^)
+        for u in range(len(views)):  # a value that names an entry of a table that is open: `check_refs` of game/table.mojo
+            if len(v.refs) == 0 or len(views[u].ids) == 0 and len(views[u].loose) > 0:
+                continue  # none, or a table that could not be read
+            var there = Dict[String, Bool]()
+            for id in views[u].ids:
+                there[id] = True
+            for r in v.refs:
+                ref f = v.schema.fields[r.field]
+                if f.ref_table == views[u].name and r.to not in there:
+                    out.append(SceneIssue.at(Severity.error, IssueTarget.table(t, v.ids[r.entry], f.name),
+                        "資料表 " + v.name + " " + v.ids[r.entry] + "." + f.name + "：" + table_reason("`" + r.to + "` is not an entry of table `" + f.ref_table + "`")))
         for m in v.loose:
             var s = SceneIssue.at(Severity.error, IssueTarget.table(t, String(), String()), "資料表 " + v.name + "：" + m)
             out.append(s^)

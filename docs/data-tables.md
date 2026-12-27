@@ -178,11 +178,16 @@ The editor's 資料表 page (更多 > 資料表, editor step 14a) edits tables a
   the table may have errors, which the page shows cell by cell.
 - `table_set <table> <entry> <field> <value>`: one cell, checked as `ludens check` checks a row (kind, range, word);
   a value equal to the file's legal value drops the edit.
+- `table_add <table> <id> [<id to copy>]`: a row at the end, with the values of another one (list elements too) or none. An id is
+  1 to 64 ASCII letters, digits, `_` and `-`, not `schema` and not one the table has.
+- `table_remove <table> <id>`: the row and what was edited in it. A row that comes back under a deleted id starts anew.
 - `table_close <table>`.
 
 The scene file keeps `table.<name> = <schema path> <sha> <table path> <sha>` and one `table_value.<name>.<entry>.<field>`
-row per edited cell; the table file itself is not written. 匯出 saves the `.table` with the edits written into their rows
-(comments and order kept; a new row goes after the entry's last row). The model is `editor/table_edit.mojo`: 600
+row per edited cell, `table_value.<name>.<entry> = +` for an added row (its values are rows of their own, so what it was copied
+from may change or go) and `table_gone.<name>.<entry> = 1` for a deleted one; the table file itself is not written. 匯出 saves the
+`.table` with the edits written into their rows (comments and order kept; a new field goes after the entry's last row, a new entry
+at the end). In a merge of drafts an entry that one side added or deleted is decided whole. The model is `editor/table_edit.mojo`: 600
 entries x 14 fields parse in 17–18 ms, sorting by a column takes 0.12 ms, and the page parses again only when a command
 or a picked file changed the table.
 

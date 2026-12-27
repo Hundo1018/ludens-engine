@@ -6,6 +6,7 @@
 //   odd        an empty table, an enumeration with the words - and +, a long reason, the line under the heads
 //   drops      模擬掉落: a run of 100,000 drops, ms per frame while a simulation runs, what stops one, fingers
 //   told_table what a screen reader is told
+//   table_rows 加一列, 複製 and 刪除 in a table of 600 rows and in an empty one: refused ids, fast fingers, 復原, playing
 //   windows    every page in every window of the part `sizes`: the rules of the part `fits`, and the page shows what the module says
 import { readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
@@ -61,6 +62,11 @@ const SHOWS = `(() => {
     same('the buttons', texts('.one .act'), [cell.fix, ...(cell.share === null ? [] : ['顯示 %']), ...(cell.sim ? ['模擬掉落'] : [])].filter(Boolean));
     same('what is wrong', all('.error').map((e) => e.textContent).join(), cell.error);
     same('− and ＋', all('.edit .sq').length, cell.steps ? 2 : 0);
+  }
+  if (table.view === 'row') {
+    const { entry, next } = table.row, input = root.querySelector('.edit small + input');
+    if (document.activeElement !== input && !input.ariaInvalid) same('the id', input.value, next);
+    same('the buttons', texts('.one .act, .bar .act').filter((t) => ['複製', '加一列', '刪除'].includes(t)), entry ? ['複製', '刪除'] : ['加一列']);
   }
   if (table.view === 'sim') {
     const { sim } = table, { got } = sim, one = (q) => all(q)[0];
@@ -182,7 +188,8 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
   /** The pages in the states that the pictures of the drawn ones were taken in. */
   const TOUR = [['empty'], ['half', 'pick loot.table'], ['grid', 'pick loot.schema'], ['bad', 'damage', 'bad'], ['int', 'cell w000 damage'], ['enum', 'done', 'bad', 'cell w002 kind'],
     ['wide', 'done', 'back', 'load wide', 'more', 'more'], ['long', 'cell w003 critical_hit_chance_9'], ['bool', 'done', 'back', 'load weapons', 'cell bow two_handed', 'value bow two_handed true'], ['edited', 'done'],
-    ['sim_off', 'back', 'open loot', 'cell w000 damage', 'sim w000 damage'], ['sim', 'back', 'done', 'cell w002 weight', 'sim w002 weight'], ['sim_done', 'runs 1000', 'run', 'finish'], ['drops', 'worst'], ['drops_end', 'end'], ['list', 'back', 'back', 'done', 'back']];
+    ['row', 'row bow'], ['new', 'back', 'row '],
+    ['sim_off', 'back', 'back', 'open loot', 'cell w000 damage', 'sim w000 damage'], ['sim', 'back', 'done', 'cell w002 weight', 'sim w002 weight'], ['sim_done', 'runs 1000', 'run', 'finish'], ['drops', 'worst'], ['drops_end', 'end'], ['list', 'back', 'back', 'done', 'back']];
   async function tour(p, look) {
     await menu(p, '資料表');
     for (const [name, ...steps] of TOUR) {
@@ -191,7 +198,7 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
         if (verb === 'pick') await pick(p, what);
         else if (verb === 'load') await load(p, what);
         else if (verb === 'open') await press(p, `table_pick ${what}`);
-        else if (verb === 'back') await press(p, { grid: 'to_tables', sim: 'to_cell', seq: 'to_sim' }[(await page(p)).view]);
+        else if (verb === 'back') await press(p, { row: 'to_table', grid: 'to_tables', sim: 'to_cell', seq: 'to_sim' }[(await page(p)).view]);
         else if (verb === 'finish') await finish(p);
         else if (verb === 'end') { await p.js(`${LIST}.scrollTop = 1e9`); await p.sleep(100); await p.step(4); }
         else if (verb === 'damage') await press(p, 'table_sort damage');
@@ -428,6 +435,69 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     done('heard', p);
   }
 
+  async function rows() {
+    const none = { 'loot.table': 'ludens-table 1 schema 1\n', 'loot.schema': FILES['loot.schema'] };
+    for (const [label, files, want] of [['600 rows', FILES, 600], ['no row', none, 0]]) {
+      const p = await open({ phone: true });
+      await load(p, 'loot', files);
+      const count = async () => parseInt((await page(p)).note), bad = [], from = lines(await p.state()).length;
+      const look = async (at) => { for (const t of [...await p.js(SHOWS), ...await p.js(FITS)]) bad.push(`${at}: ${t}`); };
+      const field = `all('.edit small + input')[0]`, act = (t) => `all('.act').find((b) => b.textContent === '${t}')`;
+      const seen = (id) => p.js(`[...document.querySelectorAll('.page.table .row > :first-child')].some((e) => { const r = e.getBoundingClientRect(), l = ${LIST}.getBoundingClientRect(); return e.textContent === '${id}' && r.top >= l.top - 1 && r.bottom <= l.bottom + 1; })`);
+      await p.js(`${LIST}.scrollTop = 1e9`); await p.sleep(100); await p.step(4);
+      await tap(p, `all('.new')[0]`); await look('a new row');
+      const next = (await page(p)).row.next;
+      await tap(p, act('加一列')); await p.sleep(100); await p.step(4); await look('added');
+      check(`rows: ${label}: 加一列 adds ${next} at the end and shows it`, await count() === want + 1 && await seen(next), `${await count()} ${await seen(next)}`);
+      await tap(p, `all('.row').find((r) => r.firstChild.textContent === '${next}').firstChild`); await look('its page');
+      // typed: kept when the field is left, refused, corrected; Enter only closes the keyboard
+      const before = lines(await p.state()).length;
+      await tap(p, field); await write(p, 'a b'); await key(p, 'Enter', 'Enter', 13);
+      const kept = await p.js(`(() => { const i = document.querySelector('.page.table .edit small + input'); return [i.value, document.activeElement === i, i.ariaInvalid]; })()`);
+      check(`rows: ${label}: Enter sends nothing and keeps what is typed`, kept.join() === 'a b,false,' && lines(await p.state()).length === before, `${kept}`);
+      for (const [text, why] of [['a b', '只能用'], ['x.y', '只能用'], [next, '已經有'], ['schema', 'schema'], ['劍', '只能用']]) {
+        await tap(p, field); await write(p, text); await tap(p, act('複製'));
+        const got = await p.js(`(() => { const i = document.querySelector('.page.table .edit small + input'); return [i.value, i.ariaInvalid]; })()`), { warn, note } = await page(p);
+        check(`rows: ${label}: ${text} is refused, marked and kept`, got.join() === `${text},true` && warn && note.includes(why), `${got} ${note}`);
+      }
+      await tap(p, field); await write(p, '');
+      check(`rows: ${label}: no id, no copy`, await p.js(`[...document.querySelectorAll('.page.table .act')].find((b) => b.textContent === '複製').disabled`));
+      await tap(p, field); await write(p, 'x'.repeat(70));
+      const most = await p.js(`document.querySelector('.page.table .edit small + input').value.length`);
+      await tap(p, act('複製')); await p.sleep(100); await p.step(4); await look('a long id');
+      check(`rows: ${label}: an id of 64 at most, and the copy is on the page`, most === 64 && await count() === want + 2 && await seen('x'.repeat(64)), `${most} ${await count()}`);
+      // the longest id there is, its proposal; what was typed goes with the page
+      await press(p, `table_row ${'x'.repeat(64)}`);
+      const longest = (await page(p)).row.next;
+      await tap(p, field); await write(p, next); await tap(p, act('複製')); await press(p, 'to_table'); await press(p, `table_row ${'x'.repeat(64)}`);
+      const again = await p.js(`(() => { const i = document.querySelector('.page.table .edit small + input'); return [i.value, i.ariaInvalid]; })()`);
+      check(`rows: ${label}: the proposal for the longest id is one that can be used, and is there again when the page is`, longest.length === 64 && /x2$/.test(longest) && again.join() === `${longest},`, `${longest} ${again}`);
+      // a keyboard that leaves 190 px: what makes the copy stays, 刪除 is not under the field
+      const [w0, h0] = await p.js('[innerWidth, innerHeight]');
+      await tap(p, field); await p.resize(w0, 190); await p.js(`dispatchEvent(new Event('resize'))`); await p.sleep(100); await p.step(5);
+      const near = await p.js(`[...document.querySelectorAll('.page.table .act')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.bottom <= innerHeight + 1; }).map((b) => b.textContent).join()`);
+      check(`rows: ${label}: over a keyboard: 複製 without 刪除`, near === '複製', near);
+      await p.resize(w0, h0); await p.js(`document.activeElement.blur(); dispatchEvent(new Event('resize'))`); await p.sleep(100); await p.step(5);
+      await press(p, 'to_table'); await p.js(`${LIST}.scrollTop = 1e9`); await p.sleep(100); await p.step(4);
+      // the last one away: the grid stays filled; a double tap on 刪除 deletes one
+      await tap(p, `all('.row').at(-1).firstChild`);
+      const at = await find(p, act('刪除')); await p.tapAt(...at); await p.tapAt(...at); await p.step(4);
+      if ((await page(p)).view !== 'grid') await press(p, 'to_table'); // the second tap is on what came under the finger
+      await look('deleted');
+      check(`rows: ${label}: 刪除 twice in a hurry deletes one`, await count() === want + 1, `${await count()}`);
+      // an open page whose entry goes away with 復原
+      await press(p, `table_row ${next}`); await press(p, 'undo'); await press(p, 'undo'); await press(p, 'undo'); await look('undone');
+      check(`rows: ${label}: 復原 takes the row away, and its page with it`, (await page(p)).view === 'grid' && await count() === want, `${(await page(p)).view} ${await count()}`);
+      await press(p, 'redo'); await press(p, `table_row ${next}`); await press(p, 'play'); await p.step(3);
+      const off = await p.js(`[...document.querySelectorAll('.page.table :is(.edit small + input, .act)')].filter((e) => e.getClientRects().length).map((e) => e.disabled).join()`);
+      check(`rows: ${label}: nothing to press on it while playing`, off === 'true,true,true', off);
+      await press(p, 'stop');
+      check(`rows: ${label}: the page shows what the module says`, !bad.length, bad.slice(0, 5).join('; '));
+      if (outDir) await p.shot(`${outDir}/rows_${want}.png`);
+      done(`rows ${label}`, p);
+    }
+  }
+
   async function windows() {
     await eachWindow('windows', async (p, label, w, h) => {
       const wrong = [];
@@ -443,5 +513,5 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
       check(`windows: ${label}${w} x ${h}, the pages in ${TOUR.length} states`, wrong.length === 0, [...new Set(wrong)].slice(0, 6).join('; '));
     });
   }
-  return { tables, big, typed, follow, odd, drops, small_sim, told_table: read_out, windows };
+  return { tables, big, typed, follow, odd, drops, small_sim, table_rows: rows, told_table: read_out, windows };
 }

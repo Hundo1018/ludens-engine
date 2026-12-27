@@ -625,13 +625,15 @@ others) whose heads sort up (▲), down (▼) and off (numbers as numbers, enume
 refuses is red, an edited one orange. 問題 N lists only the entries with a problem, 匯出 saves the `.table` with the edits written into their
 rows, comments and order kept. A cell's page has a text field (Enter or a tap elsewhere sends one `table_set`; a text that is as it was sends
 nothing), the words of an enumeration, true / false, and - / + for numbers (a value out of range steps back into it); what is wrong with the
-value stands over the field, and 重設 sends the file's value back when that value is legal. Each `table_open`, `table_set` and `table_close` is one undo step of a seventh history (`StepKind.table`); the
-scene file keeps `table.<name>` and `table_value.<name>.<entry>.<field>` rows, `ludens` and `reload` read the files back when their
+value stands over the field, and 重設 sends the file's value back when that value is legal. A tap on an id opens its row: 複製 under a new id
+(a free one is proposed) and 刪除; the grid ends with 加一列 when all rows are listed. Each `table_open`, `table_set`, `table_add`, `table_remove` and
+`table_close` is one undo step of a seventh history (`StepKind.table`); the
+scene file keeps `table.<name>`, `table_value.<name>.<entry>.<field>` and `table_gone.<name>.<entry>` rows, `ludens` and `reload` read the files back when their
 SHA-256 still matches. The panel's pages are one field now (`page`, `PG_*`): the status chip used to do nothing over the 事件表 or 曲線
 page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–18 ms, a sort 0.12 ms, `table_set` 10 ms a line),
 `editor_layout` 504 checks: a frame with the 600-entry table open 0.12 ms once parsed, 3 whole rows on a 390 dp landscape phone,
-1500 taps on the page then every step undone. Not done: formulas and the save-time checks (step 14c), editing list elements
-(a list cell shows its count), a table the scene's assets reference.
+1500 taps on the page then every step undone. Not done: formulas, editing list elements (a list cell shows its count), reordering rows,
+renaming an id, deleting several rows at once, a table the scene's assets reference.
 
 Step 14b, the drop simulation (#10; `editor/table_sim.mojo`, docs [data-tables.md](docs/data-tables.md) "Drop simulation"): an
 integer cell's page has 顯示 % (the column shows each row's share of the column total) and 模擬掉落: the column is a loot table's

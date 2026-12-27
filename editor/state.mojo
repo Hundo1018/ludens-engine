@@ -17,8 +17,8 @@ from editor.scene_text import scene_asset_rows, sheet_missing_refs, sheet_renumb
 from editor.sheet_edit import delete_lines, delete_section, delete_state, insert_line, rename_machine, rename_section, rename_state, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
-from editor.tables import EdTable, MAX_TABLE_VALUE, MAX_TABLES, TableStep, check_cell_key, check_table_path, same_tables, table_find, table_name_of
-from editor.table_edit import TableView, check_cell_value, table_view
+from editor.tables import EdTable, MAX_TABLE_VALUE, MAX_TABLES, TableStep, check_cell_key, check_table_path, entry_id_ok, same_tables, table_find, table_name_of
+from editor.table_edit import MAX_TABLE_ROWS, TableView, apply_overrides, check_cell_value, entry_rows, table_view
 from gameplay.flow import Flags
 from editor.shelf import (
     MAX_SHELF_SOURCES,
@@ -985,7 +985,12 @@ struct Editor(Movable):
 
     def table_view_of(self, i: Int) raises -> TableView:
         var txt = self.table_texts(i)
-        return table_view(self.tables[i].name, txt[0], txt[1], self.tables[i].keys, self.tables[i].values)
+        return table_view(self.tables[i].name, txt[0], txt[1], self.tables[i].gone, self.tables[i].keys, self.tables[i].values)
+
+    def table_file(self, i: Int) raises -> String:
+        """The `.table` of table i with its edits written in: what 匯出 saves."""
+        ref t = self.tables[i]
+        return apply_overrides(self.table_texts(i)[1], t.name, t.gone, t.keys, t.values)
 
     def _table_commit(mut self, var after: List[EdTable], what: String) raises:
         if same_tables(after, self.tables):
@@ -997,7 +1002,7 @@ struct Editor(Movable):
     def table_open(mut self, args: List[String]) raises:
         """table_open <schema path> <sha256> <table path> <sha256>: edit this table (its bytes already in the shelf). The
         schema must parse; the table may have errors (the page shows them). Opening a table of a name already open
-        replaces its files and keeps its edited cells."""
+        replaces its files and keeps its edits."""
         if len(args) != 4:
             raise Error("table_open: usage: table_open <schema path> <sha256> <table path> <sha256>")
         if self.playing:
@@ -1017,6 +1022,7 @@ struct Editor(Movable):
         if t >= 0:
             nt.keys = after[t].keys.copy()
             nt.values = after[t].values.copy()
+            nt.gone = after[t].gone.copy()
             after[t] = nt^
         else:
             if len(after) >= MAX_TABLES:
@@ -1037,7 +1043,8 @@ struct Editor(Movable):
 
     def table_set(mut self, args: List[String]) raises:
         """table_set <table> <entry> <field> <text...>: one cell. Refused when the value is not legal for the field (kind,
-        range, word) or nothing changes; a value equal to the file's row drops the edit."""
+        range, word) or nothing changes; a value equal to the file's row drops the edit. An entry added here has no file
+        value to go back to: all its cells are edits."""
         if len(args) < 4:
             raise Error("table_set: usage: table_set <table> <entry> <field> <value>")
         if self.playing:
@@ -1052,7 +1059,8 @@ struct Editor(Movable):
         if text.byte_length() > MAX_TABLE_VALUE:
             raise Error("table_set: a value is at most " + String(MAX_TABLE_VALUE) + " bytes")
         var txt = self.table_texts(t)
-        var base = table_view(args[0], txt[0], txt[1], List[String](), List[String]())
+        var added = self.tables[t].added(args[1])
+        var base = self.table_view_of(t) if added else table_view(args[0], txt[0], txt[1], self.tables[t].gone, List[String](), List[String]())
         try:
             check_cell_value(base, args[1], args[2], text)
         except e:
@@ -1062,7 +1070,7 @@ struct Editor(Movable):
         var k = after[t].find(key)
         var was = base.cell(base.entry(args[1]).value(), base.schema.find(args[2]).value())  # check_cell_value found both
         if text == was.text and was.error.byte_length() == 0:
-            if k >= 0:
+            if k >= 0 and not added:
                 _ = after[t].keys.pop(k)
                 _ = after[t].values.pop(k)
         elif k >= 0:
@@ -1072,8 +1080,58 @@ struct Editor(Movable):
             after[t].values.append(text)
         self._table_commit(after^, "table_set")
 
+    def _table_named(self, name: String, what: String) raises -> Int:
+        if self.playing:
+            raise Error(what + " refused while playing; stop first")
+        var t = table_find(self.tables, name)
+        if t < 0:
+            raise Error(what + ": no table `" + name + "` is open")
+        return t
+
+    def table_add(mut self, args: List[String]) raises:
+        """table_add <table> <new entry> [<entry>]: a new entry at the end of the table: empty (the schema's defaults; `ludens
+        check` names what a required field lacks) or with the rows another entry has now. It does not follow that one later."""
+        if len(args) != 2 and len(args) != 3:
+            raise Error("table_add: usage: table_add <table> <new entry> [<entry>]")
+        var t = self._table_named(args[0], "table_add")
+        if args[1] == "schema":
+            raise Error("table_add: `schema` is reserved: it is not an entry id")
+        if not entry_id_ok(args[1]):
+            raise Error("table_add: `" + args[1] + "` is not an entry id: at most 64 letters, digits, _ and -")
+        var text = self.table_file(t)
+        if len(entry_rows(text, args[0], args[1])) > 0:
+            raise Error("table_add: table `" + args[0] + "` already has an entry `" + args[1] + "`")
+        var rows = List[Tuple[String, String]]()
+        if len(args) == 3:
+            rows = entry_rows(text, args[0], args[2])
+            if len(rows) == 0:
+                raise Error("table_add: table `" + args[0] + "` has no entry `" + args[2] + "`")
+        if text.count("\n") + 2 + len(rows) > MAX_TABLE_ROWS:
+            raise Error("table_add: a table has at most " + String(MAX_TABLE_ROWS) + " lines")
+        var after = self.tables.copy()
+        after[t].keys.append(args[1])
+        after[t].values.append("+")
+        for r in rows:
+            if r[0].byte_length() > 0:
+                after[t].keys.append(args[1] + r[0])
+                after[t].values.append(r[1])
+        self._table_commit(after^, "table_add")
+
+    def table_remove(mut self, args: List[String]) raises:
+        """table_remove <table> <entry>: delete an entry. What refers to it stays as it is; `ludens check` names it."""
+        if len(args) != 2:
+            raise Error("table_remove: usage: table_remove <table> <entry>")
+        var t = self._table_named(args[0], "table_remove")
+        if len(entry_rows(self.table_file(t), args[0], args[1])) == 0:
+            raise Error("table_remove: table `" + args[0] + "` has no entry `" + args[1] + "`")
+        var after = self.tables.copy()
+        after[t].forget(args[1])
+        if len(entry_rows(self.table_texts(t)[1], args[0], args[1])) > 0 and args[1] not in after[t].gone:
+            after[t].gone.append(args[1])
+        self._table_commit(after^, "table_remove")
+
     def table_close(mut self, args: List[String]) raises:
-        """table_close <table>: stop editing it; its edited cells go too (an undo brings them back)."""
+        """table_close <table>: stop editing it; its edits go too (an undo brings them back)."""
         if len(args) != 1:
             raise Error("table_close: usage: table_close <table>")
         var t = table_find(self.tables, args[0])

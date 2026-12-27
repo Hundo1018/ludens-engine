@@ -140,5 +140,22 @@ export function controls(ui) {
     return { el, show: (is, says = is, of = whose) => { if (is !== text || of !== whose) wrong = null; whose = of; text = is; shown = says; if (document.activeElement !== el) rest(); } };
   };
 
-  return { icon, withIcon, headButton, cell, setNumber, choice, plusMinus, searchField, textField };
+  /** A field for a name that a button beside it takes: nothing is sent when it is left. `show(text, of)` puts the module's proposal in
+   *  it, until something is typed for the same `of`; `wrong()` marks what the module refused; `changed(empty)` is told of every change. */
+  const nameField = (parent, label, most, changed) => {
+    const el = input(parent, label, "done", () => el.blur());
+    el.maxLength = most;
+    let whose, typed = false;
+    el.addEventListener("input", () => { typed = true; el.removeAttribute("aria-invalid"); changed(!el.value.trim()); });
+    return { el, wrong: () => el.setAttribute("aria-invalid", true), show: (text, of, afresh) => { // `afresh`: the page was opened
+      if (!afresh && of === whose && (typed || el.value === text)) return;
+      whose = of;
+      typed = false;
+      el.value = text;
+      el.removeAttribute("aria-invalid");
+      changed(!text);
+    } };
+  };
+
+  return { icon, withIcon, nameField, headButton, cell, setNumber, choice, plusMinus, searchField, textField };
 }

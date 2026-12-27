@@ -91,16 +91,16 @@ def main() raises:
     vals.append("2.5")
     keys.append("c.damage")
     vals.append("9")
-    var out = apply_overrides(t, "weapons", keys, vals)
+    var out = apply_overrides(t, "weapons", List[String](), keys, vals)
     c.ok(out == "ludens-table 1 schema 1\n# top\nweapons.a.damage = 5\nweapons.a.reach = 2.5\n# between\nweapons.b.damage = 2\nweapons.b.reach = 3\nweapons.c.damage = 9\n",
         "an existing row is rewritten in place, a new one goes after its entry, a new entry at the end, comments stay:\n" + out)
-    c.ok(apply_overrides(t, "weapons", List[String](), List[String]()) == t, "no overrides: the file byte for byte")
+    c.ok(apply_overrides(t, "weapons", List[String](), List[String](), List[String]()) == t, "no overrides: the file byte for byte")
 
     print("600 x 14, three cells out of range")
     var sch = schema14()
     var tab = table600(3)
     var t0 = perf_counter_ns()
-    var v = table_view("weapons", sch, tab, List[String](), List[String]())
+    var v = table_view("weapons", sch, tab, List[String](), List[String](), List[String]())
     var ms = Float64(perf_counter_ns() - t0) / 1e6
     c.ok(len(v.ids) == 600 and v.fields() == 14 and len(v.cells) == 8400, "600 entries, 14 fields, 8400 cells (" + String(ms) + " ms)")
     c.ok(v.bad_cells == 3 and len(v.errors) == 3 and len(v.loose) == 0, "3 out-of-range cells, each named (" + String(v.bad_cells) + ", " + String(len(v.errors)) + " errors)")
@@ -151,7 +151,7 @@ def main() raises:
     ev.append("99")
     ek.append("w005.note")
     ev.append("\"from the editor\"")
-    var v2 = table_view("weapons", sch, tab, ek, ev)
+    var v2 = table_view("weapons", sch, tab, List[String](), ek, ev)
     c.ok(v2.bad_cells == 2 and v2.cell(0, dmg).text == "99" and v2.cell(0, dmg).edited and v2.cell(0, dmg).error.byte_length() == 0,
         "an override fixes the cell: 2 bad cells left, the cell marked edited")
     c.ok(v2.cell(5, v2.schema.find("note").value()).text == "\"from the editor\"", "a field with no row gets one")
@@ -186,9 +186,9 @@ def main() raises:
     c.ok(other == 3, "no such entry, a list field, no such field: refused")
 
     print("a damaged file")
-    var broken = table_view("weapons", sch, "weapons.a.damage = 1\nnot a row\nweapons.a.damage = 2\n", List[String](), List[String]())
+    var broken = table_view("weapons", sch, "weapons.a.damage = 1\nnot a row\nweapons.a.damage = 2\n", List[String](), List[String](), List[String]())
     c.ok(len(broken.loose) >= 2 and len(broken.ids) <= 1, "no header, a line without `=`, a duplicate row: listed, no crash (" + String(len(broken.loose)) + " messages)")
-    var empty = table_view("weapons", "", "", List[String](), List[String]())
+    var empty = table_view("weapons", "", "", List[String](), List[String](), List[String]())
     c.ok(len(empty.ids) == 0 and len(empty.loose) >= 1, "empty files: no entries, the errors listed")
 
     print("commands: open, set, undo, the scene file")

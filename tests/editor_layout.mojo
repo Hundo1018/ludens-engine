@@ -1619,14 +1619,24 @@ def _table_ids(d: JsonDoc, table: Int) raises -> List[String]:
                 out.append("table_" + String(key))
         out.append("table_bad")
         out.append("table_export")
+        out.append("table_row ")
         var fields = d.get(table, "fields")
         var rows = d.get(d.get(table, "list"), "rows")
         for i in range(d.length(fields)):
             var field = d.nodes[d.at(d.at(fields, i), 0)].text.copy()
             out.append("table_sort " + field)
+            if i < d.length(rows):
+                out.append("table_row " + d.nodes[d.at(d.at(rows, i), 0)].text)
             for j in range(min(d.length(rows), 8)):
                 out.append("table_cell " + d.nodes[d.at(d.at(rows, j), 0)].text + " " + field)
         return out^
+    if view == "row":
+        var row = d.get(table, "row")
+        var entry = d.str_of(row, "entry")
+        var next = d.str_of(row, "next")
+        if entry == "":
+            return ["table_add " + next]
+        return ["table_copy " + entry + " " + next, "table_copy " + entry + " no good", "table_remove " + entry]
     if view == "sim":
         out += ["table_runs 1000", "table_runs 10000"]  # not 10 萬: it takes 15 s
         var sim = d.get(table, "sim")
@@ -2999,6 +3009,47 @@ def table_module(mut c: Check) raises:
     # the scene file keeps the table and its edits
     var text = scene_text_of(r.mode.ed)
     c.ok("table.weapons = data/weapons.schema " in text, "the scene file names the table's files")
+    # rows: a copy, a new one, away with one
+    _at(r, "done")
+    _at(r, "row w005")
+    var next = r.mode.tables.next_id()
+    c.ok(r.mode.tables.mode == TableMode.row and next == "w600", "a tap on an id opens the entry; the next free id is " + next)
+    var steps3 = len(r.mode.ed.order)
+    for id in ["copy w005 w 1", "copy w005 a.b", "copy w005 w004", "copy w005 schema", "copy w005 ", "copy w004 w600", "add w600", "remove w004", "remove", "add", "copy"]:
+        _at(r, id)
+    c.ok(len(r.mode.ed.order) == steps3 and r.mode.tables.mode == TableMode.row and r.mode.tables.entry == "w005", "an id that cannot be one, one that is taken and presses for another entry change nothing: " + r.mode.tables.note)
+    r.mode.page_line("search w00")
+    _at(r, "copy w005 w600")
+    c.ok(len(r.mode.ed.order) == steps3 + 1 and r.mode.tables.mode == TableMode.grid and r.mode.tables.query == "" and len(r.mode.tables.view.ids) == 601 and r.mode.tables.view.ids[600] == "w600",
+        "複製 is one step: 601 rows, the copy last, the search that hides it gone")
+    var from_row = r.mode.tables.view.entry("w005").value()
+    var alike = True
+    for j in range(r.mode.tables.view.fields()):
+        alike = alike and r.mode.tables.view.cell(600, j).text == r.mode.tables.view.cell(from_row, j).text
+    c.ok(alike, "the copy has the values of its source")
+    _at(r, "row ")
+    c.ok(r.mode.tables.mode == TableMode.row and r.mode.tables.entry == "" and r.mode.tables.next_id() == "w601", "加一列 proposes the id after the last one: " + r.mode.tables.next_id())
+    _at(r, "add w601")
+    c.ok(len(r.mode.tables.view.ids) == 602 and r.mode.tables.mode == TableMode.grid, "加一列: 602 rows")
+    _at(r, "cell w601 damage")
+    _at(r, "text w601 damage 7")
+    _at(r, "done")
+    _at(r, "row w000")
+    _at(r, "remove w000")
+    c.ok(len(r.mode.tables.view.ids) == 601 and r.mode.tables.view.ids[0] == "w001" and r.mode.tables.mode == TableMode.grid, "刪除: the first row is gone")
+    r.mode.page_line("press play")
+    r.frames(3)
+    var playing_steps = len(r.mode.ed.order)
+    _at(r, "row w001")
+    _at(r, "remove w001")
+    _at(r, "copy w001 w900")
+    c.ok(r.mode.ed.playing and len(r.mode.ed.order) == playing_steps and len(r.mode.tables.view.ids) == 601, "while playing no row comes or goes")
+    r.mode.page_line("press stop")
+    r.frames(3)
+    while len(r.mode.ed.order) > steps3:
+        r.key("KeyZ", ctrl=True)
+    r.frames(2)
+    c.ok(len(r.mode.tables.view.ids) == 600 and r.mode.tables.view.ids[0] == "w000" and r.mode.ed.tables[0].changes() == 0, "undone: the file's 600 rows")
     # a storm of presses on the page
     var storm = Run()
     storm.frames(2)
