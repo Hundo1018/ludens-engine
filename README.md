@@ -135,6 +135,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `tests/editor_journal.mojo` | Command lines and the journal: every new command, undo and redo to each step, a drag as one line, seeking, 1000 adds, 3000 corrupted lines, the module through its console. |
 | `tests/editor_layout.mojo` | The A2 layout at many window sizes and densities, picking along the view ray, taps through the module, a 10000-body entity list. |
 | `tests/editor_sheet_page.mojo` | 事件表, 狀態機 and 對話 as the page gets them: a line keeps its number through 20,000 random edits, every press, 1000 events, 300 transitions, while playing. |
+| `tests/editor_duplicate.mojo` | A copy of several bodies: places, names, materials, joints between them, one undo step, 3000 bodies in one line, 1500 random lines. |
 | `tests/editor_names.mojo` | Names and groups of bodies: 3000 random lines with undo, redo and saved text, drafts that both changed, the journal, 10,000 bodies. |
 | `tests/editor_lists.mojo` | The rows of 物件 and 素材 and an asset's page as the page gets them: 4000 random changes against a walk over every body, 10,007 bodies, 1000 assets. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
@@ -334,7 +335,7 @@ journaled. So a session is a script. Every editor command and `undo`, `redo`, `s
 and the screen (`ui`).
 
 Commands added for the screens: `add_box`, `add_sphere`, `add_capsule`, `duplicate_body` (a copy of a live body, its
-shape, rotation, mass and properties, at rest at a position: the editor's paste), `delete_body` (removes the body's joints too; one undo puts
+shape, rotation, mass and properties, at rest at a position; bodies named after that are copied beside it as they stand beside each other, with the joints between them: the editor's paste), `delete_body` (removes the body's joints too; one undo puts
 both back), `rotate_body`, `resize_body` (a body a joint holds is refused), `deselect`, `seek` (while playing: load the
 nearest of the snapshots kept every 30 play frames, at most 2048, and run on to the frame; the same frames play ran, so
 frame k after a seek is bit for bit frame k of the run). Numbers must be finite (`nan`, `inf` refused) and a line is at
@@ -398,7 +399,7 @@ is open: 方塊, 球, 膠囊, 平台, 柱子 (the strip's assets until step 6 br
 asset takes the brush with it, a tap in the scene places one standing where the finger's ray first meets a pickable
 body or the ground plane (`add_box 10.04 0.50 2.14 0.5 0.5 0.5 1`), above the horizon places nothing, and a second tap
 on the asset goes back to select. A long press on a body opens the nearest one's menu: 複製, 貼上 (one
-`duplicate_body`, standing where the finger is), 刪除, and 重疊的 N 個 when the ray passes through more (a body standing
+`duplicate_body`, standing where the finger is), 刪除 (複製 and 刪除 act on the whole selection when the body is in it, and say how many that is), and 重疊的 N 個 when the ray passes through more (a body standing
 on the ground always has the ground behind it), which lists them near to far; with no body under the finger: 貼上 and
 放 <asset>. 更多: 隱藏形狀列 hides the strip, and 工具列放右邊 (left-hand mode: `A2Layout.mirror` lays the screen out against the
 reflected safe area and reflects it, so the rail is at the right edge, the strip and the panel at the left, and a

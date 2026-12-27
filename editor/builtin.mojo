@@ -8,6 +8,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.islands import wake_islands
 from physics.joints6 import JointKind
+from std.collections import Dict
 from std.math import isfinite
 
 
@@ -347,24 +348,55 @@ struct DuplicateBody(Command):
         return "editor.builtin"
 
     def run(self, mut ed: Editor, args: List[String]) raises:
-        """duplicate_body <handle> <x> <y> <z>: a copy of a live body (shape, rotation, mass, every property; at rest) at
-        a position, selected. The editor's paste: one line, one undo step."""
-        if len(args) != 4:
-            raise Error("duplicate_body: expected <handle> <x> <y> <z>")
+        """duplicate_body <handle> <x> <y> <z> [<handle>|selection]...: a copy of a live body (shape, rotation, mass, every
+        property; at rest) at a position, selected. The bodies named after it are copied too, each as far from the first
+        copy as it is from the first body, and so is a joint between two of them. The editor's paste: one line, one undo step."""
+        if len(args) < 4:
+            raise Error("duplicate_body: expected <handle> <x> <y> <z> [<handle>|selection]...")
         var handle = _handle(args[0], "duplicate_body")
         if not ed.world.is_alive(handle):
             raise Error("duplicate_body: the handle is not a live body")
         var pos = Vec3(_real(args[1], "duplicate_body"), _real(args[2], "duplicate_body"), _real(args[3], "duplicate_body"), 0.0)
-        var rec = body_record(ed.world, handle)
-        rec.pos = pos
-        rec.vel = Vec3(0.0, 0.0, 0.0, 0.0)
-        rec.omega = Vec3(0.0, 0.0, 0.0, 0.0)
+        var of: List[Int64] = [handle]
+        var recs: List[SceneBody] = [body_record(ed.world, handle)]
+        var at = Dict[Int, Int]()  # body slot -> which of the copied it is
+        at[unpack_body(handle).index()] = 0
+        for h in ed.bodies_of(args, 4, "duplicate_body"):
+            var slot = unpack_body(h).index()
+            if slot in at:
+                continue  # named twice
+            at[slot] = len(of)
+            of.append(h)
+            recs.append(body_record(ed.world, h))
+        var first = recs[0].pos
+        for i in range(len(recs)):
+            recs[i].pos = pos if i == 0 else pos + (recs[i].pos - first)
+            if not (isfinite(recs[i].pos[0]) and isfinite(recs[i].pos[1]) and isfinite(recs[i].pos[2])):
+                raise Error("duplicate_body: a copy would be out of reach")
+            recs[i].vel = Vec3(0.0, 0.0, 0.0, 0.0)
+            recs[i].omega = Vec3(0.0, 0.0, 0.0, 0.0)
         ed.begin("duplicate_body")
-        var h = add_body_record(ed.world, rec)
-        ed.created(h)
+        var copies = List[Int64]()
+        for rec in recs:
+            var h = add_body_record(ed.world, rec)
+            ed.created(h)
+            copies.append(h)
+        for j in range(ed.world.joint_count() if len(of) > 1 else 0):
+            var row = ed.world.scene.joint_row(j)  # with its limits, motor, spring and break thresholds
+            var a = at.get(row.joint.a)
+            var b = at.get(row.joint.b)
+            if row.joint.kind == .broken or not a or not b:
+                continue
+            row.joint.a = unpack_body(copies[a.value()]).index()
+            row.joint.b = unpack_body(copies[b.value()]).index()
+            var made = ed.world.scene.add_joint(row.joint)
+            ed.world.scene.set_joint_row(made, row)
+            ed.created_joint(made)
         ed.commit()
-        ed.copied(handle, h)
-        ed.select(h)
+        for i in range(len(of)):
+            ed.copied(of[i], copies[i])
+        ed.clear_selection()
+        ed.add_to_selection(copies)
 
 
 struct DeleteBody(Command):
