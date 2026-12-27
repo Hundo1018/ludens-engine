@@ -2,10 +2,12 @@
 line that changes nothing is refused.
 
     name_selection [<text...>]    the selected body is called this; several get a number each, in the order of the list
-                                  (`火把 1`, `火把 2`); without text they have no name of their own any more
+                                  (`火把 1`, `火把 2`), past those that other bodies have; without text they have no name of their own any more
     group_selection [<text...>]   the selected bodies are in this group and in no other; without text in none
     select_group <handle> [add|remove]   the selection is every body of the group that this one is in, or those too, or all but those
     ungroup <handle>              the group that this one is in is no more; its bodies stay"""
+from std.collections import Set
+
 from editor.ext import Command
 from editor.state import Editor, NameChange, check_label
 
@@ -56,10 +58,20 @@ struct NameSelection(Command):
         else:
             text = String()
         var changes = List[NameChange](capacity=len(hs))
+        var taken = Set[String]()  # the names of the others: the numbers go on after theirs
+        if len(hs) > 1 and text != "":
+            var here = Set[Int64](hs)
+            for e in ed.names.names.items():
+                if e.key not in here and ed.world.is_alive(e.key):
+                    taken.add(e.value)
+        var n = 0
         for i in range(len(hs)):
             var says = text.copy()
             if len(hs) > 1 and text != "":
-                says = check_label(text + " " + String(i + 1))
+                n += 1
+                while text + " " + String(n) in taken:
+                    n += 1
+                says = check_label(text + " " + String(n))
             changes.append(ed.names.change(hs[i], False, says^))
         ed.names_commit(changes^, "name_selection")
 

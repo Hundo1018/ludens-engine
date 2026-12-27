@@ -103,7 +103,7 @@ def part_of(all: List[String], first: Int, rows: Int) -> Tuple[Int, List[String]
 def every_body(ed: Editor, query: String, folded: List[String] = List[String]()) raises -> List[String]:
     """Every group and body the query leaves, read the long way: one full record per body, one walk over them per group."""
     var out = List[String]()
-    var part = String(query.strip())
+    var part = String(query.strip()).lower()
     var hs = ed.world.bodies()
     var done = List[String]()
     for i in range(len(hs) + 1):  # the groups by their first body, then the bodies in none
@@ -122,16 +122,16 @@ def every_body(ed: Editor, query: String, folded: List[String] = List[String]())
             var on = False
             for s in ed.selection:
                 on = on or s == h
+            if part.byte_length() > 0 and part not in name.lower() and part not in group.lower():
+                continue
             size += 1
             picked += 1 if on else 0
-            if part.byte_length() > 0 and part not in name and part not in group:
-                continue
             var icon = "sphere" if kind == .sphere else ("capsule" if kind == .capsule else "box")
             under.append(String(h) + "|" + name + "|" + icon + "|" + ed.materials.uses.get(h).or_else(String()) + "|" + ("1" if on else "0") + ("|1" if group != "" else ""))
         if len(under) == 0:
             continue
         if group != "":
-            out.append("g" + String(hs[i]) + "|" + group + "||" + String(size) + "|" + ("1" if picked == size else "0") + ("|3" if group in folded else "|2"))
+            out.append("g" + String(hs[i]) + "|" + group + "||" + (String(picked) + "/" if 0 < picked < size else "") + String(size) + "|" + ("1" if picked == size else "0") + ("|3" if group in folded else "|2"))
         if group == "" or group not in folded:
             out.extend(under^)
     return out^
@@ -280,6 +280,40 @@ def objects(mut c: Check) raises:
     c.ok(same and differs(sent.rows, every_body(ed, "膠囊")) == "" and differs(sent.rows, before) != "", "another scene with the same handles: its capsules, not the old ones " + differs(sent.rows, every_body(ed, "膠囊")))
 
 
+def groups_of(ed: Editor) -> List[Tuple[Int64, String]]:
+    """Every live body that is in a group, with it, by slot."""
+    var out = List[Tuple[Int64, String]]()
+    for h in ed.world.bodies():
+        var g = ed.names.groups.get(h).or_else(String())
+        if g != "":
+            out.append((h, g))
+    return out^
+
+
+def carry(ed: Editor, before: List[Tuple[Int64, String]], mut folded: List[String]) -> Int:
+    """What is folded after a command: a group that has nobody left counts under its first body's new group, if that is a new
+    one. How many did."""
+    var n = 0
+    for f in range(len(folded)):
+        var new = String()
+        var first = True
+        var left = False
+        var known = False
+        for b in before:
+            var now = ed.names.groups.get(b[0]).or_else(String())
+            if b[1] == folded[f]:
+                left = left or now == folded[f]
+                if first:
+                    new = now
+                    first = False
+        for b in before:
+            known = known or b[1] == new
+        if new != "" and not left and not known:
+            folded[f] = new
+            n += 1
+    return n
+
+
 def random_objects(mut c: Check) raises:
     print("-- 物件: 4000 random steps against a walk over every body")
     var ed = demo()
@@ -292,8 +326,9 @@ def random_objects(mut c: Check) raises:
     var folded = List[String]()
     var folded_found = List[String]()
     var searched = String()
+    var moved = 0
     var texts = List[String]()
-    for t in ["", "球", "方塊", "膠囊", "1", " 2 ", "球 1", "x", "塊 ", '"', "火把", "廳", "左"]:
+    for t in ["", "球", "方塊", "膠囊", "1", " 2 ", "球 1", "x", "塊 ", '"', "火把", "廳", "左", "TORCH", "torch b", "h"]:
         texts.append(String(t))
     for step in range(4000):
         var did = dice.to(16)
@@ -358,11 +393,17 @@ def random_objects(mut c: Check) raises:
                 var h = hs[dice.to(len(hs))]
                 if ed.world.is_alive(h) and not ed.is_selected(h):
                     ed.selection.append(h)
-            var words = ["", " 左邊的火把", " 大廳", " 火把"]
+            var whole = ed.names.groups.get(hs[dice.to(len(hs))]).or_else(String()) if did == 14 else String()
+            if whole != "":  # all of a group get another one
+                ed.selection = ed.names.members(whole, hs)
+            var words = ["", " 左邊的火把", " 大廳", " 火把", " Torch B"]
+            var before = groups_of(ed)
             try:
-                line(ed, ("name_selection" if did == 12 else "group_selection") + words[dice.to(4)])
+                line(ed, ("name_selection" if did == 12 else "group_selection") + (words[dice.to(5)] if whole == "" else " 組 " + String(step % 7)))
             except:
                 pass  # nothing changes
+            moved += carry(ed, before, folded)
+            moved += carry(ed, before, folded_found)
         elif did == 15 and len(hs) > 0:
             var h = hs[dice.to(len(hs))]
             var group = ed.names.groups.get(h).or_else(String()) if ed.world.is_alive(h) else String()
@@ -391,6 +432,7 @@ def random_objects(mut c: Check) raises:
         if wrong != "":
             break
     c.ok(wrong == "", "the rows, the count and where they start are right, up to " + String(most) + " bodies: " + wrong)
+    c.ok(moved > 5, "a folded group stays folded under its new name, " + String(moved) + " times")
 
 
 def many_objects(mut c: Check) raises:

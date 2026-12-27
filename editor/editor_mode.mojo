@@ -2272,7 +2272,8 @@ struct EditorMode(GameMode):
             self._log_click("merge_all_theirs" if all else "merge_all_ours")
 
     def _press_group(mut self, what: String, of: String) raises:
-        """A tap on a group in 物件: `fold` on its triangle, `group` on its name. `of` is a body in it."""
+        """A tap on a group in 物件: `fold` on its triangle, `group` on its name, which selects
+        what the list shows of it. `of` is a body in it."""
         if not self.panel_open or self.page != Page.tabs or self.tab != Tab.entities:
             return
         var h = Int64(Int(of))
@@ -2283,12 +2284,27 @@ struct EditorMode(GameMode):
             self.entities.refresh(self.ed)
             self.entities.fold(h)
         else:
-            var hs = self.ed.names.members(group, self.ed.world.bodies())
+            self.entities.refresh(self.ed)
+            var hs = self.entities.listed(h)
+            var whole = len(hs) == len(self.ed.names.members(group, self.ed.world.bodies()))
             var on = 0
             var here = Set[Int64](hs)
             for s in self.ed.selection:
                 on += 1 if s in here else 0
-            if self.tool == Tool.marquee:
+            if len(hs) == 0:
+                pass  # the search hides it: the page drew it before
+            elif not whole and self.tool == Tool.marquee:
+                var want = List[Int64]()
+                for s in self.ed.selection:
+                    if s not in here:
+                        want.append(s)
+                if on < len(hs):
+                    want.extend(hs.copy())
+                self.request_selection(want)
+            elif not whole:
+                if on < len(hs) or len(self.ed.selection) != on:
+                    self.request_selection(hs)
+            elif self.tool == Tool.marquee:
                 self.ed.request("select_group " + of + (" remove" if on == len(hs) else " add"))
             elif on < len(hs) or len(self.ed.selection) != on:
                 self.ed.request("select_group " + of)
@@ -2398,18 +2414,21 @@ struct EditorMode(GameMode):
                 m.group()
                 m.add("menu_copy", "複製", "dup")
                 m.add("menu_paste", "貼上", "paste", idle and can_paste)
-                m.add("menu_delete", "刪除", "delete", idle)
+                var many = String()  # what acts on the whole selection says how many that is
+                if self.ed.is_selected(self.menu_body) and len(self.ed.selection) > 1:
+                    many = "（" + String(len(self.ed.selection)) + "）"
+                m.add("menu_delete", "刪除" + many, "delete", idle)
                 if len(self.popup_hits) >= 2:
                     m.add("menu_hits", "同位置物件（" + String(len(self.popup_hits)) + "）", "through")
                 match self._group_offer():
                     case .none():
                         pass
                     case .make():
-                        m.add("menu_group", "組成群組", "layers", idle)
+                        m.add("menu_group", "組成群組" + many, "layers", idle)
                     case .join(name):
                         m.add("menu_group", "加入「" + name + "」", "layers", idle)
-                    case .part():
-                        m.add("menu_ungroup", "解散群組", "layers", idle)
+                    case .part(name):
+                        m.add("menu_ungroup", "解散「" + name + "」", "layers", idle)
                 m.add("menu_play", "從這裡試玩", "play", idle)
                 return m^
             case .space:
@@ -2470,7 +2489,7 @@ struct EditorMode(GameMode):
                 name = g
                 some = True
         if some:
-            return GroupOffer.part() if all else GroupOffer.join(name)
+            return GroupOffer.part(name) if all else GroupOffer.join(name)
         return GroupOffer.make() if len(self.ed.selection) > 1 else GroupOffer.none()
 
     def _free_group(self) -> String:
@@ -2514,7 +2533,8 @@ struct EditorMode(GameMode):
         elif id == "menu_ungroup":
             self.ed.request("ungroup " + String(self.menu_body))
         elif id == "menu_delete":
-            self.ed.request("delete_body " + String(self.menu_body))
+            var all = self.ed.is_selected(self.menu_body) and len(self.ed.selection) > 1
+            self.ed.request("delete_body " + ("selection" if all else String(self.menu_body)))
         elif id == "menu_play":
             if kind == Popup.body and self.ed.world.is_alive(self.menu_body):
                 self.play_from(body_record(self.ed.world, self.menu_body).pos)

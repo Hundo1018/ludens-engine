@@ -17,15 +17,17 @@ comptime MAX_LABEL = 64  # characters of a name or a group
 
 
 def check_label(text: String) raises -> String:
-    """`text` as a name: without the spaces around it, 1 to MAX_LABEL characters, no control characters."""
+    """`text` as a name: without the spaces around it, 1 to MAX_LABEL characters, no control characters, something to see."""
     var out = String(text.strip())
     var n = 0
+    var seen = False
     for c in out.codepoints():
         n += 1
         var v = Int(c.to_u32())
         if v < 32 or (v >= 127 and v < 160) or v == 0x2028 or v == 0x2029:
             raise Error("a name has no control characters")
-    if n == 0:
+        seen = seen or not (v == 0xA0 or v == 0xAD or 0x2000 <= v <= 0x200F or 0x202A <= v <= 0x202F or 0x205F <= v <= 0x206F or v == 0x3000 or v == 0xFEFF or 0xFE00 <= v <= 0xFE0F)
+    if not seen:
         raise Error("the name is empty")
     if n > MAX_LABEL:
         raise Error("a name has at most " + String(MAX_LABEL) + " characters")

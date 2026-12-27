@@ -16,7 +16,7 @@ from editor.shelf import AssetKind, asset_kind
 from editor.state import Editor
 from embed.scene_io import BodyKind
 from embed.world import EmbedWorld
-from std.collections import Dict
+from std.collections import Dict, Set
 
 comptime LIST_ROWS = 60  # the rows a page that has not asked yet gets
 comptime MAX_LIST_ROWS = 200  # the most it gets, whatever it asks for
@@ -115,7 +115,8 @@ struct EntityList(Movable):
     var group: List[Int]  # the group of each, a place in `groups`; -1: none
     var groups: List[String]  # the groups, by their first body
     var heads: List[Int]  # the first body of each, a place in `bodies`
-    var sizes: List[Int]  # how many bodies each has
+    var hits: List[Int]  # how many bodies of each the search leaves; all of them without one
+    var hit: List[Bool]  # whether the search leaves a body, also when its group is folded
     var folded: Dict[String, Bool]  # the groups that are folded, by name; what was folded in a search counts there alone
     var folded_found: Dict[String, Bool]
     var rows: List[Int]  # the rows: a place in `bodies`, or -1 - a place in `groups`
@@ -132,7 +133,8 @@ struct EntityList(Movable):
         self.group = List[Int]()
         self.groups = List[String]()
         self.heads = List[Int]()
-        self.sizes = List[Int]()
+        self.hits = List[Int]()
+        self.hit = List[Bool]()
         self.folded = Dict[String, Bool]()
         self.folded_found = Dict[String, Bool]()
         self.rows = List[Int]()
@@ -150,13 +152,13 @@ struct EntityList(Movable):
             same = now[i] == self.bodies[i] and body_kind(ed.world, now[i]) == self.kinds[i]
         if same:
             return
+        self._keep_folded(ed)
         self.seen = ed.names_seen
         self.kinds = List[BodyKind](capacity=len(now))
         self.names = List[String](capacity=len(now))
         self.group = List[Int](length=len(now), fill=-1)
         self.groups = List[String]()
         self.heads = List[Int]()
-        self.sizes = List[Int]()
         self.place = List[Int](length=Int(now[len(now) - 1] & 0xFFFFFFFF) + 1 if len(now) > 0 else 0, fill=-1)
         var known = Dict[String, Int]()
         for i in range(len(now)):
@@ -174,33 +176,59 @@ struct EntityList(Movable):
                 known[g] = at
                 self.groups.append(g)
                 self.heads.append(i)
-                self.sizes.append(0)
             self.group[i] = at
-            self.sizes[at] += 1
         self.bodies = now^
         self._match()
+
+    def _keep_folded(mut self, ed: Editor):
+        """A folded group that all got another name stays folded under it."""
+        if len(self.folded) + len(self.folded_found) == 0:
+            return
+        var before = Set[String](self.groups)
+        var used = Set[String]()  # the groups that some body here is still in
+        for h in self.bodies:
+            var g = ed.names.groups.get(h)
+            if g:
+                used.add(g.value())
+        for g in range(len(self.groups)):
+            var old = self.groups[g]
+            if old not in self.folded and old not in self.folded_found:
+                continue
+            var new = ed.names.groups.get(self.bodies[self.heads[g]]).or_else(String())
+            if new == "" or new == old or new in before or old in used:
+                continue
+            if old in self.folded:
+                _ = self.folded.pop(old, False)
+                self.folded[new] = True
+            if old in self.folded_found:
+                _ = self.folded_found.pop(old, False)
+                self.folded_found[new] = True
 
     def _is_folded(self, g: Int) -> Bool:
         return self.groups[g] in (self.folded if self.query.strip() == "" else self.folded_found)
 
     def _match(mut self):
-        var part = String(self.query.strip())
+        var part = String(self.query.strip()).lower()
         var all = part.byte_length() == 0
         var whole = List[Bool](capacity=len(self.groups))  # the groups with the text in their own name
         for g in self.groups:
-            whole.append(all or part in g)
+            whole.append(all or part in g.lower())
         var found = List[List[Int]](length=len(self.groups), fill=List[Int]())
         var alone = List[Int]()
+        self.hit = List[Bool](length=len(self.bodies), fill=False)
         for i in range(len(self.bodies)):
             var g = self.group[i]
-            if (g >= 0 and whole[g]) or all or part in self.names[i]:
+            if (g >= 0 and whole[g]) or all or part in self.names[i].lower():
+                self.hit[i] = True
                 if g >= 0:
                     found[g].append(i)
                 else:
                     alone.append(i)
         self.rows = List[Int](capacity=len(self.bodies) + len(self.groups))
         self.row_of = List[Int](length=len(self.bodies), fill=-1)
+        self.hits = List[Int](capacity=len(self.groups))
         for g in range(len(self.groups)):
+            self.hits.append(len(found[g]))
             if len(found[g]) == 0:
                 continue
             self.rows.append(-1 - g)
@@ -213,7 +241,7 @@ struct EntityList(Movable):
             self.rows.append(i)
 
     def search(mut self, text: String):
-        """The rows are the bodies with `text` in their name or their group's; a change goes to the top of the list."""
+        """The rows are the bodies with `text` in their name or their group's, in capitals or not; a change goes to the top of the list."""
         if text == self.query:
             return
         self.query = text
@@ -239,6 +267,16 @@ struct EntityList(Movable):
             _ = self.folded_found.pop(g, False)
         self._match()
 
+    def listed(self, h: Int64) -> List[Int64]:
+        """The bodies the list shows for the group of `h`, those under a folded one too: what a tap on the group selects."""
+        var out = List[Int64]()
+        var at = self._place(h)
+        if at >= 0 and self.group[at] >= 0:
+            for i in range(len(self.bodies)):
+                if self.group[i] == self.group[at] and self.hit[i]:
+                    out.append(self.bodies[i])
+        return out^
+
     def _place(self, h: Int64) -> Int:
         """Body `h`'s place in `bodies`, -1 when it is gone, also when its slot has another body now."""
         var slot = Int(h & 0xFFFFFFFF)
@@ -259,7 +297,7 @@ struct EntityList(Movable):
                     return
 
     def json(self, ed: Editor) -> String:
-        """A group's row has the key `g` and its first body, and stands for the whole group: selected when all of it is."""
+        """A group's row has the key `g` and its first body, and stands for those of its bodies that the search leaves: selected when all are, `1/3` when one of three is."""
         var start = self.window.start(len(self.rows))
         var stop = min(start + self.window.rows, len(self.rows))
         var on = List[Bool](length=max(stop - start, 0), fill=False)
@@ -268,7 +306,7 @@ struct EntityList(Movable):
             var i = self._place(h)
             if i < 0:
                 continue
-            if self.group[i] >= 0:
+            if self.group[i] >= 0 and self.hit[i]:
                 picked[self.group[i]] += 1
             if start <= self.row_of[i] < stop:
                 on[self.row_of[i] - start] = True
@@ -279,7 +317,10 @@ struct EntityList(Movable):
             if i < 0:
                 var g = -1 - i
                 var place = RowPlace.folded if self._is_folded(g) else RowPlace.open
-                out += _row("g" + String(self.bodies[self.heads[g]]), self.groups[g], String(), String(self.sizes[g]), picked[g] == self.sizes[g], place)
+                var count = String(self.hits[g])
+                if 0 < picked[g] < self.hits[g]:
+                    count = String(picked[g]) + "/" + String(self.hits[g])
+                out += _row("g" + String(self.bodies[self.heads[g]]), self.groups[g], String(), count, picked[g] == self.hits[g], place)
                 continue
             var h = self.bodies[i]
             var kind = self.kinds[i]

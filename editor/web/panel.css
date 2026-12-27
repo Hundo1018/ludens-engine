@@ -73,7 +73,7 @@
 .menu button { display: flex; align-items: center; gap: calc(8 * var(--dp)); width: 100%; height: calc(56 * var(--dp)); padding: 0 calc(12 * var(--dp)); text-align: left; white-space: nowrap; }
 .menu button svg { width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); }
 .menu button span { flex: 1; min-width: 0; container-type: inline-size; }
-.menu button b { font-weight: inherit; font-size: min(15 * var(--t), 100cqw / var(--w, 1)); }
+.menu button b { font-weight: inherit; display: block; overflow: hidden; text-overflow: ellipsis; font-size: min(15 * var(--t), max(15 * var(--dp), 100cqw / var(--w, 1))); } /* one with a long name is cut off, not made too small to read */
 .menu .on { background-color: #3a3d44; font-weight: 700; color: #fff; }
 .menu .columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 calc(8 * var(--dp)); }
 .menu .columns > div { padding: 0 calc(4 * var(--dp)); }
@@ -261,6 +261,8 @@
 .parts .cell { flex: 1 1 max(22%, 64 * var(--t) + 24 * var(--dp)); min-width: 0; min-height: max(56 * var(--dp), 36.4 * var(--t) + 4 * var(--dp)); background: #232529; }
 .parts .said .cell { flex: 28 1 0; }
 .parts .said .cell + .cell { flex: 72 1 0; }
+.names input:disabled { color: rgb(236 237 238 / .5); -webkit-text-fill-color: currentColor; opacity: 1; }
+.names .cell:has(:disabled) small { color: rgb(184 187 193 / .6); }
 .parts div.cell, .names .cell { border: calc(2 * var(--dp)) solid transparent; }
 .parts div.cell small, .names small { position: absolute; top: calc(50% - 18.2 * var(--t)); pointer-events: none; }
 .parts .cell input, .names input { position: absolute; inset: calc(-2 * var(--dp)); width: calc(100% + 4 * var(--dp)); height: calc(100% + 4 * var(--dp)); padding: calc(15.6 * var(--t)) calc(12 * var(--dp)) 0; font-size: calc(16 * var(--t)); font-weight: 700; }

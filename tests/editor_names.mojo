@@ -132,6 +132,10 @@ def lines_test(mut c: Check) raises:
     c.ok(group_of(ed, 0) == "" and group_of(ed, 3) == "大廳", "only that one")
     one_step(c, ed, "name_selection", "a name taken away: one step")
     c.ok(name_of(ed, 0) == "" and name_of(ed, 3) == "磚柱 2", "only that one's")
+    pick(ed, [0, 1])
+    line(ed, "name_selection 磚柱")
+    c.ok(name_of(ed, 0) == "磚柱 1" and name_of(ed, 1) == "磚柱 4", "two more: the numbers that others have are left out")
+    line(ed, "undo")
     pick(ed, [3])
     line(ed, "duplicate_body " + String(ed.world.bodies()[3]) + " 9 9 9")
     c.ok(name_of(ed, 5) == "磚柱 2" and group_of(ed, 5) == "大廳", "a copy has the name and the group")
@@ -150,6 +154,7 @@ def refused_test(mut c: Check) raises:
         long += "火"
     c.ok(refused(ed, "name_selection a") != "" and refused(ed, "group_selection g") != "", "the same again")
     c.ok(refused(ed, "name_selection " + long + "火") != "" and refused(ed, "group_selection " + long + "火") != "", "one character too long")
+    c.ok(refused(ed, "name_selection \u200b") != "" and refused(ed, "group_selection \u3000\u2060") != "", "nothing to see")
     c.ok(refused(ed, "name_selection a\tb") != "" and refused(ed, "name_selection a\x07b") != "", "control characters")
     c.ok(refused(ed, "select_group " + String(ed.world.bodies()[0])) != "" and refused(ed, "ungroup " + String(ed.world.bodies()[0])) != "", "a body in no group")
     c.ok(refused(ed, "select_group 99999") != "" and refused(ed, "ungroup x") != "", "no such body")

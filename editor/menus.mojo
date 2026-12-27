@@ -71,7 +71,7 @@ union GroupOffer(Movable):
     case none()
     case make()  # a new group of them
     case join(String)  # all of them in this one, where some are
-    case part()  # the group they are in is no more
+    case part(String)  # the group they are all in is no more
 
 
 def body_icon(kind: BodyKind) -> String:

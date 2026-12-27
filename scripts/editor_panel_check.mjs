@@ -991,6 +991,7 @@ async function names() {
   same('a group', [await type(1, '主角'), await is(1)], ['group_selection 主角', ['主角', '', false]]);
   await p.line('select 397 add'); await p.step(3);
   same('two that differ', [await is(0), await is(1)], [['', '已選 2 個', false], ['', '—', false]]);
+  same('too long with a number', [await type(0, '長'.repeat(63)), await is(0)], ['', ['長'.repeat(63), '已選 2 個', true]]);
   same('names for both', await type(0, '隊友'), 'name_selection 隊友');
   same('one group', [await type(1, '主角'), await is(1)], ['group_selection 主角', ['主角', '', false]]);
   await p.tapAt(...await middle(field(1))); await words('別組'); let n = (await p.lines()).length;
@@ -1000,7 +1001,7 @@ async function names() {
 
   // the group's row: its triangle folds it, its name selects it; both are taps on the page
   await p.js(`game.pageLine('press entities')`); await p.step(3);
-  await p.js(`document.querySelector('.entities .rows').scrollTop = 0`); await p.step(3);
+  await p.js(`document.querySelector('.entities .rows').scrollTop = 0`); await p.sleep(100); await p.step(3); // the scroll event comes with the browser's next frame
   const row = `document.querySelector('.entities .group')`, count = () => p.js(`document.querySelectorAll('.entities .member').length`), sel = async () => (await p.state()).selection.join(' ');
   same('the group is first', await p.js(`[...document.querySelectorAll('.entities .row')].slice(0, 4).map((e) => e.innerText.replaceAll('\\n', ' ').trim().slice(0, 4)).join()`), '主角 2,隊友 1,隊友 2,方塊 0');
   n = (await p.lines()).length;
@@ -1011,6 +1012,9 @@ async function names() {
   await p.tapAt(...await middle(`${row}.firstChild`)); await p.step(3);
   same('open again, all lit', [await count(), await p.js(`document.querySelectorAll('.entities .on').length`)], [2, 4]);
   await p.js(`game.pageLine('search 隊友 2')`); await p.step(3);
+  n = (await p.lines()).length;
+  await p.tapAt(...await middle(`${row}.lastChild`)); await p.step(3);
+  same('a tap on it in a search', [await sel(), (await p.lines()).slice(n)], ['397', ['select_many 397']]);
   same('a search', await p.js(`[...document.querySelectorAll('.entities .row')].length`), 2);
   await p.js(`game.pageLine('search 主角')`); await p.step(3);
   same('a search for the group', await p.js(`[...document.querySelectorAll('.entities .row')].length`), 3);

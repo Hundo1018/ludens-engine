@@ -90,6 +90,23 @@ enum SheetMode(Equatable, ImplicitlyCopyable, Writable):
                 return "pick"
 
 
+def short_name(name: String) -> String:
+    """A name in a line of a sheet: one of more than 12 characters keeps its start and its end, where the numbers are, so that
+    the rest of the line stays in sight."""
+    var cs = List[Codepoint]()
+    for c in name.codepoints():
+        cs.append(c)
+    if len(cs) <= 12:
+        return name
+    var out = String()
+    for i in range(8):
+        out += String(cs[i])
+    out += "…"
+    for i in range(len(cs) - 3, len(cs)):
+        out += String(cs[i])
+    return out^
+
+
 def _cut(text: String, n: Int) -> List[String]:
     """The first `n` words of `text`, then the rest as it stands."""
     var out = List[String]()
@@ -348,7 +365,8 @@ struct SheetPage(Movable):
                 out += " "
             var i = _whole(String(w[byte=1:])) if w.startswith("@") and w != "@-1" else -1
             if i >= 0 and i < len(self._bodies):
-                out += self._own.get(self._bodies[i]).or_else(body_name(self._kinds[i], self._bodies[i])).replace(" ", GAP)
+                var own = self._own.get(self._bodies[i])
+                out += (short_name(own.value()) if own else body_name(self._kinds[i], self._bodies[i])).replace(" ", GAP)
             elif i >= 0 or w == "@-1":
                 out += "已刪除"
             else:

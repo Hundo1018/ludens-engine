@@ -41,7 +41,8 @@ export function mountProps(root, ui) {
     make("small", "", at, label);
     const field = textField(at, label, (words) => { // true: refused
       if (named !== s.of) return false; // another finger selected something else
-      if ([...words.trim()].length > MOST) return true;
+      const number = command === "name_selection" && s.count > 1 ? ` ${s.count}`.length : 0; // several get one each
+      if (words.trim() && [...words.trim()].length + number > MOST) return true;
       ui.ask(`${command} ${words.trim()}`.trim());
       return false;
     });
