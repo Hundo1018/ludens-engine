@@ -5,6 +5,7 @@
 //   panel.mjs     the root over the whole window; what counts as a press, how a list scrolls; what the parts are made with
 //   bars.mjs      the tools, the top row, the shapes, the panel's tabs and its close button
 //   props.mjs     the 屬性 tab
+//   colour.mjs    the colour picker of its material
 //   lists.mjs     the 物件 and 素材 tabs
 //   asset.mjs     one asset's page
 //   sheet.mjs     事件表, 狀態機 and 對話
@@ -154,7 +155,7 @@ export function mountPanel({ game, canvas }) {
   /** What the parts are made with. */
   const ui = {
     px: 1, dp: 1, t: 1, // one canvas px, one dp and one text dp in CSS px
-    make, svg, setText, hide, button, width, makeList, release,
+    make, svg, setText, hide, button, width, makeList, release, refresh: show,
     line: (text) => { try { game.pageLine(text); } catch (e) { console.error(String(e)); } },
     /** A line that changes only what the page gets: the answer is on the page when this returns. */
     ask: (text) => { ui.line(text); return poll(); }, // false: the page has no answer yet
@@ -162,7 +163,7 @@ export function mountPanel({ game, canvas }) {
     place: (el, [x, y, w, h]) => Object.assign(el.style, { left: `${x * ui.px}px`, top: `${y * ui.px}px`, width: `${w * ui.px}px`, height: `${h * ui.px}px` }),
   };
   /** A page of the panel, `s.page` while it is the one that is up: it lies where the module says. What `mount` returns fills it
-   *  with the module's page; its third argument is whether the page was away. */
+   *  with the module's page; its third argument is whether the page was away; `away` of it runs while it is. */
   const mountPage = ([is, [name, mount]]) => {
     const el = make("section", `page ${is}`, root);
     el.hidden = true;
@@ -172,7 +173,7 @@ export function mountPanel({ game, canvas }) {
     return ({ page, playing }) => {
       const back = el.hidden;
       hide(el, page?.is !== is);
-      if (el.hidden) { release(el); return; }
+      if (el.hidden) { release(el); fill.away?.(); return; }
       ui.place(el, page.rect);
       el.style.setProperty("--under", `${page.under * ui.px}px`); // what scrolls goes on under the window's edge, but its end and the bar stay clear of it
       fill(page, playing, back);

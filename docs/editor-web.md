@@ -90,6 +90,10 @@ written in HTML. `ui/` stays what games draw their HUD with.
   go through the console: it refuses them after its 4096th, and a release build has none.
 - The value between - and + on 屬性 is a text field: a number typed there is `set_body <field> <value>` for the whole selection, or
   `material_set`. What is no number, or outside the field's limits, sends nothing and stays there marked in red.
+- The colour picker of a material (`editor/web/colour.mjs`) sends `tint open` and `tint close`; in between the selected bodies show
+  the material's own colour. A finger on it sends `tint <r> <g> <b>` (linear) as it moves: the scene is drawn with it, and nothing
+  else changes. When it lifts, one `material_set <name> color` is the undo step, then `tint end`. An undo, another tab or a cancelled
+  touch ends the drag without a line.
 - A menu lies over everything: while one is open, a touch beside it goes to the canvas, and the module closes it. Its items send
   `press <id>` too (`press menu_delete`); one that is off, or that the menu no longer has, does nothing. A finger on the timeline
   sends `scrub <frame>` as it moves and `scrub end` when it leaves: play holds in between, and the drag is one `seek` line of

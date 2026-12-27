@@ -3657,6 +3657,86 @@ def input_module(mut c: Check) raises:
     c.ok(not a.mode.panel_open, "Esc in the list: shut")
 
 
+def _colour_of(mut r: Run, h: Int64) raises -> Vec3:
+    var i = 0
+    for b in r.mode.ed.world.bodies():
+        if b == h:
+            return r.mode.scene()[i].color
+        i += 1
+    raise Error("no such body")
+
+
+def _is_colour(got: Vec3, red: Float64, green: Float64, blue: Float64) -> Bool:
+    return abs(Float64(got[0]) - red) < 1e-5 and abs(Float64(got[1]) - green) < 1e-5 and abs(Float64(got[2]) - blue) < 1e-5
+
+
+def colour_module(mut c: Check) raises:
+    print("module, a colour that is being picked:")
+    var r = Run()
+    r.frames(2)
+    var all = r.mode.ed.world.bodies()
+    var a = all[0]
+    var b = all[1]
+    for l in ["material_new red pbr " + String(a) + " " + String(b), "material_set red color 0.5 0.1 0.1", "material_new grey pbr", "select " + String(a)]:
+        c.ok(r.mode.line(l), l)
+    r.mode.panel_open = True
+    r.mode.page = Page.tabs
+    r.frames(2)
+    var lines = len(r.mode.journal.lines)
+    var steps = len(r.mode.ed.order)
+    var hash = r.mode.ed.world.hash()
+    var rest = _colour_of(r, a)
+    r.mode.page_line("tint 0.25 0.5 0.75")
+    c.ok(_is_colour(_colour_of(r, a), 0.25, 0.5, 0.75) and _is_colour(_colour_of(r, b), 0.25, 0.5, 0.75), "every body of the material shows it, the selected one as it is")
+    r.frames(3)
+    c.ok(len(r.mode.journal.lines) == lines and len(r.mode.ed.order) == steps and r.mode.ed.world.hash() == hash and r.mode.ed.materials.defs[1].r == 0.5, "and nothing else: no line, no step, the material as it was")
+    r.mode.page_line("tint end")
+    c.ok(_is_colour(_colour_of(r, a), 0.5, 0.1, 0.1) and _is_colour(_colour_of(r, b), 0.5, 0.1, 0.1), "`tint end`: the material's own, on the selected one too while the picker is open")
+    r.mode.page_line("tint close")
+    c.ok(_colour_of(r, a) == rest and rest[0] != 0.5, "closed: the selected one looks selected again")
+    r.mode.page_line("tint open")
+    c.ok(_is_colour(_colour_of(r, a), 0.5, 0.1, 0.1), "opened: its own colour")
+    r.mode.page_line("tint 0.25 0.5 0.75")
+    r.mode.tab = Tab.entities
+    c.ok(_is_colour(_colour_of(r, b), 0.5, 0.1, 0.1) and _colour_of(r, a) == rest, "another tab: gone")
+    r.mode.tab = Tab.props
+    c.ok(_is_colour(_colour_of(r, b), 0.5, 0.1, 0.1) and _colour_of(r, a) == rest, "nor does it come back with the tab")
+    # lifted: the line comes before the end, and no frame shows the old colour
+    r.mode.page_line("tint 0.25 0.5 0.75")
+    r.mode.page_line("material_set red color 0.25 0.5 0.75")
+    r.mode.page_line("tint end")
+    c.ok(_is_colour(_colour_of(r, b), 0.25, 0.5, 0.75) and len(r.mode.ed.order) == steps + 1, "set, then ended: the colour stays, one undo step")
+    _ = r.mode.line("undo")
+    # what else happens meanwhile
+    r.mode.page_line("tint 0.9 0.9 0.1")
+    c.ok(_is_colour(_colour_of(r, b), 0.9, 0.9, 0.1), "another finger, another colour")
+    _ = r.mode.line("body_material grey " + String(a))
+    c.ok(_is_colour(_colour_of(r, b), 0.5, 0.1, 0.1), "another material is selected: no colour is left on the first")
+    _ = r.mode.line("undo")
+    c.ok(_is_colour(_colour_of(r, b), 0.5, 0.1, 0.1), "nor does it come back with it")
+    r.mode.page_line("tint 0.9 0.9 0.1")
+    _ = r.mode.line("material_delete red")
+    _ = r.mode.scene()
+    r.mode.page_line("tint 0.9 0.9 0.1")
+    c.ok(not r.mode.tint, "no material is selected: nothing to colour")
+    _ = r.mode.line("undo")
+    r.mode.page_line("tint 0.9 0.9 0.1")
+    c.ok(_is_colour(_colour_of(r, b), 0.9, 0.9, 0.1), "its material is back: it shows")
+    _ = r.mode.line("play")
+    c.ok(_is_colour(_colour_of(r, b), 0.5, 0.1, 0.1), "played: gone")
+    r.mode.page_line("tint 0.9 0.9 0.1")
+    c.ok(not r.mode.tint, "and none while playing")
+    _ = r.mode.line("stop")
+    var refused = 0
+    for l in ["tint", "tint 1 1", "tint 1 1 1 1", "tint nan 0 0", "tint 1.01 0 0", "tint -0.1 0 0", "tint a b c"]:
+        try:
+            r.mode.page_line(String(l))
+        except:
+            refused += 1
+    c.ok(refused == 7 - 1 and not r.mode.tint, "words that are no colour are refused (" + String(refused) + ")")
+    c.ok(_is_colour(_colour_of(r, b), 0.5, 0.1, 0.1), "and change nothing")
+
+
 def copy_module(mut c: Check) raises:
     print("module, 複製 and 貼上 of a selection:")
     var r = Run()
@@ -3741,6 +3821,7 @@ def main() raises:
     key_module(c)
     names_module(c)
     copy_module(c)
+    colour_module(c)
     input_module(c)
     assets_module(c)
     material_module(c)

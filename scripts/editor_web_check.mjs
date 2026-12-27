@@ -222,7 +222,7 @@ if (touchScript) {
     return tap(...at);
   };
   // a control of the panel's page that the page itself draws (editor/web/panel.mjs), brought into the list's view and tapped
-  const MINUS = '.bar .sq', PLUS = '.bar .now + .sq', CELL = '.list button.cell';
+  const MINUS = '.bar .sq', PLUS = '.bar .now + .sq', CELL = '.list button.cell:not(.wide)'; // .wide: 顏色, which opens the picker
   const press = async (css, nth = 0) => {
     const at = await middle(`[...document.querySelectorAll('.page:not([hidden]) ${css}')].filter((e) => e.getClientRects().length)[${nth}]`);
     if (at) return tap(...at);

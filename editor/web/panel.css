@@ -143,6 +143,23 @@
 .props .use span { position: absolute; right: calc(48 * var(--dp)); font-size: calc(12 * var(--t)); color: #b8bbc1; }
 .props .use i { position: absolute; right: calc(12 * var(--dp)); width: calc(28 * var(--dp)); height: calc(28 * var(--dp));
   border: 1px solid #b8bbc1; }
+.props .cell.wide { grid-column: 1 / -1; padding-right: calc(112 * var(--dp)); }
+.props .patch { flex: none; border: 1px solid #b8bbc1; }
+.props .cell .patch { position: absolute; right: calc(10 * var(--dp)); top: 50%; translate: 0 -50%; width: calc(92 * var(--dp)); height: calc(28 * var(--dp)); }
+.props .bar .patch { width: calc(56 * var(--dp)); min-height: calc(56 * var(--dp)); box-sizing: border-box; }
+.props .bar:has(.patch) { gap: calc(6 * var(--dp)); }
+.props .bar:has(.patch) .now { padding: 0 calc(4 * var(--dp)); }
+.props .bar:has(.patch) .now input { padding-inline: calc(4 * var(--dp)); }
+.props .bar:has(.patch) small { padding-inline: calc(4 * var(--dp)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The colour picker (colour.mjs), where the list was. */
+.colour { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: calc(4 * var(--dp)); padding: calc(10 * var(--dp)) calc(14 * var(--dp)) calc(2 * var(--dp)); }
+.colour > div { position: relative; touch-action: none; cursor: crosshair; }
+.colour .square { flex: 1; min-height: 0; background: linear-gradient(transparent, #000), linear-gradient(to right, #fff, var(--pure)); }
+.colour .hue { flex: none; height: calc(48 * var(--dp)); } /* a finger's height; the strip is thinner */
+.colour .hue::before { content: ""; position: absolute; inset: calc(12 * var(--dp)) 0; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.colour i { position: absolute; width: calc(22 * var(--dp)); height: calc(22 * var(--dp)); box-sizing: border-box; translate: -50% -50%; border: calc(2 * var(--dp)) solid #fff;
+  border-radius: 50%; box-shadow: 0 0 0 calc(1 * var(--dp)) #000, inset 0 0 0 calc(1 * var(--dp)) #000; pointer-events: none; }
+.colour .hue i { top: 50%; width: calc(14 * var(--dp)); height: calc(34 * var(--dp)); border-radius: 0; }
 .props .bar .now { position: relative; background: #16171a; }
 .props .bar .now small { position: absolute; inset: calc(50% - 18.2 * var(--t)) 0 auto; pointer-events: none; }
 .props .bar .now input { position: absolute; inset: 0; padding: calc(15.6 * var(--t)) 0 0; text-align: center; font-weight: 700; font-size: min(calc(16 * var(--t)), calc(100cqw / var(--w, 1))); }
