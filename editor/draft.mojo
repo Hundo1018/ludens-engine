@@ -24,6 +24,8 @@ or cut-off file is refused with its reason before any of it is read. The editor'
 | `sheet.*`, `curve.*`, `graph.*` (numbered lines of one list) | all of a list or none: a list both sides changed is one conflict |
 | bodies are added or deleted on one side (`bodies.count`, `joints.count`, `materials.count` differ from the base) and the other side changed any body, joint, material or sheet row | one conflict, "場景結構": a body is `body.<i>` by position, so a deleted body moves every later one and rows of the two sides no longer name the same body |
 
+| an entry of a data table added or deleted on one side, any row of it changed on the other | one conflict on the entry: the edited cell alone would be left of it |
+
 A row is never merged by value (two people moving one body to different places is a conflict, not an average). A
 conflict lists its rows; `resolve` takes each conflict's rows from `ours` or from `theirs`, the rest of the merge stays.
 
@@ -321,7 +323,14 @@ def unit_of(path: String) -> String:
         return "body." + String(path[byte = f.byte_length() + 1 :])
     if f == "body" or f == "joint" or f == "material" or f == "draw_material":
         return _segment(path, 2)
+    if f == "table_value" or f == "table_gone":  # `table_value.loot.w005.damage` -> `entry.loot.w005`
+        return "entry." + String(_segment(path, 3)[byte = f.byte_length() + 1 :])
     return f
+
+
+def _is_entry(path: String) -> Bool:
+    """The row says that an entry of a table was added or deleted."""
+    return path.startswith("table_gone.") or (path.startswith("table_value.") and _segment(path, 3) == path)
 
 
 def _is_list(unit: String) -> Bool:
@@ -341,6 +350,8 @@ def _label(unit: String) -> String:
         return "關節 " + String(unit[byte=6:])
     if f == "draw_material":
         return "材質 " + String(unit[byte=14:])
+    if f == "entry":
+        return "資料表 " + String(unit[byte=6:])
     if unit == "sheet":
         return "事件表"
     if unit == "curve":
@@ -426,12 +437,16 @@ def merge_scenes(base: String, ours: String, theirs: String) raises -> Merged:
                 differ = True
     var whole = (struct_o or struct_t) and changed_o and changed_t and differ
     var structure = Conflict("場景結構")
-    # a list (sheet, curve, graph) is decided as a whole: which side changed it
+    # a list (sheet, curve, graph) is decided as a whole, and so is an entry a side added or deleted: which side changed it
+    var entries = Dict[String, Bool]()
+    for p in order:
+        if _is_entry(p) and (_get(o, p) != _get(b, p) or _get(t, p) != _get(b, p)):
+            entries[unit_of(p)] = True
     var list_o = Dict[String, Bool]()
     var list_t = Dict[String, Bool]()
     for p in order:
         var u = unit_of(p)
-        if _is_list(u):
+        if _is_list(u) or u in entries:
             if _get(o, p) != _get(b, p):
                 list_o[u] = True
             if _get(t, p) != _get(b, p):
@@ -453,7 +468,7 @@ def merge_scenes(base: String, ours: String, theirs: String) raises -> Merged:
                     structure.theirs += 1
         elif ov == tv:
             pick = ov
-        elif _is_list(unit_of(p)):
+        elif _is_list(unit_of(p)) or unit_of(p) in entries:
             var u = unit_of(p)
             var co = u in list_o
             var ct = u in list_t

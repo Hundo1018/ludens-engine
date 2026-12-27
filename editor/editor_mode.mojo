@@ -87,7 +87,6 @@ from editor.reasons import reason
 from editor.report import REPORT_SUFFIX, make_report, replay_load
 from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
 from editor.state import Editor, KeptValue, MarkKind
-from editor.table_edit import apply_overrides
 from editor.table_page import TableMode, TablePage
 from editor.checks import (
     IssueTarget, Severity, SceneIssue, error_count, group_issues,
@@ -1888,7 +1887,7 @@ struct EditorMode(GameMode):
                     return (String("scene"), String("場景"))
                 case .grid:
                     return (String("tables"), String("資料表"))
-                case .cell:
+                case .cell | .row:
                     return (String("table"), String("資料表"))
                 case .sim:
                     return (String("cell"), String("數值"))
@@ -3021,8 +3020,7 @@ struct EditorMode(GameMode):
         if self.tables.sel < 0 or self.tables.sel >= len(self.ed.tables):
             return
         var t = self.ed.tables[self.tables.sel].copy()
-        var txt = self.ed.table_texts(self.tables.sel)
-        var out = apply_overrides(txt[1], t.name, t.keys, t.values)
+        var out = self.ed.table_file(self.tables.sel)
         self.file_id += 1
         self.file_out.append(FileRequest.save(self.file_id, t.name + ".table", List[UInt8](out.as_bytes())))
 

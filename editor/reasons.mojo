@@ -39,6 +39,8 @@ def _table() -> List[Tuple[String, String]]:
         ("the field is a vector of *", "要填 {0} 個數字"),
         ("is not one of: *", "只能是 {0}"),
         ("is not an entry of table `*`", "資料表 {0} 沒有這一列"),
+        ("already has an entry `*`", "已經有 {0} 這一列"),
+        ("`schema` is reserved", "編號不能用 schema"),
         ("is not an entry id", "編號只能用英文字母、數字、_ 和 -"),
         ("still to be filled", "還沒有填"),
         ("not optional", "不可空白"),

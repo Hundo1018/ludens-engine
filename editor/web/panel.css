@@ -346,6 +346,16 @@
 .table .row:has(> button + button) > :first-child > svg { position: absolute; left: calc(14 * var(--dp)); width: calc(16 * var(--dp)); height: calc(16 * var(--dp)); color: #ff7a70; }
 .table .row > .wrong { color: #ff7a70; }
 .table .row > .edited { color: #ffb86b; }
+.table .new { display: flex; align-items: center; justify-content: flex-start; gap: calc(9 * var(--dp)); width: 100%; min-height: calc(56 * var(--dp)); padding: 0 calc(12 * var(--dp)); border: 0; background: none; color: #9cc2ff; font-size: calc(16 * var(--t)); }
+.table .new svg { width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); }
+.table .edit small { align-self: center; flex: none; padding-left: calc(12 * var(--dp)); color: #b8bbc1; font-size: calc(12 * var(--t)); }
+.table .edit small + input:is(:focus, [aria-invalid]) { box-shadow: none; }
+.table .edit div:has(> small + input:focus) { box-shadow: inset 0 0 0 calc(2 * var(--dp)) #9cc2ff; }
+.table .edit div:has(> small + input[aria-invalid]) { box-shadow: inset 0 0 0 calc(1 * var(--dp)) #ff7a70; }
+.table .edit:has(small) { gap: calc(6 * var(--dp)); }
+.table .one .edit .act { flex: none; padding: 0 calc(14 * var(--dp)); gap: calc(6 * var(--dp)); }
+.table .edit .act svg { width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); }
+@media (max-height: 260px) { .table:has(small + input:focus) .away { display: none; } } /* the keyboard took the rest: no 刪除 right under the field */
 .table .one { padding: calc(6 * var(--dp)) calc(10 * var(--dp)) calc(8 * var(--dp)); }
 .table .error { display: flex; align-items: center; gap: calc(6 * var(--dp)); padding: 0 calc(2 * var(--dp)) calc(6 * var(--dp)); font-size: calc(12 * var(--t)); line-height: calc(20 * var(--t)); color: #ff7a70; }
 .table .error span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -29,6 +29,7 @@ from editor.json_out import json_bool, json_text
 from editor.lists import RowWindow
 from editor.state import Editor
 from editor.table_edit import TableView, entry_name, percent, table_order, table_view
+from editor.tables import MAX_ENTRY_ID
 from game.table import FieldKind, real_text
 
 
@@ -38,6 +39,7 @@ enum TableMode(Equatable, ImplicitlyCopyable, Writable):
     case list  # the open tables
     case grid  # one table: search, sort, as many columns as fit
     case cell  # one cell: its value, its error
+    case row  # one entry: copy it, delete it; none: a new row
     case sim  # a cell's column as drop weights: how many kills the cell's entry takes (step 14b, T37)
     case seq  # one simulated run, drop by drop
 
@@ -50,6 +52,8 @@ enum TableMode(Equatable, ImplicitlyCopyable, Writable):
                 return "grid"
             case .cell:
                 return "cell"
+            case .row:
+                return "row"
             case .sim:
                 return "sim"
             case .seq:
@@ -68,6 +72,8 @@ enum TableMode(Equatable, ImplicitlyCopyable, Writable):
                 return 3
             case .seq:
                 return 4
+            case .row:
+                return 5
 
 
 @fieldwise_init
@@ -112,7 +118,7 @@ struct TablePage(Movable):
     var desc: Bool
     var col: Int  # the first of the columns in view
     var cols: Int  # how many of them fit
-    var entry: String  # the cell
+    var entry: String  # the cell; of `row` the entry, "" for a new row
     var field: Int
     var share: Int  # 顯示 %: this column's numbers are also shown as a share of the column's sum, -1 none
     var view: TableView  # the parse of the table, for `key`
@@ -237,6 +243,8 @@ struct TablePage(Movable):
             key = t.name + "/" + t.table_sha + "/" + t.schema_sha + "/" + String(len(ed.shelf.blobs))
             for i in range(len(t.keys)):
                 key += "/" + t.keys[i] + " " + t.values[i]
+            for id in t.gone:
+                key += "/-" + id
         if key != self.key:
             self.key = key
             self._order_key = String()
@@ -257,12 +265,17 @@ struct TablePage(Movable):
                 listed += t.name + " " + t.table_sha + " " + t.schema_sha
                 for i in range(len(t.keys)):
                     listed += " " + t.keys[i] + " " + t.values[i]
+                for id in t.gone:
+                    listed += " -" + id
                 listed += "/"
             if listed != self._listed:
                 self._listed = listed^
                 self.stale = True
             return
-        if self.mode != TableMode.grid and (self.view.entry(self.entry) is None or self.field >= self.view.fields()):
+        if self.mode == TableMode.row:
+            if self.entry.byte_length() > 0 and self.view.entry(self.entry) is None:
+                self._show(TableMode.grid)
+        elif self.mode != TableMode.grid and (self.view.entry(self.entry) is None or self.field >= self.view.fields()):
             self._show(TableMode.grid)
         var order_key = self.query + "/" + String(self.sort) + "/" + String(self.desc) + "/" + String(self.bad_only)
         if order_key != self._order_key:
@@ -346,7 +359,7 @@ struct TablePage(Movable):
             case .grid:
                 self._show(TableMode.list)
                 self._top()
-            case .cell:
+            case .cell | .row:
                 self._show(TableMode.grid)
             case .sim:
                 self._show(TableMode.cell)
@@ -383,6 +396,8 @@ struct TablePage(Movable):
             return String()
         if self.mode == TableMode.grid:
             return self._press_grid(what, of)
+        if self.mode == TableMode.row:
+            return self._press_row(what, of, ed, journal)
         if self.mode != TableMode.cell:
             return self._press_drops(what, of)
         var c = _words(of, 2)
@@ -413,9 +428,9 @@ struct TablePage(Movable):
                     if v.text != cell.text:
                         _ = self.run(line + v.text, ed, journal)
                     return "table quick " + v.label
-        elif what == "table_reset" and cell.edited:
+        elif what == "table_reset" and cell.edited and not ed.tables[self.sel].added(self.entry):
             var txt = ed.table_texts(self.sel)
-            var file = table_view(self.name, txt[0], txt[1], List[String](), List[String]())
+            var file = table_view(self.name, txt[0], txt[1], List[String](), List[String](), List[String]())
             var says = String()  # what the file has, when that is legal
             if case .some(e) = file.entry(self.entry):
                 if file.cell(e, self.field).error.byte_length() == 0:
@@ -443,6 +458,65 @@ struct TablePage(Movable):
             return "table sim worst"
         return String()
 
+    def _press_row(mut self, what: String, of: String, mut ed: Editor, mut journal: Journal) raises -> String:
+        """A tap on the page of an entry, `table_copy <entry> <id>` or `table_remove <entry>`, or of a new row, `table_add <id>`."""
+        if ed.playing:
+            return String()
+        var w = _words(of, 1)
+        if what == "table_remove" and of == self.entry and of.byte_length() > 0:
+            _ = self.run("table_remove " + self.name + " " + of, ed, journal)
+            return "table remove " + of
+        var copies = what == "table_copy" and w[0] == self.entry and self.entry.byte_length() > 0
+        if not copies and (what != "table_add" or self.entry.byte_length() > 0):
+            return String()
+        var id = w[1].copy() if copies else of.copy()
+        if " " in id:  # the command would take the second word for the entry to copy
+            self.note = reason("is not an entry id")
+            self.note_age = 0
+            self.stale = True
+        elif self.run("table_add " + self.name + " " + id + (" " + self.entry if copies else String()), ed, journal):
+            self._reveal(id, ed)
+        return ("table copy " if copies else "table add ") + id
+
+    def _reveal(mut self, entry: String, ed: Editor):
+        """The grid, scrolled to `entry`; a search that would hide it goes."""
+        self.entry = entry
+        self._show(TableMode.grid)
+        for _ in range(2):
+            self.refresh(ed)
+            for i in range(len(self.order)):
+                if self.view.ids[self.order[i]] == entry:
+                    self.rows.go(i)
+                    self.stale = True
+                    return
+            self.query = String()
+            self.bad_only = False
+
+    def next_id(self) -> String:
+        """An id that is free, counted on from the entry's, for a new row from the last one's: `w005` -> `w600` in a table of w000 .. w599, `sword` -> `sword2`."""
+        var taken = Dict[String, Bool]()
+        for id in self.view.ids:
+            taken[id] = True
+        var stem = self.entry.copy()
+        if stem.byte_length() == 0:
+            stem = self.view.ids[len(self.view.ids) - 1].copy() if len(self.view.ids) > 0 else String("row0")
+        var end = stem.byte_length()
+        while end > 0 and stem.as_bytes()[end - 1] >= 48 and stem.as_bytes()[end - 1] <= 57 and stem.byte_length() - end < 9:
+            end -= 1
+        var digits = stem.byte_length() - end
+        var n = 1
+        if digits > 0:
+            n = 0
+            for b in stem.as_bytes()[end:]:
+                n = n * 10 + Int(b) - 48
+        while True:
+            n += 1
+            var number = String(n)
+            var tail = String("0") * max(digits - number.byte_length(), 0) + number
+            var out = String(stem[byte = : min(end, MAX_ENTRY_ID - tail.byte_length())]) + tail
+            if out not in taken:
+                return out^
+
     def _press_grid(mut self, what: String, of: String) -> String:
         self.stale = True
         if what == "table_cell":
@@ -453,6 +527,12 @@ struct TablePage(Movable):
             self.field = at[1]
             self._show(TableMode.cell)
             return "table cell " + c[0] + "." + c[1]
+        if what == "table_row":
+            if self.error.byte_length() > 0 or (of.byte_length() > 0 and self.view.entry(of) is None):
+                return String()
+            self.entry = of.copy()
+            self._show(TableMode.row)
+            return "table row " + of
         if what == "table_sort":
             guard case .some(f) = self.view.schema.find(of) else:
                 return String()
@@ -538,6 +618,8 @@ struct TablePage(Movable):
                 return self.name
             case .cell:
                 return self._who() + " · " + self.view.schema.fields[self.field].name
+            case .row:
+                return self.entry if self.entry.byte_length() > 0 else self.name
             case .sim:
                 return "模擬掉落 · " + self._who()
             case .seq:
@@ -574,7 +656,9 @@ struct TablePage(Movable):
             case .grid:
                 out += self._grid()
             case .cell:
-                out += self._cell()
+                out += self._cell(ed.tables[self.sel].added(self.entry))
+            case .row:
+                out += ',"row":{"entry":' + json_text(self.entry) + ',"next":' + json_text(self.next_id()) + "}"
             case .sim:
                 out += ',"sim":' + self.drops.sim_json(self.view, self.view.entry(self.entry).value(), self.field)
             case .seq:
@@ -590,8 +674,9 @@ struct TablePage(Movable):
                 says = "沒有載入"
             elif i == self.sel and self.error.byte_length() == 0 and self.view.bad_cells > 0:
                 says = "問題 " + String(self.view.bad_cells)
-            if len(t.keys) > 0:
-                says += ("　" if says.byte_length() > 0 else "") + "已改 " + String(len(t.keys))
+            var changes = t.changes()
+            if changes > 0:
+                says += ("　" if says.byte_length() > 0 else "") + "已改 " + String(changes)
             out += ("," if i > 0 else "") + "[" + json_text(t.name) + "," + json_text(says) + (",1]" if i == self.sel else ",0]")
         return out + "]"
 
@@ -628,12 +713,13 @@ struct TablePage(Movable):
             out += "]"
         return out + "]}"
 
-    def _cell(self) -> String:
+    def _cell(self, added: Bool) -> String:
+        """`added`: the entry is not the file's, so 重設 has nothing to go back to."""
         ref fd = self.view.schema.fields[self.field]
         var c = self.view.cell(self.view.entry(self.entry).value(), self.field)
         var out = ',"cell":{"entry":' + json_text(self.entry) + ',"field":' + json_text(fd.name) + ',"text":' + json_text(c.text)
         out += ',"error":' + json_text(table_reason(c.error) if c.error.byte_length() > 0 else String())
-        out += ',"typed":' + json_bool(fd.kind != FieldKind.list) + ',"edited":' + json_bool(c.edited) + ',"steps":' + json_bool(self._steps()) + ',"values":['
+        out += ',"typed":' + json_bool(fd.kind != FieldKind.list) + ',"edited":' + json_bool(c.edited and not added) + ',"steps":' + json_bool(self._steps()) + ',"values":['
         var first = True
         for v in self.values():
             if not self._steps() or v.label != "-" and v.label != "+":

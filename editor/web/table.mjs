@@ -10,7 +10,7 @@ const WORDS = ["前面的欄", "後面的欄", "", "匯出"], ICONS = ["chevleft
 /** The views, one at a time. */
 export function mountTable(root, ui) {
   const { make, button, setText, hide } = ui;
-  const { icon, withIcon, choice, searchField, textField } = controls(ui);
+  const { icon, withIcon, choice, searchField, textField, nameField } = controls(ui);
   const press = (what) => ui.line(`press table_${what}`);
   let table = {}; // what the module said last
   let seen = ""; // what the page was last filled for
@@ -46,7 +46,6 @@ export function mountTable(root, ui) {
   const field = searchField(search, "搜尋", (words) => ui.ask(`search ${words}`));
   const sorts = [];
   const line = (r, [key, bad, fields, ...values]) => {
-    r.b.disabled = true; // the id only names the row
     r.id ??= make("span", "", r.b);
     setText(r.id, key);
     r.warn ??= (r.b.insertAdjacentHTML("afterbegin", ui.svg("warn")), r.b.firstChild);
@@ -63,9 +62,10 @@ export function mountTable(root, ui) {
     });
     while (r.cells.length > values.length) r.cells.pop().b.remove();
   };
-  const cells = mountRows(root, ui, { tab: "cells", label: "列", press: () => {}, fill: line });
+  const cells = mountRows(root, ui, { tab: "cells", label: "列", press: (key) => press(`row ${key}`), fill: line });
   const found = make("div", "empty", null, "沒有結果");
   cells.list.prepend(found);
+  const another = withIcon(cells.list, "new", "add", "加一列", () => press("row "));
 
   // One cell.
   const one = ui.makeList(root);
@@ -88,6 +88,32 @@ export function mountTable(root, ui) {
   const reset = withIcon(ends, "act", "undo", "重設", () => press(`reset ${own()}`));
   withIcon(ends, "act main", "check", "完成", () => press("done"));
 
+  // One entry: a copy of it under the id in the field, or away with it. Without an entry: a new row.
+  const row = ui.makeList(root);
+  row.classList.add("one");
+  const entry1 = make("div", "edit", row);
+  const id = nameField(make("div", "", entry1), "新列編號", 64, (empty) => { more(empty); });
+  id.el.before(make("small", "", null, "新列編號"));
+  const add = (what) => { if (ui.ask(`press table_${what} ${id.el.value.trim()}`) && table.view === "row" && table.warn) id.wrong(); };
+  const copy = withIcon(entry1, "act", "dup", "複製", () => add(`copy ${table.row.entry}`));
+  const blank = withIcon(entry1, "act", "add", "加一列", () => add("add"));
+  const under = make("div", "bar away", root);
+  const remove = withIcon(under, "act", "delete", "刪除", () => press(`remove ${table.row.entry}`));
+  let still = false; // playing: nothing can be changed
+  function more(empty) { copy.disabled = blank.disabled = still || empty; }
+
+  const showRow = (playing, back) => {
+    const { entry, next } = table.row;
+    still = playing;
+    id.show(next, entry, back);
+    id.el.disabled = remove.disabled = playing;
+    more(!id.el.value.trim());
+    hide(copy, !entry);
+    hide(blank, !!entry);
+    hide(under, !entry);
+    if (back) row.scrollTop = 0;
+  };
+
   const showList = (playing, back) => {
     const { tables, lacks, can, opens } = table, rows = tables.map(([key, says, on]) => [key, key, "table", says, on, 0]);
     if (lacks) rows.push([` ${lacks}`, lacks.replace(/\.schema$/, ""), "table", `缺 ${lacks}`, 0, 1]);
@@ -100,7 +126,7 @@ export function mountTable(root, ui) {
     close.disabled = playing || !tables.some((t) => t[2]);
   };
 
-  const showGrid = (page, back) => {
+  const showGrid = (page, playing, back) => {
     const { fields, query, list, less, more, bad, only, whole, opens } = table, n = Math.max(fields.length, 2);
     const wide = (page.rect[2] - page.ids) * ui.px - (2 * PAD + n * GAP) * ui.dp;
     root.style.setProperty("--ids", `${page.ids * ui.px}px`);
@@ -125,6 +151,8 @@ export function mountTable(root, ui) {
     problems.classList.toggle("red", bad > 0 && !only);
     choice(problems, only);
     hide(found, list.count > 0 || !(query || only));
+    hide(another, !whole || query || only);
+    another.disabled = playing;
     cells.show({ ...list, rows: list.rows.map(([key, wrong, ...values]) => [key, wrong, fields, ...values]), start: opens }, back);
   };
 
@@ -161,9 +189,9 @@ export function mountTable(root, ui) {
 
   const rolls = mountSim(root, ui, press), drops = mountDrops(root, ui);
 
-  const views = { list: [names.list, files], grid: [heads, cells.list, ...tools], cell: [one, ends], sim: [rolls.el], seq: [drops.el] };
+  const views = { list: [names.list, files], grid: [heads, cells.list, ...tools], cell: [one, ends], row: [row, under], sim: [rolls.el], seq: [drops.el] };
   return (page, playing, back) => {
-    const was = table, cell = (t) => (t.cell ? `${t.cell.entry} ${t.cell.field}` : "");
+    const was = table, cell = (t) => (t.cell ? `${t.cell.entry} ${t.cell.field}` : t.row?.entry ?? "");
     table = page.table;
     const other = table.view !== was.view || cell(table) !== cell(was);
     if (other) ui.release(root); // a finger presses only on the page it went down on
@@ -180,8 +208,9 @@ export function mountTable(root, ui) {
     note.classList.toggle("calm", !table.warn);
     for (const [view, els] of Object.entries(views)) for (const el of els) hide(el, view !== table.view);
     if (table.view === "list") showList(playing, back || other);
-    else if (table.view === "grid") showGrid(page, back || other);
+    else if (table.view === "grid") showGrid(page, playing, back || other);
     else if (table.view === "cell") showCell(playing, back || other);
+    else if (table.view === "row") showRow(playing, back || other);
     else if (table.view === "sim") rolls.show(table.sim, back || other);
     else drops.show(table.drops, (page.rect[2] * ui.px) / ui.dp, back || other);
   };

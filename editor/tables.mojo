@@ -5,6 +5,8 @@ is exported, so the scene, the autosave and a draft carry the edits and the file
 
     table.<name> = <schema path> <schema sha256> <table path> <table sha256>
     table_value.<name>.<entry>.<field> = <text>
+    table_value.<name>.<entry> = +          # an entry added here; its cells are the rows above
+    table_gone.<name>.<entry> = 1           # an entry of the file that was deleted; one added again under its id is a new one
 
 The bytes of the two files are kept by SHA-256 in the editor's shelf, as for imported assets: the page's file picker
 puts them there, `ludens-core script` / `cmd` / a session read them from `<scene directory>/<path>`
@@ -14,6 +16,8 @@ from embed.scene_io import SceneField
 
 comptime TABLE_PREFIX = "table."
 comptime TABLE_VALUE_PREFIX = "table_value."
+comptime TABLE_GONE_PREFIX = "table_gone."
+comptime MAX_ENTRY_ID = 64  # bytes of an id given here
 comptime MAX_TABLES = 64
 comptime MAX_TABLE_PATH = 200
 comptime MAX_TABLE_VALUE = 1000  # bytes of one cell's text (a journal line is at most 4096)
@@ -26,7 +30,8 @@ struct EdTable(Copyable, Movable):
     var table_path: String
     var table_sha: String
     var keys: List[String]  # `<entry>.<field>`, in the order they were first edited
-    var values: List[String]  # the cell's text
+    var values: List[String]  # the cell's text; `+` for the key `<entry>` of an entry added here
+    var gone: List[String]  # the file's entries that are deleted
 
     def __init__(out self, name: String, schema_path: String, schema_sha: String, table_path: String, table_sha: String):
         self.name = name
@@ -36,12 +41,44 @@ struct EdTable(Copyable, Movable):
         self.table_sha = table_sha
         self.keys = List[String]()
         self.values = List[String]()
+        self.gone = List[String]()
 
     def find(self, key: String) -> Int:
         for i in range(len(self.keys)):
             if self.keys[i] == key:
                 return i
         return -1
+
+    def added(self, entry: String) -> Bool:
+        """The entry was added here: the file does not have it, or had another one under this id that is deleted."""
+        return self.find(entry) >= 0
+
+    def forget(mut self, entry: String):
+        """Drops what is set of an entry."""
+        var keys = List[String]()
+        var values = List[String]()
+        for i in range(len(self.keys)):
+            if self.keys[i] != entry and not self.keys[i].startswith(entry + "."):
+                keys.append(self.keys[i])
+                values.append(self.values[i])
+        self.keys = keys^
+        self.values = values^
+
+    def changes(self) -> Int:
+        """How many edits the page counts: a cell of the file's, an entry added, an entry deleted."""
+        var fresh = Dict[String, Bool]()
+        for k in self.keys:
+            if k.find(".") is None:
+                fresh[k] = True
+        var n = 0
+        for k in self.keys:
+            if case .some(dot) = k.find("."):
+                n += 0 if String(k[byte=:dot]) in fresh else 1
+            else:
+                n += 1
+        for id in self.gone:
+            n += 0 if id in fresh else 1
+        return n
 
 
 struct TableStep(Copyable, Movable):
@@ -60,7 +97,7 @@ def same_tables(a: List[EdTable], b: List[EdTable]) -> Bool:
     for i in range(len(a)):
         if a[i].name != b[i].name or a[i].schema_sha != b[i].schema_sha or a[i].table_sha != b[i].table_sha:
             return False
-        if a[i].schema_path != b[i].schema_path or a[i].table_path != b[i].table_path or a[i].keys != b[i].keys or a[i].values != b[i].values:
+        if a[i].schema_path != b[i].schema_path or a[i].table_path != b[i].table_path or a[i].keys != b[i].keys or a[i].values != b[i].values or a[i].gone != b[i].gone:
             return False
     return True
 
@@ -104,21 +141,28 @@ def check_cell_key(entry: String, field: String, what: String) raises:
         raise Error(what + ": `" + entry + "." + field + "`: an entry and a field are letters, digits, _ and -")
 
 
+def entry_id_ok(id: String) -> Bool:
+    """An id the table file's rows can have (game/table.mojo)."""
+    return _word_ok(id, False) and id != "schema" and id.byte_length() <= MAX_ENTRY_ID
+
+
 def tables_to_rows(tables: List[EdTable]) -> List[SceneField]:
     var out = List[SceneField]()
     for t in tables:
         out.append(SceneField(TABLE_PREFIX + t.name, t.schema_path + " " + t.schema_sha + " " + t.table_path + " " + t.table_sha))
+        for id in t.gone:
+            out.append(SceneField(TABLE_GONE_PREFIX + t.name + "." + id, "1"))
         for i in range(len(t.keys)):
             out.append(SceneField(TABLE_VALUE_PREFIX + t.name + "." + t.keys[i], t.values[i]))
     return out^
 
 
 def tables_from_text(text: String) raises -> List[EdTable]:
-    """The tables of a scene's text, in the order of their `table.` rows. A `table_value.` row for a table the scene does
-    not name, or a malformed row, is an error naming its line."""
+    """The tables of a scene's text, in the order of their `table.` rows. A `table_value.` or `table_gone.` row for a table the scene
+    does not name, or a malformed row, is an error naming its line."""
     var out = List[EdTable]()
     var lines = text.split("\n")
-    var values = List[Tuple[Int, String, String]]()  # (line, key after the prefix, text)
+    var values = List[Tuple[Int, String, String, Bool]]()  # (line, key after the prefix, text, a `table_gone.` row)
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
@@ -136,13 +180,19 @@ def tables_from_text(text: String) raises -> List[EdTable]:
                 raise Error("line " + String(i + 1) + ": at most " + String(MAX_TABLES) + " tables")
             out.append(EdTable(name, String(w[0]), String(w[1]), String(w[2]), String(w[3])))
         elif key.startswith(TABLE_VALUE_PREFIX):
-            values.append((i + 1, String(key[byte = TABLE_VALUE_PREFIX.byte_length() :]), value))
+            values.append((i + 1, String(key[byte = TABLE_VALUE_PREFIX.byte_length() :]), value, False))
+        elif key.startswith(TABLE_GONE_PREFIX):
+            values.append((i + 1, String(key[byte = TABLE_GONE_PREFIX.byte_length() :]), value, True))
     for v in values:
         var rest = v[1]
         var dot = rest.find(".").or_else(0)
         var t = table_find(out, String(rest[byte=:dot])) if dot > 0 else -1
         if t < 0:
-            raise Error("line " + String(v[0]) + ": `" + TABLE_VALUE_PREFIX + rest + "` names no `table.` row")
-        out[t].keys.append(String(rest[byte = dot + 1 :]))
-        out[t].values.append(v[2])
+            raise Error("line " + String(v[0]) + ": `" + (TABLE_GONE_PREFIX if v[3] else TABLE_VALUE_PREFIX) + rest + "` names no `table.` row")
+        var of = String(rest[byte = dot + 1 :])
+        if v[3]:
+            out[t].gone.append(of)
+        else:
+            out[t].keys.append(of)
+            out[t].values.append(v[2])
     return out^

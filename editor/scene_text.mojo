@@ -24,7 +24,7 @@ from geometry.vec import Real, Vec3
 from embed.scene_io import SceneField
 from editor.materials import MATERIAL_PREFIX
 from editor.names import GROUP_PREFIX, NAME_PREFIX
-from editor.tables import TABLE_PREFIX, TABLE_VALUE_PREFIX
+from editor.tables import TABLE_GONE_PREFIX, TABLE_PREFIX, TABLE_VALUE_PREFIX
 
 comptime SCENE_HEADER = "# ludens scene: one `path = value` row per line\n"
 comptime SHEET_PREFIX = "sheet."
@@ -35,7 +35,7 @@ comptime ASSET_PREFIX = "asset."
 
 
 def _editor_row(key: String) -> Bool:
-    return key.startswith(SHEET_PREFIX) or key.startswith(DIALOGUE_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX) or key.startswith(MATERIAL_PREFIX) or key.startswith(NAME_PREFIX) or key.startswith(GROUP_PREFIX) or key.startswith(TABLE_PREFIX) or key.startswith(TABLE_VALUE_PREFIX)
+    return key.startswith(SHEET_PREFIX) or key.startswith(DIALOGUE_PREFIX) or key.startswith(CURVE_PREFIX) or key.startswith(GRAPH_PREFIX) or key.startswith(ASSET_PREFIX) or key.startswith(MATERIAL_PREFIX) or key.startswith(NAME_PREFIX) or key.startswith(GROUP_PREFIX) or key.startswith(TABLE_PREFIX) or key.startswith(TABLE_VALUE_PREFIX) or key.startswith(TABLE_GONE_PREFIX)
 
 
 def scene_rows_to_text(rows: List[SceneField]) -> String:

@@ -135,6 +135,7 @@ Tab.props = 0
 TableMode.cell = 2
 TableMode.grid = 1
 TableMode.list = 0
+TableMode.row = 5
 TableMode.seq = 4
 TableMode.sim = 3
 Tool.brush = 1

@@ -4,7 +4,7 @@
 A table is two files, `<name>.schema` and `<name>.table`, as `ludens check` reads them. The editor never rewrites the
 table file while you edit: each edited cell is one override `<entry>.<field> = <text>`, applied over the file's rows by
 `apply_overrides` (a row that exists is rewritten in place, every other byte of the file stays, a new row goes after the
-entry's last row), and the result is parsed again with `schema_from_text` / `table_from_text`. So the page shows exactly
+entry's last row; a deleted entry's rows are left out, an added one's go to the end), and the result is parsed again with `schema_from_text` / `table_from_text`. So the page shows exactly
 what `ludens check` would say of the exported file, errors included.
 
 `TableView` is that parse, laid out for a grid: one cell per (entry, field) with the text the file says (the row, else
@@ -37,6 +37,15 @@ struct TableCell(Copyable, Movable):
         self.has_num = False
 
 
+@fieldwise_init
+struct TableRef(Copyable, Movable):
+    """A `ref` value, a list's included: the cell it is in and the entry it names."""
+
+    var entry: Int
+    var field: Int
+    var to: String
+
+
 struct TableView(Copyable, Movable):
     var name: String
     var schema: Schema
@@ -45,6 +54,7 @@ struct TableView(Copyable, Movable):
     var errors: List[String]  # every message, as `ludens check` prints them
     var loose: List[String]  # messages that name no cell (header, schema, malformed rows)
     var bad_cells: Int
+    var refs: List[TableRef]
 
     def __init__(out self, name: String):
         self.name = name
@@ -54,6 +64,7 @@ struct TableView(Copyable, Movable):
         self.errors = List[String]()
         self.loose = List[String]()
         self.bad_cells = 0
+        self.refs = List[TableRef]()
 
     def fields(self) -> Int:
         return len(self.schema.fields)
@@ -105,68 +116,100 @@ def _row_key(line: String) -> String:
     return String(t[byte=:eq].strip())
 
 
-def apply_overrides(text: String, table: String, keys: List[String], values: List[String]) raises -> String:
-    """`text` (a table file) with each `keys[i]` (`<entry>.<field>`) set to `values[i]`. An existing row keeps its place
-    and its line; a missing row goes after the last row of its entry (after the last row of the file for a new entry).
-    Every other line is kept byte for byte."""
+def apply_overrides(text: String, table: String, gone: List[String], keys: List[String], values: List[String]) raises -> String:
+    """`text` (a table file) without the rows of the entries `gone`, and with each `keys[i]` (`<entry>.<field>`, or `<entry>`
+    for an entry added here) set to `values[i]`. An existing row keeps its place and its line; a missing row goes after the
+    last row of its entry, and a new entry, its rows together, after the last row of the file. Every other line is kept
+    byte for byte."""
     var lines = List[String]()
     for l in text.split("\n"):
         lines.append(String(l))
     if len(lines) > MAX_TABLE_ROWS:
         raise Error("the table has " + String(len(lines)) + " lines (the page takes at most " + String(MAX_TABLE_ROWS) + ")")
+    var dropped = Dict[String, Bool]()
+    for id in gone:
+        dropped[id] = True
     var at = Dict[String, Int]()  # full key -> line
     var last = Dict[String, Int]()  # entry id -> its last row's line
-    var end = -1
+    var end = -1  # the last row; without one the header or a comment
+    var rows = False
+    var skip = List[Bool](length=len(lines), fill=False)
     var prefix = table + "."
     for i in range(len(lines)):
         var k = _row_key(lines[i])
         if k.byte_length() == 0:
+            if not rows and lines[i].strip().byte_length() > 0:
+                end = i
             continue
-        at[k] = i
-        end = i
         if k.startswith(prefix):
             var rest = String(k[byte = prefix.byte_length() :])
-            var dot = rest.find(".").or_else(0)
-            if dot > 0:
-                last[String(rest[byte=:dot])] = i
-    var inserts = List[Tuple[Int, String]]()  # (after line, row)
+            var id = _entry_of(rest)
+            if id in dropped:
+                skip[i] = True
+                continue
+            last[id] = i
+        at[k] = i
+        end = i
+        rows = True
+    var more = Dict[Int, List[Int]]()  # line -> the keys that go after it
+    var fresh = Dict[String, List[Int]]()  # new entry -> its keys
+    var ids = List[String]()  # the new entries, in the order they were added
     for j in range(len(keys)):
         var full = prefix + keys[j]
-        var row = full + " = " + values[j]
+        var id = _entry_of(keys[j])
         if full in at:
-            lines[at[full]] = row
+            lines[at[full]] = full + " = " + values[j]
+        elif id in last:
+            if id == keys[j]:
+                continue  # added here, and a newer file has it too
+            if last[id] not in more:
+                more[last[id]] = List[Int]()
+            more[last[id]].append(j)
+        else:
+            if id not in fresh:
+                fresh[id] = List[Int]()
+                ids.append(id)
+            fresh[id].append(j)
+    var out = List[String](capacity=len(lines) + len(keys))
+    for i in range(-1, len(lines)):
+        if i >= 0 and not skip[i]:
+            out.append(lines[i])
+        if i in more:
+            for j in more[i]:
+                out.append(prefix + keys[j] + " = " + values[j])
+        if i == end:
+            for id in ids:
+                for j in fresh[id]:
+                    out.append(prefix + keys[j] + " = " + values[j])
+    return String("\n").join(out)
+
+
+def _entry_of(key: String) -> String:
+    """`w005.damage` -> `w005`."""
+    return String(key[byte = : key.find(".").or_else(key.byte_length())])
+
+
+def entry_rows(text: String, table: String, entry: String) -> List[Tuple[String, String]]:
+    """The rows of an entry of a table file, as (what follows the entry's id, value): (`.damage`, `5`), (`.tags.1`, `"a"`),
+    (``, `+`). None: the file has no such entry. A key that a damaged file has twice comes once, with the last value, the
+    one the grid shows."""
+    var out = List[Tuple[String, String]]()
+    var at = Dict[String, Int]()
+    if "." in entry:
+        return out^  # it would name rows of an entry
+    var prefix = table + "." + entry
+    for l in text.split("\n"):
+        var line = String(l.strip())
+        if not line.startswith(prefix):
             continue
-        var dot = keys[j].find(".").or_else(0)
-        var id = String(keys[j][byte=:dot]) if dot > 0 else keys[j]
-        var after = last[id] if id in last else end
-        inserts.append((after, row))
-    # insert from the bottom up so the line numbers above stay right; rows after the same line keep their order
-    var order = List[Int]()
-    for j in range(len(inserts)):
-        order.append(j)
-    for a in range(1, len(order)):
-        var b = a
-        while b > 0 and inserts[order[b - 1]][0] < inserts[order[b]][0]:
-            var t = order[b - 1]
-            order[b - 1] = order[b]
-            order[b] = t
-            b -= 1
-    var i = 0
-    while i < len(order):
-        var line = inserts[order[i]][0]
-        var group = List[String]()
-        while i < len(order) and inserts[order[i]][0] == line:
-            group.append(inserts[order[i]][1])
-            i += 1
-        # within a group the order of `keys` (the order the cells were edited)
-        var pos = line + 1
-        for g in range(len(group) - 1, -1, -1):
-            lines.insert(pos, group[g])
-    var out = String()
-    for k in range(len(lines)):
-        if k > 0:
-            out += "\n"
-        out += lines[k]
+        var k = _row_key(line)
+        if k == prefix or k.startswith(prefix + "."):
+            var row = (String(k[byte = prefix.byte_length() :]), String(line[byte = line.find("=").value() + 1 :].strip()))
+            if case .some(i) = at.get(k):
+                out[i] = row^
+            else:
+                at[k] = len(out)
+                out.append(row^)
     return out^
 
 
@@ -190,12 +233,12 @@ def _cell_of(msg: String, table: String, view: TableView) -> Optional[Tuple[Int,
     return (e, f)
 
 
-def table_view(name: String, schema_text: String, table_text: String, keys: List[String], values: List[String]) raises -> TableView:
+def table_view(name: String, schema_text: String, table_text: String, gone: List[String], keys: List[String], values: List[String]) raises -> TableView:
     """Parse the schema and the table with the overrides applied, into one cell per (entry, field)."""
     var view = TableView(name)
     var errors = List[String]()
     var schema = schema_from_text(schema_text, name + ".schema", errors)
-    var text = apply_overrides(table_text, schema.table if schema.table.byte_length() > 0 else name, keys, values)
+    var text = apply_overrides(table_text, schema.table if schema.table.byte_length() > 0 else name, gone, keys, values)
     var raw = Dict[String, String]()
     var tname = schema.table if schema.table.byte_length() > 0 else name
     for l in text.split("\n"):
@@ -211,6 +254,9 @@ def table_view(name: String, schema_text: String, table_text: String, keys: List
     var edited = Dict[String, Bool]()
     for k in keys:
         edited[k] = True
+        var parts = k.split(".")
+        if len(parts) > 2:  # an element of a list: its cell
+            edited[String(parts[0]) + "." + String(parts[1])] = True
     for e in range(len(tbl.entries)):
         for f in range(nf):
             ref fld = view.schema.fields[f]
@@ -225,6 +271,9 @@ def table_view(name: String, schema_text: String, table_text: String, keys: List
                 c.text = "none"
             else:
                 c.text = value_text(fld, v)
+            if fld.elem_kind() == FieldKind.ref_ and not v.is_none:
+                for s in v.strs:
+                    view.refs.append(TableRef(e, f, String(s)))
             if fld.kind != FieldKind.list and not v.is_none and len(v.nums) > 0:
                 c.num = v.nums[0]
                 c.has_num = True
