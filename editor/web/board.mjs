@@ -1,5 +1,5 @@
 // A state machine as a picture: its states, four to a row (fewer where a name would have no room for four letters), and an arrow for every transition.
-const COLUMNS = 4, SIDE = 10, TOP = 8, BESIDE = 26, BELOW = [18, 40]; // dp: around the states, between two of a row, and under a row, where arrows run: the more, the higher
+const COLUMNS = 4, SIDE = 10, TOP = 8, BESIDE = 26, BELOW = [18, 40]; // dp: around the states, between two of a row, and under a row, where arrows run: the more run under that row, the higher
 const LANE = 6; // dp: how far from the cards arrows run
 const HEAD = 6; // dp: how long the two strokes of an arrow's head are
 
@@ -12,9 +12,9 @@ export function mountBoard(ui, press) {
   const [others, from, went] = el.querySelectorAll("path");
   const cards = new Map(); // a state's number -> what it is made of
   let states = [], links = [], arrows = [], marks = "";
-  let w = 0, h = 0, below = BELOW[0], columns = COLUMNS; // a state's size, in dp, and how many are in a row
+  let w = 0, h = 0, tops = [], columns = COLUMNS; // a state's size, in dp, where each row begins, and how many states are in one
 
-  const middle = (i) => [SIDE + w / 2 + (i % columns) * (w + BESIDE), TOP + h / 2 + Math.floor(i / columns) * (h + below)];
+  const middle = (i) => [SIDE + w / 2 + (i % columns) * (w + BESIDE), tops[Math.floor(i / columns)] + h / 2];
   const head = (x, y, dx, dy) => `M${x - HEAD * (dx + dy)} ${y - HEAD * (dy - dx)}L${x} ${y}L${x - HEAD * (dx - dy)} ${y - HEAD * (dy + dx)}`;
   /** The arrow of every transition, with the head where it reaches the second state. Neighbours: from middle to middle, under both
    *  cards. Others, and one whose opposite is there too (`back`): along the spaces between the cards, so it passes under no third
@@ -40,8 +40,15 @@ export function mountBoard(ui, press) {
       const straight = all.some((end) => end.middle), ends = all.filter((end) => !end.middle).sort((p, q) => p.to - q.to), n = ends.length + (straight && ends.length % 2 ? 1 : 0); // an even number leaves the middle free
       ends.forEach((end, i) => { end.x = (w - 2 * HEAD - 8) * ((i + 1) / (n + 1) - 0.5); });
     }
-    below = Math.min(Math.max(BELOW[0], 2 * LANE + 3 * Math.max(0, ...[...spaces.values()].map((all) => all.length))), BELOW[1]);
-    for (const all of spaces.values()) all.forEach((one, i) => { one.y = TOP + one.row * (h + below) + h + LANE + (below - 2 * LANE) * (all.length > 1 ? i / (all.length - 1) : 0.5); });
+    const rows = Math.ceil(states.length / columns), under = [];
+    tops = [TOP];
+    for (let r = 0; r < rows; r++) {
+      const n = spaces.get(r)?.length ?? 0;
+      under[r] = n || r < rows - 1 ? Math.min(Math.max(BELOW[0], 2 * LANE + 3 * n), BELOW[1]) : TOP;
+      tops[r + 1] = tops[r] + h + under[r];
+    }
+    el.style.gridTemplateRows = under.map((dp) => `calc(${h + dp} * var(--dp))`).join(" "); // a state is as high as panel.css has it, at the top of its row
+    for (const [r, all] of spaces) all.forEach((one, i) => { one.y = tops[r] + h + LANE + (under[r] - 2 * LANE) * (all.length > 1 ? i / (all.length - 1) : 0.5); });
     const aside = new Map(); // -> how many run in that space between two columns
     return ways.map((way) => {
       if (!way) return "";
@@ -95,7 +102,6 @@ export function mountBoard(ui, press) {
     w = (wide - 2 * SIDE - (columns - 1) * BESIDE) / columns;
     h = Math.max(56, 40 * ui.t / ui.dp); // as panel.css has it
     arrows = draw();
-    el.style.setProperty("--below", below);
     el.firstChild.setAttribute("viewBox", `0 0 ${wide} ${el.clientHeight / ui.dp}`);
     others.setAttribute("d", arrows.filter((_, n) => links[n][0] !== board.chosen).join(""));
     from.setAttribute("d", arrows.filter((_, n) => links[n][0] === board.chosen).join(""));

@@ -37,6 +37,10 @@ export function lookParts({ base, root, outDir, check, done }) {
       const states = await count(p, '.board:not(.cards) button'), machine = await p.js(UNDER('.board:not(.cards) path', '.board:not(.cards) button'));
       if (outDir) await p.shot(`${outDir}/clear_machine${query ? '_x2' : ''}.png`);
       check(`clear: no transition runs under a state it does not join${at}`, states === 9 && machine.length === 0, `${states} states; ${machine.slice(0, 4).join('; ')}`);
+      if (!query) {
+        const [low, first] = await p.js(`(() => { const list = document.querySelector('.board:not(.cards)').parentElement.getBoundingClientRect(), row = [...document.querySelectorAll('.page.sheet .row > button')].filter((e) => e.getClientRects().length && e.textContent.includes('→'))[0]; return [Math.min(list.bottom, innerHeight), row ? (row.querySelector('span,b') ?? row).getBoundingClientRect().bottom : 1e9]; })()`);
+        check('clear: the first transition is in view under the picture of 9 states', first <= low, `it ends at ${Math.round(first)}, the list at ${Math.round(low)}`);
+      }
       await press(p, 'close');
       await menu(p, '節點圖');
       const nodes = await count(p, '.cards button'), wires = await p.js(UNDER('.cards path', '.cards button'));
