@@ -12,6 +12,8 @@
 //   sizes   window sizes from 568 x 320 up, the tools at the right, a camera cut-out, larger text, a wider font, long names and
 //           numbers: each control is at least 48 dp, inside the window or the panel and on no other; no name or number is cut.
 //           Corners, gaps and texts follow the rules at the top of editor/web/panel.css
+//   colour  the colour picker of a material: fingers on its square and strip, a cancelled one, one that is undone under, a typed
+//           number, the arrow keys, large text and low windows, closed by play
 //   hands   a menu over the panel, fingers that roll, scroll or come in twos, Ctrl+Z after a tap, what is off while playing,
 //           the scene's selection box, ms per frame, 4200 taps in one session
 //   tools   the same for the bars: fingers that slide off one, onto one or from one into the scene, two hands, a button that
@@ -51,7 +53,7 @@ const OTHERS = { 減少: '.bar .sq:first-child', 增加: '.bar .now + .sq', 步�
 // a button of the bars, by the name a person sees, or where only an icon shows the one a screen reader says; the text of the
 // status chip changes: `status`
 const button = (bar, name) => `[...document.querySelectorAll('.${bar} button')].find((b) => b.getClientRects().length && ${name === 'status' ? "b.classList.contains('chip')" : `(b.textContent || b.getAttribute('aria-label')) === ${JSON.stringify(name)}`})`;
-const find = (name) => (CELLS.includes(name) ? `[...document.querySelectorAll('.props .list button.cell')][${CELLS.indexOf(name)}]` : `document.querySelector('.props ${OTHERS[name]}')`);
+const find = (name) => (CELLS.includes(name) ? `[...document.querySelectorAll('.props .list button.cell:not(.wide)')][${CELLS.indexOf(name)}]` : `document.querySelector('.props ${OTHERS[name]}')`);
 
 const BODY = [378, 262]; // where body 396 is, in a window of 844 x 390
 
@@ -971,6 +973,124 @@ async function broken() {
   }
 }
 
+// The colour picker of a material: fingers on the square and the strip, a typed number, the keys, what else happens meanwhile.
+async function colour() {
+  const p = await open(), wrong = [], same = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); };
+  const box = (e) => p.js(`(() => { const e = ${e}; if (!e?.getClientRects().length) return null; const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`);
+  const at = async (sel, x = 0.5, y = 0.5) => { const r = await box(`document.querySelector('${sel}')`); return [r[0] + r[2] * x, r[1] + r[3] * y]; };
+  const row = '.props .cell.wide', square = '.colour .square', hue = '.colour .hue', done_ = '.props .bar .main', field = '.props .bar:has(.main) input';
+  const key = async (name, type = 'both', modifiers = 0) => { for (const t of type === 'both' ? ['rawKeyDown', 'keyUp'] : [type]) await p.send('Input.dispatchKeyEvent', { type: t, key: name, code: name, modifiers, windowsVirtualKeyCode: { Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[name] }); await p.step(2); };
+  const value = () => p.js(`document.querySelector('${field}').value`), since = async (n) => (await p.lines()).slice(n), count = async () => (await p.lines()).length;
+  const drag = async (from, to, end = 'touchEnd') => { await p.touch('touchStart', [from]); for (let i = 1; i <= 6; i++) { await p.touch('touchMove', [[from[0] + (to[0] - from[0]) * i / 6, from[1] + (to[1] - from[1]) * i / 6]]); await p.sleep(20); await p.step(); } if (end) await p.touch(end, []); await p.step(3); };
+  const reveal = async () => { await p.js(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`); await p.sleep(100); await p.step(3); };
+  await p.line('material_new zz pbr selection'); await p.line('material_set zz color 0.5 0.1 0.1'); await p.step(3);
+  await reveal();
+  same('the row', await p.js(`document.querySelector('${row}').innerText.replace(/\\s+/g, ' ').trim()`), '顏色 #BC5959');
+  const h0 = await p.js(`document.querySelector('.props .list').getClientRects().length`);
+  await p.tapAt(...await at(row)); await p.step(3);
+  same('open: in the list\'s place', [h0, await p.js(`document.querySelector('.props .list').getClientRects().length`), await value()], [1, 0, '#BC5959']);
+  let n = await count();
+  await p.tapAt(...await at(done_)); await p.step(3);
+  same('opened and closed: nothing is set', [await since(n), await box(`document.querySelector('${square}')`)], [[], null]);
+  await reveal(); await p.tapAt(...await at(row)); await p.step(3);
+  // a drag: the scene has the colour while the finger is down, the material only when it lifts
+  await drag(await at(square, 0.5, 0.5), await at(square, 1, 0.01), null);
+  same('while it is dragged', [await since(n), await value()], [[], await value()]);
+  await p.touch('touchEnd', []); await p.step(3);
+  let lines = await since(n);
+  same('lifted: one line', [lines.length, /^material_set zz color 0?\.?\d/.test(lines[0] ?? ''), (await value()).slice(3)], [1, true, '0000']);
+  await drag(await at(square, 0.5, 0.5), await at(square, 1.4, -0.4)); // beyond its corner
+  same('beyond the corner: the pure hue', [await value(), (await since(n)).at(-1)], ['#FF0000', 'material_set zz color 1 0 0']);
+  await drag(await at(hue, 0.1), await at(hue, 1 / 3));
+  const green = await value(), [r, g, b] = [1, 3, 5].map((i) => parseInt(green.slice(i, i + 2), 16));
+  same('a third of the hues: green', [r < 8, g, b < 8], [true, 255, true]);
+  // grey and black keep the hue
+  await drag(await at(square, 0.5, 0.5), await at(square, -0.2, 0.5)); const knob = () => p.js(`document.querySelector('${hue} i').style.left`), left = await knob();
+  same('grey keeps the hue', Math.abs(parseFloat(left) - 100 / 3) < 1, true);
+  await drag(await at(square, 0.5, 0.5), await at(square, 0.5, 1.3));
+  same('black keeps it', [await value(), await knob()], ['#000000', left]);
+  await drag(await at(square, 0.5, 0.5), await at(square, 1, -0.3));
+  same('and it comes back', await value(), green);
+  n = await count();
+  await p.touch('touchStart', [await at(square, 0.2, 0.8)]); await p.step(); await p.touch('touchCancel', []); await p.step(3);
+  same('cancelled: as before', [await since(n), await value()], [[], green]);
+  await p.touch('touchStart', [await at(square, 0.2, 0.8)]); await p.step(2);
+  await p.line('undo'); await p.step(3); const undone = await value(); await p.touch('touchEnd', []); await p.step(3);
+  same('undone under the finger: it sets nothing', [await since(n), await value()], [['undo'], undone]);
+  same('the undo is one drag', undone, '#000000');
+  // the number
+  const type = async (text, end = 'Enter') => { const n = await count(); await p.tapAt(...await at(field)); await p.send('Input.insertText', { text }); await key(end); return (await since(n)).join(' | '); };
+  same('#fc0', [await type('#fc0'), await value()], ['material_set zz color 1 0.603827 0', '#FFCC00']);
+  same('full width', [await type('＃１２３４５６'), await value()], ['material_set zz color 0.006049 0.034340 0.093059'.replace('0.034340', '0.03434'), '#123456']);
+  same('the same again', await type('123456'), '');
+  same('no colour', [await type('#12345'), await p.js(`document.querySelector('${field}').hasAttribute('aria-invalid')`)], ['', true]);
+  await p.tapAt(...await at(field)); await key('Escape');
+  same('Escape', await value(), '#123456');
+  // the keys: one hold is one line
+  await p.js(`document.querySelector('${square}').focus()`); n = await count();
+  for (let i = 0; i < 5; i++) await key('ArrowLeft', 'rawKeyDown');
+  same('held: nothing yet', await since(n), []);
+  await key('ArrowLeft', 'keyUp');
+  same('let go: one line', (await since(n)).length, 1);
+  same('it says what it is', await p.js(`document.querySelector('${square}').getAttribute('aria-valuetext')`), '飽和度 74、明度 34');
+  await p.js(`document.querySelector('${square}').blur()`);
+  await key('Home'); await p.js(`document.querySelector('${square}').focus()`); await key('Home');
+  same('Home', (await value()).match(/^#(..)\1\1$/) !== null, true);
+  await key('End'); same('End', (await value()).slice(1, 3), '00');
+  await p.js(`document.querySelector('${square}').blur()`);
+  // what comes between
+  const tab = (name) => p.js(`(() => { const b = [...document.querySelectorAll('.panel button')].find((b) => b.getClientRects().length && (b.textContent === '${name}' || b.getAttribute('aria-label') === '${name}')).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+  const again = async () => { await reveal(); await p.tapAt(...await at(row)); await p.step(3); };
+  for (const name of ['物件', '關閉']) {
+    n = await count();
+    const from = await at(square, 0.3, 0.3), other = await tab(name);
+    await p.touch('touchStart', [[...from, 1]]); await p.step(2);
+    await p.touch('touchStart', [[...from, 1], [...other, 2]]); await p.step(); await p.touch('touchEnd', [[...other, 2]]); await p.step(3);
+    await p.touch('touchMove', [[from[0] + 9, from[1], 1]]); await p.sleep(40); await p.step(2); await p.touch('touchEnd', []); await p.step(3);
+    same(`${name} under a held finger: it sets nothing`, (await since(n)).filter((l) => /^material/.test(l)), []);
+    if (name === '關閉') { await p.line('deselect'); await p.step(2); await p.tapAt(...BODY); await p.step(3); } else { await p.tapAt(...await tab('屬性')); await p.step(3); }
+    await again();
+  }
+  await p.line('nudge_body x 0.5'); await p.step(3);
+  if (!await box(`document.querySelector('${square}')`)) wrong.push('closed by a move of the body');
+  n = await count(); const before = await value();
+  await p.touch('touchStart', [await at(square, 0.2, 0.8)]); await p.step(2); await p.line('undo'); await p.step(3); await p.touch('touchEnd', []); await p.step(3);
+  same('another undo under the finger', [await since(n), await value()], [['undo'], before]);
+  await p.tapAt(...await at(field)); await p.send('Input.insertText', { text: '#00FF00' }); n = await count();
+  await drag(await at(square, 0.5, 0.5), await at(square, 1.2, 0.5));
+  same('typed, then dragged: both', [(await since(n)).length, (await value()).slice(1, 3), (await value()).slice(5)], [2, '00', '00']);
+  await type('#808080'); const h1 = await knob();
+  await p.touch('touchStart', [await at(hue, 0.9)]); await p.step(2); await p.touch('touchCancel', []); await p.step(3);
+  same('a cancelled hue on grey', await knob(), h1);
+  await p.js(`document.querySelector('${square}').focus()`); await key('Escape'); await p.step(3);
+  same('Escape: back', await box(`document.querySelector('${square}')`), null);
+  await again();
+  check('colour: fingers, a number and keys, one undo step each', wrong.length === 0, wrong.splice(0).slice(0, 6).join('; '));
+  // where it lies: every window, large text
+  const windows = async (q, t, sizes) => {
+    for (const [w, h] of sizes) {
+      await q.fit(w, h);
+      const r = await q.js(`['${square}', '${hue}', '${field}', '${done_}'].map((q) => { const e = document.querySelector(q)?.getBoundingClientRect(); return e ? [e.top, e.bottom, e.left, e.right].map(Math.round) : null; })`), cut = await q.js(`(() => { const e = document.querySelector('${field}'); return e.scrollWidth > e.clientWidth; })()`);
+      if (cut || !(r.every(Boolean) && r[0][1] <= r[1][0] + 1 && r[1][1] <= r[2][0] + 1 && r[2][3] <= r[3][2] + 1 && r[3][1] <= h && r[0][1] - r[0][0] >= 48 && r[1][1] - r[1][0] >= 44)) wrong.push(`${w}x${h} text ${t}: ${JSON.stringify(r)}`);
+    }
+  };
+  same('whose colour', await p.js(`document.querySelector('.props .bar:has(.main) small').textContent`), 'zz');
+  await windows(p, 1, [[844, 390], [800, 280], [568, 320]]); await p.fit(844, 390);
+  const q = await open({ query: '&textscale=2' });
+  await q.line('material_new zz pbr selection'); await q.step(3); await q.js(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`); await q.sleep(100); await q.step(3);
+  await q.tapAt(...await q.js(`(() => { const r = document.querySelector('${row}').getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2]; })()`)); await q.step(3);
+  await windows(q, 2, [[844, 390], [800, 280], [915, 412]]);
+  if (outDir) await q.shot(`${outDir}/colour_big.png`);
+  done('colour, large text', q);
+  if (outDir) await p.shot(`${outDir}/colour.png`);
+  check('colour: all of it on screen, nothing over another', wrong.length === 0, wrong.splice(0).join('; '));
+  // it closes when there is nothing to pick for
+  await p.line('play'); await p.step(4); same('played', await box(`document.querySelector('${square}')`), null);
+  await p.line('stop'); await p.step(4); same('stopped: the list', await box(`document.querySelector('${square}')`), null);
+  same('refused by the module', (await p.state()).refused, 0);
+  check('colour: closed by play', wrong.length === 0, wrong.splice(0).join('; '));
+  done('colour', p);
+}
 async function names() {
   const p = await open(), field = (i) => `document.querySelectorAll('.props .names input')[${i}]`;
   const middle = (e) => p.js(`(() => { const r = ${e}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -1129,7 +1249,7 @@ async function handles() {
   done('handles', p);
 }
 
-const parts = { taps, names, numbers, handles, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
+const parts = { taps, names, colour, numbers, handles, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
   ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
   ...graphParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...lookParts({ base, root, outDir, check, done }), ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];

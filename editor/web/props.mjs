@@ -1,6 +1,7 @@
 // The editor's 屬性 tab: what is selected, and one pair of - and + for the chosen value. The module says what the values are
 // (EditorMode.page_panel's `props`). The value between them can be typed. What is kept here is what a tap means on this page alone: the chosen value, the step, the
 // values that may change while playing (`pinned`).
+import { hex, mountColour, shown } from "./colour.mjs";
 import { controls } from "./controls.mjs";
 
 const FIELDS = 10, MASS = 4, FRICTION = 5, RED = 10, ROUGH = 13, LAYER = 15, VALUES = 16;
@@ -20,8 +21,6 @@ function number(words) {
   return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : null;
 }
 const plain = (v) => String(Number(v.toFixed(6))); // no exponent: values have six decimals at most
-
-const shown = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)); // linear colour -> sRGB byte
 
 /** Returns what shows the module's state. */
 export function mountProps(root, ui) {
@@ -90,6 +89,19 @@ export function mountProps(root, ui) {
   const mkind = withIcon(edit, "act", "swap", "", () => line(`material_set ${own()} kind ${s.material.next_kind}`));
   const del = withIcon(edit, "act red", "delete", "刪除", () => line(`material_delete ${own()}`));
   const values = make("div", "grid", list);
+  let picking = false; // the colour picker is up, in the list's place
+  const pick = (on) => () => {
+    const focus = document.activeElement;
+    picking = on;
+    if (on) ui.release(list);
+    ui.refresh();
+    if (on && focus === colour.b) picker.list.firstChild.focus({ preventScroll: true });
+    if (!on && focus === picker.done) colour.b.focus({ preventScroll: true });
+  };
+  const colour = cell(values, pick(true));
+  colour.b.classList.add("wide");
+  colour.name.textContent = "顏色";
+  const patch = make("i", "patch", colour.b);
   for (let i = RED; i < VALUES; i++) cells[i] = cell(values, choose(i));
 
   const range = () => {
@@ -126,6 +138,8 @@ export function mountProps(root, ui) {
   size.name.textContent = "步距";
   cells.slice(0, FIELDS).forEach((c, i) => { if (c && i !== MASS) c.b.insertAdjacentHTML("beforeend", ui.svg("pin", "pin")); }); // shown while playing
 
+  const picker = mountColour(root, ui, (words) => line(`material_set ${own()} color ${words}`), pick(false));
+
   let now = ""; // the chosen value as it is shown
   const show = (i, name, value) => {
     const c = cells[i];
@@ -140,12 +154,15 @@ export function mountProps(root, ui) {
     }
   };
 
-  return ({ props }, playing) => { // everything the tab shows, from the module's state and the choices above
+  const fill = ({ props }, playing) => { // everything the tab shows, from the module's state and the choices above
     nothing.hidden = !!props;
-    list.hidden = bar.el.hidden = !props;
+    const m = props?.material, has = m?.at >= 0, can = !playing;
+    picking &&= has && can;
+    list.hidden = bar.el.hidden = !props || picking;
+    const rgb = has ? m.values.slice(0, 3).map(shown) : null;
+    if (props) s = { ...props, playing };
+    picker.show(picking ? own() : null, rgb, props?.undos);
     if (!props) return;
-    s = { ...props, playing };
-    const m = s.material, has = m.at >= 0, can = !s.playing;
     if ((chosen >= RED && !has) || (chosen === MASS && s.static)) chosen = 0;
     root.classList.toggle("playing", s.playing);
     title.show(s.own, s.count > 1 ? `已選 ${s.count} 個` : s.title, s.of);
@@ -172,7 +189,9 @@ export function mountProps(root, ui) {
     mkind.disabled = del.disabled = !can;
     if (has) {
       if (setText(mkind.lastChild, m.kind)) mkind.setAttribute("aria-label", `材質種類 ${m.kind}`);
-      dot.style.background = `rgb(${m.values.slice(0, 3).map(shown).join(",")})`;
+      dot.style.background = patch.style.background = hex(rgb);
+      setNumber(colour.value, hex(rgb));
+      colour.b.disabled = !can;
       m.values.forEach((v, i) => { show(RED + i, m.labels[i], RED + i === LAYER ? String(v) : fixed(v)); cells[RED + i].b.disabled = !can; });
     }
     const r = range(), step = stepOf(), ends = chosen >= FIELDS; // a material value stops at its end; a body's last step must fit whole
@@ -187,4 +206,6 @@ export function mountProps(root, ui) {
     size.b.hidden = chosen === LAYER; // whole layers only
     setText(size.value, String(step));
   };
+  fill.away = () => { picking = false; picker.show(null); };
+  return fill;
 }

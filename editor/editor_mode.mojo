@@ -85,7 +85,7 @@ from editor.side_pages import FILTER_COUNT, Visibility, conflicts_json, filter_i
 from editor.sheet_page import LineDoc, SheetMode, SheetPage
 from editor.reasons import reason
 from editor.report import REPORT_SUFFIX, make_report, replay_load
-from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
+from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind, unit
 from editor.state import Editor, KeptValue, MarkKind
 from editor.table_edit import apply_overrides
 from editor.table_page import TableMode, TablePage
@@ -502,6 +502,8 @@ struct EditorMode(GameMode):
     var check_edits: String  # the edits `check_issues` are from
     var check_issues: List[SceneIssue]  # the scene's problems (editor/checks.mojo), redone when the scene changed
     var check_key: String
+    var tint: Optional[Vec3]  # the colour a finger is at in the colour picker (`tint`): what `tint_of` is drawn with
+    var tint_of: String  # the material whose picker is open: a selected body shows its colour as it is
     var panel_ms: Float64  # what the page's script took for the panels, a frame's mean (`took`)
     var check_ms: Float64  # what the last run of the checks took
     var heat: HeatReport  # what 效能 shows: from the last frame it was up
@@ -636,6 +638,8 @@ struct EditorMode(GameMode):
         self.check_issues = List[SceneIssue]()
         self.check_key = String()
         self.check_ms = 0
+        self.tint = None
+        self.tint_of = String()
         self.panel_ms = 0
         self.file_out = List[FileRequest]()
         self.file_id = 0
@@ -2775,7 +2779,7 @@ struct EditorMode(GameMode):
         var lo = List[Float64]()
         var hi = List[Float64]()
         var any_static = self._field_ranges(lo, hi)
-        var out = String('{"count":') + String(n) + String(',"title":') + json_text(body_label(self.ed, last)) + self._named_json(last, n) + String(',"of":"') + String(of) + '"'
+        var out = String('{"count":') + String(n) + String(',"title":') + json_text(body_label(self.ed, last)) + String(',"undos":') + String(self.ed.undos) + self._named_json(last, n) + String(',"of":"') + String(of) + '"'
         out += String(',"static":') + json_bool(any_static) + String(',"fields":[')
         for i in range(FIELD_COUNT):
             out += ("," if i > 0 else "") + String('{"key":"') + field_key(i) + String('","label":') + json_text(field_label(i)) + String(',"group":') + json_text(field_group(i))
@@ -2802,7 +2806,9 @@ struct EditorMode(GameMode):
         """What the page asks for. `press <id>`: a tap on a button or a row (`press`). `view <tab> <first> <rows>`: a list was
         scrolled to rows the page does not have; `search <text>`: what 物件, or the open data table, is to list; both change only what the page gets
         and are not in the journal. `drag <point> <x> <z>`: a finger on 路徑 has that point there. `scrub <frame>`: a finger on the
-        timeline is there, `scrub end`: it left (`_scrub`). `took <ms>`: the time its script takes in a frame, which 效能 adds. Else a command line, queued as a tap on a control of the module queues it, one line of
+        timeline is there, `scrub end`: it left (`_scrub`). `tint open`, `tint close`: the colour picker is; meanwhile a selected body shows its
+        material's own colour. `tint <r> <g> <b>`: a finger in it is at that colour, which the selected
+        material is drawn with until `tint end`; the material itself changes with the `material_set` before that. `took <ms>`: the time its script takes in a frame, which 效能 adds. Else a command line, queued as a tap on a control of the module queues it, one line of
         the journal."""
         if line.startswith("press "):
             self.press(String(line[byte = 6 :]))
@@ -2837,6 +2843,26 @@ struct EditorMode(GameMode):
                 self.journal.run_requests[Standard](self.ed)  # what was asked for before it comes first: it may take the point away
                 self.curve.drag(String(line[byte = 5 :]), self.ed)
                 self.journal.run_requests[Standard](self.ed)
+        elif line == "tint open":
+            var at = self._selected_material()
+            self.tint = None
+            self.tint_of = self.ed.materials.defs[at].name if at >= 0 and not self.ed.playing else String()
+        elif line == "tint close":
+            self.tint = None
+            self.tint_of = String()
+        elif line == "tint end":
+            self.journal.run_requests[Standard](self.ed)  # the colour that was set comes first: no frame shows the old one
+            self.tint = None
+        elif line.startswith("tint "):
+            var w = line.split(" ")
+            if len(w) != 4:
+                raise Error("tint <r> <g> <b>")
+            var at = self._selected_material()
+            self.tint = None
+            var to = Vec3(Real(unit(String(w[1]), "tint")), Real(unit(String(w[2]), "tint")), Real(unit(String(w[3]), "tint")), 0.0)
+            if at >= 0 and not self.ed.playing:
+                self.tint = to
+                self.tint_of = self.ed.materials.defs[at].name
         elif line == "scrub end":
             self._scrub_end()
         elif line.startswith("took "):
@@ -3076,6 +3102,14 @@ struct EditorMode(GameMode):
         var picked = Set[Int64]()  # one lookup per body: a box selection can hold 10000
         for h in self.ed.selection:
             picked.add(h)
+        var tinted = -1  # the material whose colour is being picked
+        if self.tint_of.byte_length() > 0:
+            var at = self._selected_material()
+            if at >= 0 and self.panel_open and self.page == Page.tabs and self.tab == Tab.props and not self.ed.playing and self.ed.materials.defs[at].name == self.tint_of:
+                tinted = at
+            else:
+                self.tint = None
+                self.tint_of = String()
         var tint = SELECTED_MIX if len(self.ed.selection) <= FRAMES_MOST else SELECTED_MIX_MANY
         for hb in self.ed.world.bodies():
             if self.visibility(hb) == Visibility.hide:
@@ -3092,7 +3126,10 @@ struct EditorMode(GameMode):
                 continue
             ref d = self.ed.materials.defs[m]  # step 6b: its draw material; a selected body keeps it, tinted
             var mc = Vec3(Real(d.r), Real(d.g), Real(d.b), 0.0)
-            if hb in picked:
+            if m == tinted:
+                if self.tint:
+                    mc = self.tint.value()
+            elif hb in picked:
                 mc = mc * (1 - tint) + SELECTED_COLOR * tint
             out.append(DrawItem(
                 kind, rec.pos, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w), size, mc,
