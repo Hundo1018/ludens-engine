@@ -135,6 +135,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `tests/editor_journal.mojo` | Command lines and the journal: every new command, undo and redo to each step, a drag as one line, seeking, 1000 adds, 3000 corrupted lines, the module through its console. |
 | `tests/editor_layout.mojo` | The A2 layout at many window sizes and densities, picking along the view ray, taps through the module, a 10000-body entity list. |
 | `tests/editor_sheet_page.mojo` | 事件表, 狀態機 and 對話 as the page gets them: a line keeps its number through 20,000 random edits, every press, 1000 events, 300 transitions, while playing. |
+| `tests/editor_names.mojo` | Names and groups of bodies: 3000 random lines with undo, redo and saved text, drafts that both changed, the journal, 10,000 bodies. |
 | `tests/editor_lists.mojo` | The rows of 物件 and 素材 and an asset's page as the page gets them: 4000 random changes against a walk over every body, 10,007 bodies, 1000 assets. |
 | `tests/editor_command.mojo` | Command-layer test: the GUI and CLI entries give the same world hash. |
 | `editor/scene_text.mojo`, `editor/core_main.mojo` | The flat text form of a scene (`path = value` rows) and `ludens-core`, the native process the command line drives. |
@@ -532,6 +533,15 @@ group's buttons at least 48 dp, 新增, 種類, 紅 +, 粗糙度 -, 貼圖層 +,
 nothing sent while playing; a frame of the 屬性 tab over 9922 selected bodies 2.7 ms). `editor-web-check` in Chrome:
 新增 and 紅 + from the panel, and the scene the page saves at the end (8332 bytes, 6 draw material rows) is
 byte-identical to the one `ludens-core script` writes after the page's journal.
+
+Names and groups (#10; `editor/names.mojo`, `editor/builtin_names.mojo`). A body can have a name and be in one group, kept as
+`body_name.<k>` and `body_group.<k>` rows of the scene file; a body without a name is still called by its kind and slot (方塊 50).
+Commands: `name_selection [<text>]` (several bodies get the text and the first numbers that no other body has with it), `group_selection [<text>]`, `select_group <handle>
+[add|remove]`, `ungroup <handle>`; without a text the first two take the name or the group away. 屬性 has a field for each, a body's menu
+makes a group of the selection, adds to one or parts it, and its 刪除（3） deletes the whole selection. 物件 lists each group with its bodies
+under it: the triangle folds it, its name selects what the list shows of it (`1/3`: one of three is selected), a search finds bodies by their
+name and by their group's, in capitals or not. A group is a name that bodies share: it has no position of its own
+and no groups in it. Measured: 10,000 bodies named in one line in 1.7 ms, grouped in 0.5 ms (`tests/editor_names.mojo`, 48 checks).
 
 Step 7, drafts and the autosave (#10; `editor/draft.mojo`, `editor/scene_apply.mojo`, `docs/drafts.md`). Every change is kept in the
 browser after 30 quiet frames and read back at the next start; 更多 > 匯出草稿 saves the scene as a `.ludensdraft` file and 合併草稿 merges one

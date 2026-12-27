@@ -10,6 +10,8 @@ from editor.curve import CurveStep, CurveOp  # CurveOp is re-exported for the bu
 comptime SNAP_EVERY = 30  # play frames between snapshots: a `seek` runs at most this many frames
 comptime MAX_SNAPS = 2048  # snapshots kept (34 min of play at 60 frames/s); a seek past the last runs on from it
 from editor.graph import Graph, GraphHistory
+from std.collections import Set
+from editor.names import NameChange, NameTable, check_label  # check_label: for the built-ins (R4)
 from editor.materials import MaterialDef, MaterialStep, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
 from editor.scene_text import scene_asset_rows, sheet_missing_refs, sheet_renumber, sheet_with_handles
 from editor.sheet_edit import delete_lines, delete_section, delete_state, insert_line, rename_machine, rename_section, rename_state, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
@@ -63,6 +65,7 @@ enum StepKind(Equatable, ImplicitlyCopyable, Writable):
     case graph  # a node-graph snapshot (GraphHistory)
     case asset  # an imported-asset change (editor.shelf.ShelfStep)
     case material  # a draw material change (editor.materials.MaterialStep)
+    case names  # names and groups of bodies (a list of editor.names.NameChange)
     case sheet  # an event sheet edit (SheetStep: the text before and after)
     case dialogue  # a dialogue edit (SheetStep too: the text before and after)
     case table  # a data table change (editor.tables.TableStep: every table before and after)
@@ -180,6 +183,9 @@ struct SceneState(Movable):
     var asset_text: String
     var asset_past: List[ShelfStep]
     var asset_future: List[ShelfStep]
+    var names: NameTable
+    var names_past: List[List[NameChange]]
+    var names_future: List[List[NameChange]]
     var materials: MaterialTable
     var mat_past: List[MaterialStep]
     var mat_future: List[MaterialStep]
@@ -208,6 +214,9 @@ struct SceneState(Movable):
         self.asset_text = String()
         self.asset_past = List[ShelfStep]()
         self.asset_future = List[ShelfStep]()
+        self.names = NameTable()
+        self.names_past = List[List[NameChange]]()
+        self.names_future = List[List[NameChange]]()
         self.materials = MaterialTable()
         self.mat_past = List[MaterialStep]()
         self.mat_future = List[MaterialStep]()
@@ -261,6 +270,10 @@ struct Editor(Movable):
     var dialogue_text: String  # the scene's dialogue in the text format of game/dialogue_text.mojo; empty = none
     var asset_text: String  # the scene's `asset.<name> = <path>` rows as authored (editor.scene_text); empty = none
     var shelf: Shelf  # the imported sources and their artifacts (editor/shelf.mojo, step 6a)
+    var names: NameTable  # the names and groups of the bodies (editor/names.mojo)
+    var names_past: List[List[NameChange]]
+    var names_future: List[List[NameChange]]
+    var names_seen: Int  # goes up whenever `names` may have changed: the lists look at it, not at 10,000 names a frame
     var materials: MaterialTable  # the scene's draw materials and which body uses which (editor/materials.mojo, step 6b)
     var mat_past: List[MaterialStep]
     var mat_future: List[MaterialStep]
@@ -320,6 +333,10 @@ struct Editor(Movable):
         self.dialogue_text = String()
         self.asset_text = String()
         self.shelf = Shelf()
+        self.names = NameTable()
+        self.names_past = List[List[NameChange]]()
+        self.names_future = List[List[NameChange]]()
+        self.names_seen = 0
         self.materials = MaterialTable()
         self.mat_past = List[MaterialStep]()
         self.mat_future = List[MaterialStep]()
@@ -379,6 +396,10 @@ struct Editor(Movable):
         self.dialogue_text = move.dialogue_text^
         self.asset_text = move.asset_text^
         self.shelf = move.shelf^
+        self.names = move.names^
+        self.names_past = move.names_past^
+        self.names_future = move.names_future^
+        self.names_seen = move.names_seen
         self.materials = move.materials^
         self.mat_past = move.mat_past^
         self.mat_future = move.mat_future^
@@ -636,6 +657,16 @@ struct Editor(Movable):
             out.append(h)
         return out^
 
+    def add_to_selection(mut self, hs: List[Int64]):
+        """Select these too, in this order, each once."""
+        var have = Set[Int64]()  # one lookup per handle: a box selection can name 10000
+        for h in self.selection:
+            have.add(h)
+        for h in hs:
+            if h not in have:
+                have.add(h)
+                self.selection.append(h)
+
     def prune_selection(mut self):
         """Drop handles whose bodies are gone (after a delete or an undo of an add)."""
         var kept = List[Int64]()
@@ -715,6 +746,10 @@ struct Editor(Movable):
         swap(self.asset_text, other.asset_text)
         swap(self.shelf.past, other.asset_past)
         swap(self.shelf.future, other.asset_future)
+        swap(self.names, other.names)
+        swap(self.names_past, other.names_past)
+        swap(self.names_future, other.names_future)
+        self.names_seen += 1
         swap(self.materials, other.materials)
         swap(self.mat_past, other.mat_past)
         swap(self.mat_future, other.mat_future)
@@ -737,6 +772,7 @@ struct Editor(Movable):
         self.redo_order = List[StepKind]()
         self.curve_future = List[CurveStep]()
         self.shelf.future = List[ShelfStep]()
+        self.names_future = List[List[NameChange]]()
         self.mat_future = List[MaterialStep]()
         if kind != StepKind.sheet:
             self.sheet_future = List[SheetStep]()
@@ -868,6 +904,33 @@ struct Editor(Movable):
             _ = sources.pop(at)
         self.asset_apply(ShelfState(asset_rows_without(self.asset_text, args[0]), sources^))
         self.asset_commit(before)
+
+    # ---- names and groups (editor/names.mojo)
+
+    def names_commit(mut self, var changes: List[NameChange], what: String) raises:
+        """Give the bodies these names and groups, as one undo step. Refused while playing, and when nothing changes."""
+        if self.playing:
+            raise Error(what + " refused while playing; stop first")
+        var some = False
+        for c in changes:
+            some = some or c.before != c.after
+        if not some:
+            raise Error(what + ": nothing changes")
+        self.names.apply(changes, True)
+        self.names_seen += 1
+        self.names_past.append(changes^)
+        self._new_step(StepKind.names)
+
+    def names_put(mut self, var names: NameTable):
+        """The names of a scene that was loaded."""
+        self.names = names^
+        self.names_seen += 1
+
+    def copied(mut self, src: Int64, dst: Int64):
+        """Body `dst` is a copy of `src`: it looks like it, and has its name and group."""
+        self.materials.copy_use(src, dst)
+        self.names.copy_use(src, dst)
+        self.names_seen += 1
 
     # ---- draw materials (step 6b): a command edits a copy of the table and hands it here
 
@@ -1128,6 +1191,11 @@ struct Editor(Movable):
             var st = self.mat_past.pop()
             self.materials = st.before.copy()
             self.mat_future.append(st^)
+        elif kind == StepKind.names:
+            var st = self.names_past.pop()
+            self.names.apply(st, False)
+            self.names_seen += 1
+            self.names_future.append(st^)
         elif kind == StepKind.sheet:
             var st = self.sheet_past.pop()
             self.sheet_text = st.before.copy()
@@ -1182,6 +1250,11 @@ struct Editor(Movable):
             var st = self.mat_future.pop()
             self.materials = st.after.copy()
             self.mat_past.append(st^)
+        elif kind == StepKind.names:
+            var st = self.names_future.pop()
+            self.names.apply(st, True)
+            self.names_seen += 1
+            self.names_past.append(st^)
         elif kind == StepKind.sheet:
             var st = self.sheet_future.pop()
             self.sheet_text = st.after.copy()

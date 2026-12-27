@@ -25,7 +25,7 @@ const shown = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v **
 
 /** Returns what shows the module's state. */
 export function mountProps(root, ui) {
-  const { make, button, line, setText } = ui, { icon, withIcon, cell, setNumber, choice, plusMinus } = controls(ui);
+  const { make, button, line, setText } = ui, { icon, withIcon, cell, setNumber, choice, plusMinus, textField } = controls(ui);
   let s = null; // the tab's part of the module's last answer
   let chosen = 0; // what - and + change: a field, or RED.. for the material
   let coarse = 0.5, fine = 0.05;
@@ -33,7 +33,23 @@ export function mountProps(root, ui) {
 
   const nothing = make("div", "empty", root, "沒有選取");
   const list = ui.makeList(root);
-  const title = make("h2", "", list);
+  const names = make("div", "grid names", list);
+  const MOST = 64; // characters of a name (editor/names.mojo)
+  let named = ""; // whose name is typed: what was selected when the field was entered
+  const typed = (label, command) => {
+    const at = make("div", "cell", names);
+    make("small", "", at, label);
+    const field = textField(at, label, (words) => { // true: refused
+      if (named !== s.of) return false; // another finger selected something else
+      const number = command === "name_selection" && s.count > 1 ? ` ${s.count}`.length : 0; // several get one each
+      if (words.trim() && [...words.trim()].length + number > MOST) return true;
+      ui.ask(`${command} ${words.trim()}`.trim());
+      return false;
+    });
+    field.el.addEventListener("focus", () => { named = s.of; field.el.select(); });
+    return field;
+  };
+  const title = typed("名稱", "name_selection"), group = typed("群組", "group_selection");
 
   const cells = [];
   const choose = (i) => () => {
@@ -102,7 +118,7 @@ export function mountProps(root, ui) {
     ui.ask(chosen < FIELDS ? `set_body ${s.fields[chosen].key} ${plain(v)}` : setMaterial(v, plain));
     return false;
   });
-  const whose = () => `${chosen} ${s.count} ${s.title} ${chosen < FIELDS ? "" : own()}`;
+  const whose = () => `${chosen} ${s.of} ${chosen < FIELDS ? "" : own()}`;
   bar.value.addEventListener("focus", () => { typing = whose(); bar.value.select(); });
   const after = (sizes, size) => sizes[(sizes.indexOf(size) + 1) % sizes.length];
   const size = cell(bar.el, () => { if (chosen <= MASS) coarse = after([1, 0.5, 0.1], coarse); else fine = after([0.1, 0.05, 0.01], fine); });
@@ -132,7 +148,9 @@ export function mountProps(root, ui) {
     const m = s.material, has = m.at >= 0, can = !s.playing;
     if ((chosen >= RED && !has) || (chosen === MASS && s.static)) chosen = 0;
     root.classList.toggle("playing", s.playing);
-    setText(title, s.count > 1 ? `已選 ${s.count} 個` : s.title);
+    title.show(s.own, s.count > 1 ? `已選 ${s.count} 個` : s.title, s.of);
+    group.show(s.group ?? "", s.group === null ? NO_VALUE : s.group || "無", s.of);
+    title.el.disabled = group.el.disabled = !can;
     s.fields.forEach((v, i) => {
       if (!cells[i]) return; // 種類 is the two buttons below
       show(i, v.label, (i === MASS && s.static) || v.lo !== v.hi ? NO_VALUE : fixed(v.lo)); // a static body has no mass

@@ -65,6 +65,15 @@ struct Menu(Copyable, Movable):
         return out + "]}"
 
 
+union GroupOffer(Movable):
+    """What the menu of a body offers to do with the selected bodies and groups."""
+
+    case none()
+    case make()  # a new group of them
+    case join(String)  # all of them in this one, where some are
+    case part(String)  # the group they are all in is no more
+
+
 def body_icon(kind: BodyKind) -> String:
     """The icon of a body in the menu, as in 物件."""
     return "sphere" if kind == .sphere else ("capsule" if kind == .capsule else "box")

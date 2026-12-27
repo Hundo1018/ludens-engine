@@ -11,6 +11,7 @@ links plugins declares its own `Registry[...]` listing them after the built-ins.
 from editor.builtin import MoveBody, Play, Tick, Stop, Seek, Select, Deselect, SelectMany, RotateBody, AddBox, AddSphere, AddCapsule, DuplicateBody, DeleteBody, ResizeBody, SetBody, NudgeBody, KeepTuned, MoveSelection, TurnSelection, ScaleSelection, PullSide
 from editor.builtin_assets import AssetImport, AssetRemove, AssetSettings
 from editor.builtin_material import BodyMaterial, MaterialDelete, MaterialNew, MaterialSet
+from editor.builtin_names import GroupSelection, NameSelection, SelectGroup, Ungroup
 from editor.builtin_curve import CurveAdd, CurveMove, CurveDelete
 from editor.builtin_anim_graph import AnimationGraph
 from editor.builtin_graph import GraphAdd, GraphSet, GraphConnect, GraphDisconnect, GraphRemove, GraphTypeCmd, GraphWire
@@ -29,6 +30,7 @@ comptime Standard = Registry[
     AssetImport, AssetSettings, AssetRemove,
     MaterialNew, MaterialSet, MaterialDelete, BodyMaterial,
     TableOpen, TableSet, TableClose,
+    NameSelection, GroupSelection, SelectGroup, Ungroup,
 ]
 """Every built-in command (editor/builtin*.mojo), the set `ludens cmd` / `script` / `gui-move` dispatch into."""
 

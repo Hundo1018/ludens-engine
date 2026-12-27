@@ -317,6 +317,8 @@ def unit_of(path: String) -> String:
     """The thing a row belongs to: `body.3`, `joint.2`, `draw_material.brick`, `material.0`, a list (`sheet`, `curve`,
     `graph`), a vector (`gravity`) or the row itself."""
     var f = _first(path)
+    if f == "body_name" or f == "body_group":
+        return "body." + String(path[byte = f.byte_length() + 1 :])
     if f == "body" or f == "joint" or f == "material" or f == "draw_material":
         return _segment(path, 2)
     return f
@@ -328,7 +330,7 @@ def _is_list(unit: String) -> Bool:
 
 def _in_structure(path: String) -> Bool:
     var f = _first(path)
-    return f == "body" or f == "joint" or f == "material" or f == "draw_material" or f == "sheet" or path == "bodies.count" or path == "joints.count" or path == "materials.count"
+    return f == "body" or f == "body_name" or f == "body_group" or f == "joint" or f == "material" or f == "draw_material" or f == "sheet" or path == "bodies.count" or path == "joints.count" or path == "materials.count"
 
 
 def _label(unit: String) -> String:

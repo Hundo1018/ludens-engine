@@ -36,5 +36,9 @@ package = "editor.builtin_table"
 commands = ["table_open", "table_set", "table_close"]
 
 [[plugin]]
+package = "editor.builtin_names"
+commands = ["name_selection", "group_selection", "select_group", "ungroup"]
+
+[[plugin]]
 package = "editor.builtin_anim_graph"
 graph_types = ["animation"]

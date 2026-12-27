@@ -90,6 +90,23 @@ enum SheetMode(Equatable, ImplicitlyCopyable, Writable):
                 return "pick"
 
 
+def short_name(name: String) -> String:
+    """A name in a line of a sheet: one of more than 12 characters keeps its start and its end, where the numbers are, so that
+    the rest of the line stays in sight."""
+    var cs = List[Codepoint]()
+    for c in name.codepoints():
+        cs.append(c)
+    if len(cs) <= 12:
+        return name
+    var out = String()
+    for i in range(8):
+        out += String(cs[i])
+    out += "…"
+    for i in range(len(cs) - 3, len(cs)):
+        out += String(cs[i])
+    return out^
+
+
 def _cut(text: String, n: Int) -> List[String]:
     """The first `n` words of `text`, then the rest as it stands."""
     var out = List[String]()
@@ -172,6 +189,8 @@ struct SheetPage(Movable):
     var _sizes: String
     var _bodies: List[Int64]  # what `@<i>` means, and each one's shape
     var _kinds: List[BodyKind]
+    var _own: Dict[Int64, String]  # the names that were given, as of `Editor.names_seen`
+    var _names_seen: Int
     var _edits: Int  # `ed.edits` when they were read, -1: read them again
     var _breaks: List[String]
     var _playing: Bool
@@ -201,6 +220,8 @@ struct SheetPage(Movable):
         self._sizes = String()
         self._bodies = List[Int64]()
         self._kinds = List[BodyKind]()
+        self._own = Dict[Int64, String]()
+        self._names_seen = -1
         self._edits = -1
         self._breaks = List[String]()
         self._playing = False
@@ -260,7 +281,7 @@ struct SheetPage(Movable):
                 self._edits = -1
         if not ed.playing and ed.edits != self._edits:
             self._edits = ed.edits
-            if not dlg and "@" in self.ids.text and self._take_bodies(ed.world):
+            if not dlg and "@" in self.ids.text and self._take_bodies(ed):
                 self.stale = True
         if ed.breaks != self._breaks:
             self._breaks = ed.breaks.copy()
@@ -314,14 +335,17 @@ struct SheetPage(Movable):
 
     # ---- bodies by name
 
-    def _take_bodies(mut self, world: EmbedWorld) -> Bool:
+    def _take_bodies(mut self, ed: Editor) -> Bool:
         """Reads what `@<i>` means now; False when it means what it did."""
-        var hs = world.bodies()
+        var hs = ed.world.bodies()
         var kinds = List[BodyKind](capacity=len(hs))
-        var same = len(hs) == len(self._bodies)
+        var same = len(hs) == len(self._bodies) and self._names_seen == ed.names_seen
         for i in range(len(hs)):
-            kinds.append(body_kind(world, hs[i]))
+            kinds.append(body_kind(ed.world, hs[i]))
             same = same and hs[i] == self._bodies[i] and kinds[i] == self._kinds[i]
+        if not same:
+            self._own = ed.names.names.copy()
+            self._names_seen = ed.names_seen
         self._bodies = hs^
         self._kinds = kinds^
         return not same
@@ -329,7 +353,7 @@ struct SheetPage(Movable):
     def play_began(mut self, ed: Editor):
         """Call when play starts, before its first tick: until it stops `@<i>` is the body that is i-th now, as it is for the
         events themselves, also after one of them removed or made bodies."""
-        _ = self._take_bodies(ed.world)
+        _ = self._take_bodies(ed)
 
     def named(self, line: String) -> String:
         """`line` with its body references (`@3`, the fourth body) as the names the lists show, their space a GAP."""
@@ -341,7 +365,8 @@ struct SheetPage(Movable):
                 out += " "
             var i = _whole(String(w[byte=1:])) if w.startswith("@") and w != "@-1" else -1
             if i >= 0 and i < len(self._bodies):
-                out += body_name(self._kinds[i], self._bodies[i]).replace(" ", GAP)
+                var own = self._own.get(self._bodies[i])
+                out += (short_name(own.value()) if own else body_name(self._kinds[i], self._bodies[i])).replace(" ", GAP)
             elif i >= 0 or w == "@-1":
                 out += "已刪除"
             else:

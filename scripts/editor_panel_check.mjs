@@ -915,7 +915,7 @@ async function mouse() { // a computer's browser: a mouse, no touch screen
     for (const type of ['keyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && name.length === 1 ? { text: name } : {}) }); await p.step(2); }
   };
   const status = await p.js(`(() => { const r = ${button('top', 'status')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-  const over = (px, py) => p.js(`(() => { const e = document.elementFromPoint(${px}, ${py}); return (e.closest('button') ?? e).tagName; })()`), title = await p.js(`(() => { const r = document.querySelector('.props h2').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const over = (px, py) => p.js(`(() => { const e = document.elementFromPoint(${px}, ${py}); return (e.closest('button') ?? e).tagName; })()`), title = await p.js(`(() => { const r = document.querySelector('.props .names').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const seen = [await over(...title)], bar = [await over(...status)];
   await key('`', 'Backquote', 192);
   for (let i = 0; i < 4; i++) { for (const c of 'tick') await key(c, `Key${c.toUpperCase()}`, c.toUpperCase().charCodeAt(0)); await key('Enter', 'Enter', 13); } // each leaves lines in it
@@ -969,6 +969,58 @@ async function broken() {
     check(`broken: without ${file} the page says so`, text.includes(file === 'panel.css' ? file : 'panel.mjs'), text.slice(0, 120));
     p.close();
   }
+}
+
+async function names() {
+  const p = await open(), field = (i) => `document.querySelectorAll('.props .names input')[${i}]`;
+  const middle = (e) => p.js(`(() => { const r = ${e}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const key = async (name) => { for (const type of ['rawKeyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[name] }); await p.step(3); };
+  const words = (text) => p.send('Input.insertText', { text });
+  const is = (i) => p.js(`(() => { const e = ${field(i)}; return [e.value, e.placeholder, e.hasAttribute('aria-invalid')]; })()`);
+  const type = async (i, text, end = 'Enter') => { const n = (await p.lines()).length; await p.tapAt(...await middle(field(i))); await words(text); await key(end); return (await p.lines()).slice(n).join(' | '); };
+  const wrong = [], same = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); };
+  same('at first', [await is(0), await is(1)], [['', '膠囊 396', false], ['', '無', false]]);
+  same('a name', [await type(0, ' 英雄  一 '), await is(0)], ['name_selection 英雄  一', ['英雄  一', '', false]]);
+  same('the same again', await type(0, '英雄  一'), '');
+  same('too long', [await type(0, '長'.repeat(65)), await is(0)], ['', ['長'.repeat(65), '', true]]);
+  await p.tapAt(...await middle(field(0))); await key('Escape');
+  same('Escape', await is(0), ['英雄  一', '', false]);
+  same('64 characters outside the first plane', [await type(0, '\u{1f525}'.repeat(64)), await is(0)], [`name_selection ${'\u{1f525}'.repeat(64)}`, ['\u{1f525}'.repeat(64), '', false]]);
+  await p.tapAt(...await middle(field(0))); await p.js(`${field(0)}.value = ''; 1`); await key('Enter');
+  same('no name', [(await p.lines()).at(-1), await is(0)], ['name_selection', ['', '膠囊 396', false]]);
+  same('a group', [await type(1, '主角'), await is(1)], ['group_selection 主角', ['主角', '', false]]);
+  await p.line('select 397 add'); await p.step(3);
+  same('two that differ', [await is(0), await is(1)], [['', '已選 2 個', false], ['', '—', false]]);
+  same('too long with a number', [await type(0, '長'.repeat(63)), await is(0)], ['', ['長'.repeat(63), '已選 2 個', true]]);
+  same('names for both', await type(0, '隊友'), 'name_selection 隊友');
+  same('one group', [await type(1, '主角'), await is(1)], ['group_selection 主角', ['主角', '', false]]);
+  await p.tapAt(...await middle(field(1))); await words('別組'); let n = (await p.lines()).length;
+  await p.line('select 398'); await p.step(3); await key('Enter');
+  same('another body meanwhile', (await p.lines()).slice(n), ['select 398']);
+  check('names: typed in 屬性, one line each, refused, emptied, for several', wrong.length === 0, wrong.splice(0).slice(0, 5).join('; '));
+
+  // the group's row: its triangle folds it, its name selects it; both are taps on the page
+  await p.js(`game.pageLine('press entities')`); await p.step(3);
+  await p.js(`document.querySelector('.entities .rows').scrollTop = 0`); await p.sleep(100); await p.step(3); // the scroll event comes with the browser's next frame
+  const row = `document.querySelector('.entities .group')`, count = () => p.js(`document.querySelectorAll('.entities .member').length`), sel = async () => (await p.state()).selection.join(' ');
+  same('the group is first', await p.js(`[...document.querySelectorAll('.entities .row')].slice(0, 4).map((e) => e.innerText.replaceAll('\\n', ' ').trim().slice(0, 4)).join()`), '主角 2,隊友 1,隊友 2,方塊 0');
+  n = (await p.lines()).length;
+  await p.tapAt(...await middle(`${row}.firstChild`)); await p.step(3);
+  same('folded', [await count(), await sel(), (await p.lines()).length - n], [0, '398', 0]);
+  await p.tapAt(...await middle(`${row}.lastChild`)); await p.step(3);
+  same('selected', [await count(), await sel()], [0, '396 397']);
+  await p.tapAt(...await middle(`${row}.firstChild`)); await p.step(3);
+  same('open again, all lit', [await count(), await p.js(`document.querySelectorAll('.entities .on').length`)], [2, 4]);
+  await p.js(`game.pageLine('search 隊友 2')`); await p.step(3);
+  n = (await p.lines()).length;
+  await p.tapAt(...await middle(`${row}.lastChild`)); await p.step(3);
+  same('a tap on it in a search', [await sel(), (await p.lines()).slice(n)], ['397', ['select_many 397']]);
+  same('a search', await p.js(`[...document.querySelectorAll('.entities .row')].length`), 2);
+  await p.js(`game.pageLine('search 主角')`); await p.step(3);
+  same('a search for the group', await p.js(`[...document.querySelectorAll('.entities .row')].length`), 3);
+  same('refused by the module', (await p.state()).refused, 0);
+  check("names: a group's row folds and selects, a search finds it", wrong.length === 0, wrong.splice(0).slice(0, 5).join('; '));
+  done('names', p);
 }
 
 async function numbers() {
@@ -1077,7 +1129,7 @@ async function handles() {
   done('handles', p);
 }
 
-const parts = { taps, numbers, handles, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
+const parts = { taps, names, numbers, handles, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
   ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
   ...graphParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...lookParts({ base, root, outDir, check, done }), ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];

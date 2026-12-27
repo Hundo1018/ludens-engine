@@ -10,6 +10,7 @@ Both parse everything first; a text with a bad row (or an editor that is playing
 the reason and `ed` is as it was."""
 from editor.graph import graph_from_text
 from editor.materials import materials_from_text
+from editor.names import names_from_text
 from editor.reload import reload_scene, world_at_tick
 from editor.scene_text import DIALOGUE_PREFIX, GRAPH_PREFIX, curve_from_text, numbered_rows, rows_to_lines, scene_asset_text, scene_sheet_from_text
 from editor.state import Editor, SceneState
@@ -19,6 +20,7 @@ from editor.tables import tables_from_text
 def scene_state(text: String, tick: Int) raises -> SceneState:
     """The scene in `text`, its world run to `tick`, with no history."""
     var out = SceneState(world_at_tick(text, tick))
+    out.names = names_from_text(text, out.world.bodies())
     out.materials = materials_from_text(text, out.world.bodies())
     out.curve = curve_from_text(text)
     var graph_rows = numbered_rows(text, GRAPH_PREFIX)
@@ -41,6 +43,7 @@ def apply_scene_text(mut ed: Editor, text: String) raises:
     swap(ed.dialogue_text, s.dialogue_text)
     swap(ed.asset_text, s.asset_text)
     swap(ed.tables, s.tables)
+    ed.names_put(s.names.copy())
     swap(ed.materials, s.materials)
     swap(ed.curve, s.curve)
     swap(ed.graph, s.graph)
