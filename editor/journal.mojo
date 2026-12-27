@@ -93,12 +93,14 @@ struct Journal(Movable):
     var lines: List[String]  # the lines that ran, a script for `ludens script`
     var keys: List[Int]  # the drag each line belongs to (0 = none), parallel to `lines`
     var refused: Int  # lines refused so far
+    var drag_steps: Int  # undo steps the last line run by `run_whole` made (0 or 1)
     var export: String  # the scene text the last `save` made, until the host takes it
 
     def __init__(out self):
         self.lines = List[String]()
         self.keys = List[Int]()
         self.refused = 0
+        self.drag_steps = 0
         self.export = String()
 
     def run_requests[R: CommandSet](mut self, mut ed: Editor) raises:
@@ -143,6 +145,25 @@ struct Journal(Movable):
         if not replaying:
             self._journal(line, drag)
         return True
+
+    def run_whole[R: CommandSet](mut self, mut ed: Editor, line: String, drag: Int) raises -> Bool:
+        """The line of a drag that says all of it so far (`turn_selection y 35`, not 5 more): what the same drag did
+        before is taken back first, so the scene is where this one line, the only one journaled, puts it from the start.
+        A blank line: the drag is back where it began, and leaves neither a step nor a line."""
+        var n = len(self.lines)
+        if n > 0 and self.keys[n - 1] == drag:
+            if self.drag_steps > 0:
+                ed.drop_step()
+            _ = self.lines.pop()
+            _ = self.keys.pop()
+            ed.edits += 1
+        self.drag_steps = 0
+        if len(words(line)) == 0:
+            return True
+        var steps = len(ed.order)
+        var ran = self.run[R](ed, line, drag)
+        self.drag_steps = len(ed.order) - steps
+        return ran
 
     def _message(mut self, mut ed: Editor, text: String):
         ed.messages.append(text)

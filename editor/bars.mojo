@@ -16,6 +16,7 @@ enum BarKind(Equatable, ImplicitlyCopyable, Writable):
     case shapes
     case tabs
     case close
+    case handles
 
     def word(self) -> String:
         """The name the page knows it by."""
@@ -30,6 +31,8 @@ enum BarKind(Equatable, ImplicitlyCopyable, Writable):
                 return "tabs"
             case .close:
                 return "close"
+            case .handles:
+                return "handles"
 
     def title(self) -> String:
         """What a screen reader calls it."""
@@ -44,6 +47,8 @@ enum BarKind(Equatable, ImplicitlyCopyable, Writable):
                 return "分頁"
             case .close:
                 return "面板"
+            case .handles:
+                return "控制桿"
 
 
 enum Tone(Equatable, ImplicitlyCopyable, Writable):
@@ -81,6 +86,7 @@ union Press(Equatable, ImplicitlyCopyable):
     case asset(Int)  # of the strip
     case tab(Tab)
     case close()
+    case handle(Int)  # GizmoKind.code
 
 
 @fieldwise_init
@@ -161,3 +167,11 @@ def tab_id(t: Tab) -> String:
 
 def tab_icon(t: Tab) -> String:
     return ["sliders", "list", "image"][t.code()]
+
+
+def handle_label(i: Int) -> String:
+    return ["移動", "旋轉", "縮放"][i]
+
+
+def handle_id(i: Int) -> String:
+    return ["handle_move", "handle_turn", "handle_size"][i]

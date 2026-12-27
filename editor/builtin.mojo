@@ -447,6 +447,32 @@ def body_value(world: EmbedWorld, h: Int64, field: String) raises -> Float64:
     return v
 
 
+def _write_records(mut ed: Editor, what: String, hs: List[Int64], recs: List[SceneBody]) raises:
+    """Bodies `hs` become `recs`, as one undo step."""
+    ed.begin(what)
+    try:
+        var woken = List[Int]()  # one refresh and one wake pass for the batch (each walks every body)
+        for i in range(len(hs)):
+            ed.touch(hs[i])
+            if same_shape(body_record(ed.world, hs[i]), recs[i]):
+                write_body_record(ed.world, hs[i], recs[i], refresh=False, wake=False)
+                woken.append(unpack_body(hs[i]).index())
+            else:  # mass or static changed: the same handle, built again
+                var slot = unpack_body(hs[i]).index()
+                for j in range(ed.world.joint_count()):
+                    var jr = ed.world.joint_record(j)
+                    if jr.kind != .broken and (jr.a == slot or jr.b == slot):
+                        raise Error(what + ": joint " + String(j) + " holds body " + String(hs[i]))
+                ed.world.remove(hs[i])
+                restore_body(ed.world, hs[i], recs[i])
+        refresh_flags(ed.world)
+        wake_islands(ed.world.scene.bset, woken)
+    except e:
+        ed.abort()
+        raise Error(what + ": " + String(e))
+    ed.commit()
+
+
 def _edit_bodies(mut ed: Editor, what: String, args: List[String], relative: Bool) raises:
     """`set_body` / `nudge_body`: one field of every body named (or of the selection), one undo step. Every value is
     checked before the first body changes; a refused value changes nothing."""
@@ -480,28 +506,7 @@ def _edit_bodies(mut ed: Editor, what: String, args: List[String], relative: Boo
         for i in range(len(hs)):
             ed.play_tune(hs[i], field, values[i], recs[i])
         return
-    ed.begin(what)
-    try:
-        var woken = List[Int]()  # one refresh and one wake pass for the batch (each walks every body)
-        for i in range(len(hs)):
-            ed.touch(hs[i])
-            if same_shape(body_record(ed.world, hs[i]), recs[i]):
-                write_body_record(ed.world, hs[i], recs[i], refresh=False, wake=False)
-                woken.append(unpack_body(hs[i]).index())
-            else:  # mass or static changed: the same handle, built again
-                var slot = unpack_body(hs[i]).index()
-                for j in range(ed.world.joint_count()):
-                    var jr = ed.world.joint_record(j)
-                    if jr.kind != .broken and (jr.a == slot or jr.b == slot):
-                        raise Error(what + ": joint " + String(j) + " holds body " + String(hs[i]))
-                ed.world.remove(hs[i])
-                restore_body(ed.world, hs[i], recs[i])
-        refresh_flags(ed.world)
-        wake_islands(ed.world.scene.bset, woken)
-    except e:
-        ed.abort()
-        raise Error(what + ": " + String(e))
-    ed.commit()
+    _write_records(ed, what, hs, recs)
 
 
 struct KeepTuned(Command):
@@ -605,34 +610,184 @@ struct ResizeBody(Command):
         return "editor.builtin"
 
     def run(self, mut ed: Editor, args: List[String]) raises:
-        """resize_body <handle> <hx> <hy> <hz> (a box's half extents) or <handle> <radius> (a sphere): the same body, same
-        handle, pose, velocity and mass, with the new size. A body a joint holds is refused (the engine cannot take a
-        body out from under a joint; delete the joint first)."""
+        """resize_body <handle> <hx> <hy> <hz> (a box's half extents), <handle> <radius> (a sphere) or <handle> <radius>
+        <half length> (a capsule, the half length without its round ends): the same body, same handle, pose, velocity and
+        mass, with the new size. A body a joint holds is refused (the engine cannot take a body out from under a joint;
+        delete the joint first)."""
         if len(args) < 2:
-            raise Error("resize_body: expected <handle> <hx> <hy> <hz> or <handle> <radius>")
+            raise Error("resize_body: expected <handle> <hx> <hy> <hz>, <handle> <radius> or <handle> <radius> <half length>")
         var handle = _handle(args[0], "resize_body")
         if not ed.world.is_alive(handle):
             raise Error("resize_body: the handle is not a live body")
         var rec = body_record(ed.world, handle)
-        var want = 4 if rec.kind == .box else (2 if rec.kind == .sphere else 0)
-        if want == 0:
-            raise Error("resize_body: only boxes and spheres")
+        var want = 4 if rec.kind == .box else (2 if rec.kind == .sphere else 3)
         if len(args) != want:
-            raise Error("resize_body: a " + ("box takes <hx> <hy> <hz>" if want == 4 else "sphere takes <radius>"))
+            raise Error("resize_body: a " + ("box takes <hx> <hy> <hz>" if want == 4 else ("sphere takes <radius>" if want == 2 else "capsule takes <radius> <half length>")))
         var v = List[Real]()
         for i in range(1, len(args)):
             var x = _real(args[i], "resize_body")
             if not (x > 0):
                 raise Error("resize_body: sizes must be > 0")
             v.append(x)
-        var slot = unpack_body(handle).index()
-        for j in range(ed.world.joint_count()):
-            var jr = ed.world.joint_record(j)
-            if jr.kind != .broken and (jr.a == slot or jr.b == slot):
-                raise Error("resize_body: joint " + String(j) + " holds this body")
-        rec.size = Vec3(v[0], v[1], v[2], 0.0) if want == 4 else Vec3(v[0], rec.size[1], rec.size[2], 0.0)
-        ed.begin("resize_body")
-        ed.touch(handle)
-        ed.world.remove(handle)
-        restore_body(ed.world, handle, rec)
-        ed.commit()
+        rec.size = Vec3(v[0], v[1] if want > 2 else rec.size[1], v[2] if want == 4 else rec.size[2], 0.0)
+        _write_records(ed, "resize_body", [handle], [rec^])
+
+
+def _selected(ed: Editor, what: String) raises -> List[SceneBody]:
+    """The records of the selected bodies, in the selection's order."""
+    if len(ed.selection) == 0:
+        raise Error(what + ": nothing is selected")
+    var recs = List[SceneBody]()
+    for h in ed.selection:
+        recs.append(body_record(ed.world, h))
+    return recs^
+
+
+def middle(recs: List[SceneBody]) -> Vec3:
+    """The mean of the bodies' positions: what a selection turns about and grows from. Of one body, its own position."""
+    var sum = Vec3(0.0, 0.0, 0.0, 0.0)
+    for r in recs:
+        sum += r.pos
+    return sum / Real(max(len(recs), 1))
+
+
+def lowest(r: SceneBody) -> Real:
+    """The height of the body's lowest point."""
+    if r.kind == .sphere:
+        return r.pos[1] - r.size[0]
+    var out = r.pos[1]
+    if r.kind == .capsule:
+        return out - r.size[0] - r.size[1] * abs(r.rot.rotate(Vec3(0.0, 1.0, 0.0, 0.0))[1])
+    for a in range(3):
+        var v = Vec3(0.0, 0.0, 0.0, 0.0)
+        v[a] = 1.0
+        out -= r.size[a] * abs(r.rot.rotate(v)[1])
+    return out
+
+
+struct PullSide(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "pull_side"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """pull_side <handle> <x|y|z|-x|-y|-z> <metres>: that side of a box (its own axes) moves out by this much, or in
+        when negative; the opposite side stays where it is. Of a capsule x is the thickness, which leaves its whole length,
+        and y an end; a sphere has no sides. The mass stays. A body a joint holds is refused, as by `resize_body`."""
+        if len(args) != 3:
+            raise Error("pull_side: expected <handle> <x|y|z|-x|-y|-z> <metres>")
+        var handle = _handle(args[0], "pull_side")
+        if not ed.world.is_alive(handle):
+            raise Error("pull_side: the handle is not a live body")
+        var back = args[1].startswith("-")
+        var axis = args[1].replace("-", "") if back else args[1].copy()
+        if args[1].byte_length() != (2 if back else 1) or (axis != "x" and axis != "y" and axis != "z"):
+            raise Error("pull_side: expected x, y, z, -x, -y or -z")
+        var a = 0 if axis == "x" else (1 if axis == "y" else 2)
+        var half = _real(args[2], "pull_side") / 2
+        var rec = body_record(ed.world, handle)
+        if rec.kind == .sphere or (rec.kind == .capsule and a == 2):
+            raise Error("pull_side: this shape has no such side")
+        rec.size[a] += half
+        if rec.kind == .capsule and a == 0:
+            rec.size[1] -= half
+        for i in range(2 if rec.kind == .capsule else 3):
+            if not (rec.size[i] > 0 and isfinite(rec.size[i])):
+                raise Error("pull_side: a size must be > 0 and finite")
+        var way = Vec3(0.0, 0.0, 0.0, 0.0)
+        way[a] = -half if back else half
+        rec.pos += rec.rot.rotate(way)
+        _write_records(ed, "pull_side", [handle], [rec^])
+
+
+struct MoveSelection(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "move_selection"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """move_selection <dx> <dy> <dz>: every selected body moves by this much; one undo step. What the scene's move
+        handles send."""
+        if len(args) != 3:
+            raise Error("move_selection: expected <dx> <dy> <dz>")
+        var by = Vec3(_real(args[0], "move_selection"), _real(args[1], "move_selection"), _real(args[2], "move_selection"), 0.0)
+        var recs = _selected(ed, "move_selection")
+        for i in range(len(recs)):
+            recs[i].pos += by
+        _write_records(ed, "move_selection", ed.selection.copy(), recs)
+
+
+struct TurnSelection(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "turn_selection"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """turn_selection <x|y|z> <degrees>: the selected bodies turn together about that world axis through their middle
+        (`middle`); one undo step. What the scene's turn handles send."""
+        if len(args) != 2 or (args[0] != "x" and args[0] != "y" and args[0] != "z"):
+            raise Error("turn_selection: expected <x|y|z> <degrees>")
+        var axis = Vec3(0.0, 0.0, 0.0, 0.0)
+        axis[0 if args[0] == "x" else (1 if args[0] == "y" else 2)] = 1.0
+        var turn = Quat.from_axis_angle(axis, Real(Float64(_real(args[1], "turn_selection")) * 0.017453292519943295))
+        var recs = _selected(ed, "turn_selection")
+        var c = middle(recs)
+        for i in range(len(recs)):
+            recs[i].rot = (turn * recs[i].rot).normalized()
+            if len(recs) > 1:
+                recs[i].pos = c + turn.rotate(recs[i].pos - c)
+        _write_records(ed, "turn_selection", ed.selection.copy(), recs)
+
+
+struct ScaleSelection(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "scale_selection"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """scale_selection <factor>: the selected bodies become this many times as large, and as far apart; the
+        height of the lowest point stays, so that what stands on a floor still does. Masses stay. One undo step; a body a joint holds is refused, as by `resize_body`."""
+        if len(args) != 1:
+            raise Error("scale_selection: expected <factor>")
+        var f = _real(args[0], "scale_selection")
+        if not (f > 0):
+            raise Error("scale_selection: the factor must be > 0")
+        var recs = _selected(ed, "scale_selection")
+        var c = middle(recs)
+        c[1] = lowest(recs[0])
+        for r in recs:
+            c[1] = min(c[1], lowest(r))
+        for i in range(len(recs)):
+            recs[i].size = recs[i].size * f
+            if not (recs[i].size[0] > 0 and isfinite(recs[i].size[0]) and isfinite(recs[i].size[1]) and isfinite(recs[i].size[2])):
+                raise Error("scale_selection: a size must be > 0 and finite")
+            recs[i].pos = c + (recs[i].pos - c) * f
+        _write_records(ed, "scale_selection", ed.selection.copy(), recs)

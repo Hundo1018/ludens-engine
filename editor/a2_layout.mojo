@@ -17,6 +17,8 @@ sizes in dp (`px_per_dp` window pixels per dp: the web shell's devicePixelRatio,
   the tab's content under them);
 - the asset strip along the right edge when `strip_open` (step 3b; the editor opens it when no panel, list or menu is
   open and it is not hidden): `STRIP_COUNT` buttons one under the other, sized like the rail's;
+- `handles`, with something selected: 移動, 旋轉, 縮放 side by side at the scene's bottom edge, by the rail, clear of its middle; a window
+  without room for three of `MIN_TARGET_DP` under the top row has none;
 - `scene`: what is left, where the world shows and the camera gestures work.
 
 `mirror` (left-hand mode) puts everything the other way round: the rail at the right edge, the strip and the panel at
@@ -46,12 +48,14 @@ comptime BOARD_W_DP = Float32(544)  # a state machine or a node graph
 comptime TAB_PITCH_DP = Float32(57)
 comptime CONTENT_TOP_DP = Float32(70)
 comptime NOTICE_W_DP = Float32(300)
+comptime HANDLE_W_DP = Float32(64)  # 移動, 旋轉, 縮放: as wide as this where the scene has the room
 comptime ROW_DP = Float32(56)  # a list row (the hit list, the entity list)
 
 comptime RAIL_COUNT = 6
 comptime TAB_COUNT = 3
 comptime TOP_COUNT = 4
 comptime STRIP_COUNT = 6  # five assets and 匯入
+comptime HANDLE_COUNT = 3
 comptime RAIL_SELECT = 0
 comptime RAIL_BRUSH = 1
 comptime RAIL_MARQUEE = 2
@@ -159,10 +163,12 @@ struct A2Layout(Copyable, Movable):
     var content: Rect
     var scene: Rect
     var notice: Rect  # portrait only
+    var handles: Rect  # w = 0 without a selection
+    var handle_buttons: List[Rect]
     var timeline: Rect  # while playing: the play frames along the scene's bottom edge; w = 0 otherwise
 
     def __init__(out self, width: Float32, height: Float32, px_per_dp: Float32, insets: Insets, panel_open: Bool,
-                 strip_open: Bool = False, mirror: Bool = False, playing: Bool = False, panel_dp: Float32 = PANEL_W_DP):
+                 strip_open: Bool = False, mirror: Bool = False, playing: Bool = False, panel_dp: Float32 = PANEL_W_DP, handles: Bool = False):
         self.width = max(width, Float32(0))
         self.height = max(height, Float32(0))
         self.k = px_per_dp if px_per_dp > 0 else Float32(1)
@@ -188,6 +194,8 @@ struct A2Layout(Copyable, Movable):
         self.content = Rect(0, 0, 0, 0)
         self.scene = Rect(0, 0, self.width, self.height)
         self.notice = Rect(0, 0, 0, 0)
+        self.handles = Rect(0, 0, 0, 0)
+        self.handle_buttons = List[Rect]()
         self.timeline = Rect(0, 0, 0, 0)
         if self.portrait or self.width == 0:
             var nw = min(NOTICE_W_DP * self.k, self.width)
@@ -277,6 +285,16 @@ struct A2Layout(Copyable, Movable):
             var tr = min(scene_right, self.safe.x + self.safe.w) - GAP_DP * k
             var th = TARGET_DP * k
             self.timeline = Rect(tl, self.safe.y + self.safe.h - th - EDGE_DP * k, max(tr - tl, Float32(0)), th)
+        if handles:
+            var left = max(self.scene.x, self.safe.x) + GAP_DP * k
+            var room = min(scene_right, right) - GAP_DP * k - left
+            var each = min(HANDLE_W_DP * k, room / HANDLE_COUNT)
+            var th = MIN_TARGET_DP * k
+            var ty = self.safe.y + self.safe.h - th - GAP_DP * k
+            if each >= MIN_TARGET_DP * k and ty >= self.safe.y + bar_h + GAP_DP * k:
+                self.handles = Rect(left, ty, each * HANDLE_COUNT, th)
+                for i in range(HANDLE_COUNT):
+                    self.handle_buttons.append(Rect(self.handles.x + Float32(i) * each, ty, each, th))
         if mirror:
             var w = self.width
             self.safe = _flip(self.safe, w)
@@ -297,6 +315,9 @@ struct A2Layout(Copyable, Movable):
                 self.strip_buttons[i] = _flip(self.strip_buttons[i], w)
             self.scene = _flip(self.scene, w)
             self.timeline = _flip(self.timeline, w)
+            self.handles = _flip(self.handles, w)
+            for i in range(len(self.handle_buttons)):
+                self.handle_buttons[i] = _flip(self.handle_buttons[i], w)
 
     def dp(self, v: Float32) -> Float32:
         """`v` dp in window pixels."""
@@ -306,7 +327,7 @@ struct A2Layout(Copyable, Movable):
         """What is under window pixel (x, y); `popup` is where a menu is open. In portrait only the scene."""
         if self.portrait:
             return UiHit.scene
-        for r in [popup, self.rail, self.bar, self.strip, self.timeline, self.panel]:
+        for r in [popup, self.rail, self.bar, self.strip, self.timeline, self.handles, self.panel]:
             if _in(r, x, y):
                 return UiHit.panel
         return UiHit.scene

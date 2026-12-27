@@ -6,6 +6,7 @@
 // Exit 0 = every check passed. The parts run side by side, each in its own Chrome; PARTS=bars,sizes runs only those:
 //   taps    every row of tests/data/editor_props_taps.txt: the tap sends that row's lines and no others. A second page gets
 //           only the lines, and its scene hash is the same after every row
+//   handles the arrows, rings and cubes in the scene, dragged by real fingers
 //   numbers the value between - and + typed: numbers, what is none, what is out of range, taps meanwhile
 //   bars    every step of tests/data/editor_bars_taps.txt, recorded when the module still drew the bars, changes the same
 //   sizes   window sizes from 568 x 320 up, the tools at the right, a camera cut-out, larger text, a wider font, long names and
@@ -1048,7 +1049,35 @@ async function numbers() {
   done('numbers', p);
 }
 
-const parts = { taps, numbers, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
+/** The handles over the selection (editor/gizmo.mojo): the bar's buttons are the page's, the handles the module's. */
+async function handles() {
+  const p = await open(), wrong = [], ui = async () => (await p.state()).ui;
+  const press = async (text) => {
+    const b = await p.js(`(() => { const e = [...document.querySelectorAll('.handles button')].find((x) => x.textContent === ${JSON.stringify(text)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    if (b) await p.tapAt(...b); else wrong.push(`no button ${text}`);
+    await p.step(3);
+  };
+  for (const [button, word, dx, dy, want] of [['移動', 'move_x', 60, 0, /^move_selection -?[0-9.]+ 0 0$/], ['移動', 'move_ground', -50, 0, /^move_selection -?[0-9.]+ 0 -?[0-9.]+$/],
+    ['旋轉', 'turn_y', 60, 0, /^turn_selection y -?[0-9]+$/], ['縮放', 'size_y', 0, -50, /^pull_side 396 -?y -?[0-9.]+$/], ['縮放', 'size_all', 60, 0, /^scale_selection [0-9.]+$/]]) {
+    await press(button);
+    const before = await p.state(), n = (await p.lines()).length, a = before.ui.handles.find((x) => x[0] === word);
+    if (!a) { wrong.push(`no ${word}`); continue; }
+    await p.drag([a[1] / 2, a[2] / 2], [a[1] / 2 + dx, a[2] / 2 + dy]);
+    const sent = (await p.lines()).slice(n);
+    if (sent.length !== 1 || !want.test(sent[0])) wrong.push(`${word}: ${sent.join(' | ')}`);
+    if ((await p.state()).hash === before.hash) wrong.push(`${word}: nothing changed`);
+    await p.line('undo'); await p.step(3);
+    const back = await p.state();
+    if (back.hash !== before.hash) wrong.push(`${word}: one undo does not bring it back`);
+    if (JSON.stringify(back.ui.handles) !== JSON.stringify(before.ui.handles)) wrong.push(`${word}: the camera moved`);
+  }
+  await p.line('deselect 396'); await p.step(3);
+  if ((await ui()).handles.length || await p.js(`[...document.querySelectorAll('.handles button')].some((e) => e.checkVisibility())`)) wrong.push('handles with nothing selected');
+  check('handles: moved, turned and sized by a finger: one line and one undo step each, the camera still', wrong.length === 0, wrong.splice(0).slice(0, 5).join('; '));
+  done('handles', p);
+}
+
+const parts = { taps, numbers, handles, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
   ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
   ...graphParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...lookParts({ base, root, outDir, check, done }), ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
 const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];

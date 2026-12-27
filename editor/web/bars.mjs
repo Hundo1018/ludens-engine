@@ -1,7 +1,7 @@
 // The editor's bars: the tools, the top row, the shapes, the panel's tabs and its close button, as buttons over the canvas.
 // Which there are, where they go and which is lit comes from the module (editor/bars.mojo); a tap sends `press <id>`, so what a
 // button does is written there alone. A tap between two buttons goes to the canvas, where the module knows it is on a bar.
-const KINDS = ["top", "tools", "shapes", "tabs", "close"]; // in a short window tools lie over the top row; a screen reader reads them in this order
+const KINDS = ["top", "tools", "shapes", "handles", "tabs", "close"]; // in a short window tools lie over the top row; a screen reader reads them in this order
 const ROLES = { tabs: "tablist", close: "group" }; // a toolbar has several buttons
 const STATES = { top: "aria-expanded", tabs: "aria-selected" }; // what `on` means there; elsewhere the button stays pressed
 

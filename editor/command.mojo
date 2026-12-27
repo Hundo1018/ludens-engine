@@ -8,7 +8,7 @@ A command that changes the world runs inside an undo transaction (engine 17.43),
 
 Commands are registered through `editor.ext`; `Standard` is the registry of this repository's built-ins. A build that
 links plugins declares its own `Registry[...]` listing them after the built-ins."""
-from editor.builtin import MoveBody, Play, Tick, Stop, Seek, Select, Deselect, SelectMany, RotateBody, AddBox, AddSphere, AddCapsule, DuplicateBody, DeleteBody, ResizeBody, SetBody, NudgeBody, KeepTuned
+from editor.builtin import MoveBody, Play, Tick, Stop, Seek, Select, Deselect, SelectMany, RotateBody, AddBox, AddSphere, AddCapsule, DuplicateBody, DeleteBody, ResizeBody, SetBody, NudgeBody, KeepTuned, MoveSelection, TurnSelection, ScaleSelection, PullSide
 from editor.builtin_assets import AssetImport, AssetRemove, AssetSettings
 from editor.builtin_material import BodyMaterial, MaterialDelete, MaterialNew, MaterialSet
 from editor.builtin_curve import CurveAdd, CurveMove, CurveDelete
@@ -22,7 +22,7 @@ from editor.state import Editor
 
 comptime Standard = Registry[
     MoveBody, Play, Tick, Stop, Seek, Select, Deselect, SelectMany, RotateBody, AddBox, AddSphere, AddCapsule, DuplicateBody,
-    DeleteBody, ResizeBody, SetBody, NudgeBody, KeepTuned,
+    DeleteBody, ResizeBody, SetBody, NudgeBody, KeepTuned, MoveSelection, TurnSelection, ScaleSelection, PullSide,
     CurveAdd, CurveMove, CurveDelete,
     GraphAdd, GraphSet, GraphConnect, GraphWire, GraphDisconnect, GraphRemove, GraphTypeCmd, SheetInsert, SheetReplace, SheetDelete, SheetMachineRename, SheetStateRename, SheetStateDelete, SheetBreak, SheetWatch,
     DialogueInsert, DialogueReplace, DialogueDelete, DialogueSectionRename, DialogueSectionDelete,
