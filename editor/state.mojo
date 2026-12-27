@@ -1189,6 +1189,7 @@ struct Editor(Movable):
             self.shelf.future.append(st^)
         elif kind == StepKind.material:
             var st = self.mat_past.pop()
+            swap(self.materials, st.after)  # as it is now, with the copies made since (`copy_use`): a redo gives that back
             self.materials = st.before.copy()
             self.mat_future.append(st^)
         elif kind == StepKind.names:
@@ -1248,6 +1249,7 @@ struct Editor(Movable):
             self.shelf.past.append(st^)
         elif kind == StepKind.material:
             var st = self.mat_future.pop()
+            swap(self.materials, st.before)
             self.materials = st.after.copy()
             self.mat_past.append(st^)
         elif kind == StepKind.names:
