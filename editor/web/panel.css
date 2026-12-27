@@ -118,6 +118,8 @@
 /* The 屬性 tab (props.mjs). */
 .props .empty, .sheet .empty { margin-top: calc(28 * var(--dp)); }
 .props .list { padding: calc(8 * var(--dp)) calc(10 * var(--dp)) calc(9 * var(--dp)); }
+.props .names { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: calc(6 * var(--dp)); }
+.names .cell { min-height: max(56 * var(--dp), 36.4 * var(--t) + 4 * var(--dp)); background: #16171a; } /* dark, as the other places to type in */
 .props .grid + .grid { margin-top: calc(2 * var(--dp)); }
 .props .acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(6 * var(--dp)); margin: calc(8 * var(--dp)) 0; }
 .page small.x { color: #ff7470; }
@@ -172,6 +174,10 @@
 .row > button > span, .row > button > small { overflow: hidden; text-overflow: ellipsis; }
 .row > button > span { flex: 1; min-width: 0; }
 .row > button > small { flex: none; max-width: 60%; font-size: calc(12 * var(--t)); font-weight: 400; color: #b8bbc1; }
+.row.group { display: flex; }
+.group > button:first-child { flex: none; justify-content: center; width: calc(56 * var(--dp)); padding: 0; }
+.group > button + button { flex: 1; width: auto; min-width: 0; padding-left: 0; font-weight: 700; }
+.member > button { padding-left: calc(36 * var(--dp)); }
 .row > .on { background-color: #3a3d44; font-weight: 700; color: #fff; }
 .row > .bad small { color: #ff7a70; }
 .row > .two { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; } /* the note under the words */
@@ -255,9 +261,9 @@
 .parts .cell { flex: 1 1 max(22%, 64 * var(--t) + 24 * var(--dp)); min-width: 0; min-height: max(56 * var(--dp), 36.4 * var(--t) + 4 * var(--dp)); background: #232529; }
 .parts .said .cell { flex: 28 1 0; }
 .parts .said .cell + .cell { flex: 72 1 0; }
-.parts div.cell { border: calc(2 * var(--dp)) solid transparent; }
-.parts div.cell small { position: absolute; top: calc(50% - 18.2 * var(--t)); pointer-events: none; }
-.parts .cell input { position: absolute; inset: calc(-2 * var(--dp)); width: calc(100% + 4 * var(--dp)); height: calc(100% + 4 * var(--dp)); padding: calc(15.6 * var(--t)) calc(12 * var(--dp)) 0; font-size: calc(16 * var(--t)); font-weight: 700; }
+.parts div.cell, .names .cell { border: calc(2 * var(--dp)) solid transparent; }
+.parts div.cell small, .names small { position: absolute; top: calc(50% - 18.2 * var(--t)); pointer-events: none; }
+.parts .cell input, .names input { position: absolute; inset: calc(-2 * var(--dp)); width: calc(100% + 4 * var(--dp)); height: calc(100% + 4 * var(--dp)); padding: calc(15.6 * var(--t)) calc(12 * var(--dp)) 0; font-size: calc(16 * var(--t)); font-weight: 700; }
 .parts .acts { display: flex; gap: calc(6 * var(--dp)); }
 .open .cells[hidden] + .acts { padding-top: calc(6 * var(--dp)); }
 .parts .act { flex: 0 1 calc(170 * var(--dp)); min-height: calc(52 * var(--dp)); background: #232529; gap: calc(8 * var(--dp)); }

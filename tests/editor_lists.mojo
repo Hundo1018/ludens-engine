@@ -58,7 +58,7 @@ struct Dice:
 
 
 struct Sent(Movable):
-    """A list as the page reads it: each row as one text, `key|name|icon|note|flag`."""
+    """A list as the page reads it: each row as one text, `key|name|icon|note|flag`, and `|place` of a group or a body in one."""
     var count: Int
     var start: Int
     var show: Int
@@ -77,12 +77,13 @@ struct Sent(Movable):
         var rows = d.get(0, "rows")
         for i in range(d.length(rows)):
             var r = d.at(rows, i)
-            if d.length(r) != 5:
+            if d.length(r) != 5 and d.length(r) != 6:
                 raise Error("a row of " + String(d.length(r)) + " parts")
             var row = String()
             for j in range(4):
                 row += d.nodes[d.at(r, j)].text + "|"
-            self.rows.append(row + String(Int(d.nodes[d.at(r, 4)].num)))
+            row += String(Int(d.nodes[d.at(r, 4)].num))
+            self.rows.append(row + ("|" + String(Int(d.nodes[d.at(r, 5)].num)) if d.length(r) == 6 else ""))
         var groups = d.get(0, "groups")
         for i in range(d.length(groups)):
             var g = d.at(groups, i)
@@ -99,20 +100,40 @@ def part_of(all: List[String], first: Int, rows: Int) -> Tuple[Int, List[String]
     return (start, out^)
 
 
-def every_body(ed: Editor, query: String) raises -> List[String]:
-    """Every body the query leaves, read the long way: one full record per body."""
+def every_body(ed: Editor, query: String, folded: List[String] = List[String]()) raises -> List[String]:
+    """Every group and body the query leaves, read the long way: one full record per body, one walk over them per group."""
     var out = List[String]()
     var part = String(query.strip())
-    for h in ed.world.bodies():
-        var kind = body_record(ed.world, h).kind
-        var name = body_name(kind, h)
-        if part.byte_length() > 0 and part not in name:
+    var hs = ed.world.bodies()
+    var done = List[String]()
+    for i in range(len(hs) + 1):  # the groups by their first body, then the bodies in none
+        var group = ed.names.groups.get(hs[i]).or_else(String()) if i < len(hs) else String()
+        if i < len(hs) and (group == "" or group in done):
             continue
-        var on = False
-        for s in ed.selection:
-            on = on or s == h
-        var icon = "sphere" if kind == .sphere else ("capsule" if kind == .capsule else "box")
-        out.append(String(h) + "|" + name + "|" + icon + "|" + (ed.materials.uses[h] if h in ed.materials.uses else String()) + "|" + ("1" if on else "0"))
+        done.append(group)
+        var under = List[String]()
+        var size = 0
+        var picked = 0
+        for h in hs:
+            if ed.names.groups.get(h).or_else(String()) != group:
+                continue
+            var kind = body_record(ed.world, h).kind
+            var name = ed.names.names.get(h).or_else(body_name(kind, h))
+            var on = False
+            for s in ed.selection:
+                on = on or s == h
+            size += 1
+            picked += 1 if on else 0
+            if part.byte_length() > 0 and part not in name and part not in group:
+                continue
+            var icon = "sphere" if kind == .sphere else ("capsule" if kind == .capsule else "box")
+            under.append(String(h) + "|" + name + "|" + icon + "|" + ed.materials.uses.get(h).or_else(String()) + "|" + ("1" if on else "0") + ("|1" if group != "" else ""))
+        if len(under) == 0:
+            continue
+        if group != "":
+            out.append("g" + String(hs[i]) + "|" + group + "||" + String(size) + "|" + ("1" if picked == size else "0") + ("|3" if group in folded else "|2"))
+        if group == "" or group not in folded:
+            out.extend(under^)
     return out^
 
 
@@ -205,7 +226,7 @@ def objects(mut c: Check) raises:
     print("-- 物件: the rows")
     var ed = demo()
     var list = EntityList()
-    list.refresh(ed.world)
+    list.refresh(ed)
     var hs = ed.world.bodies()
     ed.selection.append(hs[3])
     ed.materials.uses[hs[1]] = String('鋼 "2"')
@@ -230,14 +251,14 @@ def objects(mut c: Check) raises:
     c.ok(Sent(list.json(ed)).count == 7, "an empty text: every body again")
     _ = ed.world.add_sphere(Vec3(4.0, 3.0, 0.0, 0.0), 0.5, 1.0, False)
     list.search("球")
-    list.refresh(ed.world)
+    list.refresh(ed)
     c.ok(Sent(list.json(ed)).count == 3, "a body added while a search is up: 3 spheres")
 
     print("-- 物件: a body in the place of a selected one that is gone")
     ed.world.remove(hs[3])
     var new = ed.world.add_sphere(Vec3(9.0, 3.0, 0.0, 0.0), 0.5, 1.0, False)
     list.search("")
-    list.refresh(ed.world)
+    list.refresh(ed)
     sent = Sent(list.json(ed))
     c.ok((new & 0xFFFFFFFF) == (hs[3] & 0xFFFFFFFF) and new != hs[3] and sent.rows[3].startswith(String(new) + "|球 ") and sent.rows[3].endswith("|0"),
          "it has the slot, not the selection: " + sent.rows[3])
@@ -251,10 +272,10 @@ def objects(mut c: Check) raises:
     ed.world = a^
     ed.selection = List[Int64]()
     list.search("膠囊")
-    list.refresh(ed.world)
+    list.refresh(ed)
     var before = Sent(list.json(ed)).rows.copy()
     ed.world = b^
-    list.refresh(ed.world)
+    list.refresh(ed)
     sent = Sent(list.json(ed))
     c.ok(same and differs(sent.rows, every_body(ed, "膠囊")) == "" and differs(sent.rows, before) != "", "another scene with the same handles: its capsules, not the old ones " + differs(sent.rows, every_body(ed, "膠囊")))
 
@@ -268,11 +289,14 @@ def random_objects(mut c: Check) raises:
     var rows = LIST_ROWS
     var wrong = String()
     var most = 0
+    var folded = List[String]()
+    var folded_found = List[String]()
+    var searched = String()
     var texts = List[String]()
-    for t in ["", "球", "方塊", "膠囊", "1", " 2 ", "球 1", "x", "塊 ", '"']:
+    for t in ["", "球", "方塊", "膠囊", "1", " 2 ", "球 1", "x", "塊 ", '"', "火把", "廳", "左"]:
         texts.append(String(t))
     for step in range(4000):
-        var did = dice.to(12)
+        var did = dice.to(16)
         var hs = ed.world.bodies()
         if did < 4 and len(hs) < 700:
             for _ in range(1 + dice.to(9)):
@@ -293,6 +317,7 @@ def random_objects(mut c: Check) raises:
             var text = texts[dice.to(len(texts))]
             if text != list.query:
                 first = 0
+                folded_found = List[String]()
             list.search(text)
         elif did == 8:
             first = dice.to(900) - 60
@@ -300,8 +325,8 @@ def random_objects(mut c: Check) raises:
             list.window.view(first, rows)
         elif did == 9 and len(hs) > 0:
             var h = hs[dice.to(len(hs))]
-            list.refresh(ed.world)
-            var all = every_body(ed, list.query)
+            list.refresh(ed)
+            var all = every_body(ed, list.query, folded if searched == "" else folded_found)
             var was = Sent(list.json(ed))
             list.find(h)
             var now = Sent(list.json(ed))
@@ -309,6 +334,11 @@ def random_objects(mut c: Check) raises:
             for i in range(len(all)):
                 if all[i].startswith(String(h) + "|"):
                     at = i
+            var group = ed.names.groups.get(h).or_else(String()) if ed.world.is_alive(h) else String()
+            if at < 0 and group != "":  # in a folded group: that one's row, unless the search hides it
+                for i in range(len(all)):
+                    if all[i].startswith("g") and all[i].endswith("|3") and "|" + group + "||" in all[i]:
+                        at = i
             if at < 0:
                 if now.show != was.show or now.start != was.start:
                     wrong = "step " + String(step) + ": looking for a body the search hides moved the list"
@@ -322,8 +352,37 @@ def random_objects(mut c: Check) raises:
             for i in range(dice.to(200)):
                 _ = add_any(w, dice.to(3), Real(i))
             ed.world = w^
-        list.refresh(ed.world)
-        var all = every_body(ed, list.query)
+        elif did >= 12 and did < 15 and len(hs) > 0:  # names and groups come and go, by the commands
+            ed.selection = List[Int64]()
+            for _ in range(1 + dice.to(9)):
+                var h = hs[dice.to(len(hs))]
+                if ed.world.is_alive(h) and not ed.is_selected(h):
+                    ed.selection.append(h)
+            var words = ["", " 左邊的火把", " 大廳", " 火把"]
+            try:
+                line(ed, ("name_selection" if did == 12 else "group_selection") + words[dice.to(4)])
+            except:
+                pass  # nothing changes
+        elif did == 15 and len(hs) > 0:
+            var h = hs[dice.to(len(hs))]
+            var group = ed.names.groups.get(h).or_else(String()) if ed.world.is_alive(h) else String()
+            list.refresh(ed)
+            list.fold(h)
+            if group != "":
+                var kept = List[String]()
+                for g in folded if searched == "" else folded_found:
+                    if g != group:
+                        kept.append(g)
+                if len(kept) == len(folded if searched == "" else folded_found):
+                    kept.append(group)
+                if searched == "":
+                    folded = kept^
+                else:
+                    folded_found = kept^
+        list.refresh(ed)
+        if String(list.query.strip()) != searched:
+            searched = String(list.query.strip())
+        var all = every_body(ed, list.query, folded if searched == "" else folded_found)
         var want = part_of(all, first, rows)
         var got = Sent(list.json(ed))
         most = max(most, len(all))
@@ -341,7 +400,7 @@ def many_objects(mut c: Check) raises:
         _ = add_any(ed.world, i % 3, Real(i))
     var hs = ed.world.bodies()
     var list = EntityList()
-    list.refresh(ed.world)
+    list.refresh(ed)
     c.ok(len(Sent(list.json(ed)).rows) == LIST_ROWS and LIST_ROWS == 60, "60 rows are sent before the page asks for others")
     list.window.view(9990, 60)
     var sent = Sent(list.json(ed))
@@ -359,7 +418,7 @@ def many_objects(mut c: Check) raises:
     var text = String()
     var t0 = perf_counter_ns()
     for _ in range(100):
-        list.refresh(ed.world)
+        list.refresh(ed)
         text = list.json(ed)
     var us = Float64(perf_counter_ns() - t0) / 100.0 / 1000.0
     sent = Sent(text)
@@ -368,6 +427,30 @@ def many_objects(mut c: Check) raises:
         all_on = all_on and r.endswith("|1")
     c.ok(all_on and us < 2000.0, "all selected: every row says so, " + String(us) + " us a frame (at most 2000)")
     c.ok(text.byte_length() < 60 * 64 + 200, String(text.byte_length()) + " bytes for 60 of 10,007 rows")
+    line(ed, "name_selection 磚柱")
+    line(ed, "group_selection 大廳")
+    var t1 = perf_counter_ns()
+    list.refresh(ed)
+    var made = Float64(perf_counter_ns() - t1) / 1000.0
+    t1 = perf_counter_ns()
+    for _ in range(100):
+        list.refresh(ed)
+        text = list.json(ed)
+    us = Float64(perf_counter_ns() - t1) / 100.0 / 1000.0
+    t1 = perf_counter_ns()
+    list.search("柱 77")
+    var sought = Float64(perf_counter_ns() - t1) / 1000.0
+    c.ok(us < 2000.0 and made < 20000.0 and sought < 20000.0, "all named and in one group: " + String(us) + " us a frame, " + String(made) + " us when names change, " + String(sought) + " us a search")
+    c.ok(Sent(list.json(ed)).count == 112, "柱 77: the group and 111 bodies")
+    ed.selection = List[Int64]()
+    for i in range(len(hs)):
+        ed.names.groups[hs[i]] = "組 " + String(i)
+    ed.names_seen += 1
+    list.search("")
+    t1 = perf_counter_ns()
+    list.refresh(ed)
+    made = Float64(perf_counter_ns() - t1) / 1000.0
+    c.ok(Sent(list.json(ed)).count == 20014 and made < 50000.0, "10,007 groups of one: 20,014 rows, made in " + String(made) + " us")
 
 
 def assets(mut c: Check) raises:

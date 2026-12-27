@@ -17,6 +17,8 @@ def scene_text_of(ed: Editor) raises -> String:
         rows.append(r.copy())
     for r in scene_asset_rows(ed.asset_text):  # and the assets it names
         rows.append(r.copy())
+    for r in ed.names.rows(ed.world.bodies()):  # names and groups
+        rows.append(r.copy())
     for r in ed.materials.rows(ed.world.bodies()):  # draw materials (step 6b)
         rows.append(r.copy())
     for r in tables_to_rows(ed.tables):  # the data tables and their edited cells (step 14a)

@@ -9,7 +9,6 @@ from geometry.vec import Real, Vec3
 from physics.islands import wake_islands
 from physics.joints6 import JointKind
 from std.math import isfinite
-from std.collections import Set
 
 
 def _real(text: String, what: String) raises -> Real:
@@ -218,15 +217,7 @@ struct SelectMany(Command):
             hs.append(h)
         if start == 0:
             ed.clear_selection()
-        var have = Set[Int64]()  # one lookup per handle: a box selection can name 10000
-        for h in ed.selection:
-            have.add(h)
-        for h in hs:
-            if h not in have:
-                have.add(h)
-                ed.selection.append(h)
-
-
+        ed.add_to_selection(hs)
 
 
 struct RotateBody(Command):
@@ -372,7 +363,7 @@ struct DuplicateBody(Command):
         var h = add_body_record(ed.world, rec)
         ed.created(h)
         ed.commit()
-        ed.materials.copy_use(handle, h)  # the copy looks like the original (step 6b)
+        ed.copied(handle, h)
         ed.select(h)
 
 

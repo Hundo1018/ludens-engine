@@ -67,6 +67,7 @@ from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporte
 from platform.png import encode_png
 from editor.cvar import CVarKind, CVarSet
 from editor.materials import materials_from_text
+from editor.names import names_from_text
 from editor.reload import reload_scene
 from platform.transport import NET_CLOSED, poll_bytes, send_bytes
 from platform.transport_tcp import TcpListener, TcpTransport
@@ -118,6 +119,7 @@ def load(path: String) raises -> Editor:
         ed.sheet_text = scene_sheet_from_text(text)
         ed.dialogue_text = rows_to_lines(numbered_rows(text, DIALOGUE_PREFIX))
         ed.asset_text = scene_asset_text(text)
+        ed.names_put(names_from_text(text, ed.world.bodies()))
         ed.materials = materials_from_text(text, ed.world.bodies())
         var dir = scene_dir(path)
         ed.shelf.root = dir if dir.byte_length() > 0 else String("./")  # `asset_import` reads sources from here
@@ -407,6 +409,7 @@ struct Session(Movable):
             self.ed.sheet_text = scene_sheet_from_text(text)
             self.ed.dialogue_text = rows_to_lines(numbered_rows(text, DIALOGUE_PREFIX))
             self.ed.asset_text = scene_asset_text(text)
+            self.ed.names_put(names_from_text(text, self.ed.world.bodies()))
             self.ed.materials = materials_from_text(text, self.ed.world.bodies())
             self.ed.tables = tables_from_text(text)
             load_table_files(self.ed)

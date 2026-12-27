@@ -54,7 +54,7 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   row opens the asset: what `ludens bake` / `ludens preview` print for it, or why the import failed, its collision
   vertices or cache points as a top and a front view, for a mesh the collision triangle budget and the active-edge angle
   (each change is `asset_settings`, a re-import like `ludens bake`), 預設 and a bin button (`asset_remove`)."""
-from std.collections import Set
+from std.collections import Dict, Set
 from editor.a2_layout import (
     BOARD_W_DP, PANEL_W_DP, RAIL_BRUSH, RAIL_COUNT, RAIL_MARQUEE, RAIL_PLAY, RAIL_REDO, RAIL_SELECT, RAIL_UNDO,
     SHEET_W_DP, STRIP_COUNT, TOP_FILTER, TOP_FREEZE, TOP_MORE, TOP_STATUS, A2Layout, Tab, Tool, UiHit,
@@ -79,8 +79,8 @@ from editor.scene_file import scene_text_of
 from editor.hotspot import HeatGroup, HeatReport, heat_report
 from editor.journal import Journal, MAX_MESSAGES
 from editor.json_out import fixed, json_bool, json_number, json_rect, json_rects, json_text
-from editor.menus import MENU_W_DP, MORE_H_DP, MORE_W_DP, Menu, body_icon
-from editor.lists import AssetList, EntityList, RowWindow, body_name
+from editor.menus import GroupOffer, MENU_W_DP, MORE_H_DP, MORE_W_DP, Menu, body_icon
+from editor.lists import AssetList, EntityList, RowWindow, body_label
 from editor.side_pages import FILTER_COUNT, Visibility, conflicts_json, filter_id, filter_json, filter_label, help_json, problems_json, vis_label
 from editor.sheet_page import LineDoc, SheetMode, SheetPage
 from editor.reasons import reason
@@ -972,11 +972,18 @@ struct EditorMode(GameMode):
         if long:
             if len(hits) >= 1:
                 self.menu_body = hits[0].handle
-                if not self.ed.is_selected(self.menu_body):  # what the menu acts on is what the scene marks
+                var groups = self.menu_body in self.ed.names.groups
+                if self.ed.is_selected(self.menu_body):
+                    match self._group_offer():
+                        case .none():
+                            groups = False
+                        case _:
+                            groups = True
+                else:  # what the menu acts on is what the scene marks
                     self.ed.request("select " + String(self.menu_body))
                 var n = len(hits)
                 self.popup_hits = hits^
-                self.open_menu(Popup.body, x, y, 6 if n >= 2 else 5)
+                self.open_menu(Popup.body, x, y, 5 + (1 if n >= 2 else 0) + (1 if groups else 0))
                 self._log_click("menu " + String(self.menu_body))
             else:
                 self.open_menu(Popup.space, x, y, 3)
@@ -2109,7 +2116,7 @@ struct EditorMode(GameMode):
             case .tab(t):
                 self.tab = t
                 if t == Tab.entities and len(self.ed.selection) > 0:  # the list opens where the body selected last is
-                    self.entities.refresh(self.ed.world)
+                    self.entities.refresh(self.ed)
                     self.entities.find(self.ed.selection[len(self.ed.selection) - 1])
                 self._log_click("tab " + label)
             case .close():
@@ -2264,12 +2271,38 @@ struct EditorMode(GameMode):
             self.merge_take = List[Bool](length=n, fill=all)
             self._log_click("merge_all_theirs" if all else "merge_all_ours")
 
+    def _press_group(mut self, what: String, of: String) raises:
+        """A tap on a group in 物件: `fold` on its triangle, `group` on its name. `of` is a body in it."""
+        if not self.panel_open or self.page != Page.tabs or self.tab != Tab.entities:
+            return
+        var h = Int64(Int(of))
+        var group = self.ed.names.groups.get(h).or_else(String())
+        if group == "" or not self.ed.world.is_alive(h):
+            return
+        if what == "fold":
+            self.entities.refresh(self.ed)
+            self.entities.fold(h)
+        else:
+            var hs = self.ed.names.members(group, self.ed.world.bodies())
+            var on = 0
+            var here = Set[Int64](hs)
+            for s in self.ed.selection:
+                on += 1 if s in here else 0
+            if self.tool == Tool.marquee:
+                self.ed.request("select_group " + of + (" remove" if on == len(hs) else " add"))
+            elif on < len(hs) or len(self.ed.selection) != on:
+                self.ed.request("select_group " + of)
+        self._log_click(what + " " + of)
+
     def _press_list(mut self, id: String) raises -> Bool:
         """A tap in 物件 or 素材; False when `id` is not one of theirs. The id names the body or the asset, so that nothing
         happens when it went away, or another page came up, since the page drew it."""
         var at = id.find(" ").or_else(id.byte_length())
         var what = String(id[byte=:at])
         var of = String(id[byte = min(at + 1, id.byte_length()) :])
+        if what == "fold" or what == "group":
+            self._press_group(what, of)
+            return True
         if what != "entity" and what != "asset" and not what.startswith("asset_"):
             return False
         if not self.panel_open or self.page != Page.tabs or self.tab != (Tab.entities if what == "entity" else Tab.assets):
@@ -2361,13 +2394,22 @@ struct EditorMode(GameMode):
             case .closed:
                 return Menu(String())
             case .body:
-                var m = Menu(body_name(body_record(self.ed.world, self.menu_body).kind, self.menu_body), True)
+                var m = Menu(body_label(self.ed, self.menu_body), True)
                 m.group()
                 m.add("menu_copy", "複製", "dup")
                 m.add("menu_paste", "貼上", "paste", idle and can_paste)
                 m.add("menu_delete", "刪除", "delete", idle)
                 if len(self.popup_hits) >= 2:
                     m.add("menu_hits", "同位置物件（" + String(len(self.popup_hits)) + "）", "through")
+                match self._group_offer():
+                    case .none():
+                        pass
+                    case .make():
+                        m.add("menu_group", "組成群組", "layers", idle)
+                    case .join(name):
+                        m.add("menu_group", "加入「" + name + "」", "layers", idle)
+                    case .part():
+                        m.add("menu_ungroup", "解散群組", "layers", idle)
                 m.add("menu_play", "從這裡試玩", "play", idle)
                 return m^
             case .space:
@@ -2383,7 +2425,7 @@ struct EditorMode(GameMode):
                 for i in range(len(self.popup_hits)):
                     var h = self.popup_hits[i].handle
                     var kind = body_record(self.ed.world, h).kind
-                    m.add("hit_" + String(h), body_name(kind, h), body_icon(kind), lit=i == 0)
+                    m.add("hit_" + String(h), body_label(self.ed, h), body_icon(kind), lit=i == 0)
                 return m^
             case .keep:
                 var m = Menu("試玩時的改動")
@@ -2410,6 +2452,39 @@ struct EditorMode(GameMode):
                 m.add("menu_help", "說明", "help")
                 return m^
 
+    def _group_offer(self) -> GroupOffer:
+        """What the menu of a body does about groups: part the one all selected bodies are in, put them all in the only one that
+        some of them are in, or make a new one of several."""
+        var name = String()
+        var some = False
+        var all = True
+        for h in self.ed.selection:
+            if not self.ed.world.is_alive(h):
+                continue
+            var g = self.ed.names.groups.get(h).or_else(String())
+            if g == "":
+                all = False
+            elif some and g != name:
+                return GroupOffer.make()
+            else:
+                name = g
+                some = True
+        if some:
+            return GroupOffer.part() if all else GroupOffer.join(name)
+        return GroupOffer.make() if len(self.ed.selection) > 1 else GroupOffer.none()
+
+    def _free_group(self) -> String:
+        """群組 1, or the first number no group has."""
+        var known = Dict[String, Bool]()
+        for h in self.ed.world.bodies():
+            var g = self.ed.names.groups.get(h)
+            if g:
+                known[g.value()] = True
+        var n = 1
+        while "群組 " + String(n) in known:
+            n += 1
+        return "群組 " + String(n)
+
     def _press_menu(mut self, id: String) raises:
         """A tap on an item of the open menu. One that went away, or was switched off, since the page drew it does nothing."""
         self._menu_gone()
@@ -2430,6 +2505,14 @@ struct EditorMode(GameMode):
             self.clipboard = self.menu_body
         elif id == "menu_paste":
             self.paste(self.menu_x, self.menu_y)
+        elif id == "menu_group":
+            match self._group_offer():
+                case .join(name):
+                    self.ed.request("group_selection " + name)
+                case _:
+                    self.ed.request("group_selection " + self._free_group())
+        elif id == "menu_ungroup":
+            self.ed.request("ungroup " + String(self.menu_body))
         elif id == "menu_delete":
             self.ed.request("delete_body " + String(self.menu_body))
         elif id == "menu_play":
@@ -2559,7 +2642,7 @@ struct EditorMode(GameMode):
             case .props:
                 out += String(',"props":') + self._props_json()
             case .entities:
-                self.entities.refresh(self.ed.world)
+                self.entities.refresh(self.ed)
                 out += String(',"query":') + json_text(self.entities.query) + String(',"list":') + self.entities.json(self.ed)
             case .assets:
                 out += String(',"import":') + json_bool(self.import_id < 0 and not self.ed.playing)
@@ -2608,20 +2691,34 @@ struct EditorMode(GameMode):
             out += "]"
         return out + String(',"table":') + self.tables.json(self.ed) + "}"
 
+    def _named_json(self, last: Int64, n: Int) -> String:
+        """The name and the group the selected bodies were given: `own` of one body alone; `group` null when they differ."""
+        var group = self.ed.names.groups.get(last).or_else(String())
+        var same = True
+        if len(self.ed.names.groups) > 0:
+            for h in self.ed.selection:
+                if self.ed.world.is_alive(h) and self.ed.names.groups.get(h).or_else(String()) != group:
+                    same = False
+                    break
+        var own = self.ed.names.names.get(last).or_else(String()) if n == 1 else String()
+        return String(',"own":') + json_text(own) + String(',"group":') + (json_text(group) if same else String("null"))
+
     def _props_json(self) raises -> String:
         """What is selected, for 屬性: the fields with their ranges and limits, and the material. null: nothing is."""
         var last = Int64(-1)
         var n = 0
+        var of = Int64(0)  # tells the page that others are selected now
         for h in self.ed.selection:
             if self.ed.world.is_alive(h):
                 last = h
+                of = of * 31 + h
                 n += 1
         if n == 0:
             return "null"
         var lo = List[Float64]()
         var hi = List[Float64]()
         var any_static = self._field_ranges(lo, hi)
-        var out = String('{"count":') + String(n) + String(',"title":') + json_text(body_name(body_record(self.ed.world, last).kind, last))
+        var out = String('{"count":') + String(n) + String(',"title":') + json_text(body_label(self.ed, last)) + self._named_json(last, n) + String(',"of":"') + String(of) + '"'
         out += String(',"static":') + json_bool(any_static) + String(',"fields":[')
         for i in range(FIELD_COUNT):
             out += ("," if i > 0 else "") + String('{"key":"') + field_key(i) + String('","label":') + json_text(field_label(i)) + String(',"group":') + json_text(field_group(i))
@@ -2729,7 +2826,7 @@ struct EditorMode(GameMode):
             var h = g.bodies[0]
             if not self.ed.world.is_alive(h):
                 continue  # a line removed it since the frame
-            var name = body_name(body_record(self.ed.world, h).kind, h)
+            var name = body_label(self.ed, h)
             if len(g.bodies) > 1:
                 name += " +" + String(len(g.bodies) - 1)
             var ms = physics * Float64(g.points) / Float64(max(self.heat.points, 1))

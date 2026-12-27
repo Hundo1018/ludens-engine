@@ -116,12 +116,14 @@ const SHOWS = `(async () => {
   const { ICONS } = await import(new URL('icons.mjs', location.href)), colour = (e) => getComputedStyle(e).color, text = (s) => [...root.querySelectorAll(s)].map((e) => e.textContent).join('|');
   const same = (what, is, want) => { if (is !== want) out.push(what + ' is ' + is + ', not ' + want); };
   const icon = (name) => { const e = document.createElement('i'); e.innerHTML = '<svg>' + ICONS[name] + '</svg>'; return e.innerHTML.slice(5, -6); };
-  const rows = [...root.querySelectorAll('.row button')], notes = { entities: 'rgb(184, 187, 193)', assets: 'rgb(255, 122, 112)' }[page.is];
+  const rows = [...root.querySelectorAll('.row > button:last-child')], notes = { entities: 'rgb(184, 187, 193)', assets: 'rgb(255, 122, 112)' }[page.is];
   if (page.list) same('the number of rows', rows.length, page.list.rows.length);
   rows.forEach((b, i) => {
-    const [key, name, kind, note, flag] = page.list.rows[i], [e, s, n] = b.children;
+    const [key, name, kind, note, flag, place = 0] = page.list.rows[i], [s, n] = [...b.children].slice(-2), e = b.children[0], fold = b.previousElementSibling;
     same('row ' + i, [b.dataset.id, s.textContent, n.textContent, b.classList.contains(page.is === 'assets' ? 'bad' : 'on')].join('|'), [key, name, note, !!flag].join('|'));
-    if (e.innerHTML !== icon(kind)) out.push(name + ' has another icon than ' + kind);
+    same('the sort of ' + name, [b.parentNode.matches('.member'), !!fold, fold?.getAttribute('aria-expanded') ?? ''].join(' '), [place === 1, place > 1, place > 1 ? place === 2 : ''].join(' '));
+    if (fold && fold.querySelector('svg').innerHTML !== icon(place === 2 ? 'chevdown' : 'chevright')) out.push(name + ' has another mark for ' + place);
+    if (!fold && e.innerHTML !== icon(kind)) out.push(name + ' has another icon than ' + kind);
     same('the colour of ' + name + ', ' + note, colour(n), flag ? notes : 'rgb(184, 187, 193)');
   });
   if (page.is === 'assets' && page.list.count) same('the colour of the count', colour(root.querySelector('.said b')), page.failed ? 'rgb(255, 184, 107)' : 'rgb(184, 187, 193)');
@@ -198,6 +200,13 @@ export function listParts({ base, root, outDir, open, check, done, cost, changes
     await end('物件', '.entities');
     await look('物件, three selected', 'select 396', 'select 397 add', 'select 398 add');
     await picture('entities');
+    await look('屬性, a group: 群組', 'press props', 'group_selection 群組 1');
+    await look('物件, a group: 群組 1', 'press entities');
+    await p.js(`document.querySelector('.props .list').scrollTop = 0`);
+    await look('屬性, a long name', 'press props', 'select 397', 'name_selection a-name-of-sixty-four-letters-that-is-longer-than-any-row-is-wide', 'group_selection 名字 很長 很長 很長 很長 很長 很長的群組');
+    await look('物件, two groups', 'press entities', 'press fold 396', 'select_group 397');
+    await picture('groups');
+    await look('物件, as before', 'press fold 396', 'select 396', 'select 397 add', 'select 398 add', 'undo', 'undo', 'undo', 'select 396');
     await look('物件, two found', 'search 球 36');
     await look('物件, none found: 沒有結果', 'search no-such-body-anywhere-in-this-scene');
     await look('物件, playing', 'search ', 'play');
