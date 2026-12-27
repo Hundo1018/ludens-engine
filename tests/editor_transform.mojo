@@ -76,7 +76,7 @@ def commands(mut c: Check) raises:
     c.ok(at(rec(ed, a), 4.1, 2.8, 1.5) and is_near(Float64(q.y), 0.70710678) and is_near(Float64(q.w), 0.70710678), "turn one: in place, 90 degrees about y")
     line(ed, "scale_selection 2")
     var s = rec(ed, a).size
-    c.ok(s[0] == 1.0 and s[1] == 0.5 and s[2] == 2.0 and at(rec(ed, a), 4.1, 2.8, 1.5) and rec(ed, a).mass == 2, "scale one: twice as large, in place, the mass stays")
+    c.ok(s[0] == 1.0 and s[1] == 0.5 and s[2] == 2.0 and at(rec(ed, a), 4.1, 3.05, 1.5) and rec(ed, a).mass == 2, "scale one: twice as large, its lowest point and the mass stay")
     for _ in range(3):
         line(ed, "undo")
     c.ok(ed.world.hash() == w0, "three undos: the bits from before")
@@ -86,7 +86,7 @@ def commands(mut c: Check) raises:
     line(ed, "turn_selection y 90")
     c.ok(at(rec(ed, a), 6, 4, 2) and at(rec(ed, b), 6, 4, -2), "turn two about y: around (6, 4, 0), x towards -z")
     line(ed, "scale_selection 0.5")
-    c.ok(at(rec(ed, a), 6, 4, 1) and at(rec(ed, b), 6, 4, -1) and rec(ed, b).size[0] == 0.25, "scale two: half as large and half as far apart")
+    c.ok(at(rec(ed, a), 6, 3.75, 1) and at(rec(ed, b), 6, 3.75, -1) and rec(ed, b).size[0] == 0.25, "scale two: half as large and half as far apart")
     for _ in range(3):
         line(ed, "undo")
     c.ok(ed.world.hash() == w0, "undone: the bits from before")
@@ -95,6 +95,23 @@ def commands(mut c: Check) raises:
     line(ed, "undo")
     c.ok(refused(ed, "resize_body " + String(p) + " 0.5") and refused(ed, "resize_body " + String(p) + " 0.5 0") and refused(ed, "resize_body " + String(b) + " 1 1"),
         "resize_body: a capsule takes two sizes > 0, a sphere one")
+    # one side: the opposite one stays
+    line(ed, "rotate_body " + String(a) + " 0 0 0.7071067811865476 0.7071067811865476")  # its x points up
+    var r0 = rec(ed, a)
+    line(ed, "pull_side " + String(a) + " x 1")
+    var r1 = rec(ed, a)
+    c.ok(r1.size[0] == r0.size[0] + 0.5 and r1.size[1] == r0.size[1] and is_near(Float64(r1.pos[1]), Float64(r0.pos[1]) + 0.5) and is_near(Float64(r1.pos[0]), Float64(r0.pos[0])), "pull_side x of a box on its side: 1 m up, the lower side stays")
+    line(ed, "pull_side " + String(a) + " -x -1")
+    c.ok(is_near(Float64(rec(ed, a).pos[1]), Float64(r0.pos[1]) + 1) and is_near(Float64(rec(ed, a).size[0]), Float64(r0.size[0])), "the other side in by as much: the box is 1 m higher")
+    for _ in range(3):
+        line(ed, "undo")
+    line(ed, "pull_side " + String(p) + " x 0.2")
+    c.ok(is_near(Float64(rec(ed, p).size[0]), 0.35) and is_near(Float64(rec(ed, p).size[1]), 0.4), "a capsule 0.2 m thicker is as long as before")
+    line(ed, "undo")
+    c.ok(ed.world.hash() == w0, "undone: the bits from before")
+    for t in [" x 1", " z 0.1"]:
+        c.ok(refused(ed, "pull_side " + String(b if t == " x 1" else p) + t), "no such side:" + t)
+    c.ok(refused(ed, "pull_side " + String(a) + " x -1") and refused(ed, "pull_side " + String(a) + " -- 1") and refused(ed, "pull_side " + String(a) + " x-y 1") and refused(ed, "pull_side " + String(p) + " x 1") and refused(ed, "pull_side 77 x 1"), "a side past the other, no axis, no body: refused")
     var bad = 0
     var words: List[String] = ["move_selection", "move_selection 1 2", "move_selection 1 2 nan", "move_selection 1 2 3 4", "move_selection 0 1e400 0", "turn_selection", "turn_selection w 5",
         "turn_selection x", "turn_selection x inf", "turn_selection x y", "scale_selection", "scale_selection 0", "scale_selection -1", "scale_selection nan", "scale_selection 1e39",
@@ -119,7 +136,7 @@ def jointed(mut c: Check) raises:
     var held = ed.world.add_box(Vec3(10.5, 3.0, 0.0, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
     _ = ed.world.add_hinge_joint(post, held, Vec3(0.75, 0.0, 0.0, 0.0), Vec3(-0.75, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 1.0, 0.0))
     ed.select(held, False)
-    c.ok(refused(ed, "scale_selection 1.5"), "a body on a hinge: not scaled")
+    c.ok(refused(ed, "scale_selection 1.5") and refused(ed, "pull_side " + String(held) + " x 1"), "a body on a hinge: not scaled, no side pulled")
     var y = Float64(rec(ed, held).pos[1])
     line(ed, "move_selection 0 0.5 0")
     c.ok(is_near(Float64(rec(ed, held).pos[1]), y + 0.5), "it still moves")

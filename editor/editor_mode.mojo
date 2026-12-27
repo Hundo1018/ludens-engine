@@ -93,7 +93,7 @@ from editor.checks import (
     IssueTarget, Severity, SceneIssue, error_count, group_issues,
     scene_issues, table_views,
 )
-from embed.scene_io import body_record
+from embed.scene_io import SceneBody, body_record
 from game.console import CommandSpec, ConsoleLine
 from std.time import perf_counter_ns
 from game.camera_view import View
@@ -349,6 +349,20 @@ def _gesture_name(kind: GestureKind) -> String:
     if kind == GestureKind.double_tap:
         return "double_tap"
     return "?"
+
+
+def _corners(rec: SceneBody) -> List[Vec3]:
+    """The eight corners of the box around a body, along the body's own axes."""
+    var half = rec.size
+    if rec.kind == .sphere:
+        half = Vec3(rec.size[0], rec.size[0], rec.size[0], 0.0)
+    elif rec.kind == .capsule:
+        half = Vec3(rec.size[0], rec.size[1] + rec.size[0], rec.size[0], 0.0)
+    var out = List[Vec3](capacity=8)
+    for c in range(8):
+        var o = Vec3(half[0] if c & 1 else -half[0], half[1] if c & 2 else -half[1], half[2] if c & 4 else -half[2], 0.0)
+        out.append(rec.pos + _turned(o, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w)))
+    return out^
 
 
 def _turned(v: Vec3, x: Float64, y: Float64, z: Float64, w: Float64) -> Vec3:
@@ -1316,6 +1330,8 @@ struct EditorMode(GameMode):
     def gesture(mut self, g: GestureEvent) raises:
         """What a recognized gesture does now: orbit, zoom and pan the camera, select with a tap, list with a long press;
         every gesture is logged."""
+        if g.kind == GestureKind.drag_start:
+            self.gizmo.adrift = False
         if self.shut_menu and g.kind == GestureKind.tap:
             self.shut_menu = False
         elif g.kind == GestureKind.tap:
@@ -1329,6 +1345,8 @@ struct EditorMode(GameMode):
                 self._drag_handle(g.x, g.y)
             else:
                 self.gizmo.held = None
+        elif self.gizmo.adrift and g.kind == GestureKind.drag:
+            pass  # what this finger held is gone: the camera does not follow it
         elif self.tool == Tool.marquee and (g.kind == GestureKind.drag_start or g.kind == GestureKind.drag or g.kind == GestureKind.drag_end):
             if g.kind == GestureKind.drag_start:
                 self.box_on = True
@@ -1569,7 +1587,52 @@ struct EditorMode(GameMode):
         if n == 0:
             self.gizmo.hide()
             return
-        self.gizmo.place(self.view(), self.layout.width, self.layout.height, self.layout.k, sum / Real(n), Optional(body_record(self.ed.world, self.ed.selection[0])) if n == 1 else None)
+        ref l = self.layout
+        var top = l.bar.y + l.bar.h
+        var low = l.handles.y if l.handles.w > 0 else l.safe.y + l.safe.h
+        var free = Rect(l.scene.x, top, l.scene.w, low - top)
+        self.gizmo.place(self.view(), l.width, l.height, l.k, sum / Real(n), Optional(body_record(self.ed.world, self.ed.selection[0])) if n == 1 else None, free, self._selection_box())
+
+    def _selection_box(self) raises -> Rect:
+        """The rectangle of the window the selection lies in: of one body its box's corners, of several their middles. All of the window when some of it is behind the eye; w < 0 when all of it is."""
+        var view = self.view()
+        var w = Real(self.layout.width)
+        var h = Real(self.layout.height)
+        var x0 = Real(1e9)
+        var y0 = Real(1e9)
+        var x1 = Real(-1e9)
+        var y1 = Real(-1e9)
+        var front = 0
+        var behind = False
+        var one = len(self.ed.selection) == 1
+        for hb in self.ed.selection:
+            if not self.ed.world.is_alive(hb):
+                continue
+            if not one:
+                var p = self.ed.world.state(hb).pos
+                if view.depth(p) > view.near:
+                    var s = view.screen(p, w, h)
+                    x0 = min(x0, s[0])
+                    x1 = max(x1, s[0])
+                    y0 = min(y0, s[1])
+                    y1 = max(y1, s[1])
+                    front += 1
+                continue
+            for at in _corners(body_record(self.ed.world, hb)):
+                if view.depth(at) > view.near:
+                    var s = view.screen(at, w, h)
+                    x0 = min(x0, s[0])
+                    x1 = max(x1, s[0])
+                    y0 = min(y0, s[1])
+                    y1 = max(y1, s[1])
+                    front += 1
+                else:
+                    behind = True
+        if front == 0:
+            return Rect(0, 0, -1, -1)
+        if behind:
+            return Rect(0, 0, self.layout.width, self.layout.height)
+        return Rect(Float32(x0), Float32(y0), Float32(x1 - x0), Float32(y1 - y0))
 
     def _take_handle(mut self, x: Float32, y: Float32) raises -> Bool:
         """A finger began to move at (x, y): on a handle it drags that, not the camera or a box."""
@@ -1583,7 +1646,7 @@ struct EditorMode(GameMode):
 
     def _drag_handle(mut self, x: Float32, y: Float32) raises:
         if self.ed.edits != self.grip_edits or self.ed.playing or not self._has_handles():  # an undo, another finger on a button
-            self.gizmo.held = None
+            self.gizmo.drop()
             return
         if case .some(line) = self.gizmo.drag(x, y, self.ed.selection[0]):
             var n = len(self.journal.lines)
@@ -1591,7 +1654,7 @@ struct EditorMode(GameMode):
             if line == (self.journal.lines[n - 1] if mine else String()):
                 return
             if not self.journal.run_whole[Standard](self.ed, line, self.grip_key):
-                self.gizmo.held = None
+                self.gizmo.drop()
             self.grip_edits = self.ed.edits
 
     def _selection_marks(mut self, lay: A2Layout) raises:
@@ -1609,17 +1672,10 @@ struct EditorMode(GameMode):
             if not self.ed.world.is_alive(hb):
                 continue
             var rec = body_record(self.ed.world, hb)
-            var half = rec.size
-            if rec.kind == .sphere:
-                half = Vec3(rec.size[0], rec.size[0], rec.size[0], 0.0)
-            elif rec.kind == .capsule:
-                half = Vec3(rec.size[0], rec.size[1] + rec.size[0], rec.size[0], 0.0)
             var xs = List[Float32]()
             var ys = List[Float32]()
             var front = List[Bool]()
-            for c in range(8):
-                var o = Vec3(half[0] if c & 1 else -half[0], half[1] if c & 2 else -half[1], half[2] if c & 4 else -half[2], 0.0)
-                var at = rec.pos + _turned(o, Float64(rec.rot.x), Float64(rec.rot.y), Float64(rec.rot.z), Float64(rec.rot.w))
+            for at in _corners(rec):
                 var p = view.screen(at, w, h)
                 xs.append(Float32(p[0]))
                 ys.append(Float32(p[1]))
@@ -1686,7 +1742,12 @@ struct EditorMode(GameMode):
         if self.gizmo.held is not None and self.gizmo.said.byte_length() > 0:  # how far, over the finger
             var tw = self.ui.text_width(self.gizmo.said) * TEXT_BODY / TEXT_DP + 24 * k
             var tx = min(max(self.gizmo.last_x - tw / 2, lay.scene.x + 8 * k), lay.scene.x + lay.scene.w - 8 * k - tw)
-            var r = Rect(tx, max(self.gizmo.last_y - 84 * k, y), tw, 32 * k)
+            var r = Rect(tx, self.gizmo.last_y - 84 * k, tw, 32 * k)
+            if r.y < y:  # no room above: beside the finger, clear of the handle under it
+                var side = self.gizmo.last_x + 56 * k
+                if side + tw > lay.scene.x + lay.scene.w - 8 * k:
+                    side = self.gizmo.last_x - 56 * k - tw
+                r = Rect(max(side, lay.scene.x + 8 * k), max(self.gizmo.last_y - 16 * k, y), tw, 32 * k)
             self._plate(r, BG)
             self.ui.text_in(Rect(r.x + 11 * k, r.y, r.w - 20 * k, r.h), self.gizmo.said, TEXT_BODY * self.skin.t, INK)
         if self.toast_left > 0:

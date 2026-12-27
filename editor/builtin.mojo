@@ -651,6 +651,62 @@ def middle(recs: List[SceneBody]) -> Vec3:
     return sum / Real(max(len(recs), 1))
 
 
+def lowest(r: SceneBody) -> Real:
+    """The height of the body's lowest point."""
+    if r.kind == .sphere:
+        return r.pos[1] - r.size[0]
+    var out = r.pos[1]
+    if r.kind == .capsule:
+        return out - r.size[0] - r.size[1] * abs(r.rot.rotate(Vec3(0.0, 1.0, 0.0, 0.0))[1])
+    for a in range(3):
+        var v = Vec3(0.0, 0.0, 0.0, 0.0)
+        v[a] = 1.0
+        out -= r.size[a] * abs(r.rot.rotate(v)[1])
+    return out
+
+
+struct PullSide(Command):
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def name() -> String:
+        return "pull_side"
+
+    @staticmethod
+    def source() -> String:
+        return "editor.builtin"
+
+    def run(self, mut ed: Editor, args: List[String]) raises:
+        """pull_side <handle> <x|y|z|-x|-y|-z> <metres>: that side of a box (its own axes) moves out by this much, or in
+        when negative; the opposite side stays where it is. Of a capsule x is the thickness, which leaves its whole length,
+        and y an end; a sphere has no sides. The mass stays. A body a joint holds is refused, as by `resize_body`."""
+        if len(args) != 3:
+            raise Error("pull_side: expected <handle> <x|y|z|-x|-y|-z> <metres>")
+        var handle = _handle(args[0], "pull_side")
+        if not ed.world.is_alive(handle):
+            raise Error("pull_side: the handle is not a live body")
+        var back = args[1].startswith("-")
+        var axis = args[1].replace("-", "") if back else args[1].copy()
+        if args[1].byte_length() != (2 if back else 1) or (axis != "x" and axis != "y" and axis != "z"):
+            raise Error("pull_side: expected x, y, z, -x, -y or -z")
+        var a = 0 if axis == "x" else (1 if axis == "y" else 2)
+        var half = _real(args[2], "pull_side") / 2
+        var rec = body_record(ed.world, handle)
+        if rec.kind == .sphere or (rec.kind == .capsule and a == 2):
+            raise Error("pull_side: this shape has no such side")
+        rec.size[a] += half
+        if rec.kind == .capsule and a == 0:
+            rec.size[1] -= half
+        for i in range(2 if rec.kind == .capsule else 3):
+            if not (rec.size[i] > 0 and isfinite(rec.size[i])):
+                raise Error("pull_side: a size must be > 0 and finite")
+        var way = Vec3(0.0, 0.0, 0.0, 0.0)
+        way[a] = -half if back else half
+        rec.pos += rec.rot.rotate(way)
+        _write_records(ed, "pull_side", [handle], [rec^])
+
+
 struct MoveSelection(Command):
     def __init__(out self):
         pass
@@ -717,8 +773,8 @@ struct ScaleSelection(Command):
         return "editor.builtin"
 
     def run(self, mut ed: Editor, args: List[String]) raises:
-        """scale_selection <factor>: the selected bodies become this many times as large, and as far from their middle
-        (`middle`); masses stay. One undo step; a body a joint holds is refused, as by `resize_body`."""
+        """scale_selection <factor>: the selected bodies become this many times as large, and as far apart; the
+        height of the lowest point stays, so that what stands on a floor still does. Masses stay. One undo step; a body a joint holds is refused, as by `resize_body`."""
         if len(args) != 1:
             raise Error("scale_selection: expected <factor>")
         var f = _real(args[0], "scale_selection")
@@ -726,10 +782,12 @@ struct ScaleSelection(Command):
             raise Error("scale_selection: the factor must be > 0")
         var recs = _selected(ed, "scale_selection")
         var c = middle(recs)
+        c[1] = lowest(recs[0])
+        for r in recs:
+            c[1] = min(c[1], lowest(r))
         for i in range(len(recs)):
             recs[i].size = recs[i].size * f
             if not (recs[i].size[0] > 0 and isfinite(recs[i].size[0]) and isfinite(recs[i].size[1]) and isfinite(recs[i].size[2])):
                 raise Error("scale_selection: a size must be > 0 and finite")
-            if len(recs) > 1:
-                recs[i].pos = c + (recs[i].pos - c) * f
+            recs[i].pos = c + (recs[i].pos - c) * f
         _write_records(ed, "scale_selection", ed.selection.copy(), recs)

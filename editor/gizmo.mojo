@@ -5,9 +5,11 @@
     if case .some(p) = g.hit(x, y): g.take(p, x, y)     # a finger went down on one
     var line = g.drag(x, y)                             # where it is now: the command line of the whole drag, or ""
 
-The handles keep their size on the screen (`REACH_DP`), whatever the distance. One that could not be dragged with any
-precision is not there: an arrow that points at the eye, a square seen from its edge. A finger takes the nearest handle within
-`TOUCH_DP`, more than twice what is drawn.
+The handles keep their size on the screen (`REACH_DP`), whatever the distance, and lie in the part of the scene that no panel or
+bar covers: with the selection's middle outside it (under the panel, a long wall) they stand at the nearest place of it. An
+arrow whose end would lie outside, or on another one's, points the other way, or is shorter. One that could not be dragged with any precision
+is not there: an arrow that points at the eye, a square seen from its edge. A finger takes the nearest handle within `TOUCH_DP`,
+more than twice what is drawn.
 
 A drag is measured from where it began, never from the frame before, and in steps: `MOVE_STEP` metres, `TURN_STEP` degrees,
 `SIZE_STEP` metres of a side, `SCALE_STEP` of the size. So the line it gives says the whole drag, and `Journal.run_whole`
@@ -30,9 +32,16 @@ comptime SIZE_STEP = 0.1
 comptime SCALE_STEP = 0.05
 comptime SCALE_DP = Float32(120)  # this far up or to the right doubles the size
 comptime RING_PARTS = 48
-comptime END_ON = Real(0.97)  # an arrow this much along the line of sight is not there
-comptime EDGE_ON = Real(0.2)  # a plane seen under a flatter angle: no square; a ring is then turned along its line on the screen
-comptime FAR = Real(1000)  # a drag to the horizon stops here
+comptime END_ON = Real(0.917)  # an arrow this much along the line of sight (shorter than 0.4 of its length) is not there
+comptime APART_DP = Float32(28)  # two ends nearer than this cannot be told apart by a finger
+comptime INSET_DP = Float32(52)  # the handles' middle stays this far inside the free part of the scene
+comptime SHORTEST = Real(0.4)  # an arrow with less room than this, of its length, is not there
+comptime TIP_DP = Float32(18)  # an arrow's head, beyond its end
+comptime SHAFT = Real(0.4)  # where a cube's line begins, of its length: outside the square in the middle
+comptime GROUND_ON = Real(0.3)  # the ground seen under a flatter angle: no square
+comptime EDGE_ON = Real(0.2)  # a ring seen under a flatter angle is turned along its line on the screen
+comptime FAR = Real(1000)
+comptime LIMIT = Real(3)  # a drag towards the horizon stops this many times as far from the eye as it began
 
 
 enum GizmoKind(Equatable, ImplicitlyCopyable, Writable):
@@ -142,7 +151,7 @@ def decimal(n: Int, places: Int) -> String:
 
 
 def _signed(n: Int) -> String:
-    return ("−" if n < 0 else "+") + decimal(abs(n), 1)
+    return ("-" if n < 0 else "+") + decimal(abs(n), 1)  # the font of the scene's texts has no U+2212
 
 
 struct Gizmo(Movable):
@@ -154,7 +163,11 @@ struct Gizmo(Movable):
     var w: Real
     var h: Real
     var k: Float32
-    var at: Vec3  # the selection's middle
+    var at: Vec3  # the handles' middle: the selection's, or the nearest place in the free part of the scene
+    var shift: Vec3  # from the selection's middle to there
+    var way: List[Real]  # how long an axis' arrow is, of `reach`; below 0 it points the other way
+    var corner: Tuple[Real, Real]  # on which side of the middle the ground's square is, along x and z
+    var adrift: Bool  # a held handle was let go under the finger (an undo, a refusal): it does nothing until it lifts
     var reach: Real  # REACH_DP in metres, there
     var rot: Quat  # the body's own axes, for the cubes
     # where the drag began
@@ -168,6 +181,7 @@ struct Gizmo(Movable):
     var from_size: Vec3
     var capsule: Bool
     var from_along: Real
+    var pulled: Real  # how far a cube has gone with the finger
     var from_point: Vec3
     var turned: Float64  # radians so far, over as many turns as the finger makes
     var last_angle: Float64
@@ -182,6 +196,10 @@ struct Gizmo(Movable):
         self.h = 0
         self.k = 1
         self.at = Vec3(0.0, 0.0, 0.0, 0.0)
+        self.shift = self.at
+        self.way = [Real(1), Real(1), Real(1)]
+        self.corner = (Real(1), Real(1))
+        self.adrift = False
         self.reach = 1
         self.rot = Quat.identity()
         self.from_x = 0
@@ -194,6 +212,7 @@ struct Gizmo(Movable):
         self.from_size = self.at
         self.capsule = False
         self.from_along = 0
+        self.pulled = 0
         self.from_point = self.at
         self.turned = 0
         self.last_angle = 0
@@ -202,14 +221,25 @@ struct Gizmo(Movable):
         self.parts = List[Part]()
         self.held = None
 
-    def place(mut self, view: View, w: Float32, h: Float32, k: Float32, at: Vec3, one: Optional[SceneBody]) raises:
-        """Works out where the handles are: `at` the selection's middle, `one` the body when only one is selected (only then
-        do the cubes along its own sides show)."""
+    def drop(mut self):
+        """Lets go of what a finger still holds."""
+        self.adrift = self.adrift or self.held is not None
+        self.held = None
+
+    def place(mut self, view: View, w: Float32, h: Float32, k: Float32, middle: Vec3, one: Optional[SceneBody], free: Rect, shown: Rect) raises:
+        """Works out where the handles are: `middle` of the selection, `one` the body when only one is selected (only then do
+        the cubes along its own sides show), `free` the part of the window with nothing over the scene, `shown` the
+        selection's place in the window (w < 0: none of it is in front of the eye)."""
         self.parts = List[Part]()
         self.view = view.copy()
         self.w = Real(w)
         self.h = Real(h)
         self.k = k
+        if self.held is None:
+            guard case .some(there) = self._stand(middle, free, shown) else:
+                return
+            self.shift = there - middle
+        var at = middle + self.shift
         self.at = at
         var depth = view.depth(at)
         if not (depth > view.near * 2):
@@ -218,22 +248,124 @@ struct Gizmo(Movable):
         self.reach = Real(REACH_DP * k) * 2 * depth / (view.sy * self.h)
         var sight = normalize(at - view.eye)
         if self.kind == GizmoKind.move:
+            var axes: List[Vec3] = [axis_vector(0), axis_vector(1), axis_vector(2)]
+            var show = self._ways(axes, [True, True, True], sight, free)
             for a in range(3):
-                if abs(sight[a]) < END_ON:
-                    self._line(Grip.arrow(a), at + axis_vector(a) * (self.reach * 0.22), at + axis_vector(a) * self.reach)
-            if abs(sight[1]) > EDGE_ON:
-                self._line(Grip.ground(), at + Vec3(0.6, 0.0, 0.6, 0.0) * self.reach, at + Vec3(0.6, 0.0, 0.6, 0.0) * self.reach)
+                if show[a]:
+                    self._line(Grip.arrow(a), at + axes[a] * (_sign(self.way[a]) * self.reach * 0.22), at + axes[a] * (self.way[a] * self.reach))
+            if abs(sight[1]) > GROUND_ON:
+                if self.held is None:
+                    self._corner(free)
+                var p = at + Vec3(0.6 * self.corner[0], 0.0, 0.6 * self.corner[1], 0.0) * self.reach
+                self._line(Grip.ground(), p, p)
         elif self.kind == GizmoKind.turn:
             for a in range(3):
                 self._ring(a, sight)
         else:
             if case .some(b) = one:
                 self.rot = b.rot
+                var axes = List[Vec3]()
                 for a in range(3):
-                    var v = b.rot.rotate(axis_vector(a))
-                    if b.kind != .sphere and not (b.kind == .capsule and a == 2) and abs(dot(v, sight)) < END_ON:
-                        self._line(Grip.side(a), at + v * (self.reach * 0.22), at + v * self.reach)
+                    axes.append(b.rot.rotate(axis_vector(a)))
+                var show = self._ways(axes, [b.kind != .sphere, b.kind != .sphere, b.kind == .box], sight, free)
+                for a in range(3):
+                    if not show[a]:
+                        continue
+                    var v = axes[a] * _sign(self.way[a])
+                    var long = abs(self.way[a])
+                    if self.held == Optional(Grip.side(a)):  # with the finger, from where it was taken
+                        self._line(Grip.side(a), self.from_at + v * (self.from_reach * SHAFT), self.from_at + v * (self.from_reach * long + self.pulled))
+                    else:
+                        self._line(Grip.side(a), at + v * (self.reach * min(SHAFT, long / 2)), at + v * (self.reach * long))
             self._line(Grip.whole(), at, at)
+
+    def _stand(self, middle: Vec3, free: Rect, shown: Rect) -> Optional[Vec3]:
+        """Where the handles' middle is: the selection's, moved over the window into the free part of what shows of it."""
+        guard case .some(view) = self.view else:
+            return None
+        if shown.w < 0 or shown.x > self.w or shown.y > self.h or shown.x + shown.w < 0 or shown.y + shown.h < 0 or free.w <= 0 or free.h <= 0:
+            return None
+        var depth = view.depth(middle)
+        var x = shown.x + shown.w / 2
+        var y = shown.y + shown.h / 2
+        if depth > view.near * 2:
+            var s = view.screen(middle, self.w, self.h)
+            x = Float32(s[0])
+            y = Float32(s[1])
+        else:  # part of it is in front of the eye, its middle is not
+            depth = max(view.near * 4, 2)
+        var dx = min(INSET_DP * self.k, free.w / 2)
+        var dy = min(INSET_DP * self.k, free.h / 2)
+        var nx = min(max(x, free.x + dx), free.x + free.w - dx)
+        var ny = min(max(y, free.y + dy), free.y + free.h - dy)
+        if nx == x and ny == y:
+            return Optional(middle)
+        var ray = view.unproject(Real(nx), Real(ny), self.w, self.h)
+        return Optional(ray.at(depth / dot(ray.dir, view.fwd))) if not view.ortho else Optional(ray.at(depth))
+
+    def _ways(mut self, axes: List[Vec3], has: List[Bool], sight: Vec3, free: Rect) -> List[Bool]:
+        """Which of the three axes have a handle, and which way each points (`way`; while one is held it stays)."""
+        var show = List[Bool]()
+        for a in range(3):
+            show.append(has[a] and abs(dot(axes[a], sight)) < END_ON)
+        if self.held is not None:
+            return show^
+        var m = TIP_DP * self.k
+        var room = Rect(free.x + m, free.y + m, free.w - 2 * m, free.h - 2 * m)
+        var ends = List[Tuple[Float32, Float32]](length=3, fill=(Float32(0), Float32(0)))
+        for a in range(3):
+            if not show[a]:
+                continue
+            var on = self._room(axes[a], 1, room)
+            var back = self._room(axes[a], -1, room) if on < 1 else Real(0)
+            self.way[a] = on if on >= back else -back
+            show[a] = abs(self.way[a]) >= SHORTEST
+            ends[a] = self._end(axes[a], self.way[a])
+        var least = APART_DP * self.k
+        for _ in range(3):  # each pass settles one pair
+            for a in range(3):
+                for b in range(a + 1, 3):
+                    if not show[a] or not show[b] or _between(ends[a], ends[b]) >= least:
+                        continue
+                    var c = a if abs(dot(axes[a], sight)) > abs(dot(axes[b], sight)) else b  # the shorter one gives way
+                    var turned = -_sign(self.way[c])
+                    turned *= self._room(axes[c], turned, room)
+                    var other = self._end(axes[c], turned)
+                    var fits = abs(turned) >= SHORTEST
+                    for d in range(3):
+                        if d != c and show[d] and _between(other, ends[d]) < least:
+                            fits = False
+                    if fits:
+                        self.way[c] = turned
+                        ends[c] = other
+                    else:
+                        show[c] = False
+        return show^
+
+    def _room(self, axis: Vec3, way: Real, room: Rect) -> Real:
+        """How much of an arrow that way lies inside `room`, in tenths."""
+        for i in range(10, 0, -1):
+            var e = self._end(axis, way * Real(i) / 10)
+            if room.contains(e[0], e[1]):
+                return Real(i) / 10
+        return 0
+
+    def _corner(mut self, free: Rect):
+        """The ground's square between the x and the z arrow; where that is covered, at another corner."""
+        var x = _sign(self.way[0])
+        var z = _sign(self.way[2])
+        for c in [(x, z), (x, -z), (-x, z), (-x, -z)]:
+            var e = self._end(Vec3(0.6 * c[0], 0.0, 0.6 * c[1], 0.0), 1)
+            if free.contains(e[0], e[1]):
+                self.corner = c
+                return
+        self.corner = (x, z)
+
+    def _end(self, axis: Vec3, way: Real) -> Tuple[Float32, Float32]:
+        if case .some(view) = self.view:
+            var s = view.screen(self.at + axis * (way * self.reach), self.w, self.h)
+            return (Float32(s[0]), Float32(s[1]))
+        return (Float32(0), Float32(0))
 
     def _add(self, mut p: Part, at: Vec3) -> Bool:
         """The next point of a part; False when it is behind the eye."""
@@ -268,10 +400,13 @@ struct Gizmo(Movable):
         self.parts.append(p^)
 
     def hit(self, x: Float32, y: Float32) -> Optional[Grip]:
-        """The handle a finger at (x, y) takes: the nearest, if it is near enough."""
+        """The handle a finger at (x, y) takes: the nearest, if it is near enough; the square in the middle before the lines
+        that lead away from it."""
         var best = TOUCH_DP * self.k
         var found = Optional[Grip]()
         for p in self.parts:
+            if p.grip == Grip.whole() and p.distance(x, y) < TOUCH_DP * self.k:
+                return p.grip
             var d = p.distance(x, y)
             if d < best:
                 best = d
@@ -281,7 +416,8 @@ struct Gizmo(Movable):
     # ---- a drag -----------------------------------------------------------------------------------------------------
 
     def _along(self, axis: Vec3, x: Float32, y: Float32) -> Optional[Real]:
-        """How far along the line through the drag's middle the point nearest to what is under (x, y) lies, in metres."""
+        """How far along the line through the drag's middle the point nearest to what is under (x, y) lies, in metres; at most
+        `LIMIT`."""
         guard case .some(view) = self.view else:
             return None
         var ray = view.unproject(Real(x), Real(y), self.w, self.h)
@@ -292,7 +428,34 @@ struct Gizmo(Movable):
         var to = ray.origin - self.from_at
         var t = (dot(to, axis) - b * dot(to, ray.dir)) / n
         var s = (b * dot(to, axis) - dot(to, ray.dir)) / n  # along the ray: behind the eye there is nothing
-        return Optional(t) if s > 0 and abs(t) < FAR else None
+        if not (s > 0):
+            return None
+        var most = self._most()
+        return Optional(min(max(t, -most), most))
+
+    def _most(self) -> Real:
+        guard case .some(view) = self.view else:
+            return 0
+        var d = self.from_at - view.eye
+        return sqrt(dot(d, d)) * LIMIT
+
+    def _on_ground(self, x: Float32, y: Float32) -> Optional[Vec3]:
+        """What is under (x, y) of the level plane through the drag's middle. Towards the horizon, and over the sky, the point
+        `LIMIT` away in that direction: the body stops there and stays in the scene."""
+        guard case .some(view) = self.view else:
+            return None
+        var ray = view.unproject(Real(x), Real(y), self.w, self.h)
+        var t = ray.hit_plane(self.from_at, axis_vector(1))
+        var flat = Vec3(ray.dir[0], 0.0, ray.dir[2], 0.0)
+        var n = sqrt(dot(flat, flat))
+        var most = self._most()
+        if t > 0 and n * t <= most:
+            return Optional(ray.at(t))
+        if not (n > 0):
+            return None
+        var p = view.eye + flat * (most / n)
+        p[1] = self.from_at[1]
+        return Optional(p)
 
     def _on_plane(self, normal: Vec3, x: Float32, y: Float32) -> Optional[Vec3]:
         """What is under (x, y) of the plane through the drag's middle."""
@@ -332,13 +495,15 @@ struct Gizmo(Movable):
         self.from_size = body.size
         self.capsule = body.kind == .capsule
         self.turned = 0
+        self.pulled = 0
+        self.adrift = False
         match grip:
             case .arrow(a):
                 self.from_along = self._along(axis_vector(a), x, y).or_else(0)
             case .side(a):
-                self.from_along = self._along(self.from_rot.rotate(axis_vector(a)), x, y).or_else(0)
+                self.from_along = self._along(self.from_rot.rotate(axis_vector(a)) * _sign(self.way[a]), x, y).or_else(0)
             case .ground():
-                self.from_point = self._on_plane(axis_vector(1), x, y).or_else(self.from_at)
+                self.from_point = self._on_ground(x, y).or_else(self.from_at)
             case .ring(a):
                 self.last_angle = self._angle(a, x, y).or_else(0)
             case .whole():
@@ -364,7 +529,7 @@ struct Gizmo(Movable):
                 var d = decimal(n, 1)
                 return "move_selection " + (d if a == 0 else String("0")) + " " + (d if a == 1 else String("0")) + " " + (d if a == 2 else String("0"))
             case .ground():
-                guard case .some(p) = self._on_plane(axis_vector(1), x, y) else:
+                guard case .some(p) = self._on_ground(x, y) else:
                     return None
                 var nx = _steps(p[0] - self.from_point[0], MOVE_STEP)
                 var nz = _steps(p[2] - self.from_point[2], MOVE_STEP)
@@ -380,14 +545,12 @@ struct Gizmo(Movable):
                 else:
                     self.turned += self._roll(a, lx, ly, x, y)
                 var n = Int(floor(self.turned * 180 / pi / TURN_STEP + 0.5)) * TURN_STEP
-                self.said = ("−" if n < 0 else "") + String(abs(n)) + "°"
+                self.said = String(n) + "°"
                 return "turn_selection " + axis_name(a) + " " + String(n) if n % 360 != 0 else String()
             case .side(a):
-                guard case .some(t) = self._along(self.from_rot.rotate(axis_vector(a)), x, y) else:
+                guard case .some(t) = self._along(self.from_rot.rotate(axis_vector(a)) * _sign(self.way[a]), x, y) else:
                     return None
-                # both faces move, so the side grows by twice what the finger went
-                var n = _steps((t - self.from_along) * 2, SIZE_STEP)
-                return self._sized(a, n, body)
+                return self._sized(a, _steps(t - self.from_along, SIZE_STEP), body)
             case .whole():
                 var n = _steps(Real((x - self.from_x - y + self.from_y) / (SCALE_DP * self.k)), SCALE_STEP)
                 var percent = max(100 + n * 5, 5)
@@ -412,25 +575,22 @@ struct Gizmo(Movable):
         return (Float64(x - lx) * ex + Float64(y - ly) * ey) / n * 0.1 / Float64(RING)
 
     def _sized(mut self, a: Int, n: Int, body: Int64) -> String:
-        """The body with `n` steps more along its own axis `a`: a box's side, a capsule's length (y) or thickness (x)."""
+        """The body with one side `n` steps further out: a box's, a capsule's end (y) or its thickness (x)."""
         var s = self.from_size
         var full = Float64(s[a]) * 2
         var least = min(full, SIZE_STEP)
+        var most = Float64(FAR)
         if self.capsule and a == 1:  # its length counts the round ends, which stay
             full += Float64(s[0]) * 2
             least = min(full, Float64(s[0]) * 2 + SIZE_STEP)
-        var now = max(full + Float64(n) * SIZE_STEP, least)
+        elif self.capsule:  # at most as thick as it is long, nearly
+            most = max(full, full + Float64(s[1]) * 2 - SIZE_STEP)
+        var now = min(max(full + Float64(n) * SIZE_STEP, least), most)
+        self.pulled = Real(now - full)
         self.said = axis_name(a) + " " + decimal(Int(floor(now * 10 + 0.5)), 1)
         if n == 0 or now == full:
             return String()
-        if self.capsule and a == 1:
-            return "resize_body " + String(body) + " " + String(s[0]) + " " + _short(now / 2 - Float64(s[0]))
-        if self.capsule:
-            return "resize_body " + String(body) + " " + _short(now / 2) + " " + String(s[1])
-        var out = "resize_body " + String(body)
-        for i in range(3):
-            out += " " + (_short(now / 2) if i == a else String(s[i]))
-        return out^
+        return "pull_side " + String(body) + " " + ("-" if self.way[a] < 0 else "") + axis_name(a) + " " + _short(now - full)
 
     # ---- drawing ----------------------------------------------------------------------------------------------------
 
@@ -457,7 +617,7 @@ struct Gizmo(Movable):
                     case .ground():
                         self._square(to, dark if layer == 0 else axis_color(1), line_image, more)
                     case .whole():
-                        _box(to, p.xs[0], p.ys[0], 16 * self.k + more, dark if layer == 0 else white)
+                        _frame(to, p.xs[0], p.ys[0], 24 * self.k, 3 * self.k, more, dark if layer == 0 else white)
 
     def _shaft(self, mut to: DrawList, p: Part, width: Float32, c: Color, image: Int, more: Float32):
         to.line(p.xs[0], p.ys[0], p.xs[1], p.ys[1], width, c, image)
@@ -483,7 +643,7 @@ struct Gizmo(Movable):
         """The square on the ground between the x and the z arrow, seen as it lies."""
         var corners = Part(Grip.ground())
         for o in [(0.45, 0.45), (0.75, 0.45), (0.75, 0.75), (0.45, 0.75)]:
-            if not self._add(corners, self.at + Vec3(Real(o[0]), 0.0, Real(o[1]), 0.0) * self.reach):
+            if not self._add(corners, self.at + Vec3(Real(o[0]) * self.corner[0], 0.0, Real(o[1]) * self.corner[1], 0.0) * self.reach):
                 return
         for i in range(4):
             var j = (i + 1) % 4
@@ -494,8 +654,28 @@ def _box(mut to: DrawList, x: Float32, y: Float32, side: Float32, c: Color):
     to.fill(Rect(x - side / 2, y - side / 2, side, side), c)
 
 
+def _frame(mut to: DrawList, x: Float32, y: Float32, side: Float32, thick: Float32, more: Float32, c: Color):
+    """An empty square, so that a small body inside it still shows."""
+    var o = (side + more) / 2
+    var t = thick + more
+    to.fill(Rect(x - o, y - o, 2 * o, t), c)
+    to.fill(Rect(x - o, y + o - t, 2 * o, t), c)
+    to.fill(Rect(x - o, y - o + t, t, 2 * o - 2 * t), c)
+    to.fill(Rect(x + o - t, y - o + t, t, 2 * o - 2 * t), c)
+
+
+def _sign(v: Real) -> Real:
+    return -1 if v < 0 else 1
+
+
+def _between(a: Tuple[Float32, Float32], b: Tuple[Float32, Float32]) -> Float32:
+    return sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]))
+
+
 def _short(v: Float64) -> String:
-    """A half size with at most five decimals: 1.05, not 1.0500000000000003."""
+    """A length with at most five decimals: 1.05, not 1.0500000000000003."""
+    if v < 0:
+        return "-" + _short(-v)
     var n = Int(floor(v * 100000 + 0.5))
     var places = 5
     while places > 0 and n % 10 == 0:

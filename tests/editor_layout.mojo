@@ -1767,6 +1767,14 @@ def _screen(mut r: Run) raises -> List[String]:
     return out^
 
 
+def _without_handles(lines: List[String]) -> List[String]:
+    var out = List[String]()
+    for l in lines:
+        if not l.startswith("handles "):
+            out.append(l)
+    return out^
+
+
 def _ran(r: Run, since: Int) -> Bool:
     """Whether a line other than the clock's ran after the first `since` ones of the journal."""
     for i in range(since, len(r.mode.journal.lines)):
@@ -1874,6 +1882,9 @@ def walk_module(mut c: Check) raises:
         var first = _screen(r)
         r.frame()
         var second = _screen(r)
+        if did == "stop":  # the selection from before play comes back with a line, a frame later, and its handles' bar with it
+            first = _without_handles(first)
+            second = _without_handles(second)
         var turned = was != now + String(r.mode.ed.playing)
         turns += 1 if turned else 0
         var bad = _bars_lie_well(r, icons)

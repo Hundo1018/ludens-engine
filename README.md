@@ -337,10 +337,11 @@ shape, rotation, mass and properties, at rest at a position: the editor's paste)
 both back), `rotate_body`, `resize_body` (a body a joint holds is refused), `deselect`, `seek` (while playing: load the
 nearest of the snapshots kept every 30 play frames, at most 2048, and run on to the frame; the same frames play ran, so
 frame k after a seek is bit for bit frame k of the run). Numbers must be finite (`nan`, `inf` refused) and a line is at
-most 4096 bytes. `move_selection <dx> <dy> <dz>`, `turn_selection <x|y|z> <degrees>` and `scale_selection <factor>` do
-the whole selection about its middle; the handles in the scene (`editor/gizmo.mojo`: arrows and a ground square, rings,
+most 4096 bytes. `move_selection <dx> <dy> <dz>`, `turn_selection <x|y|z> <degrees>` (about the selection's middle) and
+`scale_selection <factor>` (its lowest point stays) do the whole selection, `pull_side <handle> <x|-x|y|..> <metres>` moves
+one side of a body and leaves the opposite one; the handles in the scene (`editor/gizmo.mojo`: arrows and a ground square, rings,
 cubes) send them, in steps of 0.1 m, 5 degrees and 0.05. A drag is one line and one undo step however long it is
-(`Journal.run_whole`). Checked in `tests/editor_transform.mojo` and `tests/editor_handles.mojo` (176 pulls from cameras all
+(`Journal.run_whole`). Checked in `tests/editor_transform.mojo` and `tests/editor_handles.mojo` (164 pulls from cameras all
 round end within half a step of the finger).
 
 Undo compares scenes, not world hashes: undoing an add frees the body's slot but keeps its generation (so the handle is

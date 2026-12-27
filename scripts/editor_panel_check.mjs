@@ -1058,7 +1058,7 @@ async function handles() {
     await p.step(3);
   };
   for (const [button, word, dx, dy, want] of [['移動', 'move_x', 60, 0, /^move_selection -?[0-9.]+ 0 0$/], ['移動', 'move_ground', -50, 0, /^move_selection -?[0-9.]+ 0 -?[0-9.]+$/],
-    ['旋轉', 'turn_y', 60, 0, /^turn_selection y -?[0-9]+$/], ['縮放', 'size_y', 0, -50, /^resize_body 396 [0-9.]+ [0-9.]+$/], ['縮放', 'size_all', 60, 0, /^scale_selection [0-9.]+$/]]) {
+    ['旋轉', 'turn_y', 60, 0, /^turn_selection y -?[0-9]+$/], ['縮放', 'size_y', 0, -50, /^pull_side 396 -?y -?[0-9.]+$/], ['縮放', 'size_all', 60, 0, /^scale_selection [0-9.]+$/]]) {
     await press(button);
     const before = await p.state(), n = (await p.lines()).length, a = before.ui.handles.find((x) => x[0] === word);
     if (!a) { wrong.push(`no ${word}`); continue; }
