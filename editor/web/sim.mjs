@@ -63,17 +63,17 @@ export function mountSim(root, ui, press) {
   } };
 }
 
-/** One run: four drops in a row, each with its number; two by two when the text is large, or the numbers or the names are long. */
+/** One run: four drops in a row, each with its number; two, or one, when the text is large, or the numbers or the names are long. */
 export function mountDrops(root, ui) {
-  let count = 0, long = false;
-  const large = () => long || ui.t / ui.dp > 1.25 || count > 2500;
-  const height = () => (large() ? 2 : 1) * Math.max(40, (28 * ui.t) / ui.dp);
+  let count = 0, columns = 4;
+  const fits = (n, wide, widest) => (wide - 24 - 6 * (n - 1)) / n - 4 > ((String(count).length * 0.62 * 12 + widest * 13 + 2) * ui.t) / ui.dp; // panel.css: the paddings of .drops, its two sizes of text
+  const height = () => (4 / columns) * Math.max(40, (28 * ui.t) / ui.dp);
   const rows = mountRows(root, ui, { tab: "drops", label: "掉落", height, press: () => {}, fill: (r, [first, ...drops]) => {
     r.b.classList.add("drops"); // text only: a press does nothing
     r.b.tabIndex = -1;
     r.b.setAttribute("role", "group");
     r.b.setAttribute("aria-label", drops.map(([name, got], i) => `${Number(first) + i} ${name}${got ? " 掉落" : ""}`).join("，"));
-    r.b.classList.toggle("large", large());
+    r.b.style.setProperty("--columns", columns);
     r.cells ??= Array.from({ length: 4 }, () => {
       const el = ui.make("span", "", r.b);
       return { el, at: ui.make("small", "", el), name: ui.make("b", "", el) };
@@ -85,5 +85,5 @@ export function mountDrops(root, ui) {
       ui.setText(name, drop?.[0] ?? "");
     });
   } });
-  return { el: rows.list, show: (list, back) => { count = list.count; long = list.long; rows.show({ ...list, from: Math.min(list.from ?? 0, list.count) }, back); } };
+  return { el: rows.list, show: (list, wide, back) => { count = list.count; columns = [4, 2].find((n) => fits(n, wide, list.widest)) ?? 1; rows.show({ ...list, from: Math.min(list.from ?? 0, list.count) }, back); } };
 }

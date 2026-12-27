@@ -45,7 +45,9 @@ The scene can be edited while the list is open. A tap on the page first compares
 
 A merge is one undo step (`Editor.scene_commit`): the scene before it is kept with its own history, base and lineage, and
 undo puts all of it back. A merge that changes nothing makes no step. The selection is dropped when the bodies are not the
-same ones. A merge is not a line of the journal.
+same ones. The journal has it as `draft_merge <sha256>`
+(`editor/journal.mojo`): the merged text, which the editor keeps by that hash. A replay in the same editor gives the same
+scene; a journal taken elsewhere, without the text, is refused at that line.
 
 ## Measured (2026-12-17)
 

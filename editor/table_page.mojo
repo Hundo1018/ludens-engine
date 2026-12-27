@@ -21,6 +21,7 @@ A press names the entry and the field, never a place in the list, so it means th
 edited since the page drew it, and nothing once that is gone. It runs its command at once: what the page reads after it is
 the result."""
 from editor.checks import table_reason
+from editor.reasons import NOTE_FRAMES, reason, reason_or
 from editor.command import Standard
 from editor.drop_page import DropPage, SIM_FRAME_DRAWS
 from editor.journal import Journal
@@ -121,6 +122,7 @@ struct TablePage(Movable):
     var picked: String  # a picked table's path and SHA-256 (`data/<name>.table <sha>`), until its schema comes
     var picking: Bool  # the host's file dialog is open
     var note: String  # why the last command was refused
+    var note_age: Int  # for how many frames it is up
     var opens: Int
     var rows: RowWindow
     var drops: DropPage  # 模擬掉落, for the cell
@@ -152,6 +154,7 @@ struct TablePage(Movable):
         self.picked = String()
         self.picking = False
         self.note = String()
+        self.note_age = 0
         self.opens = 0
         self.rows = RowWindow()
         self.drops = DropPage()
@@ -208,9 +211,17 @@ struct TablePage(Movable):
                 self.field = f
                 self.mode = TableMode.cell
 
+    def _forget(mut self, now: Bool):
+        """A tap: the reason goes when it has been up long enough to be read, or `now`. The tap that leaves a field comes right
+        after what the field said."""
+        if self.note.byte_length() > 0 and (now or self.note_age > NOTE_FRAMES):
+            self.note = String()
+            self.stale = True
+
     def refresh(mut self, ed: Editor):
         """Every frame while the page is up: the parse and the listed order, made again only when the table, the search or the
         sort changed (600 entries x 14 fields parse in about 17 ms), and a view whose table or cell went away gives way."""
+        self.note_age += 1
         self.sel = -1
         for i in range(len(ed.tables)):
             if ed.tables[i].name == self.name:
@@ -236,7 +247,7 @@ struct TablePage(Movable):
                 try:
                     self.view = ed.table_view_of(self.sel)
                 except e:
-                    self.error = String(e)
+                    self.error = reason_or(String(e), String("表的檔案有錯，讀不了"))
         if ed.playing != self._playing:
             self._playing = ed.playing
             self.stale = True
@@ -305,7 +316,8 @@ struct TablePage(Movable):
     def run(mut self, line: String, mut ed: Editor, mut journal: Journal) raises -> Bool:
         """Runs a command; False when it was refused, and `note` says why."""
         var ok = journal.run[Standard](ed, line)
-        self.note = String() if ok else ed.messages[len(ed.messages) - 1]
+        self.note_age = 0
+        self.note = String() if ok else reason(ed.messages[len(ed.messages) - 1])
         self.stale = True
         self.refresh(ed)
         return ok
@@ -354,6 +366,7 @@ struct TablePage(Movable):
         """A tap on something of the page: `table_<what> [<name> ...]`. Gives what it did, for the log of taps; nothing when it
         did nothing: the cell went away, the view is another one, or play does not allow it."""
         self.refresh(ed)
+        self._forget(id == "table_quiet")
         var w = _words(id, 1)
         var what = w[0].copy()
         var of = w[1].copy()

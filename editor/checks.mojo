@@ -19,6 +19,7 @@ unreachable lines and missing keys are not reported here; `ludens check` on the 
 Standard library, ludens-core and the editor's own modules."""
 from editor.command import StandardGraphs
 from editor.graph_view import problem_words
+from editor.reasons import import_reason, reason_or
 from editor.scene_text import scene_asset_rows, sheet_with_handles
 from editor.state import Editor, sheet_lines
 from editor.table_edit import TableView
@@ -76,12 +77,13 @@ struct SceneIssue(Copyable, Movable):
     var severity: Severity
     var go: IssueTarget  # what a tap opens
     var text: String  # one line, Traditional Chinese, names the thing
+    var why: String  # what the program itself said, for `ludens check`; empty when `text` has it all
     var fix: String  # a command line that repairs it; empty when there is none
     var fix_label: String  # what the fix does, on its button
 
     @staticmethod
-    def at(severity: Severity, var go: IssueTarget, text: String) -> Self:
-        return Self(severity, go^, text, String(), String())
+    def at(severity: Severity, var go: IssueTarget, text: String, why: String = String()) -> Self:
+        return Self(severity, go^, text, why, String(), String())
 
 
 def _sheet_issues(ed: Editor, mut out: List[SceneIssue]):
@@ -135,7 +137,7 @@ def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
             var s = SceneIssue.at(sev, IssueTarget.dialogue(line), "對話第 " + String(line) + " 行：" + what)
             out.append(s^)
     except e:
-        var s = SceneIssue.at(Severity.error, IssueTarget.dialogue(-1), "對話無法解析：" + String(e))
+        var s = SceneIssue.at(Severity.error, IssueTarget.dialogue(-1), "對話無法解析：" + reason_or(String(e), "格式不對"), String(e))
         out.append(s^)
 
 
@@ -146,7 +148,7 @@ def _graph_issues(ed: Editor, mut out: List[SceneIssue]):
         for msg in StandardGraphs.problems(ed.graph):
             out.append(SceneIssue.at(Severity.error, IssueTarget.graph(), "節點圖 " + ed.graph.name + "：" + problem_words(ed.graph, msg)))
     except e:
-        out.append(SceneIssue.at(Severity.error, IssueTarget.graph(), "節點圖 " + ed.graph.name + "：" + String(e)))
+        out.append(SceneIssue.at(Severity.error, IssueTarget.graph(), "節點圖 " + ed.graph.name + "：" + reason_or(String(e), "檢查失敗"), String(e)))
 
 
 def table_reason(msg: String) -> String:
@@ -196,6 +198,7 @@ def _asset_issues(ed: Editor, mut out: List[SceneIssue]):
         for r in scene_asset_rows(ed.asset_text):
             var path = r.text
             var what = String()
+            var why = String()
             var sev = Severity.error
             if ed.shelf.find(path) < 0:
                 what = "沒有載入 " + path
@@ -203,12 +206,13 @@ def _asset_issues(ed: Editor, mut out: List[SceneIssue]):
             else:
                 var e = ed.shelf.entry(path)
                 if e >= 0 and ed.shelf.db.entries[e].artifact_hash.byte_length() == 0:
-                    what = path + " 匯入失敗：" + ed.shelf.db.entries[e].error
+                    why = ed.shelf.db.entries[e].error.copy()
+                    what = path + " 匯入失敗：" + import_reason(why)
             if what.byte_length() > 0:
-                var s = SceneIssue.at(sev, IssueTarget.asset(path), r.path + "：" + what)
+                var s = SceneIssue.at(sev, IssueTarget.asset(path), r.path + "：" + what, why)
                 out.append(s^)
     except e:
-        out.append(SceneIssue.at(Severity.error, IssueTarget.asset(String()), "素材列無法解析：" + String(e)))
+        out.append(SceneIssue.at(Severity.error, IssueTarget.asset(String()), "素材列無法解析：" + reason_or(String(e), "格式不對"), String(e)))
 
 
 def table_views(ed: Editor) -> List[TableView]:

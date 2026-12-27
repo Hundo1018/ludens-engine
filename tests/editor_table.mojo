@@ -1,7 +1,7 @@
 """The 資料表 page's table model (ludens-engine #10, editor step 14a, T35): overrides written into the file's rows, the
 grid of cells with the errors `ludens check` gives, search, sort and the out-of-range cells. Native only, no GPU.
 `pixi run -e wasm test-editor`."""
-from editor.table_edit import apply_overrides, check_cell_value, table_order, table_view
+from editor.table_edit import apply_overrides, check_cell_value, percent, table_order, table_view
 from std.time import perf_counter_ns
 from editor.command import Standard
 from editor.journal import run_line
@@ -138,6 +138,12 @@ def main() raises:
     var byk = table_order(v, "", kind, False, False)
     c.ok(v.cell(byk[0], kind).text == "sword" and v.cell(byk[120], kind).text == "bow" and v.cell(byk[599], kind).text == "staff", "an enumeration sorts in the schema's order of its words (sword, bow, axe, spear, staff)")
 
+    var shares = [(0.0, "0 %"), (0.0275, "2.8 %"), (0.0004, "0.04 %"), (0.0000123, "0.001 %"), (1e-9, "< 0.0001 %"), (0.9996, "99.96 %"), (1.0, "100 %"), (0.5, "50 %")]
+    var wrong = String()
+    for one in shares:
+        if percent(one[0]) != one[1]:
+            wrong += " " + String(one[0]) + " -> " + percent(one[0])
+    c.ok(wrong == "", "a share that is not 0 or 1 never reads 0 % or 100 %" + wrong)
     print("edits")
     var ek = List[String]()
     var ev = List[String]()

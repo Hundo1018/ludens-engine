@@ -43,7 +43,7 @@ const SHOWS = `(() => {
   const { table } = JSON.parse(game.pagePanel()).panel.page, root = document.querySelector('.page.table'), out = [];
   const seen = (e) => e.getClientRects().length > 0, all = (q) => [...root.querySelectorAll(q)].filter(seen), texts = (q) => all(q).map((e) => e.textContent);
   const same = (what, is, want) => { if (JSON.stringify(is) !== JSON.stringify(want)) out.push(what + ': ' + JSON.stringify(is) + ', not ' + JSON.stringify(want)); };
-  same('the title', [texts('h2')[0], root.querySelector('.title small').textContent], [table.title, table.note]);
+  same('the title', [texts('h2')[0], root.querySelector('.title > small').textContent], [table.title, table.note]);
   if (table.view === 'list') same('the tables', all('.row > button').map((b) => [...b.querySelectorAll('span, small')].map((e) => e.textContent)), [...table.tables.map(([name, says]) => [name, says]), ...(table.lacks ? [[table.lacks.replace('.schema', ''), '缺 ' + table.lacks]] : [])]);
   if (table.view === 'grid') {
     if (document.activeElement !== root.querySelector('.search input')) same('the search', root.querySelector('.search input').value, table.query);
@@ -399,7 +399,7 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
       await press(p, 'table_worst');
       await p.step(3);
       const names = await p.js(`(() => { const all = [...document.querySelectorAll('.drops b')]; return [all.length, all.filter((e) => e.scrollWidth > e.clientWidth + 1).length]; })()`);
-      if (!query) check(`${at}: long names in the list of drops are whole`, names[0] > 8 && names[1] === 0, names.join()); // at 200 % six characters end in an ellipsis
+      check(`${at}: long names in the list of drops are whole`, names[0] > 8 && names[1] === 0, names.join());
       const tree = (await p.send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored), rows = tree.filter((n) => n.role?.value === 'group' && /^1 傳說級火焰劍 \d+，2 /.test(n.name?.value ?? ''));
       check(`${at}: a row of drops is heard as text, not as a button`, rows.length === 1, tree.filter((n) => /^1 /.test(n.name?.value ?? '')).map((n) => `${n.role?.value} ${n.name.value}`).join());
       done(at, p);

@@ -1,7 +1,7 @@
 // 事件表, 狀態機 and 對話: a text of lines, said in words. editor/sheet_page.mojo says what the module gives for it and what a
 // press does; a line goes by its number, so nothing here depends on where it is.
 import { mountBoard } from "./board.mjs";
-import { controls } from "./controls.mjs";
+import { controls, fitTitle } from "./controls.mjs";
 import { mountRows, textRow } from "./rows.mjs";
 
 /** The list, an event, a machine or a section, the states to pick from and the lines to add, one at a time. */
@@ -18,7 +18,8 @@ export function mountSheet(root, ui) {
   // it; a button.
   const head = make("div", "title", root);
   const name = make("h2", "", head);
-  const title = textField(head, "標題", (line) => ui.ask(`press sheet_title ${sheet.id} ${line}`) && !!sheet.note);
+  const quiet = () => ui.line("press sheet_quiet");
+  const title = textField(head, "標題", (line) => ui.ask(`press sheet_title ${sheet.id} ${line}`) && !!sheet.note, quiet);
   const note = make("small", "", head);
   note.setAttribute("role", "status");
   const more = button(root, "more", "", () => press(sheet.head === "step" ? "step" : `break ${sheet.id}`));
@@ -42,7 +43,7 @@ export function mountSheet(root, ui) {
     r.b.classList.toggle("two", !event && !variable);
     r.b.classList.toggle("now", !event && !variable && playing && sheet.doc === "sheet");
     if (event) {
-      const column = (texts) => { const el = make("span", "", r.b); for (const t of texts) make(typeof t === "number" ? "small" : "span", "", el, typeof t === "number" ? `+${t}` : t); return texts.join("、"); };
+      const column = (texts) => { const el = make("span", "", r.b); for (const t of texts) { const line = make(typeof t === "number" ? "small" : "span", "", el, typeof t === "number" ? `+${t}` : t); if (ui.t > ui.dp) line.style.setProperty("--w", ui.width(t + "", 400).toFixed(2)); } return texts.join("、"); };
       r.b.setAttribute("aria-label", `${column(a)}：${column(b.length ? b : ["—"])}${on ? "，中斷點" : ""}`);
     } else if (!variable) text(r, [key, a, "", b]);
     else text(r, [key, a, "sliders", ""]);
@@ -84,7 +85,7 @@ export function mountSheet(root, ui) {
         return { typed, el: c.b, show: (label, is, says) => { setText(c.name, label); setText(c.value, says); } };
       }
       const box = make("div", "cell", cells), label = make("small", "", box);
-      const field = textField(box, "", (typed) => ui.ask(`press sheet_text ${id} ${j} ${typed}`) && !!sheet.note);
+      const field = textField(box, "", (typed) => ui.ask(`press sheet_text ${id} ${j} ${typed}`) && !!sheet.note, quiet);
       return { typed, el: box, show: (name, is, says) => { setText(label, name); field.el.setAttribute("aria-label", name); field.show(is, says); } };
     };
     const show = ({ parts, break: on, remove }) => {
@@ -137,14 +138,15 @@ export function mountSheet(root, ui) {
     const [x0, y0] = page.rect, place = (el, [x, y, w, h]) => ui.place(el, [x - x0, y - y0, w, h]);
     place(head, page.title);
     place(more, page.button);
-    head.classList.toggle("typed", sheet.raw !== null);
-    title.el.hidden = sheet.raw === null;
+    head.classList.toggle("typed", sheet.name !== null);
+    title.el.hidden = sheet.name === null;
     title.el.disabled = playing;
     setText(name, sheet.title);
-    title.show(sheet.raw ?? "", sheet.title, `${sheet.doc} ${sheet.id}`);
+    title.show(sheet.name ?? "", sheet.title, `${sheet.doc} ${sheet.id}`);
     const says = playing ? "試玩中" : sheet.note;
     setText(note, says);
     head.classList.toggle("noted", !!says);
+    fitTitle(ui, name, sheet.title, page.title[2] * ui.px, !says);
     more.hidden = !sheet.head;
     if (more.dataset.is !== sheet.head) {
       more.dataset.is = sheet.head;

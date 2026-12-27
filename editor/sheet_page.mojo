@@ -25,6 +25,7 @@ from editor.json_out import json_bool, json_text
 from editor.line_fields import LineFieldKind, line_fields, next_op, with_field
 from editor.line_ids import LineIds
 from editor.lists import RowWindow, body_kind, body_name
+from editor.reasons import NOTE_FRAMES, reason
 from editor.sheet_edit import (
     dialogue_templates, event_span, is_header, is_machine, is_section, machine_name, machine_states, machine_user, next_event_id, next_machine_name,
     next_section_name, next_state_name, section_name, section_span, sheet_templates, state_insert_at, state_name,
@@ -121,6 +122,32 @@ def _texts(words: List[String]) -> String:
     return out + "]"
 
 
+def _title_name(line: String) -> String:
+    """What a block's title is when it is typed in: the machine's or the section's name, the event's number."""
+    if is_machine(line):
+        return machine_name(line)
+    if is_section(line):
+        return section_name(line)
+    return _cut(_cut(line, 1)[1], 1)[0]
+
+
+def _title_line(line: String, typed: String) -> String:
+    """The command for `typed` as the title of the block that begins with `line`, `#` for the line's number; nothing when it
+    changes nothing. A name, or the whole line for who knows the text's grammar (`event 9 once`): only so can an event's `once`
+    or `parent` be changed, else they stay."""
+    var new = String(typed.strip())
+    if new.byte_length() == 0 or new == line or new == _title_name(line):
+        return String()
+    if is_machine(line):
+        return "sheet_machine_rename # " + (machine_name(new) if new.startswith("machine ") and new == "machine " + machine_name(new) else new)
+    if is_section(line):
+        return "dialogue_section_rename # " + (section_name(new) if is_section(new) else new)
+    if new.startswith("event "):
+        return "sheet_replace # " + new
+    var rest = _cut(_cut(line, 1)[1], 1)[1]
+    return "sheet_replace # event " + new + (" " + rest if rest.byte_length() > 0 and " " not in new else String())
+
+
 struct SheetPage(Movable):
     """Which text is up, which view of it, and what of it is open."""
     var doc: LineDoc
@@ -134,6 +161,7 @@ struct SheetPage(Movable):
     var go_from: String  # a new transition: the states picked so far
     var go_to: String
     var note: String  # why the last command was refused
+    var note_age: Int  # for how many frames it is up
     var opens: Int
     var enters: Int
     var blocks: RowWindow  # the list
@@ -162,6 +190,7 @@ struct SheetPage(Movable):
         self.go_from = String()
         self.go_to = String()
         self.note = String()
+        self.note_age = 0
         self.opens = 0
         self.enters = 0
         self.blocks = RowWindow()
@@ -201,8 +230,16 @@ struct SheetPage(Movable):
             self.go_from = String()
             self.go_to = String()
 
+    def _forget(mut self, now: Bool):
+        """A tap: the reason goes when it has been up long enough to be read, or `now`. The tap that leaves a field comes right
+        after what the field said."""
+        if self.note.byte_length() > 0 and (now or self.note_age > NOTE_FRAMES):
+            self.note = String()
+            self.stale = True
+
     def refresh(mut self, ed: Editor):
         """Every frame while the page is up: follows the text, and what else its words depend on."""
+        self.note_age += 1
         var dlg = self.doc == LineDoc.dialogue
         if self.ids.follow(ed.dialogue_text if dlg else ed.sheet_text):
             self.stale = True
@@ -338,7 +375,8 @@ struct SheetPage(Movable):
         if not keep:
             self.line = 0
         var ok = journal.run[Standard](ed, line)
-        self.note = String() if ok else ed.messages[len(ed.messages) - 1]
+        self.note_age = 0
+        self.note = String() if ok else reason(ed.messages[len(ed.messages) - 1])
         self.refresh(ed)
         return ok
 
@@ -389,6 +427,7 @@ struct SheetPage(Movable):
         nothing when it did nothing: the line went away, the view is another one, or play does not allow it."""
         self.refresh(ed)
         self.stale = True
+        self._forget(id == "sheet_quiet")
         var w = _cut(id, 2)
         var rest = _cut(id, 1)[1]
         var cmd = self.cmd()
@@ -429,14 +468,11 @@ struct SheetPage(Movable):
             var part = _cut(w[2], 1)
             return self._set(at, _whole(part[0]), part[1], ed, journal)
         if w[0] == "sheet_title" and at == self.at:
-            if w[2].byte_length() == 0 or w[2] == line:
+            var ask = _title_line(line, w[2])
+            if ask.byte_length() == 0:
                 return String()
-            var ask = cmd + "_replace " + String(at) + " " + w[2]
-            if self.on_machine() and is_machine(w[2]) and machine_name(w[2]) != machine_name(line) and w[2].strip() == "machine " + machine_name(w[2]):
-                ask = "sheet_machine_rename " + String(at) + " " + machine_name(w[2])
-            elif is_section(line) and is_section(w[2]) and section_name(w[2]) != section_name(line):
-                ask = "dialogue_section_rename " + String(at) + " " + section_name(w[2])
-            _ = self._ask(ask, ed, journal)
+            var parts = _cut(ask, 2)
+            _ = self._ask(parts[0] + " " + String(at) + " " + parts[2], ed, journal)
             return cmd + " text " + String(at)
         if w[0] == "sheet_delete" and at != self.at:
             var state = line.startswith("state ")
@@ -460,6 +496,7 @@ struct SheetPage(Movable):
         var head = user
         while head > 0 and not self._is_head(head):
             head -= 1
+        self.note_age = 0
         self.note = "正被 " + (line_words(self.ids.lines[head]) if is_machine(self.ids.lines[head]) else event_name(self.ids.lines[head])) + " 使用"
         return True
 
@@ -628,7 +665,7 @@ struct SheetPage(Movable):
         var machine = self.on_machine()
         var dlg = self.doc == LineDoc.dialogue
         var out = ',"doc":"' + self.cmd() + '","view":"' + self.mode.word() + '","opens":' + String(self.opens) + ',"enters":' + String(self.enters)
-        out += ',"title":' + json_text(self.title()) + ',"raw":' + (json_text(self.ids.lines[self.at]) if block else String("null"))
+        out += ',"title":' + json_text(self.title()) + ',"name":' + (json_text(_title_name(self.ids.lines[self.at])) if block else String("null"))
         out += ',"id":' + String(self.head) + ',"note":' + json_text(self.note)
         out += ',"head":"' + (("step" if dlg else "break") if self.has_button() else "") + '","on":' + json_bool(block and self.ids.lines[self.at] in ed.breaks)
         var none = String()

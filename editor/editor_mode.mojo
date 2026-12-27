@@ -73,7 +73,7 @@ from editor.pick import Hit, hits_along
 from editor.demo_scene import demo
 from editor.shortcuts import EDITOR_ACTIONS, EditorAction, shortcuts_of
 from editor.draft import DRAFT_SUFFIX, Merged, draft_file, draft_payload, lineage_add, lineage_has, merge_scenes, read_draft, read_payload, resolve, text_hash
-from editor.scene_apply import apply_scene_text, merge_scene_text
+from editor.scene_apply import apply_scene_text
 from editor.scene_file import scene_text_of
 from editor.hotspot import HeatGroup, HeatReport, heat_report
 from editor.journal import Journal, MAX_MESSAGES
@@ -82,6 +82,7 @@ from editor.menus import MENU_W_DP, MORE_H_DP, MORE_W_DP, Menu, body_icon
 from editor.lists import AssetList, EntityList, RowWindow, body_name
 from editor.side_pages import FILTER_COUNT, Visibility, conflicts_json, filter_id, filter_json, filter_label, help_json, problems_json, vis_label
 from editor.sheet_page import LineDoc, SheetMode, SheetPage
+from editor.reasons import reason
 from editor.report import REPORT_SUFFIX, make_report, replay_load
 from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind
 from editor.state import Editor, KeptValue, MarkKind
@@ -425,6 +426,7 @@ struct EditorMode(GameMode):
     var skin: Skin  # this frame's scale for the controls' looks (editor/skin.mojo)
     var toast: String  # the newest message, over the scene for TOAST_FRAMES frames
     var toast_left: Int
+    var toast_icon: Int
     var toast_seen: Int  # what the message log ended with (its hash) when the toast was last set
     var layout: A2Layout
     var view_w: Float32  # the window, pixels (from the last frame's input)
@@ -477,6 +479,7 @@ struct EditorMode(GameMode):
     var check_edits: String  # the edits `check_issues` are from
     var check_issues: List[SceneIssue]  # the scene's problems (editor/checks.mojo), redone when the scene changed
     var check_key: String
+    var panel_ms: Float64  # what the page's script took for the panels, a frame's mean (`took`)
     var check_ms: Float64  # what the last run of the checks took
     var heat: HeatReport  # what 效能 shows: from the last frame it was up
     var file_out: List[FileRequest]  # dialogs to ask the host for (file_requests hands them over)
@@ -541,6 +544,7 @@ struct EditorMode(GameMode):
         self.assets = AssetList()
         self.toast = String()
         self.toast_left = 0
+        self.toast_icon = IC_WARN
         self.toast_seen = 0
         self.view_w = 844
         self.view_h = 390
@@ -606,6 +610,7 @@ struct EditorMode(GameMode):
         self.check_issues = List[SceneIssue]()
         self.check_key = String()
         self.check_ms = 0
+        self.panel_ms = 0
         self.file_out = List[FileRequest]()
         self.file_id = 0
         self.open_id = -1
@@ -1095,7 +1100,9 @@ struct EditorMode(GameMode):
                 return
             var text = resolve(self.merge, self.merge_take)
             if text != self.merge_ours:  # the draft may hold nothing new: no step then
-                merge_scene_text(self.ed, text)
+                var sha = self.ed.shelf.put_blob(List[UInt8](text.as_bytes()))
+                if not self.journal.run[Standard](self.ed, "draft_merge " + sha):
+                    return
         except e:
             self.say("合併：" + String(e))
             return
@@ -1526,7 +1533,7 @@ struct EditorMode(GameMode):
         var sum = 0.0
         for i in range(SEG_COUNT):
             sum += self.seg_mean(i)
-        return sum
+        return sum + self.panel_ms
 
     def _selection_marks(mut self, lay: A2Layout) raises:
         """What is selected, over the scene and under every control: a white frame around each body (its box's twelve edges)
@@ -1593,6 +1600,12 @@ struct EditorMode(GameMode):
         self.ui.end_frame()
         self._keep_overlay()
 
+    def _page_says(self) -> Bool:
+        """The open page has the reason under its title: it is not said a second time over the scene."""
+        if not self.panel_open:
+            return False
+        return (self.page == Page.sheet and self.sheet.note.byte_length() > 0) or (self.page == Page.table and self.tables.note.byte_length() > 0)
+
     def _notes(mut self, lay: A2Layout):
         """Under the top row: the newest message for a while."""
         var k = lay.k
@@ -1601,8 +1614,9 @@ struct EditorMode(GameMode):
             var h = Int(hash(self.ed.messages[n - 1])) ^ n
             if h != self.toast_seen:
                 self.toast_seen = h
-                self.toast = self.ed.messages[n - 1]
-                self.toast_left = TOAST_FRAMES
+                self.toast = reason(self.ed.messages[n - 1])
+                self.toast_icon = notice_icon(self.ed.messages[n - 1])
+                self.toast_left = 0 if self._page_says() else TOAST_FRAMES
         var x = lay.scene.x + 8 * k
         var w = lay.scene.w - 16 * k
         var y = max(lay.bar.h, lay.safe.y) + 6 * k
@@ -1613,7 +1627,7 @@ struct EditorMode(GameMode):
             var r = Rect(x, y, min(w, self.ui.text_width(self.toast) + 60 * k), 40 * k)
             self._plate(r, INK)
             var ipx = 18 * k
-            self.ui.list.image(Rect(r.x + 12 * k, r.y + (r.h - ipx) / 2, ipx, ipx), icon_id(notice_icon(self.toast), ipx), BG)
+            self.ui.list.image(Rect(r.x + 12 * k, r.y + (r.h - ipx) / 2, ipx, ipx), icon_id(self.toast_icon, ipx), BG)
             self.ui.text_in(Rect(r.x + 38 * k, r.y, r.w - 50 * k, r.h), self.toast, TEXT_BODY * self.skin.t, BG)
 
     def _head_w(self, lay: A2Layout) -> Rect:
@@ -1979,6 +1993,7 @@ struct EditorMode(GameMode):
         var said = self.sheet.take_toast()
         if said.byte_length() > 0:
             self.toast = said
+            self.toast_icon = notice_icon(said)
             self.toast_left = TOAST_FRAMES
 
     def _press_table(mut self, id: String) raises:
@@ -2495,7 +2510,7 @@ struct EditorMode(GameMode):
         """What the page asks for. `press <id>`: a tap on a button or a row (`press`). `view <tab> <first> <rows>`: a list was
         scrolled to rows the page does not have; `search <text>`: what 物件, or the open data table, is to list; both change only what the page gets
         and are not in the journal. `drag <point> <x> <z>`: a finger on 路徑 has that point there. `scrub <frame>`: a finger on the
-        timeline is there, `scrub end`: it left (`_scrub`). Else a command line, queued as a tap on a control of the module queues it, one line of
+        timeline is there, `scrub end`: it left (`_scrub`). `took <ms>`: the time its script takes in a frame, which 效能 adds. Else a command line, queued as a tap on a control of the module queues it, one line of
         the journal."""
         if line.startswith("press "):
             self.press(String(line[byte = 6 :]))
@@ -2532,6 +2547,10 @@ struct EditorMode(GameMode):
                 self.journal.run_requests[Standard](self.ed)
         elif line == "scrub end":
             self._scrub_end()
+        elif line.startswith("took "):
+            var ms = Float64(String(line[byte = 5 :]))
+            if ms >= 0 and ms < 1e5:
+                self.panel_ms = ms
         elif line.startswith("scrub "):
             self._scrub(Int(String(line[byte = 6 :])))
         else:
@@ -2563,6 +2582,8 @@ struct EditorMode(GameMode):
             var part = fixed(self.seg_mean(i))
             if part != fixed(0):
                 times += ("　" if times.byte_length() > 0 else "") + seg_label(i) + " " + part
+        if fixed(self.panel_ms) != fixed(0):
+            times += ("　" if times.byte_length() > 0 else "") + "面板 " + fixed(self.panel_ms)
         var out = '{"times":' + json_text(times + " ms" if times.byte_length() > 0 else times) + ',"count":' + String(self.heat.count) + ',"groups":['
         var physics = self.physics_ms()
         var first = True

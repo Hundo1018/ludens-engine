@@ -48,6 +48,20 @@ export const TOUCHED = (list) => `(() => { let rested = 0, goes = false;
   ${list}.addEventListener('scrollend', () => { goes = false; rested = performance.now(); });
   addEventListener('pointerdown', (e) => { window.still = !goes && e.timeStamp > rested; }, true); })()`;
 
+/** Page script: which paths of `paths` (selectors) run under a card (`cards`, a selector) that they do not join: a list. */
+export const UNDER = (paths, cards) => `(() => {
+  const seen = (e) => e.getClientRects().length > 0, boxes = [...document.querySelectorAll('${cards}')].filter(seen).map((e) => e.getBoundingClientRect()), out = [];
+  for (const path of [...document.querySelectorAll('${paths}')].filter(seen)) for (const d of (path.getAttribute('d') ?? '').split(/(?=M)/).filter(Boolean)) {
+    const one = document.createElementNS('http://www.w3.org/2000/svg', 'path'), m = path.getScreenCTM();
+    one.setAttribute('d', d);
+    const all = one.getTotalLength(), spots = Array.from({ length: 101 }, (_, i) => { const p = one.getPointAtLength(all * i / 100); return [p.x * m.a + m.e, p.y * m.d + m.f]; });
+    const hit = boxes.map((r, i) => (spots.some(([x, y]) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1 && y < r.bottom - 1) ? i : -1)).filter((i) => i >= 0);
+    const ends = [spots[0], spots[100]].map(([x, y]) => boxes.findIndex((r) => x > r.left - 9 && x < r.right + 9 && y > r.top - 1 && y < r.bottom + 1));
+    if (all > 40 && hit.some((i) => !ends.includes(i))) out.push(d.slice(0, 60) + ' under card ' + hit);
+  }
+  return out;
+})()`;
+
 export const FITS = `(() => {
   const seen = (e) => e.getClientRects().length > 0 && e.checkVisibility({ visibilityProperty: true }), box = (e) => e.getBoundingClientRect(), out = [], root = [...document.querySelectorAll('.page')].find(seen);
   if (!root) return ['no page is up'];

@@ -10,8 +10,8 @@ rolled as ludens-core `LootTable.roll` rolls, from a fixed seed. A view: nothing
   how many runs took how many kills: BINS counts from 0 to `span`, the last one what is past it.
 
 `DropPage.seq_json` is `drops`, one run drop by drop: the rows near those in view (`RowWindow`), DROP_COLUMNS drops in each:
-`[number of the first, [entry, 1 for the one that is waited for], ...]`; `start` goes up with every run that is opened; `long`: a name
-of the table is too long for four in a row."""
+`[number of the first, [entry, 1 for the one that is waited for], ...]`; `start` goes up with every run that is opened; `widest`: how
+wide the longest name of the table is, in ems."""
 from editor.json_out import json_bool, json_text
 from editor.lists import RowWindow
 from editor.table_edit import TableView, entry_name, percent
@@ -22,7 +22,6 @@ comptime SIM_SEED = 1  # the same table gives the same numbers on every device
 comptime SIM_FRAME_DRAWS = 100000  # draws per frame (about 9 ms native with asserts): a long simulation runs over frames instead of stopping the page
 comptime BINS = 24
 comptime DROP_COLUMNS = 4
-comptime LONG_NAME = 4.8  # what fits beside a number of four digits in a quarter of the panel, in ems
 
 
 def _kills_text(n: Int) -> String:
@@ -54,7 +53,7 @@ struct DropPage(Movable):
     var seq: List[Int]  # the entries that one of its runs dropped
     var rows: RowWindow  # of those
     var opens: Int
-    var long: Bool
+    var widest: Float64
     var _key: String  # what `sim` was run on
 
     def __init__(out self):
@@ -63,7 +62,7 @@ struct DropPage(Movable):
         self.seq = List[Int]()
         self.rows = RowWindow()
         self.opens = 0
-        self.long = False
+        self.widest = 0.0
         self._key = String()
 
     def running(self) -> Bool:
@@ -99,9 +98,9 @@ struct DropPage(Movable):
         self.seq = loot_sequence(_weights(view, field)[0], SIM_SEED, self.sim.worst_run, self.sim.kills[self.sim.worst_run])
         self.rows.first = 0
         self.opens += 1
-        self.long = False
+        self.widest = 0.0
         for i in range(len(view.ids)):
-            self.long = self.long or _ems(entry_name(view, i)) > LONG_NAME
+            self.widest = max(self.widest, _ems(entry_name(view, i)))
         return True
 
     def sim_json(self, view: TableView, e: Int, field: Int) -> String:
@@ -131,7 +130,7 @@ struct DropPage(Movable):
         var n = len(self.seq)
         var count = (n + DROP_COLUMNS - 1) // DROP_COLUMNS
         var start = self.rows.start(count)
-        var out = "{" + self.rows.json(count) + ',"start":' + String(self.opens) + ',"long":' + json_bool(self.long) + ',"rows":['
+        var out = "{" + self.rows.json(count) + ',"start":' + String(self.opens) + ',"widest":' + String(Int(self.widest * 10.0 + 0.999) / 10) + ',"rows":['
         for i in range(start, min(start + self.rows.rows, count)):
             out += ("," if i > start else "") + "[" + String(i * DROP_COLUMNS + 1)
             for j in range(i * DROP_COLUMNS, min((i + 1) * DROP_COLUMNS, n)):

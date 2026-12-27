@@ -1,6 +1,6 @@
 // 資料表: the open tables, one of them as a grid, one of its cells, and 模擬掉落 for that cell (sim.mjs). editor/table_page.mojo says what the module gives for it and
 // what a press does; a press names the entry and the field, so nothing here depends on where they are in the list.
-import { controls } from "./controls.mjs";
+import { controls, fitTitle } from "./controls.mjs";
 import { mountRows, textRow } from "./rows.mjs";
 import { mountDrops, mountSim } from "./sim.mjs";
 
@@ -77,7 +77,7 @@ export function mountTable(root, ui) {
   const edit = make("div", "edit", one);
   const minus = icon(button(edit, "sq", "", () => value("-")), "minus", "減少");
   let of = ""; // the cell that is typed in: leaving the page ends that too
-  const typed = textField(make("div", "", edit), "值", (words) => ui.ask(`press table_text ${of} ${words}`) && table.warn);
+  const typed = textField(make("div", "", edit), "值", (words) => ui.ask(`press table_text ${of} ${words}`) && table.warn, () => ui.line("press table_quiet"));
   typed.el.addEventListener("focus", () => { of = own(); });
   const plus = icon(button(edit, "sq", "", () => value("+")), "add", "增加");
   const grid = make("div", "grid", one), acts = make("div", "acts", one), choices = new Map();
@@ -176,12 +176,13 @@ export function mountTable(root, ui) {
     setText(name, table.title);
     setText(note, table.note);
     head.classList.toggle("noted", !!table.note);
+    fitTitle(ui, name, table.title, page.title[2] * ui.px, !table.note);
     note.classList.toggle("calm", !table.warn);
     for (const [view, els] of Object.entries(views)) for (const el of els) hide(el, view !== table.view);
     if (table.view === "list") showList(playing, back || other);
     else if (table.view === "grid") showGrid(page, back || other);
     else if (table.view === "cell") showCell(playing, back || other);
     else if (table.view === "sim") rolls.show(table.sim, back || other);
-    else drops.show(table.drops, back || other);
+    else drops.show(table.drops, (page.rect[2] * ui.px) / ui.dp, back || other);
   };
 }
