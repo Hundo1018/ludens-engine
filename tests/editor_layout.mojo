@@ -657,7 +657,7 @@ def chrome_module(mut c: Check) raises:
     c.ok(r.mode.pop == Popup.body and r.mode.menu_body == box, "long press on a body standing on the ground: its menu (the ground behind it is row 4)")
     c.ok(r.mode.layout.strip.w > 0, "a menu is open: the strip stays")
     _press(r, "menu_copy")
-    c.ok(r.mode.clipboard == box and r.mode.pop == Popup.closed, "複製: the clipboard holds the box")
+    c.ok(r.mode.clipboard == [box] and r.mode.pop == Popup.closed, "複製: the clipboard holds the box")
     g = ground_pixel(r)
     r.press(g[0], g[1], 700)
     c.ok(r.mode.pop == Popup.body and r.mode.menu_body == hs[0], "long press on the ground: the ground's menu")
@@ -3324,7 +3324,7 @@ def key_module(mut c: Check) raises:
     _ = r.mode.line("select " + String(hs[4]))
     r.frames(1)
     r.key("KeyC", ctrl=True)
-    c.ok(r.mode.clipboard == hs[4], "Ctrl+C: the first selected body is copied")
+    c.ok(r.mode.clipboard == [hs[4]], "Ctrl+C: the first selected body is copied")
     r.key("KeyV", ctrl=True)
     c.ok(len(r.mode.ed.world.bodies()) == n0 + 1, "Ctrl+V: one copy in the middle of the scene")
     r.key("KeyZ", ctrl=True)
@@ -3573,7 +3573,7 @@ def input_module(mut c: Check) raises:
     # a menu of the scene has no 貼上 while playing
     var g = Run()
     g.frames(2)
-    g.mode.clipboard = hs[4]
+    g.mode.clipboard = [hs[4]]
     _press(g, "play")
     g.mode.menu_body = hs[4]
     g.mode.open_menu(Popup.body, 300, 200, 5)
@@ -3657,6 +3657,72 @@ def input_module(mut c: Check) raises:
     c.ok(not a.mode.panel_open, "Esc in the list: shut")
 
 
+def copy_module(mut c: Check) raises:
+    print("module, 複製 and 貼上 of a selection:")
+    var r = Run()
+    r.frames(2)
+    # a tower of 3 and a box apart, away from the rest; its top is what the finger is on
+    for l in ["add_box 3 0.5 5 0.5 0.5 0.5 1", "add_box 3 1.5 5 0.5 0.5 0.5 1", "add_sphere 3 2.5 5 0.5 1", "add_box 5 0.5 5 0.5 0.5 0.5 1"]:
+        c.ok(r.mode.line(String(l)), String(l))
+    var all = r.mode.ed.world.bodies()
+    var t = List[Int64]()
+    for i in range(len(all) - 4, len(all)):
+        t.append(all[i])
+    var n = len(all)
+    _ = r.mode.line("select_many " + String(t[0]) + " " + String(t[1]) + " " + String(t[2]))
+    r.frames(1)
+    r.mode.menu_body = t[2]
+    r.mode.open_menu(Popup.body, 300, 200, 5)
+    c.ok(has(r.mode.menu().json(r.mode.popup), "複製（3）") and has(r.mode.menu().json(r.mode.popup), "刪除（3）"), "a body of a selection of 3: 複製（3） and 刪除（3）")
+    _press(r, "menu_copy")
+    c.ok(r.mode.clipboard == [t[2], t[0], t[1]], "複製: all three, the one under the finger first")
+    r.mode.menu_body = t[3]
+    r.mode.open_menu(Popup.body, 300, 200, 5)
+    var said = r.mode.menu().json(r.mode.popup)
+    c.ok(not has(said, "複製（") and not has(said, "刪除（") and has(said, "貼上（3）"), "a body outside the selection: 複製 and 刪除 of that one, 貼上（3）")
+    r.mode.close_popup()
+    var e = empty_pixel(r)
+    r.press(e[0], e[1], 700)
+    c.ok(r.mode.pop == Popup.space and has(r.mode.menu().json(r.mode.popup), "貼上（3）"), "empty space: 貼上（3）")
+    var order = len(r.mode.ed.order)
+    _press(r, "menu_paste")
+    var made = r.mode.ed.selection.copy()
+    c.ok(len(r.mode.ed.world.bodies()) == n + 3 and len(made) == 3 and len(r.mode.ed.order) == order + 1, "貼上: three copies, selected, one undo step")
+    var top = body_record(r.mode.ed.world, made[0]).pos
+    var foot = body_record(r.mode.ed.world, made[1]).pos
+    var mid = body_record(r.mode.ed.world, made[2]).pos
+    c.ok(abs(Float64(top[1]) - 2.5) < 0.006 and abs(Float64(foot[1]) - 0.5) < 0.006 and abs(Float64(mid[1]) - 1.5) < 0.006 and abs(Float64(top[0] - foot[0])) < 1e-4, "the tower stands on the ground, not its top (" + String(foot[1]) + ")")
+    _ = r.mode.line("undo")
+    # some of them, then all, gone since
+    _ = r.mode.line("delete_body " + String(t[2]))
+    r.frames(1)
+    r.press(e[0], e[1], 700)
+    c.ok(has(r.mode.menu().json(r.mode.popup), "貼上（2）"), "one of them deleted: 貼上（2）")
+    _press(r, "menu_paste")
+    c.ok(len(r.mode.ed.world.bodies()) == n + 1, "and the two that are left are copied")
+    _ = r.mode.line("undo")
+    _ = r.mode.line("delete_body " + String(t[0]) + " " + String(t[1]))
+    r.frames(1)
+    r.press(e[0], e[1], 700)
+    c.ok(r.mode.menu().find("menu_paste") is None, "all of them deleted: 貼上 is off")
+    r.mode.close_popup()
+    # the keys, and more bodies than one line of the journal holds
+    for i in range(700):
+        _ = r.mode.line("add_box " + String(i % 30) + " 0.5 " + String(20 + i // 30) + " 0.3 0.3 0.3 1")
+    all = r.mode.ed.world.bodies()
+    r.mode.request_selection(all)
+    r.frames(2)
+    r.key("KeyC", ctrl=True)
+    var text = scene_hash(r.mode.ed)
+    r.key("KeyV", ctrl=True)
+    var longest = 0
+    for l in r.mode.journal.lines:
+        longest = max(longest, l.byte_length())
+    c.ok(len(r.mode.ed.world.bodies()) == 2 * len(all) and len(r.mode.ed.selection) == len(all) and longest <= 4096, "Ctrl+C, Ctrl+V of all " + String(len(all)) + " bodies: all copied (longest line " + String(longest) + " bytes)")
+    r.key("KeyZ", ctrl=True)
+    c.ok(scene_hash(r.mode.ed) == text, "one Ctrl+Z: the scene as before")
+
+
 def main() raises:
     var c = Check()
     layouts(c)
@@ -3674,6 +3740,7 @@ def main() raises:
     draft_module(c)
     key_module(c)
     names_module(c)
+    copy_module(c)
     input_module(c)
     assets_module(c)
     material_module(c)

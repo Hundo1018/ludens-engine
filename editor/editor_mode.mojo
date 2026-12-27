@@ -32,7 +32,7 @@ desktop keys) come in later steps and only call `ed.request(line)`:
   更多; the status chip; 暫停, while playing), the asset strip at the right edge (方塊, 球, 膠囊, 平台,
   柱子; 匯入 comes with step 6): a tap on an asset takes the brush with it and a tap in the scene places one where the
   finger's ray meets the first pickable body or the ground (`add_box` / `add_sphere` / `add_capsule`), a second tap on
-  the asset goes back to select; a long press on a body opens the nearest one's menu (複製, 貼上 as `duplicate_body`, 刪除,
+  the asset goes back to select; a long press on a body opens the nearest one's menu (複製, 貼上 as `duplicate_body`, 刪除, which act on the whole selection when the body is in it,
   and 重疊的 N 個 when the ray passes through more: the list near to far), on empty space 貼上 and 放 <asset>; 更多 hides the strip and mirrors the screen for the left
   hand (`A2Layout.mirror`).
 - Step 4: 框選 is a tool: a one-finger drag in the scene draws a box and selects every pickable body whose center is
@@ -63,7 +63,7 @@ from editor.bars import ASSET_IMPORT, Bar, BarKind, Press, Tone, asset_id, asset
 from editor.asset_view import AssetPage, angle_line, defaults_line, tris_line
 from editor.assets import STATUS_OK
 from editor.gizmo import Gizmo, GizmoKind
-from editor.builtin import body_field
+from editor.builtin import body_field, lowest
 from editor.scene_text import SceneField, scene_asset_rows
 from editor.shelf import asset_kind, check_asset_path, import_extensions
 from editor.command import Standard
@@ -321,6 +321,11 @@ def asset_line(i: Int, x: Float64, y: Float64, z: Float64) -> String:
     return "add_box " + at + " 0.5 0.5 0.5 1"
 
 
+def _count(n: Int) -> String:
+    """How many bodies a row of a menu acts on, when that is not one."""
+    return "（" + String(n) + "）" if n > 1 else String()
+
+
 def _refusal(name: String, what: String, why: String) -> String:
     """The notice for a picked file that was not taken: another kind of file or a damaged one, else what its reader said."""
     for t in ["too short", "checksum", "magic", "truncated", "not a ludens draft", "not a readable draft"]:
@@ -460,7 +465,7 @@ struct EditorMode(GameMode):
     var menu_rows: Int  # how many it has room for
     var menu_x: Float32  # where the long press was (paste and place go there)
     var menu_y: Float32
-    var clipboard: Int64  # the body 複製 took, -1 none
+    var clipboard: List[Int64]  # the bodies 複製 took: first the one under the finger, which 貼上 puts at the finger
     var asset: Int  # the strip's asset the brush places
     var strip_hidden: Bool
     var mirror: Bool  # left-hand mode
@@ -579,7 +584,7 @@ struct EditorMode(GameMode):
         self.menu_rows = 0
         self.menu_x = 0
         self.menu_y = 0
-        self.clipboard = -1
+        self.clipboard = List[Int64]()
         self.asset = 0
         self.strip_hidden = False
         self.mirror = False
@@ -801,7 +806,7 @@ struct EditorMode(GameMode):
             elif sc == EditorAction.copy_bodies:
                 for h in self.ed.selection:
                     if self.ed.world.is_alive(h):
-                        self.clipboard = h
+                        self.copy_bodies(h)
                         self._log_click("key copy " + String(h))
                         break
             elif sc == EditorAction.paste:
@@ -928,19 +933,53 @@ struct EditorMode(GameMode):
         self.ed.request(asset_line(i, Float64(p[0]), Float64(p[1]) + asset_half_height(i), Float64(p[2])))
         self._log_click("place " + asset_label(i))
 
+    def acts_on(self, h: Int64) -> Int:
+        """How many bodies 複製 and 刪除 of the menu of body `h` act on: the whole selection when it is in it, else that body."""
+        return len(self.ed.selection) if self.ed.is_selected(h) else 1
+
+    def copy_bodies(mut self, h: Int64):
+        """複製 on body `h`: it, and the rest of the selection when it is in it."""
+        self.clipboard = [h]
+        if self.acts_on(h) > 1:
+            for other in self.ed.selection:
+                if other != h:
+                    self.clipboard.append(other)
+
+    def clipped(self) -> List[Int64]:
+        """The bodies of the clipboard that are still there."""
+        var out = List[Int64]()
+        for h in self.clipboard:
+            if self.ed.world.is_alive(h):
+                out.append(h)
+        return out^
+
     def paste(mut self, x: Float32, y: Float32) raises:
-        """Request a copy of the clipboard's body standing where window pixel (x, y) lands."""
-        if self.clipboard < 0 or not self.ed.world.is_alive(self.clipboard):
+        """Request copies of the clipboard's bodies: the first above window pixel (x, y), the others beside it as they are
+        beside each other, the lowest of them standing where the pixel lands."""
+        var hs = self.clipped()
+        if len(hs) == 0:
             return
         var at = self.place_point(x, y)
         if not at[0]:
             return
-        var rec = body_record(self.ed.world, self.clipboard)
+        var rec = body_record(self.ed.world, hs[0])
         var up = rec.size[0] if rec.kind == .sphere else (rec.size[0] + rec.size[1] if rec.kind == .capsule else rec.size[1])
+        if len(hs) > 1:
+            var low = lowest(rec)
+            for h in hs:
+                low = min(low, lowest(body_record(self.ed.world, h)))
+            up = rec.pos[1] - low
         var p = at[1]
-        self.ed.request("duplicate_body " + String(self.clipboard) + " " + fixed(Float64(p[0])) + " " +
-                        fixed(Float64(p[1] + up)) + " " + fixed(Float64(p[2])))
-        self._log_click("paste " + String(self.clipboard))
+        var says = ("duplicate_body " + String(hs[0]) + " " + fixed(Float64(p[0])) + " " +
+                    fixed(Float64(p[1] + up)) + " " + fixed(Float64(p[2])))
+        var rest = String()
+        for i in range(1, len(hs)):
+            rest += " " + String(hs[i])
+        if says.byte_length() + rest.byte_length() > LINE_MAX:
+            self.request_selection(hs)
+            rest = " selection"
+        self.ed.request(says + rest)
+        self._log_click("paste " + String(hs[0]))
 
     def close_popup(mut self):
         self.popup = Rect(0, 0, 0, 0)
@@ -2405,18 +2444,17 @@ struct EditorMode(GameMode):
     def menu(self) raises -> Menu:
         """What is in the open menu; nothing while none is."""
         var idle = not self.ed.playing
-        var can_paste = self.clipboard >= 0 and self.ed.world.is_alive(self.clipboard)
+        var clips = len(self.clipped()) if self.pop == Popup.body or self.pop == Popup.space else 0
+        var paste = "貼上" + _count(clips)
         match self.pop:
             case .closed:
                 return Menu(String())
             case .body:
                 var m = Menu(body_label(self.ed, self.menu_body), True)
                 m.group()
-                m.add("menu_copy", "複製", "dup")
-                m.add("menu_paste", "貼上", "paste", idle and can_paste)
-                var many = String()  # what acts on the whole selection says how many that is
-                if self.ed.is_selected(self.menu_body) and len(self.ed.selection) > 1:
-                    many = "（" + String(len(self.ed.selection)) + "）"
+                var many = _count(self.acts_on(self.menu_body))  # what acts on the whole selection says how many that is
+                m.add("menu_copy", "複製" + many, "dup")
+                m.add("menu_paste", paste, "paste", idle and clips > 0)
                 m.add("menu_delete", "刪除" + many, "delete", idle)
                 if len(self.popup_hits) >= 2:
                     m.add("menu_hits", "同位置物件（" + String(len(self.popup_hits)) + "）", "through")
@@ -2434,7 +2472,7 @@ struct EditorMode(GameMode):
             case .space:
                 var m = Menu("場景")
                 m.group()
-                m.add("menu_paste", "貼上", "paste", idle and can_paste)
+                m.add("menu_paste", paste, "paste", idle and clips > 0)
                 m.add("menu_place", "放" + asset_label(self.asset), "add", idle)
                 m.add("menu_play", "從這裡試玩", "play", idle and self.place_point(self.menu_x, self.menu_y)[0])
                 return m^
@@ -2521,7 +2559,7 @@ struct EditorMode(GameMode):
             return
         self._log_click("menu " + it.label)
         if id == "menu_copy":
-            self.clipboard = self.menu_body
+            self.copy_bodies(self.menu_body)
         elif id == "menu_paste":
             self.paste(self.menu_x, self.menu_y)
         elif id == "menu_group":
@@ -2533,8 +2571,7 @@ struct EditorMode(GameMode):
         elif id == "menu_ungroup":
             self.ed.request("ungroup " + String(self.menu_body))
         elif id == "menu_delete":
-            var all = self.ed.is_selected(self.menu_body) and len(self.ed.selection) > 1
-            self.ed.request("delete_body " + ("selection" if all else String(self.menu_body)))
+            self.ed.request("delete_body " + ("selection" if self.acts_on(self.menu_body) > 1 else String(self.menu_body)))
         elif id == "menu_play":
             if kind == Popup.body and self.ed.world.is_alive(self.menu_body):
                 self.play_from(body_record(self.ed.world, self.menu_body).pos)
@@ -3208,7 +3245,7 @@ struct EditorMode(GameMode):
         for i in range(FILTER_COUNT):
             out += ("," if i > 0 else "") + String(self.filter[i].code())
         out += String('],"box":') + ("true" if self.box_on else "false")
-        out += String(',"clipboard":') + String(self.clipboard) + String(',"pop":') + String(self.pop.code()) + String(',"menu":[')
+        out += String(',"clipboard":') + String(self.clipboard[0] if len(self.clipboard) > 0 else -1) + String(',"clipped":') + String(len(self.clipboard)) + String(',"pop":') + String(self.pop.code()) + String(',"menu":[')
         try:
             var first = True
             for g in self.menu().items:

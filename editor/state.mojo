@@ -701,6 +701,10 @@ struct Editor(Movable):
         """Call right after adding body `h` inside a transaction."""
         self.log.created(self.world, h)
 
+    def created_joint(mut self, slot: Int) raises:
+        """Call right after adding the joint in slot `slot` inside a transaction."""
+        self.log.created_joint(self.world, slot)
+
     def commit(mut self) raises:
         self.log.commit(self.world)
         if self.log.depth == 0 and self.log.steps() > self.steps_at_begin:
