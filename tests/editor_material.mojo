@@ -60,6 +60,74 @@ def reload(text: String) raises -> Editor:
     return ed^
 
 
+def _step(x: Int) -> Int:
+    return (x * 1103515245 + 12345) % 2147483648
+
+
+def copies(mut c: Check) raises:
+    """Copies of bodies that have a material, between undo and redo (#501)."""
+    var ed = demo()
+    var h = String(ed.world.bodies()[1])
+    var texts: List[String] = [scene_text_of(ed)]
+    for l in ["material_new brick uv", "body_material brick " + h, "duplicate_body " + h + " 5 5 5", "duplicate_body " + h + " 6 5 5"]:
+        line(ed, String(l))
+        texts.append(scene_text_of(ed))
+    var wrong = 0
+    for i in range(4):
+        line(ed, "undo")
+        wrong += 1 if scene_text_of(ed) != texts[3 - i] else 0
+    c.ok(wrong == 0, "four undone: each text as it was")
+    for i in range(4):
+        line(ed, "redo")
+        wrong += 1 if scene_text_of(ed) != texts[i + 1] else 0
+    c.ok(wrong == 0, "four redone: the copies have the material again (" + String(wrong) + " wrong)")
+    line(ed, "undo")
+    line(ed, "add_box 0 9 0 1 1 1 1")
+    var last = ed.world.bodies()[len(ed.world.bodies()) - 1]
+    c.ok(not ed.materials.uses.get(last), "a new body after an undone copy has no material")
+
+    ed = demo()
+    var past: List[String] = [scene_text_of(ed)]  # the text after each step that can be undone, and what can be redone
+    var future = List[String]()
+    var x = 77
+    var said = String()
+    var redone = 0
+    for i in range(3000):
+        x = _step(x)
+        var did = (x >> 8) % 10
+        x = _step(x)
+        var hs = ed.world.bodies()
+        var of = String(hs[(x >> 8) % len(hs)])
+        x = _step(x)
+        var name = "m" + String((x >> 8) % 4)
+        var says = String("undo")
+        if did >= 3 and did < 6:
+            says = "redo"
+        elif did == 6:
+            says = "duplicate_body " + of + " 1 2 3" if len(hs) < 40 else "delete_body " + of
+        elif did == 7:
+            says = "material_new " + name + " pbr " + of
+        elif did == 8:
+            says = "body_material " + name + " " + of
+        elif did == 9:
+            says = "material_delete " + name if i % 3 == 0 else ("delete_body " + of if len(hs) > 4 else "add_box 0 9 0 1 1 1 1")
+        if refused(ed, says) != "":
+            continue
+        var text = scene_text_of(ed)
+        if says == "undo":
+            future.append(past.pop())
+        elif says == "redo":
+            past.append(future.pop())
+            redone += 1
+        else:
+            past.append(text)
+            future = List[String]()
+        if text != past[len(past) - 1]:
+            said = "step " + String(i) + ", " + says
+            break
+    c.ok(said == "" and redone > 300, "3000 random lines, " + String(redone) + " redone: undo and redo give the text back: " + said)
+
+
 def main() raises:
     var c = Check()
     var ed = demo()
@@ -234,6 +302,7 @@ def main() raises:
     line(big, "deselect")
     e_empty = refused(big, "body_material crowd selection")
     c.ok(len(big.materials.uses) == 600 and "no body" in e_empty, "`selection` names the selected bodies (300 more); an empty selection is refused")
+    copies(c)
     print("editor_material:", c.passed, "passed,", c.failed, "failed")
     if c.failed > 0:
         raise Error("editor_material failed")
