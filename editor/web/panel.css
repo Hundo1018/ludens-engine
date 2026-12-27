@@ -73,7 +73,7 @@
 .menu button { display: flex; align-items: center; gap: calc(8 * var(--dp)); width: 100%; height: calc(56 * var(--dp)); padding: 0 calc(12 * var(--dp)); text-align: left; white-space: nowrap; }
 .menu button svg { width: calc(20 * var(--dp)); height: calc(20 * var(--dp)); }
 .menu button span { flex: 1; min-width: 0; container-type: inline-size; }
-.menu button b { font-weight: inherit; display: block; overflow: hidden; text-overflow: ellipsis; font-size: min(15 * var(--t), max(15 * var(--dp), 100cqw / var(--w, 1))); } /* one with a long name is cut off, not made too small to read */
+.menu button b { font-weight: inherit; display: block; overflow: hidden; text-overflow: ellipsis; font-size: min(15 * var(--t), max(12 * var(--dp), 100cqw / var(--w, 1))); } /* one with a long name is cut off, not made too small to read */
 .menu .on { background-color: #3a3d44; font-weight: 700; color: #fff; }
 .menu .columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 calc(8 * var(--dp)); }
 .menu .columns > div { padding: 0 calc(4 * var(--dp)); }
