@@ -35,6 +35,7 @@ MUTATIONS = {
     "axis-sign": ("game/data/demo.actions", "bind move.y -pad:a1", "bind move.y pad:a1", NATIVE, "stick up moves backward"),
     "profile-restore": ("app/profile.mojo", "self.problems = len(actions.load_profile(text))", "self.problems = 0", E2E, "the app never applies the saved profile"),
     "profile-save": ("app/main.mojo", "        _ = a[].profile.save(a[].controls.actions.profile())\n        return 0", "        return 0", E2E, "the app never saves the profile"),
+    "press-offset": ("app/controls.mojo", "self.press_dx[k] = input.mouse_dx", "self.press_dx[k] = 0.0", INPUT_PATH, "a tap far from the last one turns the camera"),
     "axis-event": ("app/controls.mojo", "f.axes[d * MAX_AXES + a] = input.get_axis(Int32(d), Int32(a))", "f.axes[d * MAX_AXES + a] = 0.0", INPUT_PATH, "axes never reach the map"),
 }
 

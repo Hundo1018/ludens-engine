@@ -13,7 +13,7 @@ import { withViewRefs } from "./view_refs.mjs";
 import { record } from "./record.js";
 import { ACTION, BUTTONS, EV, keyCode } from "./keys.js";
 import { explain, type Explained } from "./unsupported.js";
-import { PadInput, VPAD_DEVICE, padButtonKey, type Sink } from "./pad.js";
+import { LookDrag, PadInput, VPAD_DEVICE, padButtonKey, type Sink } from "./pad.js";
 import type { PadLayout } from "./vpad.js";
 import { mountVirtualPad } from "./vpad_view.js";
 import type { AppExports } from "./exports";
@@ -394,18 +394,14 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
   });
   addEventListener("keyup", (e) => { const k = keyCode(e.code); if (k >= 0) send(EV.KEY, k, ACTION.UP, mods(e), 0, 0, inputMs(e.timeStamp)); });
 
-  // Touch and gamepad camera turns are a drag of a virtual cursor with the left button held: what the game already reads.
-  // The virtual cursor starts where the real pointer last was, so taking over from the mouse adds no jump.
-  let vx = 0, vy = 0, turning = false;
+  const drag = new LookDrag(
+    (x, y) => send(EV.CURSOR_POS, 0, 0, 0, x, y, inputMs()),
+    (down, x, y) => send(EV.MOUSE_BUTTON, 0, down ? ACTION.DOWN : ACTION.UP, 0, x, y, inputMs()));
   const sink: Sink = {
     key: (code, down) => send(EV.KEY, code, down ? ACTION.DOWN : ACTION.UP, 0, 0, 0, inputMs()),
     axis: (device, axis, value) => send(EV.AXIS, axis, device, 0, value, 0, inputMs()), // key = axis index, action = device
-    look: (dx, dy) => {
-      if (!turning) { turning = true; send(EV.MOUSE_BUTTON, 0, ACTION.DOWN, 0, vx, vy, inputMs()); }
-      vx += dx; vy += dy;
-      send(EV.CURSOR_POS, 0, 0, 0, vx, vy, inputMs());
-    },
-    lookEnd: () => { if (turning) { turning = false; send(EV.MOUSE_BUTTON, 0, ACTION.UP, 0, vx, vy, inputMs()); } },
+    look: (dx, dy) => drag.look(dx, dy),
+    lookEnd: () => drag.end(),
   };
   const logged = (what: string) => { stats.padLog.push(what); if (stats.padLog.length > 64) stats.padLog.shift(); };
   const touch = touchSend ? { release: () => {} } : mountVirtualPad(canvas, DEFAULT_PAD, {
@@ -417,11 +413,10 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
     tap: (clientX, clientY) => {
       logged("tap");
       const r = canvas.getBoundingClientRect();
-      vx = ((clientX - r.left) * canvas.width) / (r.width || canvas.width);
-      vy = ((clientY - r.top) * canvas.height) / (r.height || canvas.height);
-      send(EV.CURSOR_POS, 0, 0, 0, vx, vy, inputMs());
-      send(EV.MOUSE_BUTTON, 0, ACTION.DOWN, 0, vx, vy, inputMs());
-      setTimeout(() => send(EV.MOUSE_BUTTON, 0, ACTION.UP, 0, vx, vy, inputMs()), 50);
+      const x = ((clientX - r.left) * canvas.width) / (r.width || canvas.width), y = ((clientY - r.top) * canvas.height) / (r.height || canvas.height);
+      drag.place(x, y);
+      send(EV.MOUSE_BUTTON, 0, ACTION.DOWN, 0, x, y, inputMs());
+      setTimeout(() => send(EV.MOUSE_BUTTON, 0, ACTION.UP, 0, drag.x, drag.y, inputMs()), 50);
     },
   }, location.search.includes("touch"));
   const pads = new Map<number, PadInput>();
@@ -443,8 +438,8 @@ function attachInput(canvas: HTMLCanvasElement, send: (kind: number, key: number
   }
   const moved = (e: PointerEvent) => {
     if (isTouch(e)) return; // the virtual pad (or the raw-touch listeners above) has it
-    vx = cx(e); vy = cy(e);
-    send(EV.CURSOR_POS, 0, 0, mods(e), vx, vy, inputMs(e.timeStamp));
+    drag.x = cx(e); drag.y = cy(e);
+    send(EV.CURSOR_POS, 0, 0, mods(e), drag.x, drag.y, inputMs(e.timeStamp));
   };
   canvas.addEventListener("pointermove", moved);
   canvas.addEventListener("pointerleave", moved); // where it went (a panel the page draws, another window), or what it left stays lit

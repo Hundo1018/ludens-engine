@@ -179,12 +179,13 @@ static void send(int kind, int key, int action, int mods, float x, float y) {
 }
 
 /* Camera turns from the on-screen pad and the right stick: a drag of a virtual cursor with the left button held, as
- * the web shell's sink in shell/web/app.ts. */
+ * the web shell's LookDrag in shell/web/pad.ts. */
 static float look_x, look_y;
 static int turning;
 
 static void look(float dx, float dy) {
-  if (!turning) turning = 1, send(EV_MOUSE_BUTTON, 0, DOWN, 0, look_x, look_y);
+  /* the cursor first: the app's first cursor event only places the pointer, and a phone has had none yet (#379) */
+  if (!turning) turning = 1, send(EV_CURSOR_POS, 0, 0, 0, look_x, look_y), send(EV_MOUSE_BUTTON, 0, DOWN, 0, look_x, look_y);
   look_x += dx, look_y += dy;
   send(EV_CURSOR_POS, 0, 0, 0, look_x, look_y);
 }

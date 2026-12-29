@@ -48,16 +48,20 @@ comptime ACTION_CANCEL: Int32 = 3  # a press the platform took away (pointercanc
 
 struct InputTimes(Movable):
     """When in the frame's window of input each key and mouse button first went down, in ms (-1 = not this frame, or the
-    shell sent no time). `app_input_at` records them; the frame copies them into its `InputFrame` and clears them where the
-    key edges end."""
+    shell sent no time), and how far the pointer had moved in the frame when a button went down. `app_input` and
+    `app_input_at` record them; the frame copies them into its `InputFrame` and clears them where the key edges end."""
     var key_ms: List[Float64]
     var mouse_ms: List[Float64]
     var mouse_cancel: List[Bool]  # per mouse button: its release this frame was a cancel
+    var press_dx: List[Float64]  # per mouse button: the pointer's movement in this frame before its first press
+    var press_dy: List[Float64]
 
     def __init__(out self):
         self.key_ms = List[Float64](length=MAX_KEYS, fill=-1.0)
         self.mouse_ms = List[Float64](length=MAX_MOUSE, fill=-1.0)
         self.mouse_cancel = List[Bool](length=MAX_MOUSE, fill=False)
+        self.press_dx = List[Float64](length=MAX_MOUSE, fill=0.0)
+        self.press_dy = List[Float64](length=MAX_MOUSE, fill=0.0)
 
     def record(mut self, kind: Int32, key: Int32, action: Int32, t_ms: Float64) -> Int32:
         """Note the event's time and a cancel; returns the action to give InputState (a cancel is an up there). A press keeps
@@ -75,6 +79,17 @@ struct InputTimes(Movable):
             self.mouse_ms[k] = t_ms
         return action
 
+    def note_press(mut self, input: InputState, kind: Int32, key: Int32, action: Int32):
+        """Before `input` takes the event: a button that goes down, not held at any earlier time of this frame, starts its
+        drag here, so what the pointer moved in the frame up to now (a tap far from the last one) is not the drag's."""
+        var k = Int(key)
+        if kind != EV_MOUSE_BUTTON or action != ACTION_DOWN or k < 0 or k >= MAX_MOUSE:
+            return
+        if input.is_mouse_button_pressed(key) or input.is_mouse_button_just_pressed(key) or input.is_mouse_button_just_released(key):
+            return
+        self.press_dx[k] = input.mouse_dx
+        self.press_dy[k] = input.mouse_dy
+
     def earliest_ms(self) -> Float64:
         """The time of the frame's first press of any key or button, -1 when none came with a time."""
         var best = -1.0
@@ -91,6 +106,8 @@ struct InputTimes(Movable):
             f.edge_ms[k] = self.key_ms[k]
         for b in range(MAX_MOUSE):
             f.mouse_edge_ms[b] = self.mouse_ms[b]
+            f.mouse_press_dx[b] = self.press_dx[b]
+            f.mouse_press_dy[b] = self.press_dy[b]
 
     def clear(mut self):
         for k in range(MAX_KEYS):
@@ -98,6 +115,8 @@ struct InputTimes(Movable):
         for b in range(MAX_MOUSE):
             self.mouse_ms[b] = -1.0
             self.mouse_cancel[b] = False
+            self.press_dx[b] = 0.0
+            self.press_dy[b] = 0.0
 
 
 def pointer_state(input: InputState, width: Float64, height: Float64, times: InputTimes) -> PointerState:

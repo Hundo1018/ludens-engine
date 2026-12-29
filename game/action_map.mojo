@@ -418,8 +418,10 @@ struct InputFrame(Copyable, Movable):
     var mouse_down: List[Bool]
     var mouse_edge: List[Bool]
     var axes: List[Float64]  # AXIS_DEVICES * MAX_AXES
-    var mouse_dx: Float64
+    var mouse_dx: Float64  # the pointer's movement this frame; its first event ever places it and moves nothing (InputState)
     var mouse_dy: Float64
+    var mouse_press_dx: List[Float64]  # per button that went down this frame: the part of mouse_dx from before the press
+    var mouse_press_dy: List[Float64]
     var edge_ms: List[Float64]  # per key code: ms into the frame's window of its first press, -1 = none or no time sent
     var mouse_edge_ms: List[Float64]
     var dt_ms: Float64  # the frame's length: hold and double-press timers and input buffers advance by it
@@ -432,6 +434,8 @@ struct InputFrame(Copyable, Movable):
         self.axes = List[Float64](length=AXIS_DEVICES * MAX_AXES, fill=0.0)
         self.mouse_dx = 0.0
         self.mouse_dy = 0.0
+        self.mouse_press_dx = List[Float64](length=MAX_MOUSE, fill=0.0)
+        self.mouse_press_dy = List[Float64](length=MAX_MOUSE, fill=0.0)
         self.edge_ms = List[Float64](length=MAX_KEYS, fill=-1.0)
         self.mouse_edge_ms = List[Float64](length=MAX_MOUSE, fill=-1.0)
         self.dt_ms = FRAME_MS_DEFAULT
@@ -647,7 +651,6 @@ def shape_stick(x: Float64, y: Float64, deadzone: Float64, curve: Float64) -> Tu
 
 struct ActionMap(Copyable, Movable):
     var actions: List[Action]
-    var primed: Bool  # the first pointer event reports a move from (0, 0); it is not a camera turn
     var key_labels: List[String]  # layout labels: "KeyW=Z" pairs a shell can fill from the keyboard layout map
     var _prev_axis_down: List[Bool]  # per action: the last frame's held state, for axis-bound buttons
     var contexts: List[InputContext]  # declared contexts; without `context` rows one implicit context ""
@@ -655,7 +658,6 @@ struct ActionMap(Copyable, Movable):
 
     def __init__(out self):
         self.actions = List[Action]()
-        self.primed = False
         self.key_labels = List[String]()
         self._prev_axis_down = List[Bool]()
         self.contexts = List[InputContext]()
@@ -914,21 +916,22 @@ struct ActionMap(Copyable, Movable):
                 self.actions[i].pressed = False
                 self.actions[i].released = False
             else:
-                var drag = False
+                var drag = -1  # the held button that drags: one held since an earlier frame before one pressed in this one
                 for s in range(len(self.actions[i].bindings)):
                     var b = self.actions[i].bindings[s].b
-                    if b.device == .mouse and b.analog and f.mouse_down[b.code]:
-                        drag = True
-                if self.primed and drag and self.active(i):
+                    if b.device == .mouse and b.analog and f.mouse_down[b.code] and (drag < 0 or not f.mouse_edge[b.code]):
+                        drag = b.code
+                if drag >= 0 and self.active(i):
+                    # what the pointer moved before the press (a tap far from the last one) is not part of the drag
+                    var mx = f.mouse_dx - f.mouse_press_dx[drag]
+                    var my = f.mouse_dy - f.mouse_press_dy[drag]
                     var sx = -self.actions[i].sensitivity if self.actions[i].invert_x else self.actions[i].sensitivity
                     var sy = -self.actions[i].sensitivity if self.actions[i].invert_y else self.actions[i].sensitivity
-                    self.actions[i].x = f.mouse_dx * sx if sx != 1.0 else f.mouse_dx
-                    self.actions[i].y = f.mouse_dy * sy if sy != 1.0 else f.mouse_dy
+                    self.actions[i].x = mx * sx if sx != 1.0 else mx
+                    self.actions[i].y = my * sy if sy != 1.0 else my
                 else:
                     self.actions[i].x = 0.0
                     self.actions[i].y = 0.0
-        if f.mouse_dx != 0.0 or f.mouse_dy != 0.0:
-            self.primed = True
 
     def _step_button(mut self, i: Int, held: Bool, raw_pressed: Bool, at: Float64, dt_ms: Float64):
         """The trigger of button action `i`, from its sources' held state and press edge this frame."""
