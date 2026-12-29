@@ -38,8 +38,80 @@ def frame(mut ctl: Controls, mut input: InputState) -> Intent:
     return i
 
 
+struct Shell(Movable):
+    """A fresh app's input as `app_input` and `App.frame` handle it: every event through `InputTimes` into `InputState`."""
+    var input: InputState
+    var times: InputTimes
+    var ctl: Controls
+
+    def __init__(out self) raises:
+        self.input = InputState()
+        self.times = InputTimes()
+        self.ctl = Controls()
+
+    def send(mut self, kind: Int32, action: Int32, x: Float64, y: Float64):
+        """A left button or cursor event."""
+        self.times.note_press(self.input, kind, 0, action)
+        var act = self.times.record(kind, 0, action, -1.0)
+        self.input.process_event(MojoInputEvent(kind, 0, act, 0, x, y))
+
+    def frame(mut self) raises -> Intent:
+        var f = read_frame(self.input)
+        self.times.apply(f)
+        var i = self.ctl.poll(f)
+        self.input.begin_frame()
+        self.times.clear()
+        return i
+
+
+def test_first_look(mut c: Check) raises:
+    """#379: the first look drag of a touch screen, in the event order of the shells' virtual cursor (shell/web/pad.ts
+    `LookDrag`, `look` in shell/native/w2c_android.c): the cursor where it is, the press, then the moves."""
+    var s = Shell()
+    var sum = 0.0
+    var first = 0.0
+    s.send(CURSOR, 0, 0.0, 0.0)
+    s.send(BUTTON, DOWN, 0.0, 0.0)
+    for k in range(1, 6):
+        s.send(CURSOR, 0, 30.0 * Float64(k), 0.0)
+        var i = s.frame()
+        if k == 1:
+            first = Float64(i.look_dx)
+        sum += Float64(i.look_dx)
+    c.ok(first == 30.0 and sum == 150.0, "the first drag, 5 moves of 30 px in 5 frames: 30 in the first, 150 in all (got " + String(first) + ", " + String(sum) + ")")
+    s.send(BUTTON, UP, 150.0, 0.0)
+    _ = s.frame()
+
+    # a tap far from where the drag ended (app.ts `tap`): the cursor jumps there before the press, that is not a drag
+    s.send(CURSOR, 0, 700.0, 400.0)
+    s.send(BUTTON, DOWN, 700.0, 400.0)
+    var t = s.frame()
+    c.ok(t.look_dx == 0 and t.look_dy == 0, "a tap elsewhere does not turn the camera (got " + String(t.look_dx) + ", " + String(t.look_dy) + ")")
+    s.send(CURSOR, 0, 704.0, 397.0)
+    t = s.frame()
+    c.ok(t.look_dx == 4 and t.look_dy == -3, "moving on with the button held does")
+    s.send(BUTTON, UP, 704.0, 397.0)
+    _ = s.frame()
+
+    # everything in one slow frame: motion before the press is not the drag's, motion after it is
+    s.send(CURSOR, 0, 804.0, 397.0)
+    s.send(BUTTON, DOWN, 804.0, 397.0)
+    s.send(CURSOR, 0, 809.0, 390.0)
+    s.send(CURSOR, 0, 810.0, 380.0)
+    t = s.frame()
+    c.ok(t.look_dx == 6 and t.look_dy == -17, "100 px to a point, press, 6 px on, in one frame: the turn is 6 (got " + String(t.look_dx) + ")")
+    # let go and pressed again inside one frame: the button counts as held from the first press
+    s.send(CURSOR, 0, 812.0, 380.0)
+    s.send(BUTTON, UP, 812.0, 380.0)
+    s.send(BUTTON, DOWN, 812.0, 380.0)
+    s.send(CURSOR, 0, 815.0, 380.0)
+    t = s.frame()
+    c.ok(t.look_dx == 5, "a drag lifted and pressed again within a frame keeps all its motion (got " + String(t.look_dx) + ")")
+
+
 def main() raises:
     var c = Check()
+    test_first_look(c)
     var input = InputState()
     var ctl = Controls()
 

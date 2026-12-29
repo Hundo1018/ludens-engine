@@ -150,7 +150,7 @@ def main() raises:
     var lk = InputFrame()
     lk.mouse_down[0] = True
     lk.mouse_dx = 1.0
-    m.update(lk)  # primes the pointer
+    m.update(lk)
     lk.mouse_dx = 3.0
     lk.mouse_dy = -2.0
     m.update(lk)

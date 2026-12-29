@@ -42,6 +42,25 @@ export function padLook(axes: readonly number[], dtMs: number): [number, number]
   return [dead(axes[2] ?? 0) * k, dead(axes[3] ?? 0) * k];
 }
 
+/** Camera turns from touch and the right stick, as the events of a mouse drag: a virtual cursor with the left button held, what the
+ *  game already reads. The cursor starts where the real pointer last was, so taking over from the mouse adds no jump. */
+export class LookDrag {
+  x = 0;
+  y = 0;
+  private turning = false;
+  private cursor: (x: number, y: number) => void;
+  private button: (down: boolean, x: number, y: number) => void;
+  constructor(cursor: (x: number, y: number) => void, button: (down: boolean, x: number, y: number) => void) { this.cursor = cursor; this.button = button; }
+  /** The pointer is at (x, y): a mouse move or a tap. */
+  place(x: number, y: number) { this.x = x; this.y = y; this.cursor(x, y); }
+  look(dx: number, dy: number) {
+    // The cursor is sent before the press: the app's first cursor event only places the pointer, and a phone has had none before its first drag (#379).
+    if (!this.turning) { this.turning = true; this.cursor(this.x, this.y); this.button(true, this.x, this.y); }
+    this.place(this.x + dx, this.y + dy);
+  }
+  end() { if (this.turning) { this.turning = false; this.button(false, this.x, this.y); } }
+}
+
 /** One gamepad, polled once a frame. `device` is the gamepad's index; a gamepad past GAMEPADS is ignored. */
 export class PadInput {
   private keys = new HeldKeys();

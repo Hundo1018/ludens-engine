@@ -1,6 +1,6 @@
 // Gamepad mapping (shell/web/pad.ts) under node: buttons become key codes, axes become AXIS events, the right stick turns the camera.
 // usage: node --experimental-strip-types scripts/test_pad.mjs
-import { HeldKeys, PAD_BUTTON_BASE, PadInput, VPAD_DEVICE, padButtonKey, padButtons, padLook } from "../shell/web/pad.ts";
+import { HeldKeys, LookDrag, PAD_BUTTON_BASE, PadInput, VPAD_DEVICE, padButtonKey, padButtons, padLook } from "../shell/web/pad.ts";
 import { ACTION, BUTTONS, EV, keyCode } from "../shell/web/keys.ts";
 
 let passed = 0, failed = 0;
@@ -50,6 +50,19 @@ const hk = new HeldKeys();
 s = sink();
 hk.set(new Set([1, 2]), s); hk.set(new Set([2, 3]), s);
 ok(s.log.join(" ") === "+1 +2 -1 +3", "HeldKeys reports only the difference");
+
+// #379: a camera turn as a mouse drag. The cursor is placed before the press, so the first move is not the app's first cursor event.
+const drag = (log) => new LookDrag((x, y) => log.push(`c ${x},${y}`), (down, x, y) => log.push(`${down ? "down" : "up"} ${x},${y}`));
+let log = [];
+let d = drag(log);
+d.end(); d.look(30, 0); d.look(30, -5); d.end(); d.end();
+ok(log.join(" ") === "c 0,0 down 0,0 c 30,0 c 60,-5 up 60,-5", `the first drag with no pointer yet: placed, pressed, moved, let go once: ${log.join(" ")}`);
+log.length = 0;
+d.look(1, 1); d.end();
+ok(log.join(" ") === "c 60,-5 down 60,-5 c 61,-4 up 61,-4", `the next drag starts where the last one ended: ${log.join(" ")}`);
+log.length = 0;
+d.place(400, 300); d.look(-7, 0); d.end();
+ok(log.join(" ") === "c 400,300 c 400,300 down 400,300 c 393,300 up 393,300", `a drag after a tap or a mouse move starts at the pointer: ${log.join(" ")}`);
 
 console.log(`test_pad: ${passed} / ${passed + failed} checks`);
 process.exitCode = failed ? 1 : 0;  // not process.exit: node 24 can deadlock in it (scripts/node_app.mjs)

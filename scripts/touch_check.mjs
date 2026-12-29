@@ -108,11 +108,19 @@ const moved = await js(GRAB);
 await touch('touchEnd', []);
 // a drag on the canvas, above the stick zone and left of the buttons
 const lookFrom = [Math.round(L.vw * 0.62), Math.round(L.vh * 0.3)];
+const yaw = async () => JSON.parse(await js('JSON.stringify(window.game.state().yaw)'));
+const yaw0 = await yaw();
 await touch('touchStart', [lookFrom]);
 await touch('touchMove', [[lookFrom[0] - 40, lookFrom[1]]]);
+await sleep(300); // a frame of its own for each move
+const yaw1 = await yaw();
 await touch('touchMove', [[lookFrom[0] - 80, lookFrom[1] + 10]]);
+await sleep(300);
+const yaw2 = await yaw();
 await touch('touchEnd', []);
 await sleep(300);
+// #379: a phone has no cursor before its first drag; both moves are 40 px, so both turn the camera by the same angle
+need(yaw1 - yaw0 > 0.01 && Math.abs((yaw2 - yaw1) - (yaw1 - yaw0)) < 1e-4, `the page's first look drag turns from its first move: ${(yaw1 - yaw0).toFixed(4)} then ${(yaw2 - yaw1).toFixed(4)} rad for 40 px each`);
 await touch('touchStart', [mid(L.pause)]);
 await sleep(80);
 await touch('touchEnd', []);

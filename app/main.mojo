@@ -1546,6 +1546,7 @@ def app_input(
 ) abi("C"):
     """A DOM event, already translated to the GLFW codes InputState uses."""
     var a = _app(app)
+    a[].input_times.note_press(a[].input, kind, key, action)
     var act = a[].input_times.record(kind, key, action, -1.0)  # a cancel (ACTION_CANCEL) is an up for InputState
     a[].input.process_event(MojoInputEvent(kind, key, act, mods, x, y))
 
@@ -1558,6 +1559,7 @@ def app_input_at(
     `event.timeStamp` minus the time of the frame before). A press keeps the time of its first down in the frame
     (`GameInput.press_ms`, docs/input.md)."""
     var a = _app(app)
+    a[].input_times.note_press(a[].input, kind, key, action)
     var act = a[].input_times.record(kind, key, action, t_ms)
     a[].input.process_event(MojoInputEvent(kind, key, act, mods, x, y))
 

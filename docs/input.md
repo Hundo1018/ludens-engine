@@ -211,7 +211,10 @@ the same inputs and frame lengths give the same states (`tests/input_triggers.mo
 them it keeps its state, so a trigger resting near one value does not flicker. Without them both are 0.5 and the test is `> 0.5` as before.
 They are attributes of the action, not of a `bind` row, so a rebind keeps them.
 
-`invert_x`, `invert_y` and `sensitivity` scale a `look` action's pixels.
+`invert_x`, `invert_y` and `sensitivity` scale a `look` action's pixels. A drag counts what the pointer moved while its button was
+held: the first event of a pointer only places it (`InputState`), and what it moved in the frame before the press (a tap far from the
+last one) is left out (`InputFrame.mouse_press_dx`). A shell that turns the camera with a virtual cursor sends the cursor's place before
+the press, so the first drag on a touch screen loses nothing (`LookDrag` in `shell/web/pad.ts`, #379).
 
 The player overrides `trigger`, `invert_x`, `invert_y` and `sensitivity` with `ActionMap.set_option(action, option, value)`, where
 `toggle on` is `trigger toggle` and `toggle off` the map's own (hold-to-toggle for accessibility). The profile carries them as rows after

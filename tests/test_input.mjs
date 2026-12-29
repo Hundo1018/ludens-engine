@@ -7,7 +7,8 @@ const [wasm, hostMjs, wgpuDir, maDir] = process.argv.slice(2);
 const { bootApp } = await import(new URL("../scripts/node_app.mjs", import.meta.url));
 const { memoryStorage } = await import(new URL("../shell/web/os_host.mjs", import.meta.url));
 const { createGameHook } = await import(new URL("../shell/web/game_hook.mjs", import.meta.url));
-const { keyCode } = await import(new URL("../shell/web/keys.ts", import.meta.url));
+const { ACTION, EV, keyCode } = await import(new URL("../shell/web/keys.ts", import.meta.url));
+const { LookDrag } = await import(new URL("../shell/web/pad.ts", import.meta.url));
 let passed = 0, failed = 0;
 const check = (cond, label) => { cond ? passed++ : failed++; console.log(`  [${cond ? "PASS" : "FAIL"}] ${label}`); };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -40,6 +41,26 @@ const moved = async (game, hold, n = 30) => { // the ball's displacement after n
 let game = await boot();
 await run(game, 3);
 check(game.prompt("jump", "keyboard") === "Space" && game.prompt("jump", "gamepad") === "A" && game.prompt("move.up", "keyboard") === "W", "prompt(): Space, A and W by default");
+
+// #379: the first look drag of an app that has seen no cursor (a phone), as shell/web/app.ts sends it: 150 px in five frames
+{
+  const input = (kind, action, x, y) => game.rt.call("app_input", game.app, kind, 0, action, 0, x, y);
+  const drag = new LookDrag((x, y) => input(EV.CURSOR_POS, 0, x, y), (down, x, y) => input(EV.MOUSE_BUTTON, down ? ACTION.DOWN : ACTION.UP, x, y));
+  const turn = async () => { // the yaw (a float32 in the game) after each of the five frames, from where it was
+    const y0 = game.state().yaw, out = [];
+    for (let k = 0; k < 5; k++) { drag.look(30, 0); await run(game, 1); out.push(game.state().yaw - y0); }
+    drag.end(); await run(game, 1);
+    return out;
+  };
+  const first = await turn(), second = await turn();
+  const show = (v) => v.map((n) => n.toFixed(4)).join(" ");
+  check(first[0] !== 0 && first.every((v, k) => Math.abs(v - second[k]) < 1e-6 && Math.abs(v - first[0] * (k + 1)) < 1e-6), `the first look drag turns as much as the second, from its first frame: ${show(first)} / ${show(second)} rad`);
+  const y1 = game.state().yaw;
+  drag.place(620, 400); input(EV.MOUSE_BUTTON, ACTION.DOWN, 620, 400); await run(game, 1);
+  input(EV.MOUSE_BUTTON, ACTION.UP, 620, 400); await run(game, 1);
+  check(game.state().yaw === y1, `a tap 470 px from where the drag ended does not turn the camera (${(game.state().yaw - y1).toFixed(4)} rad)`);
+  game.configure(0, "bare");
+}
 check(game.prompt("jump", "mouse") === "", "prompt(): no mouse binding gives an empty string");
 
 // analog axes: the stick pushed 60 % right moves at (0.6 - 0.2) / 0.8 = 50 % of full speed; 15 % (inside the dead zone) does not move
