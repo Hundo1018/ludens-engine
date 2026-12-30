@@ -84,7 +84,7 @@ or commit them.
 | Lights, camera, picture | `docs/LIGHTS_CAMERA.md`, `docs/rendering-tier1.md` .. `docs/rendering-tier4.md`, `docs/STYLE_PIPELINES.md` | `app/render3d.mojo`, `app/post_fx.mojo` |
 | Enemies: pathfinding, behaviour trees, perception | core `nav/` and `ai/` rows of `docs/FEATURES.md` | core `nav/path.mojo`, `ai/bt.mojo`, `ai/perception.mojo` |
 | Data tables and live tuning | `docs/data-tables.md` | `game/table.mojo`, `game/tuning.mojo` |
-| Cutscene staging in dialogue: camera shots, animations, sounds, sequences, skipping | `docs/staging.md` | `game/staging.mojo` |
+| Cutscene staging in dialogue: camera shots, animations, sounds, sequences, rigid bodies, skipping | `docs/staging.md` | `game/staging.mojo` (`SceneRun`, `SceneWorld`) |
 | Console, cheats, photo mode | `docs/console.md` | `game/console.mojo`, `game/photo_camera.mojo` |
 | Voice-over per line, lip sync visemes, subtitles timed to the clip | `docs/voice.md` | `game/voice.mojo`, `scripts/vo_import.py` |
 | Accessibility | `docs/accessibility.md` | `game/access.mojo`, `game/captions.mojo` |
@@ -139,7 +139,7 @@ change that adds the feature.
 
 - Environment: `pixi run -e wasm <task>`; tasks are in `pixi.toml`, build and tests in `README.md`.
 - Native against wasm64 (decided 2026-12-12, ludens-core 17.105): simulation state (physics, game logic, the game loop,
-  event sheets, saves, replays, netcode, the world hash) stays bit for bit (`game-same`, `loop-same`, `sheet-same`,
+  event sheets, saves, replays, netcode, the world hash) stays bit for bit (`game-same`, `loop-same`, `sheet-same`, `staging-same`,
   `xfer-same`, `parity`, the world hash of `scripts/parity_hashes.py`). Presentation output (audio samples, font rasters,
   UI layout and scrolling, particles, sprite and skeleton records, the 2D camera view, terrain / decal / trail vertices,
   the PCM) is a `ui.testing.ParityStream` compared bit for bit or within `scripts/parity_tol.py`'s tolerance (rel 1e-5;
