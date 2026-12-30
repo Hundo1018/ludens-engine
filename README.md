@@ -635,6 +635,12 @@ page. Measured: `editor_table` 34 checks (600 entries x 14 fields parse in 17–
 1500 taps on the page then every step undone. Not done: formulas, editing list elements (a list cell shows its count), reordering rows,
 renaming an id, deleting several rows at once, a table the scene's assets reference.
 
+Live tuning of tables in the editor (#119; `editor/table_words.mojo`, docs [data-tables.md](docs/data-tables.md) "Live tuning"): an event
+sheet line takes a number from a table cell (`when tick_mod $waves.first.every`), and a cell set while the game plays counts from the next
+frame on; 停止 puts the table back and offers the change. `editor_live_table` checks that a table edited live, exported and opened again plays
+to the same world hash as a play that began with the edited file, that 12 seeks and a bug report give the same worlds, and that one change in
+a table of 600 x 14 takes at most 50 ms.
+
 Step 14b, the drop simulation (#10; `editor/table_sim.mojo`, docs [data-tables.md](docs/data-tables.md) "Drop simulation"): an
 integer cell's page has 顯示 % (the column shows each row's share of the column total) and 模擬掉落: the column is a loot table's
 weights, the cell's row the wanted drop, and 1000, 1 萬 or 10 萬 runs from seed 1 count the kills until it drops. The page shows the

@@ -272,13 +272,19 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     const text = async () => { await p.step(3); const w = await p.js(SHOWS); return `${(await page(p)).cell?.text}${w.length ? ` BUT ${w[0]}` : ''}`; }, seen = [];
     for (const what of ['table_value w005 damage +', 'undo', 'redo', 'table_reset w005 damage']) { await press(p, what); seen.push(await text()); }
     check('follow: 復原, 重做 and 重設 show in the open cell', seen.join() === '85,84,85,84', seen.join());
-    // off while playing, and looks it; the grid still works
+    // while playing a cell can be set, no row comes or goes; 停止 puts it back, 保留 brings it again
     await press(p, 'play'); await p.step(3);
     const off = await p.js(`[...document.querySelectorAll('.page.table :is(.edit button, .edit input, .bar .act:first-child)')].filter((e) => e.getClientRects().length).map((e) => e.disabled).join()`);
+    await press(p, 'table_value w005 damage +'); const live = [await text()];
+    await press(p, 'table_text w005 damage 3'); live.push(await text());
     const n = lines(await p.state()).length;
-    for (const what of ['table_value w005 damage +', 'table_text w005 damage 3', 'table_done', 'table_sort weight', 'table_cell w009 kind', 'table_value w009 kind sword', 'table_done']) await press(p, what);
-    check('follow: while playing no value can be changed, and sorting works', off === 'true,true,true,true' && lines(await p.state()).length === n && (await page(p)).fields.some(([f, , way]) => f === 'weight' && way), `${off}; ${lines(await p.state()).slice(n)}`);
-    await press(p, 'stop');
+    for (const what of ['table_done', 'table_sort weight']) await press(p, what);
+    check('follow: while playing a value can be changed, and sorting works', off === 'false,false,false,true' && live.join() === '85,3' && lines(await p.state()).length === n && (await page(p)).fields.some(([f, , way]) => f === 'weight' && way), `${off}; ${lines(await p.state()).slice(n)}`);
+    await p.step(4); await press(p, 'stop'); await p.step(4); // over the grid, which leaves no scene to put the menu in
+    const offers = await p.js(`[...document.querySelectorAll('button')].filter((e) => e.getClientRects().length && /^保留/.test(e.textContent.trim())).map((e) => e.textContent.trim()).join()`);
+    await press(p, 'menu_keep'); await press(p, 'table_cell w005 damage'); const keeps = await text();
+    await press(p, 'undo'); const undone = await text(); await press(p, 'table_done');
+    check('follow: 停止 offers the changed cell, 保留 sets it, 復原 takes it back', offers === '保留 1 個改動' && keeps === '3' && undone === '84', `${offers}; ${keeps}; ${undone}`);
     // a finger that is down on a row of a page that goes away, and one that scrolls
     const at = await find(p, `all('.row')[1].children[1]`);
     await p.touch('touchStart', [at]);

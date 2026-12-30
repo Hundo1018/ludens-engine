@@ -5,6 +5,7 @@
 | where | what | jump | fix |
 |---|---|---|---|
 | the event sheet | a word `@<i>` naming a body the scene does not have (`@-1`: the body was deleted; a delete rewrites the other words, #451) | the sheet line | `sheet_delete <line>` |
+| the event sheet | a word `$<table>.<entry>.<field>` whose cell has no number (table not open, entry deleted, not a number), or a number its line does not take | the sheet line | none |
 | the dialogue | a section with no way to the end, a line whose choices can all be closed (error); a condition on a flag nothing sets (warning) | the dialogue line | none |
 | the node graph | each problem of its registered type (`editor.ext` `problems`) | the graph page | none |
 | a data table | each cell `ludens check` refuses, each message that names no cell | the cell's page | none |
@@ -21,10 +22,12 @@ from editor.command import StandardGraphs
 from editor.graph_view import problem_words
 from editor.reasons import import_reason, reason_or
 from editor.scene_text import scene_asset_rows, sheet_with_handles
+from editor.table_words import cell_number, cell_word, line_code, sheet_with_cells
 from editor.state import Editor, sheet_lines
 from editor.table_edit import TableView
 from game.dialogue_check import Issue, check_dialogue
 from game.dialogue_text import parse as parse_dialogue
+from game.eventsheet import Sheet
 from gameplay.flow import Flags
 
 
@@ -109,6 +112,40 @@ def _sheet_issues(ed: Editor, mut out: List[SceneIssue]):
             s.fix_label = "刪除"
             out.append(s^)
             break
+
+
+def _cell_issues(ed: Editor, mut out: List[SceneIssue]):
+    """The sheet's words for table cells: each must be a number, and one its line takes."""
+    if "$" not in ed.sheet_text:
+        return
+    var views = ed.cell_views(ed.sheet_text)
+    var lines = sheet_lines(ed.sheet_text)
+    var bad = False
+    for i in range(len(lines)):
+        for w in line_code(lines[i]).split():
+            guard case .some(at) = cell_word(String(w)) else:
+                continue
+            try:
+                _ = cell_number(views, at)
+            except e:
+                var why = "沒有開資料表 " + at[0]
+                for t in ed.tables:
+                    if t.name == at[0]:
+                        why = at[0] + "." + at[1] + "." + at[2] + " " + reason_or(String(e), "不是數字")
+                        if ed.shelf.blob_index(t.table_sha) < 0 or ed.shelf.blob_index(t.schema_sha) < 0:
+                            why = "資料表 " + at[0] + " 沒有載入"
+                out.append(SceneIssue.at(Severity.error, IssueTarget.sheet(i), "事件表第 " + String(i + 1) + " 行：" + why, String(e)))
+                bad = True
+                break
+    if bad:
+        return
+    try:  # every cell is a number: does its line take it (`tick_mod` 0, 2.5 where a whole number goes)
+        _ = Sheet.parse(sheet_with_cells(sheet_with_handles(ed.sheet_text, ed.world.bodies(), True), views))
+    except e:
+        var msg = String(e)
+        for i in range(len(lines)):
+            if msg.startswith("line " + String(i + 1) + ":"):
+                out.append(SceneIssue.at(Severity.error, IssueTarget.sheet(i), "事件表第 " + String(i + 1) + " 行：" + reason_or(msg, "數字不能用在這裡"), msg))
 
 
 def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
@@ -245,6 +282,7 @@ def scene_issues(ed: Editor, views: List[TableView]) raises -> List[SceneIssue]:
     parsed (`table_views`); the editor passes the ones it keeps so a table is not parsed twice."""
     var all = List[SceneIssue]()
     _sheet_issues(ed, all)
+    _cell_issues(ed, all)
     _dialogue_issues(ed, all)
     _graph_issues(ed, all)
     _table_issues(ed, views, all)
