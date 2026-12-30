@@ -134,6 +134,14 @@ need(await until(`document.querySelector('.bug-at h2')?.textContent === '第 ${r
 await sleep(700);
 need(await js('window.game.hash()') === held, 'it stands there');
 await shot('opened');
+// nothing takes away the panel that lets the game run on: F10, another file; a hidden tab leaves the frame as it is
+await tap('F10');
+await js(`window.__good = window.__file; window.__file = btoa('not a report, but long enough to read'); 0`);
+await js(drop);
+need(await until(`document.querySelector('.bug-at .told')?.textContent === '無法開啟這個檔案'`) && await js(`!!${named('繼續')} && !document.querySelector('dialog') && window.game.hash() === '${held}'`), 'F10 and a bad file leave the opened report');
+await js(`window.game.suspend(1); window.game.resume(5000); 0`);
+await sleep(300);
+need(await js('window.game.hash()') === held, 'a hidden tab leaves its frame');
 await click(named('繼續'));
 need(await until(`window.game.hash() !== '${held}'`) && await js(`!document.querySelector('.bug-at')`), 'and runs on with 繼續');
 
@@ -151,6 +159,34 @@ await sleep(200);
 need(await js(`document.querySelectorAll('dialog').length`) === 1, 'F10 again: still one panel');
 await tap('Escape');
 need(await until(`!document.querySelector('dialog') && !window.game.bugHold()`), 'Escape closes it and the game runs on');
+
+need(await js(`document.activeElement !== document.querySelector('.bug-ask')`), 'the button does not keep the focus (Enter is the game\'s)');
+// a note survives a cancel and a wrong file
+await click(named('回報問題'));
+await until(`document.querySelector('dialog')?.open`);
+await send('Input.insertText', { text: 'typed once' });
+await js(`(() => { const d = new DataTransfer(); d.items.add(new File(['nothing at all in here'], 'b.ludensbug')); const i = document.querySelector('dialog input'); i.files = d.files; i.dispatchEvent(new Event('change')); })()`);
+need(await until(`document.querySelector('dialog .told')`) && await js(`document.querySelector('dialog textarea').value`) === 'typed once', 'a wrong file: said in the panel, the note stays');
+await shot('wrong_file');
+await tap('Escape');
+await until(`!document.querySelector('dialog')`);
+await click(named('回報問題'));
+need(await until(`document.querySelector('dialog textarea')?.value === 'typed once'`), 'a cancelled note is there in the next panel');
+await click(named('取消'));
+
+// a trap: the frame loop is dead, the report is still written, at once, and opens before the frame
+await js(`window.game.console('crash')`);
+need(await until('window.shell.error'), 'the game trapped');
+await click(named('回報問題'));
+await until(`document.querySelector('dialog')?.open`);
+await click(named('儲存'));
+need(await until('window.shell.bug.last', 1000), 'its report is saved within a second');
+const broke = await js('btoa(String.fromCharCode(...window.shell.bug.last.bytes))');
+await open('report&lang=zh-TW');
+await js(`window.__file = ${JSON.stringify(broke)}; 0`);
+await js(drop);
+need(await until(`/^下一格出錯：/.test(document.querySelector('.bug-at .bad')?.textContent ?? '')`), 'and opens before the failed frame');
+await shot('trap');
 
 // a phone, both ways round
 await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

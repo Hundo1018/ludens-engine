@@ -3,7 +3,8 @@
 `BugRecorder` runs beside any `GameMode` a `FrameLoop` steps. Before each frame's step the host calls
 `before_frame(game, loop, input, dt, commands)`: it keeps the whole `GameInput` the game is about to get, the frame's time
 and the console lines run since the frame before; going to the background and coming back are such lines too
-(`suspended`, `resumed`), since `on_suspend` / `on_resume` change a game between frames. Every `snapshot_every` frames it also keeps `save_state()` and the
+(`suspended`, `resumed`), since `on_suspend` / `on_resume` change a game between frames. A console variable is no part of
+`save_state`, so the last value of each is kept however long ago it was typed (`vars_before` the last reset, `vars` since). Every `snapshot_every` frames it also keeps `save_state()` and the
 loop's clock (`LoopClock`), at the first frame where the loop is not paused and no press waits for a tick. Snapshots and
 frames that fall more than `window` frames behind are dropped (the black-box window); `window = 0` keeps the session. A
 game that cannot be saved (`save_version` 0) has no snapshots: its recording starts at `restart` and is kept whole.
@@ -11,7 +12,8 @@ game that cannot be saved (`save_version` 0) has no snapshots: its recording sta
 `report(game, ...)` makes a `BugReport`: the oldest snapshot, the frames from it to now, the game's hash now, and what the
 tester adds: a screenshot (PNG bytes from the host), settings, the last log lines and a note. `encode` / `decode_report`
 write and read it as one file. `reproduce(game, loop, report)` puts a fresh game at the report's frame and returns the
-hash, which equals `report.hash` when the run reproduced.
+hash, which equals `report.hash` when the run reproduced. When the game failed (`error`), the last frame is the one that
+failed and there is no hash: `reproduce` stops before it, and `last_frame` is its input.
 
 What reaches the game another way is not in the file, so a run that depends on it may not reproduce: file dialogs, store and
 ad results, typed text, a page panel's lines, the tuning panel, a save loaded by hand (`restart` after it), and the
@@ -22,7 +24,8 @@ File format (integers little-endian, `f64` as its bits, `str` and `bytes` a u32 
     magic u32 "LBUG" | format u16 = 2 | build_id str | seed u64 | scene str | start_frame i64 | end_frame i64 | hash u64
     | snapshot bytes | clock (acc i64, scale_num i64, scale_den i64, scale_rem i64, has_reset u8)
     | map_count u32 | maps (action_count u32 | (name str, kind u8, buffer_ms f64) * action_count) * map_count
-    | frame_count u32 | frames bytes | tail (as a frame's commands)
+    | frame_count u32 | frames bytes | tail, vars_before, vars (each as a frame's commands)
+    | error str
     | screenshot bytes | settings bytes | log str | note str | checksum u64
 
 A frame is a u16 of FR_* bits, dt f64, then the parts whose bit is set, in this order: map u32 (else the frame before's);
@@ -30,11 +33,11 @@ commands (count u32, then cheat u8 and the line str); intent (5 f64 and a flags 
 f64, flags u8); actions (count u32, then index u32, flags u8, x f64, y f64, press_ms f64, presses u32); audio (rate,
 played, latency i64, valid u8); touches (count u32, then id i64, phase u8, x f32, y f32, t_ms i64); touch_ms i64. Context,
 pointer position and audio are written when they change; the rest when it is not at rest. `checksum` is FNV-1a 64 over
-every byte before it. Format 1 (intents without frame times) is read as frames of 1/60 s.
+every byte before it. A format 1 file (intents without frame times) is refused, unless it holds no input.
 
 Standard library, game/mode.mojo, game/loop.mojo, game/game_input.mojo and platform/save_store.mojo."""
 from game.action_map import ActionKind
-from game.console import ConsoleLine, split_words
+from game.console import SPEC_COMMAND, ConsoleLine, split_words
 from game.game_input import ActionState, GameInput, PointerState
 from game.intent import Intent
 from game.loop import FrameLoop, LoopClock
@@ -226,7 +229,8 @@ def resumed(hidden_ms: Float64) -> ConsoleLine:
     return ConsoleLine(LINE_RESUME, args^, 0, False)
 
 
-def _run_line[M: GameMode](mut game: M, line: ConsoleLine) raises:
+def run_line[M: GameMode](mut game: M, line: ConsoleLine) raises:
+    """Do again what a recorded line did."""
     if line.name == LINE_SUSPEND or line.name == LINE_RESUME:
         if len(line.args) != 1:
             raise Error("bug report: `" + line.name + "` has no number")
@@ -429,6 +433,9 @@ struct BugReport(Copyable, Movable):
     var frame_count: Int
     var frames: List[UInt8]  # `FrameReader` reads them
     var tail: List[ConsoleLine]  # run after the last frame
+    var vars_before: List[ConsoleLine]  # console variables set before the reset
+    var vars: List[ConsoleLine]  # and between the reset and the snapshot
+    var error: String  # the last frame failed with this; "" = it did not
     var screenshot: List[UInt8]  # PNG from the host, may be empty
     var settings: List[UInt8]
     var log: String
@@ -448,6 +455,9 @@ struct BugReport(Copyable, Movable):
         self.frame_count = 0
         self.frames = List[UInt8]()
         self.tail = List[ConsoleLine]()
+        self.vars_before = List[ConsoleLine]()
+        self.vars = List[ConsoleLine]()
+        self.error = String()
         self.screenshot = List[UInt8]()
         self.settings = List[UInt8]()
         self.log = String()
@@ -477,6 +487,9 @@ struct BugReport(Copyable, Movable):
         put_uint(b, UInt64(self.frame_count), 4)
         _put_bytes(b, self.frames)
         _put_lines(b, self.tail)
+        _put_lines(b, self.vars_before)
+        _put_lines(b, self.vars)
+        _put_str(b, self.error)
         _put_bytes(b, self.screenshot)
         _put_bytes(b, self.settings)
         _put_str(b, self.log)
@@ -526,6 +539,11 @@ def decode_report(data: List[UInt8]) raises -> BugReport:
         out.frame_count = Int(r.u(4))
         out.frames = r.bytes()
         out.tail = _read_lines(r, out.end_frame)
+        out.vars_before = _read_lines(r, out.start_frame)
+        out.vars = _read_lines(r, out.start_frame)
+        out.error = r.str()
+        if out.error.byte_length() > 0 and out.frame_count == 0:
+            raise Error("bug report: a failure with no frame")
     out.screenshot = r.bytes()
     out.settings = r.bytes()
     out.log = r.str()
@@ -540,16 +558,37 @@ def decode_report(data: List[UInt8]) raises -> BugReport:
     return out^
 
 
+def _set_var(mut vars: List[ConsoleLine], line: ConsoleLine):
+    for i in range(len(vars)):
+        if vars[i].name == line.name:
+            _ = vars.pop(i)
+            break
+    vars.append(line.copy())
+
+
+def _keep_vars[M: GameMode](mut vars: List[ConsoleLine], game: M, lines: List[ConsoleLine]):
+    """The lines of `lines` that set a console variable take the place of the ones that set it before."""
+    if len(lines) == 0:
+        return
+    var specs = game.console_commands()
+    for line in lines:
+        for s in specs:
+            if s.name == line.name and s.kind != SPEC_COMMAND and len(line.args) > 0:
+                _set_var(vars, line)
+
+
 struct _Segment(Copyable, Movable):
     """A snapshot and the frames from it to the next one."""
     var start: Int
     var snapshot: List[UInt8]
     var clock: LoopClock
+    var vars: List[ConsoleLine]  # console variables set since the reset, by the snapshot
     var count: Int
     var data: List[UInt8]
 
-    def __init__(out self, start: Int, var snapshot: List[UInt8], clock: LoopClock):
+    def __init__(out self, start: Int, var snapshot: List[UInt8], clock: LoopClock, var vars: List[ConsoleLine]):
         self.start = start
+        self.vars = vars^
         self.snapshot = snapshot^
         self.clock = clock
         self.count = 0
@@ -563,6 +602,8 @@ struct BugRecorder(Movable):
     var scene: String
     var has_reset: Bool
     var frame: Int  # frames since the start or the last `restart`
+    var vars_before: List[ConsoleLine]  # the console variables set before the last reset, one line each
+    var vars: List[ConsoleLine]  # and since
     var _segments: List[_Segment]
     var _maps: List[List[_MapAction]]
     var _carry: _Carry
@@ -576,6 +617,8 @@ struct BugRecorder(Movable):
         self.scene = String()
         self.has_reset = False
         self.frame = 0
+        self.vars_before = List[ConsoleLine]()
+        self.vars = List[ConsoleLine]()
         self._segments = List[_Segment]()
         self._maps = List[List[_MapAction]]()
         self._carry = _Carry()
@@ -586,6 +629,9 @@ struct BugRecorder(Movable):
         self.scene = scene
         self.has_reset = has_reset
         self.frame = 0
+        for v in self.vars:
+            _set_var(self.vars_before, v)
+        self.vars.clear()
         self.jumped()
 
     def jumped(mut self):
@@ -619,10 +665,11 @@ struct BugRecorder(Movable):
         var saves = game.save_version() > 0
         var n = len(self._segments)
         var due = n == 0 or (saves and self.frame - self._segments[n - 1].start >= self.snapshot_every)
+        if n == 0 and not saves and self.frame == 0:
+            self._segments.append(_Segment(0, List[UInt8](), loop.loop_clock(), self.vars.copy()))
+        _keep_vars(self.vars, game, commands)
         if due and saves and loop.at_rest():
-            self._segments.append(_Segment(self.frame, game.save_state(), loop.loop_clock()))
-        elif n == 0 and not saves and self.frame == 0:
-            self._segments.append(_Segment(0, List[UInt8](), loop.loop_clock()))
+            self._segments.append(_Segment(self.frame, game.save_state(), loop.loop_clock(), self.vars.copy()))
         var k = len(self._segments) - 1
         if k >= 0:
             var map = self._map_index(input)
@@ -655,6 +702,20 @@ struct BugRecorder(Movable):
         tail: List[ConsoleLine] = List[ConsoleLine](),
     ) raises -> BugReport:
         """The report now: after the step of the last `before_frame` and the lines of `tail`, run since."""
+        var r = self._report(build_id, screenshot^, settings^, log, note)
+        r.hash = game.hash()
+        r.tail = tail.copy()
+        return r^
+
+    def report_failed(
+        self, error: String, build_id: String, var screenshot: List[UInt8], var settings: List[UInt8], log: String, note: String,
+    ) raises -> BugReport:
+        """The report when the step of the last `before_frame` failed, by a raise or a trap; the game may be gone."""
+        var r = self._report(build_id, screenshot^, settings^, log, note)
+        r.error = error if error.byte_length() > 0 else String("failed")
+        return r^
+
+    def _report(self, build_id: String, var screenshot: List[UInt8], var settings: List[UInt8], log: String, note: String) raises -> BugReport:
         if len(self._segments) == 0:
             raise Error("BugRecorder.report: nothing recorded")
         var r = BugReport()
@@ -664,7 +725,8 @@ struct BugRecorder(Movable):
         r.has_reset = self.has_reset
         r.start_frame = self._segments[0].start
         r.end_frame = self.frame
-        r.hash = game.hash()
+        r.vars_before = self.vars_before.copy()
+        r.vars = self._segments[0].vars.copy()
         r.snapshot = self._segments[0].snapshot.copy()
         r.clock = self._segments[0].clock
         r.maps = self._maps.copy()
@@ -673,7 +735,6 @@ struct BugRecorder(Movable):
             r.frame_count += s.count
             for b in s.data:
                 r.frames.append(b)
-        r.tail = tail.copy()
         r.screenshot = screenshot^
         r.settings = settings^
         r.log = log
@@ -684,20 +745,41 @@ struct BugRecorder(Movable):
 def reproduce[M: GameMode](mut game: M, mut loop: FrameLoop, report: BugReport) raises -> UInt64:
     """Put `game` (fresh from `M.create()`) and `loop` (a new one) at the report's frame: reset to its seed and scene, load the
     snapshot, run the frames. Returns the hash; equal to `report.hash` when the run reproduced."""
+    for v in report.vars_before:
+        run_line(game, v)
     if report.has_reset and not game.reset(report.seed, report.scene):
         raise Error("reproduce: the game has no scenes to reset to")
+    for v in report.vars:
+        run_line(game, v)
     if len(report.snapshot) > 0 and not game.load_state(report.snapshot):
         raise Error("reproduce: the game refused the snapshot")
     loop.set_loop_clock(report.clock)
     var frames = FrameReader(report)
-    while frames.left > 0:
+    while frames.left > (1 if report.error.byte_length() > 0 else 0):
         var in_snapshot = frames.at == report.start_frame and len(report.snapshot) > 0  # its lines ran before it was taken
         var f = frames.next()
         for c in f.commands:
             if in_snapshot:
                 break
-            _run_line(game, c)
+            run_line(game, c)
         _ = loop.advance_input(game, f.input, f.dt)
     for c in report.tail:
-        _run_line(game, c)
+        run_line(game, c)
     return game.hash()
+
+
+def last_frame(report: BugReport) raises -> BugFrame:
+    """The frame that failed, of a report with `error`: run its commands and step it to see the failure again."""
+    var frames = FrameReader(report)
+    while frames.left > 1:
+        _ = frames.next()
+    return frames.next()
+
+
+def vars_after[M: GameMode](game: M, report: BugReport) raises -> List[ConsoleLine]:
+    """The console variables set since the reset, as they stand at the end of the report."""
+    var vars = report.vars.copy()
+    var frames = FrameReader(report)
+    while frames.left > 0:
+        _keep_vars(vars, game, frames.next().commands)
+    return vars^

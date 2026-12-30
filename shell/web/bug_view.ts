@@ -30,21 +30,21 @@ body:has(>.bug-at) .bug-ask{display:none}
 
 const ZH = {
   ask: "回報問題", note: "發生了什麼事", save: "儲存", cancel: "取消", open: "開啟回報", go: "繼續",
-  at: (n: number) => `第 ${n} 格`, differs: "重播結果和回報不同", build: (a: string, b: string) => `版本不同：回報 ${a}，這裡 ${b}`,
+  at: (n: number) => `第 ${n} 格`, fails: (e: string) => `下一格出錯：${e}`, differs: "重播結果和回報不同", build: (a: string, b: string) => `版本不同：回報 ${a}，這裡 ${b}`,
   bad: "無法開啟這個檔案", none: "還沒有可以回報的畫面", saved: (f: string) => `已儲存 ${f}`,
 };
 const EN: typeof ZH = {
   ask: "Report", note: "What happened", save: "Save", cancel: "Cancel", open: "Open report", go: "Continue",
-  at: (n) => `Frame ${n}`, differs: "The replay differs from the report", build: (a, b) => `Different build: report ${a}, here ${b}`,
+  at: (n) => `Frame ${n}`, fails: (e) => `The next frame fails: ${e}`, differs: "The replay differs from the report", build: (a, b) => `Different build: report ${a}, here ${b}`,
   bad: "This file cannot be opened", none: "Nothing to report yet", saved: (f) => `Saved ${f}`,
 };
 
 export interface BugHook {
   bugRecord(window?: number, every?: number): void;
-  bugFreeze(): void;
+  bugFreeze(error?: string): void;
   bugShot(): Uint8Array | null;
   bugFinish(note: string): Uint8Array;
-  bugLoad(bytes: Uint8Array): { same: boolean; end: number; note: string; build: string; here: string; sameBuild: boolean; screenshot: Uint8Array };
+  bugLoad(bytes: Uint8Array): { same: boolean; end: number; note: string; build: string; here: string; sameBuild: boolean; error: string; screenshot: Uint8Array };
   bugHold(on?: boolean): boolean;
 }
 
@@ -55,7 +55,7 @@ export interface BugView {
   last: { name: string; bytes: Uint8Array } | null;
 }
 
-export function mountBugView(hook: BugHook, opts: { lang: string; window: number; release: () => void }): BugView {
+export function mountBugView(hook: BugHook, opts: { lang: string; window: number; error: () => string }): BugView {
   const t = /^zh/i.test(opts.lang) ? ZH : EN;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = "") => {
     const e = document.createElement(tag);
@@ -69,6 +69,8 @@ export function mountBugView(hook: BugHook, opts: { lang: string; window: number
 
   let gotShot: ((png: Uint8Array | null) => void) | null = null;
   let form: HTMLDialogElement | null = null, shown: HTMLElement | null = null;
+  let opened = false; // `shown` is an opened report: it has the only button that lets the game run on
+  let draft = ""; // a cancelled note, back in the next panel
   const ask = el("button", t.ask, "bug-ask");
   ask.addEventListener("click", () => want());
   document.body.append(ask);
@@ -83,6 +85,7 @@ export function mountBugView(hook: BugHook, opts: { lang: string; window: number
   };
   const panel = (...parts: (HTMLElement | string)[]) => { // the small one beside the game
     shown?.remove();
+    opened = false;
     shown = el("section", "", "bug bug-at");
     quiet(shown);
     shown.append(...parts);
@@ -92,17 +95,24 @@ export function mountBugView(hook: BugHook, opts: { lang: string; window: number
   const row = (...parts: HTMLElement[]) => { const r = el("div", "", "row"); r.append(...parts); return r; };
   const button = (text: string, run: () => void, cls = "") => { const b = el("button", text, cls); b.type = "button"; b.addEventListener("click", run); return b; };
   const say = (text: string, bad = false) => {
+    if (form || opened) { // beside what is open, not over it
+      const at = form ?? shown!;
+      at.querySelector(".told")?.remove();
+      const p = el("p", text, "told bad");
+      p.setAttribute("role", "status");
+      at.querySelector("h2")!.after(p);
+      return;
+    }
     const p = panel(el("p", text, bad ? "bad" : ""), row(button("OK", () => p.remove())));
     p.setAttribute("role", "status");
   };
 
   const want = () => {
-    if (form) return;
-    try { hook.bugFreeze(); } catch { say(t.none, true); return; }
+    if (form || opened) return;
+    try { hook.bugFreeze(opts.error()); } catch { say(t.none, true); return; }
     const held = hook.bugHold();
     hook.bugHold(true);
-    opts.release();
-    const shot = new Promise<Uint8Array | null>((r) => { gotShot = r; setTimeout(() => r(null), 5000); }); // no frame is drawn: no picture
+    const shot = new Promise<Uint8Array | null>((r) => { gotShot = r; setTimeout(() => r(null), opts.error() ? 0 : 5000); }); // no frame is drawn: no picture
     void write(shot, held);
   };
   const write = async (shot: Promise<Uint8Array | null>, held: boolean) => {
@@ -110,6 +120,7 @@ export function mountBugView(hook: BugHook, opts: { lang: string; window: number
     quiet(d);
     const note = el("textarea");
     note.placeholder = t.note;
+    note.value = draft;
     note.setAttribute("aria-label", t.note);
     const file = el("input");
     file.type = "file";
@@ -119,15 +130,18 @@ export function mountBugView(hook: BugHook, opts: { lang: string; window: number
     const gap = el("span", "", "gap");
     const title = el("h2", t.ask);
     d.append(title, note, row(pick, gap, button(t.cancel, () => d.close()), button(t.save, () => { void save(); }, "main")));
-    d.addEventListener("close", () => { d.remove(); form = null; if (!keep) hook.bugHold(held); });
-    let saving = false;
+    d.addEventListener("close", () => { draft = saved ? "" : note.value; d.remove(); form = null; ask.blur(); if (!keep) hook.bugHold(held); });
+    let saving = false, saved = false;
     let keep = false; // a report was opened: it holds the game itself
     file.addEventListener("change", async () => {
       const f = file.files?.[0];
       if (!f) return;
       const bytes = new Uint8Array(await f.arrayBuffer());
-      keep = view.open(bytes);
-      d.close();
+      file.value = "";
+      form = null; // the report's panel takes its place
+      keep = view.open(bytes, d);
+      form = d;
+      if (keep) d.close();
     });
     const save = async () => {
       if (saving) return;
@@ -143,6 +157,7 @@ export function mountBugView(hook: BugHook, opts: { lang: string; window: number
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       view.last = { name, bytes };
+      saved = true;
       d.close();
       say(t.saved(name));
     };
@@ -175,15 +190,16 @@ export function mountBugView(hook: BugHook, opts: { lang: string; window: number
       const png = gotShot && hook.bugShot();
       if (png) { gotShot!(png); gotShot = null; }
     },
-    open(bytes: Uint8Array): boolean {
-      opts.release();
+    open(bytes: Uint8Array, from: HTMLDialogElement | null = null): boolean {
       let r;
-      try { r = hook.bugLoad(bytes); } catch (e) { console.warn(String(e)); say(t.bad, true); return false; }
-      const parts: HTMLElement[] = [el("h2", t.at(r.end))];
+      try { r = hook.bugLoad(bytes); } catch (e) { console.warn(String(e)); form = from; say(t.bad, true); return false; }
+      const parts: HTMLElement[] = [el("h2", t.at(r.error ? r.end - 1 : r.end))];
+      if (r.error) parts.push(el("p", t.fails(r.error), "bad"));
       if (!r.same) parts.push(el("p", r.sameBuild ? t.differs : t.build(r.build, r.here), "bad"));
       if (r.screenshot.length) parts.push(picture(r.screenshot));
       if (r.note) parts.push(el("p", r.note));
-      const p = panel(...parts, row(button(t.go, () => { p.remove(); hook.bugHold(false); }, "main")));
+      const p = panel(...parts, row(button(t.go, () => { p.remove(); opened = false; hook.bugHold(false); }, "main")));
+      opened = true;
       return true;
     },
   };

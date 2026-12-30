@@ -717,7 +717,7 @@ async function main() {
   // ?report[=frames]: bug reports (#156, docs/playtest.md), the last `frames` frames kept (3600; 0 = the whole session)
   const bug = params.has("report") && (window as any).game
     ? mountBugView((window as any).game as BugHook, { lang: params.get("lang") ?? navigator.language,
-      window: params.get("report") ? Math.max(0, Math.floor(Number(params.get("report"))) || 0) : 3600, release: () => x.app_release_input(app) })
+      window: params.get("report") ? Math.max(0, Math.floor(Number(params.get("report"))) || 0) : 3600, error: () => stats.error ?? "" })
     : null;
   stats.bug = bug;
   let last = performance.now(), prevRaf = 0, refreshMs = 0;

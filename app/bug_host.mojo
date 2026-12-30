@@ -7,7 +7,7 @@ which may take a while. The host reads the next drawn frame back as the screensh
 is the frozen one). Loading replaces the game, so `AppOf.load_report` does it (app/main.mojo).
 
 Standard library, game/bug_report.mojo, game/console.mojo and platform/png.mojo."""
-from game.bug_report import BugRecorder, BugReport
+from game.bug_report import BugFrame, BugRecorder, BugReport
 from game.console import ConsoleLine
 from game.game_input import GameInput
 from game.loop import FrameLoop
@@ -25,6 +25,9 @@ struct BugHost(Movable):
     var shot_want: Bool
     var shot_capturing: Bool
     var held: Bool  # the game stands still: the tester writes the note, or a report was loaded
+    var loaded: Bool  # the game came from a report: it is not this player's, so nothing of it is autosaved
+    var next: Optional[BugFrame]  # the frame that failed, stepped when a loaded report runs on
+    var error: String  # the game's step raised
     var build_id: String
     var seed: UInt64  # the game's last reset
     var scene: String
@@ -40,6 +43,9 @@ struct BugHost(Movable):
         self.shot_want = False
         self.shot_capturing = False
         self.held = False
+        self.loaded = False
+        self.next = None
+        self.error = String()
         self.build_id = "unknown"
         self.seed = 0
         self.scene = String()
@@ -61,6 +67,9 @@ struct BugHost(Movable):
         self.scene = scene
         self.has_reset = True
         self.held = False
+        self.loaded = False
+        self.next = None
+        self.error = String()
         self._commands.clear()
         if self.rec:
             self.rec.value().restart(seed, scene)
@@ -87,14 +96,19 @@ struct BugHost(Movable):
             self.rec.value().before_frame(game, loop, input, frame_dt, self._commands)
             self._commands.clear()
 
-    def freeze[M: GameMode](mut self, game: M, settings: String) raises:
-        """Take the report as of this frame."""
+    def freeze[M: GameMode](mut self, game: Optional[M], settings: String, error: String) raises:
+        """Take the report as of this frame. With an `error`, or no `game` (a trap in its step loses it), the last recorded
+        frame is the one that failed."""
         if not self.rec:
             raise Error("bug report: recording is off")
         var log = String()
         for l in self._log:
             log += l + "\n"
-        self.frozen = self.rec.value().report(game, self.build_id, List[UInt8](), List[UInt8](settings.as_bytes()), log, String(), self._commands)
+        var failure = self.error if self.error.byte_length() > 0 else error
+        if failure.byte_length() > 0 or not game:
+            self.frozen = self.rec.value().report_failed(failure, self.build_id, List[UInt8](), List[UInt8](settings.as_bytes()), log, String())
+        else:
+            self.frozen = self.rec.value().report(game.value(), self.build_id, List[UInt8](), List[UInt8](settings.as_bytes()), log, String(), self._commands)
         self.shot.clear()
         self.shot_want = True
 

@@ -30,9 +30,9 @@
 //   photo(on)        enter / leave photo mode;  photoSet(name, v)  focus, fstop, exposure, bloom, scale, focal, user0..user3 (the game's post stages' numbers; NaN = the game's own; returns the value kept)
 //   photoMove(forward, right, up, seconds)   fly the photo camera (returns metres from the start);  photoCapture()  PNG at the next drawn frame
 //   bugRecord(window, every)   record for bug reports: the last `window` frames (0 = all), a snapshot every `every`; window -1 stops
-//   bugReport(note, png)   the report file (Uint8Array) as of now (docs/playtest.md);  bugFreeze() / bugFinish(note, png)   the same in two steps
+//   bugReport(note, png)   the report file (Uint8Array) as of now (docs/playtest.md);  bugFreeze(error) / bugFinish(note, png)   the same in two steps; error = why the last frame failed
 //   bugShot()        the frozen frame as PNG bytes, null until a frame was drawn after bugFreeze (bugHold(true) first); bugFinish uses it
-//   bugLoad(bytes)   replay a report and hold the game there: {same, start, end, hash, reported, seed, scene, build, here, sameBuild, note, log, settings, screenshot}
+//   bugLoad(bytes)   replay a report and hold the game there: {same, start, end, hash, reported, seed, scene, build, here, sameBuild, error, note, log, settings, screenshot}
 //   bugHold(on)      hold the game still or let it run on; without an argument only asks
 //
 // A key is a DOM `KeyboardEvent.code` ("KeyW", "Space", "ArrowUp", "Escape", "Enter") or a single letter or digit ("w", "7").
@@ -192,7 +192,14 @@ export function createGameHook({ rt, app, keyCode }) {
     bugRecord(window = 1800, every = 300) {
       if (rt.call("app_bug_record", app, window, every) !== 0) throw new Error(`game: bugRecord: ${text(rt.call("app_text_len", app))}`);
     },
-    bugFreeze() { if (rt.call("app_bug_freeze", app) !== 0) throw new Error(`game: bugFreeze: ${text(rt.call("app_text_len", app))}`); },
+    bugFreeze(error = "") {
+      const [ptr, len] = rt.str_in(error);
+      try {
+        if (rt.call("app_bug_freeze", app, ptr, len) !== 0) throw new Error(`game: bugFreeze: ${text(rt.call("app_text_len", app))}`);
+      } finally {
+        rt.free(ptr);
+      }
+    },
     bugShot() {
       const n = rt.call("app_bug_shot", app);
       return n > 0 ? rt.bytes(rt.call("app_bug_ptr", app), n).slice() : null;

@@ -16,8 +16,8 @@
 `pixi run -e wasm test-bug-report`."""
 from std.time import perf_counter_ns
 from game.action_map import ActionKind
-from game.bug_report import BugRecorder, decode_report, reproduce, resumed, suspended
-from game.console import ConsoleLine
+from game.bug_report import BugRecorder, decode_report, last_frame, reproduce, resumed, run_line, suspended
+from game.console import CommandSpec, ConsoleLine
 from game.demo_mode import DemoMode
 from game.draw_item import DrawItem
 from game.game_input import ActionState, GameInput
@@ -129,8 +129,12 @@ struct ProbeMode[saves: Bool](GameMode):
     """A game on the engine's 60 Hz loop that folds everything it is given into its hash."""
     var h: UInt64
     var paused: Bool
+    var speed: Float64  # a console variable: in no save, kept by a reset
+    var broken: Bool
 
     def __init__(out self):
+        self.speed = 1.0
+        self.broken = False
         self.h = FNV_BASIS
         self.paused = False
 
@@ -152,7 +156,9 @@ struct ProbeMode[saves: Bool](GameMode):
         return not self.paused
 
     def fixed_tick_input(mut self, mut input: GameInput) raises:
-        var t = String("tick ") + input.context
+        if self.broken:
+            raise Error("the floor is gone")
+        var t = String("tick ") + input.context + String(self.speed)
         for a in input.actions:
             t += " " + a.name + String(a.down) + String(a.pressed) + String(a.released) + String(a.x) + " " + String(a.y)
             t += " " + String(a.buffer_ms) + " " + String(a.press_ms) + String(a.buffered) + String(a.presses)
@@ -196,6 +202,12 @@ struct ProbeMode[saves: Bool](GameMode):
         return True
 
     def run_command(mut self, line: ConsoleLine) raises -> String:
+        if line.name == "speed":
+            self.speed = line.number(0)
+            return String()
+        if line.name == "break":
+            self.broken = True
+            return String()
         if line.name == "bad":
             raise Error("refused")
         self.fold("command " + line.text() + String(line.cheat))
@@ -207,6 +219,9 @@ struct ProbeMode[saves: Bool](GameMode):
 
     def on_resume(mut self, hidden_ms: Float64):
         self.fold("resume " + String(hidden_ms))
+
+    def console_commands(self) -> List[CommandSpec]:
+        return [CommandSpec("warp", "", 0, 9), CommandSpec("bad", "", 0, 9), CommandSpec.cvar("speed", False, 1.0, 0.0, 1000.0)]
 
     def save_version(self) -> Int:
         return 1 if Self.saves else 0
@@ -301,6 +316,16 @@ def _probe[saves: Bool](mut c: Check, label: String) raises:
                 except:
                     pass
                 lines.append(l^)
+            if rng.below(150) == 0:
+                var v: List[String] = [String(rng.below(1000))]
+                var l = ConsoleLine("speed", v^, t, False)
+                _ = game.run_command(l)
+                lines.append(l^)
+            if run % 4 == 1 and t == frames // 2:  # the player starts over; a variable set before stays set
+                lines.clear()
+                _ = game.reset(UInt64(t), "again")
+                loop = FrameLoop()
+                rec.restart(UInt64(t), "again")
             if rng.below(200) == 0:
                 loop.background_pause()
                 _ = game.on_suspend(1)
@@ -328,6 +353,52 @@ def _probe[saves: Bool](mut c: Check, label: String) raises:
         from_middle += 1 if r.start_frame > 0 else 0
     c.ok(good == 40, label + ": 40 random runs reproduce, got " + String(good))
     c.ok(from_middle > 10 if saves else from_middle == 0, label + ": " + String(from_middle) + " of them from a snapshot in the middle")
+
+
+def _failed(mut c: Check) raises:
+    """A step that raises: the report stops before that frame, and the frame fails again."""
+    var game = ProbeMode[True].create()
+    var loop = FrameLoop()
+    var rec = BugRecorder(window=50, snapshot_every=20)
+    _ = game.reset(3, "s")
+    rec.restart(3, "s")
+    var before = UInt64(0)
+    var error = String()
+    for t in range(200):
+        var input = GameInput()
+        input.pointer.x = Float64(t)
+        var lines = List[ConsoleLine]()
+        before = game.hash()
+        if t == 137:
+            lines.append(ConsoleLine("break", List[String](), t, False))
+            _ = game.run_command(lines[0])
+        rec.before_frame(game, loop, input, 0.02, lines)
+        try:
+            _ = loop.advance_input(game, input, 0.02)
+        except e:
+            error = String(e)
+            break
+    var r = decode_report(rec.report_failed(error, "b", List[UInt8](), List[UInt8](), "", "").encode())
+    var fresh = ProbeMode[True].create()
+    var fresh_loop = FrameLoop()
+    var got = UInt64(0)
+    try:
+        got = reproduce(fresh, fresh_loop, r)
+    except e:
+        print("reproduce:", e)
+    c.ok(got == before and r.end_frame == 138 and r.error == "the floor is gone", "a failed frame: the report stops before it")
+    var f = last_frame(r)
+    for l in f.commands:
+        run_line(fresh, l)
+    var again = String()
+    try:
+        _ = fresh_loop.advance_input(fresh, f.input, f.dt)
+    except e:
+        again = String(e)
+    c.ok(again == error, "and stepping it fails the same way: " + again)
+    r.frame_count = 0
+    r.frames.clear()
+    c.ok(_refused(r.encode()), "a failure without a frame is refused")
 
 
 comptime EV_SESSION_END = 1
@@ -401,6 +472,7 @@ def main() raises:
     # a different end state must not match: replay one frame less
     _probe[True](c, "a game on the loop")
     _probe[False](c, "a game without saves")
+    _failed(c)
     var r = decode_report(b)
     r.frame_count -= 1
     var fresh = DemoMode.create()
