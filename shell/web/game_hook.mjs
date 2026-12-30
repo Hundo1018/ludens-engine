@@ -29,6 +29,11 @@
 //   cheated()        true once the game reports a cheat (achievements and stats are then refused)
 //   photo(on)        enter / leave photo mode;  photoSet(name, v)  focus, fstop, exposure, bloom, scale, focal, user0..user3 (the game's post stages' numbers; NaN = the game's own; returns the value kept)
 //   photoMove(forward, right, up, seconds)   fly the photo camera (returns metres from the start);  photoCapture()  PNG at the next drawn frame
+//   bugRecord(window, every)   record for bug reports: the last `window` frames (0 = all), a snapshot every `every`; window -1 stops
+//   bugReport(note, png)   the report file (Uint8Array) as of now (docs/playtest.md);  bugFreeze() / bugFinish(note, png)   the same in two steps
+//   bugShot()        the frozen frame as PNG bytes, null until a frame was drawn after bugFreeze (bugHold(true) first); bugFinish uses it
+//   bugLoad(bytes)   replay a report and hold the game there: {same, start, end, hash, reported, seed, scene, build, here, sameBuild, note, log, settings, screenshot}
+//   bugHold(on)      hold the game still or let it run on; without an argument only asks
 //
 // A key is a DOM `KeyboardEvent.code` ("KeyW", "Space", "ArrowUp", "Escape", "Enter") or a single letter or digit ("w", "7").
 
@@ -183,6 +188,44 @@ export function createGameHook({ rt, app, keyCode }) {
       }
     },
     cheated: () => rt.call("app_cheated", app) === 1,
+    // #156: bug reports a developer replays to the same frame and hash (game/bug_report.mojo)
+    bugRecord(window = 1800, every = 300) {
+      if (rt.call("app_bug_record", app, window, every) !== 0) throw new Error(`game: bugRecord: ${text(rt.call("app_text_len", app))}`);
+    },
+    bugFreeze() { if (rt.call("app_bug_freeze", app) !== 0) throw new Error(`game: bugFreeze: ${text(rt.call("app_text_len", app))}`); },
+    bugShot() {
+      const n = rt.call("app_bug_shot", app);
+      return n > 0 ? rt.bytes(rt.call("app_bug_ptr", app), n).slice() : null;
+    },
+    bugFinish(note = "", png = new Uint8Array(0)) {
+      const [notePtr, noteLen] = rt.str_in(note);
+      const pngPtr = rt.alloc(Math.max(png.length, 1));
+      try {
+        rt.bytes(pngPtr, png.length).set(png);
+        const n = rt.call("app_bug_finish", app, pngPtr, BigInt(png.length), notePtr, noteLen);
+        if (n < 0) throw new Error(`game: bugFinish: ${text(rt.call("app_text_len", app))}`);
+        return rt.bytes(rt.call("app_bug_ptr", app), n).slice();
+      } finally {
+        rt.free(pngPtr);
+        rt.free(notePtr);
+      }
+    },
+    bugReport(note = "", png = new Uint8Array(0)) { hook.bugFreeze(); return hook.bugFinish(note, png); },
+    bugLoad(bytes) {
+      const ptr = rt.alloc(Math.max(bytes.length, 1));
+      try {
+        rt.bytes(ptr, bytes.length).set(bytes);
+        const rc = rt.call("app_bug_load", app, ptr, BigInt(bytes.length));
+        const out = text(rt.call("app_text_len", app));
+        if (rc < 0) throw new Error(`game: bugLoad: ${out}`);
+        const r = JSON.parse(out);
+        r.screenshot = r.shot ? rt.bytes(rt.call("app_bug_ptr", app), r.shot).slice() : new Uint8Array(0);
+        return r;
+      } finally {
+        rt.free(ptr);
+      }
+    },
+    bugHold: (on) => rt.call("app_bug_hold", app, on === undefined ? -1 : on ? 1 : 0) === 1,
     photo(on = true) { return rt.call("app_photo", app, on ? 1 : 0) === 1; },
     photoSet(name, value) {
       const i = ["focus", "fstop", "exposure", "bloom", "scale", "focal", "user0", "user1", "user2", "user3"].indexOf(name);

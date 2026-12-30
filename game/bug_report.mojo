@@ -2,7 +2,8 @@
 
 `BugRecorder` runs beside any `GameMode` a `FrameLoop` steps. Before each frame's step the host calls
 `before_frame(game, loop, input, dt, commands)`: it keeps the whole `GameInput` the game is about to get, the frame's time
-and the console lines run since the frame before. Every `snapshot_every` frames it also keeps `save_state()` and the
+and the console lines run since the frame before; going to the background and coming back are such lines too
+(`suspended`, `resumed`), since `on_suspend` / `on_resume` change a game between frames. Every `snapshot_every` frames it also keeps `save_state()` and the
 loop's clock (`LoopClock`), at the first frame where the loop is not paused and no press waits for a tick. Snapshots and
 frames that fall more than `window` frames behind are dropped (the black-box window); `window = 0` keeps the session. A
 game that cannot be saved (`save_version` 0) has no snapshots: its recording starts at `restart` and is kept whole.
@@ -21,7 +22,7 @@ File format (integers little-endian, `f64` as its bits, `str` and `bytes` a u32 
     magic u32 "LBUG" | format u16 = 2 | build_id str | seed u64 | scene str | start_frame i64 | end_frame i64 | hash u64
     | snapshot bytes | clock (acc i64, scale_num i64, scale_den i64, scale_rem i64, has_reset u8)
     | map_count u32 | maps (action_count u32 | (name str, kind u8, buffer_ms f64) * action_count) * map_count
-    | frame_count u32 | frames bytes
+    | frame_count u32 | frames bytes | tail (as a frame's commands)
     | screenshot bytes | settings bytes | log str | note str | checksum u64
 
 A frame is a u16 of FR_* bits, dt f64, then the parts whose bit is set, in this order: map u32 (else the frame before's);
@@ -47,6 +48,9 @@ comptime BUG_MAGIC = 0x4755424C  # "LBUG"
 comptime BUG_FORMAT = 2
 
 comptime BUG_SUFFIX = ".ludensbug"
+
+comptime LINE_SUSPEND = "@suspend"  # no console command begins with @
+comptime LINE_RESUME = "@resume"
 
 comptime FR_MAP = 1  # which parts a frame holds
 comptime FR_COMMANDS = 2
@@ -191,6 +195,52 @@ def _put_f64(mut out: List[UInt8], x: Float64):
     put_uint(out, _f64_bits(x), 8)
 
 
+def _put_lines(mut out: List[UInt8], lines: List[ConsoleLine]):
+    put_uint(out, UInt64(len(lines)), 4)
+    for c in lines:
+        out.append(UInt8(1 if c.cheat else 0))
+        _put_str(out, c.text())
+
+
+def _read_lines(mut r: _Reader, frame: Int) raises -> List[ConsoleLine]:
+    var out = List[ConsoleLine]()
+    for _ in range(Int(r.u(4))):
+        var cheat = r.u(1) != 0
+        var words = split_words(r.str())
+        if len(words) == 0:
+            raise Error("bug report: an empty console line")
+        var name = words.pop(0)
+        out.append(ConsoleLine(name, words^, frame, cheat))
+    return out^
+
+
+def suspended(reason: Int) -> ConsoleLine:
+    """The line that records `GameMode.on_suspend(reason)`."""
+    var args: List[String] = [String(reason)]
+    return ConsoleLine(LINE_SUSPEND, args^, 0, False)
+
+
+def resumed(hidden_ms: Float64) -> ConsoleLine:
+    """The line that records `GameMode.on_resume(hidden_ms)`, exact to the bit."""
+    var args: List[String] = [String(Int(_f64_bits(hidden_ms)))]
+    return ConsoleLine(LINE_RESUME, args^, 0, False)
+
+
+def _run_line[M: GameMode](mut game: M, line: ConsoleLine) raises:
+    if line.name == LINE_SUSPEND or line.name == LINE_RESUME:
+        if len(line.args) != 1:
+            raise Error("bug report: `" + line.name + "` has no number")
+        if line.name == LINE_SUSPEND:
+            _ = game.on_suspend(Int(line.args[0]))
+        else:
+            game.on_resume(_bits_f64(UInt64(Int(line.args[0]))))
+        return
+    try:
+        _ = game.run_command(line)
+    except:
+        pass  # refused when it was typed as well: the host prints the reason and goes on
+
+
 def _put_frame(mut out: List[UInt8], carry: _Carry, whole: Bool, map: Int, dt: Float64, commands: List[ConsoleLine], input: GameInput):
     """One frame. `whole` writes every part, so reading can begin here."""
     var held = List[Int]()  # actions not at rest
@@ -222,10 +272,7 @@ def _put_frame(mut out: List[UInt8], carry: _Carry, whole: Bool, map: Int, dt: F
     if bits & FR_MAP:
         put_uint(out, UInt64(map), 4)
     if bits & FR_COMMANDS:
-        put_uint(out, UInt64(len(commands)), 4)
-        for c in commands:
-            out.append(UInt8(1 if c.cheat else 0))
-            _put_str(out, c.text())
+        _put_lines(out, commands)
     if bits & FR_INTENT:
         ref t = input.intent
         for v in [Float64(t.forward), Float64(t.right), Float64(t.look_dx), Float64(t.look_dy), Float64(t.jump_buffer_ms)]:
@@ -303,13 +350,7 @@ struct FrameReader:
         if map < 0 or map >= len(self._maps):
             raise Error("bug report: frame " + String(self.at) + " names no action map")
         if bits & FR_COMMANDS:
-            for _ in range(Int(self._r.u(4))):
-                var cheat = self._r.u(1) != 0
-                var words = split_words(self._r.str())
-                if len(words) == 0:
-                    raise Error("bug report: an empty console line")
-                var name = words.pop(0)
-                out.commands.append(ConsoleLine(name, words^, self.at, cheat))
+            out.commands = _read_lines(self._r, self.at)
         out.input.intent = self._carry.intent
         if bits & FR_INTENT:
             var v = self._floats(5)
@@ -387,6 +428,7 @@ struct BugReport(Copyable, Movable):
     var maps: List[List[_MapAction]]
     var frame_count: Int
     var frames: List[UInt8]  # `FrameReader` reads them
+    var tail: List[ConsoleLine]  # run after the last frame
     var screenshot: List[UInt8]  # PNG from the host, may be empty
     var settings: List[UInt8]
     var log: String
@@ -405,6 +447,7 @@ struct BugReport(Copyable, Movable):
         self.maps = List[List[_MapAction]]()
         self.frame_count = 0
         self.frames = List[UInt8]()
+        self.tail = List[ConsoleLine]()
         self.screenshot = List[UInt8]()
         self.settings = List[UInt8]()
         self.log = String()
@@ -433,6 +476,7 @@ struct BugReport(Copyable, Movable):
                 put_uint(b, a.buffer_bits, 8)
         put_uint(b, UInt64(self.frame_count), 4)
         _put_bytes(b, self.frames)
+        _put_lines(b, self.tail)
         _put_bytes(b, self.screenshot)
         _put_bytes(b, self.settings)
         _put_str(b, self.log)
@@ -481,6 +525,7 @@ def decode_report(data: List[UInt8]) raises -> BugReport:
             out.maps.append(m^)
         out.frame_count = Int(r.u(4))
         out.frames = r.bytes()
+        out.tail = _read_lines(r, out.end_frame)
     out.screenshot = r.bytes()
     out.settings = r.bytes()
     out.log = r.str()
@@ -607,8 +652,9 @@ struct BugRecorder(Movable):
 
     def report[M: GameMode](
         self, game: M, build_id: String, var screenshot: List[UInt8], var settings: List[UInt8], log: String, note: String,
+        tail: List[ConsoleLine] = List[ConsoleLine](),
     ) raises -> BugReport:
-        """The report now: after the step of the last `before_frame`."""
+        """The report now: after the step of the last `before_frame` and the lines of `tail`, run since."""
         if len(self._segments) == 0:
             raise Error("BugRecorder.report: nothing recorded")
         var r = BugReport()
@@ -627,6 +673,7 @@ struct BugRecorder(Movable):
             r.frame_count += s.count
             for b in s.data:
                 r.frames.append(b)
+        r.tail = tail.copy()
         r.screenshot = screenshot^
         r.settings = settings^
         r.log = log
@@ -649,9 +696,8 @@ def reproduce[M: GameMode](mut game: M, mut loop: FrameLoop, report: BugReport) 
         for c in f.commands:
             if in_snapshot:
                 break
-            try:
-                _ = game.run_command(c)
-            except:
-                pass  # refused when it was typed as well: the host prints the reason and goes on
+            _run_line(game, c)
         _ = loop.advance_input(game, f.input, f.dt)
+    for c in report.tail:
+        _run_line(game, c)
     return game.hash()

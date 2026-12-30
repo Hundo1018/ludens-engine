@@ -125,4 +125,11 @@ export interface AppExports {
   app_photo_move(app: bigint, forward: number, right: number, up: number, seconds: number): number;
   app_photo_capture(app: bigint): number;
   app_take_photo(app: bigint, out_ptr: bigint, cap: bigint): number;
+  app_bug_record(app: bigint, window: number, snapshot_every: number): number;
+  app_bug_freeze(app: bigint): number;
+  app_bug_finish(app: bigint, png_ptr: bigint, png_len: bigint, note_ptr: bigint, note_len: bigint): number;
+  app_bug_shot(app: bigint): number;
+  app_bug_ptr(app: bigint): bigint;
+  app_bug_hold(app: bigint, on: number): number;
+  app_bug_load(app: bigint, ptr: bigint, length: bigint): number;
 }

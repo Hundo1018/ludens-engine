@@ -16,7 +16,7 @@
 `pixi run -e wasm test-bug-report`."""
 from std.time import perf_counter_ns
 from game.action_map import ActionKind
-from game.bug_report import BugRecorder, decode_report, reproduce
+from game.bug_report import BugRecorder, decode_report, reproduce, resumed, suspended
 from game.console import ConsoleLine
 from game.demo_mode import DemoMode
 from game.draw_item import DrawItem
@@ -201,6 +201,13 @@ struct ProbeMode[saves: Bool](GameMode):
         self.fold("command " + line.text() + String(line.cheat))
         return String()
 
+    def on_suspend(mut self, reason: Int) -> Bool:
+        self.fold("suspend " + String(reason))
+        return False
+
+    def on_resume(mut self, hidden_ms: Float64):
+        self.fold("resume " + String(hidden_ms))
+
     def save_version(self) -> Int:
         return 1 if Self.saves else 0
 
@@ -296,11 +303,22 @@ def _probe[saves: Bool](mut c: Check, label: String) raises:
                 lines.append(l^)
             if rng.below(200) == 0:
                 loop.background_pause()
+                _ = game.on_suspend(1)
+                lines.append(suspended(1))
                 _ = loop.background_resume()
+                var away = Float64(rng.below(1000000)) / 7.0
+                game.on_resume(away)
+                lines.append(resumed(away))
             var dt = Float64(rng.below(400)) / 10000.0
             rec.before_frame(game, loop, input, dt, lines)
             _ = loop.advance_input(game, input, dt)
-        var r = decode_report(rec.report(game, "b", List[UInt8](), List[UInt8](), "", "").encode())
+        var tail = List[ConsoleLine]()
+        if run % 2 == 0:  # the key is pressed after the page came back and before its next frame
+            _ = game.on_suspend(2)
+            game.on_resume(12.5)
+            tail.append(suspended(2))
+            tail.append(resumed(12.5))
+        var r = decode_report(rec.report(game, "b", List[UInt8](), List[UInt8](), "", "", tail).encode())
         var fresh = ProbeMode[saves].create()
         var fresh_loop = FrameLoop()
         if reproduce(fresh, fresh_loop, r) == game.hash():
