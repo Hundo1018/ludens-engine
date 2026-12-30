@@ -1,7 +1,7 @@
 """Built-in commands. They are plugins like any other: they conform to `editor.ext.Command` and nothing else
 reaches them (ludens-engine #18)."""
 from editor.ext import Command
-from editor.state import BODY_FIELDS, Editor, KeptValue, with_field
+from editor.state import BODY_FIELDS, Editor, with_field
 from embed.scene_io import SceneBody, add_body_record, body_record, refresh_flags, restore_body, same_shape, write_body_record
 from embed.world import EmbedWorld, unpack_body
 from geometry.quat import Quat
@@ -545,14 +545,16 @@ struct KeepTuned(Command):
         return "editor.builtin"
 
     def run(self, mut ed: Editor, args: List[String]) raises:
-        """keep_tuned: after `stop`, set every field play changed to the last value play gave it (`set_body` each), one
-        undo step. Positions are kept like any other field. Refused while playing or when play changed nothing."""
+        """keep_tuned: after `stop`, set every field and every table cell play changed to the last value play gave it
+        (`set_body`, `table_set`), one undo step. Positions are kept like any other field. Refused while playing or when play changed nothing."""
         if len(args) != 0:
             raise Error("keep_tuned: takes no arguments")
         if ed.playing:
             raise Error("keep_tuned: stop first")
-        if len(ed.kept) == 0:
+        if len(ed.kept) == 0 and len(ed.kept_cells) == 0:
             raise Error("keep_tuned: play changed no field")
+        var cells = len(ed.kept_cells) > 0
+        var tables = ed.tables_kept()  # refused before anything changes
         var hs = List[Int64]()
         var recs = List[SceneBody]()
         for kv in ed.kept:
@@ -567,6 +569,7 @@ struct KeepTuned(Command):
                 recs.append(body_record(ed.world, kv.handle))
                 at = len(hs) - 1
             recs[at] = with_field(recs[at], kv.field, Real(kv.value), "keep_tuned")
+        var steps = len(ed.order)
         ed.begin("keep_tuned")
         try:
             var woken = List[Int]()
@@ -580,7 +583,9 @@ struct KeepTuned(Command):
             ed.abort()
             raise Error("keep_tuned: " + String(e))
         ed.commit()
-        ed.kept = List[KeptValue]()
+        if cells:
+            ed.keep_tables(tables^, len(ed.order) > steps)
+        ed.forget_kept()
 
 
 struct SetBody(Command):

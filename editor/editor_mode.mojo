@@ -86,7 +86,7 @@ from editor.sheet_page import LineDoc, SheetMode, SheetPage
 from editor.reasons import reason
 from editor.report import REPORT_SUFFIX, make_report, replay_load
 from editor.materials import MAX_LAYER, MAX_MATERIALS, kind_name, next_kind, unit
-from editor.state import Editor, KeptValue, MarkKind
+from editor.state import Editor, MarkKind
 from editor.table_page import TableMode, TablePage
 from editor.checks import (
     IssueTarget, Severity, SceneIssue, error_count, group_issues,
@@ -1337,10 +1337,10 @@ struct EditorMode(GameMode):
                 if not same:
                     self.request_selection(alive)
                 self.view_saved = False
-            if len(self.ed.kept) > 0:
+            if len(self.ed.kept) + len(self.ed.kept_cells) > 0:
                 var pr = self.layout.rail_buttons[RAIL_PLAY]
                 self.open_menu(Popup.keep, pr.x + pr.w / 2, pr.y + pr.h / 2, 2)
-                self._log_click("keep " + String(len(self.ed.kept)))
+                self._log_click("keep " + String(len(self.ed.kept) + len(self.ed.kept_cells)))
         self.was_playing = self.ed.playing
 
     def box_select(mut self, x: Float32, y: Float32, w: Float32, h: Float32) raises:
@@ -2424,6 +2424,8 @@ struct EditorMode(GameMode):
         out += String(',"watch":') + json_text(self._watch_line()) + String(',"stop":') + String(self.ed.break_frame if self.ed.break_line >= 0 else -1) + String(',"tunes":[')
         for i in range(len(self.ed.play_tunes)):
             out += ("," if i > 0 else "") + String(self.ed.play_tunes[i].frame)
+        for i in range(len(self.ed.play_cells)):
+            out += ("," if i + len(self.ed.play_tunes) > 0 else "") + String(self.ed.play_cells[i].frame)
         out += String('],"errors":[')
         for i in range(len(self.ed.marks)):
             out += ("," if i > 0 else "") + String("[") + String(self.ed.marks[i].frame) + "," + String(Int(self.ed.marks[i].kind == MarkKind.non_finite)) + "]"
@@ -2490,7 +2492,8 @@ struct EditorMode(GameMode):
             case .keep:
                 var m = Menu("試玩時的改動")
                 m.group()
-                m.add("menu_keep", "保留 " + String(len(self.ed.kept)) + " 個改動", "check", len(self.ed.kept) > 0)
+                var n = len(self.ed.kept) + len(self.ed.kept_cells)
+                m.add("menu_keep", "保留 " + String(n) + " 個改動", "check", n > 0)
                 m.add("menu_drop", "捨棄", "close")
                 return m^
             case .more:
@@ -2585,7 +2588,7 @@ struct EditorMode(GameMode):
         elif id == "menu_keep":
             self.ed.request("keep_tuned")
         elif id == "menu_drop":
-            self.ed.kept = List[KeptValue]()
+            self.ed.forget_kept()
         elif id == "menu_hits":
             self.pop = Popup.hits
             self.menu_rows = len(self.popup_hits)
@@ -2933,6 +2936,14 @@ struct EditorMode(GameMode):
         the bodies changed: a 600-row table parses in about 1.5 ms, too slow for every frame."""
         var edits = String(self.ed.edits) + "/" + String(len(self.ed.order)) + "/" + String(len(self.ed.redo_order))
         var key = edits + "/" + String(len(self.ed.world.bodies())) + "/" + String(len(self.ed.shelf.blobs)) + "/" + String(len(self.ed.shelf.sources)) + "/" + String(len(self.ed.tables))
+        if not self.ed.replaying:  # the table changes of this play up to the frame shown
+            var tuned = 0
+            var last = String()
+            for t in self.ed.play_cells:
+                if t.frame <= self.ed.play_frame:
+                    tuned += 1
+                    last = t.table + "." + t.entry + "." + t.field + "=" + t.text
+            key += "/" + String(tuned) + "/" + last
         if key == self.check_key:
             return
         self.check_key = key

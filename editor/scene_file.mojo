@@ -21,7 +21,8 @@ def scene_text_of(ed: Editor) raises -> String:
         rows.append(r.copy())
     for r in ed.materials.rows(ed.world.bodies()):  # draw materials (step 6b)
         rows.append(r.copy())
-    for r in tables_to_rows(ed.tables):  # the data tables and their edited cells (step 14a)
+    # the data tables and their edited cells (step 14a); while playing, as they were before it: `keep_tuned` keeps a change
+    for r in tables_to_rows(ed.play_tables if ed.playing and not ed.replaying else ed.tables):
         rows.append(r.copy())
     for r in curve_to_rows(ed.curve):
         rows.append(r.copy())

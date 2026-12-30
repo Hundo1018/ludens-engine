@@ -334,18 +334,22 @@ struct A2Layout(Copyable, Movable):
 
     def popup_at(self, x: Float32, y: Float32, rows: Int, width_dp: Float32 = 300) -> Rect:
         """A list of `rows` rows (`ROW_DP`, at most what fits) next to the finger at (x, y): to its right, or to its left
-        when that side has no room, inside the scene and the safe area."""
+        when that side has no room, inside the scene and the safe area; over a page that leaves no scene, beside the tools."""
         var k = self.k
-        var w = min(width_dp * k, self.scene.w)
+        var room = self.scene
+        if room.w <= 0:
+            var left = self.safe.x if self.mirror else self.rail.x + self.rail.w
+            room = Rect(left, 0, max((self.rail.x if self.mirror else self.safe.x + self.safe.w) - left, Float32(0)), self.height)
+        var w = min(width_dp * k, room.w)
         var n = max(rows, 1)
         var top = self.safe.y + EDGE_DP * k
         var bottom = self.safe.y + self.safe.h
         var fit = max(Int((bottom - top - 16 * k) / (ROW_DP * k)), 1)
         var h = Float32(min(n, fit)) * ROW_DP * k + 16 * k
         var px = x + 24 * k
-        if px + w > self.scene.x + self.scene.w:
+        if px + w > room.x + room.w:
             px = x - 24 * k - w
-        px = max(min(px, self.scene.x + self.scene.w - w), self.scene.x)
+        px = max(min(px, room.x + room.w - w), room.x)
         var py = min(max(y - h / 2, top), max(bottom - h, top))
         return Rect(px, py, w, h)
 

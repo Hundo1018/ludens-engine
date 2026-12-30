@@ -54,7 +54,7 @@ from editor.scene_file import scene_text_of
 from editor.entry import cli_run_in, gui_move_body_in
 from editor.scene_text import (
     DIALOGUE_PREFIX, GRAPH_PREFIX, curve_from_text, curve_to_rows, lines_to_rows, numbered_rows, rows_to_lines,
-    scene_asset_rows, scene_asset_text, scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows, sheet_to_rows, sheet_with_handles,
+    scene_asset_rows, scene_asset_text, scene_rows_from_text, scene_rows_to_text, scene_sheet_from_text, scene_sheet_rows, sheet_to_rows,
 )
 from embed.scene_io import export_scene, import_scene, scene_from_fields, scene_to_fields
 from embed.world import EmbedWorld, pack_body
@@ -134,7 +134,7 @@ def load(path: String) raises -> Editor:
                 raise Error("graph rows: " + String(e))
         if ed.sheet_text.byte_length() > 0:
             try:
-                _ = scene_sheet(ed)  # a scene with a broken sheet does not load
+                ed.sheet_sound()  # a scene with a broken sheet does not load
             except e:
                 raise Error(sheet_error(String(e), text))
         if ed.dialogue_text.byte_length() > 0:
@@ -149,8 +149,9 @@ def load(path: String) raises -> Editor:
 
 
 def scene_sheet(ed: Editor) raises -> Sheet:
-    """The scene's event sheet, ready to step: `@<i>` replaced by the handle of the scene's i-th body."""
-    return Sheet.parse(sheet_with_handles(ed.sheet_text, ed.world.bodies()))
+    """The scene's event sheet, ready to step: `@<i>` replaced by the handle of the scene's i-th body, `$<table>.<entry>.<field>` by the
+    number in that cell."""
+    return Sheet.parse(ed.sheet_ready())
 
 
 def sheet_error(msg: String, scene_text: String) raises -> String:

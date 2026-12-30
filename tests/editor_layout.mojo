@@ -3044,6 +3044,15 @@ def table_module(mut c: Check) raises:
     _at(r, "remove w001")
     _at(r, "copy w001 w900")
     c.ok(r.mode.ed.playing and len(r.mode.ed.order) == playing_steps and len(r.mode.tables.view.ids) == 601, "while playing no row comes or goes")
+    r.mode._table_back()
+    r.frames(2)
+    _at(r, "cell w003 damage")
+    var damage = r.mode.ed.table_view_of(0).schema.find("damage").value()
+    var had = r.mode.ed.table_view_of(0).cell(2, damage).text
+    _at(r, "value w003 damage +")
+    _at(r, "value w003 damage +")
+    var now = r.mode.ed.table_view_of(0).cell(2, damage).text
+    c.ok(Int(now) == Int(had) + 2 and len(r.mode.ed.order) == playing_steps and len(r.mode.ed.play_cells) >= 1, "but a cell can be set: " + had + " -> " + now + ", no undo step")
     r.mode.page_line("press stop")
     r.frames(3)
     while len(r.mode.ed.order) > steps3:

@@ -412,7 +412,7 @@ struct TablePage(Movable):
         if what == "table_sim" and self.view.schema.fields[self.field].kind == FieldKind.integer:
             self._show(TableMode.sim)
             return "table quick 模擬掉落"
-        if ed.playing:
+        if ed.replaying:
             return String()
         var cell = self.view.cell(at[0], at[1])
         var line = "table_set " + self.name + " " + c[0] + " " + c[1] + " "
@@ -638,7 +638,7 @@ struct TablePage(Movable):
 
     def _make(self, ed: Editor) raises -> String:
         var note = self.note.copy()
-        if ed.playing:
+        if ed.replaying or ed.playing and (self.mode == TableMode.list or self.mode == TableMode.row):  # a cell can be set while playing
             note = "試玩中"
         elif self.mode != TableMode.list and self.error.byte_length() > 0:
             note = self.error
@@ -656,7 +656,7 @@ struct TablePage(Movable):
             case .grid:
                 out += self._grid()
             case .cell:
-                out += self._cell(ed.tables[self.sel].added(self.entry))
+                out += self._cell(ed.tables[self.sel].added(self.entry), ed.replaying)
             case .row:
                 out += ',"row":{"entry":' + json_text(self.entry) + ',"next":' + json_text(self.next_id()) + "}"
             case .sim:
@@ -713,8 +713,8 @@ struct TablePage(Movable):
             out += "]"
         return out + "]}"
 
-    def _cell(self, added: Bool) -> String:
-        """`added`: the entry is not the file's, so 重設 has nothing to go back to."""
+    def _cell(self, added: Bool, still: Bool) -> String:
+        """`added`: the entry is not the file's, so 重設 has nothing to go back to. `still`: a report plays, nothing can be set."""
         ref fd = self.view.schema.fields[self.field]
         var c = self.view.cell(self.view.entry(self.entry).value(), self.field)
         var out = ',"cell":{"entry":' + json_text(self.entry) + ',"field":' + json_text(fd.name) + ',"text":' + json_text(c.text)
@@ -728,4 +728,4 @@ struct TablePage(Movable):
         var fix = self.fixes()
         out += '],"fix":' + json_text(fix[0].label if len(fix) > 0 else String())
         out += ',"share":' + (json_bool(self.share == self.field) if _is_number(fd.kind) else String("null"))
-        return out + ',"sim":' + json_bool(fd.kind == FieldKind.integer) + "}"
+        return out + ',"still":' + json_bool(still) + ',"sim":' + json_bool(fd.kind == FieldKind.integer) + "}"

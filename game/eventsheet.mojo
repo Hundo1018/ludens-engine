@@ -440,6 +440,21 @@ struct Sheet(Copyable, Movable):
             self.refs[r].machine = m
             self.refs[r].state = i
 
+    def take_numbers(mut self, other: Sheet) raises:
+        """Go on with the numbers of `other`, a parse of the same sheet in which only numbers differ (a data table was
+        tuned while it runs, #119). Variables, states, `once` events that ran and held inputs stay. Call between two `step`s."""
+        var same = len(self.events) == len(other.events) and len(self.machines) == len(other.machines)
+        same = same and self.var_names == other.var_names and len(self.refs) == len(other.refs)
+        if same:
+            for i in range(len(self.machines)):
+                same = same and self.machines[i].name == other.machines[i].name and self.machines[i].states == other.machines[i].states
+                same = same and len(self.machines[i].transitions) == len(other.machines[i].transitions)
+        if not same:
+            raise Error("the sheets differ in more than numbers")
+        self.events = other.events.copy()
+        for i in range(len(self.machines)):
+            self.machines[i].transitions = other.machines[i].transitions.copy()
+
     def machine(self, name: String) -> Optional[Int]:
         """The index of machine `name` in `machines`."""
         for i in range(len(self.machines)):

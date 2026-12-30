@@ -15,9 +15,11 @@ from editor.names import NameChange, NameTable, check_label  # check_label: for 
 from editor.materials import MaterialDef, MaterialStep, MaterialTable, check_name, kind_name, kind_of, next_kind  # re-exported for the built-ins (R4)
 from editor.scene_text import scene_asset_rows, sheet_missing_refs, sheet_renumber, sheet_with_handles
 from editor.sheet_edit import delete_lines, delete_section, delete_state, insert_line, rename_machine, rename_section, rename_state, replace_line, sheet_join, sheet_lines  # re-exported for the built-ins (R4)
+from game.table import FieldKind
 from game.eventsheet import Sheet
 from game.dialogue_text import parse as parse_dialogue
 from editor.tables import EdTable, MAX_TABLE_VALUE, MAX_TABLES, TableStep, check_cell_key, check_table_path, entry_id_ok, same_tables, table_find, table_name_of
+from editor.table_words import cell_tables, missing_cells, sheet_with_cells
 from editor.table_edit import MAX_TABLE_ROWS, TableView, apply_overrides, check_cell_value, entry_rows, table_view
 from gameplay.flow import Flags
 from editor.shelf import (
@@ -152,6 +154,29 @@ struct KeptValue(Copyable, Movable):
     var value: Float64
 
 
+@fieldwise_init
+struct TableTune(Copyable, Movable):
+    """A data table cell changed while playing (`table_set` on a running world, #119), between frame `frame` and the next. A
+    seek takes it again at its frame. From a loaded report only `frame` and `sheet` are set."""
+    var frame: Int
+    var table: String
+    var entry: String
+    var field: String
+    var text: String
+    var was: String  # the cell before it
+    var tables: List[EdTable]  # every table from here on
+    var sheet: String  # the sheet being played from here on, handles and numbers filled in; empty: none runs
+
+
+@fieldwise_init
+struct KeptCell(Copyable, Movable):
+    """The last value play gave one table cell, offered for keeping after `stop` (`keep_tuned`)."""
+    var table: String
+    var entry: String
+    var field: String
+    var text: String
+
+
 struct SheetStep(Copyable, Movable):
     """One undo step of the event sheet: its text before and after. `linked`: the step renumbers `@<i>` words after the
     world step just before it removed or added bodies (#451); undo and redo take the two together."""
@@ -244,6 +269,9 @@ struct Editor(Movable):
     var play_sheet_text: String  # what was parsed: the sheet with bodies as handles (a bug report carries it)
     var play_sheet_snaps: List[Sheet]  # the sheet at the frames of play_snaps, so a seek gets its variables and states back
     var play_tunes: List[PlayTune]  # fields changed while playing, in frame order
+    var play_cells: List[TableTune]  # table cells changed while playing, in frame order
+    var play_tables: List[EdTable]  # the tables as they were when play started
+    var play_handled: String  # the sheet being played with handles filled in and the table cells still words
     var breaks: List[String]  # breakpoints (step 12c): the text of each `event` header or `go` line play stops after
     var watches: List[String]  # watched sheet variables, shown with their values while playing
     var play_break_lines: List[Int]  # the sheet lines (from 0) of `breaks` in the sheet being played
@@ -251,6 +279,7 @@ struct Editor(Movable):
     var break_line: Int  # the line of the latest stop (from 0), -1 = none since play began
     var break_frame: Int  # the play frame of the latest stop
     var kept: List[KeptValue]  # after `stop`: the last value play gave each changed field (`keep_tuned` applies them)
+    var kept_cells: List[KeptCell]  # and each table cell it changed
     var replaying: Bool  # playing a loaded report (editor/report.mojo): its lines are not journaled, `stop` offers nothing
     var marks: List[ReplayMark]  # the report's error frames, in frame order
     var report_frames: Int  # the frames the report covers
@@ -303,6 +332,9 @@ struct Editor(Movable):
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
+        self.play_cells = List[TableTune]()
+        self.play_tables = List[EdTable]()
+        self.play_handled = String()
         self.breaks = List[String]()
         self.watches = List[String]()
         self.play_break_lines = List[Int]()
@@ -310,6 +342,7 @@ struct Editor(Movable):
         self.break_line = -1
         self.break_frame = 0
         self.kept = List[KeptValue]()
+        self.kept_cells = List[KeptCell]()
         self.play_sheet = Sheet()
         self.play_sheet_on = False
         self.play_sheet_text = String()
@@ -370,6 +403,9 @@ struct Editor(Movable):
         self.play_sheet_text = move.play_sheet_text^
         self.play_sheet_snaps = move.play_sheet_snaps^
         self.play_tunes = move.play_tunes^
+        self.play_cells = move.play_cells^
+        self.play_tables = move.play_tables^
+        self.play_handled = move.play_handled^
         self.breaks = move.breaks^
         self.watches = move.watches^
         self.play_break_lines = move.play_break_lines^
@@ -377,6 +413,7 @@ struct Editor(Movable):
         self.break_line = move.break_line
         self.break_frame = move.break_frame
         self.kept = move.kept^
+        self.kept_cells = move.kept_cells^
         self.replaying = move.replaying
         self.marks = move.marks^
         self.report_frames = move.report_frames
@@ -434,7 +471,10 @@ struct Editor(Movable):
         self.play_len = 0
         self.play_snaps = List[List[UInt8]]()
         self.play_tunes = List[PlayTune]()
-        self.kept = List[KeptValue]()
+        self.play_cells = List[TableTune]()
+        self.play_tables = self.tables.copy()
+        self.play_handled = String()
+        self.forget_kept()
         self.play_sheet = Sheet()
         self.play_sheet_on = False
         self.play_sheet_text = String()
@@ -442,7 +482,8 @@ struct Editor(Movable):
         if self.sheet_text.byte_length() > 0:
             try:
                 # a word naming a deleted body (`@-1`) names no body: its conditions do not hold, its actions do nothing
-                var text = sheet_with_handles(self.sheet_text, self.world.bodies(), True)
+                self.play_handled = sheet_with_handles(self.sheet_text, self.world.bodies(), True)
+                var text = sheet_with_cells(self.play_handled, self.cell_views(self.play_handled))
                 self.play_sheet = Sheet.parse(text)
                 self.play_sheet_text = text^
                 self.play_sheet_on = True
@@ -450,6 +491,38 @@ struct Editor(Movable):
                 pass  # the 問題 page lists why; the world still plays
         self.break_line = -1
         self._resolve_breaks()
+
+    def forget_kept(mut self):
+        """捨棄: what the last play changed is not offered any more."""
+        self.kept = List[KeptValue]()
+        self.kept_cells = List[KeptCell]()
+
+    def cell_views(self, sheet: String) -> List[TableView]:
+        """The open tables whose cells the sheet's words name (editor/table_words.mojo); one that cannot be read is left out."""
+        var out = List[TableView]()
+        for name in cell_tables(sheet):
+            var t = table_find(self.tables, name)
+            if t >= 0:
+                try:
+                    out.append(self.table_view_of(t))
+                except:
+                    pass  # its files are not loaded
+        return out^
+
+    def sheet_ready(self) raises -> String:
+        """The scene's sheet as `Sheet.parse` takes it: bodies as handles, table cells as numbers. An error names the line, or
+        the table whose files are not loaded (missing, or changed since the scene was saved)."""
+        var text = sheet_with_handles(self.sheet_text, self.world.bodies())
+        for name in cell_tables(text):
+            var t = table_find(self.tables, name)
+            if t >= 0 and (self.shelf.blob_index(self.tables[t].table_sha) < 0 or self.shelf.blob_index(self.tables[t].schema_sha) < 0):
+                raise Error("table `" + name + "`: `" + self.tables[t].table_path + "` or `" + self.tables[t].schema_path + "` is missing or not the file the scene was saved with; `table_open` takes the new one")
+        return sheet_with_cells(text, self.cell_views(text))
+
+    def sheet_sound(self) raises:
+        """Raises when the scene's sheet cannot be parsed whatever its tables hold. What a cell holds is not looked at: a scene
+        must load when a table file changed on disk, so that it can be repaired."""
+        _ = Sheet.parse(sheet_with_cells(sheet_with_handles(self.sheet_text, self.world.bodies()), List[TableView](), True))
 
     def _resolve_breaks(mut self):
         """The lines of `breaks` in the sheet being played: the editor's sheet (its line numbers are the played text's), or
@@ -522,27 +595,81 @@ struct Editor(Movable):
                     write_body_record(self.world, t.handle, with_field(body_record(self.world, t.handle), t.field, Real(t.value), "report"))
                 else:
                     write_body_record(self.world, t.handle, t.rec)
+        var sheet = String()
+        for t in self.play_cells:
+            if t.frame == self.play_frame:
+                sheet = t.sheet.copy()
+        if sheet.byte_length() > 0:
+            self.play_sheet.take_numbers(Sheet.parse(sheet))
 
-    def play_tune(mut self, h: Int64, field: String, value: Float64, rec: SceneBody) raises:
-        """Write `rec` (same shape and mass) to the running body `h` at the current play frame and keep it, so a seek
-        through this frame runs it again. The play after this frame is a new one: what was run past it (frames,
-        snapshots, later changes) is dropped, as an edit drops a redo chain."""
-        if not self.playing:
-            raise Error("play_tune: not playing")
-        write_body_record(self.world, h, rec)
+    def _play_branch(mut self):
+        """A change at this play frame: what was run past it (frames, snapshots, later changes) is dropped, as an edit drops
+        a redo chain."""
         var f = self.play_frame
-        var kept = List[PlayTune]()
+        var tunes = List[PlayTune]()
         for t in self.play_tunes:
             if t.frame <= f:
-                kept.append(t.copy())
-        kept.append(PlayTune(f, h, field, value, rec.copy(), False))
-        self.play_tunes = kept^
+                tunes.append(t.copy())
+        self.play_tunes = tunes^
+        var cells = List[TableTune]()
+        for t in self.play_cells:
+            if t.frame <= f:
+                cells.append(t.copy())
+        self.play_cells = cells^
         var snaps = (f + SNAP_EVERY - 1) // SNAP_EVERY  # snapshots at frames < f stay: they were taken before this
         while len(self.play_snaps) > snaps:
             _ = self.play_snaps.pop()
         while len(self.play_sheet_snaps) > snaps:
             _ = self.play_sheet_snaps.pop()
         self.play_len = f
+
+    def play_tune(mut self, h: Int64, field: String, value: Float64, rec: SceneBody) raises:
+        """Write `rec` (same shape and mass) to the running body `h` at the current play frame and keep it, so a seek
+        through this frame runs it again. The play after this frame is a new one (`_play_branch`)."""
+        if not self.playing:
+            raise Error("play_tune: not playing")
+        write_body_record(self.world, h, rec)
+        self._play_branch()
+        self.play_tunes.append(PlayTune(self.play_frame, h, field, value, rec.copy(), False))
+
+    def _play_cell(mut self, var after: List[EdTable], table: String, entry: String, field: String, text: String, was: String) raises:
+        """`table_set` while playing: the tables are `after` from the next frame on, and so are the numbers the running sheet
+        takes from them. Refused, with nothing changed, when the sheet does not take the number (0 for `tick_mod`)."""
+        var sheet = String()
+        if not self.play_sheet_on and self.play_frame == 0 and self.play_handled.byte_length() > 0:
+            # a number no line takes kept the sheet from starting: it starts now if this was it
+            var was_tables = self.tables.copy()
+            self.tables = after.copy()
+            try:
+                sheet = sheet_with_cells(self.play_handled, self.cell_views(self.play_handled))
+                self.play_sheet = Sheet.parse(sheet)
+                self.play_sheet_on = True
+                self._resolve_breaks()
+            except:
+                sheet = String()  # something else is wrong too
+            self.tables = was_tables^
+        elif self.play_sheet_on:
+            var before = self.tables.copy()
+            self.tables = after.copy()
+            try:
+                sheet = sheet_with_cells(self.play_handled, self.cell_views(self.play_handled))
+                self.play_sheet.take_numbers(Sheet.parse(sheet))
+            except e:
+                self.tables = before^
+                raise Error("table_set: " + String(e))
+        self.tables = after^
+        self._play_branch()
+        if self.play_frame == 0:
+            self.play_sheet_text = sheet.copy()  # the play starts with it: a report has no change to run
+        var n = len(self.play_cells)
+        if n > 0:  # a press on ＋ again and again while paused is one change
+            ref last = self.play_cells[n - 1]
+            if last.frame == self.play_frame and last.table == table and last.entry == entry and last.field == field:
+                last.text = text
+                last.tables = self.tables.copy()
+                last.sheet = sheet^
+                return
+        self.play_cells.append(TableTune(self.play_frame, table, entry, field, text, was, self.tables.copy(), sheet^))
 
     def play_ticks(mut self, n: Int) raises:
         if not self.playing:
@@ -574,13 +701,19 @@ struct Editor(Movable):
         self.play_frame = k * SNAP_EVERY
         while self.play_frame < frame:
             self._play_frame()
+        if not self.replaying and len(self.play_cells) > 0:  # the tables as they were at that frame
+            var at = -1
+            for i in range(len(self.play_cells)):
+                if self.play_cells[i].frame <= frame:
+                    at = i
+            self.tables = self.play_cells[at].tables.copy() if at >= 0 else self.play_tables.copy()
 
     def play_stop(mut self) raises:
         """Restore the snapshot taken by `play_begin`; the world hash is the one it had before play. A replayed report
         offers nothing to keep: its changes are the report's, not this scene's."""
         if not self.playing:
             raise Error("play: not playing")
-        self.kept = List[KeptValue]()
+        self.forget_kept()
         for t in self.play_tunes:
             if self.replaying:
                 break  # the values the world has now: changes up to this frame, the last of each field
@@ -594,6 +727,12 @@ struct Editor(Movable):
                 self.kept[at].value = t.value
             else:
                 self.kept.append(KeptValue(t.handle, t.field, t.value))
+        if not self.replaying and len(self.play_cells) > 0:
+            self._keep_cells()
+            self.tables = self.play_tables.copy()
+        self.play_cells = List[TableTune]()
+        self.play_tables = List[EdTable]()
+        self.play_handled = String()
         self.world.load(self.play_blob)
         self.play_blob = List[UInt8]()
         self.playing = False
@@ -611,6 +750,49 @@ struct Editor(Movable):
         self.marks = List[ReplayMark]()
         self.report_frames = 0
         self.report_same = -1
+
+    def _keep_cells(mut self):
+        """The cells play changed up to this frame, the last value of each; one that is back where it began is left out."""
+        var first = List[String]()  # what each had when play started
+        var out = List[KeptCell]()
+        for t in self.play_cells:
+            if t.frame > self.play_frame:
+                break
+            var at = -1
+            for j in range(len(out)):
+                if out[j].table == t.table and out[j].entry == t.entry and out[j].field == t.field:
+                    at = j
+            if at >= 0:
+                out[at].text = t.text
+            else:
+                out.append(KeptCell(t.table, t.entry, t.field, t.text))
+                first.append(t.was)
+        for j in range(len(out)):
+            if out[j].text != first[j] and not self._same_number(out[j], first[j]):
+                self.kept_cells.append(out[j].copy())
+
+    def _same_number(self, c: KeptCell, first: String) -> Bool:
+        """`0.30` and `0.3` in a number field."""
+        try:
+            var v = self.table_view_of(table_find(self.tables, c.table))
+            guard case .some(f) = v.schema.find(c.field) else:
+                return False
+            var kind = v.schema.fields[f].kind
+            return (kind == FieldKind.integer or kind == FieldKind.real) and atof(c.text) == atof(first)
+        except:
+            return False
+
+    def tables_kept(self) raises -> List[EdTable]:
+        """The tables with every cell of `kept_cells` set. Raises when one cannot be (its entry was deleted since)."""
+        var after = self.tables.copy()
+        for c in self.kept_cells:
+            _ = self._cell_set(after, c.table, c.entry, c.field, c.text)
+        return after^
+
+    def keep_tables(mut self, var after: List[EdTable], linked: Bool) raises:
+        """`keep_tuned`'s table cells; `linked`: one undo step with the bodies it just changed."""
+        if not same_tables(after, self.tables):
+            self._table_commit(after^, "keep_tuned", linked)
 
     # ---- the interface (#10) asks for command lines; it does not run them
 
@@ -766,7 +948,7 @@ struct Editor(Movable):
         swap(self.table_future, other.table_future)
         swap(self.base_text, other.base_text)
         swap(self.lineage, other.lineage)
-        self.kept = List[KeptValue]()  # they name bodies of the other scene
+        self.forget_kept()  # they name bodies and tables of the other scene
         if not same:
             self.selection = List[Int64]()  # so does the selection: a handle may be another body's here
 
@@ -964,13 +1146,36 @@ struct Editor(Movable):
             # may keep such words, so they can be fixed one line at a time, but may not add one
             var bodies = len(self.world.bodies())
             var lenient = sheet_missing_refs(edited, bodies) <= sheet_missing_refs(before, bodies)
+            var views = self.cell_views(edited)  # the same holds for a table's cell
+            var cells_ok = missing_cells(edited, views) <= missing_cells(before, self.cell_views(before))
+            var handled = sheet_with_handles(edited, self.world.bodies(), lenient)
             try:
-                _ = Sheet.parse(sheet_with_handles(edited, self.world.bodies(), lenient))
+                _ = Sheet.parse(sheet_with_cells(handled, views, cells_ok))
             except e:
-                raise Error(what + ": " + String(e))
+                # a cell's number that its line does not take (0 for `tick_mod`) was there before this edit: the 問題 page
+                # lists it, and the other lines stay editable
+                if not cells_ok or not self._cells_refused(before):
+                    raise Error(what + ": " + String(e))
+                try:
+                    _ = Sheet.parse(sheet_with_cells(handled, List[TableView](), True))
+                except e2:
+                    raise Error(what + ": " + String(e2))
         self.sheet_past.append(SheetStep(before.copy(), edited.copy()))
         self.sheet_text = edited^
         self._new_step(StepKind.sheet)
+
+    def _cells_refused(self, sheet: String) -> Bool:
+        """Whether a line of `sheet` does not take the number its table cell holds, and nothing else is wrong."""
+        try:
+            var handled = sheet_with_handles(sheet, self.world.bodies(), True)
+            _ = Sheet.parse(sheet_with_cells(handled, List[TableView](), True))
+            try:
+                _ = Sheet.parse(sheet_with_cells(handled, self.cell_views(handled), True))
+            except:
+                return True
+        except:
+            pass
+        return False
 
     # ---- data tables (step 14a, T35): which files, and the edited cells as overrides; the files are not rewritten
 
@@ -992,10 +1197,10 @@ struct Editor(Movable):
         ref t = self.tables[i]
         return apply_overrides(self.table_texts(i)[1], t.name, t.gone, t.keys, t.values)
 
-    def _table_commit(mut self, var after: List[EdTable], what: String) raises:
+    def _table_commit(mut self, var after: List[EdTable], what: String, linked: Bool = False) raises:
         if same_tables(after, self.tables):
             raise Error(what + ": nothing changes")
-        self.table_past.append(TableStep(self.tables.copy(), after.copy()))
+        self.table_past.append(TableStep(self.tables.copy(), after.copy(), linked))
         self.tables = after^
         self._new_step(StepKind.table)
 
@@ -1044,31 +1249,43 @@ struct Editor(Movable):
     def table_set(mut self, args: List[String]) raises:
         """table_set <table> <entry> <field> <text...>: one cell. Refused when the value is not legal for the field (kind,
         range, word) or nothing changes; a value equal to the file's row drops the edit. An entry added here has no file
-        value to go back to: all its cells are edits."""
+        value to go back to: all its cells are edits. While playing (#119) it takes effect between two frames, is no undo
+        step, and `stop` puts the tables back and offers it with the changed bodies (`keep_tuned`)."""
         if len(args) < 4:
             raise Error("table_set: usage: table_set <table> <entry> <field> <value>")
-        if self.playing:
-            raise Error("table_set refused while playing; stop first")
-        var t = table_find(self.tables, args[0])
-        if t < 0:
-            raise Error("table_set: no table `" + args[0] + "` is open")
-        check_cell_key(args[1], args[2], "table_set")
+        if self.replaying:
+            raise Error("table_set refused while playing a report; stop first")
         var text = args[3]
         for i in range(4, len(args)):
             text += " " + args[i]
+        var after = self.tables.copy()
+        var was = self._cell_set(after, args[0], args[1], args[2], text)
+        if not self.playing:
+            self._table_commit(after^, "table_set")
+            return
+        if same_tables(after, self.tables):
+            raise Error("table_set: nothing changes")
+        self._play_cell(after^, args[0], args[1], args[2], text, was)
+
+    def _cell_set(self, mut after: List[EdTable], table: String, entry: String, field: String, text: String) raises -> String:
+        """Set one cell of `after`, the tables with edits still to be committed. Gives the text it had."""
+        var t = table_find(after, table)
+        if t < 0:
+            raise Error("table_set: no table `" + table + "` is open")
+        check_cell_key(entry, field, "table_set")
         if text.byte_length() > MAX_TABLE_VALUE:
             raise Error("table_set: a value is at most " + String(MAX_TABLE_VALUE) + " bytes")
         var txt = self.table_texts(t)
-        var added = self.tables[t].added(args[1])
-        var base = self.table_view_of(t) if added else table_view(args[0], txt[0], txt[1], self.tables[t].gone, List[String](), List[String]())
+        var added = after[t].added(entry)
+        var base = table_view(table, txt[0], txt[1], after[t].gone, after[t].keys.copy() if added else List[String](), after[t].values.copy() if added else List[String]())
         try:
-            check_cell_value(base, args[1], args[2], text)
+            check_cell_value(base, entry, field, text)
         except e:
-            raise Error("table_set " + args[0] + "." + args[1] + "." + args[2] + ": " + String(e))
-        var after = self.tables.copy()
-        var key = args[1] + "." + args[2]
+            raise Error("table_set " + table + "." + entry + "." + field + ": " + String(e))
+        var key = entry + "." + field
         var k = after[t].find(key)
-        var was = base.cell(base.entry(args[1]).value(), base.schema.find(args[2]).value())  # check_cell_value found both
+        var was = base.cell(base.entry(entry).value(), base.schema.find(field).value())  # check_cell_value found both
+        var before = after[t].values[k] if k >= 0 else was.text
         if text == was.text and was.error.byte_length() == 0:
             if k >= 0 and not added:
                 _ = after[t].keys.pop(k)
@@ -1078,7 +1295,7 @@ struct Editor(Movable):
         else:
             after[t].keys.append(key)
             after[t].values.append(text)
-        self._table_commit(after^, "table_set")
+        return before^
 
     def _table_named(self, name: String, what: String) raises -> Int:
         if self.playing:
@@ -1134,6 +1351,8 @@ struct Editor(Movable):
         """table_close <table>: stop editing it; its edits go too (an undo brings them back)."""
         if len(args) != 1:
             raise Error("table_close: usage: table_close <table>")
+        if self.playing:
+            raise Error("table_close refused while playing; stop first")
         var t = table_find(self.tables, args[0])
         if t < 0:
             raise Error("table_close: no table `" + args[0] + "` is open")
@@ -1279,6 +1498,8 @@ struct Editor(Movable):
         self.redo_order.append(kind)
         if kind == StepKind.sheet and self.sheet_future[len(self.sheet_future) - 1].linked:
             _ = self.undo()  # the world step that moved the bodies
+        elif kind == StepKind.table and self.table_future[len(self.table_future) - 1].linked:
+            _ = self.undo()  # the bodies `keep_tuned` changed with it
         return True
 
     def drop_step(mut self) raises:
@@ -1342,6 +1563,11 @@ struct Editor(Movable):
             and self.sheet_future[len(self.sheet_future) - 1].linked
         ):
             _ = self.redo()  # its renumbered sheet
+        elif (
+            kind == StepKind.world and len(self.redo_order) > 0 and self.redo_order[len(self.redo_order) - 1] == StepKind.table
+            and self.table_future[len(self.table_future) - 1].linked
+        ):
+            _ = self.redo()  # the table cells kept with it
         return True
 
     def can_undo(self) -> Bool:
@@ -1367,6 +1593,8 @@ struct Editor(Movable):
         if k == StepKind.dialogue:
             return String("dialogue")
         if k == StepKind.table:
+            if self.table_past[len(self.table_past) - 1].linked:
+                return self.log.undo_name()
             return String("table")
         if k == StepKind.scene:
             return String("merge")

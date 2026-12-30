@@ -85,10 +85,12 @@ struct TableStep(Copyable, Movable):
     """One undo step of the tables: all of them before and after (the edits are rows, a few kB at most)."""
     var before: List[EdTable]
     var after: List[EdTable]
+    var linked: Bool  # `keep_tuned` changed bodies in the world step just before it: undo and redo take the two together
 
-    def __init__(out self, var before: List[EdTable], var after: List[EdTable]):
+    def __init__(out self, var before: List[EdTable], var after: List[EdTable], linked: Bool = False):
         self.before = before^
         self.after = after^
+        self.linked = linked
 
 
 def same_tables(a: List[EdTable], b: List[EdTable]) -> Bool:

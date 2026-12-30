@@ -129,7 +129,29 @@ component; other fields are shown as text. The Export button makes `frame` retur
 - **Web**: F2 opens the panel over the game (`GameMode.overlay`, `app/main.mojo`). Export downloads `demo.table` through
   `app_take_export` and a link click in `shell/web/app.ts`. The shell now sends the pointer in canvas pixels (the page may
   show the 960 x 540 canvas smaller); before, it sent CSS pixels. Test: `pixi run -e wasm tuning-web`.
-- **Command line** (the editor has no panel window yet, #10): `ludens tune data/weapons.table sword.damage 14` runs the
+- **The editor** (tests/editor_live_table.mojo): the scene's event sheet takes a number from a table cell with the word
+  `$<table>.<entry>.<field>`, wherever a line takes a number:
+
+  ```
+  event 0
+    when tick_mod $waves.first.every
+    do spawn_sphere b 0 6 0 $waves.first.radius $waves.first.mass
+  ```
+
+  Play and `ludens run` put the cells' numbers in (`editor/table_words.mojo`). Only integer and real cells are numbers; a
+  word whose cell is missing keeps the sheet from running, and the 問題 page names the line. While the game plays, the cell
+  page (or `table_set`) sets a cell between two frames: from the next frame on the sheet has the new number, and its
+  variables, states and `once` events go on. A value the line does not take (`tick_mod` 0) is refused and nothing changes.
+  Going back along the timeline brings the table of that frame back. 停止 puts the table back and offers the changed cells with the
+  changed bodies (保留, one undo step); 匯出 writes the `.table` file as it is at that moment. A bug report carries the changed
+  numbers. A scene saved while playing has the table as it was before play. Adding, copying and deleting entries, opening and
+  closing a table wait for 停止.
+
+  Limits: the word is typed, there is no picker for it. A sheet that could not start (a cell with 0 for `tick_mod`) starts
+  when the cell is put right at frame 0; later in the play it waits for the next 試玩. After a page reload the table's files
+  have to be opened again before the sheet runs. When a table file on disk is not the one the scene was saved with, the scene
+  loads, `ludens check` lists the lines that need it and `ludens run` refuses, naming the file.
+- **Command line**: `ludens tune data/weapons.table sword.damage 14` runs the
   same `Tuner.set`, `apply`, `export_text` and rewrites the file.
 
 ## Measurements

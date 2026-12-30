@@ -99,7 +99,7 @@ export function mountTable(root, ui) {
   const blank = withIcon(entry1, "act", "add", "加一列", () => add("add"));
   const under = make("div", "bar away", root);
   const remove = withIcon(under, "act", "delete", "刪除", () => press(`remove ${table.row.entry}`));
-  let still = false; // playing: nothing can be changed
+  let still = false; // playing: no row comes or goes
   function more(empty) { copy.disabled = blank.disabled = still || empty; }
 
   const showRow = (playing, back) => {
@@ -156,15 +156,15 @@ export function mountTable(root, ui) {
     cells.show({ ...list, rows: list.rows.map(([key, wrong, ...values]) => [key, wrong, fields, ...values]), start: opens }, back);
   };
 
-  const showCell = (playing, back) => {
-    const { text: is, error, typed: may, edited, steps, values, fix: near, share: shares, sim: rolls } = table.cell;
+  const showCell = (back) => {
+    const { text: is, error, typed: may, edited, steps, values, fix: near, share: shares, sim: rolls, still } = table.cell;
     hide(wrong, !error);
     setText(why, error);
     hide(minus, !steps);
     hide(plus, !steps);
-    minus.disabled = plus.disabled = playing;
+    minus.disabled = plus.disabled = still; // a report plays
     typed.el.setAttribute("aria-label", table.cell.field);
-    typed.el.disabled = playing || !may;
+    typed.el.disabled = still || !may;
     typed.show(is, is, `${table.title} ${own()}`);
     const labels = new Set(values.map(([label]) => label));
     for (const [label, b] of choices) if (!labels.has(label)) { b.remove(); choices.delete(label); }
@@ -173,17 +173,17 @@ export function mountTable(root, ui) {
       const b = choices.get(label);
       if (grid.children[i] !== b) grid.insertBefore(b, grid.children[i] ?? null);
       choice(b, !!on);
-      b.disabled = playing;
+      b.disabled = still;
     });
     grid.classList.toggle("two", values.length <= 2);
     hide(grid, !values.length);
     hide(fix, !near);
     setText(fix, near);
-    fix.disabled = playing;
+    fix.disabled = still;
     hide(share, shares === null);
     choice(share, !!shares);
     hide(sim, !rolls);
-    reset.disabled = playing || !edited;
+    reset.disabled = still || !edited;
     if (back) one.scrollTop = 0;
   };
 
@@ -209,7 +209,7 @@ export function mountTable(root, ui) {
     for (const [view, els] of Object.entries(views)) for (const el of els) hide(el, view !== table.view);
     if (table.view === "list") showList(playing, back || other);
     else if (table.view === "grid") showGrid(page, playing, back || other);
-    else if (table.view === "cell") showCell(playing, back || other);
+    else if (table.view === "cell") showCell(back || other);
     else if (table.view === "row") showRow(playing, back || other);
     else if (table.view === "sim") rolls.show(table.sim, back || other);
     else drops.show(table.drops, (page.rect[2] * ui.px) / ui.dp, back || other);
