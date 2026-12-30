@@ -100,6 +100,9 @@ ambient light, the exact cosine integral. Against the full integral over every p
 three levels of a 128-texel cube are 4.7, 2.9 and 0.4 % off (`tests/env_map.mojo`). On lavapipe the sky, a mirror and a matte
 ball are within 2 of 255 of the numbers computed from the photo (`tests/env_map_native.mojo`).
 
+A frame costs the CPU the same with and without a photo (0.27 ms for 101 items, native). The shading was only timed on lavapipe,
+which runs shaders on the CPU: 87 ms without and 126 to 136 ms with a photo, 1280 x 720, 4 samples, 100 metal balls. No GPU was measured.
+
 Known differences from the full integral:
 
 - Rough metal: the level is blurred for a view along the normal, so at the rim of a ball the reflection is turned toward the
