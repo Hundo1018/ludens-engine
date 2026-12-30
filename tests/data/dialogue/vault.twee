@@ -1,0 +1,28 @@
+:: StoryTitle
+The Vault
+
+:: StoryData
+{"format": "Harlowe", "start": "Vault"}
+
+:: Vault
+A door with two keyholes.
+[[Search the desk->Desk]]
+[[Shelf<-Search the shelf]]
+(if: $keys is 2)[[[Open the door->Open]]]
+[[Leave]]
+
+:: Desk
+A brass key under the papers.
+(set: $keys to it + 1)
+[[Back to the door->Vault]]
+
+:: Shelf
+An iron key behind the books.
+(set: $keys to it + 1)
+[[Back to the door|Vault]]
+
+:: Open
+Both keys turn. The vault is open.
+
+:: Leave
+You leave it shut.
