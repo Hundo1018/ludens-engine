@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation checks for the input action map (ludens-engine #117): break one behaviour at a time and confirm the test that covers it fails.
+"""Mutation checks for the input action map (ludens-engine #117) and staged scenes (#165): break one behaviour at a time and confirm the test that covers it fails.
 
     pixi run -e wasm python3 scripts/mutation_check.py              # every mutation
     pixi run -e wasm python3 scripts/mutation_check.py dead-zone    # one, by name
@@ -16,6 +16,7 @@ NATIVE = ["python3", "scripts/test_native.py", "action_map"]
 DEMO = ["python3", "scripts/test_native.py", "demo_mode"]
 SAVE = ["python3", "scripts/test_native.py", "game_save"]
 INPUT_PATH = ["python3", "scripts/test_native.py", "input_path"]
+STAGING = ["python3", "scripts/test_native.py", "staging_physics"]
 BUILD = ["bash", "scripts/build_wasm.sh"]
 E2E = ["bash", "-c", "bash scripts/build_wasm.sh > /dev/null && python3 scripts/test_input.py"]
 
@@ -36,6 +37,10 @@ MUTATIONS = {
     "profile-restore": ("app/profile.mojo", "self.problems = len(actions.load_profile(text))", "self.problems = 0", E2E, "the app never applies the saved profile"),
     "profile-save": ("app/main.mojo", "        _ = a[].profile.save(a[].controls.actions.profile())\n        return 0", "        return 0", E2E, "the app never saves the profile"),
     "press-offset": ("app/controls.mojo", "self.press_dx[k] = input.mouse_dx", "self.press_dx[k] = 0.0", INPUT_PATH, "a tap far from the last one turns the camera"),
+    "staging-stop": ("game/staging.mojo", "                if not b.release:  # a", "                if False:  # a", STAGING, "a kinematic body drifts on after its tracks end"),
+    "staging-events": ("game/staging.mojo", "        for e in fired:\n            self.events.append(StageEvent(i, .sequence, e.event, self.tick_no))", "        for e in fired:\n            if not self.fast:\n                self.events.append(StageEvent(i, .sequence, e.event, self.tick_no))", STAGING, "a skip drops the events that change the world"),
+    "staging-sounds": ("game/staging.mojo", "            if not self.fast:\n                self.events.append(StageEvent(i, .sound", "            if True:\n                self.events.append(StageEvent(i, .sound", STAGING, "skipped ticks play their sounds"),
+    "staging-line": ("game/staging.mojo", "        for i in self.until:\n            if not self.ended[i]:\n                return False\n        return True", "        return self.done()", STAGING, "skipping a line skips the scene"),
     "axis-event": ("app/controls.mojo", "f.axes[d * MAX_AXES + a] = input.get_axis(Int32(d), Int32(a))", "f.axes[d * MAX_AXES + a] = 0.0", INPUT_PATH, "axes never reach the map"),
 }
 

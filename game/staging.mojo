@@ -19,15 +19,30 @@ follow tracks through the same `SeqCursor` that core's `SequencePlayer` uses). `
 at a time (`tick(stage, flags)`): a cue starts as soon as the cue before it has started, unless a `wait` holds it, and
 everything happens in cue order, so a replay is the same. Events of sequences and sounds come out of `take_events`.
 
-Skipping: `skip_running(stage, flags)` ends the cues now running (skip a line); `skip(stage, flags)` ends the scene.
+Physics: a sequence registered with `bodies` drives rigid bodies through core's `SequencePlayer`. The game gives its whole
+tick as a `SceneWorld.scene_tick` (which calls `run.tick(stage, flags, scene)`, applies the sequence events that change
+the world, and steps the world by 1/60 s), and calls `run.play(world, stage, flags, budget)` once per game tick.
+
+Skipping with physics: where the bodies end up depends on every tick between, so there is no end state to jump to.
+`fast_forward()` (the scene) or `fast_forward(line=True)` (the cues now running) makes `play` run up to `budget` of the same
+whole ticks per call until the target is reached, without sounds. The world then has the hash of the scene played through,
+at any skip tick and any budget (tests/staging_physics.mojo).
+
+Skipping without physics: `skip_running(stage, flags)` ends the cues now running (skip a line); `skip(stage, flags)` ends the scene.
 Each skipped cue applies its end state: the shot is set, the actor is on the last frame of its clip, the props are
 at their tracks' end, the flag is set; sounds and sequence events are not played. So `Stage.hash()` and the flags after
-a skip equal those after playing the scene through (tests/staging.mojo checks every skip tick of a scene).
+a skip equal those after playing the scene through (tests/staging.mojo checks every skip tick of a scene). A run whose
+scene drives bodies refuses both.
 
-Standard library, ludens-core's `procedural/sequence.mojo`, `gameplay/flow.mojo`."""
+Standard library, ludens-core's `procedural/sequence.mojo`, `gameplay/flow.mojo`, `gameplay/sequence_player.mojo`."""
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
+from collision.broadphase import BroadPhase
 from gameplay.flow import FlagKind, Flags
+from gameplay.sequence_player import BodyBinding, SeqEvent, SequencePlayer
+from physics.rigid6 import Body6
+from physics.solver6 import ContactScene6
+from scheduler.events import Channel
 from procedural.sequence import SeqCursor, Sequence
 
 
@@ -133,13 +148,15 @@ struct _Seq(Copyable, Movable):
     var name: String
     var seq: Sequence
     var bindings: List[PropBinding]
+    var bodies: List[BodyBinding]  # rigid bodies core's SequencePlayer drives; empty: props only
     var ticks: Int  # ticks to play it through: ceil(length / TICK_DT)
 
-    def __init__(out self, name: String, var seq: Sequence, var bindings: List[PropBinding]):
+    def __init__(out self, name: String, var seq: Sequence, var bindings: List[PropBinding], var bodies: List[BodyBinding]):
         self.name = name
         self.ticks = max(1, Int((seq.length / TICK_DT).__ceil__()))
         self.seq = seq^
         self.bindings = bindings^
+        self.bodies = bodies^
 
 
 @fieldwise_init
@@ -185,13 +202,20 @@ struct Stage(Movable):
         self.rot.append(rot)
         return len(self.props) - 1
 
-    def add_sequence(mut self, name: String, var seq: Sequence, var bindings: List[PropBinding]) raises:
+    def add_sequence(
+        mut self, name: String, var seq: Sequence, var bindings: List[PropBinding], var bodies: List[BodyBinding] = List[BodyBinding]()
+    ) raises:
+        """`bindings`: props that follow the tracks. `bodies`: rigid bodies driven along the tracks from the tick the cue
+        starts (kinematic); at the end each is released with the track's velocity (`release`) or stands still."""
         for b in bindings:
             if b.prop < 0 or b.prop >= len(self.props):
                 raise Error("Stage.add_sequence " + name + ": no prop " + String(b.prop))
             if b.pos_track < 0 or b.pos_track >= len(seq.vec3s) or b.rot_track >= len(seq.quats):
                 raise Error("Stage.add_sequence " + name + ": a track out of range")
-        self.seqs.append(_Seq(name, seq^, bindings^))
+        for b in bodies:
+            if b.pos_track < 0 or b.pos_track >= len(seq.vec3s) or b.rot_track < -1 or b.rot_track >= len(seq.quats):
+                raise Error("Stage.add_sequence " + name + ": a body's track out of range")
+        self.seqs.append(_Seq(name, seq^, bindings^, bodies^))
 
     def find_sequence(self, name: String) -> Optional[Int]:
         for i in range(len(self.seqs)):
@@ -220,6 +244,16 @@ struct Stage(Movable):
         return h
 
 
+trait SceneWorld:
+    """A game's world as a staged scene sees it: one whole tick of it."""
+
+    def scene_tick(mut self, mut run: SceneRun, mut stage: Stage, mut flags: Flags) raises:
+        """One tick of 1/60 s, the same whether the scene plays or fast-forwards: call `run.tick(stage, flags, scene)` once,
+        apply the events of `run.take_events()` that change the world, step the world. `run.fast` is True while
+        fast-forwarding, for what only the picture needs (particles, camera shake)."""
+        ...
+
+
 struct SceneRun(Movable):
     var scene: Scene
     var next: Int  # the next cue to start
@@ -231,6 +265,10 @@ struct SceneRun(Movable):
     var actor_of: List[Int]
     var tick_no: Int
     var events: List[StageEvent]
+    var players: List[Optional[SequencePlayer]]  # per cue: a sequence with bodies, from the tick it starts
+    var has_bodies: Bool  # some cue drives rigid bodies
+    var fast: Bool  # fast-forwarding: `play` runs up to its budget of ticks and sounds are dropped
+    var until: List[Int]  # fast-forwarding a line: the cues that must end; empty: the whole scene
 
     def __init__(out self, var scene: Scene, mut stage: Stage) raises:
         """Resolve the scene's names against `stage` (a sequence that is not registered raises)."""
@@ -241,12 +279,19 @@ struct SceneRun(Movable):
         self.cursors = List[SeqCursor]()
         self.seq_of = List[Int](length=n, fill=-1)
         self.actor_of = List[Int](length=n, fill=-1)
+        self.players = List[Optional[SequencePlayer]]()
+        self.has_bodies = False
+        self.fast = False
+        self.until = List[Int]()
         for i in range(n):
+            self.players.append(None)
             ref c = scene.cues[i]
             if c.kind == .sequence:
                 guard case .some(s) = stage.find_sequence(c.target) else:
                     raise Error("SceneRun " + scene.name + ": line " + String(c.line) + ": no sequence " + c.target)
                 self.seq_of[i] = s
+                if len(stage.seqs[s].bodies) > 0:
+                    self.has_bodies = True
                 self.cursors.append(SeqCursor(stage.seqs[s].seq))
             else:
                 self.cursors.append(SeqCursor(Sequence(Real(0))))
@@ -299,15 +344,16 @@ struct SceneRun(Movable):
         elif c.kind == .sequence:
             self.left[i] = stage.seqs[self.seq_of[i]].ticks
         elif c.kind == .sound:
-            self.events.append(StageEvent(i, .sound, 0, self.tick_no))
+            if not self.fast:
+                self.events.append(StageEvent(i, .sound, 0, self.tick_no))
             self.ended[i] = True
         elif c.kind == .wait:
             self.ended[i] = True
         else:
             self._end_state(i, stage, flags)
 
-    def tick(mut self, mut stage: Stage, mut flags: Flags) raises:
-        """One tick: start the cues that may start, then advance the running ones."""
+    def _start_ready(mut self, mut stage: Stage, mut flags: Flags) raises:
+        """Start the cues that may start this tick."""
         while self.next < len(self.scene.cues):
             var i = self.next
             if self.scene.cues[i].kind == .wait:
@@ -319,33 +365,126 @@ struct SceneRun(Movable):
                     break
             self._start(i, stage, flags)
             self.next += 1
+
+    def _advance(mut self, i: Int, mut stage: Stage) raises:
+        """One tick of a running cue that drives no bodies."""
+        ref c = self.scene.cues[i]
+        if c.kind == .anim:
+            stage.frames[self.actor_of[i]] += 1
+        elif c.kind == .sequence:
+            var s = self.seq_of[i]
+            var fired = List[Int]()
+            var step = TICK_DT if self.left[i] > 1 else stage.seqs[s].seq.length  # the last tick lands on the end
+            self.cursors[i].advance(stage.seqs[s].seq, step, fired)
+            stage._pose_at_cursor(s, self.cursors[i])
+            for e in fired:
+                self.events.append(StageEvent(i, .sequence, e, self.tick_no))
+        self.left[i] -= 1
+        if self.left[i] <= 0:
+            self.ended[i] = True
+
+    def _drive[B: Body6, BP: BroadPhase](mut self, i: Int, mut stage: Stage, mut sc: ContactScene6[B, BP]) raises:
+        """One tick of a running cue that drives bodies: core's SequencePlayer sets their velocities for the step that
+        follows. The cue ends the tick after its tracks do, when each body is released or stopped."""
+        var s = self.seq_of[i]
+        if not self.players[i]:
+            var p = SequencePlayer(i, stage.seqs[s].seq.copy())
+            for b in stage.seqs[s].bodies:
+                p.bind(sc, b.body, b.pos_track, b.rot_track, b.release)
+            self.players[i] = p^
+        ref p = self.players[i].value()
+        var at_end = p.finished
+        var ch = Channel[SeqEvent]()
+        var reader = ch.register_reader()
+        p.tick(sc, TICK_DT, ch)
+        stage._pose_at_cursor(s, p.cursor)
+        var fired = List[SeqEvent]()
+        ch.read(reader, fired)
+        for e in fired:
+            self.events.append(StageEvent(i, .sequence, e.event, self.tick_no))
+        if at_end:
+            for b in stage.seqs[s].bodies:
+                if not b.release:  # a kinematic body keeps the last tick's velocity until told otherwise
+                    sc.set_velocity(b.body, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
+            self.left[i] = 0
+            self.ended[i] = True
+
+    def tick(mut self, mut stage: Stage, mut flags: Flags) raises:
+        """One tick of a scene without bodies: start the cues that may start, then advance the running ones."""
+        self._no_bodies("tick(stage, flags)", "tick(stage, flags, scene)")
+        self._start_ready(stage, flags)
+        for i in range(len(self.scene.cues)):
+            if self.started[i] and not self.ended[i]:
+                self._advance(i, stage)
+        self.tick_no += 1
+
+    def tick[B: Body6, BP: BroadPhase](mut self, mut stage: Stage, mut flags: Flags, mut sc: ContactScene6[B, BP]) raises:
+        """One tick of a scene in a physics world, before the world's step of 1/60 s."""
+        self._start_ready(stage, flags)
         for i in range(len(self.scene.cues)):
             if not self.started[i] or self.ended[i]:
                 continue
-            ref c = self.scene.cues[i]
-            if c.kind == .anim:
-                stage.frames[self.actor_of[i]] += 1
-            elif c.kind == .sequence:
-                var s = self.seq_of[i]
-                var fired = List[Int]()
-                var step = TICK_DT if self.left[i] > 1 else stage.seqs[s].seq.length  # the last tick lands on the end
-                self.cursors[i].advance(stage.seqs[s].seq, step, fired)
-                stage._pose_at_cursor(s, self.cursors[i])
-                for e in fired:
-                    self.events.append(StageEvent(i, .sequence, e, self.tick_no))
-            self.left[i] -= 1
-            if self.left[i] <= 0:
-                self.ended[i] = True
+            if self.seq_of[i] >= 0 and len(stage.seqs[self.seq_of[i]].bodies) > 0:
+                self._drive(i, stage, sc)
+            else:
+                self._advance(i, stage)
         self.tick_no += 1
+
+    def _no_bodies(self, call: String, instead: String) raises:
+        if self.has_bodies:
+            raise Error("SceneRun " + self.scene.name + ": " + call + " on a scene that drives rigid bodies; use " + instead)
+
+    def fast_forward(mut self, line: Bool = False):
+        """From the next `play`: run ticks up to its budget until the scene ends, or (`line`) until the cues running now
+        have ended. Asking for the scene while a line is skipped extends it; asking for a line then changes nothing."""
+        if self.done() or (line and self.fast and len(self.until) == 0):
+            return
+        var u = List[Int]()
+        if line:
+            for i in range(len(self.scene.cues)):
+                if self.started[i] and not self.ended[i]:
+                    u.append(i)
+            if len(u) == 0:
+                return
+        self.until = u^
+        self.fast = True
+
+    def _reached(self) -> Bool:
+        if len(self.until) == 0:
+            return self.done()
+        for i in self.until:
+            if not self.ended[i]:
+                return False
+        return True
+
+    def play[W: SceneWorld](mut self, mut world: W, mut stage: Stage, mut flags: Flags, budget: Int) raises -> Int:
+        """Call once per game tick: one `world.scene_tick`, or while fast-forwarding up to `budget` of them. Returns how many
+        ran; 0 once the scene is over, when the game runs its own tick. The budget changes how many frames a skip takes,
+        not where it ends."""
+        if budget < 1:
+            raise Error("SceneRun.play: budget must be >= 1")
+        var n = 0
+        while not self.done() and n < (budget if self.fast else 1):
+            var t = self.tick_no
+            world.scene_tick(self, stage, flags)
+            if self.tick_no != t + 1:
+                raise Error("SceneRun " + self.scene.name + ": scene_tick must call run.tick once, it did " + String(self.tick_no - t) + " times")
+            n += 1
+            if self.fast and self._reached():
+                self.fast = False
+                self.until.clear()
+        return n
 
     def skip_running(mut self, mut stage: Stage, mut flags: Flags) raises:
         """End the cues now running with their end states (skip a line); later cues still play."""
+        self._no_bodies("skip_running", "fast_forward(line=True) and play")
         for i in range(len(self.scene.cues)):
             if self.started[i] and not self.ended[i]:
                 self._end_state(i, stage, flags)
 
     def skip(mut self, mut stage: Stage, mut flags: Flags) raises:
         """End the scene: every cue not yet ended applies its end state, in cue order."""
+        self._no_bodies("skip", "fast_forward() and play")
         for i in range(len(self.scene.cues)):
             if not self.ended[i]:
                 if self.scene.cues[i].kind == .sound or self.scene.cues[i].kind == .wait:

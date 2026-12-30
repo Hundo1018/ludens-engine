@@ -153,7 +153,7 @@ roadmap on 2026-11-23; all but #162 (the editor, #10) are built (2026-12-08), #1
 | #162 | dialogue and quest graph editor with in-editor preview |
 | #163 | quest structure: stages, failure, timers, exclusive branches, journal: built, `game/quest.mojo` |
 | #164 | barks: contextual one-liners with priority, cooldown, repetition limits: built, `game/barks.mojo` |
-| #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through: built for shots, clips, sounds, flags and props on sequences (`docs/staging.md`); physics bodies on `SequencePlayer` not covered by the skip |
+| #165 | staging cues in dialogue (camera, animation, audio, cutscenes) through core `gameplay/sequence_player`; skip = play-through: built for shots, clips, sounds, flags and props on sequences (`docs/staging.md`), and for rigid bodies on `SequencePlayer`, where a skip fast-forwards the remaining ticks |
 | #166 | voice-over timing and lip sync: built (`docs/voice.md`); visemes to a face rig's blend shapes is the game's |
 | #167 | text effects, markup and variables in lines: built, `game/rich_text.mojo` |
 | #168 | relationships, affinity and reputation: built, `game/standing.mojo` |

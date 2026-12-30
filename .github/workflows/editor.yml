@@ -249,9 +249,9 @@ jobs:
       - name: "Voice-over (#166): viseme timing, subtitles in sync, text-only fallback reported"
         if: matrix.group == '3'
         run: pixi run -e wasm test-voice
-      - name: "Staging cues (#165): cue order, waits, a skip at every tick ends at the played-through hash"
+      - name: "Staging cues (#165): cue order, waits, a skip at every tick ends at the played-through hash, with physics too; native == wasm64"
         if: matrix.group == '3'
-        run: pixi run -e wasm test-staging
+        run: pixi run -e wasm test-staging && pixi run -e wasm staging-same
       - name: "Bug reports and playtests (#156): report replays to its hash, heatmaps from recorded sessions"
         if: matrix.group == '3'
         run: pixi run -e wasm test-bug-report

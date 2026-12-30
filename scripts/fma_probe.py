@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TASKS = ["particles-same", "tier2-same", "sprites-same", "ui-same", "font-same", "audio-same", "audio-stream-same",
-         "loop-same", "sheet-same", "game-same", "xfer-same"]
+         "loop-same", "sheet-same", "staging-same", "game-same", "xfer-same"]
 EXTRA = ["python3 scripts/parity_hashes.py"]  # the world hash and the PCM
 MARK = "  # fma_probe"
 WORST = re.compile(r"within tolerance \(worst ([0-9.eE+-]+) of scale\)")

@@ -21,4 +21,3 @@ app.c  # wasm2c's output file, build/w2c/app.c
 docs/live-ops.md:SnapshotServer  # ludens-core gameplay/netcode.mojo
 docs/live-ops.md:InputValidator  # ludens-core gameplay/netcode.mojo
 docs/live-ops.md:motion_plausible  # ludens-core gameplay/netcode.mojo
-SequencePlayer  # ludens-core gameplay/sequence_player.mojo (core is not indexed)
