@@ -1,0 +1,126 @@
+msgid ""
+msgstr ""
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. title of quest hunt
+msgctxt "q.hunt"
+msgid "The wolf hunt"
+msgstr "The wolf hunt"
+
+#. stage track of quest hunt
+msgctxt "q.hunt.track"
+msgid "Follow the tracks into the wood"
+msgstr "Follow the tracks into the wood"
+
+#. objective in stage track of quest hunt
+msgctxt "q.hunt.track.1"
+msgid "Kill three wolves"
+msgstr "Kill three wolves"
+
+#. objective in stage track of quest hunt
+msgctxt "q.hunt.track.2"
+msgid "Gather a herb for the healer"
+msgstr "Gather a herb for the healer"
+
+#. stage report of quest hunt
+msgctxt "q.hunt.report"
+msgid "Tell the elder"
+msgstr "Tell the elder"
+
+#. objective in stage report of quest hunt
+msgctxt "q.hunt.report.1"
+msgid "Speak to the elder"
+msgstr "Speak to the elder"
+
+#. title of quest gate
+msgctxt "q.gate"
+msgid "The closed gate"
+msgstr "The closed gate"
+
+#. stage choose of quest gate
+msgctxt "q.gate.choose"
+msgid "Get past the guard"
+msgstr "Get past the guard"
+
+#. objective in stage choose of quest gate
+msgctxt "q.gate.choose.1"
+msgid "Fight both guards"
+msgstr "Fight both guards"
+
+#. objective in stage choose of quest gate
+msgctxt "gate.pay"
+msgid "Pay the guard"
+msgstr "Pay the guard"
+
+#. stage fought of quest gate
+msgctxt "q.gate.fought"
+msgid "The guards are down"
+msgstr "The guards are down"
+
+#. objective in stage fought of quest gate
+msgctxt "q.gate.fought.1"
+msgid "Report the fight"
+msgstr "Report the fight"
+
+#. stage bribed of quest gate
+msgctxt "q.gate.bribed"
+msgid "The guard looks away"
+msgstr "The guard looks away"
+
+#. objective in stage bribed of quest gate
+msgctxt "q.gate.bribed.1"
+msgid "Report the bribe"
+msgstr "Report the bribe"
+
+#. title of quest escort
+msgctxt "cart.title"
+msgid "The slow cart"
+msgstr "The slow cart"
+
+#. stage walk of quest escort
+msgctxt "q.escort.walk"
+msgid "Walk beside the cart"
+msgstr "Walk beside the cart"
+
+#. objective in stage walk of quest escort
+msgctxt "q.escort.walk.1"
+msgid "Reach the inn"
+msgstr "Reach the inn"
+
+#. title of quest everything
+msgctxt "q.everything"
+msgid "任務:全部 -> 用到 @3 #1號"
+msgstr "任務:全部 -> 用到 @3 #1號"
+
+#. stage first of quest everything
+msgctxt "q.everything.first"
+msgid "第一步: 冒號 \"引號\" @5"
+msgstr "第一步: 冒號 \"引號\" @5"
+
+#. objective in stage first of quest everything
+msgctxt "q.everything.first.1"
+msgid "收集 #3 個"
+msgstr "收集 #3 個"
+
+#. objective in stage first of quest everything
+msgctxt "q.everything.first.2"
+msgid "a -> b"
+msgstr "a -> b"
+
+#. objective in stage first of quest everything
+msgctxt "q.everything.first.3"
+msgid "Trailing @marks @-1"
+msgstr "Trailing @marks @-1"
+
+#. stage second of quest everything
+msgctxt "a.b.c"
+msgid "Back to the start"
+msgstr "Back to the start"
+
+#. objective in stage second of quest everything
+msgctxt "q.everything.second.1"
+msgid "x #not.the.key #everything.x"
+msgstr "x #not.the.key #everything.x"

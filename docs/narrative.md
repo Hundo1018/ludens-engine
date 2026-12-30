@@ -1,6 +1,6 @@
 # Narrative state: quests, standing, barks
 
-Issues #163, #164, #168. Code: `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`, with conditions and the save
+Issues #161 (quests as text), #163, #164, #168. Code: `game/quest.mojo`, `game/standing.mojo`, `game/barks.mojo`, with conditions and the save
 helpers in `game/narrative_cond.mojo`. Test: `tests/narrative.mojo` (`pixi run -e wasm test-narrative`).
 
 These build on ludens-core's `gameplay/flow.mojo` (`Flags`, world values that conditions read) and stand beside
@@ -34,6 +34,55 @@ var entries = log.journal()   # title, status, stage text, objectives with progr
 | stage with branches | ends when the first branch objective is done; the other branches are closed and hidden from the journal |
 | fail | a fail event of the current stage, all fail conditions holding at `check`, or the time limit running out at `tick` |
 | save | by quest name: status, stage, progress, ticks left, passed stages, closed branches |
+
+### Quests as text (`game/quest_text.mojo`, `.lquest`)
+
+```
+event wolf_killed = 1
+event talk_elder = 3
+event alarm = 4
+event herb_picked = 5
+event spare = 6
+
+=== hunt: The wolf hunt
+-- track: Follow the tracks
+* wolf_killed 3: Kill three wolves @7
+- herb_picked: Gather a herb for the healer
+fail on alarm
+fail if reputation < 0 and guild_closed == 1
+limit 3600
+-- choose: Decide the pack's fate #hunt.fate
+* spare: Let the last wolf go -> home
+* wolf_killed: Kill the last wolf -> END
+-- home: Tell the village
+* talk_elder: Speak to the elder
+```
+
+| line | meaning |
+|---|---|
+| `event name = n` | (before the first quest) the name of an event number; or the game fills `EventNames` itself |
+| `=== name: title`, `-- name: text` | a quest, a stage of it |
+| `* event n: text @marker #key -> stage` | a required objective: `n` events (1 when left out), map marker, key; a target (a stage or `END`) makes it a branch |
+| `- event n: text` | an optional objective; in a stage with branches every other objective is one, because the first branch ends the stage |
+| `-> stage` | where a stage without branches goes; otherwise the next stage in the text, and after the last one the quest is done |
+| `fail on event`, `fail if flag op n and ...`, `limit n` | the stage's fail events, its fail conditions (all must hold), its time limit in ticks |
+| `# ...` | a comment line; `write_quests` does not keep it |
+
+```mojo
+var events = EventNames()
+var script = parse_quests(text, "q", flags, events)   # raises "quest line 12: ..."
+for q in script.quests:
+    _ = log.add(q.copy())
+```
+
+Keys are `<prefix>.<quest>`, `<prefix>.<quest>.<stage>` and `<prefix>.<quest>.<stage>.<n>` unless a line names one with
+`#key`; an objective's automatic key holds its position, so name the key of a line that will move after it is translated.
+`script.texts` has every key with its text and context; `source_po(script.texts)` (`game/dialogue_text.mojo`) is them as
+the `en.po` for `scripts/loc.py`. `write_quests` prints the canonical text, which parses to the same quests.
+
+`tests/quest_text.mojo` (`pixi run -e wasm test-quest-text`): the parsed quests and the hand-built ones have the same hash
+and journal at each of 4 000 random steps; 300 generated scripts (up to 6 quests of 40 stages, texts full of the format's
+own marks) are the same after a round trip; 43 mistakes are each reported with their line.
 
 ## Standing (`Standing`)
 

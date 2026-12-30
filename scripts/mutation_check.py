@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165) and bug reports (#156): break one behaviour at a time and confirm the test that covers it fails.
+"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165), quests as text (#161) and bug reports (#156): break one behaviour at a time and confirm the test that covers it fails.
 
     pixi run -e wasm python3 scripts/mutation_check.py              # every mutation
     pixi run -e wasm python3 scripts/mutation_check.py dead-zone    # one, by name
@@ -17,6 +17,7 @@ DEMO = ["python3", "scripts/test_native.py", "demo_mode"]
 SAVE = ["python3", "scripts/test_native.py", "game_save"]
 INPUT_PATH = ["python3", "scripts/test_native.py", "input_path"]
 STAGING = ["python3", "scripts/test_native.py", "staging_physics"]
+QUEST = ["python3", "scripts/test_native.py", "quest_text"]
 BUG = ["python3", "scripts/test_native.py", "bug_report"]
 BUILD = ["bash", "scripts/build_wasm.sh"]
 E2E = ["bash", "-c", "bash scripts/build_wasm.sh > /dev/null && python3 scripts/test_input.py"]
@@ -52,6 +53,10 @@ MUTATIONS = {
     "staging-sounds": ("game/staging.mojo", "            if not self.fast:\n                self.events.append(StageEvent(i, .sound", "            if True:\n                self.events.append(StageEvent(i, .sound", STAGING, "skipped ticks play their sounds"),
     "staging-line": ("game/staging.mojo", "        for i in self.until:\n            if not self.ended[i]:\n                return False\n        return True", "        return self.done()", STAGING, "skipping a line skips the scene"),
     "axis-event": ("app/controls.mojo", "f.axes[d * MAX_AXES + a] = input.get_axis(Int32(d), Int32(a))", "f.axes[d * MAX_AXES + a] = 0.0", INPUT_PATH, "axes never reach the map"),
+    "quest-next": ("game/quest_text.mojo", "st.next = i + 1 if i + 1 < len(stages) else -1", "st.next = -1", QUEST, "a stage ends the quest instead of going on"),
+    "quest-branch": ("game/quest_text.mojo", "stages[j.stage].branches.append(Branch(j.objective, to))", "stages[j.stage].branches.append(Branch(j.objective, -1))", QUEST, "every branch ends the quest"),
+    "quest-key": ("game/quest_text.mojo", "if key == auto and _split_key(t) == \"\" else", "if key == auto else", QUEST, "a text that ends like a key loses its end on the round trip"),
+    "quest-marker": ("game/quest_text.mojo", "(\" @\" + String(o.marker) if o.marker >= 0 else String())", "String()", QUEST, "write drops the map marker"),
 }
 
 

@@ -10,7 +10,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 
 ## ludens-engine
 
-### game (74 modules)
+### game (75 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -34,7 +34,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/demo_strings.mojo` | The demo game's string tables (ludens-engine #116): English (the source locale) and Traditional Chinese, with a context note and a maximum length for every key. | demo_localizer | AGENTS.md, docs/localization-workflow.md |  |
 | `game/demo_table.mojo` | Typed accessors of the `demo` data table. | DemoRow, demo_default_table, demo_row, demo_rows | AGENTS.md, docs/data-tables.md | tests/game_table.mojo |
 | `game/dialogue_check.mojo` | A dialogue graph validator for CI and the editor (ludens-engine #145): unreachable nodes, dead ends, missing localization keys and conditions on variables nothing sets. | DialogueIssue, check_dialogue | AGENTS.md, docs/difficulty-hints.md | tests/assist.mojo, tests/storylets.mojo |
-| `game/dialogue_text.mojo` | A plain-text format for dialogue that writers edit and that diffs and merges line by line (ludens-engine #161). | DialogueScript, ScriptText, ScriptVar, Section, parse, same (+1) | README.md, AGENTS.md, docs/dialogue-format.md | tests/dialogue_text.mojo, tests/editor_dialogue.mojo, tests/editor_layout.mojo |
+| `game/dialogue_text.mojo` | A plain-text format for dialogue that writers edit and that diffs and merges line by line (ludens-engine #161). | DialogueScript, ScriptText, ScriptVar, Section, parse, same (+2) | README.md, AGENTS.md, docs/dialogue-format.md | tests/dialogue_text.mojo, tests/editor_dialogue.mojo, tests/editor_layout.mojo |
 | `game/dialogue_view.mojo` | Dialogue presentation state (ludens-engine #216): letter-by-letter reveal, a backlog of past lines, auto play and skipping lines already read. | Backlog, BacklogEntry, DialogueView, LineReveal, ReadSet, RevealConfig (+1) | AGENTS.md, docs/dialogue.md, docs/interaction-notes.md | tests/game_dialogue_view.mojo |
 | `game/difficulty.mojo` | Difficulty profiles, assist options and a log of every choice so replays play back the same way (ludens-engine #145). | Difficulty, DifficultyChange, assist_aim, assist_steer | AGENTS.md, docs/difficulty-hints.md | tests/assist.mojo |
 | `game/display.mojo` | Display settings the player chooses (issue #215): window mode, render scale, vertical sync and a frame cap. | DisplaySettings, FrameCap, display_rows | AGENTS.md, docs/display.md | tests/game_display.mojo |
@@ -58,7 +58,8 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/particles.mojo` | Particle simulation on the CPU (#121). | Emitter, ParticleSystem, ParticlesComponent, Rng, color3, cos_taylor (+5) | AGENTS.md, docs/interaction-notes.md, docs/particles.md | tests/decals_trails.mojo, tests/particles.mojo, tests/particles_native.mojo |
 | `game/particles_table.mojo` | Typed accessors of the `particles` data table. | ParticlesRow, particles_default_table, particles_row, particles_rows | AGENTS.md, docs/particles.md | tests/particles.mojo, tests/particles_native.mojo |
 | `game/photo_camera.mojo` | Photo mode (docs/console.md, issue #146): a free camera inside a bound, lens and picture settings, and the size of the capture. | PhotoMode | AGENTS.md, docs/console.md | tests/console.mojo, tests/photo_native.mojo |
-| `game/quest.mojo` | Quests made of stages, with failure, time limits, exclusive branches and a journal (ludens-engine #163). | Branch, JournalEntry, JournalObjective, ObjDef, QuestDef, QuestEvent (+2) | AGENTS.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo, tests/narrative_walk.mojo |
+| `game/quest.mojo` | Quests made of stages, with failure, time limits, exclusive branches and a journal (ludens-engine #163). | Branch, JournalEntry, JournalObjective, ObjDef, QuestDef, QuestEvent (+2) | AGENTS.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo, tests/narrative_walk.mojo, tests/quest_text.mojo |
+| `game/quest_text.mojo` | A plain-text format for quests, beside the dialogue format of game/dialogue_text.mojo (ludens-engine #161). | EventNames, QuestScript, parse_quests, same_quests, write_quests | AGENTS.md, docs/narrative.md | tests/quest_text.mojo |
 | `game/remote_config.mojo` | Remote config cells into a data table (docs/live-ops.md, issue #149): all of a config's cells for one table, or none. | apply_config | AGENTS.md, docs/live-ops.md | tests/live_ops.mojo |
 | `game/retarget.mojo` | Animation retargeting between skeletons (issue #151): a bone map made from common naming schemes and editable as text, clip retargeting through the rest poses with root motion scaled by leg length, and foot contacts k... | BoneMap, Rig, ankle_track, apply_map_text, auto_map, canonical_bone (+12) | AGENTS.md, docs/capability-gaps.md, docs/retargeting.md | tests/retarget.mojo |
 | `game/rhythm.mojo` | Rhythm game timing (ludens-engine #217): the audio clock the game reads, beat and bar events, latency offsets with a tap calibration, and a chart format. | AudioClock, BeatEvent, BeatGrid, Chart, ChartNote, RhythmOffsets (+3) | AGENTS.md, docs/audio.md, docs/rhythm.md | tests/game_rhythm.mojo |

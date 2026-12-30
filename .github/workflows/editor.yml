@@ -267,9 +267,12 @@ jobs:
       - name: "Localization (#158): PO tool selftest; demo strings translated, not stale, inside their boxes with the real font"
         if: matrix.group == '3'
         run: pixi run -e wasm test-loc
-      - name: "Dialogue format (#161): parse, round trip, importers, recorded Ink / Yarn paths"
+      - name: "Dialogue format (#161): parse, round trip, importers, recorded Ink / Yarn / Twine paths"
         if: matrix.group == '3'
         run: pixi run -e wasm test-dialogue
+      - name: "Quests as text (#161): same as hand-built, round trip, errors by line, PO file"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-quest-text
       - name: "Rich text (#167): markup, variables, reveal timing, translation tag check, layout"
         if: matrix.group == '3'
         run: pixi run -e wasm test-rich-text

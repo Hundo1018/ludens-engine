@@ -145,11 +145,11 @@ and a state stack (`gameplay/flow`), event-driven objectives (`gameplay/objectiv
 (`gameplay/sequence_player`), checkpoints that carry all of it (`gameplay/checkpoint`) and localization keys
 (`gameplay/loc_keys`). None is exposed
 to a host yet (Hundo1018/ludens-core#159). The dialogue validator is #145 (built, `docs/difficulty-hints.md`). The items below had no issue. Put on the
-roadmap on 2026-11-23; all but #162 (the editor, #10) are built (2026-12-08), #161 and #165 in part.
+roadmap on 2026-11-23; all but #162 (the editor, #10) are built (2026-12-30).
 
 | issue | what |
 |---|---|
-| #161 | a writing format for dialogue and quests; Ink / Yarn / Twine import: dialogue built, `docs/dialogue-format.md` (quests in the format not yet) |
+| #161 | a writing format for dialogue and quests; Ink / Yarn / Twine import: built, `docs/dialogue-format.md`, `docs/narrative.md` (quests as text) |
 | #162 | dialogue and quest graph editor with in-editor preview |
 | #163 | quest structure: stages, failure, timers, exclusive branches, journal: built, `game/quest.mojo` |
 | #164 | barks: contextual one-liners with priority, cooldown, repetition limits: built, `game/barks.mojo` |
