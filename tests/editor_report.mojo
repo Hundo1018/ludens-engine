@@ -54,10 +54,10 @@ def bits(x: Float64) -> UInt64:
     return Pointer(to=v).unsafe_bitcast[UInt64]()[]
 
 
-def forged(scene: String, end_tick: Int, var settings: List[UInt8], snapshot: List[UInt8]) -> List[UInt8]:
+def forged(scene: String, end_frame: Int, var settings: List[UInt8], snapshot: List[UInt8]) -> List[UInt8]:
     var r = BugReport()
     r.scene = scene
-    r.end_tick = end_tick
+    r.end_frame = end_frame
     r.snapshot = snapshot.copy()
     r.settings = settings^
     return r.encode()
@@ -92,7 +92,7 @@ def main() raises:
     var data = make_report(ed, "the top box slides")
     line(ed, "stop")
     var r = decode_report(data)
-    c.ok(r.scene == REPORT_SCENE and r.end_tick == 120 and r.hash == h120 and r.note == "the top box slides", "the report: 120 frames, the hash of frame 120, the note")
+    c.ok(r.scene == REPORT_SCENE and r.end_frame == 120 and r.hash == h120 and r.note == "the top box slides", "the report: 120 frames, the hash of frame 120, the note")
     print("    report of 120 frames:", len(data), "bytes")
 
     var fresh = demo()

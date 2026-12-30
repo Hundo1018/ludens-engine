@@ -46,6 +46,8 @@ from game.controls import Controls
 from game.input_strings import input_localizer, prompt_text
 from hud import Hud, refresh_hud
 from platform.transport import NET_DROPPED, NET_NONE
+from bug_host import BugHost
+from game.bug_report import decode_report, last_frame, reproduce, resumed, run_line, suspended, vars_after
 from os_router import OsRouter
 from game_services import GameServiceHost
 from game_files import GameFileHost
@@ -257,6 +259,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var tel_lines: List[String]  # the shell's own crash log lines (console lines, scene loads)
     var crash_due: Bool  # the console's `crash` command: a wasm trap at the end of this frame (the crash path's own test)
     var crash_sink: Int
+    var bug: BugHost  # bug reports (app/bug_host.mojo, #156): off until app_bug_record
 
     def __init__(out self, selector: String, width: UInt32, height: UInt32) raises:
         self.boot = GPUBoot("ludens-engine")
@@ -394,6 +397,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.telem = TelemetryHost[OsCloudSave, CollectorTransport](
             OsCloudSave(self.os_router, telemetry=True), CollectorTransport(), "unknown", session, coll.byte_length() > 0
         )
+        self.bug = BugHost()
         self.telem.start()
         self.consent = ConsentView()
         self.consent.collector = coll
@@ -538,6 +542,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tel_lines = move.tel_lines^
         self.crash_due = move.crash_due
         self.crash_sink = move.crash_sink
+        self.bug = move.bug^
 
     def take_export(mut self, out_ptr: UInt64, cap: UInt64) -> Int32:
         if self.export_file.byte_length() == 0 and self.mode == MODE_GAME and self.game:
@@ -658,12 +663,15 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 try:
                     if self.game.value().load_state(ev.payload):
                         self.load_state = 2
+                        self.bug.jumped()
                 except e:
                     print("autosave load:", e)
 
     def _write_autosave(mut self, mut m: Self.M) -> Bool:
         """Queue the game's `save_state` as the autosave, with the slot metadata and the latest thumbnail. False when the store
-        refused it or the game's state did not encode."""
+        refused it or the game's state did not encode, or the game came from a bug report."""
+        if self.bug.loaded:
+            return False
         try:
             var meta = SlotMeta(Int(self.wall_ms), Int(self.play_ms), m.save_summary())
             var has_thumb = len(self.thumb) == THUMB_W * THUMB_H * 4
@@ -684,10 +692,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.input.release_all()
         if reason == 1:
             self.loop.background_pause()
-        if self.mode != MODE_GAME or not self.game:
-            return 0
+        if self.mode != MODE_GAME or not self.game or (self.bug.held and self.bug.loaded):
+            return 0  # an opened report stays at its frame
         var m = self.game.take()
         var wrote: Int32 = 0
+        self.bug.ran(suspended(reason))
         if m.on_suspend(reason) and m.save_version() > 0 and self._write_autosave(m):
             wrote = 1
         self.game = m^
@@ -756,7 +765,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _advance(mut self, dt: Float64) raises:
         """The simulation half of a frame: the game (or the physics demo) takes its step. Nothing runs, and no play time
         counts, while the page is hidden (`app_suspend` 1 until `app_resume`)."""
-        if self.loop.background:
+        if self.loop.background or self.bug.held:
             return
         if self.mode == MODE_GAME:
             var m = self.game.take()
@@ -773,6 +782,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 failed = String(e)
             self.game = m^
             if failed.byte_length() > 0:
+                self.bug.error = failed
                 raise Error(failed)
         else:
             self.sim.step(dt)
@@ -782,8 +792,13 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         key edges of this frame end. The GPU is not touched, so it works before the device is ready and under node."""
         self._net()
         self._advance(dt)
-        self.input.begin_frame()
-        self.input_times.clear()
+        self._end_input()
+
+    def _end_input(mut self):
+        """The frame's edges are over; a game that is held has not seen them yet and gets them when it runs on."""
+        if not self.bug.held:
+            self.input.begin_frame()
+            self.input_times.clear()
 
     def configure_game(mut self, seed: UInt64, scene: String) raises -> Int32:
         """Start the game over in `scene` with `seed` (`?seed=`, `?scene=`). 0 = ok, -1 = the game has no seeds or scenes."""
@@ -794,7 +809,67 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.loop.background = hidden
         self.event_log.clear()
         self.sim.mixer.rng = Rng(seed)  # the clip and pitch drawn for each play follow the seed, so a replay sounds the same
-        return 0 if self.game.value().reset(seed, scene) else -1
+        if not self.game.value().reset(seed, scene):
+            return -1
+        self.bug.restarted(seed, scene)
+        return 0
+
+    def bug_freeze(mut self, error: String) raises:
+        """The report as of this frame, with the settings that differ from the defaults (bindings, accessibility, display)."""
+        if self.mode != MODE_GAME:
+            raise Error("bug report: no game is running")
+        var settings = self.controls.actions.profile() + self.acc.access.rows() + self.display.rows()
+        self.bug.freeze(self.game, settings, error)
+
+    def load_report(mut self, data: List[UInt8]) raises -> Bool:
+        """Put a fresh game at the report's frame and hold it there (`app_bug_hold` 0 lets it run on). Returns whether its hash
+        is the report's. The game running now is kept when the file does not read or does not replay."""
+        var report = decode_report(data)
+        var m = Self.M.create()
+        for k in range(len(self.meshes_in)):
+            m.on_mesh(self.mesh_names[k], LOADED_MESH_BASE + k, self.meshes_in[k])
+        m.set_ui_env(self.acc.ui_env(self.ui_env))
+        var loop = FrameLoop()
+        var got = reproduce(m, loop, report)
+        var vars = vars_after(m, report)
+        # what the replayed frames asked of the host is not done again: no sounds, no purchases, no dialogs
+        _ = m.cues()
+        _ = m.positioned_cues()
+        _ = m.haptics()
+        _ = m.service_requests()
+        _ = m.file_requests()
+        self.start_game()
+        loop.background = self.loop.background
+        self.game = m^
+        self.meshes_told = len(self.meshes_in)
+        self.font_dirty = True
+        self.loop = loop^
+        self.game_frames = report.end_frame
+        self.event_log.clear()
+        self.bug.restarted(report.seed, report.scene)
+        self.bug.has_reset = report.has_reset
+        if self.bug.rec:
+            self.bug.rec.value().frame = report.end_frame
+            self.bug.rec.value().vars_before = report.vars_before.copy()
+            self.bug.rec.value().vars = vars^
+        self.bug.loaded = True
+        if report.error.byte_length() > 0:
+            self.bug.next = last_frame(report)
+            self.game_frames -= 1
+        self.input.begin_frame()  # what the page got before is not this game's
+        self.input_times.clear()
+        _ = self.touches.frame(0.0)
+        self.bug.held = True
+        var same = got == report.hash or report.error.byte_length() > 0
+        self.out_text = (
+            String('{"same":') + ("true" if same else "false") + ',"start":' + String(report.start_frame) + ',"shot":' + String(len(report.screenshot)) + ',"end":' + String(report.end_frame)
+            + ',"hash":"' + String(got) + '","reported":"' + String(report.hash) + '","seed":"' + String(report.seed)
+            + '","scene":' + _json_text(report.scene) + ',"build":' + _json_text(report.build_id) + ',"here":' + _json_text(self.bug.build_id) + ',"sameBuild":'
+            + ("true" if report.build_id == self.bug.build_id else "false") + ',"error":' + _json_text(report.error) + ',"note":' + _json_text(report.note)
+            + ',"log":' + _json_text(report.log) + ',"settings":' + _json_text(String(from_utf8_lossy=Span(report.settings))) + "}"
+        )
+        self.bug.bytes = report.screenshot.copy()  # read at `app_bug_ptr`
+        return same
 
     def _console_setup(mut self, m: Self.M) raises:
         if self.console_ready:
@@ -830,6 +905,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             if line.name.startswith("photo."):
                 self._photo_set(line.name, Float32(line.number(0)))
                 continue
+            self.bug.ran(line)
             try:
                 var answer = m.run_command(line)
                 if answer.byte_length() > 0:
@@ -946,7 +1022,16 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var env = self.acc.ui_env(self.ui_env)
         env.high_contrast = self.high_contrast
         m.set_ui_env(env)
-        _ = self.loop.advance_input(m, input, min(dt, 0.1))
+        var step_dt = min(dt, 0.1)
+        if self.bug.next:
+            var f = self.bug.next.take()
+            for c in f.commands:
+                self.bug.ran(c)
+                run_line(m, c)
+            input = f.input.copy()
+            step_dt = f.dt
+        self.bug.before_frame(m, self.loop, input, step_dt)
+        _ = self.loop.advance_input(m, input, step_dt)
         self.services.send_all(m.service_requests())
         self.files.send_all(m.file_requests())
         self.texts.sync(m)
@@ -1140,6 +1225,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var lines = self.tel_lines^
         self.tel_lines = List[String]()
         lines.extend(out.lines.copy())
+        self.bug.logged(lines)
         var ms = Int(self.tel_ms)
         if self.crash_due:
             self.telem.last_arm_ms = -1000000  # pack the context with this frame's lines (the console's `crash`) before the trap
@@ -1375,6 +1461,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 self.thumb_count = 0
                 self.want_capture = True
                 self.thumb_capturing = True
+        if self.bug.shot_want and not self.want_capture and not self.capture_req and self.capture_ptr == 0:
+            self.bug.shot_want = False
+            self.want_capture = True
+            self.bug.shot_capturing = True
         if self.want_capture and not self.capture_req:
             # Frames are read back from an app-owned target: headless Chrome cannot read a canvas texture.
             if self.capture and (self.capture_width != self.width or self.capture_height != self.height):
@@ -1398,11 +1488,18 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.capture_req and self.capture_req.value().ready():
             var req = self.capture_req.take()
             var ptr = UInt64(Int(req.take()))
-            if self.thumb_capturing:
+            var stale = self.bug.shot_capturing and self.bug.shot_want  # of a report that was cancelled; the next is asked for
+            var fmt = self.surface.format() if not self.offscreen else WGPUTextureFormat.RGBA8Unorm
+            var bgra = fmt == WGPUTextureFormat.BGRA8Unorm or fmt == WGPUTextureFormat.BGRA8UnormSrgb
+            if stale:
+                self.bug.shot_capturing = False
+                self.capture.value().unmap()
+            elif self.bug.shot_capturing:
+                self.bug.shot_from(ptr, Int(self.capture_width), Int(self.capture_height), Int(padded_row_pitch(self.capture_width)), bgra)
+                self.capture.value().unmap()
+            elif self.thumb_capturing:
                 # a thumbnail for the next autosave: shrunk here, the readback is unmapped and the page sees no capture
                 self.thumb_capturing = False
-                var fmt = self.surface.format() if not self.offscreen else WGPUTextureFormat.RGBA8Unorm
-                var bgra = fmt == WGPUTextureFormat.BGRA8Unorm or fmt == WGPUTextureFormat.BGRA8UnormSrgb
                 self.thumb = make_thumbnail(ptr, Int(self.capture_width), Int(self.capture_height), Int(padded_row_pitch(self.capture_width)), bgra, THUMB_W, THUMB_H)
                 self.capture.value().unmap()
             else:
@@ -1421,8 +1518,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var ms = max(dt * 1000.0 - first, 0.0)
             self.stats.input_latency(Int64(ms * 1.0e6) + Int64(now_ns() - t0))
         # Every frame ends here, drawn or not: a key edge or a pointer movement lasts exactly one frame.
-        self.input.begin_frame()
-        self.input_times.clear()
+        self._end_input()
         _ = self.stats.lap(SEG_FRAME, t0)
         self.stats.end()
         return rc
@@ -1544,8 +1640,10 @@ def app_frame_ring(app: UInt64, out_ptr: UInt64) abi("C") -> Int32:
 def app_input(
     app: UInt64, kind: Int32, key: Int32, action: Int32, mods: Int32, x: Float64, y: Float64
 ) abi("C"):
-    """A DOM event, already translated to the GLFW codes InputState uses."""
+    """A DOM event, already translated to the GLFW codes InputState uses. Dropped while the game is held (`app_bug_hold`)."""
     var a = _app(app)
+    if a[].bug.held:
+        return
     a[].input_times.note_press(a[].input, kind, key, action)
     var act = a[].input_times.record(kind, key, action, -1.0)  # a cancel (ACTION_CANCEL) is an up for InputState
     a[].input.process_event(MojoInputEvent(kind, key, act, mods, x, y))
@@ -1559,6 +1657,8 @@ def app_input_at(
     `event.timeStamp` minus the time of the frame before). A press keeps the time of its first down in the frame
     (`GameInput.press_ms`, docs/input.md)."""
     var a = _app(app)
+    if a[].bug.held:
+        return
     a[].input_times.note_press(a[].input, kind, key, action)
     var act = a[].input_times.record(kind, key, action, t_ms)
     a[].input.process_event(MojoInputEvent(kind, key, act, mods, x, y))
@@ -2097,7 +2197,8 @@ def app_resume(app: UInt64, hidden_ms: Float64) abi("C"):
     one tick, so the time away is not caught up (FrameLoop.background_resume, #126)."""
     var a = _app(app)
     _ = a[].loop.background_resume()
-    if a[].mode == MODE_GAME and a[].game:
+    if a[].mode == MODE_GAME and a[].game and not (a[].bug.held and a[].bug.loaded):
+        a[].bug.ran(resumed(hidden_ms))
         a[].game.value().on_resume(hidden_ms)
 
 
@@ -2146,6 +2247,8 @@ def app_touch(app: UInt64, id: Int32, action: Int32, x: Float64, y: Float64, t_m
     """One finger's change, for a game that wants raw touches (`app_touch_input`): `id` as the platform numbers it,
     `action` 0 up, 1 down, 2 move, 3 cancel (ui/gesture.mojo TOUCH_*), the position in canvas pixels, `t_ms` ms into
     the window of input the next frame consumes (-1: not known). The game reads them as `GameInput.touches`."""
+    if _app(app)[].bug.held:
+        return
     _app(app)[].touches.record(Int(id), Int(action), x, y, t_ms)
 
 
@@ -2776,6 +2879,7 @@ def app_set_build_id(app: UInt64, ptr: UInt64, length: UInt64) abi("C"):
     var id = _text_of(ptr, length)
     a[].telem.tel.set_build_id(id)
     a[].telem.rep.set_build_id(id)
+    a[].bug.build_id = id
 
 
 @export
@@ -2881,3 +2985,96 @@ def app_take_photo(app: UInt64, out_ptr: UInt64, cap: UInt64) abi("C") -> Int32:
     """The latest capture as a PNG file, copied to `out_ptr` and cleared. Returns its length, 0 when there is none, or
     -(its length) when `cap` is too small (nothing is copied; the file stays)."""
     return _app(app)[].take_photo(out_ptr, cap)
+
+
+def _bytes_of(ptr: UInt64, length: UInt64) -> List[UInt8]:
+    var out = List[UInt8](capacity=Int(length))
+    if length > 0:
+        var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(ptr))
+        for i in range(Int(length)):
+            out.append(p.unsafe_offset(i)[])
+    return out^
+
+
+@export
+def app_bug_record(app: UInt64, window: Int32, snapshot_every: Int32) abi("C") -> Int32:
+    """Record the game for bug reports (#156, docs/playtest.md): the last `window` frames (0 = the whole session), with the
+    game's state every `snapshot_every` frames. A negative `window` stops it. 0 = ok, -1 = bad numbers (text buffer)."""
+    var a = _app(app)
+    if window < 0:
+        a[].bug.rec = None
+        return 0
+    try:
+        a[].bug.record(Int(window), Int(snapshot_every), a[].game_frames)
+        return 0
+    except e:
+        a[].out_text = String(e)
+        return -1
+
+
+@export
+def app_bug_freeze(app: UInt64, error_ptr: UInt64, error_len: UInt64) abi("C") -> Int32:
+    """Take the report as of this frame; `app_bug_finish` completes it. A non-empty error text says that the last frame failed
+    (the page caught a trap): opening the report stops before that frame, and running on steps it. 0 = taken, -1 = recording is off, or nothing is
+    recorded yet (the reason is in the text buffer)."""
+    var a = _app(app)
+    try:
+        a[].bug_freeze(_text_of(error_ptr, error_len))
+        return 0
+    except e:
+        a[].out_text = String(e)
+        return -1
+
+
+@export
+def app_bug_finish(app: UInt64, png_ptr: UInt64, png_len: UInt64, note_ptr: UInt64, note_len: UInt64) abi("C") -> Int32:
+    """Add the tester's note (UTF-8) and a screenshot (PNG bytes; none: the one of `app_bug_shot`) to the frozen report. Returns
+    the file's length, read at `app_bug_ptr`, or -1 when nothing was frozen."""
+    var a = _app(app)
+    try:
+        return Int32(a[].bug.finish(_bytes_of(png_ptr, png_len), _text_of(note_ptr, note_len)))
+    except e:
+        a[].out_text = String(e)
+        return -1
+
+
+@export
+def app_bug_shot(app: UInt64) abi("C") -> Int32:
+    """The frozen frame's screenshot: 0 while it is on its way (it is taken from the next drawn frame, so hold the game:
+    `app_bug_hold`), else the PNG's length, read at `app_bug_ptr`."""
+    var a = _app(app)
+    a[].bug.bytes = a[].bug.shot.copy()
+    return Int32(len(a[].bug.bytes))
+
+
+@export
+def app_bug_ptr(app: UInt64) abi("C") -> UInt64:
+    """Where the bytes of the last `app_bug_finish`, `app_bug_shot` or `app_bug_load` lie in wasm memory; valid until the next of
+    them."""
+    return UInt64(Int(_app(app)[].bug.bytes.unsafe_ptr()))
+
+
+@export
+def app_bug_hold(app: UInt64, on: Int32) abi("C") -> Int32:
+    """Keep the game still (1) or let it run (0); -1 only asks. Returns 1 while it is held."""
+    var a = _app(app)
+    if on > 0 and not a[].bug.held:
+        a[].bug.held = True
+        a[].input.release_all()  # the game hears of it in its next frame
+        a[].touches.release_all()
+    elif on == 0:
+        a[].bug.held = False
+    return Int32(1 if a[].bug.held else 0)
+
+
+@export
+def app_bug_load(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Replay a report file and hold the game at its frame. 1 = the same hash as reported, 0 = another one (a different build,
+    or something the file does not hold); the text buffer then has the report as JSON. -1 = it does not read or replay, the
+    reason in the text buffer and the running game unchanged. The report's screenshot (`shot` bytes) is then at `app_bug_ptr`."""
+    var a = _app(app)
+    try:
+        return Int32(1 if a[].load_report(_bytes_of(ptr, length)) else 0)
+    except e:
+        a[].out_text = String(e)
+        return -1

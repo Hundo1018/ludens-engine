@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165) and quests as text (#161): break one behaviour at a time and confirm the test that covers it fails.
+"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165), quests as text (#161) and bug reports (#156): break one behaviour at a time and confirm the test that covers it fails.
 
     pixi run -e wasm python3 scripts/mutation_check.py              # every mutation
     pixi run -e wasm python3 scripts/mutation_check.py dead-zone    # one, by name
@@ -18,8 +18,10 @@ SAVE = ["python3", "scripts/test_native.py", "game_save"]
 INPUT_PATH = ["python3", "scripts/test_native.py", "input_path"]
 STAGING = ["python3", "scripts/test_native.py", "staging_physics"]
 QUEST = ["python3", "scripts/test_native.py", "quest_text"]
+BUG = ["python3", "scripts/test_native.py", "bug_report"]
 BUILD = ["bash", "scripts/build_wasm.sh"]
 E2E = ["bash", "-c", "bash scripts/build_wasm.sh > /dev/null && python3 scripts/test_input.py"]
+BUG_APP = ["bash", "-c", "bash scripts/build_wasm.sh > /dev/null && python3 scripts/test_bug_report_app.py"]
 
 # name: (file, old, new, test command, what the test must report)
 MUTATIONS = {
@@ -38,6 +40,14 @@ MUTATIONS = {
     "profile-restore": ("app/profile.mojo", "self.problems = len(actions.load_profile(text))", "self.problems = 0", E2E, "the app never applies the saved profile"),
     "profile-save": ("app/main.mojo", "        _ = a[].profile.save(a[].controls.actions.profile())\n        return 0", "        return 0", E2E, "the app never saves the profile"),
     "press-offset": ("app/controls.mojo", "self.press_dx[k] = input.mouse_dx", "self.press_dx[k] = 0.0", INPUT_PATH, "a tap far from the last one turns the camera"),
+    "bug-dt": ("game/bug_report.mojo", "_ = loop.advance_input(game, f.input, f.dt)", "_ = loop.advance_input(game, f.input, 1.0 / 60.0)", BUG, "the replay ignores the recorded frame times"),
+    "bug-clock": ("game/bug_report.mojo", "    loop.set_loop_clock(report.clock)\n", "", BUG, "the time left over at the snapshot is lost"),
+    "bug-vars": ("game/bug_report.mojo", "    for v in report.vars:\n        run_line(game, v)\n", "", BUG, "a console variable older than the window is lost"),
+    "bug-vars-reset": ("game/bug_report.mojo", "    for v in report.vars_before:\n        run_line(game, v)\n", "", BUG, "a console variable set before the last reset is lost"),
+    "bug-tail": ("game/bug_report.mojo", "    for c in report.tail:\n        run_line(game, c)\n", "", BUG, "what ran after the last frame is lost"),
+    "bug-failed": ("game/bug_report.mojo", "while frames.left > (1 if report.error.byte_length() > 0 else 0):", "while frames.left > 0:", BUG, "a failed report runs into the failed frame"),
+    "bug-held-input": ("app/main.mojo", "        a[].touches.release_all()\n    elif on == 0:", "    elif on == 0:", BUG_APP, "a finger stays down while the game is held"),
+    "bug-autosave": ("app/main.mojo", "        if self.bug.loaded:\n            return False\n", "", BUG_APP, "an opened report overwrites the player's autosave"),
     "staging-stop": ("game/staging.mojo", "                if not b.release:  # a", "                if False:  # a", STAGING, "a kinematic body drifts on after its tracks end"),
     "staging-events": ("game/staging.mojo", "        for e in fired:\n            self.events.append(StageEvent(i, .sequence, e.event, self.tick_no))", "        for e in fired:\n            if not self.fast:\n                self.events.append(StageEvent(i, .sequence, e.event, self.tick_no))", STAGING, "a skip drops the events that change the world"),
     "staging-sounds": ("game/staging.mojo", "            if not self.fast:\n                self.events.append(StageEvent(i, .sound", "            if True:\n                self.events.append(StageEvent(i, .sound", STAGING, "skipped ticks play their sounds"),
@@ -79,7 +89,7 @@ def main(argv: list[str]) -> int:
             rc, out = run(cmd)
         finally:
             f.write_text(original)
-            if cmd is E2E:
+            if cmd is E2E or cmd is BUG_APP:
                 run(BUILD)  # build/app.wasm must not stay mutated
         fails = [l.strip() for l in out.splitlines() if "[FAIL]" in l]
         if path.endswith(".actions"):

@@ -46,11 +46,12 @@ one `SplitMix64` stream; seed 0 draws nothing, so a run with no seed has the sam
 | `console(line)` / `consoleLog()` / `consoleReplay(log)` / `cheated()` | the in-game console (docs/console.md): a line as if typed (returns what it prints, throws for a refused line), the log as `frame line` lines, a log to play back, whether the run used a cheat |
 | `suspend(reason)` / `resume(ms)` / `loadAutosave()` / `autosaveState()` / `systemPrefs(rm, pct, hc)` | the page going to the background and the system preferences (docs/save-games.md, docs/accessibility.md) |
 | `photo(on)` / `photoSet(name, v)` / `photoMove(f, r, u, s)` / `photoCapture()` | photo mode (docs/console.md): enter or leave, set `focus`, `fstop`, `exposure`, `bloom`, `scale` or `focal` (mm), fly the camera, capture a PNG with the next drawn frame |
+| `bugRecord(window, every)` / `bugReport(note, png)` / `bugLoad(bytes)` / `bugHold(on)` | bug reports that replay to the same frame (docs/playtest.md) |
 
 A key is a DOM `KeyboardEvent.code` (`KeyW`, `Space`, `ArrowUp`, `Escape`) or a single letter or digit (`w`). One stepped frame is one
 game tick for the demo game (`state().tick` equals the frames stepped; checked for 600 frames).
 
-URL parameters: `?seed=N` (decimal), `?scene=NAME`, `?manual` (no animation loop: frames come only from `step`; no audio is
+URL parameters: `?seed=N` (decimal), `?scene=NAME`, `?report` (bug reports, docs/playtest.md), `?manual` (no animation loop: frames come only from `step`; no audio is
 rendered). `?offscreen` still applies for headless Chrome. `?demo` and `?selftest` load the physics demo, which has no game:
 `window.game` exists there but `state()` throws. `?attach=ws://127.0.0.1:PORT` answers session lines from `ludens relay` through this
 hook (docs/debug-tools.md "Attach to a game in a browser").
