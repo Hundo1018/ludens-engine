@@ -56,7 +56,7 @@ written in HTML. `ui/` stays what games draw their HUD with.
 | `editor/web/panel.mjs` | the layer over the canvas: asks the module, tells a press from a scroll, moves the lists |
 | `editor/web/bars.mjs`, `editor/web/props.mjs`, `editor/web/lists.mjs`, `editor/web/asset.mjs` | the bars, 屬性, 物件 and 素材, one asset's page |
 | `editor/web/sheet.mjs`, `editor/web/board.mjs` | 事件表, 狀態機 and 對話; a machine's states and transitions as a picture |
-| `editor/web/table.mjs` | 資料表 |
+| `editor/web/table.mjs`, `editor/web/slide.mjs` | 資料表; the sliders of a cell that has a least and a greatest number |
 | `editor/web/sim.mjs` | 模擬掉落 and the drops of one run |
 | `editor/reasons.mojo` | why a command was refused, in a few words of the page's language; without one, 沒有成功 |
 | `editor/web/curve.mjs`, `editor/web/graph.mjs` | 路徑; 節點圖 with its cards and wires, and a node's page |

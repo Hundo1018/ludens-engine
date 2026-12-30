@@ -14,10 +14,13 @@ shown, with its error, so it can be found and fixed (T35); `table_set` refuses a
 `table_order` is the rows the page lists: the entries whose id or any cell contains the search text (ASCII letters
 compared without case), sorted by one field (numbers as numbers, the rest as text; ties keep the file's order) or in
 file order; an enumeration sorts in the order its schema lists the words. Standard library only; nothing here reads a file."""
+from std.math import ceil, floor, log10
+
 from game.table import (
     FieldKind, Field, Schema, Table, TABLE_HEADER, parse_field_value,
     real_text, schema_from_text, table_from_text, value_text,
 )
+from game.tuning import slider_range
 
 comptime MAX_TABLE_ROWS = 100000  # rows of one table file the page takes (a 600 x 14 table has 8400)
 
@@ -311,6 +314,81 @@ def check_cell_value(view: TableView, entry: String, field: String, text: String
     if view.schema.fields[f].kind == FieldKind.list:
         raise Error("`" + field + "` is a list: the page does not edit lists yet")
     _ = parse_field_value(view.schema.fields[f], text)
+
+
+def slide_range(f: Field) -> Optional[Tuple[Float64, Float64]]:
+    """The ends of a slider for a number or for one component of a vector: `slider_range` (game/tuning.mojo), for an integer
+    the whole numbers in it. None when nothing is between them."""
+    guard case .some(ends) = slider_range(f) else:
+        return None
+    var lo = ends[0]
+    var hi = ends[1]
+    if f.kind == FieldKind.integer:
+        lo = ceil(lo)
+        hi = floor(hi)
+    if not (lo < hi) or not (hi - lo < (9007199254740992.0 if f.kind == FieldKind.integer else 1e300)):  # 2^53: past it not every whole number has a place
+        return None
+    return (lo, hi)
+
+
+def slide_at(f: Field, num: Float64) -> Float64:
+    """Where on its slider a number stands, 0 to 1; one out of range at the end."""
+    guard case .some(ends) = slide_range(f) else:
+        return 0
+    return min(max((num - ends[0]) / (ends[1] - ends[0]), 0.0), 1.0)
+
+
+def number_text(f: Field, num: Float64) -> String:
+    """A number of the field as the file has it. The shortest text of a real may lie just beyond `min` or `max`: then all its digits."""
+    if f.kind == FieldKind.integer:
+        return String(Int(num))
+    var out = real_text(num)
+    try:
+        var read = Float64(out)
+        if (f.min is not None and read < f.min.value()) or (f.max is not None and read > f.max.value()):
+            return String(num)
+    except:
+        return String(num)
+    return out^
+
+
+def slid_text(f: Field, at: Float64) -> String:
+    """The number under a finger at `at` (0 to 1) of the field's slider: a whole one, or a real with no more decimals than
+    a hundredth of the range needs. The ends are the bounds themselves."""
+    guard case .some(ends) = slide_range(f) else:
+        return String()
+    if at <= 0:
+        return number_text(f, ends[0])
+    if at >= 1:
+        return number_text(f, ends[1])
+    var num = ends[0] + at * (ends[1] - ends[0])
+    if f.kind == FieldKind.integer:
+        num = round(num)
+    else:
+        num = _rounded(num, _places(ends))
+    return number_text(f, min(max(num, ends[0]), ends[1]))
+
+
+def _places(ends: Tuple[Float64, Float64]) -> Float64:
+    """Decimals a hundredth of the range needs; negative for tens, hundreds, ..."""
+    return -floor(log10((ends[1] - ends[0]) / 100) + 1e-9)
+
+
+def _rounded(num: Float64, places: Float64) -> Float64:
+    var unit = 10.0 ** abs(places)
+    return round(num * unit) / unit if places > 0 else round(num / unit) * unit
+
+
+def slid_step(f: Field, num: Float64, up: Bool) -> String:
+    """`num` one key press along the slider: a whole number, or for a real the last decimal `slid_text` gives. Digits beyond
+    that stay as they are."""
+    guard case .some(ends) = slide_range(f) else:
+        return String()
+    var step = 1.0
+    if f.kind != FieldKind.integer:
+        var places = _places(ends)
+        step = 1.0 / 10.0**places if places > 0 else 10.0**-places
+    return number_text(f, min(max(num + (step if up else -step), ends[0]), ends[1]))
 
 
 def _lower(s: String) -> String:

@@ -3,6 +3,7 @@
 import { controls, fitTitle } from "./controls.mjs";
 import { mountRows, textRow } from "./rows.mjs";
 import { mountDrops, mountSim } from "./sim.mjs";
+import { mountSlides } from "./slide.mjs";
 
 const PAD = 10, GAP = 6; // dp: beside the grid, between its columns (EditorMode._table_json counts how many fit)
 const WORDS = ["前面的欄", "後面的欄", "", "匯出"], ICONS = ["chevleft", "chevright", "warn", "export"], DOES = ["less", "more", "bad", "export"];
@@ -80,7 +81,7 @@ export function mountTable(root, ui) {
   const typed = textField(make("div", "", edit), "值", (words) => ui.ask(`press table_text ${of} ${words}`) && table.warn, () => ui.line("press table_quiet"));
   typed.el.addEventListener("focus", () => { of = own(); });
   const plus = icon(button(edit, "sq", "", () => value("+")), "add", "增加");
-  const grid = make("div", "grid", one), acts = make("div", "acts", one), choices = new Map();
+  const slides = mountSlides(one, ui, (what) => press(what), own), grid = make("div", "grid", one), acts = make("div", "acts", one), choices = new Map();
   const fix = button(acts, "act", "", () => value(table.cell.fix));
   const share = button(acts, "act", "顯示 %", () => press(`share ${own()}`));
   const sim = withIcon(acts, "act", "dice", "模擬掉落", () => press(`sim ${own()}`));
@@ -166,6 +167,7 @@ export function mountTable(root, ui) {
     typed.el.setAttribute("aria-label", table.cell.field);
     typed.el.disabled = still || !may;
     typed.show(is, is, `${table.title} ${own()}`);
+    slides(table.cell);
     const labels = new Set(values.map(([label]) => label));
     for (const [label, b] of choices) if (!labels.has(label)) { b.remove(); choices.delete(label); }
     values.forEach(([label, on], i) => {

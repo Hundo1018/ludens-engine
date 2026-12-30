@@ -379,6 +379,15 @@
 .table .error svg { flex: none; width: calc(16 * var(--dp)); height: calc(16 * var(--dp)); }
 .table .edit { display: flex; gap: calc(2 * var(--dp)); min-height: calc(56 * var(--dp)); }
 .table .edit div { flex: 1; display: flex; min-width: 0; background: #32353a; }
+.table .slides { display: flex; flex-direction: column; }
+.table .slide { display: flex; align-items: center; }
+.table .slide small { flex: none; width: calc(1.4 * 13 * var(--t)); color: #b8bbc1; font-size: calc(13 * var(--t)); }
+.table .slide .track { flex: 1; position: relative; height: calc(48 * var(--dp)); margin: 0 calc(12 * var(--dp)); touch-action: pan-y; }
+.table .slide .track::before { content: ""; position: absolute; inset: 0 calc(-12 * var(--dp)); } /* a thumb at either end still has it */
+.table .slide i { position: absolute; top: calc(50% - 2 * var(--dp)); left: 0; width: 100%; height: calc(4 * var(--dp)); background: #3a3d44; }
+.table .slide .gone { width: calc(var(--at) * 100%); background: #2f6fd6; }
+.table .slide .knob { top: calc(50% - 11 * var(--dp)); left: calc(var(--at) * 100% - 11 * var(--dp)); width: calc(22 * var(--dp)); height: calc(22 * var(--dp)); border-radius: 50%; background: #ecedee; }
+.table .slide [aria-disabled="true"] { opacity: .5; }
 .table .edit input { flex: 1; min-width: 0; padding: 0 calc(12 * var(--dp)); font-size: calc(16 * var(--t)); }
 .table .edit input:disabled { color: rgb(236 237 238 / .75); -webkit-text-fill-color: currentColor; opacity: 1; }
 .table .one .grid { margin-top: calc(8 * var(--dp)); }
