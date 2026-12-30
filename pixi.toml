@@ -193,6 +193,10 @@ test-2d-native = "mkdir -p build && python3 scripts/assets/pack_atlas.py --selft
 test-tier2-native = "python3 scripts/test_native.py terrain_native tier2_native"
 # #140: stitched terrain vertices, decal triangles and trail records, native against wasm64 (equal bytes)
 tier2-same = "python3 scripts/tier2_same.py"
+# #314: line segments and debug drawing: every shape's segments (CPU), then widths, depth modes and clipping on lavapipe
+test-lines = "python3 scripts/test_native.py lines lines_native"
+# #314: `debug` in the page: the game's hash and the frame's bytes with and without it, in headless Chrome
+test-debug-draw-web = "python3 scripts/debug_draw_check.py"
 game-shot = "python3 scripts/game_shot.py"
 # #204: the offline web build (scripts/offline_sw.py) in headless Chrome: reload with the server down, the next build replaces the cache
 test-offline = { cmd = "python3 scripts/offline_sw.py --selftest && python3 scripts/offline_check.py", depends-on = ["build-wasm"] }

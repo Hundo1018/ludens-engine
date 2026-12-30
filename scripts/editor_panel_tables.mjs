@@ -533,12 +533,12 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     check('slide: one 復原 takes it back', await text() === '20', await text());
     await touch('touchStart', [x + w * 0.5, y]);
     await touch('touchMove', [x + w * 0.6, y]);
-    await p.step(2);
+    await text(); // until the move is there: with none, nothing is left to take away
     await touch('touchCancel');
     check('slide: a drag the system takes away leaves the value', await text() === '20', await text());
     await touch('touchStart', [x + w * 0.5, y]);
     await touch('touchMove', [x + w * 0.6, y]);
-    await p.step(2);
+    await text(); // until the move is there: with none, 復原 takes back the step before the drag
     await press(p, 'undo');
     await touch('touchMove', [x + w * 0.9, y]);
     await touch('touchEnd');
