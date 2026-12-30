@@ -16,6 +16,7 @@ import { explain, type Explained } from "./unsupported.js";
 import { LookDrag, PadInput, VPAD_DEVICE, padButtonKey, type Sink } from "./pad.js";
 import type { PadLayout } from "./vpad.js";
 import { mountVirtualPad } from "./vpad_view.js";
+import { mountBugView, type BugHook } from "./bug_view.js";
 import type { AppExports } from "./exports";
 
 const SAMPLE_RATE = 48000;
@@ -34,6 +35,7 @@ interface Stats {
   rendered: number;
   audioStarts: number;
   exported?: number; // files the game asked to save and the page offered as downloads
+  bug?: unknown; // the report view with ?report (bug_view.ts)
   photos?: number; // photo-mode captures offered as downloads (#146)
   lastPhoto?: Uint8Array; // the latest of them, a PNG file, for scripts/game_screenshot.mjs
   padLog: string[]; // what the virtual pad last sent (the newest 64 events), for the touch check
@@ -712,6 +714,12 @@ async function main() {
       rt.free(buf);
     }
   };
+  // ?report[=frames]: bug reports (#156, docs/playtest.md), the last `frames` frames kept (3600; 0 = the whole session)
+  const bug = params.has("report") && (window as any).game
+    ? mountBugView((window as any).game as BugHook, { lang: params.get("lang") ?? navigator.language,
+      window: params.get("report") ? Math.max(0, Math.floor(Number(params.get("report"))) || 0) : 3600, error: () => stats.error ?? "" })
+    : null;
+  stats.bug = bug;
   let last = performance.now(), prevRaf = 0, refreshMs = 0;
   let memPages = 0, memGrows = 0;
   const frame = (now: number) => {
@@ -739,6 +747,7 @@ async function main() {
       panel?.poll();
       takeExport();
       takePhoto();
+      bug?.afterFrame();
       if (r === 1) {
         if (stats.frames === 0) endSplash(fill);
         stats.frames++;

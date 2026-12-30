@@ -224,6 +224,9 @@ jobs:
       - name: A really hidden tab stops the game loop, no catch-up burst when it comes back (#126), headless Chrome
         if: matrix.group == 'b'
         run: pixi run -e wasm test-hidden-web --no-build
+      - name: "Bug reports (#156): written with F10 or the button, opened again at the same frame and hash, node and headless Chrome"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm python3 scripts/test_bug_report_app.py && pixi run -e wasm test-bug-report-web --no-build
 
       - name: Remote attach to the page in headless Chrome (?attach=, ludens relay), hash equal to node (#13)
         if: matrix.group == 'b'

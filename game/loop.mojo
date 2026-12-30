@@ -61,6 +61,15 @@ def blend_item(a: DrawItem, b: DrawItem, alpha: Float64) -> DrawItem:
     return out^
 
 
+@fieldwise_init
+struct LoopClock(Copyable, ImplicitlyCopyable, Movable):
+    """The part of a `FrameLoop` that decides the next frames' ticks, at a frame where nothing else waits (`at_rest`)."""
+    var acc: Int  # GameLoop.acc
+    var scale_num: Int
+    var scale_den: Int
+    var scale_rem: Int
+
+
 struct FrameLoop(Movable):
     var clock: GameLoop  # ticks, alpha and the pause stack for a game without its own clock (game/game_loop.mojo)
     var latch: InputLatch
@@ -104,12 +113,33 @@ struct FrameLoop(Movable):
         self.resume_clamp = True
         return True
 
-    def _frame_time(mut self, frame_dt: Float64, tick_dt: Float64) -> Float64:
-        """`frame_dt`, cut to one tick (1/60 s for a game without ticks) on the first frame after `background_resume`."""
+    def at_rest(self) -> Bool:
+        """The loop holds nothing but its clock: not paused, not in the background, no input waiting for a tick. A fresh loop
+        with this `loop_clock()` then runs the coming frames the same way (game/bug_report.mojo)."""
+        return self.clock.running() and self.clock.single_steps == 0 and not self.background and not self.latch.pending()
+
+    def loop_clock(self) -> LoopClock:
+        return LoopClock(self.clock.acc, self.clock.scale_num, self.clock.scale_den, self.clock.scale_rem)
+
+    def set_loop_clock(mut self, c: LoopClock) raises:
+        """Put a fresh loop at `c`."""
+        if c.acc < 0 or c.scale_rem < 0:
+            raise Error("FrameLoop.set_loop_clock: negative time")
+        self.clock.set_time_scale(c.scale_num, c.scale_den)
+        self.clock.acc = c.acc
+        self.clock.scale_rem = c.scale_rem
+
+    def next_frame_time(self, frame_dt: Float64, tick_dt: Float64) -> Float64:
+        """The time the coming `advance` counts for a frame of `frame_dt`: less on the first one after a background."""
         if not self.resume_clamp:
             return frame_dt
-        self.resume_clamp = False
         return min(frame_dt, tick_dt if tick_dt > 0 else 1.0 / 60.0)
+
+    def _frame_time(mut self, frame_dt: Float64, tick_dt: Float64) -> Float64:
+        """`frame_dt`, cut to one tick (1/60 s for a game without ticks) on the first frame after `background_resume`."""
+        var t = self.next_frame_time(frame_dt, tick_dt)
+        self.resume_clamp = False
+        return t
 
     def pause(mut self, id: Int):
         """Push a pause state (game/game_loop.mojo PAUSE_MENU, PAUSE_DIALOG, PAUSE_PHOTO or a game's own id)."""

@@ -4,7 +4,7 @@ and mark the frames where something went wrong.
 A report is a `game/bug_report.mojo` file with `scene` = REPORT_SCENE:
 
     snapshot   the world at play frame 0 (`EmbedWorld.save`, with any change made at frame 0 in it)
-    end_tick   the frames it covers (start_tick 0); no intents: the editor's play has no input
+    end_frame   the frames it covers (start_frame 0); no intents: the editor's play has no input
     hash       the world hash at the last frame
     settings   the changes made while playing, after frame 0: count u32, then per change frame u32, handle u64, the
                field's name (length u8, ASCII) and its value (Float64 bits, u64), in frame order; then, when the play ran
@@ -57,8 +57,8 @@ def make_report(ed: Editor, note: String = String()) raises -> List[UInt8]:
     var r = BugReport()
     r.build_id = "editor"
     r.scene = REPORT_SCENE
-    r.start_tick = 0
-    r.end_tick = ed.play_frame
+    r.start_frame = 0
+    r.end_frame = ed.play_frame
     r.hash = ed.world.hash()
     r.snapshot = ed.play_snaps[0].copy() if len(ed.play_snaps) > 0 else ed.world.save()
     var tunes = List[UInt8]()
@@ -323,9 +323,9 @@ def replay_load(mut ed: Editor, data: List[UInt8]) raises:
     var r = decode_report(data)
     if r.scene != REPORT_SCENE:
         raise Error("report: from a game (scene `" + r.scene + "`): the editor plays only the physics, not a game's code")
-    var frames = r.end_tick - r.start_tick
-    if r.start_tick != 0 or frames < 0 or frames > MAX_REPORT_FRAMES:
-        raise Error("report: frames " + String(r.start_tick) + ".." + String(r.end_tick) + " (0..at most " + String(MAX_REPORT_FRAMES) + ")")
+    var frames = r.end_frame - r.start_frame
+    if r.start_frame != 0 or frames < 0 or frames > MAX_REPORT_FRAMES:
+        raise Error("report: frames " + String(r.start_frame) + ".." + String(r.end_frame) + " (0..at most " + String(MAX_REPORT_FRAMES) + ")")
     var sheet_text = String()
     var cells = List[TableTune]()
     var tunes = _tunes(r.settings, frames, sheet_text, cells)
