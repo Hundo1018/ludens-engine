@@ -109,13 +109,24 @@ line, not ported: ludens-playground is unchanged.
 
 ## Cost
 
-`Look` on lavapipe, CPU time of `LookApplied.apply` a frame: 10 to 15 µs for a game that sets nothing, 52 to 57 µs for the example
-(20 lights, every table). The uploads happen once; after the first frame only the light lists that hold a light are sent, 11 KB
-each. The demo game's module grew from 10 043 161 to 10 330 066 bytes. No GPU was measured.
+On the CPU, native, a frame (lavapipe; no GPU was measured), measured by `tests/look_native.mojo`:
+
+| part | nothing set | the example (20 lights, every table, 179 particles) |
+|---|---|---|
+| `LookApplied.apply` | 15 to 16 µs | 63 to 66 µs |
+| `GameMode.look` | | 0.4 to 0.6 µs |
+| `Look.check_lights` | | 0.4 to 0.5 µs |
+| the particles' step | | 1.0 to 1.3 µs |
+| `GameMode.sound` | | under 0.1 µs |
+
+The uploads happen once; after the first frame only the light lists that hold a light are sent, 11 KB each. The demo game's module
+grew from 10 043 161 to 10 351 061 bytes (3 %).
 
 ## Checks
 
-`test-look` (`tests/look.mojo` limits and bad values, `tests/look_native.mojo` on lavapipe: each of the 20 items changes the
-picture, an untouched `Look` gives the renderer's own bytes, a second renderer the same bytes), `test-sound-out`
-(`tests/sound_out.mojo`, samples of the mixer), `test-look-web` (the example in headless Chrome through the whole shell:
-picture, photo mode, sound; `LOOK_ALL=1` leaves out each item in turn).
+- `test-look`: `tests/look.mojo` (limits, bad values, damaged texture files, a restart) and `tests/look_native.mojo` on lavapipe: each of
+  the 20 items changes the picture, an untouched `Look` gives the renderer's own bytes, what is taken back leaves nothing behind.
+- `test-sound-out`: `tests/sound_out.mojo`, samples of the mixer.
+- `test-look-web`: the example in headless Chrome through the whole shell: picture, photo mode, restart, an opened report, a
+  suspended page, music, layers, ducking, reverb; the game's hash there is the native one. It leaves out four items in turn;
+  `LOOK_ALL=1` leaves out every one (about 5 minutes more) and is not run by CI.
