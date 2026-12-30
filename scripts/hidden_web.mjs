@@ -48,9 +48,9 @@ const waitVis = async (want) => { for (let i = 0; i < 100; i++) { if ((await js(
 
 // every animation frame's tick, and a P press when the tab comes back (the demo pauses itself on suspend: on_suspend)
 await js(`(() => {
-  window.__t = []; window.__vis = [];
+  window.__t = []; window.__at = []; window.__vis = [];
   document.addEventListener('visibilitychange', () => { __vis.push([document.visibilityState, __t.length]); if (!document.hidden) window.game.press('KeyP'); });
-  (function f() { __t.push(window.game.state().tick); requestAnimationFrame(f); })();
+  (function f(now) { __t.push(window.game.state().tick); __at.push(now); requestAnimationFrame(f); })(performance.now());
   return 0;
 })()`);
 await sleep(1000);
@@ -70,12 +70,14 @@ await show();
 out.shown = await waitVis('visible');
 await sleep(1500);
 out.after = await js(`__t.slice(${showAt}, ${showAt} + 90)`);
+out.afterAt = await js(`__at.slice(${showAt}, ${showAt} + 90)`);
 // five quick hide / show cycles, then a second of play
 const cycleAt = await js('__t.length');
 for (let i = 0; i < 5; i++) { await hide(); await waitVis('hidden'); await sleep(50); await show(); await waitVis('visible'); await sleep(50); }
 await sleep(1500);
-out.cycles = await js(`__t.slice(${cycleAt})`);
+[out.cycles, out.cyclesAt] = await js(`[__t.slice(${cycleAt}), __at.slice(${cycleAt})]`);
 out.vis = await js('__vis');
 out.paused = await js('game.state().paused');
+Object.assign(out, { showAt, cycleAt });
 console.log(JSON.stringify(out));
 done(0);
