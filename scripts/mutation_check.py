@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation checks for the input action map (ludens-engine #117) staged scenes (#165), quests as text (#161) and debug drawing (#314): break one behaviour at a time and confirm the test that covers it fails.
+"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165), quests as text (#161) and debug drawing (#314): break one behaviour at a time and confirm the test that covers it fails.
 
     pixi run -e wasm python3 scripts/mutation_check.py              # every mutation
     pixi run -e wasm python3 scripts/mutation_check.py dead-zone    # one, by name
