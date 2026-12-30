@@ -7,6 +7,7 @@
 //   drops      模擬掉落: a run of 100,000 drops, ms per frame while a simulation runs, what stops one, fingers
 //   told_table what a screen reader is told
 //   table_rows 加一列, 複製 and 刪除 in a table of 600 rows and in an empty one: refused ids, fast fingers, 復原, playing
+//   slide      the sliders of a cell: a finger, two fingers, the keys, 復原 under a finger, a scroll, playing, a report
 //   windows    every page in every window of the part `sizes`: the rules of the part `fits`, and the page shows what the module says
 import { readFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
@@ -62,6 +63,11 @@ const SHOWS = `(() => {
     same('the buttons', texts('.one .act'), [cell.fix, ...(cell.share === null ? [] : ['顯示 %']), ...(cell.sim ? ['模擬掉落'] : [])].filter(Boolean));
     same('what is wrong', all('.error').map((e) => e.textContent).join(), cell.error);
     same('− and ＋', all('.edit .sq').length, cell.steps ? 2 : 0);
+    same('the sliders', all('.slide .track').map((e) => [e.ariaValueNow, e.ariaValueMin, e.ariaValueMax]), cell.slides.map(([, text]) => [text, ...cell.range]));
+    all('.slide').forEach((e, i) => {
+      const t = e.querySelector('.track').getBoundingClientRect(), k = e.querySelector('.knob').getBoundingClientRect(), off = k.left + k.width / 2 - t.left - cell.slides[i][0] * t.width;
+      if (Math.abs(off) > 0.6) out.push('the knob of slider ' + i + ' is ' + off.toFixed(1) + ' px off');
+    });
   }
   if (table.view === 'row') {
     const { entry, next } = table.row, input = root.querySelector('.edit small + input');
@@ -188,7 +194,7 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
   /** The pages in the states that the pictures of the drawn ones were taken in. */
   const TOUR = [['empty'], ['half', 'pick loot.table'], ['grid', 'pick loot.schema'], ['bad', 'damage', 'bad'], ['int', 'cell w000 damage'], ['enum', 'done', 'bad', 'cell w002 kind'],
     ['wide', 'done', 'back', 'load wide', 'more', 'more'], ['long', 'cell w003 critical_hit_chance_9'], ['bool', 'done', 'back', 'load weapons', 'cell bow two_handed', 'value bow two_handed true'], ['edited', 'done'],
-    ['row', 'row bow'], ['new', 'back', 'row '],
+    ['vector', 'cell bow tint'], ['row', 'done', 'row bow'], ['new', 'back', 'row '],
     ['sim_off', 'back', 'back', 'open loot', 'cell w000 damage', 'sim w000 damage'], ['sim', 'back', 'done', 'cell w002 weight', 'sim w002 weight'], ['sim_done', 'runs 1000', 'run', 'finish'], ['drops', 'worst'], ['drops_end', 'end'], ['list', 'back', 'back', 'done', 'back']];
   async function tour(p, look) {
     await menu(p, '資料表');
@@ -504,6 +510,99 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
     }
   }
 
+  async function slide() {
+    const p = await open(), up = {
+      'waves.table': 'ludens-table 1 schema 1\nwaves.first.every = 20\nwaves.first.tint = 1 0.5 0\nwaves.high.every = 900\n',
+      'waves.schema': 'ludens-schema 1\nwaves.schema.version = 1\nwaves.schema.every.kind = integer\nwaves.schema.every.default = 9\nwaves.schema.every.min = 0\nwaves.schema.every.max = 600\n'
+        + 'waves.schema.tint.kind = vector\nwaves.schema.tint.size = 3\nwaves.schema.tint.default = 1 1 1\nwaves.schema.tint.min = 0\nwaves.schema.tint.max = 1\n',
+    };
+    await load(p, 'waves', up);
+    await press(p, 'table_cell first every');
+    const track = (i = 0) => p.js(`(() => { const r = [...document.querySelectorAll('.page.table .slide .track')][${i}].getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]; })()`);
+    const text = async () => { await p.js(`(async () => { ${frames}; })()`); await p.step(2); const w = await p.js(SHOWS); return `${(await page(p)).cell?.text}${w.length ? ` BUT ${w[0]}` : ''}`; }; // a move comes with the browser's next frame
+    const count = async () => { const s = await p.state(); return [lines(s).length, s.ui.undos ?? 0]; };
+    const [x, y, w] = await track(), from = lines(await p.state()).length, touch = (type, ...at) => p.touch(type, at), seen = [];
+    await touch('touchStart', [x + w * 0.1, y]);
+    for (const at of [0.2, 0.3, 0.5]) { await touch('touchMove', [x + w * at, y]); seen.push(await text()); }
+    check('slide: the number follows the finger', seen.map((t) => Math.abs(parseInt(t) - [120, 180, 300][seen.indexOf(t)]) <= 2).join() === 'true,true,true' && !seen.join().includes('BUT'), seen.join());
+    await touch('touchMove', [x + w + 200, y]);
+    const end = await text();
+    await touch('touchEnd');
+    check('slide: a finger beyond the end is at the end; the drag is one line', end === '600' && (await count())[0] === from + 1, `${end} ${await count()}`);
+    await press(p, 'undo');
+    check('slide: one 復原 takes it back', await text() === '20', await text());
+    await touch('touchStart', [x + w * 0.5, y]);
+    await touch('touchMove', [x + w * 0.6, y]);
+    await p.step(2);
+    await touch('touchCancel');
+    check('slide: a drag the system takes away leaves the value', await text() === '20', await text());
+    await touch('touchStart', [x + w * 0.5, y]);
+    await touch('touchMove', [x + w * 0.6, y]);
+    await p.step(2);
+    await press(p, 'undo');
+    await touch('touchMove', [x + w * 0.9, y]);
+    await touch('touchEnd');
+    check('slide: 復原 under the finger ends the drag', await text() === '20', await text());
+    await touch('touchStart', [x + w * 0.25, y]);
+    await p.touch('touchStart', [[x + w * 0.25, y], [x + w * 0.8, y]]);
+    await p.step(2);
+    await p.touch('touchEnd', [[x + w * 0.25, y]]);
+    await touch('touchEnd');
+    const two = parseInt(await text());
+    check('slide: a second finger does nothing', Math.abs(two - 150) <= 2, `${two}`);
+
+    await press(p, 'undo');
+    const journal = async () => { const st = await p.state(); return JSON.stringify([lines(st), st.ui.redos ?? st.redos ?? (await p.js(`!document.querySelector('[aria-label="重做"]')?.disabled`))]); };
+    const quiet = await journal(), knob = x + w * 20 / 600;
+    for (const last of ['touchEnd', 'touchCancel']) { await touch('touchStart', [knob + 9, y]); await p.step(3); await touch(last); await p.step(3); }
+    await touch('touchStart', [x + w * 0.7, y]); await touch('touchMove', [x + w * 0.7 + 2, y - 60]); await p.step(3); await touch('touchCancel');
+    check('slide: a touch on the knob, and a scroll that starts on the slider, change nothing, 重做 neither', await journal() === quiet && quiet.endsWith('true]') && await text() === '20', `${(await journal()).slice(-60)} ${await text()}`);
+    await touch('touchStart', [knob + 9, y]);
+    await touch('touchMove', [knob + 9 + w / 4, y]);
+    const held9 = parseInt(await text());
+    await touch('touchCancel');
+    check('slide: the knob keeps its place under the finger', Math.abs(held9 - 170) <= 2, `${held9}`);
+    await text(); // the knob is back where it was
+    await touch('touchStart', [x + w * 0.25, y]);
+    await touch('touchEnd');
+    const focus = () => p.js(`document.querySelector('.page.table .slide .track').focus()`), before = lines(await p.state()).length;
+    await focus();
+    for (let i = 0; i < 6; i++) await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, autoRepeat: i > 0 });
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    const held = await text(), one = lines(await p.state()).length - before;
+    await key(p, 'End', 'End', 35);
+    const most = await text();
+    await key(p, 'Home', 'Home', 36);
+    check('slide: an arrow held down is one step of 復原; Home and End', held === `${two + 6}` && one === 1 && most === '600' && await text() === '0', `${held} ${one} ${most} ${await text()}`);
+    await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+    await key(p, 'Escape', 'Escape', 27);
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+    check('slide: Esc takes the key back and leaves the page', await text() === '0', await text());
+
+    await press(p, 'table_done');
+    await press(p, 'table_cell high every');
+    check('slide: a number out of range has its knob at the end', await text() === '900', await text());
+    await press(p, 'table_done');
+    await press(p, 'table_cell first tint');
+    const [x1, y1, w1] = await track(1);
+    await touch('touchStart', [x1 + w1 * 0.25, y1]);
+    await touch('touchEnd');
+    const vector = await text();
+    const heard = (await p.send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored && n.role?.value === 'slider').map((n) => `${n.name?.value} ${n.value?.value}`);
+    check('slide: a vector has one a component, and says which', vector === '1 0.25 0' && heard.join() === 'tint x 1,tint y 0.25,tint z 0', `${vector} ${heard}`);
+    await press(p, 'table_done');
+    await press(p, 'table_cell first every');
+    await press(p, 'play');
+    await p.step(5);
+    await touch('touchStart', [x + w * 0.5, y]);
+    for (let i = 0; i < 5; i++) { await touch('touchMove', [x + w * (0.5 + i / 50), y]); await p.step(2); }
+    await touch('touchEnd');
+    const live = parseInt(await text()), s = await p.state();
+    await press(p, 'stop');
+    check('slide: while playing it changes at once, and 停止 offers to keep it', Math.abs(live - 348) <= 2 && (await page(p)).cell.text === '0' && !!s, `${live} ${(await page(p)).cell.text}`);
+    done('slide', p);
+  }
+
   async function windows() {
     await eachWindow('windows', async (p, label, w, h) => {
       const wrong = [];
@@ -519,5 +618,5 @@ export function tableParts({ base, root, outDir, check, done, cost, button, each
       check(`windows: ${label}${w} x ${h}, the pages in ${TOUR.length} states`, wrong.length === 0, [...new Set(wrong)].slice(0, 6).join('; '));
     });
   }
-  return { tables, big, typed, follow, odd, drops, small_sim, table_rows: rows, told_table: read_out, windows };
+  return { tables, big, typed, follow, odd, drops, small_sim, table_rows: rows, table_slide: slide, told_table: read_out, windows };
 }

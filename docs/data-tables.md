@@ -129,7 +129,8 @@ component; other fields are shown as text. The Export button makes `frame` retur
 - **Web**: F2 opens the panel over the game (`GameMode.overlay`, `app/main.mojo`). Export downloads `demo.table` through
   `app_take_export` and a link click in `shell/web/app.ts`. The shell now sends the pointer in canvas pixels (the page may
   show the 960 x 540 canvas smaller); before, it sent CSS pixels. Test: `pixi run -e wasm tuning-web`.
-- **The editor** (tests/editor_live_table.mojo): the scene's event sheet takes a number from a table cell with the word
+- **The editor** (tests/editor_live_table.mojo, tests/editor_table_slide.mojo): a cell whose schema has both `min` and
+  `max` has a slider, one per component of a vector; a drag is one step of 復原. The scene's event sheet takes a number from a table cell with the word
   `$<table>.<entry>.<field>`, wherever a line takes a number:
 
   ```

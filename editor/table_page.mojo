@@ -14,7 +14,8 @@ The model: editor/table_edit.mojo; the commands: editor/builtin_table.mojo. 模�
   (`RowWindow`), each `[id, bad, [text, tone], ...]`, the tone 1 for a problem and 2 for an edited cell;
 - a cell: `cell`: its `entry`, `field`, `text`, `error`, whether it is `typed` and `edited`, `steps` (- and + stand at its
   ends), `values` (`[words, chosen]`), `fix` (the nearest value that is allowed, or ""), `share` (null, or whether the
-  column shows each number's share of its sum) and `sim`, whether it can be simulated;
+  column shows each number's share of its sum) and `sim`, whether it can be simulated; `slides`, for a number with both bounds
+  in the schema one slider and for such a vector one a component, `[place 0 to 1, number]`, and `range`, the two bounds;
 - `sim` and `drops`: editor/drop_page.mojo.
 
 A press names the entry and the field, never a place in the list, so it means the same cell whatever was sorted, undone or
@@ -28,9 +29,9 @@ from editor.journal import Journal
 from editor.json_out import json_bool, json_text
 from editor.lists import RowWindow
 from editor.state import Editor
-from editor.table_edit import TableView, entry_name, percent, table_order, table_view
+from editor.table_edit import TableView, entry_name, number_text, percent, slid_step, slid_text, slide_at, slide_range, table_order, table_view
 from editor.tables import MAX_ENTRY_ID
-from game.table import FieldKind, real_text
+from game.table import Field, FieldKind, real_text
 
 
 enum TableMode(Equatable, ImplicitlyCopyable, Writable):
@@ -90,8 +91,47 @@ def _unquoted(text: String) -> String:
     return text
 
 
+comptime SLIDE_KEYS = 3_000_000  # above the keys of the other drags (`EditorMode.grip_key`)
+
+
+@fieldwise_init
+struct Slide(Copyable, Movable):
+    """A finger, or a key held down, on a slider of the open cell."""
+
+    var key: Int  # names the drag for the journal
+    var entry: String
+    var field: Int
+    var was: String  # the cell's text before it
+    var playing: Bool
+    var edits: Int  # `Editor.edits` after its last line, `undos` too: other numbers are somebody else's change, which ends it
+    var undos: Int
+
+
 def _is_number(kind: Optional[FieldKind]) -> Bool:
     return kind == FieldKind.integer or kind == FieldKind.real
+
+
+def _stepped(fd: Field, num: Float64, up: Bool) -> String:
+    """`num` one step up or down; a value out of range steps back into it."""
+    var step = 1.0 if fd.kind == FieldKind.integer or abs(num) >= 10 else 0.1
+    var to = num + (step if up else -step)
+    if case .some(least) = fd.min:
+        to = max(to, least)
+    if case .some(most) = fd.max:
+        to = min(to, most)
+    return number_text(fd, to)
+
+
+def _numbers(text: String) -> List[String]:
+    """The numbers of a cell; none when one of its words is not a number."""
+    var out = List[String]()
+    for w in text.split():
+        try:
+            _ = Float64(w)
+        except:
+            return List[String]()
+        out.append(String(w))
+    return out^
 
 
 def _words(text: String, n: Int) -> List[String]:
@@ -132,6 +172,8 @@ struct TablePage(Movable):
     var opens: Int
     var rows: RowWindow
     var drops: DropPage  # 模擬掉落, for the cell
+    var slide: Optional[Slide]
+    var slides: Int  # so many drags so far
     var stale: Bool  # `_made` is not what the page should get
     var _order_key: String
     var _toast: String
@@ -164,6 +206,8 @@ struct TablePage(Movable):
         self.opens = 0
         self.rows = RowWindow()
         self.drops = DropPage()
+        self.slide = None
+        self.slides = 0
         self.stale = True
         self._order_key = String()
         self._toast = String()
@@ -328,7 +372,10 @@ struct TablePage(Movable):
 
     def run(mut self, line: String, mut ed: Editor, mut journal: Journal) raises -> Bool:
         """Runs a command; False when it was refused, and `note` says why."""
-        var ok = journal.run[Standard](ed, line)
+        return self._ran(journal.run[Standard](ed, line), ed)
+
+    def _ran(mut self, ok: Bool, ed: Editor) raises -> Bool:
+        """A command ran, or was refused: then `note` says why."""
         self.note_age = 0
         self.note = String() if ok else reason(ed.messages[len(ed.messages) - 1])
         self.stale = True
@@ -383,6 +430,8 @@ struct TablePage(Movable):
         var w = _words(id, 1)
         var what = w[0].copy()
         var of = w[1].copy()
+        if what == "table_let":  # whatever is up by now
+            return self._let(of.endswith(" drop"), ed, journal)
         if self.mode == TableMode.list:
             if what == "table_pick":
                 for t in ed.tables:
@@ -415,6 +464,13 @@ struct TablePage(Movable):
         if ed.replaying:
             return String()
         var cell = self.view.cell(at[0], at[1])
+        if what == "table_grab":
+            self.slides += 1
+            self.slide = Slide(SLIDE_KEYS + self.slides, self.entry, self.field, cell.text, ed.playing, ed.edits, ed.undos)
+            return String()
+        if what == "table_slide":
+            self._slide_to(c[2], cell.text, ed, journal)
+            return String()
         var line = "table_set " + self.name + " " + c[0] + " " + c[1] + " "
         if what == "table_text":
             var text = String(c[2].strip())
@@ -441,6 +497,70 @@ struct TablePage(Movable):
                 self._toast = "重設：檔案裡的值不合法"
             return "table restore"
         return String()
+
+    def _slides(self, ed: Editor) -> Bool:
+        """The drag still goes on: nobody undid, edited, started or stopped the play under it."""
+        guard case .some(s) = self.slide else:
+            return False
+        return not ed.replaying and s.entry == self.entry and s.field == self.field and s.playing == ed.playing and s.edits == ed.edits and s.undos == ed.undos
+
+    def _slide_to(mut self, to: String, text: String, mut ed: Editor, mut journal: Journal) raises:
+        """`to`: `<component> <0 to 1>`, or `+` or `-` for a step. `text`: what the cell has."""
+        if not self._slides(ed):
+            return
+        ref fd = self.view.schema.fields[self.field]
+        var w = _words(to, 1)
+        var parts = _numbers(text)
+        var k: Int
+        var next: String
+        try:
+            k = Int(w[0])
+            if slide_range(fd) is None or k < 0 or k >= len(parts):
+                return
+            if w[1] == "+" or w[1] == "-":
+                next = slid_step(fd, Float64(parts[k]), w[1] == "+")
+            else:
+                var at = Float64(w[1])
+                if not (at >= 0 and at <= 1):
+                    return
+                next = slid_text(fd, at)
+        except:
+            return
+        if next == parts[k]:
+            return
+        parts[k] = next^
+        for i in range(len(parts)):  # a component out of range would have the command refused: it goes to the end its knob is at
+            try:
+                var num = Float64(parts[i])
+                if (fd.min is not None and num < fd.min.value()) or (fd.max is not None and num > fd.max.value()):
+                    parts[i] = slid_text(fd, slide_at(fd, num))
+            except:
+                pass
+        self._put(String(" ").join(parts), ed, journal)
+
+    def _put(mut self, text: String, mut ed: Editor, mut journal: Journal) raises:
+        """The cell is `text` in the drag that goes on: its one undo step, or while playing a change for the next frame."""
+        var s = self.slide.value().copy()
+        var line = "table_set " + self.name + " " + s.entry + " " + self.view.schema.fields[s.field].name + " " + text
+        if s.playing:
+            _ = self._ran(journal.run[Standard](ed, line, s.key), ed)
+        else:
+            _ = self._ran(journal.run_whole[Standard](ed, String() if text == s.was else line, s.key), ed)
+        s.edits = ed.edits
+        s.undos = ed.undos
+        self.slide = s^
+
+    def _let(mut self, drop: Bool, mut ed: Editor, mut journal: Journal) raises -> String:
+        """The finger left the slider; `drop`: the cell is what it was before."""
+        if self.slide is None:
+            return String()
+        var s = self.slide.value().copy()
+        if drop and self._slides(ed):
+            var e = self.view.entry(s.entry)
+            if e is not None and self.view.cell(e.value(), s.field).text != s.was:
+                self._put(s.was, ed, journal)
+        self.slide = None
+        return "table slide"
 
     def _press_drops(mut self, what: String, of: String) raises -> String:
         """A tap on 模擬掉落: the count, 執行, the 99 %."""
@@ -574,18 +694,8 @@ struct TablePage(Movable):
             out.append(CellValue("false", "false"))
         elif self._steps():
             var num = self.view.cell(self.view.entry(self.entry).value(), self.field).num
-            var whole = fd.kind == FieldKind.integer
-            var step = 1.0 if whole or abs(num) >= 10 else 0.1
-            var lo = num - step
-            var hi = num + step
-            if case .some(least) = fd.min:  # a value out of range steps back into it
-                lo = max(lo, least)
-                hi = max(hi, least)
-            if case .some(most) = fd.max:
-                hi = min(hi, most)
-                lo = min(lo, most)
-            out.append(CellValue("-", String(Int(lo)) if whole else real_text(lo)))
-            out.append(CellValue("+", String(Int(hi)) if whole else real_text(hi)))
+            out.append(CellValue("-", _stepped(fd, num, False)))
+            out.append(CellValue("+", _stepped(fd, num, True)))
         if fd.optional:
             out.append(CellValue("none" if "空白" in fd.values else "空白", "none"))
         return out^
@@ -727,5 +837,18 @@ struct TablePage(Movable):
                 first = False
         var fix = self.fixes()
         out += '],"fix":' + json_text(fix[0].label if len(fix) > 0 else String())
+        out += ',"slides":['
+        if case .some(ends) = slide_range(fd):
+            var parts = _numbers(c.text)
+            for k in range(len(parts)):
+                var at = 0.0
+                try:
+                    at = slide_at(fd, Float64(parts[k]))
+                except:
+                    pass
+                out += ("," if k > 0 else "") + "[" + String(round(at * 10000) / 10000) + "," + json_text(parts[k]) + "]"
+            out += '],"range":[' + json_text(number_text(fd, ends[0])) + "," + json_text(number_text(fd, ends[1])) + "]"
+        else:
+            out += '],"range":["",""]'
         out += ',"share":' + (json_bool(self.share == self.field) if _is_number(fd.kind) else String("null"))
         return out + ',"still":' + json_bool(still) + ',"sim":' + json_bool(fd.kind == FieldKind.integer) + "}"

@@ -639,7 +639,8 @@ Live tuning of tables in the editor (#119; `editor/table_words.mojo`, docs [data
 sheet line takes a number from a table cell (`when tick_mod $waves.first.every`), and a cell set while the game plays counts from the next
 frame on; 停止 puts the table back and offers the change. `editor_live_table` checks that a table edited live, exported and opened again plays
 to the same world hash as a play that began with the edited file, that 12 seeks and a bug report give the same worlds, and that one change in
-a table of 600 x 14 takes at most 50 ms.
+a table of 600 x 14 takes at most 50 ms. `editor_table_slide` checks the sliders of a cell: what a place on one means
+for 4000 random ranges, that a drag is one line of the journal and one step of 復原, and what ends it.
 
 Step 14b, the drop simulation (#10; `editor/table_sim.mojo`, docs [data-tables.md](docs/data-tables.md) "Drop simulation"): an
 integer cell's page has 顯示 % (the column shows each row's share of the column total) and 模擬掉落: the column is a loot table's
