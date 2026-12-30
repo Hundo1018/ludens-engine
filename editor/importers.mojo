@@ -40,7 +40,10 @@ f32 clip, decoded per render block at 7 to 76 us). WAV, MP3 and FLAC take no set
 
 Simulation caches: `CaptureImporter` (`.cap`, below) and, in editor/importer_simcache.mojo, `PointCacheImporter`
 (`.ldpc`), `VdbImporter` (`.vdb`, one float grid picked) and `AbcImporter` (`.abc` from any tool, baked to ludens-core's
-`AbcArchive`)."""
+`AbcArchive`).
+
+What a game reads itself in `GameMode.on_asset` (docs/game-look.md): `TextureImporter` (`.ltexture`) and `AtlasImporter`
+(`.latlas`), which the asset scripts have written already, and `DataImporter` (`.bin`, any bytes) are kept byte for byte."""
 from std.math import floor, sqrt
 from std.math import pi
 from editor.ext import Importer, ImporterRegistry
@@ -51,6 +54,8 @@ from physics.capture import CaptureReader
 from geometry.mesh_bake import bake_collision_mesh
 from geometry.vec import Real
 from game.lmesh import LMESH_VERSION
+from game.ltexture import parse_ltexture
+from game.sprite_atlas import parse_latlas
 
 comptime MAX_TRIANGLES = 50_000_000
 
@@ -781,8 +786,57 @@ struct CaptureImporter(Importer):
         return data.copy()
 
 
+struct TextureImporter(Importer):
+    """A texture with its mip levels (`.ltexture`): read once, kept byte for byte."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "ltexture"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a texture")
+        _ = parse_ltexture(data)
+        return data.copy()
+
+
+struct AtlasImporter(Importer):
+    """A sprite atlas (`.latlas`, `scripts/assets/pack_atlas.py`): read once, kept byte for byte."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "latlas"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a sprite atlas")
+        _ = parse_latlas(data)
+        return data.copy()
+
+
+struct DataImporter(Importer):
+    """A game's own file (`.bin`): kept byte for byte, only the game knows what it holds."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "bin"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a data file")
+        if len(data) == 0:
+            raise Error("data file: it is empty")
+        return data.copy()
+
+
 comptime BuiltinImporters = ImporterRegistry[
-    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter
+    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, DataImporter
 ]
 """The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
 
@@ -806,4 +860,8 @@ def artifact_kind(path: String) -> String:
         return "vdb"
     if p.endswith(".abc"):
         return "abc"
+    if p.endswith(".ltexture"):
+        return "ltexture"
+    if p.endswith(".latlas"):
+        return "latlas"
     return "bin"

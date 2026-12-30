@@ -9,7 +9,8 @@ A project keeps its source assets in `assets/` (`assets = "..."` in ludens.toml)
 `.ludens/import/`: `assets.manifest` (one `path key artifact` line per asset, written by the editor core's asset
 database, `editor/assets.mojo`) and one `<artifact sha256>.<kind>` file per artifact (`.lmesh` for glTF, `.lsound` for
 WAV, `.mp3` / `.flac` kept compressed, `.cap` physics captures checked and kept, simulation caches (`.ldpc` point caches
-kept, `.vdb` one float grid kept, `.abc` from any tool baked to world space; editor/importer_simcache.mojo); the importers are `editor/importers.mojo`). The import runs in the editor core,
+kept, `.vdb` one float grid kept, `.abc` from any tool baked to world space; editor/importer_simcache.mojo), a game's
+`.ltexture`, `.latlas` and `.bin` files kept; the importers are `editor/importers.mojo`). The import runs in the editor core,
 through the importer registration point of #18, so the CLI and a future asset browser panel import the same way. An
 asset whose source and settings are unchanged is not imported again.
 
@@ -73,7 +74,7 @@ def kind_of(path: str) -> str:
         return "flac"
     if p.endswith(".cap"):
         return "cap"
-    if p.endswith((".ldpc", ".vdb", ".abc")):
+    if p.endswith((".ldpc", ".vdb", ".abc", ".ltexture", ".latlas")):
         return p.rsplit(".", 1)[1]
     return "bin"
 

@@ -81,7 +81,7 @@ def manifest(project: Path) -> dict:
 
 
 def artifact(project: Path, src: str) -> bytes:
-    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc")) else "lsound"
+    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc", ".ltexture", ".latlas", ".bin")) else "lsound"
     return (project / ".ludens/import" / f"{manifest(project)[src][1]}.{kind}").read_bytes()
 
 
@@ -406,6 +406,29 @@ def main() -> int:
         check(r.returncode != 0 and "no preview" in r.stderr, "ludens preview of a file that is not a cache is refused")
         r = ludens(bad, "import", str(ROOT / "README.md"))
         check(r.returncode != 0 and "no importer for README.md" in r.stderr, "a file no importer takes is refused before anything is copied")
+
+        # what a game reads itself (#321): kept byte for byte, damaged ones refused by name
+        shutil.rmtree(bad / "assets", ignore_errors=True)
+        (bad / "assets").mkdir()
+        grid = (ROOT / "assets/starter/grid_dark.ltexture").read_bytes()
+        (tmp / "room.bin").write_bytes(b"\0\1\2")
+        r = ludens(bad, "import", str(ROOT / "assets/starter/grid_dark.ltexture"), str(tmp / "room.bin"))
+        check(r.returncode == 0 and artifact(bad, "assets/grid_dark.ltexture") == grid and artifact(bad, "assets/room.bin") == b"\0\1\2",
+              "a texture and a game's own file are kept byte for byte" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        add_rows(bad, "asset.wall = assets/grid_dark.ltexture\nasset.room = assets/room.bin\n")
+        r = ludens(bad, "pack", "-o", str(tmp / "own"))
+        own = {ln.split()[0]: ln.split()[1] for ln in (tmp / "own/assets/index.txt").read_text(encoding="utf-8").splitlines()} if r.returncode == 0 else {}
+        check(own.get("wall", "").endswith(".ltexture") and own.get("room", "").endswith(".bin") and (tmp / "own/assets" / own["wall"]).read_bytes() == grid,
+              f"and packed under their names: {own}" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        for file, data, label in [
+            ("bad.ltexture", grid[:-1], "one byte short"), ("bad.ltexture", b"LTEX", "four bytes"), ("bad.ltexture", b"", "empty"),
+            ("bad.ltexture", grid[:8] + b"\xff" * 8 + grid[16:], "2^32 - 1 a side"), ("bad.ltexture", grid[:16] + b"\xff" * 4 + grid[20:], "2^32 - 1 levels"),
+            ("bad.latlas", grid, "a texture named .latlas"), ("bad.bin", b"", "an empty data file"),
+        ]:
+            (tmp / file).write_bytes(data)
+            r = ludens(bad, "import", str(tmp / file))
+            check(r.returncode == 1 and f"assets/{file}" in r.stderr, f"{label} is refused: {r.stderr.strip().splitlines()[-1][:110] if r.stderr.strip() else r.returncode}")
+            (bad / "assets" / file).unlink(missing_ok=True)
 
         # pack: exactly the assets the scene names
         add_rows(p, "asset.rock = assets/rock.glb\nasset.beep = assets/beep.wav\n")

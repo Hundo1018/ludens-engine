@@ -14,7 +14,7 @@ const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu-san
   '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader', '--window-size=1100,800',
   '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const done = (c) => { proc.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} process.exit(c); };
-setTimeout(() => { console.log('look_web: timed out'); done(1); }, 540000);
+setTimeout(() => { console.log('look_web: timed out'); done(1); }, 900000);
 const port = await new Promise((res) => { let b = ''; proc.stderr.on('data', (d) => { b += d; const m = b.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//); if (m) res(m[1]); }); });
 const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
 const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -69,14 +69,25 @@ const HELPERS = `window.lookTest = {
     for (let i = 0; i < n; i++) { x.app_audio_render(s.app, p, 480); let e = 0; const v = s.rt.f32(p, 960); for (const a of v) e += a * a; out.push(Math.sqrt(e / 960)); }
     s.rt.free(p); return out;
   },
+  // the same without the constant part of each channel: the test stream is a constant 0.5, so this hears only the rest
+  moving(n) {
+    const s = window.shell, x = s.x, p = s.rt.alloc(480 * 8); let sum = 0;
+    for (let i = 0; i < n; i++) {
+      x.app_audio_render(s.app, p, 480); const v = s.rt.f32(p, 960);
+      for (const c of [0, 1]) { let m = 0, q = 0; for (let k = c; k < 960; k += 2) { m += v[k]; q += v[k] * v[k]; } sum += Math.max(q / 480 - (m / 480) ** 2, 0); }
+    }
+    s.rt.free(p); return Math.sqrt(sum / n / 2);
+  },
 };`;
 const open = async (scene, extra = '') => {
-  await send('Page.navigate', { url: `${base}/index.html?offscreen&manual&nomusic&seed=0&scene=${scene}${extra}` });
+  await send('Page.navigate', { url: `${base}/index.html?offscreen&manual&seed=0&scene=${scene}${extra || '&nomusic'}` });
   await new Promise((r) => setTimeout(r, 200));
   for (let i = 0; i < 600 && !(await js('Boolean(window.shell && (window.shell.error || (window.game && window.shell.x)))')); i++) await new Promise((r) => setTimeout(r, 100));
   const err = await js('window.shell && window.shell.error');
   if (err) { console.log('page error: ' + err); done(1); }
   await js(HELPERS);
+  // the GPU is ready after some frames; the game stands still for them, or a picture would be of a later step on a slow machine
+  await js('(async () => { game.suspend(1); await lookTest.frame(); game.resume(0); })()');
 };
 const pixels = async (name) => {
   const r = JSON.parse(await js(`(async () => { const f = await lookTest.frame(); return JSON.stringify({ png: await lookTest.png(f), px: btoa(Array.from(f.px, (v) => String.fromCharCode(v)).join('')), hash: f.hash }); })()`));
@@ -91,6 +102,7 @@ const play = async (scene, name) => { await open(scene); await js('for (let i = 
 const all = await play('all', 'all');
 need(await js('JSON.stringify(shell.packed ?? null)').then((p) => { console.log('packed:', p); return true; }), 'the page loaded');
 const again = await play('all');
+need(all.hash === '10147181573180664063', `the page's hash after 61 steps is the native one (tests/look_native.mojo): ${all.hash}`);
 need(differ(all.px, again.px, 0) === 0 && all.hash === again.hash, `the example twice: hash ${all.hash}, the same bytes`);
 const none = await play('none', 'none');
 need(differ(all.px, none.px) > all.px.length / 8 && none.hash === all.hash, `without all of it: another picture, the same game hash`);
@@ -116,6 +128,28 @@ need(mean(p1.px, back.px) < 12 && differ(p1.px, none.px) > all.px.length / 8, `t
 await js(`game.console('without bloom'), game.console('without point')`);
 const live = await pixels();
 need(differ(live.px, back.px) > 2000, 'changed while it runs (no bloom, no lamps): the next frame shows it');
+
+// ---- a restart, a report and a page in the background
+const steps = 'for (let i = 0; i < 6; i++) { game.step(9, false); game.step(1); }';
+await play('-sun');
+const noSun = await play('-sun');
+await play('all');
+await js(`game.configure(0, '-sun'); ${steps}`);
+const restarted = await pixels();
+need(differ(restarted.px, noSun.px, 0) === 0 && restarted.hash === noSun.hash, `all, then restarted without the sun: ${differ(restarted.px, noSun.px, 0)} pixels differ from a page opened without it`);
+await js(`game.configure(0, 'all'); ${steps}`);
+const full = await pixels();
+need(differ(full.px, all.px, 0) === 0, `and restarted with everything: ${differ(full.px, all.px, 0)} pixels differ from a page opened with it`);
+await open('-particles');
+await js(`game.bugRecord(); game.console('without bloom'); ${steps} game.bugHold(true);`);  // held: reading the picture back takes frames
+const was = await pixels();
+await js(`window.__report = game.bugReport('look'); game.configure(0, 'none'); game.step(3); window.__same = game.bugLoad(window.__report).same; 0`);
+const opened = await pixels('report');
+need(await js('window.__same') && opened.hash === was.hash && differ(opened.px, was.px, 0) === 0, `an opened report has the look of its frame: ${differ(opened.px, was.px, 0)} pixels differ`);
+await play('all');
+await js('game.suspend(1)');
+const hid1 = await pixels(), hid2 = await pixels();
+need(hid1.hash === hid2.hash && differ(hid1.px, hid2.px, 0) === 0, 'suspended: the same frame, the particles stand still');
 
 // ---- the sound: every step renders 10 ms blocks
 await open('all');
@@ -148,6 +182,47 @@ await say('horn');
 await loud(30);
 const tail = await loud(20);
 need(tail > 1e-4, `in the cave its echo stays after it ends: ${tail.toFixed(4)}`);
+
+// ducking, layers, restart and report
+await open('all');
+await js('game.step(5)');
+const moving = (blocks) => js(`lookTest.moving(${blocks})`);
+await say('music tense');
+await loud(100);
+const plain = await moving(200);
+await say('duck');
+await say('horn');
+await loud(5);
+const under = await moving(15);
+need(plain > 1e-3 && under < plain * 0.2, `the music while the horn plays: ${plain.toFixed(4)} without ducking, ${under.toFixed(4)} with`);
+await loud(300);
+await say('layer 0 0');
+await loud(600);
+const thin = await moving(400);
+await say('layer 0 1');
+await loud(600);
+const thick = await moving(400);
+need(Math.abs(thin - thick) > thick * 0.05, `layer 0 off ${thin.toFixed(4)}, on ${thick.toFixed(4)}`);
+await say('quiet');
+await js(`game.configure(0, 'all'); game.step(2)`);
+await loud(400);
+need(await loud(50) < 1e-6, 'a restart ends the music');
+await say('music tense');
+await loud(100);
+const anew = await loud(200);
+need(anew > music * 0.7, `and gives the music bus back: rms ${anew.toFixed(4)}`);
+await open('all', '&music');
+await js('game.bugRecord(); game.step(5)');
+const calm = await loud(300);
+await js(`game.bugLoad(game.bugReport('calm')); game.bugHold(false); game.step(2)`);
+const after = await loud(300);
+need(calm > 1e-3 && after > calm * 0.3, `the page's own music goes on when a report is opened: ${calm.toFixed(4)}, ${after.toFixed(4)}`);
+await js(`game.configure(0, 'all'); game.step(1)`);  // a new recording
+await say('music tense');
+await loud(300);
+await js(`window.__r = game.bugReport('tense'); game.configure(0, 'all'); game.step(1); game.bugLoad(window.__r); game.bugHold(false); game.step(2)`);
+await loud(300);
+need((await loud(200)) > 1e-3, 'a report of a game that asked for a track plays it');
 
 console.log(`look_web: ${passed} / ${passed + failed} checks`);
 done(failed ? 1 : 0);

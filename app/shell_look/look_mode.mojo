@@ -75,7 +75,6 @@ struct LookMode(GameMode):
     var ticks: Int
     var turn: Float64  # radians along the round trip
     var out_of: List[String]  # the items left out
-    var fresh: Bool  # the settings that last have not been given yet
     var since_look: Float64  # seconds stepped since the last drawn frame
     var wall: List[List[UInt8]]  # wall.ltexture's levels, until `look` has taken them
     var asks: List[ConsoleLine]  # console lines for `sound`
@@ -90,7 +89,6 @@ struct LookMode(GameMode):
         self.ticks = 0
         self.turn = 0.0
         self.out_of = List[String]()
-        self.fresh = True
         self.since_look = 0.0
         self.wall = List[List[UInt8]]()
         self.asks = List[ConsoleLine]()
@@ -114,8 +112,7 @@ struct LookMode(GameMode):
     # ---- what the frame looks like ----------------------------------------------------------------------------------
 
     def look(mut self, mut out: Look) raises:
-        if self.fresh:  # these last until they are changed
-            self.fresh = False
+        if out.fresh:  # these last until they are changed
             if self.has("samples"):
                 out.set_samples(4)
             if self.has("sun"):
@@ -252,11 +249,11 @@ struct LookMode(GameMode):
         return "ok"
 
     def reset(mut self, seed: UInt64, scene: String) raises -> Bool:
-        """The scene's name says what is left out (this module's header). The settings that last are the host's by then, so a
-        page is loaded once per name."""
+        """The scene's name says what is left out (this module's header). `Look.fresh` is True again after it."""
         self.ticks = 0
         self.turn = Float64(seed) * 0.1
         self.out_of.clear()
+        self.asks.clear()
         if scene == "" or scene == "all":
             return True
         if scene == "none":

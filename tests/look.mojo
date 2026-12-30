@@ -166,8 +166,63 @@ def test_settings(mut s: Suite) raises:
     s.check(l.sun and l.environment and l.shadow.box and l.post.bloom_intensity == 2.0 and l.particles_dt == 0.0, "settings last over a frame, the particles' step does not")
 
 
+def bad_file(b: List[UInt8]) -> Bool:
+    try:
+        _ = parse_ltexture(b)
+        return False
+    except:
+        return True
+
+
+def test_files(mut s: Suite) raises:
+    var good = open("assets/starter/grid_orange.ltexture", "r").read_bytes()
+    s.check(not bad_file(good), "the starter pack's texture reads")
+    var refused = 0
+    for at in [0, 8, 9, 10, 11, 12, 15, 16, 19]:  # magic, width, height, levels: 0 and 255 in each
+        for v in [0, 255]:
+            var b = good.copy()
+            b[at] = UInt8(v)
+            if b[at] != good[at] and bad_file(b):
+                refused += 1
+            elif b[at] == good[at]:
+                refused += 1
+    s.eqi(refused, 18, "a damaged header is refused, sizes near 2^32 too")
+    var cut = 0
+    for n in [0, 4, 19, 20, 21, 1000, len(good) - 1]:
+        var b = good.copy()
+        b.resize(n, 0)
+        cut += 1 if bad_file(b) else 0
+    s.eqi(cut, 7, "a file cut short is refused, wherever")
+
+
+def test_restart(mut s: Suite) raises:
+    var l = Look()
+    s.check(l.fresh, "an empty Look says so")
+    l.fresh = False
+    l.set_texture(2, levels())
+    l.set_sun(DirLight(v3(0, 1, 0), v3(1, 1, 1), 2.0))
+    l.set_atmosphere(Atmosphere(v3(0, 0, 1), v3(1, 1, 1)))
+    l.post.bloom_intensity = 3.0
+    l.post_user = SIMD[DType.float32, 4](1, 2, 3, 4)
+    l.points.append(lamp(0))
+    var rev = l.rev
+    l.restart()
+    s.check(l.fresh and not l.sun and not l.atmosphere and not l.post_user and len(l.points) == 0 and l.post.bloom_intensity != 3.0, "a restart: nothing the game set is left")
+    s.check(len(l.textures) == 1 and l.rev == rev, "but its textures, and the revisions go on")
+    l.set_sun(DirLight(v3(0, 1, 0), v3(1, 1, 1), 2.0))
+    s.check(l.sun_rev > rev, "the next sun is new to a renderer")
+    rev = l.rev
+    l = Look()  # what a game may do inside `look`
+    l.set_sun(DirLight(v3(1, 0, 0), v3(1, 1, 1), 2.0))
+    l.set_texture(1, levels())
+    l.after(rev)
+    s.check(l.sun_rev > rev and l.textures[0].rev > rev and l.rev == rev + 2, "a new Look put in its place counts on from the old one")
+
+
 def main() raises:
     var s = Suite("look")
     test_lights(s)
     test_settings(s)
+    test_files(s)
+    test_restart(s)
     s.finish()

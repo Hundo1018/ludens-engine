@@ -12,9 +12,12 @@ for it and starts when it comes.
             out.set_layer(1, True)
         if self.boss_died:
             out.play_stream("fanfare", gain=0.8)          # fanfare.flac or .mp3
-        if self.first:
+        if out.fresh:                                     # the first frame, and after a restart
             out.set_bus(BUS_MUSIC, -13.0)                 # dB; the player's own volume is multiplied on top
             out.set_reverb(0.7, 0.4, 0.25)
+
+A restart (`GameMode.reset`) or an opened bug report begins with an empty `SoundOut` (`fresh` is True): the game's music and
+streams end, and what it changed in the mixer is as it was before.
 
 Bus numbers are app/audio_event.mojo's (`BUS_MUSIC`, `BUS_SFX`, `BUS_AMBIENCE`, `BUS_UI`, `BUS_VOICE`, `BUS_MASTER`)."""
 from std.math import isfinite
@@ -73,6 +76,8 @@ struct SoundOut(Movable):
     var music: Optional[String]  # the track the game wants; None: no music of the game's
     var layers: List[Bool]  # which of its layers are heard
     var music_asked: Bool  # the host has not done the latest request yet
+    var layers_asked: Bool  # the same for `set_layer`, which without a track of the game's means the one that plays
+    var fresh: Bool  # True in the first `sound` of an empty SoundOut: set here what lasts
     var streams: List[StreamAsk]
     # settings asked for since the last frame
     var bus_db: List[Optional[Float32]]
@@ -87,6 +92,8 @@ struct SoundOut(Movable):
         self.music = None
         self.layers = List[Bool](length=MUSIC_LAYERS, fill=True)
         self.music_asked = False
+        self.layers_asked = False
+        self.fresh = True
         self.streams = List[StreamAsk]()
         self.bus_db = List[Optional[Float32]](length=BUS_COUNT, fill=None)
         self.bus_mute = List[Optional[Bool]](length=BUS_COUNT, fill=None)
@@ -119,7 +126,7 @@ struct SoundOut(Movable):
             raise Error("sound: a music layer is 0 .. " + String(MUSIC_LAYERS - 1) + ", got " + String(layer))
         if self.layers[layer] != on:
             self.layers[layer] = on
-            self.music_asked = True
+            self.layers_asked = True
 
     # ---- streams (.mp3 / .flac) ------------------------------------------------------------------------------------
 
@@ -167,6 +174,14 @@ struct SoundOut(Movable):
             if s.name == name:
                 return s.playing
         return False
+
+    def drop_past(mut self):
+        """Forget the streams that were to play once: they belong to frames that are over (a bug report was replayed)."""
+        var kept = List[StreamAsk]()
+        for s in self.streams:
+            if s.loop:
+                kept.append(s.copy())
+        self.streams = kept^
 
     # ---- buses -----------------------------------------------------------------------------------------------------
 

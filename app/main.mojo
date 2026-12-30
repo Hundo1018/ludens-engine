@@ -35,7 +35,7 @@ from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
 from game.touch import TouchQueue
 from game.photo_camera import PhotoMode
-from std.math import sqrt
+from std.math import isfinite, sqrt
 from photo import PhotoCapture, PhotoOf, apply_photo
 from platform.achievements import CheatGuard, LocalAchievements
 from ui.draw import Color, DrawList
@@ -63,7 +63,7 @@ from platform.save_store import AUTOSAVE_SLOT, SaveStatus, SavePart, SaveStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf
 from app.look_apply import LookApplied, look_caps, look_fits, step_particles
-from app.sound_apply import apply_sound, hear_streams, silence_game
+from app.sound_apply import MixerWas, apply_sound, give_back, hear_streams
 from game.look import Look
 from game.sound_out import SoundOut
 from app.render_pass import RenderPass, AuxTarget, NoAux
@@ -230,6 +230,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var look_game: LookApplied  # what of it `game_renderer` holds
     var look_photo: LookApplied  # and `photo_renderer`
     var sound: SoundOut  # GameMode.sound: music, streams, buses
+    var mixer_was: MixerWas  # what the mixer held before the game changed it
+    var particles_due: Bool  # a game frame has run since the particles last moved
     var lines: LineList  # the game's line segments of the frame (GameMode.lines)
     var debug: DebugWhat  # what the console's `debug` turned on
     var hud: Optional[Hud]
@@ -376,6 +378,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.look_game = LookApplied()
         self.look_photo = LookApplied()
         self.sound = SoundOut()
+        self.mixer_was = MixerWas()
+        self.particles_due = False
         self.assets_in = List[List[UInt8]]()
         self.asset_names = List[String]()
         self.lines = LineList()
@@ -529,6 +533,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.look_game = move.look_game^
         self.look_photo = move.look_photo^
         self.sound = move.sound^
+        self.mixer_was = move.mixer_was^
+        self.particles_due = move.particles_due
         self.assets_in = move.assets_in^
         self.asset_names = move.asset_names^
         self.lines = move.lines^
@@ -841,6 +847,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sim.mixer.rng = Rng(seed)  # the clip and pitch drawn for each play follow the seed, so a replay sounds the same
         if not self.game.value().reset(seed, scene):
             return -1
+        give_back(self.sim.mixer, self.sound, self.mixer_was)
+        self.look.restart()
         self.bug.restarted(seed, scene)
         return 0
 
@@ -870,11 +878,16 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         _ = m.haptics()
         _ = m.service_requests()
         _ = m.file_requests()
+        var asked = SoundOut()  # what is still to come of its music and levels is kept, a stream that was played is not
+        m.sound(asked)
+        asked.fresh = False
+        asked.drop_past()
         self.start_game()
         loop.background = self.loop.background
         self.game = m^
         self.meshes_told = len(self.meshes_in)
-        silence_game(self.sim.mixer, self.sound)
+        give_back(self.sim.mixer, self.sound, self.mixer_was)
+        self.sound = asked^
         self.look = Look()  # the new game sets its own; the renderers are built again without the old one's
         self.game_renderer = None
         self.photo_renderer = None
@@ -1108,7 +1121,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 self.acc.heard(self.sim.mixer, self.cue_events[c.cue])
         hear_streams(self.sim.mixer, self.sound)  # one may have ended since the last frame
         m.sound(self.sound)
-        apply_sound(self.sim.mixer, self.sound)
+        self.sound.fresh = False
+        apply_sound(self.sim.mixer, self.sound, self.mixer_was)
+        self.particles_due = True
         for w in m.haptics():
             self._buzz(w)
         self.acc.step(self.sim.mixer, min(dt, 0.1))
@@ -1330,7 +1345,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         open); a capture asked for is drawn at the capture size into its own texture and read back."""
         var view = View(self.photo.pose(), Real(aspect))
         self._take_look(m, view)
-        if self.photo_renderer and not look_fits(self.photo_renderer.value(), self.look):
+        if self.photo_renderer and not look_fits(self.photo_renderer.value(), self.look, self.look_photo):
             self.photo_renderer = None
         if not self.photo_renderer:
             self.photo_renderer = SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A](
@@ -1399,14 +1414,23 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _take_look(mut self, mut m: Self.M, view: View) raises:
         """The game's lights, sky, post numbers, textures and particles of this frame into `look`."""
         self.look.begin_frame()
+        var rev = self.look.rev
         m.look(self.look)
+        if self.look.rev < rev:  # the game put a new Look in its place
+            self.look.after(rev)
+        self.look.fresh = False
         self.look.check_lights()
-        step_particles(self.look, view)
+        # a second picture of the same frame (a capture, a thumbnail) and photo mode do not move them
+        if self.particles_due:
+            step_particles(self.look, view)
+        self.particles_due = False
 
     def _post_user(self) -> SIMD[DType.float32, 4]:
         """The four numbers of the host's stages: the game's when it set them, else the accessibility stages'."""
         if self.look.post_user:
-            return self.look.post_user.value()
+            var u = self.look.post_user.value()
+            if isfinite(u[0]) and isfinite(u[1]) and isfinite(u[2]) and isfinite(u[3]):
+                return u
         return self.acc.access.post_user(self.acc.frame_dt)
 
     def _take_lines(mut self, mut m: Self.M, view: View) raises -> Optional[View]:
@@ -1459,7 +1483,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         env.high_contrast = self.high_contrast
         m.set_ui_env(env)
         self._take_look(m, view)
-        if self.game_renderer and not look_fits(self.game_renderer.value(), self.look):
+        if self.game_renderer and not look_fits(self.game_renderer.value(), self.look, self.look_game):
             self.game_renderer = None
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](

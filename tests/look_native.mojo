@@ -14,17 +14,19 @@ from wgpu.device import Device
 from wgpu.texture import Texture
 from app.lights import DirLight, PointLight
 from app.look_apply import LookApplied, look_caps, look_fits, step_particles
-from app.render3d import SceneRendererOf
+from app.render3d import DefaultPasses, SceneRendererOf
 from app.shell_look.look_mode import ITEMS, LookMode, v3
 from app.shell_look.shell_game import ShellPasses, ShellPost
 from app.textures import box_levels
 from game.camera_view import View
 from game.intent import Intent
-from game.look import Look
+from game.look import ContactShadow, Look
+from game.sound_out import SoundOut
 from hud import Hud
 
 comptime W = 320
 comptime H = 180
+comptime GAME_HASH: UInt64 = 10147181573180664063  # scripts/look_web.mjs compares the page with the same number
 comptime R = SceneRendererOf[ShellPasses, ShellPost]
 
 
@@ -69,6 +71,10 @@ struct Rig(Movable):
         r.passes.swap_particles(look.particles)
         r.draw(self.device, self.target.handle().raw, W, H, self.hud)
         r.passes.swap_particles(look.particles)
+        return self.read()
+
+    def read(mut self) raises -> List[UInt8]:
+        """The target's pixels, RGBA."""
         var req = self.cap.capture(self.device, self.target.handle().raw)
         req.wait()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
@@ -206,15 +212,123 @@ def test_lasting(mut s: Suite, mut rig: Rig) raises:
     s.check(r.res.casc_count == 4, "the same cascades after the box")
 
     # what the renderer was built for
-    s.check(look_fits(r, look), "the renderer fits")
+    s.check(look_fits(r, look, on), "the renderer fits")
     look.set_texture(1, wall())
-    s.check(look_fits(r, look), "a layer it has")
+    s.check(look_fits(r, look, on), "a layer it has")
     look.set_texture(3, wall())
-    s.check(not look_fits(r, look), "a layer more than it has: build it again")
+    s.check(not look_fits(r, look, on), "a layer more than it has: build it again")
     var r3 = rig.make(look, m)
-    s.check(look_fits(r3, look), "which then fits")
+    s.check(look_fits(r3, look, LookApplied()), "which then fits")
     look.set_samples(1)
-    s.check(not look_fits(r3, look), "another sample count: again")
+    s.check(not look_fits(r3, look, LookApplied()), "another sample count: again")
+
+
+def test_taken_back(mut s: Suite, mut rig: Rig) raises:
+    """What a renderer cannot forget (a sky, a LUT, ..): it is built again, and the picture is that of a game that never set it."""
+    var m = LookMode.create()
+    m.wall = wall()
+    _ = m.reset(0, "none")
+    var bare = Look()
+    bare.begin_frame()
+    m.look(bare)
+    var r0 = rig.make(bare, m)
+    var on0 = LookApplied()
+    var plain = rig.frame(m, bare, r0, on0)
+    _ = m.reset(0, "all")
+    var look = Look()
+    look.set_texture(3, wall())
+    look.begin_frame()
+    m.look(look)
+    look.check_lights()
+    var r = rig.make(look, m)
+    var on = LookApplied()
+    _ = rig.frame(m, look, r, on)
+    s.check(look_fits(r, look, on), "the renderer fits what it holds")
+    for k in range(7):
+        _ = m.reset(0, "all")
+        var less = Look()
+        less.set_texture(3, wall())
+        m.wall = wall()
+        m.look(less)
+        if k == 0:
+            less.atmosphere = None
+        elif k == 1:
+            less.environment = None
+        elif k == 2:
+            less.lut_size = 0
+        elif k == 3:
+            less.shadow_atlas = 0
+        elif k == 4:
+            _ = less.textures.pop()  # the highest layer stays: the renderer has room, but holds one more
+        elif k == 5:
+            less.cookies.clear()
+        else:
+            less.ies.clear()
+        s.check(not look_fits(r, less, on), "taken back " + String(k) + ": build it again")
+    look.restart()
+    look.textures.clear()
+    _ = m.reset(0, "none")
+    look.begin_frame()
+    m.look(look)
+    s.check(not look_fits(r, look, on), "a restart into a bare scene: build it again")
+    var r2 = rig.make(look, m)
+    var on2 = LookApplied()
+    s.eqi(differ(plain, rig.frame(m, look, r2, on2), 0), 0, "and nothing of the old scene is in its picture")
+
+
+def test_bad_post(mut s: Suite, mut rig: Rig) raises:
+    var m = LookMode.create()
+    var look = Look()
+    look.post.bloom_intensity = 0.5
+    var r = rig.make(look, m)
+    var on = LookApplied()
+    var good = rig.frame(m, look, r, on)
+    var nan = Float32(0.0) / Float32(0.0)
+    look.post.bloom_intensity = nan
+    look.post.bloom_threshold = Float32(1.0) / Float32(0.0)
+    look.post.ssr_thickness = nan
+    look.post.streak_tint = v3(0.1, Float64(nan), 0.3)
+    s.eqi(differ(good, rig.frame(m, look, r, on), 0), 0, "post numbers that are not finite: the last good ones stay, the same bytes")
+
+
+def test_no_shadow_pass(mut s: Suite, mut rig: Rig) raises:
+    """A build without a ShadowPass that asks for shadows is drawn lit, not black."""
+    comptime Q = SceneRendererOf[DefaultPasses, ShellPost]
+    var m = LookMode.create()
+    var out = List[List[UInt8]]()
+    for k in range(2):
+        var look = Look()
+        look.set_sun(DirLight(v3(0.5, 0.6, 0.45), v3(1.0, 0.72, 0.5), 1.1, shadow=k == 1))
+        look.points.append(PointLight(v3(0, 1.5, 0), 6.0, v3(1.0, 0.5, 0.2), 2.0, shadow=k == 1))
+        if k == 1:
+            look.shadow_box(v3(0, 0, -2), 14.0, 30.0)
+            look.set_shadow_atlas(1024)
+            look.set_contact_shadow(ContactShadow())
+        var view = View(m.camera(), W / H)
+        var r = Q(rig.device, WGPUTextureFormat.RGBA8Unorm, view, UInt32(look.texture_layers()), look_caps(look))
+        var on = LookApplied()
+        r.begin(view)
+        on.apply(r, rig.device, look)
+        for it in m.scene():
+            r.push(it)
+        r.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
+        out.append(rig.read())
+        s.check(on.told == (k == 1), "it is said once" if k == 1 else "nothing to say")
+    s.eqi(differ(out[0], out[1], 0), 0, "shadows asked for without a ShadowPass: the bytes of no shadows")
+
+
+def test_same_game(mut s: Suite) raises:
+    """The game's hash after the 61 steps scripts/look_web.mjs takes in the page (wasm64) is the one it prints there."""
+    var m = LookMode.create()
+    _ = m.reset(0, "all")
+    var look = Look()
+    var out = SoundOut()
+    for _ in range(61):
+        m.step(Intent.idle(), 1.0 / 60.0)
+        look.begin_frame()
+        m.look(look)
+        m.sound(out)
+    s.check(m.hash() == GAME_HASH, "61 steps: hash " + String(m.hash()) + ", as in the page")
 
 
 def test_post_defaults(mut s: Suite, mut rig: Rig) raises:
@@ -240,6 +354,39 @@ def test_post_defaults(mut s: Suite, mut rig: Rig) raises:
         if f[i] != after[i]:
             changed += 1
     s.eqi(changed, 6, "six floats set, six changed")
+
+
+def cost_of_hooks() raises:
+    """What the example's own hooks and the host's checks take a frame, without the renderer."""
+    var m = LookMode.create()
+    m.wall = wall()
+    var look = Look()
+    var out = SoundOut()
+    var view = View(m.camera(), W / H)
+    var spent = List[Int](length=4, fill=0)
+    var n = 2000
+    for i in range(n + 200):
+        m.step(Intent.idle(), 1.0 / 60.0)
+        var t0 = perf_counter_ns()
+        look.begin_frame()
+        m.look(look)
+        look.fresh = False
+        var t1 = perf_counter_ns()
+        look.check_lights()
+        var t2 = perf_counter_ns()
+        step_particles(look, view)
+        var t3 = perf_counter_ns()
+        m.sound(out)
+        var t4 = perf_counter_ns()
+        if i >= 200:  # the particles have reached their number by then
+            spent[0] += Int(t1 - t0)
+            spent[1] += Int(t2 - t1)
+            spent[2] += Int(t3 - t2)
+            spent[3] += Int(t4 - t3)
+    var line = String("hooks, CPU microseconds a frame:")
+    for k in range(4):
+        line += " " + String(["look", "check_lights", "particles", "sound"][k]) + " " + String(Float64(spent[k]) / 1000.0 / Float64(n))
+    print(line, " live particles", look.particles.live_total)
 
 
 def cost(mut rig: Rig) raises:
@@ -274,5 +421,10 @@ def main() raises:
     test_post_defaults(s, rig)
     test_items(s, rig)
     test_lasting(s, rig)
+    test_taken_back(s, rig)
+    test_bad_post(s, rig)
+    test_no_shadow_pass(s, rig)
+    test_same_game(s)
     cost(rig)
+    cost_of_hooks()
     s.finish()

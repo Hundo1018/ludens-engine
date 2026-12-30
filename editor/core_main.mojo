@@ -62,7 +62,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.capture import CaptureReader, verify
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
-from editor.importers import BuiltinImporters, CaptureImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, WavImporter, artifact_kind
+from editor.importers import AtlasImporter, BuiltinImporters, CaptureImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, TextureImporter, WavImporter, artifact_kind
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter, sim_preview
 from platform.png import encode_png
 from editor.cvar import CVarKind, CVarSet
@@ -289,7 +289,7 @@ def import_assets(args: List[String]) raises:
             pass
         sources.append(SourceFile(args[i], data^, settings^, List[String]()))
     var log = db.build[
-        GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter
+        GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, DataImporter
     ](sources^)
     var failed = 0
     for path in log:

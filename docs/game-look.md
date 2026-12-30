@@ -7,7 +7,7 @@ nothing, called by the engine's shell (`app/main.mojo` `AppOf`) on every platfor
 |---|---|---|
 | `look(mut out: Look)` | before each drawn frame, also in photo mode and in a pause, where `step` does not run | writes lights, sky, shadows, post numbers, textures, particles (`game/look.mojo`) |
 | `sound(mut out: SoundOut)` | once a game frame, after `cues` | asks for music, streams, bus levels, ducking, reverb (`game/sound_out.mojo`) |
-| `wants_asset(name)` | once per packed file that is neither a mesh nor a sound, after `create` | True: the file is loaded and handed over |
+| `wants_asset(name)` | once per packed file that is neither a mesh nor a sound, after `create`; `name` is the scene's name for it with the file's extension (`asset.wall = assets/grid.ltexture` gives `wall.ltexture`) | True: the file is loaded and handed over |
 | `on_asset(name, data)` | for each of those | reads the bytes: `parse_ltexture` for a `.ltexture`, anything for the game's own kinds |
 
 The example is a whole small game that uses every item: `app/shell_look/look_mode.mojo`, and `app/shell_look/shell_game.mojo`
@@ -15,14 +15,16 @@ for its passes and stages. Build it with `LUDENS_SHELL_GAME=app/shell_look bash 
 
 ```mojo
 def look(mut self, mut out: Look) raises:
-    if self.fresh:                     # lasts until it is changed
-        self.fresh = False
+    if out.fresh:                      # the first frame, and after a restart; lasts until it is changed
         out.set_sun(DirLight(v3(0.5, 0.6, 0.45), v3(1.0, 0.72, 0.5), 1.1))
         out.set_lut(16, graded_lut(16, 0.4, 1.15, 1.2))
     out.shadow_box(self.player(), 14.0, 30.0)
     out.points.append(PointLight(v3(0, 1.5, 0), 4.0, v3(1.0, 0.5, 0.2), 0.7))   # this frame only
     out.post.bloom_intensity = 1.2
 ```
+
+The files come from the scene's `asset.<name>` rows (README "Assets"): `ludens import` and `pack` keep `.ltexture` textures,
+`.latlas` atlases and a game's own `.bin` files byte for byte.
 
 ## What there is
 
@@ -39,12 +41,12 @@ def look(mut self, mut out: Look) raises:
 | the grading table | `set_lut` | until changed |
 | four numbers for the game's own stage | `out.post_user`; `None`: the accessibility stages have them (docs/accessibility.md), so a pipeline with those leaves it `None` | until changed |
 | textures of the game | `set_texture(layer, levels)`, drawn by `DrawItem.layer` with `MAT_UV` or `MAT_TRIPLANAR` | until changed |
-| particle systems | `out.particles.add(row, x, y, z, seed)`, then `out.particles_dt` = the seconds to advance | until removed |
+| particle systems | `out.particles.add(row, x, y, z, seed)`, then `out.particles_dt` = the seconds to advance, at most 0.1 | until removed |
 | MSAA | `set_samples(4)` | until changed |
 
 | need | in `sound` |
 |---|---|
-| music track, its layers | `play_music("calm")`, `set_layer(1, False)`, `stop_music()`; both change on the next bar |
+| music track, its layers | `play_music("calm")` and `set_layer(1, False)` change on the next bar, `stop_music()` at once. `set_layer` without a track of the game's own is about the one that plays |
 | a streamed MP3 or FLAC | `play_stream(name, bus, gain, loop)`, `set_stream_gain`, `stop_stream`, `playing` |
 | bus levels | `set_bus(BUS_MUSIC, -14.0)`, `mute_bus` |
 | ducking, limiter | `set_ducking`, `set_limiter` |
@@ -53,6 +55,7 @@ def look(mut self, mut out: Look) raises:
 **Which passes and stages run** is a type, not a call, because the renderer chooses them at compile time
 (docs/PIPELINES.md). The game's `shell_game.mojo` names them beside `ShellGame`: `ShellPasses`, `ShellPost`, `ShellAux`. A
 number in `out.post` does nothing when its stage is not in `ShellPost`, and particles need `ParticlePass` in `ShellPasses`.
+Shadows need `ShadowPass`: without it the lights shine without shadows and the log says so once.
 Only meshes (`DrawItem.mesh_id` >= 0) cast and receive shadows; the primitive boxes and spheres (`mesh_id` -1) do not.
 
 ## Rules
@@ -61,12 +64,21 @@ Only meshes (`DrawItem.mesh_id` >= 0) cast and receive shadows; the primitive bo
   that does not exist. An error that leaves `look` or `sound` ends the frame like an error in `step`.
 - Lights are not refused: one too many, or one with a number that is not finite, is left out and counted in `Look.dropped`, the
   rest is drawn. No lights at all is a valid frame.
+- A post number or `post_user` that is not finite is not used: the last good one stays.
 - `play_music` and `play_stream` before the file has arrived wait for it. A name that never arrives stays silent.
-- A lost GPU device, a resize or another sample count builds the renderer again; everything that lasts is sent again.
+- Another sample count, a higher texture layer, or taking back what a renderer cannot forget (atmosphere, environment, LUT,
+  exposure, shadow atlas, a cookie, a profile, a texture) builds the renderer again, and everything that lasts is sent again. A
+  resize only makes new targets. The engine does not recover from a lost GPU device: the page has to be loaded again.
+- Particles move once a game frame: not in photo mode, not while the page is suspended, not for a second picture of one frame.
+- `GameMode.reset` (a restart) and an opened bug report begin with an empty `Look` and `SoundOut` whose `fresh` is True. What the
+  game changed in the mixer is as it was before, its streams end, and the track that played before the game's own comes back. A
+  restart keeps the textures, because the files are handed over once.
+- `out = Look()` inside `look` is allowed and starts from nothing.
 - Nothing here reaches the simulation: `GameMode.hash` is the same with and without it, and native equals wasm64.
 - Photo mode uses the game's look. `photo.bloom` and `photo.exposure` come on top of it; the photo's focus and f-number replace
   `out.post.lens_focus` and `lens_fstop` for the photo.
-- Opening a bug report starts the game again: the look and the sound begin empty, and the packed files are handed over again.
+- An opened bug report hands the packed files over again and does what the replayed frames asked of music, levels and looping
+  streams; streams that play once are not played again.
 
 ## Not covered
 

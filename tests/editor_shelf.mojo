@@ -13,7 +13,9 @@ from editor.assets import AssetDb, SourceFile, STATUS_OK, sha256
 from editor.command import Standard
 from editor.demo_scene import demo
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter
-from editor.importers import CaptureImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, WavImporter
+from editor.importers import (
+    AtlasImporter, CaptureImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, TextureImporter, WavImporter,
+)
 from editor.journal import Journal, run_line
 from editor.scene_file import scene_hash
 from editor.scene_text import scene_asset_rows
@@ -110,7 +112,7 @@ def direct(names: List[String], datas: List[List[UInt8]], settings: List[String]
     var srcs = List[SourceFile]()
     for i in range(len(names)):
         srcs.append(SourceFile(names[i], datas[i].copy(), settings[i], List[String]()))
-    _ = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter](srcs^)
+    _ = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, DataImporter](srcs^)
     return db.manifest()
 
 

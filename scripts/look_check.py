@@ -44,7 +44,7 @@ def main() -> int:
     try:
         time.sleep(2)
         return subprocess.run(["node", "scripts/look_web.mjs", chrome,
-                               f"http://127.0.0.1:{PORT}", "build/shots/look"], cwd=ROOT, check=False, timeout=600).returncode
+                               f"http://127.0.0.1:{PORT}", "build/shots/look"], cwd=ROOT, check=False, timeout=960).returncode
     finally:
         server.kill()
 

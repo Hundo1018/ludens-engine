@@ -4,19 +4,21 @@ The host keeps one `Look` and calls `GameMode.look(out)` once per drawn frame; w
 the renderer the frame is drawn with (app/look_apply.mojo), the photo mode's too. A game never holds the renderer.
 
     def look(mut self, mut out: Look) raises:
-        if self.first:                                   # settings stay until they are changed
+        if out.fresh:                                    # the first frame, and after a restart; these stay until changed
             out.set_sun(DirLight(v3(0.3, 0.8, 0.5), v3(1, 0.9, 0.8), 3.0))
             out.set_atmosphere(Atmosphere(top, horizon, fog_density=0.004))
             out.set_environment(sky_environment(top, horizon, ground))
             out.post.bloom_intensity = 1.1
-            self.first = False
         out.shadow_box(self.player, 26.0, 44.0)          # follows the player
         for t in self.torches:
             out.points.append(PointLight(t, 9.0, v3(1, 0.6, 0.3), 2.0))   # lights are listed again every frame
 
 What lasts:
 - `points`, `spots`, `dirs`, `areas` and `particles_dt` are empty (0) at the start of every frame.
-- everything else keeps its value until the game changes it, through a resize, a new device or photo mode.
+- everything else keeps its value until the game changes it, through a resize, a renderer built again and photo mode.
+- a restart (`GameMode.reset`) or an opened bug report begins with an empty `Look` whose `fresh` is True; only the textures
+  stay after a restart, because the files they came from are handed over once. `fresh` is what a game asks before it sets
+  what lasts.
 - a game that never writes to it is drawn exactly as without it.
 
 What is refused: a setter raises for a value that no renderer can draw (a wrong LUT size, a texture level of the wrong
@@ -25,7 +27,7 @@ stop the game: a light that is not finite, has no range, names a cookie or profi
 4 area lights; the first ones in the list are kept) is left out and counted in `dropped`.
 
 Which passes and stages draw all this is the build's choice (`ShellPasses`, `ShellPost`, docs/game-look.md): shadows need a
-`ShadowPass`, particles a `ParticlePass`, bloom a `Bloom` stage, the LUT a `Grade` stage."""
+`ShadowPass` (without one the lights shine without shadows), particles a `ParticlePass`, bloom a `Bloom` stage, the LUT a `Grade` stage."""
 from std.math import isfinite
 from app.lights import (
     AreaLight, DirLight, Environment, MAX_AREA_LIGHTS, MAX_CASCADES, MAX_DIR_LIGHTS, MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS,
@@ -300,6 +302,7 @@ struct Look(Movable):
     var camera_exposure: Optional[Exposure]  # what lights in photometric units are seen through; None: the renderer's own
     var cookies: List[CookieLayer]  # pictures that `cookie` of a spot, directional light or the sun names
     var ies: List[IesSlot]  # profiles that `ies` of a point or spot light names
+    var fresh: Bool  # True in the first `look` of an empty Look: set here what lasts
     var rev: Int  # the last revision given out
     var dropped: Int  # lights left out of the latest frame (`check_lights`)
 
@@ -328,6 +331,7 @@ struct Look(Movable):
         self.lut_size = 0
         self.lut_rev = 0
         self.textures = List[TextureLayer]()
+        self.fresh = True
         self.rev = 0
         self.dropped = 0
 
@@ -338,6 +342,27 @@ struct Look(Movable):
         self.areas.clear()
         self.particles_dt = 0.0
         self.dropped = 0
+
+    def restart(mut self):
+        """The game starts over: as a new `Look`, but for the textures."""
+        var next = Look()
+        next.rev = self.rev
+        swap(next.textures, self.textures)
+        self = next^
+
+    def after(mut self, rev: Int):
+        """This Look was made inside `GameMode.look` (`out = Look()`), after one that had given out `rev` revisions: its own come
+        after those, so that a renderer sees them as new."""
+        self.rev += rev
+        self.sun_rev += rev
+        self.environment_rev += rev
+        self.lut_rev += rev
+        for i in range(len(self.textures)):
+            self.textures[i].rev += rev
+        for i in range(len(self.cookies)):
+            self.cookies[i].rev += rev
+        for i in range(len(self.ies)):
+            self.ies[i].rev += rev
 
     def _next(mut self) -> Int:
         self.rev += 1
