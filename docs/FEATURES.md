@@ -71,7 +71,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `game/spawn.mojo` | Object pools and spawning prefabs at run time (ludens-engine #144): projectiles, enemies, pickups. | Prefab, Spawner, pack_handle | AGENTS.md, docs/spawning.md | tests/game_spawn.mojo |
 | `game/sprite_atlas.mojo` | A sprite atlas (#191): one RGBA8 page, the pixel rectangle and pivot of every frame, and named animations. | AtlasAnim, AtlasFrame, SpriteAtlas, parse_latlas | README.md, AGENTS.md, docs/2d.md | tests/frame_counters_native.mojo, tests/hud_images_native.mojo, tests/lights2d_native.mojo |
 | `game/sprites.mojo` | 2D sprites and draw layers (#191): the order sprites are drawn in, and the instance records a sprite pass uploads. | DrawLayers, PixelGrid, Sprite, SpriteBatch, SpriteDraw, SpriteMeshes (+3) | AGENTS.md, docs/2d.md | tests/camera2d.mojo, tests/decals_trails.mojo, tests/lights2d_native.mojo |
-| `game/staging.mojo` | Staging cues for dialogue scenes: camera shots, animations, sounds, sequences, flags, waits, and skipping that leaves the world as if the scene had played (ludens-engine #165). | Cue, PropBinding, Scene, SceneRun, Stage, StageEvent (+1) | AGENTS.md, docs/staging.md | tests/staging.mojo |
+| `game/staging.mojo` | Staging cues for dialogue scenes: camera shots, animations, sounds, sequences, flags, waits, and skipping that leaves the world as if the scene had played (ludens-engine #165). | Cue, PropBinding, Scene, SceneRun, SceneWorld, Stage (+2) | AGENTS.md, docs/staging.md | tests/staging.mojo, tests/staging_physics.mojo |
 | `game/standing.mojo` | Relationships, affinity and reputation (ludens-engine #168): a value per character or faction, named tiers, decay, and a log of why it moved. | HistoryEntry, Standing, TierEvent | AGENTS.md, docs/capability-gaps.md, docs/narrative.md | tests/narrative.mojo |
 | `game/storylets.mojo` | Storylets: small pieces of story picked from the world state by weight, with repetition and cooldown rules (ludens-engine #170). | StoryDirector, Storylet, missing_sections, parse_storylets, unmeetable | AGENTS.md | tests/storylets.mojo |
 | `game/streaming.mojo` | Run-time asset streaming (ludens-engine #154): what to load next by distance and visibility, a placeholder until the full asset arrives, per-tick byte budgets, a memory cap with eviction, and results applied only at t... | LatencyLoader, StreamRequest, StreamSet, StreamStats | AGENTS.md, docs/streaming.md | tests/streaming.mojo |
@@ -151,7 +151,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `platform/transport_udp.mojo` | Native UDP Transport backend: one UDP socket connected to one peer (libc, platform/socket.mojo). | UdpTransport | docs/platform.md | tests/platform_transport.mojo |
 | `platform/transport_web.mojo` | Web Transport backend: a WebSocket in the page, behind two imports the JS host (shell/web/net_host.mjs) provides; declared in wasm.toml `host_imports` as `net_*`. | WebSocketTransport, net_poll, net_send | README.md, docs/platform.md |  |
 
-### app (149 modules)
+### app (150 modules)
 
 | module | what | names | docs | tests |
 |---|---|---|---|---|
@@ -275,6 +275,7 @@ ludens-core module is imported by a Mojo game as `from <package>.<module> import
 | `app/sprites_parity.mojo` | Native / wasm64 parity probe for 2D sprites (#191): 10 000 sprites on four layers (one y-sorted, one with parallax), two atlases, flipbook frames, flips, rotation and pixel snapping, plus a 128 x 64 autotiled tile lay... | atlas, main, run, scene, sprites_parity_run, tiles |  |  |
 | `app/ssao.mojo` | Screen-space ambient occlusion (horizon-based, with a depth-aware blur and temporal accumulation). | Ao, Ssao, dims, ign, lin_z, ssao_blur (+5) | docs/rendering-tier4.md |  |
 | `app/ssr.mojo` | Screen-space reflections as a post stage (app/post.mojo), falling back to the environment's reflection. | MatSurfPbr, MatSurfPlain, SsrStyle, ssr_inside, ssr_proj, style | docs/rendering-tier4.md | tests/ssr_native.mojo |
+| `app/staging_parity.mojo` | A staged scene in a physics world (ludens-engine #165): played through, and skipped, native against wasm64. | Yard, YardResult, fill, main, run_yard, staging_parity_run | docs/staging.md | tests/staging_physics.mojo |
 | `app/strokes.mojo` | Strokes: a post effect that draws geometry instead of a full-screen triangle (app/post.mojo PostEffect). | SV, Stroke, StrokeKind, Strokes, fs_main, vs_main | docs/rendering-tier4.md |  |
 | `app/styles_display.mojo` | Pipelines after display hardware. | AsciiCells, BeamLines, C64Cell, C64Screen, CgaBits, CompositeBleed (+22) |  | tests/style_gallery_native.mojo |
 | `app/styles_film.mojo` | Pipelines after film, photographic and imaging processes. | AnaglyphPrint, AnamorphicGrade, DyePrint, FalseColour, FocusMix, GrainVignette (+17) |  | tests/style_gallery_native.mojo |
