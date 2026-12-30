@@ -1,0 +1,43 @@
+# the quests of tests/narrative.mojo as text, and one with every feature
+event kill = 1
+event item = 2
+event talk = 3
+event alarm_rung = 4
+event bribe = 5
+
+=== hunt: The wolf hunt
+-- track: Follow the tracks into the wood
+* kill 3: Kill three wolves @7
+- item: Gather a herb for the healer
+fail on alarm_rung
+-- report: Tell the elder
+* talk: Speak to the elder
+
+=== gate: The closed gate
+-- choose: Get past the guard
+* kill 2: Fight both guards -> fought
+* bribe: Pay the guard #gate.pay -> bribed
+-- fought: The guards are down
+* talk: Report the fight
+-> END
+-- bribed: The guard looks away
+* talk: Report the bribe
+
+=== escort: The slow cart #cart.title
+-- walk: Walk beside the cart
+* talk: Reach the inn
+fail if alarm == 1
+limit 100
+
+=== everything: 任務:全部 -> 用到 @3 #1號
+-- first: 第一步: 冒號 "引號" @5
+- item 999999999999999999: 收集 #3 個 @2147483647
+- kill 2: a -> b -> second
+- talk: Trailing @marks @-1
+-- second: Back to the start #a.b.c
+* bribe: x #not.the.key #everything.x @1
+fail on alarm_rung
+fail on kill
+fail if alarm != -3 and standing.guild <= 5 and standing.guild > -100
+limit 1
+-> first

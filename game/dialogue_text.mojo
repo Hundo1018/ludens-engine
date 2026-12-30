@@ -94,6 +94,21 @@ struct ScriptText(Copyable, Equatable, Movable):
     var context: String  # for translators: "speaker merchant, section greet"
 
 
+def _po_quoted(s: String) -> String:
+    return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t") + "\""
+
+
+def source_po(texts: List[ScriptText]) -> String:
+    """The `en.po` of a folder for `scripts/loc.py` (docs/localization-workflow.md): each text under its key, with its context
+    as the comment for translators. Takes the texts of a dialogue script or of game/quest_text.mojo's quests."""
+    var out: String = "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\"MIME-Version: 1.0\\n\"\n"
+    out += "\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Plural-Forms: nplurals=2; plural=(n != 1);\\n\"\n"
+    for t in texts:
+        out += "\n#. " + t.context + "\nmsgctxt " + _po_quoted(t.key)
+        out += "\nmsgid " + _po_quoted(t.text) + "\nmsgstr " + _po_quoted(t.text) + "\n"
+    return out
+
+
 @fieldwise_init
 struct ScriptVar(Copyable, Equatable, Movable):
     """A `var name = n` line: a flag with a starting value."""

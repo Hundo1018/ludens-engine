@@ -5,8 +5,8 @@
   with value + 1), effects, `var` starting values, errors with the line number.
 - Round trip: `parse(write(parse(x)))` is `parse(x)` for a hand-written script and for every imported sample.
 - Recorded paths: each `tests/data/dialogue/<name>_<kind>.<n>.path` lists the lines the original runtime showed for a
-  sequence of choices (Ink: inkjs 2.4.0, Yarn: bondage 4.2.4, recorded by scripts/dialogue_paths.mjs; Twine: written by
-  hand from Harlowe's rules, no Harlowe runtime runs outside a browser here). The imported `.ldlg` is played with the same
+  sequence of choices (Ink: inkjs 2.4.0, Yarn: bondage 4.2.4, Twine: Harlowe 3.3.9 in Chromium, all recorded by
+  scripts/dialogue_paths.mjs). The imported `.ldlg` is played with the same
   choices on ludens-core's `DialogueGraph` and must show the same lines.
 `pixi run -e wasm test-dialogue`."""
 from gameplay.dialogue import FlagTest, FlagWrite
@@ -126,7 +126,7 @@ def _play(s: DialogueScript, mut flags: Flags, start: String, picks: List[Int]) 
 
 
 def test_paths(mut c: Check) raises:
-    var names = ["shop_ink.1", "shop_ink.2", "shop_ink.3", "shop_yarn.1", "shop_yarn.2", "shop_yarn.3", "gate_twee.1", "gate_twee.2"]
+    var names = ["shop_ink.1", "shop_ink.2", "shop_ink.3", "shop_yarn.1", "shop_yarn.2", "shop_yarn.3", "gate_twee.1", "gate_twee.2", "gate_twee.3", "vault_twee.1", "vault_twee.2", "vault_twee.3", "vault_twee.4"]
     for n in names:
         var path = open("tests/data/dialogue/" + n + ".path", "r").read()
         var stem = String(n.split(".")[0])
