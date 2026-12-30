@@ -1,0 +1,16 @@
+=== vault
+narrator: A door with two keyholes.
+* Search the desk -> desk
+* Search the shelf -> shelf
+* Open the door ? keys == 2 -> open
+* Leave -> leave
+=== desk
+narrator: A brass key under the papers.
+* Back to the door ~ keys += 1 -> vault
+=== shelf
+narrator: An iron key behind the books.
+* Back to the door ~ keys += 1 -> vault
+=== open
+narrator: Both keys turn. The vault is open.
+=== leave
+narrator: You leave it shut.

@@ -34,7 +34,8 @@ Dark times.
 
 A line without choices goes on to the next line of its section through a choice keyed `dlg.continue`; the host shows it
 as "continue" or advances by itself. Speakers are keys `speaker.<name>`. `DialogueScript.keys`, `texts` and `contexts`
-are the source strings for translators (#158). One line per statement, so a merge conflict is one line.
+are the source strings for translators (#158);
+`source_po(script.texts)` is them as the `en.po` that `scripts/loc.py` hands out (`docs/localization-workflow.md`). One line per statement, so a merge conflict is one line.
 
 `parse(text, prefix, flags)` raises with the line number on: an unknown target, a choice or step with no line above it,
 a key used for two texts, a section twice, a bad condition or effect, choices and steps on one line. `write(script)`
@@ -56,10 +57,16 @@ for Ink choice bodies and Yarn option bodies.
 
 ## How the importers are checked
 
-`tests/data/dialogue/` holds the samples (`shop.ink`, `shop.yarn`, `gate.twee`), their imports (`<name>_<kind>.ldlg`,
-checked by `--check` to be what the importer writes now) and paths. A path file is the start section, the choices
-(indices among the open ones) and the lines shown. The Ink and Yarn paths were recorded by running the source in its own
-runtime: inkjs 2.4.0 and @mnbroatch/bondage 4.2.4 (`NODE_PATH=... node scripts/dialogue_paths.mjs ink|yarn <source>
-<start> <choices> <out.path>`; the packages are not a dependency of this repo). The Twine paths are written by hand from
-Harlowe's rules: Harlowe runs only inside a browser page. `tests/dialogue_text.mojo` plays every imported script with
-the recorded choices and compares the lines: 8 paths (3 Ink, 3 Yarn, 2 Twine), all the same.
+`tests/data/dialogue/` holds the samples (`shop.ink`, `shop.yarn`, `gate.twee`, `vault.twee`), their imports
+(`<name>_<kind>.ldlg`, checked by `--check` to be what the importer writes now) and paths. A path file is the start
+section, the choices (indices among the open ones) and the lines shown. Every path was recorded by running the source in
+its own runtime with `scripts/dialogue_paths.mjs`:
+
+| source | runtime | command |
+|---|---|---|
+| Ink, Yarn | inkjs 2.4.0, @mnbroatch/bondage 4.2.4 | `NODE_PATH=... node scripts/dialogue_paths.mjs ink\|yarn <source> <start> <choices> <out.path>` |
+| Twine | Harlowe 3.3.9 in Chromium: the script builds the story page and clicks its links | `node scripts/dialogue_paths.mjs twine <source> <start> <choices> <out.path> <harlowe format.js>` |
+
+None of them is a dependency of this repo. `tests/dialogue_text.mojo` plays every imported script with the recorded
+choices and compares the lines: 13 paths (3 Ink, 3 Yarn, 7 Twine), all the same. `vault.twee` has a link behind `(if:)`
+that opens with exactly two keys, and all four link forms.
