@@ -103,7 +103,7 @@ def verdict(name: str, r: dict) -> list[str]:
         return bad
     if (r["pack"].get("packed") or {}).get("meshes") != 1:
         bad.append(f"{name}: the pack run loaded {r['pack'].get('packed')}, not one mesh")
-    if r["nopack"].get("packed") not in (None, {"meshes": 0, "sounds": 0, "skipped": 0, "failed": 0}):
+    if r["nopack"].get("packed") not in (None, {"meshes": 0, "sounds": 0, "assets": 0, "skipped": 0, "failed": 0}):
         bad.append(f"{name}: the run without the pack loaded {r['nopack'].get('packed')}")
     if r["pack"]["sha256"] != r["again"]["sha256"]:
         bad.append(f"{name}: two runs with the pack drew different frames")
