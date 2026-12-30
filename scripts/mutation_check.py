@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165), quests as text (#161) and bug reports (#156): break one behaviour at a time and confirm the test that covers it fails.
+"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165), quests as text (#161), bug reports (#156) and debug drawing (#314): break one behaviour at a time and confirm the test that covers it fails.
 
     pixi run -e wasm python3 scripts/mutation_check.py              # every mutation
     pixi run -e wasm python3 scripts/mutation_check.py dead-zone    # one, by name
@@ -19,6 +19,8 @@ INPUT_PATH = ["python3", "scripts/test_native.py", "input_path"]
 STAGING = ["python3", "scripts/test_native.py", "staging_physics"]
 QUEST = ["python3", "scripts/test_native.py", "quest_text"]
 BUG = ["python3", "scripts/test_native.py", "bug_report"]
+LINES = ["python3", "scripts/test_native.py", "lines"]
+LINES_GPU = ["python3", "scripts/test_native.py", "lines_native"]
 BUILD = ["bash", "scripts/build_wasm.sh"]
 E2E = ["bash", "-c", "bash scripts/build_wasm.sh > /dev/null && python3 scripts/test_input.py"]
 BUG_APP = ["bash", "-c", "bash scripts/build_wasm.sh > /dev/null && python3 scripts/test_bug_report_app.py"]
@@ -52,6 +54,16 @@ MUTATIONS = {
     "staging-events": ("game/staging.mojo", "        for e in fired:\n            self.events.append(StageEvent(i, .sequence, e.event, self.tick_no))", "        for e in fired:\n            if not self.fast:\n                self.events.append(StageEvent(i, .sequence, e.event, self.tick_no))", STAGING, "a skip drops the events that change the world"),
     "staging-sounds": ("game/staging.mojo", "            if not self.fast:\n                self.events.append(StageEvent(i, .sound", "            if True:\n                self.events.append(StageEvent(i, .sound", STAGING, "skipped ticks play their sounds"),
     "staging-line": ("game/staging.mojo", "        for i in self.until:\n            if not self.ended[i]:\n                return False\n        return True", "        return self.done()", STAGING, "skipping a line skips the scene"),
+    "line-width": ("app/line_pass.mojo", "clamp(in.size.y + 0.5 - d, 0.0, 1.0)", "clamp(in.size.y + 1.5 - d, 0.0, 1.0)", LINES_GPU, "lines are 2 px too wide"),
+    "line-near": ("app/line_pass.mojo", "  va = va + whole * t0;", "  va = va;", LINES_GPU, "a line from behind the camera is not cut"),
+    "line-bias": ("app/line_pass.mojo", "let z = max(v.z * (1.0 - pull), near);", "let z = max(v.z * 0.999, near);", LINES_GPU, "a line on a floor loses half its width"),
+    "line-hidden": ("app/line_pass.mojo", "CullMode.none, False, DepthTest.greater, samples,", "CullMode.none, False, DepthTest.always, samples,", LINES_GPU, "the visible part of a ghost line is drawn twice"),
+    "line-group": ("app/line_pass.mojo", "rpass.draw(UInt32(6), n2, UInt32(0), n0 + n1)", "rpass.draw(UInt32(6), n2, UInt32(0), n0)", LINES_GPU, "lines on top start at the wrong segment"),
+    "debug-removed": ("game/debug_draw.mojo", "            if sc.bset.is_removed(i):\n                continue\n", "", LINES, "a removed body is drawn"),
+    "debug-shared-edge": ("game/debug_draw.mojo", "                    if key not in seen:", "                    if True:", LINES, "an edge of two triangles is drawn twice"),
+    "debug-compound-turn": ("game/debug_draw.mojo", "pos + rot.rotate(cs.kid_pos[k])", "pos + cs.kid_pos[k]", LINES, "a compound's children do not turn with it"),
+    "debug-atomic": ("game/lines.mojo", "        var next = self\n        var i = 0", "        self._set_all(False)\n        var next = self\n        var i = 0", LINES, "a refused line changes what is on"),
+    "line-finite": ("game/lines.mojo", "ok = ok and isfinite(a[k]) and isfinite(b[k])", "ok = ok and isfinite(a[k])", LINES, "an end that is no number is kept"),
     "axis-event": ("app/controls.mojo", "f.axes[d * MAX_AXES + a] = input.get_axis(Int32(d), Int32(a))", "f.axes[d * MAX_AXES + a] = 0.0", INPUT_PATH, "axes never reach the map"),
     "quest-next": ("game/quest_text.mojo", "st.next = i + 1 if i + 1 < len(stages) else -1", "st.next = -1", QUEST, "a stage ends the quest instead of going on"),
     "quest-branch": ("game/quest_text.mojo", "stages[j.stage].branches.append(Branch(j.objective, to))", "stages[j.stage].branches.append(Branch(j.objective, -1))", QUEST, "every branch ends the quest"),

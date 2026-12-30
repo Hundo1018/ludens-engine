@@ -11,6 +11,7 @@ from game.game_input import GameInput
 from game.intent import Intent
 from game.services import ServiceRequest, ServiceResult, ServiceStatus
 from game.draw_item import DrawItem
+from game.lines import DebugWhat, LineList
 from game.lmesh import LMesh
 from game.scene2d import Scene2D
 from game.sprite_atlas import SpriteAtlas
@@ -197,6 +198,13 @@ trait GameMode(Movable, Deinitable):
     def scene2d(mut self, mut s: Scene2D) raises:
         """Fill the frame's 2D scene: sprites, meshes, maps, layers, lights, camera (game/scene2d.mojo). Called once per
         drawn frame after the ticks, with `s.sprites` and `s.meshes` emptied. The default draws nothing."""
+        pass
+
+    def lines(mut self, mut out: LineList, debug: DebugWhat) raises:
+        """Line segments in the world, drawn over the scene (game/lines.mojo): called once per drawn frame after `scene2d`,
+        with `out` empty. `debug` is what the console's `debug` command asked to see; `draw_world` (game/debug_draw.mojo)
+        draws a physics world by it. It must not change what the game's ticks read: a run is the same with the debug
+        drawing on. The default draws nothing."""
         pass
 
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:

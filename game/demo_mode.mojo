@@ -3,6 +3,8 @@ something to measure. A ball on a floor with four pillars and three crates to pu
 camera, Space jumps (with a sound), dragging turns the camera, P pauses, R restarts. Real games live in their own
 repositories (ludens-playground has one); nothing in `app/` or `ui/` knows this one except the shell's `App` alias."""
 from embed.world import EmbedWorld, EVENT_BEGAN
+from game.debug_draw import draw_world
+from game.lines import DebugWhat, LineList
 from game.cheats import CheatMark, cheat_commands
 from game.console import CommandSpec, ConsoleLine
 from game.cue import SoundCue
@@ -676,6 +678,10 @@ struct DemoMode(GameMode):
         if max_w > 0 and self._width(text, size) > max_w:
             lines = Float32(Int(self._width(text, size) / max_w) + 1)
         return lines * size * 1.45
+
+    def lines(mut self, mut out: LineList, debug: DebugWhat) raises:
+        """The physics world, as the console's `debug` asks."""
+        draw_world(out, self.world, debug)
 
     def hud(self, width: Float32, height: Float32, frame_ms: Float32) raises -> DrawList:
         """Three panels: the jump counter at the top-left of the safe area, the controls hint along its bottom edge

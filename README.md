@@ -129,6 +129,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/mesh_lod.mojo`, `app/volumetric.mojo`, `app/irradiance.mojo` | Mesh LOD chains, froxel volumetric fog, baked irradiance probes (#141): `docs/rendering-tier3.md`. Tests: `test-tier3`; images: `tier3-shots`. |
 | `app/post_fx.mojo`, `app/msaa.mojo` | FXAA, bloom and a colour-grading LUT as post stages, MSAA 4x as `RenderCaps.samples` (#139): `docs/rendering-tier1.md`. Tests: `test-post-fx`, `test-view-refs`; frame cost: `post-fx-cost`. |
 | `app/terrain_pass.mojo`, `app/decal_pass.mojo`, `app/trail_pass.mojo`, `game/terrain.mojo`, `game/decals.mojo`, `game/trails.mojo` | Terrain with chunked LOD and a splat map from the collider's heights, projected decals with a per-frame budget, trails and ribbons (#140): `docs/rendering-tier2.md`. Tests: `test-tier2`, `test-tier2-native`, `tier2-same`. |
+| `game/lines.mojo`, `game/debug_draw.mojo`, `app/line_pass.mojo`, `app/debug_lights.mojo` | Line segments with a width in pixels, and debug drawing of colliders, contacts, joints, rays, paths and light volumes (#314): `docs/debug-tools.md`. Tests: `test-lines`, `test-debug-draw-web`, `tier2-same`. |
 | `ui/` | Shared UI toolkit (#17). Depends on the standard library and wgpu-mojo only. Text, font, layout, focus, gesture, immediate-mode widgets, batching; tests are `tests/ui_*.mojo` (`pixi run -e wasm test-ui`). |
 | `platform/` | Host-side seams (`docs/platform.md`). Standard library only. The Transport trait and its backends (WebSocket on the web, UDP and TCP natively through libc, an in-memory pipe), and the Identity, Achievements, CloudSave and Lobby traits with local implementations; the device seams (haptics, motion, screen, pointer lock, camera, microphone; in memory, and on the web through `app/os_device.mojo` and `shell/web/device_host.mjs`, #135); test `pixi run -e wasm test-transport`, `test-device`, `device-web`. |
 | `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`), tap picking (`pick.mojo`) and hotspots (`hotspot.mojo`) (#10). Mojo only. |
@@ -184,8 +185,9 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
    `editor.ext` and `editor.json_lite`; every `<Name>Importer` conforms to `Importer` and is in `BuiltinImporters`, and
    no other module calls one directly (`GlbImporter().import_file(...)`): files go through the registry.
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
-   `game/` only `game.draw_item` (the draw items and material IDs), `game.camera_view`, and `game.scene2d` /
-   `game.sprite_atlas` (the 2D scene and atlases a game hands the sprite pass, #191) (R5).
+   `game/` only `game.draw_item` (the draw items and material IDs), `game.camera_view`, `game.scene2d` /
+   `game.sprite_atlas` (the 2D scene and atlases a game hands the sprite pass, #191) and `game.lines` (the line segments of a
+   frame, #314) (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
    `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the scripted
    runners `app/game_parity.mojo`, `app/frame_budget.mojo`, `app/sim_main.mojo` and `app/frame_pacing_demo.mojo`
