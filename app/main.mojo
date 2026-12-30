@@ -28,6 +28,8 @@ from game.display import DisplaySettings, FrameCap
 from game.rhythm import AudioClock, beat_probe
 from app.memory_report import MemoryReport
 from game.scene2d import Scene2D
+from game.lines import DebugWhat, LineList, flat_view
+from debug_lights import draw_lights
 from game.loop import FrameLoop
 from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
@@ -218,6 +220,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var cue_names: List[String]  # the event each cue plays (GameMode.cue_names; empty: `cueN`)
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
     var scene2d: Scene2D  # the game's 2D scene (GameMode.scene2d), kept across frames; drawn by a SpritePass in P
+    var lines: LineList  # the game's line segments of the frame (GameMode.lines)
+    var debug: DebugWhat  # what the console's `debug` turned on
     var hud: Optional[Hud]
     var memory: MemoryReport  # wasm memory size from the shell and the assets' bytes (app/memory_report.mojo)
     var font_data: List[UInt8]  # the .lfont the page loaded (app_load_font); the HUD's atlas is made from it
@@ -355,6 +359,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.cue_names = List[String]()
         self.game_renderer = None
         self.scene2d = Scene2D()
+        self.lines = LineList()
+        self.debug = DebugWhat()
         self.hud = None
         self.font_data = List[UInt8]()
         self.memory = MemoryReport()
@@ -499,6 +505,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.cue_names = move.cue_names^
         self.game_renderer = move.game_renderer^
         self.scene2d = move.scene2d^
+        self.lines = move.lines^
+        self.debug = move.debug
         self.hud = move.hud^
         self.font_data = move.font_data^
         self.memory = move.memory^
@@ -811,6 +819,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.console.register(CommandSpec.cvar("photo.focal", False, self.photo.lens.target_mm, 12.0, 300.0))
         for i in range(4):  # the game's own post stages' Frame.user numbers in the photo (game/photo_camera.mojo set_user)
             self.console.register(CommandSpec.cvar("photo.user" + String(i), False, 0.0, -1000.0, 1000.0))
+        # what to draw of the game's insides (game/debug_draw.mojo): the host's, but GameMode.lines sees it
+        self.console.register(CommandSpec("debug", "[shapes contacts joints rays paths lights] [all] [off] [reach m]", 0, 12))
         # #147: a wasm trap at the end of the frame, to test the crash report end to end (a cheat: dev builds only)
         self.console.register(CommandSpec("crash", "", 0, 0, cheat=True))
 
@@ -831,7 +841,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 self._photo_set(line.name, Float32(line.number(0)))
                 continue
             try:
-                var answer = m.run_command(line)
+                var answer = self.debug.command(line.args) if line.name == "debug" else m.run_command(line)
                 if answer.byte_length() > 0:
                     self.console.print_line(answer)
             except e:
@@ -1215,6 +1225,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.scene2d.begin_frame()
         m.scene2d(self.scene2d)
         self.photo_renderer.value().passes.take_scene2d(self.scene2d)
+        var flat = self._take_lines(m, view)
+        if self.debug.lights and not self.lines.flat:
+            draw_lights(self.lines, self.photo_renderer.value().res)
+        self.photo_renderer.value().set_lines(self.boot.device(), self.lines, flat^)
         if self.photo_want and not self.photo_capture:
             self.photo_want = False
             var size = self.photo.capture_size(Int(self.width), Int(self.height))
@@ -1249,6 +1263,30 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             dst.unsafe_offset(i)[] = self.photo_png[i]
         self.photo_png = List[UInt8]()
         return Int32(n)
+
+    def _take_lines(mut self, mut m: Self.M, view: View) raises -> Optional[View]:
+        """The game's line segments of this frame into `lines`. Returns the 2D scene's camera when they are a 2D scene's."""
+        self.lines.clear()
+        self.debug.eye = view.eye
+        m.lines(self.lines, self.debug)
+        if self.lines.flat:
+            return flat_view(self.scene2d, view.sy / view.sx)  # as the sprite pass
+        return None
+
+    def _line_labels(self, view: View) -> DrawList:
+        """The labels of `lines` as HUD text beside their points; none behind the camera or off the picture."""
+        var dl = DrawList()
+        for l in self.lines.labels:
+            var at = view.screen(l.at, Real(self.width), Real(self.height))
+            if at[2]:
+                dl.text(
+                    Rect(Float32(at[0]) + 4, Float32(at[1]) - CONSOLE_LINE / 2, Float32(self.width), CONSOLE_LINE), l.text,
+                    Color(l.color[0], l.color[1], l.color[2], l.color[3]), CONSOLE_TEXT,
+                )
+        if self.lines.dropped > 0 and self.debug.any():
+            var y = Float32(self.height) - 2 * CONSOLE_LINE
+            dl.text(Rect(8, y, Float32(self.width), CONSOLE_LINE), "debug: " + String(self.lines.dropped) + " lines not drawn, the list is full", Color(1, 0.3, 0.2, 1), CONSOLE_TEXT)
+        return dl^
 
     def _draw_mode(mut self, mut m: Self.M, target: WGPUTextureHandle, format: UInt32, aspect: Float32) raises:
         if self.photo.active:
@@ -1293,6 +1331,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.scene2d.begin_frame()
         m.scene2d(self.scene2d)
         self.game_renderer.value().passes.take_scene2d(self.scene2d)
+        var flat = self._take_lines(m, view)
+        if self.debug.lights and not self.lines.flat:
+            draw_lights(self.lines, self.game_renderer.value().res)
+        self.game_renderer.value().set_lines(self.boot.device(), self.lines, flat.copy())
         t = self.stats.lap(SEG_PUSH, t)
         var f2 = self.input.is_key_pressed(KEY_F2)  # the edge is taken here, so a draw that skips frames cannot miss a tap
         # a cancelled press is let go off the canvas, so the overlay's widget sees no release over itself and makes no click
@@ -1309,7 +1351,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             self.hud.value().key = -1  # the cached HUD no longer matches what is drawn
         self.perf_key_was = f3
         self.acc.captions_into(over, Float32(self.width), Float32(self.height), env, self.font_metrics)
-        var con = self._console_list(Float32(self.width))
+        var con = self._line_labels(flat.value().copy() if flat else view.copy())
+        var panel = self._console_list(Float32(self.width))
+        for i in range(panel.count()):
+            con.cmds.append(panel.cmds[i].copy())
         for i in range(con.count()):
             over.cmds.append(con.cmds[i].copy())
         if self.licenses.is_open:  # over everything the game draws

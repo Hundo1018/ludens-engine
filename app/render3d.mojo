@@ -31,12 +31,15 @@ from app.render_pass import RenderPass, Then, AuxTarget, NoAux, DrawCounts
 from app.gpu_bytes import texture_bytes
 from app.gpu_timer import GpuTimer
 from wgpu.command import CommandEncoder
+from wgpu.render_pass import FrameRenderPass
 from app.post import PostEffect, NoPost, PostInputs, Stage, Copy, begin_load_pass
 from app.post_fx import neutral_lut
 from app.msaa import MsaaTargets, DepthResolve, begin_msaa_pass
 from app.shadow_pass import begin_depth_pass, record_atlas
 from app.gpu_mesh import GpuMeshCache, cam_floats
 from app.render_res import RenderResources, PointLight
+from app.line_pass import LinePass
+from game.lines import LineList
 from app.contact_shadows import ContactShadows
 from app.ssao import Ssao
 from app.lights import SpotLight, DirLight, AreaLight, Environment, L_SUN_DIR
@@ -166,6 +169,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var depth_resolve: Optional[DepthResolve]  # samples > 1 with stages: sample 0 of the depth, for the stages
     var res_gen: Int  # the RenderResources.gen the stages were bound for (a new shadow map or atlas binds them again)
     var contact: ContactShadows  # the contact-shadow compute pass (app/contact_shadows.mojo), run while an effect reads the mask
+    var lines: Optional[LinePass]  # the line segments of the frame (app/line_pass.mojo), made on the first frame that has one
     var ssao: Ssao  # the ambient occlusion's compute passes (app/ssao.mojo), run while ao_intensity > 0
 
     def __init__(out self, device: Device, color_format: UInt32, view: View, texture_layers: UInt32 = 2,
@@ -302,6 +306,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.res_gen = 0
         self.contact = ContactShadows(device)
         self.ssao = Ssao(device)
+        self.lines = None
         self.floor = List[DrawItem]()
         self.items = List[DrawItem]()
         self.depth = None
@@ -412,6 +417,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.res_gen = move.res_gen
         self.contact = move.contact^
         self.ssao = move.ssao^
+        self.lines = move.lines^
         self.floor = move.floor^
         self.items = move.items^
         self.depth = move.depth^
@@ -501,6 +507,28 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     def shadow_target(self) raises -> TextureView:
         """A view of the shadow map, for a shadow pass to render depth into."""
         return self.res.shadow_target()
+
+    def set_lines(mut self, device: Device, list: LineList, var flat: Optional[View] = None) raises:
+        """The line segments (game/lines.mojo) drawn over the passes' scene, until the next call. `flat`: the view of a 2D
+        scene (`flat_view`); the lines are then over everything."""
+        if not self.lines:
+            if len(list.lines) == 0:
+                return
+            self.lines = LinePass(device, self.color_format, DEPTH_FORMAT, UInt32(self.samples))
+        self.lines.value().set(device, list, flat^)
+
+    def _record_scene(self, mut rpass: FrameRenderPass):
+        """The scene's colour: the passes, then the lines on top."""
+        self.passes.record_color(rpass, self.meshes, self.gpu)
+        if self.lines:
+            self.lines.value().record(rpass)
+
+    def _prepare_lines(mut self, device: Device, view: View, width: UInt32, height: UInt32) raises:
+        if self.lines:
+            comptime if Self.F.SCENE_W > 0:
+                self.lines.value().prepare(device, view, UInt32(Self.F.SCENE_W), UInt32(Self.F.SCENE_H))
+            else:
+                self.lines.value().prepare(device, view, width, height)
 
     def set_lut(mut self, device: Device, size: Int, rgba: List[UInt8]) raises:
         """The colour-grading LUT (app/post_fx.mojo `Lut`): `size` ^ 3 entries as a strip of `size` squares side by side,
@@ -824,6 +852,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
             self.res.write_camera(device, vr)
             self.res.frame_shadows(device, vr)
             self.passes.prepare(device, self.items, self.meshes, self.gpu, self.skin_palette, vr, self.res)
+            self._prepare_lines(device, vr, width, height)
             var renc = device.create_command_encoder("right_eye")
             comptime if Self.P.SHADOW:
                 if self.res.shadow_on:
@@ -835,13 +864,14 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
             var rpass2 = renc.begin_render_pass_clear_depth(
                 self.scene2_view.value().clone(), self.depth2_view.value(), CLEAR, 1.0, "scene_pass_right",
             )
-            self.passes.record_color(rpass2, self.meshes, self.gpu)
+            self._record_scene(rpass2)
             rpass2^.end()
             var rcmd = renc^.finish()
             device.queue_submit(rcmd)
         self.res.write_camera(device, v)
         self.res.frame_shadows(device, v)
         self.passes.prepare(device, self.items, self.meshes, self.gpu, self.skin_palette, v, self.res)
+        self._prepare_lines(device, v, width, height)
         comptime if Self.P.SHADOW and Self.F.VIEWS != 2:
             if self.res.screen_users != 0 and self.res.scene_depth_view:
                 var ao_on = self.ao_intensity > 0.0
@@ -850,6 +880,8 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
                 self.contact.bind(device, self.res, self.ssao.current(), Int(self.ssao.flip) + 2 * Int(ao_on))
                 self.contact.update(device, v, self._to_sun(), self.res, self.ao_intensity if ao_on else Float32(0.0))
         self.counts = self.passes.counts(self.meshes) + DrawCounts(hud.draws(), hud.triangles())
+        if self.lines:
+            self.counts = self.counts + self.lines.value().counts()
         comptime if Self.F.ON:
             var pf = self._post_frame(v, width, height)
             self.post.update(device, pf)
@@ -884,14 +916,14 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
                 var mpass = begin_msaa_pass(
                     device, enc, self.msaa.value().color_view, self.scene_view.value(), self.msaa.value().depth_view, CLEAR, True,
                 )
-                self.passes.record_color(mpass, self.meshes, self.gpu)
+                self._record_scene(mpass)
                 mpass^.end()
                 self.depth_resolve.value().record(enc, self.depth_view.value())
             else:
                 var spass = enc.begin_render_pass_clear_depth(
                     self.scene_view.value().clone(), self.depth_view.value(), CLEAR, 1.0, "scene_pass",
                 )
-                self.passes.record_color(spass, self.meshes, self.gpu)
+                self._record_scene(spass)
                 spass^.end()
             self._mark(enc)  # after the scene pass (single-sample or multisampled)
             comptime if Self.A.ON:
@@ -917,14 +949,14 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
                     device, enc, self.msaa.value().color_view, device.create_texture_view(target), self.msaa.value().depth_view,
                     CLEAR, False,
                 )
-                self.passes.record_color(mpass, self.meshes, self.gpu)
+                self._record_scene(mpass)
                 mpass^.end()
                 var hpass = begin_load_pass(device, enc, device.create_texture_view(target), self.depth_view.value())
                 hud.record(hpass)
                 hpass^.end()
             else:
                 var rpass = enc.begin_surface_clear_pass_depth(target, self.depth_view.value(), CLEAR, 1.0, "scene_pass")
-                self.passes.record_color(rpass, self.meshes, self.gpu)
+                self._record_scene(rpass)
                 hud.record(rpass)
                 rpass^.end()
             self._mark(enc)  # after the last pass

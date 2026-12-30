@@ -1,16 +1,21 @@
 """Native / wasm64 parity probe for the CPU side of rendering tier 2 (#140): the stitched vertices of every terrain chunk
 at levels picked by distance and at forced mixed levels, the clipped triangles of decals on that terrain and on a few
 loose triangles, and the trail records packed from a fixed run: the vertices' integer grid coordinates as an exact hash,
-the float parts as three `ParityStream`s (presentation output: bit for bit or within scripts/parity_tol.py's tolerance). The
+the float parts as three `ParityStream`s (presentation output: bit for bit or within scripts/parity_tol.py's tolerance), and
+the line segments of a falling pile drawn by `draw_world` (#314): their number exactly, their ends as a stream. The
 heights are a polynomial of the corner indices, so only this repository's code is compared. `main` prints for native,
 `tier2_parity_run` is exported for wasm64 (scripts/tier2_same.py)."""
 from game.terrain import TerrainField
 from game.decals import Decal, DecalMesh
+from game.debug_draw import draw_world
+from game.lines import DebugWhat, LineList
 from game.sprites import Blend
 from game.trails import TrailSystem, TrailStyle
+from embed.world import EmbedWorld
+from geometry.vec import Real, Vec3
 from ui.testing import STREAM_VALUES, ParityStream
 
-comptime TIER2_VALUES = 1 + 3 * STREAM_VALUES
+comptime TIER2_VALUES = 2 + 4 * STREAM_VALUES
 
 
 def _fnv(h: UInt64, bits: UInt64) -> UInt64:
@@ -29,7 +34,7 @@ def field() raises -> TerrainField:
 
 
 def run() raises -> List[UInt64]:
-    """[terrain grid hash, terrain height stream (6), decal stream (6), trail stream (6)]."""
+    """[terrain grid hash, terrain height stream (6), decal stream (6), trail stream (6), line count, line stream (6)]."""
     var f = field()
     var h = UInt64(0xCBF29CE484222325)
     var heights = ParityStream()
@@ -79,6 +84,47 @@ def run() raises -> List[UInt64]:
     heights.emit(out)
     decals.emit(out)
     trails.emit(out)
+    var l = _pile()
+    out.append(UInt64(len(l.lines)))
+    var ends = ParityStream()
+    for e in l.lines:
+        for k in range(3):
+            ends.add(Float32(e.a[k]))
+            ends.add(Float32(e.b[k]))
+    ends.emit(out)
+    return out^
+
+
+def _pile() raises -> LineList:
+    """Boxes, balls, capsules and hulls dropped on a height field, drawn every 20 ticks: shapes, contacts, joints."""
+    var w = EmbedWorld(1.0 / 60.0, Vec3(0, -9.81, 0, 0))
+    var h = List[Real]()
+    for i in range(32 * 32):
+        h.append(Real((i * 7) % 5) * 0.1)
+    _ = w.add_heightfield(h, 32, 32, 1.0, -16.0, -16.0)
+    var tetra: List[Vec3] = [Vec3(0.5, 0, 0, 0), Vec3(-0.5, 0, 0.4, 0), Vec3(-0.5, 0, -0.4, 0), Vec3(0, 0.7, 0, 0)]
+    var last: Int64 = -1
+    for i in range(24):
+        var at = Vec3(Real(i % 5) * 0.7 - 1.4, 1.5 + Real(i) * 0.4, Real(i % 3) * 0.6, 0)
+        var b: Int64
+        if i % 4 == 0:
+            b = w.add_box(at, Vec3(0.3, 0.2, 0.4, 0), 2.0, False)
+        elif i % 4 == 1:
+            b = w.add_sphere(at, 0.3, 1.0, False)
+        elif i % 4 == 2:
+            b = w.add_capsule(at, 0.2, 0.3, 1.0, False)
+        else:
+            b = w.add_hull(at, tetra, 1.0, False)
+        if i % 6 == 5:
+            _ = w.add_distance_joint(last, b, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0.8)
+        last = b
+    var what = DebugWhat()
+    _ = what.command(["all"])
+    var out = LineList(1 << 20)
+    for t in range(121):
+        if t % 20 == 0:
+            draw_world(out, w, what)
+        w.physics_tick()
     return out^
 
 

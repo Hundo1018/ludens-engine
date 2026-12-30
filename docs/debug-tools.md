@@ -10,7 +10,56 @@ What the command line gives for looking into a running world and changing it wit
 | Chrome trace / Perfetto JSON of the engine's spans | `ludens trace <ticks> -o t.json` | `tests/test_cli.py`: hash equals a run without tracing; every event has a name, a phase, an integer `ts`, a `pid`; spans a `tid` and a duration and nest per thread; counters numeric `args` |
 | Physics overlay (one arrow per contact point) | `ludens overlay <ticks> -o o.json` | `tests/test_cli.py`: hash equals a run without the overlay; the plain build draws nothing |
 | Capture and replay | `ludens capture <ticks> -o c.cap`, `ludens replay c.cap` | `tests/test_cli.py`: one flipped bit in frame k is reported as frame k |
+| Colliders, contacts, joints, rays, paths and light volumes over the running game | the console's `debug` | [below](#debug-drawing-in-the-game-314) |
 | In-game frame overlay and trace | `app/perf_overlay.mojo` | `docs/frame-budgets.md` |
+
+## Debug drawing in the game (#314)
+
+![the demo with `debug all`](images/debug_draw.png)
+
+In the console (docs/console.md), or `window.game.console("debug shapes")`:
+
+| Line | What is drawn |
+|---|---|
+| `debug shapes` | every collider: grey does not move, purple kinematic, green awake, blue asleep, yellow a sensor; hidden edges faint |
+| `debug contacts` | the last tick's contact points and normals, red, over everything |
+| `debug joints` | from each body to its anchor, orange, over everything |
+| `debug rays`, `debug paths` | what the game draws for them (`draw_ray`, white to the hit; `draw_path`, cyan, off-mesh links orange); the demo has neither |
+| `debug lights` | the volumes of the shadow maps drawn last: the sun's cascades, spot and directional lights, six per point light, pink; nothing without a shadow pass (the demo has none) |
+| `debug all`, `debug off`, `debug` | everything, nothing, say what is on |
+| `debug reach 80` | triangle meshes and height fields within 80 m of the camera (40 at the start) |
+
+Naming a kind that is on turns it off. Lines behind a surface are drawn at a quarter of their alpha. Release builds have no
+console, so no debug drawing. Photo mode keeps the lines, in the saved picture too, but not the text. A game takes part with one
+method; without it (the editor's mode has none yet) `debug` answers but only the light volumes are drawn:
+
+```mojo
+def lines(mut self, mut out: LineList, debug: DebugWhat) raises:   # GameMode, every drawn frame
+    draw_world(out, self.world, debug)                             # game/debug_draw.mojo: an EmbedWorld
+    if debug.rays:
+        draw_ray(out, self.eye, self.aim, 30.0, self.hit_t)
+    draw_queue(out, self.queue)                                    # ludens-core's diag.draw, text included
+    out.line(self.muzzle, self.target, RED, px=3.0)                # lines of the game itself: always drawn
+```
+
+`game/lines.mojo` (`LineList`) has lines, polylines, boxes, spheres, capsules, ellipsoids, arrows, points, view frustums and labels.
+Widths are pixels of the picture the scene is drawn into. For a 2D scene set `out.flat = True` and give x and y in the units of
+`Scene2D`: the same pass draws them with the 2D camera, over the sprites. `app/line_pass.mojo` draws the list inside the
+scene's render pass, so post stages apply to it and any pass list gets it; the renderer makes it on the first frame with a
+line, and a game that never draws one makes no GPU resource.
+
+Limits: 65 536 segments and 256 labels a frame, the rest is counted in `LineList.dropped` and said on the screen. Meshes and
+height fields get three quarters of the segments: 1 m cells fill them at a reach of about 60 m. Lines are pulled up to 5 % of their distance
+towards the camera (1 % for 2 px at 1080 lines), so a line on a floor keeps its width; something closer than that in front of
+a line does not hide it. Bodies are where the last tick
+left them, light volumes where the last frame drew them. A distance grid (SDF) shows its box, not its surface.
+
+Cost on lavapipe (a CPU rasteriser, 320 x 180, over the empty frame): 1 000 segments 0.8 ms, 10 000 7.3 ms, 65 536 45 ms, of it
+building the buffer 0.02, 0.16 and 1.9 ms. No GPU was measured.
+
+Checks: `test-lines` (each shape against its surface; on lavapipe widths of 1, 2 and 8 px at 2 m and 200 m, depth modes, ends
+behind the camera), `tier2-same` (the lines of a falling pile, native against wasm64), `test-debug-draw-web` (91 frames in
+Chrome with and without `debug all`: the same game hash; the frame after `debug off` has the bytes of one that never had it).
 
 ## Sessions: one world kept between lines
 

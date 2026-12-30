@@ -104,6 +104,7 @@ or commit them.
 | Store and privacy compliance: checklists per target, privacy inventory | `docs/compliance.md` | `compliance/*.toml`, `scripts/compliance.py` |
 | Releases: versions, player changelog, checks, upload to Steam, itch.io, Google Play | `docs/release.md` | `scripts/release.py` |
 | Debug tools: trace, physics overlay, capture and replay, sessions, attach to a game running in a browser, code hot swap | `docs/debug-tools.md` | `scripts/ludens.py` (`trace`, `overlay`, `serve`, `attach`, `relay`, `hotswap`), `shell/web/attach.mjs`, `scripts/attach_relay.py` |
+| Lines in the world with a width in pixels; seeing colliders, contacts, joints, rays, paths and light volumes in the running game | `docs/debug-tools.md` "Debug drawing in the game" | `GameMode.lines`, `game/lines.mojo` (`LineList`), `game/debug_draw.mojo` (`draw_world`), console `debug shapes` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
 | Streaming assets at run time: priorities, byte budgets, placeholders, memory cap | `docs/streaming.md` | `game/streaming.mojo` (`StreamSet`), `shell/web/stream_host.mjs` |
 | Display settings: window mode, render scale, vsync, fps cap | `docs/display.md` | `game/display.mojo` (`DisplaySettings`, `FrameCap`), `app_display_set` |

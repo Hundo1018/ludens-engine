@@ -152,6 +152,9 @@ jobs:
           pixi run -e wasm test-tier2
           pixi run -e wasm test-tier2-native
           pixi run -e wasm tier2-same
+      - name: "Line segments and debug drawing (#314): CPU and lavapipe"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-lines
       - name: Mesh LOD, volumetric fog and irradiance probes (#141) on lavapipe
         if: matrix.group == 'a'
         run: pixi run -e wasm test-tier3
@@ -211,6 +214,9 @@ jobs:
       - name: HUD text at 100 and 200 %, en and zh-TW, pseudo-localized, safe area (#116), headless Chrome
         if: matrix.group == 'c'
         run: pixi run -e wasm text-shot --no-build
+      - name: "Debug drawing (#314): the game's hash and the frame's bytes with and without it, headless Chrome"
+        if: matrix.group == 'c'
+        run: pixi run -e wasm test-debug-draw-web --no-build
 
       - name: window.game, ?seed / ?scene / ?manual in headless Chrome, hash equal to node (#115)
         if: matrix.group == 'b'

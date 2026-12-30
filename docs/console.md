@@ -15,7 +15,7 @@ line; Backspace deletes a character. The editor accepts letters (lower case), di
 
 A game offers commands and cvars through `GameMode.console_commands()` (game/mode.mojo): a list of `CommandSpec`, a command with
 a usage line and a number of arguments, or a cvar with a type (int or float), a default and bounds. The host registers them once,
-together with its own `photo.*` cvars. `help` lists every name; a cheat has a star.
+together with its own `photo.*` cvars and `debug` (colliders, contacts, light volumes: docs/debug-tools.md). `help` lists every name; a cheat has a star.
 
 `Console.submit(line, frame)` checks the line against the specs and queues it. It refuses, with the reason, an unknown name, a
 wrong number of arguments, a cvar value that is not a number, not whole for an int cvar, or outside the bounds. A refused line is

@@ -38,6 +38,9 @@ exist to put different things into them.
 | `Join`, `Scaled`, `Sized` | intermediate targets of other sizes, two branches read by one stage | `anamorphic`: a quarter-size streak branch joined with the full-size frame |
 | `Strokes[K]` | instanced quads placed from the frame, overlapping, with a blend mode | `comic_cmyk`: three multiply plates of dots at different screen angles |
 
+Line segments need no pass in `P`: `SceneRendererOf.set_lines` (the host calls it with `GameMode.lines`) draws a `LineList`
+after the passes, in the same render pass (`app/line_pass.mojo`, docs/debug-tools.md "Debug drawing in the game").
+
 ## Writing the parts
 
 ### A material (`app/material.mojo`)

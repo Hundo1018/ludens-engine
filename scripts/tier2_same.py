@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Rendering tier 2 (#140) CPU side, native against wasm64: the hash of every stitched terrain chunk vertex, of the
-clipped decal triangles and of the packed trail records, from app/tier2_parity.mojo. The integer grid is compared exactly; the float parts are presentation output, compared bit for bit or within
+clipped decal triangles of the packed trail records and of a physics world's debug lines (#314), from app/tier2_parity.mojo. The integer grid is compared exactly; the float parts are presentation output, compared bit for bit or within
 scripts/parity_tol.py's tolerance.
 
     pixi run -e wasm tier2-same"""
@@ -14,11 +14,12 @@ from ludens_wasm_rt import parity
 import parity_tol
 
 ROOT = Path(__file__).resolve().parent.parent
-ROWS = [("terrain grid", "exact"), ("terrain heights", "stream"), ("decals", "stream"), ("trails", "stream")]
+ROWS = [("terrain grid", "exact"), ("terrain heights", "stream"), ("decals", "stream"), ("trails", "stream"),
+        ("debug lines", "exact"), ("debug line ends", "stream")]
 
 
 def build(*args: str) -> None:
-    proc = subprocess.run([sys.executable, "-m", "ludens_wasm_rt.build_wasm", "-I", ".", *args],
+    proc = subprocess.run([sys.executable, "-m", "ludens_wasm_rt.build_wasm", "-I", "build/deps/ludens-core", "-I", ".", *args],
                           cwd=ROOT, capture_output=True, text=True, check=False)
     if proc.returncode:
         sys.exit(proc.stdout + proc.stderr)
