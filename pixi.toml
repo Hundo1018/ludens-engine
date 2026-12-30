@@ -197,6 +197,10 @@ tier2-same = "python3 scripts/tier2_same.py"
 test-lines = "python3 scripts/test_native.py lines lines_native"
 # #314: `debug` in the page: the game's hash and the frame's bytes with and without it, in headless Chrome
 test-debug-draw-web = "python3 scripts/debug_draw_check.py"
+# #321: GameMode.look on the CPU and on lavapipe (every item of app/shell_look), GameMode.sound as samples, and the example in Chrome
+test-look = "python3 scripts/test_native.py look look_native"
+test-sound-out = "python3 scripts/test_audio.py sound_out"
+test-look-web = "python3 scripts/look_check.py"
 game-shot = "python3 scripts/game_shot.py"
 # #204: the offline web build (scripts/offline_sw.py) in headless Chrome: reload with the server down, the next build replaces the cache
 test-offline = { cmd = "python3 scripts/offline_sw.py --selftest && python3 scripts/offline_check.py", depends-on = ["build-wasm"] }

@@ -19,20 +19,21 @@ if (process.env.LUDENS_ASSETS) {
   const { existsSync, readFileSync } = await import("node:fs");
   const dir = process.env.LUDENS_ASSETS;
   if (existsSync(`${dir}/index.txt`)) {
-    packed = { meshes: 0, sounds: 0, skipped: 0, failed: 0 };
+    packed = { meshes: 0, sounds: 0, assets: 0, skipped: 0, failed: 0 };
     const put = (b) => { const p = rt.alloc(Math.max(1, b.length)); rt.put(p, b); return p; };
     for (const line of readFileSync(`${dir}/index.txt`, "utf8").split("\n").filter(Boolean)) {
       const [name, file, bytes] = line.split(" ");
       const kind = file.slice(file.lastIndexOf(".") + 1);
       const mesh = kind === "lmesh", sound = kind === "lsound" || kind === "mp3" || kind === "flac";
-      if (!mesh && !sound) { packed.skipped++; continue; }
+      const label = new TextEncoder().encode(mesh ? name : `${name}.${kind}`), np = put(label);
+      if (!mesh && !sound && rt.call("app_wants_asset", app, np, BigInt(label.length)) !== 1) { packed.skipped++; continue; }
       let data = null;
       try { data = new Uint8Array(readFileSync(`${dir}/${file}`)); } catch { /* missing: failed below */ }
       if (!data || data.length !== Number(bytes)) { packed.failed++; continue; }
-      const label = new TextEncoder().encode(mesh ? name : `${name}.${kind}`), np = put(label), dp = put(data);
-      const rc = rt.call(mesh ? "app_load_mesh" : "app_load_audio", app, np, BigInt(label.length), dp, BigInt(data.length));
+      const dp = put(data);
+      const rc = rt.call(mesh ? "app_load_mesh" : sound ? "app_load_audio" : "app_load_asset", app, np, BigInt(label.length), dp, BigInt(data.length));
       if (mesh ? rc < 0 : rc !== 0) packed.failed++;
-      else packed[mesh ? "meshes" : "sounds"]++;
+      else packed[mesh ? "meshes" : sound ? "sounds" : "assets"]++;
     }
   }
 }

@@ -26,6 +26,7 @@ struct Music(Movable):
     var current: Int  # -1: stopped
     var pos: Int  # frames into the current loop
     var pending_track: Int  # -1: none
+    var pending_on: List[Bool]  # the layers `pending_track` starts with; empty: all
     var layer_on: List[Bool]  # per layer of the current track
     var pending_layer: List[Int]  # -1 none, 0 off, 1 on at the next bar
     var switches: Int  # how many bar-quantized changes have been applied
@@ -36,6 +37,7 @@ struct Music(Movable):
         self.current = -1
         self.pos = 0
         self.pending_track = -1
+        self.pending_on = List[Bool]()
         self.layer_on = List[Bool]()
         self.pending_layer = List[Int]()
         self.switches = 0
@@ -68,6 +70,27 @@ struct Music(Movable):
             self.start(track)
         else:
             self.pending_track = track
+            self.pending_on.clear()
+
+    def request(mut self, track: Int, on: List[Bool]):
+        """Play `track` with exactly the layers `on` says, from the next bar boundary (at once when stopped). A layer past the
+        end of `on` is heard. Asked again before that bar, the last request counts."""
+        if self.current == track:
+            self.pending_track = -1
+            for i in range(len(self.pending_layer)):
+                var want = i >= len(on) or on[i]
+                self.pending_layer[i] = -1 if self.layer_on[i] == want else (1 if want else 0)
+            return
+        if self.current < 0:
+            self.start(track)
+            self._mask(on)
+            return
+        self.pending_track = track
+        self.pending_on = on.copy()
+
+    def _mask(mut self, on: List[Bool]):
+        for i in range(min(len(on), len(self.layer_on))):
+            self.layer_on[i] = on[i]
 
     def request_layer(mut self, layer: Int, on: Bool):
         """Switch a layer of the current track on or off at the next bar boundary."""
@@ -97,6 +120,8 @@ struct Music(Movable):
             if next != self.current:
                 self.current = next  # `pos` is kept; the render loop wraps it to the new loop length
                 self._reset_layers()
+                self._mask(self.pending_on.copy())
+            self.pending_on.clear()
             self.switches += 1
         for i in range(len(self.pending_layer)):
             if self.pending_layer[i] >= 0:

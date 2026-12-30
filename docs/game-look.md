@@ -1,0 +1,109 @@
+# Lights, picture, particles and music from a game
+
+What a game sets through `GameMode` instead of writing a host of its own (#321). Four hooks, each with a default that does
+nothing, called by the engine's shell (`app/main.mojo` `AppOf`) on every platform:
+
+| hook | when | what the game does |
+|---|---|---|
+| `look(mut out: Look)` | before each drawn frame, also in photo mode and in a pause, where `step` does not run | writes lights, sky, shadows, post numbers, textures, particles (`game/look.mojo`) |
+| `sound(mut out: SoundOut)` | once a game frame, after `cues` | asks for music, streams, bus levels, ducking, reverb (`game/sound_out.mojo`) |
+| `wants_asset(name)` | once per packed file that is neither a mesh nor a sound, after `create` | True: the file is loaded and handed over |
+| `on_asset(name, data)` | for each of those | reads the bytes: `parse_ltexture` for a `.ltexture`, anything for the game's own kinds |
+
+The example is a whole small game that uses every item: `app/shell_look/look_mode.mojo`, and `app/shell_look/shell_game.mojo`
+for its passes and stages. Build it with `LUDENS_SHELL_GAME=app/shell_look bash scripts/build_wasm.sh build/look.wasm`.
+
+```mojo
+def look(mut self, mut out: Look) raises:
+    if self.fresh:                     # lasts until it is changed
+        self.fresh = False
+        out.set_sun(DirLight(v3(0.5, 0.6, 0.45), v3(1.0, 0.72, 0.5), 1.1))
+        out.set_lut(16, graded_lut(16, 0.4, 1.15, 1.2))
+    out.shadow_box(self.player(), 14.0, 30.0)
+    out.points.append(PointLight(v3(0, 1.5, 0), 4.0, v3(1.0, 0.5, 0.2), 0.7))   # this frame only
+    out.post.bloom_intensity = 1.2
+```
+
+## What there is
+
+| need | in `look` | lasts |
+|---|---|---|
+| point, spot, directional and area lights | `out.points`, `spots`, `dirs`, `areas` (16, 8, 4 and 4 at most) | one frame |
+| sun: direction, colour, kelvin, cookie | `set_sun`, `out.sun = None` | until changed |
+| sky colours, fog, linear light and exposure | `set_atmosphere(Atmosphere(..))` | until changed |
+| ambient and reflections | `set_environment(sky_environment(..))` | until changed |
+| the sun's shadow | `shadow_box`, `shadow_cascades`, `no_sun_shadow` | until changed |
+| contact shadows, the lamps' shadow atlas | `set_contact_shadow`, `set_shadow_atlas` | until changed |
+| light cookies, IES profiles | `set_cookie`, `set_ies` | until changed |
+| bloom, grading amount, fog volume, clouds, lens, ambient occlusion, reflections, .. | `out.post.<number>` (`PostLook`, the renderer's own numbers) | until changed |
+| the grading table | `set_lut` | until changed |
+| four numbers for the game's own stage | `out.post_user`; `None`: the accessibility stages have them (docs/accessibility.md), so a pipeline with those leaves it `None` | until changed |
+| textures of the game | `set_texture(layer, levels)`, drawn by `DrawItem.layer` with `MAT_UV` or `MAT_TRIPLANAR` | until changed |
+| particle systems | `out.particles.add(row, x, y, z, seed)`, then `out.particles_dt` = the seconds to advance | until removed |
+| MSAA | `set_samples(4)` | until changed |
+
+| need | in `sound` |
+|---|---|
+| music track, its layers | `play_music("calm")`, `set_layer(1, False)`, `stop_music()`; both change on the next bar |
+| a streamed MP3 or FLAC | `play_stream(name, bus, gain, loop)`, `set_stream_gain`, `stop_stream`, `playing` |
+| bus levels | `set_bus(BUS_MUSIC, -14.0)`, `mute_bus` |
+| ducking, limiter | `set_ducking`, `set_limiter` |
+| reverb | `set_reverb`, `set_reverb_zones`, `set_reverb_send` |
+
+**Which passes and stages run** is a type, not a call, because the renderer chooses them at compile time
+(docs/PIPELINES.md). The game's `shell_game.mojo` names them beside `ShellGame`: `ShellPasses`, `ShellPost`, `ShellAux`. A
+number in `out.post` does nothing when its stage is not in `ShellPost`, and particles need `ParticlePass` in `ShellPasses`.
+Only meshes (`DrawItem.mesh_id` >= 0) cast and receive shadows; the primitive boxes and spheres (`mesh_id` -1) do not.
+
+## Rules
+
+- A setter refuses a wrong value with an error and keeps the old one: a table of the wrong size, a broken texture, NaN, a layer
+  that does not exist. An error that leaves `look` or `sound` ends the frame like an error in `step`.
+- Lights are not refused: one too many, or one with a number that is not finite, is left out and counted in `Look.dropped`, the
+  rest is drawn. No lights at all is a valid frame.
+- `play_music` and `play_stream` before the file has arrived wait for it. A name that never arrives stays silent.
+- A lost GPU device, a resize or another sample count builds the renderer again; everything that lasts is sent again.
+- Nothing here reaches the simulation: `GameMode.hash` is the same with and without it, and native equals wasm64.
+- Photo mode uses the game's look. `photo.bloom` and `photo.exposure` come on top of it; the photo's focus and f-number replace
+  `out.post.lens_focus` and `lens_fstop` for the photo.
+- Opening a bug report starts the game again: the look and the sound begin empty, and the packed files are handed over again.
+
+## Not covered
+
+- Irradiance probes, the ambient occlusion grid and the renderer's capacities (`RenderCaps` other than `samples`).
+- `.music` track lists come from the page's `audio/` directory; `ludens pack` has no such kind yet. The page also starts the
+  track `calm` by itself (`?nomusic` stops that).
+- Music layers are `.lsound` clips; layers cannot be FLAC or MP3 streams.
+
+## Ember against these hooks
+
+Ember (ludens-playground, `app/ember_host.mojo`, 1094 lines) wrote its own host because of the missing hooks. Read line by
+line, not ported: ludens-playground is unchanged.
+
+| lines | what they do | now |
+|---|---|---|
+| 505-507, 526-532 | MSAA, texture layers, uploads | `set_samples`, `set_texture` in `on_asset` or `look` |
+| 508-525, 570-580 | sky, ambient, moon, shadow atlas, LUT, bloom, fog, the moving shadow box, lights, post numbers | `look` |
+| 534-556 | the 16 lights that matter most of all in the room | stays in the game: the engine drops the last ones, it does not rank them |
+| 100-101 | passes and stages | `ShellPasses`, `ShellPost` |
+| 602-611 | the game's particle system in the pass | `out.particles` |
+| 654-665 | bus levels, ducking, reverb | `sound` |
+| 357-374 | bending peaks under 1 | `set_limiter` (a limiter, not the same curve) |
+| 400-448, 453-465 | which track, fades between streams, layers by danger | `play_stream`, `set_stream_gain`, `play_music`, `set_layer`; the fades stay in the game |
+| 467-489 | the layered loop from FLAC files | **not possible**: layers are `.lsound` clips |
+| 712-790 | loading the atlas, textures, clips and tracks | the shell's pack, `on_asset` for the atlas and the textures |
+| 614-652, 667-680, 826-935, 1035-1094 | boot, canvas, capture, clips to cues, input, saves, rumble | the shell had these before #321 |
+| 875-880, 894-925, 937-1012 | the bot, room jumps and counters for its checks | console commands and `GameMode.state` |
+
+## Cost
+
+`Look` on lavapipe, CPU time of `LookApplied.apply` a frame: 10 to 15 µs for a game that sets nothing, 52 to 57 µs for the example
+(20 lights, every table). The uploads happen once; after the first frame only the light lists that hold a light are sent, 11 KB
+each. The demo game's module grew from 10 043 161 to 10 330 066 bytes. No GPU was measured.
+
+## Checks
+
+`test-look` (`tests/look.mojo` limits and bad values, `tests/look_native.mojo` on lavapipe: each of the 20 items changes the
+picture, an untouched `Look` gives the renderer's own bytes, a second renderer the same bytes), `test-sound-out`
+(`tests/sound_out.mojo`, samples of the mixer), `test-look-web` (the example in headless Chrome through the whole shell:
+picture, photo mode, sound; `LOOK_ALL=1` leaves out each item in turn).

@@ -20,6 +20,7 @@ from wgpu.device import Device
 from wgpu.render_pass import FrameRenderPass, RenderPassEncoder
 from game.draw_item import DrawItem
 from game.camera_view import View
+from game.particles import ParticleSystem
 from game.scene2d import Scene2D
 from game.sprite_atlas import SpriteAtlas
 from app.mesh_data import MeshRegistry
@@ -51,6 +52,8 @@ trait RenderPass(Movable, Deinitable):
     """The SkinBlend.ID the pass casts skinned items' shadows and depth with; 0 if it casts none. In one list a
     caster's blend must be the drawing pass's (#90): otherwise a character casts another outline than it shows, e.g.
     the collapsed LBS twist under a motor-skinned body. `Then.create` refuses such a list at compile time."""
+    comptime PARTICLES: Bool = False
+    """True if the pass draws a particle system (swap_particles)."""
 
     @staticmethod
     def create(
@@ -104,6 +107,12 @@ trait RenderPass(Movable, Deinitable):
         per-frame lists with its own, so `s` gets last frame's lists back (the host clears them)."""
         pass
 
+    def swap_particles(mut self, mut system: ParticleSystem):
+        """Exchange the pass's particle system with the game's (`Look.particles`, game/look.mojo). The host calls it before the
+        draw and again after it, so nothing is copied and the game's system is back in its place. Only the particle pass
+        has one; with two in a pass list, the first draws the game's."""
+        pass
+
     @staticmethod
     def sig() -> String:
         """A short name of the pass (and of what configures it), for listing a pipeline's structure."""
@@ -114,6 +123,7 @@ struct Then[P: RenderPass, Q: RenderPass](RenderPass):
     """P, then Q: prepared and recorded in that order."""
 
     comptime SHADOW: Bool = Self.P.SHADOW or Self.Q.SHADOW
+    comptime PARTICLES: Bool = Self.P.PARTICLES or Self.Q.PARTICLES
     comptime SKIN_DRAW: Int = Self.P.SKIN_DRAW if Self.P.SKIN_DRAW != 0 else Self.Q.SKIN_DRAW
     comptime SKIN_CAST: Int = Self.P.SKIN_CAST if Self.P.SKIN_CAST != 0 else Self.Q.SKIN_CAST
 
@@ -170,6 +180,12 @@ struct Then[P: RenderPass, Q: RenderPass](RenderPass):
     def take_scene2d(mut self, mut s: Scene2D) raises:
         self.first.take_scene2d(s)
         self.second.take_scene2d(s)
+
+    def swap_particles(mut self, mut system: ParticleSystem):
+        comptime if Self.P.PARTICLES:
+            self.first.swap_particles(system)
+        else:
+            self.second.swap_particles(system)
 
     def record_shadow(self, mut rpass: RenderPassEncoder, meshes: MeshRegistry, gpu: GpuMeshCache):
         self.first.record_shadow(rpass, meshes, gpu)

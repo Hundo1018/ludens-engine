@@ -86,7 +86,7 @@ def check_300(r: dict) -> bool:
     return same
 
 
-PACK_LINE = r"pack: (\d+) meshes, (\d+) sounds, (\d+) skipped, (\d+) failed; mesh scene hash (\d+)"
+PACK_LINE = r"pack: (\d+) meshes, (\d+) sounds, (\d+) assets, (\d+) skipped, (\d+) failed; mesh scene hash (\d+)"
 
 
 def check_pack(find) -> bool:
@@ -99,8 +99,8 @@ def check_pack(find) -> bool:
     if not want.get("meshSceneHash"):
         return True
     m = find(PACK_LINE, 30)
-    got = None if m is None else {"meshes": int(m.group(1)), "sounds": int(m.group(2)), "skipped": int(m.group(3)),
-                                  "failed": int(m.group(4)), "meshSceneHash": m.group(5)}
+    got = None if m is None else {"meshes": int(m.group(1)), "sounds": int(m.group(2)), "assets": int(m.group(3)),
+                                  "skipped": int(m.group(4)), "failed": int(m.group(5)), "meshSceneHash": m.group(6)}
     exp = {**{k: int(v) for k, v in want["packed"].items()}, "meshSceneHash": str(want["meshSceneHash"])}
     same = got == exp
     print(f"| pack | {exp} | {got} | {'yes' if same else 'NO'} |")

@@ -979,11 +979,12 @@ static u64 str_in(const char* s) {
 
 /* #12: the packed assets of `ludens pack`, handed to the module as shell/web/app.ts does: assets/index.txt has one
  * `<name> <file> <bytes>` line per asset; a `.lmesh` goes through app_load_mesh, a `.lsound` / `.mp3` / `.flac` through
- * app_load_audio as `<name>.<kind>` (a clip or stream named after the asset); other kinds (`.cap`) are counted as skipped.
+ * app_load_audio as `<name>.<kind>` (a clip or stream named after the asset); another kind goes to
+ * app_load_asset under the same name when the game wants it (GameMode.wants_asset) and is else counted as skipped.
  * `read` returns the file as a module buffer (mw_alloc, freed here) or 0. A file whose size is not the line's, or that the
  * module refuses, counts as failed. Returns 0 when there is no index. */
 typedef u64 (*PackRead)(void* ctx, const char* path, u64* len);
-typedef struct { int meshes, sounds, skipped, failed; } PackCount;
+typedef struct { int meshes, sounds, assets, skipped, failed; } PackCount;
 
 static int load_pack(u64 app, void* ctx, PackRead read, PackCount* c) {
   u64 ln, lp = read(ctx, "index.txt", &ln);
@@ -1004,24 +1005,28 @@ static int load_pack(u64 app, void* ctx, PackRead read, PackCount* c) {
     const char* kind = dot ? dot + 1 : "";
     int mesh = strcmp(kind, "lmesh") == 0;
     int sound = strcmp(kind, "lsound") == 0 || strcmp(kind, "mp3") == 0 || strcmp(kind, "flac") == 0;
-    if (!mesh && !sound) {
+    char label[300];
+    snprintf(label, sizeof label, mesh ? "%s" : "%s.%s", name, kind);
+    u64 np = str_in(label);
+    if (!mesh && !sound && (int32_t)w2c_app_app_wants_asset(&g_app, app, np, strlen(label)) != 1) {
       c->skipped++;
+      w2c_app_mw_free(&g_app, np);
       continue;
     }
     u64 dn, dp = read(ctx, file, &dn);
     if (!dp || dn != want) {
       c->failed++;
       if (dp) w2c_app_mw_free(&g_app, dp);
+      w2c_app_mw_free(&g_app, np);
       continue;
     }
-    char label[300];
-    snprintf(label, sizeof label, mesh ? "%s" : "%s.%s", name, kind);
-    u64 np = str_in(label);
     int ok = mesh ? (int32_t)w2c_app_app_load_mesh(&g_app, app, np, strlen(label), dp, dn) >= 0
-                  : w2c_app_app_load_audio(&g_app, app, np, strlen(label), dp, dn) == 0;
+             : sound ? w2c_app_app_load_audio(&g_app, app, np, strlen(label), dp, dn) == 0
+                     : w2c_app_app_load_asset(&g_app, app, np, strlen(label), dp, dn) == 0;
     if (!ok) c->failed++;
     else if (mesh) c->meshes++;
-    else c->sounds++;
+    else if (sound) c->sounds++;
+    else c->assets++;
     w2c_app_mw_free(&g_app, np), w2c_app_mw_free(&g_app, dp);
   }
   free(list);
@@ -1216,7 +1221,7 @@ int main(int argc, char** argv) {
     if (slash) snprintf(slash + 1, sizeof pack_dir - (size_t)(slash + 1 - pack_dir), "assets");
     else snprintf(pack_dir, sizeof pack_dir, "assets");
   }
-  PackCount packed = {0, 0, 0, 0};
+  PackCount packed = {0};
   int has_pack = load_pack(app, pack_dir, read_pack_file, &packed);
   if (getenv("LUDENS_TOUCH_SCRIPT")) return touch_main(app, getenv("LUDENS_TOUCH_SCRIPT"));
   if (getenv("LUDENS_TEL_PHASE")) return telemetry_main(app, getenv("LUDENS_TEL_PHASE"));
@@ -1246,8 +1251,8 @@ int main(int argc, char** argv) {
   printf("{\"meshHash\":\"%llu\",\"hash\":\"%llu\",\"rmsAfterJump\":%.17g",
          (unsigned long long)w2c_app_app_mesh_hash(&g_app), (unsigned long long)w2c_app_app_game_hash(&g_app, app), rms);
   if (has_pack) /* scripts/game_node.mjs prints the same with LUDENS_ASSETS */
-    printf(",\"packed\":{\"meshes\":%d,\"sounds\":%d,\"skipped\":%d,\"failed\":%d},\"meshSceneHash\":\"%llu\"", packed.meshes,
-           packed.sounds, packed.skipped, packed.failed, (unsigned long long)w2c_app_app_mesh_scene_hash(&g_app, app));
+    printf(",\"packed\":{\"meshes\":%d,\"sounds\":%d,\"assets\":%d,\"skipped\":%d,\"failed\":%d},\"meshSceneHash\":\"%llu\"", packed.meshes,
+           packed.sounds, packed.assets, packed.skipped, packed.failed, (unsigned long long)w2c_app_app_mesh_scene_hash(&g_app, app));
   if (stats_frames > 0) {
     u64 t2 = mono_ns();
     for (int f = 0; f < stats_frames; f++) frame(app, 1.0 / 60);

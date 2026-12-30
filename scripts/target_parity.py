@@ -53,7 +53,7 @@ sys.path.insert(0, str(ROOT / "scripts/assets"))
 LUDENS = [sys.executable, str(ROOT / "scripts/ludens.py")]
 STATS_FRAMES = 60  # after the 240 scripted frames: 300 in all
 FIELDS = ("hash", "hashAfterStats", "meshSceneHash")
-PACKED = {"meshes": 1, "sounds": 1, "skipped": 0, "failed": 0}  # what every target loads from the pack (#12)
+PACKED = {"meshes": 1, "sounds": 1, "assets": 0, "skipped": 0, "failed": 0}  # what every target loads from the pack (#12)
 
 # window.game replays game_node.mjs's script: D down before frame 0, Space down before frame 10 and up after it. The steps
 # do not draw (app_step): a headless browser may have no WebGPU adapter (Firefox here), and drawing does not change the

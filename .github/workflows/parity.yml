@@ -155,6 +155,9 @@ jobs:
       - name: "Line segments and debug drawing (#314): CPU and lavapipe"
         if: matrix.group == 'b'
         run: pixi run -e wasm test-lines
+      - name: "A game's look (#321): refused values, every item on lavapipe, a renderer built again"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-look
       - name: Mesh LOD, volumetric fog and irradiance probes (#141) on lavapipe
         if: matrix.group == 'a'
         run: pixi run -e wasm test-tier3
@@ -217,6 +220,9 @@ jobs:
       - name: "Debug drawing (#314): the game's hash and the frame's bytes with and without it, headless Chrome"
         if: matrix.group == 'c'
         run: pixi run -e wasm test-debug-draw-web --no-build
+      - name: "A game's look and sound (#321) through the whole shell: picture, photo mode, music, streams, headless Chrome"
+        if: matrix.group == 'c'
+        run: pixi run -e wasm test-look-web
 
       - name: window.game, ?seed / ?scene / ?manual in headless Chrome, hash equal to node (#115)
         if: matrix.group == 'b'

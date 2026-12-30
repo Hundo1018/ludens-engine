@@ -165,10 +165,18 @@ async function boot(canvas: HTMLCanvasElement) {
   }
   // #12: the scene's packed assets (`ludens pack`, or `ludens build --target web` in a project): assets/index.txt has one
   // `<name> <file> <bytes>` line per asset. A .lmesh goes through app_load_mesh (its mesh_id is 2 + its place among the
-  // meshes; GameMode.on_mesh hears it), a .lsound / .mp3 / .flac through app_load_audio as `<name>.<kind>`; other kinds are
-  // skipped. No index (a build outside a project) is not an error; ?nopack skips it (to compare a frame without the pack).
+  // meshes; GameMode.on_mesh hears it), a .lsound / .mp3 / .flac through app_load_audio as `<name>.<kind>`; other kinds wait
+  // for the game to say whether it reads them itself (GameMode.wants_asset, below) and are else skipped. No index (a build outside a project) is not an error; ?nopack skips it (to compare a frame without the pack).
   // shell/native/w2c_host.c load_pack does the same.
-  const packed = { meshes: 0, sounds: 0, skipped: 0, failed: 0 };
+  const packed = { meshes: 0, sounds: 0, assets: 0, skipped: 0, failed: 0 };
+  const others: { name: string, file: string, bytes: number }[] = [];
+  const fetchPacked = async (file: string, bytes: number) => {
+    const r = await fetch("./assets/" + file);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = new Uint8Array(await r.arrayBuffer());
+    if (data.length !== bytes) throw new Error(data.length + " bytes, the index says " + bytes);
+    return data;
+  };
   if (!location.search.includes("selftest") && !location.search.includes("demo") && !params.has("nopack")) {
     const res = await fetch("./assets/index.txt").catch(() => null);
     if (res && res.ok) {
@@ -176,12 +184,9 @@ async function boot(canvas: HTMLCanvasElement) {
         const [name, file, bytes] = line.split(" ");
         const kind = file.slice(file.lastIndexOf(".") + 1);
         const mesh = kind === "lmesh", sound = kind === "lsound" || kind === "mp3" || kind === "flac";
-        if (!mesh && !sound) { packed.skipped++; continue; }
+        if (!mesh && !sound) { others.push({ name: name + "." + kind, file, bytes: Number(bytes) }); continue; }
         try {
-          const r = await fetch("./assets/" + file);
-          if (!r.ok) throw new Error("HTTP " + r.status);
-          const data = new Uint8Array(await r.arrayBuffer());
-          if (data.length !== Number(bytes)) throw new Error(data.length + " bytes, the index says " + bytes);
+          const data = await fetchPacked(file, Number(bytes));
           if (mesh) {
             const n = new TextEncoder().encode(name), np = toWasm(n), dp = toWasm(data);
             const id = x.app_load_mesh(app, np, BigInt(n.length), dp, BigInt(data.length));
@@ -282,6 +287,24 @@ async function boot(canvas: HTMLCanvasElement) {
   const uiCount = (params.get("selftest") ?? "").startsWith("uicount-");
   const gameMode = uiCount || (!location.search.includes("selftest") && !location.search.includes("demo"));
   if (gameMode) x.app_set_mode(app, 1);
+  // the packed files the game reads itself (a .ltexture, its own data): only those it wants are downloaded
+  for (const o of others) {
+    const n = new TextEncoder().encode(o.name), np = toWasm(n);
+    if (x.app_wants_asset(app, np, BigInt(n.length)) !== 1) packed.skipped++;
+    else {
+      try {
+        const data = await fetchPacked(o.file, o.bytes), dp = toWasm(data);
+        const rc = x.app_load_asset(app, np, BigInt(n.length), dp, BigInt(data.length));
+        rt.free(dp);
+        if (rc !== 0) throw new Error("app_load_asset returned " + rc);
+        packed.assets++;
+      } catch (e) {
+        packed.failed++;
+        console.warn("packed asset " + o.name + " (" + o.file + ") not loaded: " + String(e));
+      }
+    }
+    rt.free(np);
+  }
   // after the game exists: it says whether it fills the window
   if (x.app_fills_window(app) === 1) {
     document.documentElement.classList.add("fill");

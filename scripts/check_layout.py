@@ -63,8 +63,8 @@ SHELL_SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".mjs", ".html", ".css", ".py"}
 MOJO_ONLY_ALLOWED_SUFFIXES = {".mojo", ".md"}
 RENDER_MODULES = {"render3d", "render_pass", "render_res", "primitive_pass", "mesh_pass", "mesh_data", "skin_draw",
                   "shadow_pass", "line_pass", "gpu_mesh", "material", "wgsl", "debug_view", "skin_blend"}  # R5: app/<name>.mojo
-# what a game hands the renderer: draw items, the camera view, and its 2D scene and atlases (#191, game/scene2d.mojo), its lines (#314)
-RENDER_GAME_ALLOWED = {"game.draw_item", "game.camera_view", "game.scene2d", "game.sprite_atlas", "game.lines"}
+# what a game hands the renderer: draw items, the camera view, and its 2D scene and atlases (#191, game/scene2d.mojo), its lines (#314), its particles (#321)
+RENDER_GAME_ALLOWED = {"game.draw_item", "game.camera_view", "game.scene2d", "game.sprite_atlas", "game.lines", "game.particles"}
 CONCRETE_GAME = re.compile(r"^game\.\w+_mode$")  # R7: game.demo_mode; game.mode is the seam, not a game
 CONCRETE_GAME_IMPORTERS = {"app/main.mojo", "app/shell_demo/shell_game.mojo", "app/game_parity.mojo", "app/frame_budget.mojo", "app/sim_main.mojo", "app/frame_pacing_demo.mojo"}  # the shell, the default build's game selector and the four scripted runners
 
