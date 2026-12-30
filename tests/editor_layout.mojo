@@ -1664,6 +1664,11 @@ def _table_ids(d: JsonDoc, table: Int) raises -> List[String]:
         out.append("table_sim" + of)
         out.append("table_share" + of)
     out.append("table_text" + of + " 7")
+    for i in range(d.length(d.get(cell, "slides"))):
+        out.append("table_grab" + of)
+        out.append("table_slide" + of + " " + String(i) + " 0.3")
+        out.append("table_slide" + of + " " + String(i) + " +")
+        out += ["table_let" + of + " keep", "table_let" + of + " drop"]
     return out^
 
 

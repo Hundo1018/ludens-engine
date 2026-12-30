@@ -78,12 +78,12 @@ export const FITS = `(() => {
   if (view && list.scrollWidth > list.clientWidth) out.push('the list is wider than the page');
   if (view && view.height < 1.5 * 56 * dp) out.push('the list is ' + Math.round(view.height / dp) + ' dp high');
   if (view && box(root.lastElementChild).bottom > all.bottom + 0.5) out.push('the page is higher than its room');
-  const parts = [...root.querySelectorAll('button, input, .empty, .said, h2, h3, .views small, .own span, .lines div')].filter((e) => seen(e) && !e.matches('.plot button')).map((e) => ({ e, r: box(e), in: !!view && list.contains(e) }));
+  const parts = [...root.querySelectorAll('button, input, .slide .track, .empty, .said, h2, h3, .views small, .own span, .lines div')].filter((e) => seen(e) && !e.matches('.plot button')).map((e) => ({ e, r: box(e), in: !!view && list.contains(e) }));
   parts.forEach(({ e, r, in: inside }, i) => {
-    if (/^(BUTTON|INPUT)$/.test(e.tagName) && !e.matches('.drops') && (r.width < 48 * dp - 0.5 || r.height < 48 * dp - 0.5)) out.push(name(e) + ' is ' + Math.round(r.width / dp) + ' x ' + Math.round(r.height / dp) + ' dp');
+    if (e.matches('button, input, .track') && !e.matches('.drops') && (r.width < 48 * dp - 0.5 || r.height < 48 * dp - 0.5)) out.push(name(e) + ' is ' + Math.round(r.width / dp) + ' x ' + Math.round(r.height / dp) + ' dp');
     if (r.left < all.left - 0.5 || r.right > all.right + 0.5 || (!inside && r.bottom > all.bottom + 0.5)) out.push(name(e) + ' leaves the page');
     if (!inside && view && meet(r, view)) out.push(name(e) + ' lies on the list');
-    if (/^(BUTTON|INPUT)$/.test(e.tagName) ? !e.disabled && !free(e, r) : !inside && !(at(e) && (e.contains(at(e)) || at(e).contains(e)))) out.push(name(e) + ' is covered');
+    if (e.matches('button, input, .track') ? !e.disabled && !free(e, r) : !inside && !(at(e) && (e.contains(at(e)) || at(e).contains(e)))) out.push(name(e) + ' is covered');
     for (const o of parts.slice(i + 1)) if (o.in === inside && !o.e.contains(e) && !e.contains(o.e) && meet(r, o.r)) out.push(name(e) + ' lies on ' + name(o.e));
   });
   const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -99,7 +99,7 @@ export const FITS = `(() => {
     if (size < 10 * dp - 0.01) out.push(t.data + ' is written in ' + (size / dp).toFixed(1) + ' dp');
     if (!e.matches('.said b, .lines div, .own span, .sheet .row *, .check .row span, .plot small') && /[。，？！]|[\\u4e00-\\u9fff]{6}/.test(t.data)) out.push('a sentence: ' + t.data);
   }
-  for (const e of root.querySelectorAll('*')) if (seen(e) && getComputedStyle(e).borderRadius !== (e.matches('.act, .board button') ? 4 * dp + 'px' : e.matches('.dot, .port, .plot button') ? '50%' : '0px')) out.push('a corner of ' + getComputedStyle(e).borderRadius + ' on ' + name(e));
+  for (const e of root.querySelectorAll('*')) if (seen(e) && getComputedStyle(e).borderRadius !== (e.matches('.act, .board button') ? 4 * dp + 'px' : e.matches('.dot, .port, .knob, .plot button') ? '50%' : '0px')) out.push('a corner of ' + getComputedStyle(e).borderRadius + ' on ' + name(e));
   for (const b of [...root.querySelectorAll('.row > button')].filter(seen)) {
     if (b.parentNode.querySelectorAll(':scope > button').length === 1 && (Math.abs(box(b).left - view.left) > 0.5 || Math.abs(box(b).width - list.clientWidth) > 0.5)) out.push(name(b) + ' does not go from edge to edge');
     if ((getComputedStyle(b).backgroundColor === 'rgb(58, 61, 68)') !== (b.classList.contains('on') || b.parentNode.matches('.open:not(.lit)'))) out.push(name(b) + ' is ' + getComputedStyle(b).backgroundColor);

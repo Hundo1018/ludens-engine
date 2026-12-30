@@ -17,6 +17,7 @@
 //   side.mjs      顯示與鎖定, 問題, 合併, 效能 and 說明
 //   menu.mjs      the menus and 更多
 //   time.mjs      the timeline while playing
+//   slide.mjs     the sliders of a cell of a data table
 //   rows.mjs      a long list of which the page has only the rows near those on screen
 //   controls.mjs  buttons, cells, the bar with - and +, text fields
 //   icons.mjs     the icons (generated)
