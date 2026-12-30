@@ -486,7 +486,7 @@ def main() -> int:
     p.add_argument("ticks", type=int)
     p.add_argument("-o", "--output")
     p.set_defaults(f=cmd_run)
-    p = sp.add_parser("import", help="copy files into the project's assets/ and import every asset there (glTF -> .lmesh, WAV -> .lsound, MP3 / FLAC checked and kept, .ldpc / .vdb / .abc simulation caches, .ltexture / .latlas / .bin kept for the game)")
+    p = sp.add_parser("import", help="copy files into the project's assets/ and import every asset there (glTF -> .lmesh, WAV -> .lsound, MP3 / FLAC checked and kept, .ldpc / .vdb / .abc simulation caches, .hdr panorama -> .lenv, .ltexture / .latlas / .bin kept for the game)")
     p.add_argument("files", nargs="*")
     p.set_defaults(f=cmd_import)
     p = sp.add_parser("preview", help="summary of a simulation cache (.ldpc, .vdb, .abc) and, with -o, a PNG of one frame")

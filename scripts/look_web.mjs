@@ -34,10 +34,10 @@ const js = async (expression) => {
   if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
   return r?.result?.value;
 };
-// LOOK_ALL=1: every item, 5 minutes; otherwise four, one per kind of path (a uniform, a
-// table, a file, the particles). tests/look_native.mojo judges each of them on the renderer alone.
-const EVERY = 'sun,atmosphere,environment,box,contact,atlas,point,spot,dir,area,cookie,ies,lut,bloom,fog,user,texture,particles,samples'.split(',');
-const ITEMS = process.env.LOOK_ALL ? EVERY : ['sun', 'lut', 'texture', 'particles'];
+// LOOK_ALL=1: every item, 5 minutes; otherwise five, one per kind of path (a uniform, a
+// photo, a table, a file, the particles). tests/look_native.mojo judges each of them on the renderer alone.
+const EVERY = 'sun,atmosphere,environment,photo,box,contact,atlas,point,spot,dir,area,cookie,ies,lut,bloom,fog,user,texture,particles,samples'.split(',');
+const ITEMS = process.env.LOOK_ALL ? EVERY : ['sun', 'photo', 'lut', 'texture', 'particles'];
 await send('Runtime.enable');
 await send('Log.enable');
 await send('Page.enable');
@@ -106,9 +106,10 @@ need(all.hash === '10147181573180664063', `the page's hash after 61 steps is the
 need(differ(all.px, again.px, 0) === 0 && all.hash === again.hash, `the example twice: hash ${all.hash}, the same bytes`);
 const none = await play('none', 'none');
 need(differ(all.px, none.px) > all.px.length / 8 && none.hash === all.hash, `without all of it: another picture, the same game hash`);
+const dusk = ITEMS.includes('environment') ? await play('-photo') : all;  // the photo, when it is there, is the environment
 for (const item of ITEMS) {
-  const r = await play('-' + item);
-  const n = differ(all.px, r.px);
+  const r = await play((item === 'environment' ? '-photo,-' : '-') + item);
+  const n = differ((item === 'environment' ? dusk : all).px, r.px);
   need(n > 40 && r.hash === all.hash, `without ${item}: ${n} of ${all.px.length / 4} pixels change, the game's hash does not`);
 }
 const casc = await play('-box'), flat = await play('-box,-cascades');

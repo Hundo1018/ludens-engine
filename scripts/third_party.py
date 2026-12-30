@@ -63,7 +63,7 @@ ASSET_FIELDS = ("built", "what", "source", "license", "copyright", "license_file
 # entries without it as not recorded.
 GENERATED = ("none", "pre", "live")
 ASSET_EXT = {".lfont", ".lsound", ".music", ".ltexture", ".lcharacter", ".lsprite", ".lmesh", ".png", ".jpg", ".jpeg",
-             ".webp", ".ico", ".gif", ".wav", ".ogg", ".mp3", ".flac", ".ttf", ".otf", ".woff", ".woff2", ".glb", ".gltf"}
+             ".webp", ".ico", ".gif", ".wav", ".ogg", ".mp3", ".flac", ".ttf", ".otf", ".woff", ".woff2", ".glb", ".gltf", ".hdr", ".lenv"}
 
 # Components of every build, in the order they are listed. `files` are read relative to ROOT; the first that exists is
 # used. A component whose license is Apache-2.0 gets the license text once, at the end of the notices.

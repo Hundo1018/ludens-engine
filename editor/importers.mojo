@@ -43,7 +43,12 @@ Simulation caches: `CaptureImporter` (`.cap`, below) and, in editor/importer_sim
 `AbcArchive`).
 
 What a game reads itself in `GameMode.on_asset` (docs/game-look.md): `TextureImporter` (`.ltexture`) and `AtlasImporter`
-(`.latlas`), which the asset scripts have written already, and `DataImporter` (`.bin`, any bytes) are kept byte for byte."""
+(`.latlas`), which the asset scripts have written already, and `DataImporter` (`.bin`, any bytes) are kept byte for byte.
+`HdrImporter` (`.hdr`, a panorama brighter than white) makes an `.lenv` (game/env_map.mojo), with these settings:
+
+    size = 512                  # texels across a face, a power of two 64 .. 1024; default: a quarter of the picture's width, at most 512
+    turn = 90                   # degrees about the vertical; 0: the picture's middle is toward -z
+    limit = 50                  # the brightest value kept; for a sun that a light of the game stands for; default 65408"""
 from std.math import floor, sqrt
 from std.math import pi
 from editor.ext import Importer, ImporterRegistry
@@ -54,6 +59,8 @@ from physics.capture import CaptureReader
 from geometry.mesh_bake import bake_collision_mesh
 from geometry.vec import Real
 from game.lmesh import LMESH_VERSION
+from game.env_map import MAX_ENV_SIZE, MIN_ENV_SIZE, RGB9E5_MAX, env_map
+from game.hdr_image import read_hdr
 from game.ltexture import parse_ltexture
 from game.sprite_atlas import parse_latlas
 
@@ -818,6 +825,40 @@ struct AtlasImporter(Importer):
         return data.copy()
 
 
+struct HdrImporter(Importer):
+    """A photo of the surroundings (`.hdr`, twice as wide as high) to the sky, reflections and ambient light of an `.lenv`."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "hdr"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        var size = 0
+        var turn = 0.0
+        var limit = Float64(RGB9E5_MAX)
+        for st in parse_settings(settings):
+            if st.key == "size":
+                var v = setting_number(st, Float64(MIN_ENV_SIZE), Float64(MAX_ENV_SIZE))
+                size = Int(v)
+                if Float64(size) != v or size & (size - 1) != 0:
+                    raise Error("settings line " + String(st.line) + ": `size` must be a power of two, got `" + st.value + "`")
+            elif st.key == "turn":
+                turn = setting_number(st, -360.0, 360.0)
+            elif st.key == "limit":
+                limit = setting_number(st, 0.001, Float64(RGB9E5_MAX))
+            else:
+                raise Error("settings line " + String(st.line) + ": unknown key `" + st.key + "` (environment settings: size, turn, limit)")
+        var im = read_hdr(data)
+        if size == 0:
+            size = MIN_ENV_SIZE
+            while size * 8 <= im.width and size < 512:
+                size *= 2
+        return env_map(im, size, turn, Float32(limit)).bytes()
+
+
 struct DataImporter(Importer):
     """A game's own file (`.bin`): kept byte for byte, only the game knows what it holds."""
 
@@ -836,7 +877,7 @@ struct DataImporter(Importer):
 
 
 comptime BuiltinImporters = ImporterRegistry[
-    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, DataImporter
+    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, HdrImporter, DataImporter
 ]
 """The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
 
@@ -864,4 +905,6 @@ def artifact_kind(path: String) -> String:
         return "ltexture"
     if p.endswith(".latlas"):
         return "latlas"
+    if p.endswith(".hdr"):
+        return "lenv"
     return "bin"

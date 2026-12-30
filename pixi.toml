@@ -198,7 +198,7 @@ test-lines = "python3 scripts/test_native.py lines lines_native"
 # #314: `debug` in the page: the game's hash and the frame's bytes with and without it, in headless Chrome
 test-debug-draw-web = "python3 scripts/debug_draw_check.py"
 # #321: GameMode.look on the CPU and on lavapipe (every item of app/shell_look), GameMode.sound as samples, and the example in Chrome
-test-look = "python3 scripts/test_native.py look look_native"
+test-look = "python3 scripts/test_native.py look look_native env_map env_map_native"
 test-sound-out = "python3 scripts/test_audio.py sound_out"
 test-look-web = "python3 scripts/look_check.py"
 game-shot = "python3 scripts/game_shot.py"

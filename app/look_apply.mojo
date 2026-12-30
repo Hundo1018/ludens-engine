@@ -89,7 +89,10 @@ struct LookApplied(Movable):
                     r.set_ies(device, p.slot, p.profile)
                     self.uploads += 1
             if look.environment and look.environment_rev > self.rev:
-                r.set_environment(device, look.environment.value())
+                if look.env_map:
+                    r.set_env_map(device, look.env_map.value())
+                else:
+                    r.set_environment(device, look.environment.value())
                 self.uploads += 1
             if look.lut_size > 0 and look.lut_rev > self.rev:
                 r.set_lut(device, look.lut_size, look.lut)

@@ -18,6 +18,7 @@ from std.math import cos
 from geometry.vec import Real, Vec3
 from app.gpu_mesh import cam_floats
 from app.gpu_bytes import texture_bytes
+from game.env_map import EnvMap, env_levels
 from std.math import tan, sqrt
 from app.lights import (
     PointLight, SpotLight, DirLight, AreaLight, Environment, unit, spun, spot_vp, point_face_vp, dir_vp, area_vp, area_size,
@@ -127,7 +128,9 @@ struct RenderResources(Movable):
     var atlas_view: TextureView
     var tiles: Int  # atlas tiles in use this frame; a shadow pass draws tile k with tile_vp(k)
     var env_tex: Texture  # the environment cube map MatPbr reflects (app/env_probe.mojo fills it): 6 faces, ENV_MIPS mips
-    var env_view: TextureView
+    var env_view: TextureView  # what the passes bind: `env_tex`, or `env_map` while a photo is set
+    var env_map: Optional[Texture]  # the photo's cube (set_env_map), made at its own size
+    var env_map_size: Int  # its faces, texels across; 0 without one
     var unit_cube: Int  # the mesh ids of the renderer's unit cube and sphere (boxes and spheres drawn as meshes)
     var unit_sphere: Int
     var probes: Buffer  # the irradiance probes' harmonics (PROBE_BYTES), read while the grid is on (set_probes)
@@ -175,6 +178,7 @@ struct RenderResources(Movable):
         return (
             texture_bytes(self.atlas_size, self.atlas_size, 1, 1, WGPUTextureFormat.Depth32Float)
             + texture_bytes(ENV_SIZE, ENV_SIZE, 6, ENV_MIPS, WGPUTextureFormat.RGBA8Unorm)
+            + (texture_bytes(self.env_map_size, self.env_map_size, 6, env_levels(self.env_map_size), WGPUTextureFormat.RGB9E5Ufloat) if self.env_map_size > 0 else 0)
             + texture_bytes(self.shadow_size, self.shadow_size, 1, 1, WGPUTextureFormat.Depth32Float)
             + texture_bytes(IES_THETA, MAX_IES_PROFILES * IES_PHI, 1, 1, WGPUTextureFormat.R32Float)
             + texture_bytes(COOKIE_SIZE, COOKIE_SIZE, MAX_COOKIES, 1, WGPUTextureFormat.RGBA8UnormSrgb)
@@ -273,6 +277,8 @@ struct RenderResources(Movable):
             dimension=2, mip_level_count=UInt32(ENV_MIPS), label="env_cube",
         )
         self.env_view = env_sub_view(self.env_tex, 4, 0, ENV_MIPS, 0, 6)
+        self.env_map = None
+        self.env_map_size = 0
         self.unit_cube = 0
         self.unit_sphere = 1
         self.probes = device.create_buffer(UInt64(PROBE_BYTES), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST | WGPUBufferUsage.COPY_SRC, label="probes")
@@ -896,6 +902,7 @@ struct RenderResources(Movable):
         darkens the sun's light only: the ambient and the point lights are no longer inside it."""
         if len(env.sh) != 27:
             raise Error("renderer: an environment has 27 spherical-harmonic floats")
+        self._drop_env_map()
         for k in range(9):
             for c in range(3):
                 self.rig[L_SH + 4 * k + c] = env.sh[3 * k + c]
@@ -904,6 +911,44 @@ struct RenderResources(Movable):
         self._put3(L_ENV_GND, env.ground, 0.0)
         self.rig[L_AMB + 3] = 1.0
         self._upload(device)
+
+    def set_env_map(mut self, device: Device, map: EnvMap) raises:
+        """A photo of the surroundings (game/env_map.mojo): the ambient light as set_environment, MatPbr's reflections, sharp to
+        rough, and the sky of MAT_SKY items. It lasts until the next set_environment, set_env_map or reset_environment; an
+        EnvProbe's finish calls the first, so the sky is then the gradient again."""
+        var n = env_levels(map.size)
+        if len(map.levels) != n:
+            raise Error("renderer: an environment map of " + String(map.size) + " texels has " + String(n) + " levels")
+        for m in range(n):
+            if len(map.levels[m]) != 24 * (map.size >> m) * (map.size >> m):
+                raise Error("renderer: level " + String(m) + " of the environment map has another size")
+        self.set_environment(device, map.env)
+        var tex = device.create_texture(
+            UInt32(map.size), UInt32(map.size), UInt32(6), WGPUTextureFormat.RGB9E5Ufloat,
+            WGPUTextureUsage.COPY_DST | WGPUTextureUsage.TEXTURE_BINDING, dimension=2, mip_level_count=UInt32(n), label="env_map",
+        )
+        for m in range(n):
+            var s = UInt32(map.size >> m)
+            device.queue_write_texture(
+                tex, UInt32(m), WGPUOrigin3D(UInt32(0), UInt32(0), UInt32(0)), WGPUTextureAspect.All,
+                map.levels[m], s * 4, s, s, s, UInt32(6),
+            )
+        self.env_view = env_sub_view(tex, 4, 0, n, 0, 6)
+        self.env_map = tex^
+        self.env_map_size = map.size
+        self.gen += 1  # the passes bind the new view
+        self.rig[L_ENV_TOP + 3] = Float32(2.0)
+        self.rig[L_ENV_HOR + 3] = Float32(n - 1)
+        self._upload(device)
+
+    def _drop_env_map(mut self) raises:
+        if self.env_map_size == 0:
+            return
+        self.env_view = env_sub_view(self.env_tex, 4, 0, ENV_MIPS, 0, 6)
+        self.env_map = None
+        self.env_map_size = 0
+        self.rig[L_ENV_TOP + 3] = 0.0
+        self.gen += 1
 
     def set_probes(
         mut self, device: Device, origin: Vec3, cell: Vec3, nx: Int, ny: Int, nz: Int, sh: List[Float32],
@@ -958,6 +1003,7 @@ struct RenderResources(Movable):
 
     def reset_environment(mut self, device: Device) raises:
         """The fixed 0.4 ambient again."""
+        self._drop_env_map()
         self.rig[L_AMB + 3] = 0.0
         self._upload(device)
 

@@ -8,7 +8,7 @@ nothing, called by the engine's shell (`app/main.mojo` `AppOf`) on every platfor
 | `look(mut out: Look)` | before each drawn frame, also in photo mode and in a pause, where `step` does not run | writes lights, sky, shadows, post numbers, textures, particles (`game/look.mojo`) |
 | `sound(mut out: SoundOut)` | once a game frame, after `cues` | asks for music, streams, bus levels, ducking, reverb (`game/sound_out.mojo`) |
 | `wants_asset(name)` | once per packed file that is neither a mesh nor a sound, after `create`; `name` is the scene's name for it with the file's extension (`asset.wall = assets/grid.ltexture` gives `wall.ltexture`) | True: the file is loaded and handed over |
-| `on_asset(name, data)` | for each of those | reads the bytes: `parse_ltexture` for a `.ltexture`, anything for the game's own kinds |
+| `on_asset(name, data)` | for each of those | reads the bytes: `parse_ltexture` for a `.ltexture`, `parse_lenv` for a `.lenv`, anything for the game's own kinds |
 
 The example is a whole small game that uses every item: `app/shell_look/look_mode.mojo`, and `app/shell_look/shell_game.mojo`
 for its passes and stages. Build it with `LUDENS_SHELL_GAME=app/shell_look bash scripts/build_wasm.sh build/look.wasm`.
@@ -34,6 +34,7 @@ The files come from the scene's `asset.<name>` rows (README "Assets"): `ludens i
 | sun: direction, colour, kelvin, cookie | `set_sun`, `out.sun = None` | until changed |
 | sky colours, fog, linear light and exposure | `set_atmosphere(Atmosphere(..))` | until changed |
 | ambient and reflections | `set_environment(sky_environment(..))` | until changed |
+| a photo as sky, ambient and reflections | `set_env_map(parse_lenv(data))` (below) | until changed |
 | the sun's shadow | `shadow_box`, `shadow_cascades`, `no_sun_shadow` | until changed |
 | contact shadows, the lamps' shadow atlas | `set_contact_shadow`, `set_shadow_atlas` | until changed |
 | light cookies, IES profiles | `set_cookie`, `set_ies` | until changed |
@@ -58,6 +59,54 @@ number in `out.post` does nothing when its stage is not in `ShellPost`, and part
 Shadows need `ShadowPass`: without it the lights shine without shadows and the log says so once.
 Only meshes (`DrawItem.mesh_id` >= 0) cast and receive shadows; the primitive boxes and spheres (`mesh_id` -1) do not.
 
+## A photo of the surroundings
+
+A 360-degree picture brighter than white (`.hdr`, the Radiance format; Poly Haven's are CC0) as the sky, the ambient light and what
+smooth and rough surfaces reflect (#313):
+
+```mojo
+def wants_asset(self, name: String) -> Bool:
+    return name == "sky.lenv"                 # asset.sky = assets/venice.hdr in the scene
+
+def on_asset(mut self, name: String, data: List[UInt8]) raises:
+    self.sky = parse_lenv(data)               # game/env_map.mojo; Optional[EnvMap]
+
+def look(mut self, mut out: Look) raises:
+    if self.sky:
+        out.set_atmosphere(Atmosphere(top, horizon, exposure=0.8))   # linear light; the exposure is the photo's too
+        out.set_env_map(self.sky.take())
+```
+
+- The sky shows behind items with `MAT_SKY` (a sphere round the camera, as in the example). Without `linear` in the atmosphere the
+  photo is cut at white. Fog still ends in the atmosphere's horizon colour.
+- `ludens import` makes the `.lenv` from the `.hdr`, with these keys in `<file>.hdr.import`: `size` (texels across a cube face,
+  a power of two 64 to 1024; without it a quarter of the picture's width, at most 512), `turn` (degrees about the vertical; at 0 the
+  picture's middle is toward -z) and `limit` (the brightest value kept).
+- The sun in the photo lights the scene as ambient light and casts no shadow. A game that puts a `set_sun` in its place
+  sets `limit` to about the brightness of the sky round it, or the sun is counted twice.
+- `set_environment` replaces it. A restart keeps it, as it keeps the textures.
+- The styles with a sky of their own (docs/STYLE_PIPELINES.md) do not show it. An `EnvProbe` (a host's, not in `Look`) replaces it.
+- `.exr` is not read: save it as `.hdr`.
+
+| picture | face | import, native | `.lenv` and GPU memory | reading it in the game, native |
+|---|---:|---:|---:|---:|
+| 1024 x 512 | 256 | 1.3 s | 2.1 MB | 1.5 ms |
+| 2048 x 1024 | 512 | 6.4 s | 8.4 MB | 4.1 ms |
+| 4096 x 2048 | 512 | 6.7 s | 8.4 MB | 4.1 ms |
+| 4096 x 2048, `size = 1024` | 1024 | 27 s | 33.6 MB | not measured |
+
+Each smaller level holds the picture blurred for one roughness (GGX, 256 samples a texel and more below); the last one is the
+ambient light, the exact cosine integral. Against the full integral over every pixel of a test picture with a small sun, the
+three levels of a 128-texel cube are 4.7, 2.9 and 0.4 % off (`tests/env_map.mojo`). On lavapipe the sky, a mirror and a matte
+ball are within 2 of 255 of the numbers computed from the photo (`tests/env_map_native.mojo`).
+
+Known differences from the full integral:
+
+- Rough metal: the level is blurred for a view along the normal, so at the rim of a ball the reflection is turned toward the
+  normal by the square of the roughness. Under a small sun, gold at roughness 0.5, 0.75 and 1 is on average 15.5, 12.1 and 10.4
+  of 255 off (19.4, 23.4 and 34.2 without the turn).
+- A mirror (roughness 0) reads the sharpest level at every distance: bright windows show steps on a small ball.
+
 ## Rules
 
 - A setter refuses a wrong value with an error and keeps the old one: a table of the wrong size, a broken texture, NaN, a layer
@@ -72,7 +121,7 @@ Only meshes (`DrawItem.mesh_id` >= 0) cast and receive shadows; the primitive bo
 - Particles move once a game frame: not in photo mode, not while the page is suspended, not for a second picture of one frame.
 - `GameMode.reset` (a restart) and an opened bug report begin with an empty `Look` and `SoundOut` whose `fresh` is True. What the
   game changed in the mixer is as it was before, its streams end, and the track that played before the game's own comes back. A
-  restart keeps the textures, because the files are handed over once.
+  restart keeps the textures and the photo of the sky, because the files are handed over once.
 - `out = Look()` inside `look` is allowed and starts from nothing.
 - Nothing here reaches the simulation: `GameMode.hash` is the same with and without it, and native equals wasm64.
 - Photo mode uses the game's look. `photo.bloom` and `photo.exposure` come on top of it; the photo's focus and f-number replace
