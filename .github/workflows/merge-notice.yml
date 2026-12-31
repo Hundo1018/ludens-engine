@@ -1,0 +1,65 @@
+name: merge-notice
+
+# After a workflow run finishes: when a PR's checks have all passed, or main or a nightly run has a result, comment on
+# the notice PR, which wakes the session that merges PRs (docs/merging.md "When a train leaves"). The other Ludens
+# repositories call this file, so the rule is in one place: scripts/merge_notice.py.
+# It never runs a PR's code: the checkout is ludens-engine's main, and the PR is only read through the API.
+on:
+  workflow_run:
+    workflows: [android, editor, features, pages, parity]
+    types: [completed]
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  notice:
+    if: github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One at a time per commit, so two workflows that finish together do not both post.
+    concurrency:
+      group: merge-notice-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.event }}
+      cancel-in-progress: false
+    permissions: &read-and-comment
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: write
+    outputs:
+      depart_at: ${{ steps.notice.outputs.depart_at }}
+    steps:
+      - &tools
+        uses: actions/checkout@v5
+        with:
+          repository: Hundo1018/ludens-engine
+          ref: main
+          sparse-checkout: |
+            scripts/main_ci.py
+            scripts/merge_notice.py
+          sparse-checkout-cone-mode: false
+      - name: Comment on the notice PR
+        id: notice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/merge_notice.py on-run --slug "$GITHUB_REPOSITORY" --run-id "$RUN_ID"
+
+  # Waits out the quiet hour on a runner. A newer ready PR cancels this job and starts its own, so nothing has to be
+  # rescheduled by hand. It holds one of the account's 20 job slots while it waits.
+  window:
+    needs: notice
+    if: needs.notice.outputs.depart_at != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    concurrency:
+      group: merge-window
+      cancel-in-progress: true
+    permissions: *read-and-comment
+    steps:
+      - *tools
+      - name: Say which PRs leave together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPART_AT: ${{ needs.notice.outputs.depart_at }}
+        run: python3 scripts/merge_notice.py depart --slug "$GITHUB_REPOSITORY" --at "$DEPART_AT"
