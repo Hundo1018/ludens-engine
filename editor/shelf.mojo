@@ -16,7 +16,7 @@ from editor.scene_text import scene_asset_rows
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK, sha256, source_key
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter
 from editor.importers import (
-    CaptureImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, WavImporter, artifact_kind,
+    AtlasImporter, CaptureImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, TextureImporter, WavImporter, artifact_kind,
 )
 
 comptime MAX_SHELF_SOURCES = 1024  # sources one scene can import
@@ -82,6 +82,9 @@ def import_extensions() -> List[String]:
     out.append(PointCacheImporter.extension())
     out.append(VdbImporter.extension())
     out.append(AbcImporter.extension())
+    out.append(TextureImporter.extension())
+    out.append(AtlasImporter.extension())
+    out.append(DataImporter.extension())
     return out^
 
 
@@ -264,7 +267,7 @@ struct Shelf(Movable):
             keys.append(self._key(b, s.settings))
             srcs.append(SourceFile(s.path, self.blobs[b].data.copy(), s.settings, List[String]()))
         self.last_log = self.db.build[
-            GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter
+            GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, DataImporter
         ](srcs^, False, keys)
 
     def _key(mut self, b: Int, settings: String) -> String:

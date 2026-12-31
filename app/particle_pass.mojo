@@ -102,6 +102,7 @@ fn fs_main(in : POut) -> @location(0) vec4<f32> {
 
 struct ParticlePass(RenderPass):
     comptime SHADOW: Bool = False
+    comptime PARTICLES: Bool = True
 
     @staticmethod
     def sig() -> String:
@@ -176,6 +177,9 @@ struct ParticlePass(RenderPass):
     def advance(mut self, dt: Float64, view: View):
         """One simulation step, with the camera at `view` for the emission LOD."""
         self.system.step(dt, Float64(view.eye[0]), Float64(view.eye[1]), Float64(view.eye[2]))
+
+    def swap_particles(mut self, mut system: ParticleSystem):
+        swap(self.system, system)
 
     def prepare(
         mut self, device: Device, items: List[DrawItem], meshes: MeshRegistry, mut gpu: GpuMeshCache,

@@ -63,7 +63,9 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var post_time: Float32  # Frame.t.x of the stages: seconds, set by the host (0 keeps a still frame repeatable)
     var post_frame: Int  # Frame.t.y: counts draw() calls
     var post_seed: Float32  # Frame.t.z
-    var exposure_ev: Float32  # Frame.t.w: the photo mode's exposure in EV, read by app/lens.mojo `Exposure` (2^EV); 0 elsewhere
+    var exposure_ev: Float32  # Frame.t.w: the exposure in EV, read by app/lens.mojo `Exposure` (2^EV); 0 elsewhere
+    var photo_bloom: Float32  # Frame.tone.z, .w: the photo stages' own bloom and exposure (app/photo.mojo PhotoNumbers)
+    var photo_ev: Float32
     var post_user: SIMD[DType.float32, 4]  # Frame.user: four numbers of the host's, read by its styles
     var post_transition: SIMD[DType.float32, 8]  # Frame.xfade, Frame.xcol: game/transition.mojo `Transition.uniforms` (0 = none)
     var color_format: UInt32
@@ -209,6 +211,8 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.post_frame = 0
         self.post_seed = 0.0
         self.exposure_ev = 0.0
+        self.photo_bloom = 0.0
+        self.photo_ev = 0.0
         self.post_user = SIMD[DType.float32, 4](0.0)
         self.post_transition = SIMD[DType.float32, 8](0.0)
         self.color_format = color_format
@@ -323,6 +327,8 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.post_frame = move.post_frame
         self.post_seed = move.post_seed
         self.exposure_ev = move.exposure_ev
+        self.photo_bloom = move.photo_bloom
+        self.photo_ev = move.photo_ev
         self.post_user = move.post_user
         self.post_transition = move.post_transition
         self.color_format = move.color_format
@@ -784,7 +790,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         for x in [self.vol_density, self.vol_anisotropy, self.vol_falloff, self.vol_base,
                   self.vol_albedo, self.vol_far, self.vol_ambient, self.vol_sun_scale]:
             f.append(x)
-        for x in [Float32(1.0) if self.res.atmo_linear else Float32(0.0), self.res.atmo_exposure, Float32(0.0), Float32(0.0),
+        for x in [Float32(1.0) if self.res.atmo_linear else Float32(0.0), self.res.atmo_exposure, self.photo_bloom, self.photo_ev,
                   self.ao_radius, self.ao_intensity, min(max(self.ao_temporal, Float32(0.0)), Float32(0.95)), Float32(0.0),
                   self.ssr_intensity, self.ssr_max_distance, self.ssr_thickness, self.ssr_max_roughness,
                   Float32(self.bokeh_blades), self.bokeh_rotation, self.bokeh_roundness, self.bokeh_squeeze,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165), quests as text (#161), bug reports (#156) and debug drawing (#314): break one behaviour at a time and confirm the test that covers it fails.
+"""Mutation checks for the input action map (ludens-engine #117), staged scenes (#165), quests as text (#161), bug reports (#156), debug drawing (#314) and a game's look (#321): break one behaviour at a time and confirm the test that covers it fails.
 
     pixi run -e wasm python3 scripts/mutation_check.py              # every mutation
     pixi run -e wasm python3 scripts/mutation_check.py dead-zone    # one, by name
@@ -21,6 +21,9 @@ QUEST = ["python3", "scripts/test_native.py", "quest_text"]
 BUG = ["python3", "scripts/test_native.py", "bug_report"]
 LINES = ["python3", "scripts/test_native.py", "lines"]
 LINES_GPU = ["python3", "scripts/test_native.py", "lines_native"]
+LOOK = ["python3", "scripts/test_native.py", "look"]
+LOOK_GPU = ["python3", "scripts/test_native.py", "look_native"]
+SOUND = ["python3", "scripts/test_audio.py", "sound_out"]
 BUILD = ["bash", "scripts/build_wasm.sh"]
 E2E = ["bash", "-c", "bash scripts/build_wasm.sh > /dev/null && python3 scripts/test_input.py"]
 BUG_APP = ["bash", "-c", "bash scripts/build_wasm.sh > /dev/null && python3 scripts/test_bug_report_app.py"]
@@ -64,6 +67,20 @@ MUTATIONS = {
     "debug-compound-turn": ("game/debug_draw.mojo", "pos + rot.rotate(cs.kid_pos[k])", "pos + cs.kid_pos[k]", LINES, "a compound's children do not turn with it"),
     "debug-atomic": ("game/lines.mojo", "        var next = self\n        var i = 0", "        self._set_all(False)\n        var next = self\n        var i = 0", LINES, "a refused line changes what is on"),
     "line-finite": ("game/lines.mojo", "ok = ok and isfinite(a[k]) and isfinite(b[k])", "ok = ok and isfinite(a[k])", LINES, "an end that is no number is kept"),
+    "look-lights-kept": ("app/look_apply.mojo", "if len(points) + len(r.res.points) > 0:", "if len(points) > 0:", LOOK_GPU, "lamps that are gone stay lit"),
+    "look-sun-kept": ("app/look_apply.mojo", "            r.res.reset_sun(device)\n", "", LOOK_GPU, "a sun taken back goes on shining"),
+    "look-again": ("app/look_apply.mojo", "            self.rev = look.rev\n", "", LOOK_GPU, "every table is uploaded every frame"),
+    "look-box": ("app/look_apply.mojo", "sun_shadow_vp(to_sun, b.centre, b.half_extent, b.depth), True)\n            self.cascades = None", "sun_shadow_vp(to_sun, b.centre, b.half_extent, b.depth), True)", LOOK_GPU, "the same cascades after a box do not come back"),
+    "look-fits": ("app/look_apply.mojo", " or Int(r.textures.layers) < look.texture_layers()", "", LOOK_GPU, "a layer the renderer has no room for"),
+    "look-small-texture": ("game/look.mojo", "((y // 2) * side + x // 2) * 4", "((y % side) * side + x % side) * 4", LOOK, "a smaller texture is tiled, not enlarged"),
+    "sound-waits": ("app/sound_apply.mojo", "            m.music.request(id.value(), out.layers)\n            out.music_asked = False\n            out.layers_asked = False", "            m.music.request(id.value(), out.layers)\n        out.music_asked = False\n        out.layers_asked = False", SOUND, "music asked for before its file never starts"),
+    "sound-ended": ("app/sound_apply.mojo", "Bool(id) and m.streams[id.value()].playing", "Bool(id)", SOUND, "a stream that ended counts as playing"),
+    "look-taken-back": ("app/look_apply.mojo", "(held.atmosphere and not look.atmosphere) or ", "", LOOK_GPU, "the old scene's sky stays after a restart"),
+    "look-no-pass": ("app/look_apply.mojo", "comptime if P.SHADOW:", "comptime if True:", LOOK_GPU, "a shadow no pass draws darkens the sun"),
+    "look-nan": ("app/look_apply.mojo", "    if isfinite(v):\n", "    if True:\n", LOOK_GPU, "a post number that is not finite reaches the shader"),
+    "look-after": ("game/look.mojo", "        self.sun_rev += rev\n", "", LOOK, "a new Look inside `look` is taken for the old one"),
+    "sound-back": ("app/sound_apply.mojo", "            m.set_bus_db(b, was.bus_db[b].value())\n", "            pass\n", SOUND, "a restart keeps the old game's bus levels"),
+    "sound-layer-page": ("app/sound_apply.mojo", "        elif out.layers_asked and m.music.current >= 0:", "        elif False:", SOUND, "a layer of the page's own track is ignored"),
     "axis-event": ("app/controls.mojo", "f.axes[d * MAX_AXES + a] = input.get_axis(Int32(d), Int32(a))", "f.axes[d * MAX_AXES + a] = 0.0", INPUT_PATH, "axes never reach the map"),
     "quest-next": ("game/quest_text.mojo", "st.next = i + 1 if i + 1 < len(stages) else -1", "st.next = -1", QUEST, "a stage ends the quest instead of going on"),
     "quest-branch": ("game/quest_text.mojo", "stages[j.stage].branches.append(Branch(j.objective, to))", "stages[j.stage].branches.append(Branch(j.objective, -1))", QUEST, "every branch ends the quest"),

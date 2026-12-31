@@ -173,15 +173,15 @@ def main() -> int:
             print(f"| {k} | {b.get(k)} | {a.get(k)} | {'yes' if same else 'NO'} |")
             check(same, f"{'300' if k == 'hashAfterStats' else '240'} frames: {k} equal, native and node ({a.get(k)})")
         # #12: the executable reads its packed assets (assets/index.txt beside it) and the game draws and collides with the mesh
-        check(a.get("packed") == {"meshes": 1, "sounds": 1, "skipped": 0, "failed": 0}, f"app_native loaded the packed mesh and the FLAC from assets/ ({a.get('packed')})")
+        check(a.get("packed") == {"meshes": 1, "sounds": 1, "assets": 0, "skipped": 0, "failed": 0}, f"app_native loaded the packed mesh and the FLAC from assets/ ({a.get('packed')})")
         bare = last_json(run_native(exe, tmp / "no-pack").stdout)
         bare_node = last_json(run_node(None).stdout)
         check("packed" not in bare and bare.get("hash") == bare_node.get("hash"), f"no pack: no packed field, native = node ({bare.get('hash')})")
         check(a.get("hash") != bare.get("hash"), f"the packed mesh's collision body is in the world: hash {a.get('hash')} with it, {bare.get('hash')} without")
         rock = NATIVE / "assets" / f"{man['assets/rock.glb'][1]}.lmesh"
         variants = pack_variants(tmp / "variants", rock.read_bytes())
-        for name, want_packed in [("scaled", {"meshes": 1, "sounds": 0, "skipped": 1, "failed": 0}),
-                                  ("broken", {"meshes": 0, "sounds": 0, "skipped": 1, "failed": 7})]:
+        for name, want_packed in [("scaled", {"meshes": 1, "sounds": 0, "assets": 0, "skipped": 1, "failed": 0}),
+                                  ("broken", {"meshes": 0, "sounds": 0, "assets": 0, "skipped": 1, "failed": 7})]:
             vn = run_native(exe, variants / name)
             vj = run_node(variants / name)
             x = last_json(vn.stdout) if vn.returncode == 0 else {}

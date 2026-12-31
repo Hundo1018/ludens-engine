@@ -130,6 +130,7 @@ A stick reports its vector as two `AXIS` events (`PadSink.axis`); the game's act
 | `app/post_fx.mojo`, `app/msaa.mojo` | FXAA, bloom and a colour-grading LUT as post stages, MSAA 4x as `RenderCaps.samples` (#139): `docs/rendering-tier1.md`. Tests: `test-post-fx`, `test-view-refs`; frame cost: `post-fx-cost`. |
 | `app/terrain_pass.mojo`, `app/decal_pass.mojo`, `app/trail_pass.mojo`, `game/terrain.mojo`, `game/decals.mojo`, `game/trails.mojo` | Terrain with chunked LOD and a splat map from the collider's heights, projected decals with a per-frame budget, trails and ribbons (#140): `docs/rendering-tier2.md`. Tests: `test-tier2`, `test-tier2-native`, `tier2-same`. |
 | `game/lines.mojo`, `game/debug_draw.mojo`, `app/line_pass.mojo`, `app/debug_lights.mojo` | Line segments with a width in pixels, and debug drawing of colliders, contacts, joints, rays, paths and light volumes (#314): `docs/debug-tools.md`. Tests: `test-lines`, `test-debug-draw-web`, `tier2-same`. |
+| `game/look.mojo`, `app/look_apply.mojo`, `game/sound_out.mojo`, `app/sound_apply.mojo` | What a game sets without a host of its own (#321): lights, sky, shadows, post numbers, textures, particles, music, streams, buses: `docs/game-look.md`; the example `app/shell_look/`. Tests: `test-look`, `test-sound-out`, `test-look-web`. |
 | `ui/` | Shared UI toolkit (#17). Depends on the standard library and wgpu-mojo only. Text, font, layout, focus, gesture, immediate-mode widgets, batching; tests are `tests/ui_*.mojo` (`pixi run -e wasm test-ui`). |
 | `platform/` | Host-side seams (`docs/platform.md`). Standard library only. The Transport trait and its backends (WebSocket on the web, UDP and TCP natively through libc, an in-memory pipe), and the Identity, Achievements, CloudSave and Lobby traits with local implementations; the device seams (haptics, motion, screen, pointer lock, camera, microphone; in memory, and on the web through `app/os_device.mojo` and `shell/web/device_host.mjs`, #135); test `pixi run -e wasm test-transport`, `test-device`, `device-web`. |
 | `editor/` | The editor: command layer (`command.mojo`, `entry.mojo`) undo, play in editor and the journal (`journal.mojo`); the editor module (`editor_mode.mojo`, "Editor module" below), its A2 layout (`a2_layout.mojo`), tap picking (`pick.mojo`) and hotspots (`hotspot.mojo`) (#10). Mojo only. |
@@ -187,7 +188,7 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
    `game/` only `game.draw_item` (the draw items and material IDs), `game.camera_view`, `game.scene2d` /
    `game.sprite_atlas` (the 2D scene and atlases a game hands the sprite pass, #191) and `game.lines` (the line segments of a
-   frame, #314) (R5).
+   frame, #314) and `game.particles` (the particle systems a game hands the particle pass, #321) (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
    `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the scripted
    runners `app/game_parity.mojo`, `app/frame_budget.mojo`, `app/sim_main.mojo` and `app/frame_pacing_demo.mojo`
@@ -250,7 +251,8 @@ or Maya has its meshes, points and linear curves baked to world space per frame 
 `abc_read`; normals, UVs and other geometry parameters are not kept). `ludens preview <file> [-o out.png] [--frame N]`
 prints a cache's frames, counts and bounds and draws one frame from the top and the front; tests/sim_cache_import.mojo
 compares Blender's and OpenVDB's own readers on files they wrote (tests/data/simcache/make.py). An unchanged source is not imported again; a source that fails is reported by name
-and the others still import. A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
+and the others still import. `.ltexture` textures and `.latlas` atlases are read once and kept byte for byte, a game's own `.bin` is
+kept as it is; a game gets them in `GameMode.on_asset` (docs/game-look.md). A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
 reports a named asset that is missing, not imported or changed since, and `ludens pack` (and `ludens build` inside a
 project) copies exactly those artifacts, by hash, with `assets/index.txt` (`<name> <file> <bytes>`). Import time and
 size by triangle count (`pixi run -e wasm import-bench`, best of 3, 1 run for 1e6; the whole process, 4 shared cores):
@@ -318,7 +320,7 @@ declared only: linking a project's plugin packages into the module is `ludens bu
 ## Editor module
 
 The editor module (#10) is `build/editor.wasm`: `app/main.mojo` runs whatever its `ShellGame` is
-(`app/shell_demo/shell_game.mojo` names the demo game, `editor/shell/shell_game.mojo` the editor; `LUDENS_SHELL_GAME` in
+(`app/shell_demo/shell_game.mojo` names the demo game, `editor/shell/shell_game.mojo` the editor, `app/shell_look/shell_game.mojo` the example of `docs/game-look.md`; each also names its passes and post stages; `LUDENS_SHELL_GAME` in
 `scripts/build_wasm.sh`), so the shell, the renderer and the input are the game's and the shell still knows no
 application (rule 1).
 
@@ -493,7 +495,7 @@ into each other, 下一個錯誤, the saved frame's hash, and 停止 gives the h
 
 Step 6a, imported assets in the editor (ludens-engine #12's asset browser; `editor/shelf.mojo`,
 `editor/builtin_assets.mojo`, `editor/asset_view.mojo`). The strip's 匯入 opens the file dialog (`.glb .gltf .wav .mp3
-.flac .cap .ldpc .vdb .abc`, at most 64 MB, the host's limit); the file goes to `assets/<name>` (other bytes in the name
+.flac .cap .ldpc .vdb .abc .ltexture .latlas .bin`, at most 64 MB, the host's limit); the file goes to `assets/<name>` (other bytes in the name
 become `_`) and the panel's 素材 tab lists every source with its kind (網格, 音效, 模擬快取), size and a failure's reason. A
 row opens the asset's page: what the importer made (triangles and vertices drawn and for collision, welded / degenerate
 / duplicate / flipped triangles, open and non-manifold edges; a sound's rate, channels and length; a cache's frames),

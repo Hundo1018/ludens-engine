@@ -325,6 +325,9 @@ jobs:
       - name: "Audio mixer (#120): events, buses, ducking, music, positioned voices, LUFS"
         if: matrix.group == '3'
         run: pixi run -e wasm test-audio
+      - name: "Music, streams, buses and reverb asked for by a game (#321)"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-sound-out
       - name: "Spatial audio (#137): occlusion behind a wall, reverb zones, decay, cost"
         if: matrix.group == '3'
         run: pixi run -e wasm test-spatial-audio

@@ -13,7 +13,9 @@ from game.services import ServiceRequest, ServiceResult, ServiceStatus
 from game.draw_item import DrawItem
 from game.lines import DebugWhat, LineList
 from game.lmesh import LMesh
+from game.look import Look
 from game.scene2d import Scene2D
+from game.sound_out import SoundOut
 from game.sprite_atlas import SpriteAtlas
 from game.telemetry_out import TelemetryOut
 from procedural.camera_math import CameraPose
@@ -167,6 +169,28 @@ trait GameMode(Movable, Deinitable):
         are `cue1`, `cue2`, ... for the clips of `sounds()`; an event named `cueN` is what cue N plays, unless `cue_names()`
         names another. The default is empty: the host then makes one spatial event per cue."""
         return String()
+
+    def sound(mut self, mut out: SoundOut) raises:
+        """Music, streams, bus levels, ducking and reverb (game/sound_out.mojo), asked after each `step` beside `cues`. What it
+        asks for lasts until it asks for something else. The default asks for nothing: the host's own levels stay."""
+        pass
+
+    def look(mut self, mut out: Look) raises:
+        """Lights, sky, shadows, post-processing numbers, textures and particles of this frame (game/look.mojo), called once
+        per drawn frame before `scene`, in photo mode too, where the game stands still. The light lists arrive empty and
+        everything else as it was left. Like `scene2d` it must not change what the ticks read. The default leaves the
+        renderer as it is."""
+        pass
+
+    def wants_asset(self, name: String) -> Bool:
+        """Whether the game reads the packed file `name` (`<asset name>.<kind>`: `wall.ltexture`, `level.bin`) itself. Asked for
+        every file of `assets/index.txt` that is not a mesh or a sound, before it is downloaded. The default wants none."""
+        return False
+
+    def on_asset(mut self, name: String, data: List[UInt8]) raises:
+        """A file `wants_asset` said yes to, whole. It can arrive after the first frames. Raise when it does not parse: the
+        error is logged and the game goes on without it. The default ignores it."""
+        pass
 
     def transition(mut self, reduce_motion: Bool) -> SIMD[DType.float32, 8]:
         """This frame's full-screen transition (game/transition.mojo): `return self.tr.uniforms(reduce_motion)` for a game

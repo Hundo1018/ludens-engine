@@ -14,6 +14,7 @@ from geometry.mat import Mat4
 from geometry.quat import Quat
 from geometry.vec import Real
 from app.mesh_data import MeshData
+from game.ltexture import parse_ltexture  # part of this module's names
 from app.skin_pass import build_palette_root, palette_to_mats
 
 
@@ -208,30 +209,6 @@ def parse_static_mesh(b: List[UInt8]) raises -> MeshData:
             raise Error("lcharacter: index " + String(ip.unsafe_offset(i)[]) + " past " + String(nv) + " vertices")
         indices.append(ip.unsafe_offset(i)[])
     return MeshData(_floats(b, pos[0], 3 * nv), _floats(b, nrm[0], 3 * nv), _floats(b, uvb[0], 2 * nv), indices^)
-
-
-def parse_ltexture(b: List[UInt8]) raises -> List[List[UInt8]]:
-    """The mip levels of an LTEX v1 file, each rgba8, level 0 first."""
-    if len(b) < 20 or b[0] != UInt8(76) or b[1] != UInt8(84) or b[2] != UInt8(69) or b[3] != UInt8(88):
-        raise Error("ltexture: bad magic (want LTEX)")
-    var w = Int(_u32(b, 8))
-    var h = Int(_u32(b, 12))
-    var n = Int(_u32(b, 16))
-    var levels = List[List[UInt8]]()
-    var pos = 20
-    for level in range(n):
-        pos = (pos + 15) & ~15
-        var lw = max(w >> level, 1)
-        var lh = max(h >> level, 1)
-        var nbytes = lw * lh * 4
-        if pos + nbytes > len(b):
-            raise Error("ltexture: a level runs past the end")
-        var lvl = List[UInt8](length=nbytes, fill=0)
-        for i in range(nbytes):
-            lvl[i] = b[pos + i]
-        levels.append(lvl^)
-        pos += nbytes
-    return levels^
 
 
 def trs(v: List[Float32], off: Int) -> Mat4:

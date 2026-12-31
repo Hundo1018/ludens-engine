@@ -1,10 +1,10 @@
 """Shell entry: one Mojo program, the C-ABI below is only the JS face.
 
-`App` is `AppOf[ShellGame, DefaultPasses]` (`ShellGame` is the demo game, or the editor in build/editor.wasm): the shell around one game (a `GameMode`, game/mode.mojo) drawn through one
+`App` is `AppOf[ShellGame, ShellPasses, ShellPost, ShellAux]` (`ShellGame` is the demo game, or the editor in build/editor.wasm): the shell around one game (a `GameMode`, game/mode.mojo) drawn through one
 render pipeline: a pass list (app/render_pass.mojo), a graph of post stages (app/post.mojo) and an aux pass list.
-Another game reuses this shell by naming its own types, e.g.
+Another game reuses this shell by naming its own types in a shell_game.mojo (docs/game-look.md), e.g.
 `AppOf[MyMode, Then[ShadowPass, DefaultPasses], History[Stage[MyStyle]], Aux[NormalPasses]]` (docs/PIPELINES.md);
-the C-ABI below exports the default instance.
+the C-ABI below exports that instance.
 
 ludens, wgpu and miniaudio are called Mojo to Mojo; none of it goes through ludens' C-ABI."""
 from audio_assets import load_music, lsound_to_mono
@@ -21,7 +21,7 @@ from frame_stats import (
     CTR_DRAWS, CTR_TRIANGLES, CTR_TEXTURE_BYTES, CTR_PARTICLES, CTR_BODIES, CTR_AI_AGENTS,
 )
 from perf_overlay import perf_overlay
-from shell_game import ShellGame  # the demo game (app/shell_demo), or the editor (editor/shell): scripts/build_wasm.sh
+from shell_game import ShellAux, ShellGame, ShellPasses, ShellPost  # the demo game (app/shell_demo), or the editor (editor/shell): scripts/build_wasm.sh
 from game.mode import GameMode
 from game.transition import for_access
 from game.display import DisplaySettings, FrameCap
@@ -35,7 +35,7 @@ from game.console import CONSOLE_BUILT, CommandSpec, Console, ConsoleLine
 from game.game_input import GameInput
 from game.touch import TouchQueue
 from game.photo_camera import PhotoMode
-from std.math import sqrt
+from std.math import isfinite, sqrt
 from photo import PhotoCapture, PhotoOf, apply_photo
 from platform.achievements import CheatGuard, LocalAchievements
 from ui.draw import Color, DrawList
@@ -61,7 +61,11 @@ from os_cloud_save import OsCloudSave
 from platform.save_meta import SlotMeta, THUMB_H, THUMB_W, make_thumbnail
 from platform.save_store import AUTOSAVE_SLOT, SaveStatus, SavePart, SaveStore
 from platform.transport_web import WebSocketTransport
-from render3d import SceneRendererOf, DefaultPasses
+from render3d import SceneRendererOf
+from app.look_apply import LookApplied, look_caps, look_fits, step_particles
+from app.sound_apply import MixerWas, apply_sound, give_back, hear_streams
+from game.look import Look
+from game.sound_out import SoundOut
 from app.render_pass import RenderPass, AuxTarget, NoAux
 from app.post import PostEffect, NoPost, scene_aspect
 from app.mesh_pass import mesh_probe_hash
@@ -222,6 +226,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var cue_names: List[String]  # the event each cue plays (GameMode.cue_names; empty: `cueN`)
     var game_renderer: Optional[SceneRendererOf[Self.P, Self.F, Self.A]]
     var scene2d: Scene2D  # the game's 2D scene (GameMode.scene2d), kept across frames; drawn by a SpritePass in P
+    var look: Look  # GameMode.look: the game's lights, sky, post numbers, textures, particles
+    var look_game: LookApplied  # what of it `game_renderer` holds
+    var look_photo: LookApplied  # and `photo_renderer`
+    var sound: SoundOut  # GameMode.sound: music, streams, buses
+    var mixer_was: MixerWas  # what the mixer held before the game changed it
+    var particles_due: Bool  # a game frame has run since the particles last moved
     var lines: LineList  # the game's line segments of the frame (GameMode.lines)
     var debug: DebugWhat  # what the console's `debug` turned on
     var hud: Optional[Hud]
@@ -250,6 +260,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var meshes_in: List[LMesh]  # the packed meshes the shell handed over (app_load_mesh, #12), in arrival order
     var mesh_names: List[String]  # their asset names
     var meshes_told: Int  # how many of them the game has heard of (GameMode.on_mesh)
+    var assets_in: List[List[UInt8]]  # the files the game reads itself (GameMode.wants_asset), kept for a game an opened report makes
+    var asset_names: List[String]
     var licenses: LicensesView  # the third-party licenses screen (ui/licenses.mojo, #370): the host loads the notices (app_load_notices)
     var lic_nav: Optional[NoticeNav]  # the step of this frame's keys and buttons, taken in the step and used when the screen is drawn
     var lic_dt_ms: Float32
@@ -362,6 +374,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.cue_names = List[String]()
         self.game_renderer = None
         self.scene2d = Scene2D()
+        self.look = Look()
+        self.look_game = LookApplied()
+        self.look_photo = LookApplied()
+        self.sound = SoundOut()
+        self.mixer_was = MixerWas()
+        self.particles_due = False
+        self.assets_in = List[List[UInt8]]()
+        self.asset_names = List[String]()
         self.lines = LineList()
         self.debug = DebugWhat()
         self.hud = None
@@ -509,6 +529,14 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.cue_names = move.cue_names^
         self.game_renderer = move.game_renderer^
         self.scene2d = move.scene2d^
+        self.look = move.look^
+        self.look_game = move.look_game^
+        self.look_photo = move.look_photo^
+        self.sound = move.sound^
+        self.mixer_was = move.mixer_was^
+        self.particles_due = move.particles_due
+        self.assets_in = move.assets_in^
+        self.asset_names = move.asset_names^
         self.lines = move.lines^
         self.debug = move.debug
         self.hud = move.hud^
@@ -819,6 +847,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.sim.mixer.rng = Rng(seed)  # the clip and pitch drawn for each play follow the seed, so a replay sounds the same
         if not self.game.value().reset(seed, scene):
             return -1
+        give_back(self.sim.mixer, self.sound, self.mixer_was)
+        self.look.restart()
         self.bug.restarted(seed, scene)
         return 0
 
@@ -836,6 +866,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var m = Self.M.create()
         for k in range(len(self.meshes_in)):
             m.on_mesh(self.mesh_names[k], LOADED_MESH_BASE + k, self.meshes_in[k])
+        for k in range(len(self.assets_in)):
+            m.on_asset(self.asset_names[k], self.assets_in[k].copy())
         m.set_ui_env(self.acc.ui_env(self.ui_env))
         var loop = FrameLoop()
         var got = reproduce(m, loop, report)
@@ -846,10 +878,19 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         _ = m.haptics()
         _ = m.service_requests()
         _ = m.file_requests()
+        var asked = SoundOut()  # what is still to come of its music and levels is kept, a stream that was played is not
+        m.sound(asked)
+        asked.fresh = False
+        asked.drop_past()
         self.start_game()
         loop.background = self.loop.background
         self.game = m^
         self.meshes_told = len(self.meshes_in)
+        give_back(self.sim.mixer, self.sound, self.mixer_was)
+        self.sound = asked^
+        self.look = Look()  # the new game sets its own; the renderers are built again without the old one's
+        self.game_renderer = None
+        self.photo_renderer = None
         self.font_dirty = True
         self.loop = loop^
         self.game_frames = report.end_frame
@@ -1078,6 +1119,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             if c.cue > 0 and c.cue < len(self.cue_events) and self.cue_events[c.cue] >= 0:
                 _ = self.sim.mixer.play_event(self.cue_events[c.cue], c.x, c.y, c.z, c.gain_db, False, c.vx, c.vy, c.vz)
                 self.acc.heard(self.sim.mixer, self.cue_events[c.cue])
+        hear_streams(self.sim.mixer, self.sound)  # one may have ended since the last frame
+        m.sound(self.sound)
+        self.sound.fresh = False
+        apply_sound(self.sim.mixer, self.sound, self.mixer_was)
+        self.particles_due = True
         for w in m.haptics():
             self._buzz(w)
         self.acc.step(self.sim.mixer, min(dt, 0.1))
@@ -1298,14 +1344,21 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         """A photo frame: the free camera through the photo pipeline (app/photo.mojo), no HUD (only the console, when
         open); a capture asked for is drawn at the capture size into its own texture and read back."""
         var view = View(self.photo.pose(), Real(aspect))
+        self._take_look(m, view)
+        if self.photo_renderer and not look_fits(self.photo_renderer.value(), self.look, self.look_photo):
+            self.photo_renderer = None
         if not self.photo_renderer:
-            self.photo_renderer = SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A](self.boot.device(), format, view)
+            self.photo_renderer = SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A](
+                self.boot.device(), format, view, UInt32(self.look.texture_layers()), look_caps(self.look),
+            )
+            self.look_photo = LookApplied()
             self.photo_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
             self.photo_hud = Hud(self.boot.device(), format)
             if len(self.font_data) > 0:
                 self.photo_hud.value().set_font(self.boot.device(), self.font_data.copy())
         register_meshes(self.photo_renderer.value(), self.meshes_in)
-        apply_photo(self.photo_renderer.value(), self.photo, self.acc.access.post_user(self.acc.frame_dt))
+        self.look_photo.apply(self.photo_renderer.value(), self.boot.device(), self.look)
+        apply_photo(self.photo_renderer.value(), self.photo, self._post_user())
         self.photo_renderer.value().reduce_motion = self.acc.access.reduce_motion
         var items = m.scene()
         self.scene2d.begin_frame()
@@ -1320,17 +1373,25 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             var size = self.photo.capture_size(Int(self.width), Int(self.height))
             var pc = PhotoCapture(self.boot.device(), UInt32(size[0]), UInt32(size[1]), format)
             self.photo_hud.value().set(DrawList(), Float32(size[0]), Float32(size[1]))
+            self.photo_renderer.value().passes.swap_particles(self.look.particles)
             self.photo_renderer.value().begin(view.copy())
             for it in items:
                 self.photo_renderer.value().push(it)
-            pc.start(self.boot.device(), self.photo_renderer.value(), self.photo_hud.value())
+            try:
+                pc.start(self.boot.device(), self.photo_renderer.value(), self.photo_hud.value())
+            finally:
+                self.photo_renderer.value().passes.swap_particles(self.look.particles)
             self.photo_hud.value().uploaded()
             self.photo_capture = pc^
         self.photo_renderer.value().begin(view.copy())
         for it in items:
             self.photo_renderer.value().push(it)
         self.photo_hud.value().set(self._console_list(Float32(self.width)), Float32(self.width), Float32(self.height))
-        self.photo_renderer.value().draw(self.boot.device(), target, self.width, self.height, self.photo_hud.value())
+        self.photo_renderer.value().passes.swap_particles(self.look.particles)
+        try:
+            self.photo_renderer.value().draw(self.boot.device(), target, self.width, self.height, self.photo_hud.value())
+        finally:
+            self.photo_renderer.value().passes.swap_particles(self.look.particles)
         self.photo_hud.value().uploaded()
 
     def _finish_photo(mut self) raises:
@@ -1349,6 +1410,28 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             dst.unsafe_offset(i)[] = self.photo_png[i]
         self.photo_png = List[UInt8]()
         return Int32(n)
+
+    def _take_look(mut self, mut m: Self.M, view: View) raises:
+        """The game's lights, sky, post numbers, textures and particles of this frame into `look`."""
+        self.look.begin_frame()
+        var rev = self.look.rev
+        m.look(self.look)
+        if self.look.rev < rev:  # the game put a new Look in its place
+            self.look.after(rev)
+        self.look.fresh = False
+        self.look.check_lights()
+        # a second picture of the same frame (a capture, a thumbnail) and photo mode do not move them
+        if self.particles_due:
+            step_particles(self.look, view)
+        self.particles_due = False
+
+    def _post_user(self) -> SIMD[DType.float32, 4]:
+        """The four numbers of the host's stages: the game's when it set them, else the accessibility stages'."""
+        if self.look.post_user:
+            var u = self.look.post_user.value()
+            if isfinite(u[0]) and isfinite(u[1]) and isfinite(u[2]) and isfinite(u[3]):
+                return u
+        return self.acc.access.post_user(self.acc.frame_dt)
 
     def _take_lines(mut self, mut m: Self.M, view: View) raises -> Optional[View]:
         """The game's line segments of this frame into `lines`. Returns the 2D scene's camera when they are a 2D scene's."""
@@ -1399,13 +1482,20 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         var env = self.acc.ui_env(self.ui_env)
         env.high_contrast = self.high_contrast
         m.set_ui_env(env)
+        self._take_look(m, view)
+        if self.game_renderer and not look_fits(self.game_renderer.value(), self.look, self.look_game):
+            self.game_renderer = None
         if not self.game_renderer:
-            self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](self.boot.device(), format, view)
+            self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](
+                self.boot.device(), format, view, UInt32(self.look.texture_layers()), look_caps(self.look),
+            )
+            self.look_game = LookApplied()
             self.game_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
         register_meshes(self.game_renderer.value(), self.meshes_in)
         self.game_renderer.value().begin(view)
         self.game_renderer.value().probe = self.probe_cube
-        self.game_renderer.value().post_user = self.acc.access.post_user(self.acc.frame_dt)
+        self.look_game.apply(self.game_renderer.value(), self.boot.device(), self.look)
+        self.game_renderer.value().post_user = self._post_user()
         self.game_renderer.value().reduce_motion = self.acc.access.reduce_motion
         # a screen transition (#212); drawn only when the pipeline F has app/transition_post.mojo's stage
         self.game_renderer.value().post_transition = for_access(m.transition(self.acc.access.reduce_motion), self.acc.access.reduce_motion)
@@ -1470,7 +1560,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         else:
             refresh_hud(self.hud.value(), m, Float32(self.width), Float32(self.height), self.frame_ms)
         t = self.stats.lap(SEG_HUD, t)
-        self.game_renderer.value().draw(self.boot.device(), target, self.width, self.height, self.hud.value())
+        self.game_renderer.value().passes.swap_particles(self.look.particles)
+        try:
+            self.game_renderer.value().draw(self.boot.device(), target, self.width, self.height, self.hud.value())
+        finally:
+            self.game_renderer.value().passes.swap_particles(self.look.particles)
         self.hud.value().uploaded()
         _ = self.stats.lap(SEG_DRAW, t)
         self.stats.set_counter(CTR_DRAWS, self.game_renderer.value().counts.draws)
@@ -1606,9 +1700,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         return 1
 
 
-comptime App = AppOf[ShellGame, DefaultPasses]
-"""The shell the C-ABI exports: the build's game (`ShellGame`: the demo game, or the editor in `build/editor.wasm`), the
-default passes."""
+comptime App = AppOf[ShellGame, ShellPasses, ShellPost, ShellAux]
+"""The shell the C-ABI exports: the build's game (`ShellGame`: the demo game, or the editor in `build/editor.wasm`) and the
+passes and post stages it is drawn with, all four named by the build's shell_game.mojo."""
 
 
 comptime CRASH_ADDRESS = UInt64(0) - (UInt64(1) << 36)
@@ -2414,6 +2508,38 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
     except e:
         print("app_load_audio:", e)
         return -1
+
+
+@export
+def app_wants_asset(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32:
+    """Whether the game reads the packed file `<name>.<kind>` itself (`GameMode.wants_asset`): 1 = download it and call
+    `app_load_asset`, 0 = skip it. Without a game yet, 0."""
+    var a = _app(app)
+    if not a[].game:
+        return 0
+    return 1 if a[].game.value().wants_asset(_text_of(name_ptr, name_len)) else 0
+
+
+@export
+def app_load_asset(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Hand the game a packed file it wants (`GameMode.on_asset`), under `<name>.<kind>`. The bytes are copied. 0 = taken,
+    -1 = the game could not read it (the error is printed; the game goes on without it), -2 = no game."""
+    var a = _app(app)
+    if not a[].game:
+        return -2
+    var name = _text_of(name_ptr, name_len)
+    var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
+    var bytes = List[UInt8](length=Int(length), fill=0)
+    for i in range(Int(length)):
+        bytes[i] = src.unsafe_offset(i)[]
+    try:
+        a[].game.value().on_asset(name, bytes.copy())
+    except e:
+        print("app_load_asset(" + name + "):", e)
+        return -1
+    a[].asset_names.append(name)
+    a[].assets_in.append(bytes^)
+    return 0
 
 
 @export

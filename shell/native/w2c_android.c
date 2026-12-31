@@ -542,10 +542,10 @@ static void load_assets(struct android_app* a) {
     }
   }
   /* #12: the scene's packed assets (ludens build --target android puts them in assets/pack/, android_apk.py --pack) */
-  PackCount packed = {0, 0, 0, 0};
+  PackCount packed = {0};
   if (load_pack(g_id, m, read_pack_asset, &packed))
-    LOG("pack: %d meshes, %d sounds, %d skipped, %d failed; mesh scene hash %llu", packed.meshes, packed.sounds, packed.skipped,
-        packed.failed, (unsigned long long)w2c_app_app_mesh_scene_hash(&g_app, g_id));
+    LOG("pack: %d meshes, %d sounds, %d assets, %d skipped, %d failed; mesh scene hash %llu", packed.meshes, packed.sounds,
+        packed.assets, packed.skipped, packed.failed, (unsigned long long)w2c_app_app_mesh_scene_hash(&g_app, g_id));
   /* #370: the licenses screen (ui/licenses.mojo) shows the notices the APK carries (android_apk.py stage_assets) */
   static const char* notices[] = {"THIRD_PARTY_NOTICES.txt", "font-LICENSE.txt", "audio-LICENSE.txt"};
   int sections = 0;
