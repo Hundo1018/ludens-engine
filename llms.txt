@@ -6,7 +6,7 @@
 Read first:
 
 - [AGENTS.md](AGENTS.md): how to make a game on the engine, where each feature is, what does not exist yet.
-- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (349 engine, 370 ludens-core at `53ca76e8f801`).
+- [docs/FEATURES.md](docs/FEATURES.md): every module with one line (354 engine, 370 ludens-core at `53ca76e8f801`).
 - [docs/features.json](docs/features.json): the same, with every public name, for tools.
 - [README.md](README.md): layout, build, tests, measurements.
 
@@ -36,6 +36,7 @@ Read first:
 - [docs/editor-web.md](docs/editor-web.md): The editor in a browser: site, scene files, HTML panels
 - [docs/frame-budgets.md](docs/frame-budgets.md): Frame budgets (#123)
 - [docs/game-feel.md](docs/game-feel.md): Game feel: hitstop, time scale, screen shake, rumble
+- [docs/game-look.md](docs/game-look.md): Lights, picture, particles and music from a game
 - [docs/game-loop.md](docs/game-loop.md): Game loop: fixed step, interpolation, pause
 - [docs/input.md](docs/input.md): Input actions (#117)
 - [docs/interaction-notes.md](docs/interaction-notes.md): Interaction design notes
