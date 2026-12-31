@@ -43,7 +43,7 @@ Read first:
 - [docs/localization-workflow.md](docs/localization-workflow.md): Localization workflow: PO files, translators, CI checks
 - [docs/materials.md](docs/materials.md): Draw materials in the editor and the scene file (#16, editor step 6b)
 - [docs/memory.md](docs/memory.md): Memory report
-- [docs/merging.md](docs/merging.md): Merging many PRs in one evening
+- [docs/merging.md](docs/merging.md): Merging many PRs together
 - [docs/mods.md](docs/mods.md): Mods
 - [docs/narrative-coverage.md](docs/narrative-coverage.md): Narrative branch coverage
 - [docs/narrative.md](docs/narrative.md): Narrative state: quests, standing, barks
