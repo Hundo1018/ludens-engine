@@ -9,4 +9,9 @@
 #define UFBX_NO_SSE
 #define UFBX_EXTERNAL_MATH
 #define UFBX_UBSAN 1
-#define memchr ludens_fbx_memchr /* the wasm runtime has none (fbx_libc.c) */
+/* The wasm runtime has no memchr (fbx_libc.c). <string.h> comes first: glibc 2.43 defines memchr as a macro there, which would
+   replace this one if the header were included later. */
+#include <string.h>
+#undef memchr
+#define memchr ludens_fbx_memchr
+const void *ludens_fbx_memchr(const void *ptr, int value, size_t count);
