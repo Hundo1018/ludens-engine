@@ -24,7 +24,7 @@ def look(mut self, mut out: Look) raises:
 ```
 
 The files come from the scene's `asset.<name>` rows (README "Assets"): `ludens import` and `pack` keep `.ltexture` textures,
-`.latlas` atlases and a game's own `.bin` files byte for byte.
+`.latlas` atlases, `.ltilemap` maps, `.lcharacter` characters and a game's own `.bin` files byte for byte.
 
 ## What there is
 

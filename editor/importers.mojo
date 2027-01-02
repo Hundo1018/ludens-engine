@@ -42,8 +42,10 @@ Simulation caches: `CaptureImporter` (`.cap`, below) and, in editor/importer_sim
 (`.ldpc`), `VdbImporter` (`.vdb`, one float grid picked) and `AbcImporter` (`.abc` from any tool, baked to ludens-core's
 `AbcArchive`).
 
-What a game reads itself in `GameMode.on_asset` (docs/game-look.md): `TextureImporter` (`.ltexture`) and `AtlasImporter`
-(`.latlas`), which the asset scripts have written already, and `DataImporter` (`.bin`, any bytes) are kept byte for byte.
+What a game reads itself in `GameMode.on_asset` (docs/game-look.md): `TextureImporter` (`.ltexture`), `AtlasImporter`
+(`.latlas`), `TilemapImporter` (`.ltilemap`) and `CharacterImporter` (`.lcharacter`), which the asset scripts have written
+already, and `DataImporter` (`.bin`, any bytes) are kept byte for byte; so is a converted sound (`SoundImporter`,
+`.lsound`), which the game plays like one imported from a WAV. The starter pack (assets/starter/) is these five kinds.
 `HdrImporter` (`.hdr`, a panorama brighter than white) makes an `.lenv` (game/env_map.mojo), with these settings:
 
     size = 512                  # texels across a face, a power of two 64 .. 1024; default: a quarter of the picture's width, at most 512
@@ -63,6 +65,8 @@ from game.env_map import MAX_ENV_SIZE, MIN_ENV_SIZE, RGB9E5_MAX, env_map
 from game.hdr_image import read_hdr
 from game.ltexture import parse_ltexture
 from game.sprite_atlas import parse_latlas
+from game.tilemap import check_ltilemap
+from app.assets import check_lcharacter
 
 comptime MAX_TRIANGLES = 50_000_000
 
@@ -825,6 +829,70 @@ struct AtlasImporter(Importer):
         return data.copy()
 
 
+struct TilemapImporter(Importer):
+    """A tilemap (`.ltilemap`, `scripts/assets/convert_tilemap.py`): read once, kept byte for byte."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "ltilemap"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a tilemap")
+        check_ltilemap(data)
+        return data.copy()
+
+
+struct CharacterImporter(Importer):
+    """A skinned mesh with its clips (`.lcharacter`, `scripts/assets/convert_glb.py`): checked once, kept byte for byte."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "lcharacter"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a character")
+        check_lcharacter(data)
+        return data.copy()
+
+
+struct SoundImporter(Importer):
+    """A converted sound (`.lsound`, 48000 Hz mono): checked once, kept byte for byte."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "lsound"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a converted sound")
+        check_lsound(data)
+        return data.copy()
+
+
+def check_lsound(data: List[UInt8]) raises:
+    """Raises unless it is an `.lsound` (magic, version, header length, JSON header, int16 frames) the mixer takes."""
+    if len(data) < 12 or data[0] != UInt8(76) or data[1] != UInt8(83) or data[2] != UInt8(78) or data[3] != UInt8(68):
+        raise Error("lsound: bad magic (want LSND)")
+    var start = 12 + _u32_at(data, 8)
+    if start > len(data):
+        raise Error("lsound: the header is longer than the file")
+    if _u32_at(data, 4) != 1:
+        raise Error("lsound: version " + String(_u32_at(data, 4)) + ", this reader knows 1")
+    var doc = json_parse(List[UInt8](data[12:start]))
+    if doc.int_of(0, "rate", 0) != 48000 or doc.int_of(0, "channels", 0) != 1:
+        raise Error("lsound: not 48000 Hz mono")
+    if start == len(data) or doc.int_of(0, "frames", 0) * 2 != len(data) - start:
+        raise Error("lsound: " + String(len(data) - start) + " bytes of samples, two for each of " + String(doc.int_of(0, "frames", 0)) + " frames")
+
+
 struct HdrImporter(Importer):
     """A photo of the surroundings (`.hdr`, twice as wide as high) to the sky, reflections and ambient light of an `.lenv`."""
 
@@ -877,7 +945,7 @@ struct DataImporter(Importer):
 
 
 comptime BuiltinImporters = ImporterRegistry[
-    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, HdrImporter, DataImporter
+    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
 ]
 """The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
 
@@ -905,6 +973,12 @@ def artifact_kind(path: String) -> String:
         return "ltexture"
     if p.endswith(".latlas"):
         return "latlas"
+    if p.endswith(".ltilemap"):
+        return "ltilemap"
+    if p.endswith(".lcharacter"):
+        return "lcharacter"
+    if p.endswith(".lsound"):
+        return "lsound"
     if p.endswith(".hdr"):
         return "lenv"
     return "bin"
