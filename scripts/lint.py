@@ -26,7 +26,7 @@ Each check prints its own findings under its line. The checks (ported from luden
   external-skills docs/external-skills.toml against the feature index of this tree, and its route cases (#257)
   third-party  shell/android/licenses/wgpu-native.txt is for the pinned wgpu-native (scripts/third_party.py)
   selftests    the selftests of code_rules, stale_refs, features, doc_links, external_skills, hooks, third_party,
-               play_policy, main_ci and merge_train
+               play_policy, main_ci, merge_notice and merge_train
 
 CI runs it in the `directory rules` job (.github/workflows/editor.yml), next to check-layout.
 """
@@ -90,7 +90,7 @@ def run_check(name: str) -> tuple[bool, str]:
         outs, ok = [], True
         for s in ("scripts/code_rules.py", "scripts/stale_refs.py", "scripts/features.py", "scripts/doc_links.py",
                   "scripts/external_skills.py", "scripts/hooks.py", "scripts/third_party.py", "scripts/play_policy.py",
-                  "scripts/main_ci.py", "scripts/merge_train.py"):
+                  "scripts/main_ci.py", "scripts/merge_notice.py", "scripts/merge_train.py"):
             good, out = run([PY, s, "--selftest"])
             ok = ok and good
             if not good:

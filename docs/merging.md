@@ -1,7 +1,20 @@
-# Merging many PRs in one evening
+# Merging many PRs together
 
-Several work threads open PRs against `main` during the day; they are merged together each evening. This page says
-how, and why not one by one.
+Several work threads open PRs against `main` at the same time; the ones that are ready are merged together. This page
+says when, how, and why not one by one.
+
+## When a train leaves
+
+Per repository, one hour after the last PR turned green: each PR whose checks pass inside that hour starts the hour
+again, and when an hour goes by without one, everything collected is merged as one train. No clock starts a train.
+
+The signal comes from GitHub, not from the PR's author: `.github/workflows/merge-notice.yml` runs
+`scripts/merge_notice.py` after every workflow run and comments on the repository's notice PR (branch
+`feature/merge-notices`, never merged) when a PR's checks have all passed, when the hour is over (naming the PRs that
+can leave), when a train's checks or main's runs of a commit have finished, and with the result of each nightly run.
+The session that merges is subscribed to those notice PRs. The hour runs as a waiting job that a newer green PR cancels
+and replaces. ludens-core, ludens-playground and ludens-wasm-rt call this repository's workflow, so the rule is in one
+place. A PR that waits for the user's decision stays out of a train even when it is green.
 
 ## Why not one by one
 
