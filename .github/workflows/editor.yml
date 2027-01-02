@@ -54,16 +54,19 @@ jobs:
           cache: true
           environments: wasm
       - name: Selftest, then the repo (the project's own environment)
+        if: ${{ !cancelled() }}
         run: |
           pixi run -e wasm check-layout --selftest
           pixi run -e wasm check-layout
       - name: Lint (ruff, shellcheck, stale names in comments and docs, Mojo code rules)
+        if: ${{ !cancelled() }}
         # `features --check-main` compares the generated files with origin/main; the default checkout has no
         # origin/main, and the fallback (compare with what the script writes) fails every PR that changes an input
         run: |
           git fetch -q --depth=1 origin main:refs/remotes/origin/main
           pixi run -e wasm lint
       - name: "Icons (#215): every size is what make_icons.py builds from assets/icon/icon.png"
+        if: ${{ !cancelled() }}
         run: |
           pixi run -e wasm python3 scripts/assets/make_icons.py --selftest
           pixi run -e wasm python3 scripts/assets/make_icons.py --check
@@ -80,6 +83,7 @@ jobs:
           cache: true
           environments: wasm
       - name: Command-layer test (GUI entry vs CLI entry give the same world hash)
+        if: ${{ !cancelled() }}
         run: pixi run -e wasm test-editor
 
   cli:
@@ -100,257 +104,258 @@ jobs:
           cache: true
           environments: wasm
       - name: ludens new / cmd / script / run across processes
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-cli
       - name: Every ludens subcommand answers --help and -h (#11)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-cli-help
       - name: Sessions - remote attach, cvar and reload at a tick boundary, watch (#13, #14)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-session
       - name: Pinned dependencies (build/deps)
+        if: ${{ !cancelled() }}
         run: bash scripts/deps.sh
       - name: Code hot swap - swap at tick 60 == switch at tick 60, failures keep the old module (#14)
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-hotswap
       - name: Game loop (#126) ticks, interpolation, pause, input edges; native == wasm64
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         run: pixi run -e wasm test-loop && pixi run -e wasm loop-same
       - name: World hand-over between two modules (native == wasm64 == across modules)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm xfer-same
       - name: Event sheet, native == wasm64
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm sheet-same
       - name: Editor commands (#11), GUI / CLI hash and float text round trip, native == wasm64
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm editor-same
       - name: ui/ layout and widgets, native == wasm64
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm ui-same
       - name: SDF font (#116), native == wasm64
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm font-same
       - name: Font importer self-test, asset hash and license
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-font
       - name: os_* imports through a wasm64 module, node
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-os
       - name: GameMode store, subscription, ad and Play Games requests (native, then wasm64 under node with the fake web services)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-services
       - name: Input profile, save seam and clipboard share one os_poll reader, node (#117)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-os-router
       - name: Device seams (haptics, motion, screen, pointer lock, camera, microphone), web backends over fake browser objects, node (#135)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-device
       - name: "Telemetry and crash reports (#147): queue, consent, batches; a wasm64 trap saved, mapped to its .mojo line and sent on the next launch, node"
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-telemetry
       - name: "Mods (#148): import list, traps and fuel, save and restore, node"
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-mods
       - name: "Live operations (#149): signed remote config, A/B buckets, content packs, run check; native and node"
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-live-ops
       - name: net_poll drops an oversized packet and delivers the next, node
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-net
       - name: ludens import / bake / pack / check on glTF, WAV, MP3 and FLAC assets, import settings (#12, #15)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-import
       - name: Draco, meshopt and quantized glTF against the official decoders' results, damaged files, characters (#312)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-gltf-codecs
       - name: "ludens build --target native: packed assets, 300 frames with node's hashes (#15)"
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         run: pixi run -e wasm test-build-native
       - name: "One game, every target (#15): the packed game in headless Chrome and Firefox, native and node, the same hash after 240 and 300 ticks and the same asset bytes"
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         timeout-minutes: 25
         run: pixi run -e wasm target-parity -- --require-firefox
       - name: "ludens build --target web twice, byte-identical manifests; new -> import -> build -> run with packed assets, debug and release sizes"
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-build
       - name: Demo game, scripted games natively
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         run: pixi run -e wasm test-game
       - name: Demo game, native == wasm64 through the app exports
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         run: pixi run -e wasm game-same
       - name: "In-game console, cheats, photo mode settings (#146): native, release build without the console, PNG writer"
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         run: pixi run -e wasm test-console
       - name: "In-game console (#146): wasm64 under node, replay, photo pause, release module"
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         run: pixi run -e wasm test-console-web
       - name: "Remote attach to a running game (#13): session lines through ludens relay over WebSocket == the local run"
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         run: pixi run -e wasm test-attach
       - name: "Editor module (#10) in headless Chrome: command lines through the console, the journal replayed by ludens-core script to the same hash"
-        if: matrix.group == '2'
+        if: ${{ !cancelled() && (matrix.group == '2') }}
         timeout-minutes: 20
         run: pixi run -e wasm editor-web-check
       - name: Editor module frames
-        if: matrix.group == '2' && always()
+        if: ${{ !cancelled() && (matrix.group == '2' && always()) }}
         uses: actions/upload-artifact@v4
         with:
           name: editor-frames
           path: build/shots/editor_*
           if-no-files-found: ignore
       - name: Data tables, live tuning, `ludens check` / `ludens tune` on tables
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-tables
       - name: "`ludens merge`, the key-wise merge driver (#125): rules, git merge of data tables (#119), 1e5 rows"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-merge
       - name: "Asset import rules and per-platform variants (#153): self-test"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-asset-rules
       - name: Particles (#121), simulation, budgets, LOD, packing, `particles` component
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-particles
       - name: Particles (#121), state and uploaded records, native == wasm64
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm particles-same
       - name: "2D sprites (#191): draw order, batching, flipbooks, snapping, atlas packer twice equal, reader"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-2d
       - name: "2D sprites (#191): draw order and records, native == wasm64"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm sprites-same
       - name: Automation hook under node, divergence trace, batch runner (#115)
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-automation
       - name: Input actions through the wasm64 app (axes, rebinding, saved profile), node (#117)
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-input
       - name: "Suspend and resume (#199, #126): autosave on suspend, load in a second instance, system preferences, the loop stops while hidden, node"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-suspend
       - name: "Display settings (#215): caps, profile rows, fps cap, node"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-display
       - name: "Rhythm clock (#217): beat events native == wasm64, node"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-rhythm
       - name: "Memory report (#219): pages, font and audio bytes, node; Aseprite import selftest"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-memory && pixi run -e wasm test-aseprite
       - name: "Accessibility (#118): settings, captions, shake, filters on the CPU, host wiring"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-access
       - name: "Voice-over (#166): viseme timing, subtitles in sync, text-only fallback reported"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-voice
       - name: "Staging cues (#165): cue order, waits, a skip at every tick ends at the played-through hash, with physics too; native == wasm64"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-staging && pixi run -e wasm staging-same
       - name: "Bug reports and playtests (#156): report replays to its hash, heatmaps from recorded sessions"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-bug-report
       - name: "Compliance checklists (#159): automatic items for web, Google Play, Steam"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm compliance
       - name: "Release tool (#160): versions, changelog, checks, store plans (self-test)"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm release-selftest
       - name: "Asset streaming (#154): order, budgets, eviction, a 4 096-tile flight; the web loader under node"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-streaming
       - name: "Localization (#158): PO tool selftest; demo strings translated, not stale, inside their boxes with the real font"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-loc
       - name: "Dialogue format (#161): parse, round trip, importers, recorded Ink / Yarn / Twine paths"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-dialogue
       - name: "Quests as text (#161): same as hand-built, round trip, errors by line, PO file"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-quest-text
       - name: "Rich text (#167): markup, variables, reveal timing, translation tag check, layout"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-rich-text
       - name: "Narrative (#163, #164, #168): quests, standing, barks; save, load and replay"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-narrative
       - name: "Difficulty and hints (#145): profiles, assists, replay, hints once, dialogue validator"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-assist
       - name: "Narrative coverage (#169): walk every dialogue file and quest, report per file"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-narrative-walk
       - name: "Storylets (#170): same seed same sequence, rules, weights, unmeetable preconditions"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-storylets
       - name: "Spawning (#144): generational handles, pool capacity, lifetimes, replay, cost at 10 000 a second"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-spawn
       - name: "Game feel (#143): hitstop and time scale keep the world hash, seeded shake, rumble patterns"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-feel
       - name: "Accessibility (#118): settings, profile file, captions, shake and volumes through the wasm64 app, node"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         timeout-minutes: 15  # node harnesses: a hang fails here, not at the job's limit (scripts/node_run.py)
         run: pixi run -e wasm test-access-app
       - name: Gamepad mapping, node
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-pad
       - name: Virtual pad kit, node
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-vpad
       - name: Asset loader and .lsound decoding, node
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-assets
       - name: TextureView reference counts for the web host (#139), node
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-view-refs
       - name: The page for a device that cannot run Ludens, node
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-unsupported
       - name: Asset converters and readers on synthetic inputs (#12)
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-asset-formats
       - name: "Starter asset pack (#155): rebuilt byte for byte, then read through app/assets.mojo"
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-starter-pack
       - name: "Animation retargeting (#151): bone map, A -> B -> A, foot contacts with IK"
-        if: matrix.group == '1'
+        if: ${{ !cancelled() && (matrix.group == '1') }}
         run: pixi run -e wasm test-retarget
       - name: "Audio mixer (#120): events, buses, ducking, music, positioned voices, LUFS"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-audio
       - name: "Music, streams, buses and reverb asked for by a game (#321)"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-sound-out
       - name: "Spatial audio (#137): occlusion behind a wall, reverb zones, decay, cost"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-spatial-audio
       - name: Audio mixer, native == wasm64 byte for byte (#120)
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm audio-same
       - name: "Streamed MP3 / FLAC (#142): decode against the source, streamed against whole, loops, mixer"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-stream-fixtures && pixi run -e wasm test-audio-stream
       - name: Streamed MP3 / FLAC, native == wasm64 byte for byte (#142)
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm audio-stream-same
       - name: Audio assets are what the generator makes, and carry their license (#120)
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-audio-assets
       - name: Audio mixer inside the app, under node (#120)
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm test-audio-app
       - name: "Audio mixing cost for N voices (#120, a report: CI timing has no threshold)"
-        if: matrix.group == '3'
+        if: ${{ !cancelled() && (matrix.group == '3') }}
         run: pixi run -e wasm audio-bench
 
   ui:
@@ -365,6 +370,8 @@ jobs:
           cache: true
           environments: wasm
       - name: Layout and focus tests, built without the engine on the include path
+        if: ${{ !cancelled() }}
         run: pixi run -e wasm test-ui
       - name: platform/ seams (Transport over memory, UDP and TCP on loopback; local identity, achievements, save, lobby; device seams in memory)
+        if: ${{ !cancelled() }}
         run: pixi run -e wasm test-transport
