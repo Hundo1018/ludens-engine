@@ -11,6 +11,7 @@
     ludens-core commands                  (the command names `cmd` and `script` accept, one per line)
     ludens-core registry                  (`<point> <name> <package>` for every registered command and graph type)
     ludens-core tables <schema> <table> [<schema> <table> ...]     validate data tables (#119); every error on stderr
+    ludens-core gltf-expand <in.glb> <out.glb>                     a Draco / meshopt compressed .glb as a plain one (#312)
     ludens-core tune   <schema> <table> <entry>.<field> <value> [...]   edit rows of a table in place, checked by the schema
     ludens-core import <out-dir> <root> <file> [...]   import asset files (paths relative to root) into out-dir (#12)
     ludens-core importers                 (the file extensions `import` accepts, one per line)
@@ -37,6 +38,7 @@ layer and `cmd` through the CLI entry, so a test can compare the two across proc
 
 Exit code: 0 ok, 1 error (message on stderr)."""
 from std.sys import argv, exit, stderr
+from editor.importer_gltf import read_glb, write_glb
 from editor.command import Standard, StandardGraphs
 from editor.checks import Severity, SceneIssue, error_count, scene_issues, table_views
 from editor.graph import graph_from_text, graph_to_text
@@ -62,7 +64,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.capture import CaptureReader, verify
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
-from editor.importers import AtlasImporter, BuiltinImporters, CaptureImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, TextureImporter, WavImporter, artifact_kind
+from editor.importers import AtlasImporter, BuiltinImporters, CaptureImporter, CharacterImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, HdrImporter, Mp3Importer, SoundImporter, TextureImporter, TilemapImporter, WavImporter, artifact_kind
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter, sim_preview
 from platform.png import encode_png
 from editor.cvar import CVarKind, CVarSet
@@ -224,7 +226,7 @@ def out_path(args: List[String], stop: Int, default: String) -> String:
 
 def words(line: String) -> List[String]:
     var out = List[String]()
-    var parts = line.split()
+    var parts = List(line.split())
     for i in range(len(parts)):
         out.append(String(parts[i]))
     return out^
@@ -283,7 +285,7 @@ def import_assets(args: List[String]) raises:
             pass
         sources.append(SourceFile(args[i], data^, settings^, List[String]()))
     var log = db.build[
-        GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, DataImporter
+        GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
     ](sources^)
     var failed = 0
     for path in log:
@@ -561,6 +563,11 @@ def run_command(args: List[String]) raises:
             raise Error("usage: sheet <file>")
         var sh = Sheet.parse(read_file(args[1]))
         print("sheet ok:", len(sh.events), "events")
+    elif sub == "gltf-expand":
+        # a compressed .glb as a plain one, for scripts/assets/convert_glb.py (#312)
+        if len(args) != 3:
+            raise Error("usage: gltf-expand <in.glb> <out.glb>")
+        write_bytes(args[2], write_glb(read_glb(read_bytes(args[1]))))
     elif sub == "tables":
         # data tables (#119): every error names the file, the line and the column
         if len(args) < 3 or len(args) % 2 != 1:
@@ -569,8 +576,8 @@ def run_command(args: List[String]) raises:
         var tables = List[Table]()
         for i in range(1, len(args), 2):
             var sch = schema_from_text(read_file(args[i]), args[i], errors)
-            var path_parts = args[i + 1].split("/")
-            var stem = String(String(path_parts[len(path_parts) - 1]).split(".")[0])
+            var path_parts = List(args[i + 1].split("/"))
+            var stem = String(List(String(path_parts[len(path_parts) - 1]).split("."))[0])
             if sch.table != stem and sch.table.byte_length() > 0:
                 errors.append(args[i] + ": the schema is for table `" + sch.table + "`, but it sits beside `" + args[i + 1] + "` (the file name is the table name)")
             tables.append(table_from_text(sch^, read_file(args[i + 1]), args[i + 1], errors))
@@ -682,7 +689,7 @@ def run_command(args: List[String]) raises:
         if len(args) < 3:
             raise Error("usage: script <scene> <file> [-o <out>]")
         var ed = load(args[1])
-        var lines = read_file(args[2]).split("\n")
+        var lines = List(read_file(args[2]).split("\n"))
         for i in range(len(lines)):
             var line = String(lines[i].strip())
             if line.byte_length() == 0 or line.startswith("#"):
@@ -699,7 +706,7 @@ def run_command(args: List[String]) raises:
         if len(args) != 3:
             raise Error("usage: session <scene> <file>")
         var s = Session(args[1])
-        var lines = read_file(args[2]).split("\n")
+        var lines = List(read_file(args[2]).split("\n"))
         for i in range(len(lines)):
             var line = String(lines[i].strip())
             if line.byte_length() == 0 or line.startswith("#"):

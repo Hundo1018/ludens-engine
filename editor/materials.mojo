@@ -220,7 +220,7 @@ def materials_from_text(text: String, bodies: List[Int64]) raises -> MaterialTab
     names the line (1-based)."""
     var t = MaterialTable()
     var pending = List[Tuple[String, String, Int]]()  # (name, bodies text, line): read after every material exists
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if not line.startswith(MATERIAL_PREFIX):

@@ -244,7 +244,7 @@ def main() raises:
         var n = TILE * TILE
         lines.append(String(sum[0] // n) + " " + String(sum[1] // n) + " " + String(sum[2] // n))
         if not record and t < len(want):
-            var b = want[t].split(" ")
+            var b = List(want[t].split(" "))
             for c in range(3):
                 worst = max(worst, abs(sum[c] // n - Int(String(b[c]))))
     if record:

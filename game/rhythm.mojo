@@ -170,7 +170,7 @@ struct RhythmOffsets(Copyable, ImplicitlyCopyable, Movable):
         var bad = 0
         for line in text.split("\n"):
             var ln = String(String(line).strip())
-            var p = ln.split(" ")
+            var p = List(ln.split(" "))
             if len(p) == 0 or String(p[0]) != "rhythm":
                 continue
             if len(p) != 3:
@@ -256,7 +256,7 @@ struct Chart(Copyable, Movable):
             var ln = String(line.strip())
             if ln == "":
                 continue
-            var p = ln.split(" ")
+            var p = List(ln.split(" "))
             var head = String(p[0])
             if not header:
                 if ln != "ludens-chart 1":

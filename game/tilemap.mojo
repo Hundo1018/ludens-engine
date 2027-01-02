@@ -380,12 +380,23 @@ def _name(b: List[UInt8], mut pos: Int) raises -> String:
 def parse_ltilemap(b: List[UInt8], layers: DrawLayers, ppu: Float64) raises -> TileMap:
     """The map in a `.ltilemap` v1 file. Each tile layer's sort layer is looked up by name in `layers`; origins are
     converted from tile pixels to world units with `ppu`."""
+    return _parse_ltilemap(b, layers, ppu, True)
+
+
+def check_ltilemap(b: List[UInt8]) raises:
+    """Raises unless the file reads; the names of its sort layers are the game's business (`ludens import` has no list)."""
+    _ = _parse_ltilemap(b, DrawLayers(), 1.0, False)
+
+
+def _parse_ltilemap(b: List[UInt8], layers: DrawLayers, ppu: Float64, know_layers: Bool) raises -> TileMap:
     if len(b) < 24 or b[0] != UInt8(76) or b[1] != UInt8(84) or b[2] != UInt8(77) or b[3] != UInt8(80):
         raise Error("ltilemap: bad magic (want LTMP)")
     if _u32(b, 4) != LTILEMAP_VERSION:
         raise Error("ltilemap: version " + String(_u32(b, 4)) + ", this reader knows 1")
     var nt = _u32(b, 8)
     var nl = _u32(b, 12)
+    if _u32(b, 16) == 0 or _u32(b, 20) == 0:
+        raise Error("ltilemap: tiles of " + String(_u32(b, 16)) + " x " + String(_u32(b, 20)) + " pixels")
     var ts = TileSet(_u32(b, 16), _u32(b, 20))
     var pos = 24
     for _ in range(nt):
@@ -406,7 +417,9 @@ def parse_ltilemap(b: List[UInt8], layers: DrawLayers, ppu: Float64) raises -> T
         var cols = _u32(b, pos + 12)
         var rows = _u32(b, pos + 16)
         pos += 20
-        var l = TileLayer(name^, cols, rows, layers.index(sort), order)
+        if cols == 0 or rows == 0 or cols > (len(b) - pos) // 4 // rows:
+            raise Error("ltilemap: layer '" + name + "' of " + String(cols) + " x " + String(rows) + " cells is empty or runs past the end of the file")
+        var l = TileLayer(name^, cols, rows, layers.index(sort) if know_layers else 0, order)
         l.origin_x = Float64(ox) / ppu
         l.origin_y = Float64(oy) / ppu
         for i in range(cols * rows):

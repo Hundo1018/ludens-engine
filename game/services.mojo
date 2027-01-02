@@ -151,7 +151,7 @@ struct ServiceResult(Copyable, Movable):
         """A KIND_LOCATION fix (all zero for anything else)."""
         if self.kind != KIND_LOCATION or self.status != 0:
             return Location(0, 0, 0, 0, 0)
-        var f = self.text().split("\t")
+        var f = List(self.text().split("\t"))
         if len(f) < 5:
             return Location(0, 0, 0, 0, 0)
         var t = Int64(0)
@@ -165,7 +165,7 @@ struct ServiceResult(Copyable, Movable):
         """The amount of a `reward` event, 0 otherwise."""
         if self.ad_event() != "reward":
             return 0
-        var parts = self.text().split("\t")
+        var parts = List(self.text().split("\t"))
         if len(parts) < 2:
             return 0
         try:

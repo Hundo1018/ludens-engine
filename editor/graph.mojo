@@ -226,7 +226,7 @@ def graph_to_text(g: Graph) -> String:
 
 
 def _split_port(t: String, line: Int) raises -> Tuple[Int, String]:
-    var parts = t.split(".")
+    var parts = List(t.split("."))
     if len(parts) != 2:
         raise Error("line " + String(line) + ": `" + t + "` must be <node>.<port>")
     try:
@@ -271,7 +271,7 @@ def graph_from_text(text: String) raises -> Graph:
             except e:
                 raise Error("line " + String(line_no) + ": " + String(e))
             for i in range(3, len(w)):
-                var kv = w[i].split("=")
+                var kv = List(w[i].split("="))
                 if len(kv) != 2:
                     raise Error("line " + String(line_no) + ": parameter `" + w[i] + "` must be key=value")
                 g.set_param(id, String(kv[0]), String(kv[1]))

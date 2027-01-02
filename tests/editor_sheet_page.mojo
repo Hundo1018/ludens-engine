@@ -102,7 +102,7 @@ def ids_module(mut c: Check):
         elif kind == 3:  # a rename, a body that got another place: some lines change, each still begins as it did
             for j in range(n):
                 said += 1
-                made.append((String(lines[j].split()[0]) + " x " + String(said)) if d.to(3) == 0 else lines[j])
+                made.append((String(List(lines[j].split())[0]) + " x " + String(said)) if d.to(3) == 0 else lines[j])
                 want.append(truth[j])
         elif kind == 4:  # a state and its transitions go
             for j in range(n):
