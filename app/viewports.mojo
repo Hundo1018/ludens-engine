@@ -137,11 +137,11 @@ struct SplitScreen(Movable):
             data[7 + 4 * i] = Float32(rects[i].h)
         device.queue_write_data(self.ubo, UInt64(0), data)
         var ge: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(80), None, None),
+            WGPUBindGroupEntry(None, 0, self.ubo.handle(), 0, UInt64(80), None, None),
         ]
         for b in range(MAX_VIEWS):  # a slot past the last view holds the first view's texture; the shader does not read it
             ref v = self.views[b if b < len(rects) else 0]
-            ge.append(WGPUBindGroupEntry(None, UInt32(1 + b), None, 0, UInt64(0), None, v.handle().raw))
+            ge.append(WGPUBindGroupEntry(None, UInt32(1 + b), None, 0, UInt64(0), None, v.handle()))
         self.group = device.create_bind_group(bgl, ge, "split_group")
         self.depth = device.create_texture(width, height, 1, WGPUTextureFormat.Depth32Float, WGPUTextureUsage.RENDER_ATTACHMENT, label="split_depth")
         self.depth_view = self.depth.create_view_default()
@@ -152,7 +152,7 @@ struct SplitScreen(Movable):
 
     def target(self, i: Int) -> WGPUTextureHandle:
         """The texture view i is drawn into (SceneRendererOf.draw's target)."""
-        return self.textures[i].handle().raw
+        return self.textures[i].handle()
 
     def width(self, i: Int) -> UInt32:
         return UInt32(self.rects[i].w)

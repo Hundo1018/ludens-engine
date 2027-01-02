@@ -125,8 +125,8 @@ def main() raises:
     var empty = DrawList()
     hud.set(empty, Float32(W), Float32(H))
     r.begin(view.copy())
-    r.draw(device, target.handle().raw, W, H, hud)
-    var base = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var base = read(device, cap, target.handle())
     var white = Color.rgb(1, 1, 1)
     var dark = Color(0.0, 0.0, 0.0, 1.0)
 
@@ -149,8 +149,8 @@ def main() raises:
         dl.text_styled(Rect(0, 0, 0, 0), TEXT, white, SIZE, st)
         hud.set(dl, Float32(W), Float32(H))
         r.begin(view.copy())
-        r.draw(device, target.handle().raw, W, H, hud)
-        var got = read(device, cap, target.handle().raw)
+        r.draw(device, target.handle(), W, H, hud)
+        var got = read(device, cap, target.handle())
         var model = List[Float32]()
         for i in range(Int(W) * Int(H)):
             for ch in range(3):

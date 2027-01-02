@@ -365,23 +365,23 @@ struct Ssao(Movable):
         if not on or not res.scene_depth_view:
             return
         if self.gen_key != res.gen:
-            var zv = res.scene_depth_view.value().handle().raw
-            var u = WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(SSAO_FLOATS * 4), None, None)
+            var zv = res.scene_depth_view.value().handle()
+            var u = WGPUBindGroupEntry(None, 0, self.ubo.handle(), 0, UInt64(SSAO_FLOATS * 4), None, None)
             self.gen_group = device.create_bind_group(self.gen_layout, [
                 u, WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, zv),
-                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle().raw),
+                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle()),
             ], "ssao_gen")
             self.blur_group_a = device.create_bind_group(self.blur_layout, [
                 u, WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, zv),
-                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle().raw),
-                WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, self.hist_a_view.handle().raw),
-                WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, self.hist_b_view.handle().raw),
+                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle()),
+                WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, self.hist_a_view.handle()),
+                WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, self.hist_b_view.handle()),
             ], "ssao_blur_a")
             self.blur_group_b = device.create_bind_group(self.blur_layout, [
                 u, WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, zv),
-                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle().raw),
-                WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, self.hist_b_view.handle().raw),
-                WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, self.hist_a_view.handle().raw),
+                WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, self.raw_view.handle()),
+                WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, self.hist_b_view.handle()),
+                WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, self.hist_a_view.handle()),
             ], "ssao_blur_b")
             self.gen_key = res.gen
             self.valid = False

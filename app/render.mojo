@@ -101,7 +101,7 @@ struct Renderer(Movable):
         var bytes = UInt64((1 + 3 * MAX_BODIES) * 16)
         self.buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="bodies")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "bodies_group")
         self.staging = List[Float32]()

@@ -43,7 +43,7 @@ def _v(x: Float64, y: Float64, z: Float64) -> Vec3:
 
 
 def read_back(device: Device, mut cap: FrameCapture, target: Texture, w: UInt32, h: UInt32) raises -> List[UInt8]:
-    var req = cap.capture(device, target.handle().raw)
+    var req = cap.capture(device, target.handle())
     req.wait()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(w))
@@ -77,7 +77,7 @@ def frame(
             tp.trails.trails[red].move_to(0.0, CUBE_X - 6.0 + 4.0 * u, 4.0, CUBE_Z - 7.0)  # nearer the camera
             tp.trails.trails[blue].move_to(0.0, CUBE_X - 4.0, 2.5 + 3.0 * u, CUBE_Z - 4.0)
     tier2_setup(r, device, terrain, decals, trails)
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     if extra == X_BUDGET0:
         print("decal budget 0: over budget", r.passes.second.second.first.decals.over_budget, "; triangles drawn", r.passes.second.second.first.triangles)
     return read_back(device, cap, target, W, H)
@@ -247,7 +247,7 @@ def main() raises:
             for step in range(4):
                 tier2_items(rs[step], cube_y)
                 var t0 = perf_counter_ns()
-                rs[step].draw(device, tgt.handle().raw, fw, fh, hd)
+                rs[step].draw(device, tgt.handle(), fw, fh, hd)
                 _ = read_back(device, cp, tgt, fw, fh)
                 times[step].append(Float64(perf_counter_ns() - t0) / 1e6)
         print("frame cost at", fw, "x", fh, "(draw + readback, median of 15 interleaved rounds, lavapipe):")

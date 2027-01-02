@@ -98,8 +98,8 @@ struct Rig(Movable):
     ) raises -> List[UInt8]:
         r.begin(view_at(self.w, self.h, eye_x))
         scene(r, which)
-        r.draw(device, self.target.handle().raw, self.w, self.h, self.hud)
-        return read(device, self.cap, self.target.handle().raw, self.w, self.h)
+        r.draw(device, self.target.handle(), self.w, self.h, self.hud)
+        return read(device, self.cap, self.target.handle(), self.w, self.h)
 
 
 comptime SCENE_EDGES = 0  # dark boxes with slanted edges against the sky
@@ -319,8 +319,8 @@ def once[P: RenderPass, F: PostEffect, A: AuxTarget](
     r.begin(view_for(rig.w, rig.h))
     scene(r, which)
     var t0 = perf_counter_ns()
-    r.draw(device, rig.target.handle().raw, rig.w, rig.h, rig.hud)
-    var req = rig.cap.capture(device, rig.target.handle().raw)
+    r.draw(device, rig.target.handle(), rig.w, rig.h, rig.hud)
+    var req = rig.cap.capture(device, rig.target.handle())
     req.wait()
     var t1 = perf_counter_ns()
     _ = req.take()

@@ -71,7 +71,7 @@ def frame(
             id = chain.pick(states[i], p, 1.0, v, Float64(h), 1.0)
         var c = 0.3 + 0.05 * Float64(i % 7)
         r.push(DrawItem(1, p, 0.0, 0.0, 0.0, 1.0, _v(1.0, 1.0, 1.0), _v(c, 0.5, 0.8 - c), id, -1, MAT_COLOR))
-    r.draw(device, target.handle().raw, w, h, hud)
+    r.draw(device, target.handle(), w, h, hud)
 
 
 def main() raises:
@@ -107,14 +107,14 @@ def main() raises:
     for use_lod in [False, True]:
         for _ in range(2):  # warm up (and the levels settle)
             frame(device, r, chain, states, use_lod, target, w, h, hud)
-            _ = read(device, cap, target.handle().raw, w, h)
+            _ = read(device, cap, target.handle(), w, h)
         tris.append(r.counts.triangles)
         var t = perf_counter_ns()
         for _ in range(5):
             frame(device, r, chain, states, use_lod, target, w, h, hud)
-            _ = read(device, cap, target.handle().raw, w, h)
+            _ = read(device, cap, target.handle(), w, h)
         times.append(Float64(perf_counter_ns() - t) / 5.0 / 1e6)
-        shots.append(read(device, cap, target.handle().raw, w, h))
+        shots.append(read(device, cap, target.handle(), w, h))
     var per_level = List[Int](length=chain.levels(), fill=0)
     for st in states:
         per_level[st.level] += 1
@@ -155,7 +155,7 @@ def main() raises:
             for _ in range(ROWS * COLS):
                 st2.append(LodState())
             frame(device, r, chain, st2, use_lod, small, sw, sh, shud)
-            var px = read(device, scap, small.handle().raw, sw, sh)
+            var px = read(device, scap, small.handle(), sw, sh)
             with open(dir + ("/lod_picked.rgba" if use_lod else "/lod_full.rgba"), "w") as f:
                 f.write_bytes(Span(px))
     s.finish()

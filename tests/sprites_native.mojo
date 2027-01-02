@@ -71,7 +71,7 @@ def atlas() -> SpriteAtlas:
 
 
 def read_back(device: Device, mut cap: FrameCapture, target: Texture) raises -> List[UInt8]:
-    var req = cap.capture(device, target.handle().raw)
+    var req = cap.capture(device, target.handle())
     req.wait()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
@@ -116,7 +116,7 @@ def frame(device: Device, mut cap: FrameCapture, target: Texture, hud: Hud, mut 
     r.passes.layers = layers.copy()
     r.passes.cam_x = cam_x
     r.begin(view())
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     return read_back(device, cap, target)
 
 

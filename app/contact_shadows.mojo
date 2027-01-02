@@ -221,10 +221,10 @@ struct ContactShadows(Movable):
         if not res.scene_depth_view or (self.gen == res.gen and self.ao_key == ao_key):
             return
         var g: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(CONTACT_FLOATS * 4), None, None),
-            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, res.scene_depth_view.value().handle().raw),
-            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, res.screen_mask_view.handle().raw),
-            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, ao.handle().raw),
+            WGPUBindGroupEntry(None, 0, self.ubo.handle(), 0, UInt64(CONTACT_FLOATS * 4), None, None),
+            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, res.scene_depth_view.value().handle()),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, res.screen_mask_view.handle()),
+            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, ao.handle()),
         ]
         self.group = device.create_bind_group(self.layout, g, "contact_shadows")
         self.gen = res.gen

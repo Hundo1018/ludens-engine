@@ -82,8 +82,8 @@ struct Rig(Movable):
         for it in items:
             self.r.push(it)
         var t0 = perf_counter_ns()
-        self.r.draw(self.device, self.target.handle().raw, self.w, self.h, self.hud)
-        var req = self.cap.capture(self.device, self.target.handle().raw)
+        self.r.draw(self.device, self.target.handle(), self.w, self.h, self.hud)
+        var req = self.cap.capture(self.device, self.target.handle())
         req.wait()
         var t1 = perf_counter_ns()
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))

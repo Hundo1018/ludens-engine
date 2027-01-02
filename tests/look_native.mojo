@@ -69,13 +69,13 @@ struct Rig(Movable):
         for it in m.scene():
             r.push(it)
         r.passes.swap_particles(look.particles)
-        r.draw(self.device, self.target.handle().raw, W, H, self.hud)
+        r.draw(self.device, self.target.handle(), W, H, self.hud)
         r.passes.swap_particles(look.particles)
         return self.read()
 
     def read(mut self) raises -> List[UInt8]:
         """The target's pixels, RGBA."""
-        var req = self.cap.capture(self.device, self.target.handle().raw)
+        var req = self.cap.capture(self.device, self.target.handle())
         req.wait()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(W))
@@ -153,8 +153,8 @@ def test_untouched(mut s: Suite, mut rig: Rig) raises:
     plain.begin(View(m.camera(), W / H))
     for it in m.scene():
         plain.push(it)
-    plain.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
-    var req = rig.cap.capture(rig.device, rig.target.handle().raw)
+    plain.draw(rig.device, rig.target.handle(), W, H, rig.hud)
+    var req = rig.cap.capture(rig.device, rig.target.handle())
     req.wait()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
@@ -311,7 +311,7 @@ def test_no_shadow_pass(mut s: Suite, mut rig: Rig) raises:
         on.apply(r, rig.device, look)
         for it in m.scene():
             r.push(it)
-        r.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
+        r.draw(rig.device, rig.target.handle(), W, H, rig.hud)
         out.append(rig.read())
         s.check(on.told == (k == 1), "it is said once" if k == 1 else "nothing to say")
     s.eqi(differ(out[0], out[1], 0), 0, "shadows asked for without a ShadowPass: the bytes of no shadows")

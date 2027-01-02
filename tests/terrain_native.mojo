@@ -65,7 +65,7 @@ def field(stitch_seed: Int = 3) raises -> TerrainField:
 
 
 def read_back(device: Device, mut cap: FrameCapture, target: Texture, w: UInt32 = W, h: UInt32 = H) raises -> List[UInt8]:
-    var req = cap.capture(device, target.handle().raw)
+    var req = cap.capture(device, target.handle())
     req.wait()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(w))
@@ -123,7 +123,7 @@ def frame(device: Device, mut cap: FrameCapture, target: Texture, hud: Hud, mode
         if mode == M_LEVEL3:
             r.passes.second.force_level = 3
     r.begin(v)
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     return read_back(device, cap, target)
 
 
@@ -281,7 +281,7 @@ def main() raises:
         for _ in range(5):
             r.begin(v)
             var t0 = perf_counter_ns()
-            r.draw(device, tgt.handle().raw, fw, fh, hd)
+            r.draw(device, tgt.handle(), fw, fh, hd)
             _ = read_back(device, cp, tgt, fw, fh)
             base.append(Float64(perf_counter_ns() - t0) / 1e6)
         var copy = TerrainField(big.h.copy(), n, n, 1.0, 0.0, 0.0, 64, 40.0)
@@ -295,7 +295,7 @@ def main() raises:
         for _ in range(5):
             r.begin(v)
             var t0 = perf_counter_ns()
-            r.draw(device, tgt.handle().raw, fw, fh, hd)
+            r.draw(device, tgt.handle(), fw, fh, hd)
             _ = read_back(device, cp, tgt, fw, fh)
             with_t.append(Float64(perf_counter_ns() - t0) / 1e6)
         ref tp = r.passes.second

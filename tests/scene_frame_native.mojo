@@ -85,14 +85,14 @@ def sun_light_vp() -> List[Float32]:
 
 
 def _keep(t: Texture):
-    """A last use: Mojo destroys a value after its last use, and `target.handle().raw` alone does not keep the texture
+    """A last use: Mojo destroys a value after its last use, and `target.handle()` alone does not keep the texture
     alive until the readback."""
     pass
 
 
 def _capture_hash(device: Device, mut cap: FrameCapture, target: Texture) raises -> UInt64:
     """FNV-1a of the target's pixels (960 x 540 RGBA8)."""
-    var req = cap.capture(device, target.handle().raw)
+    var req = cap.capture(device, target.handle())
     req.wait()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
@@ -107,7 +107,7 @@ def _capture_hash(device: Device, mut cap: FrameCapture, target: Texture) raises
 
 def _capture_pixels(device: Device, mut cap: FrameCapture, target: Texture) raises -> List[UInt8]:
     """The target's pixels, 960 x 540 RGBA8, tightly packed."""
-    var req = cap.capture(device, target.handle().raw)
+    var req = cap.capture(device, target.handle())
     req.wait()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
@@ -128,7 +128,7 @@ def _sphere_peak(
     r.begin(r.view.copy())
     # on the unit sphere mesh (1 across, so half 2 is radius 1): all three through the mesh pass and its atmosphere
     r.push(DrawItem(1, _v(0, 1.2, 4), 0.0, 0.0, 0.0, 1.0, _v(2, 2, 2), _v(0.6, 0.6, 0.6), r.sphere, -1, material, 1, roughness, metallic))
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     var px = _capture_pixels(device, cap, target)
     if dump.byte_length() > 0:
         with open(dump, "w") as f:
@@ -204,7 +204,7 @@ def _bar_heights[P: RenderPass](
     r.probe = 0
     r.begin(r.view.copy())
     r.push(DrawItem(0, _v(0, 1.2, 4), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(0.8, 0.6, 0.3), mesh, 0, 0, 1))
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     var px = _capture_pixels(device, cap, target)
     if dump.byte_length() > 0:
         with open(dump, "w") as f:
@@ -300,7 +300,7 @@ def _bar_masks[P: RenderPass](
         r.push(DrawItem(0, _v(0, -0.25, 0), 0.0, 0.0, 0.0, 1.0, _v(12, 0.25, 12), _v(0.85, 0.85, 0.85), r.cube, -1, 0, 1))
         if k > 0:
             r.push(DrawItem(0, _v(0, 1.2, 4), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(0.8, 0.6, 0.3), mesh, 0 if skinned else -1, 0, 1))
-        r.draw(device, target.handle().raw, W, H, hud)
+        r.draw(device, target.handle(), W, H, hud)
         frames.append(_capture_pixels(device, cap, target))
     if dump.byte_length() > 0:
         with open(dump, "w") as f:
@@ -377,7 +377,7 @@ def _one_cube_hash(
     r.begin(r.view.copy())
     var mesh = r.skin_ident if skinned else r.cube
     r.push(DrawItem(0, _v(0, 1.2, 3), 0.0, 0.25881905, 0.0, 0.96592583, _v(1, 1, 1), _v(0.9, 0.7, 0.5), mesh, 0 if skinned else -1, material, 1))
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     return _capture_hash(device, cap, target)
 
 
@@ -442,8 +442,8 @@ def main() raises:
             if it.mesh_id >= 0 and it.material != 3:
                 casters.append(it.copy())
         shadow.draw(device, casters, renderer.meshes, light, renderer.shadow_target(), renderer.skin_palette.copy())
-        renderer.draw(device, target.handle().raw, W, H, hud)
-        var req = cap.capture(device, target.handle().raw)
+        renderer.draw(device, target.handle(), W, H, hud)
+        var req = cap.capture(device, target.handle())
         req.wait()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         if k == 0:
@@ -482,17 +482,17 @@ def main() raises:
         if it.mesh_id >= 0 and it.material != 3:
             casters.append(it.copy())
     shadow.draw(device, casters, renderer.meshes, light, renderer.shadow_target(), renderer.skin_palette.copy())
-    renderer.draw(device, target.handle().raw, W, H, hud)
+    renderer.draw(device, target.handle(), W, H, hud)
     var h_separate = _capture_hash(device, cap, target)
     var inside = SceneRendererOf[Then[ShadowPass, DefaultPasses]](device, format, view)
     _options(device, inside, light, ao)
-    inside.draw(device, target.handle().raw, W, H, hud)
+    inside.draw(device, target.handle(), W, H, hud)
     var h_inside = _capture_hash(device, cap, target)
     inside.set_shadow(device, light, False)
     inside.begin(inside.view.copy())
     for it in scene():
         inside.push(it)
-    inside.draw(device, target.handle().raw, W, H, hud)
+    inside.draw(device, target.handle(), W, H, hud)
     var h_off = _capture_hash(device, cap, target)
     _keep(target)
     print("pass list: separate shadow pass", h_separate, "; shadow pass in the list", h_inside, "; in the list, shadow off", h_off)
@@ -569,7 +569,7 @@ def main() raises:
             var cs = List[DrawItem]()
             cs.append(DrawItem(0, _v(0, 1.2, 4), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(0.8, 0.6, 0.3), old_bar, 0, 0, 1))
             shadow.draw(device, cs, old.meshes, light, old.shadow_target(), old.skin_palette.copy())
-        old.draw(device, target.handle().raw, W, H, hud)
+        old.draw(device, target.handle(), W, H, hud)
         old_frames.append(_capture_pixels(device, cap, target))
     var old_shade = List[Bool]()
     for i in range(0, len(old_frames[0]), 4):
@@ -597,13 +597,13 @@ def main() raises:
 
     # point lights: a red one at the pillars' feet, then none again
     _options(device, renderer, light, ao)
-    renderer.draw(device, target.handle().raw, W, H, hud)
+    renderer.draw(device, target.handle(), W, H, hud)
     var dark = _capture_pixels(device, cap, target)
     var lamps = List[PointLight]()
     lamps.append(PointLight(_v(0, 0.6, 1.5), 4.0, _v(1, 0, 0), 2.0))
     renderer.set_lights(device, lamps)
     _options(device, renderer, light, ao)
-    renderer.draw(device, target.handle().raw, W, H, hud)
+    renderer.draw(device, target.handle(), W, H, hud)
     var lit = _capture_pixels(device, cap, target)
     var redder = 0
     var worst_loss = 0
@@ -614,7 +614,7 @@ def main() raises:
             worst_loss = max(worst_loss, Int(dark[i + c]) - Int(lit[i + c]))
     renderer.set_lights(device, List[PointLight]())
     _options(device, renderer, light, ao)
-    renderer.draw(device, target.handle().raw, W, H, hud)
+    renderer.draw(device, target.handle(), W, H, hud)
     var again = _capture_pixels(device, cap, target)
     var same = len(again) == len(dark)
     for i in range(min(len(again), len(dark))):

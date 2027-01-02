@@ -121,9 +121,9 @@ def main() raises:
         u.append(UInt32(0))
         device.queue_write_data(uni, UInt64(0), u)
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, UInt32(0), uni.handle().raw, UInt64(0), UInt64(16), None, None),
-            WGPUBindGroupEntry(None, UInt32(1), None, UInt64(0), UInt64(0), None, tex.view.handle().raw),
-            WGPUBindGroupEntry(None, UInt32(2), None, UInt64(0), UInt64(0), tex.test_sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, UInt32(0), uni.handle(), UInt64(0), UInt64(16), None, None),
+            WGPUBindGroupEntry(None, UInt32(1), None, UInt64(0), UInt64(0), None, tex.view.handle()),
+            WGPUBindGroupEntry(None, UInt32(2), None, UInt64(0), UInt64(0), tex.test_sampler.handle(), None),
         ]
         var bg = device.create_bind_group(bgl, bg_entries, "tex_group")
         var pass_view = target.create_view_default()
@@ -135,7 +135,7 @@ def main() raises:
         rpass^.end()
         device.queue_submit(enc^.finish("tex_cmd"))
 
-        var req = cap.capture(device, target.handle().raw)
+        var req = cap.capture(device, target.handle())
         req.wait()
         var ptr = req.take()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))

@@ -109,8 +109,8 @@ struct Rig(Movable):
     ) raises -> List[UInt8]:
         r.begin(view_for(self.w, self.h, pitch))
         scene(r, which)
-        r.draw(device, self.target.handle().raw, self.w, self.h, self.hud)
-        return read(device, self.cap, self.target.handle().raw, self.w, self.h)
+        r.draw(device, self.target.handle(), self.w, self.h, self.hud)
+        return read(device, self.cap, self.target.handle(), self.w, self.h)
 
 
 def px(p: List[UInt8], x: Int, y: Int, c: Int) -> Float64:

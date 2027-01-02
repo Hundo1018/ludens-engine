@@ -88,8 +88,8 @@ struct Rig(Movable):
         r.begin(v)
         if wall:
             r.push(DrawItem(0, _v(0.0, 100.0, -30.0), 0.0, 0.0, 0.0, 1.0, _v(20.0, 40.0, 1.0), _v(0.3, 0.2, 0.1), r.cube, -1, MAT_COLOR))
-        r.draw(device, self.target.handle().raw, self.w, self.h, self.hud)
-        return read(device, self.cap, self.target.handle().raw, self.w, self.h)
+        r.draw(device, self.target.handle(), self.w, self.h, self.hud)
+        return read(device, self.cap, self.target.handle(), self.w, self.h)
 
 
 def diff(a: List[UInt8], b: List[UInt8]) -> Int:

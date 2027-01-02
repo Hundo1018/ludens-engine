@@ -477,7 +477,7 @@ def _tex_entry(binding: UInt32, sample_type: UInt32) -> WGPUBindGroupLayoutEntry
 
 
 def _view_entry(binding: UInt32, v: TextureView) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, v.handle().raw)
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, v.handle())
 
 
 def _target_size(width: UInt32, height: UInt32, div: Int, ow: Int, oh: Int) -> Tuple[UInt32, UInt32]:
@@ -560,11 +560,11 @@ struct Stage[S: Style](PostEffect):
 
     def bind(mut self, device: Device, color_format: UInt32, width: UInt32, height: UInt32, inp: PostInputs) raises:
         var e: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(FRAME_BYTES), None, None),
+            WGPUBindGroupEntry(None, 0, self.ubo.handle(), 0, UInt64(FRAME_BYTES), None, None),
             _view_entry(1, inp.src),
             _view_entry(2, inp.scene),
             _view_entry(3, inp.depth),
-            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), self.sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), self.sampler.handle(), None),
             _view_entry(5, inp.src2),
             _view_entry(6, inp.aux),
             _view_entry(7, inp.prev),
@@ -971,12 +971,12 @@ def begin_load_pass(device: Device, enc: CommandEncoder, var view: TextureView, 
     for what is drawn on top of a finished frame, the HUD after the stages."""
     var color_att_p = raw_alloc[WGPURenderPassColorAttachment](1)
     color_att_p.unsafe_offset(0)[] = WGPURenderPassColorAttachment(
-        None, view.handle().raw, UInt32(0xFFFFFFFF), None, UInt32(1), UInt32(1),
+        None, view.handle(), UInt32(0xFFFFFFFF), None, UInt32(1), UInt32(1),
         WGPUColor(0.0, 0.0, 0.0, 1.0),
     )
     var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
     depth_att_p.unsafe_offset(0)[] = WGPURenderPassDepthStencilAttachment(
-        None, depth_view.handle().raw, UInt32(1), UInt32(1), Float32(1.0), UInt32(0),
+        None, depth_view.handle(), UInt32(1), UInt32(1), Float32(1.0), UInt32(0),
         UInt32(0), UInt32(0), UInt32(0), UInt32(0),
     )
     var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)
@@ -984,7 +984,7 @@ def begin_load_pass(device: Device, enc: CommandEncoder, var view: TextureView, 
         None, WGPUStringView.null_view(), UInt(1), color_att_p, depth_att_p, None,
         None,
     )
-    var result = device.lib()[].command_encoder_begin_render_pass(enc.handle().raw, rp_desc_p)
+    var result = device.lib()[].command_encoder_begin_render_pass(enc.handle(), rp_desc_p)
     color_att_p.unsafe_free()
     depth_att_p.unsafe_free()
     rp_desc_p.unsafe_free()

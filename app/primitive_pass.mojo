@@ -202,11 +202,11 @@ struct PrimitivePass(RenderPass):
         var bytes = UInt64((5 + 4 * caps.primitive_instances) * 16)
         self.buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="primitives")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
-            WGPUBindGroupEntry(None, 1, res.lights.handle().raw, 0, UInt64(LIGHTS_BYTES), None, None),
-            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, res.ies_view.handle().raw),
-            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, res.cookie_view.handle().raw),
-            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), res.light_sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 1, res.lights.handle(), 0, UInt64(LIGHTS_BYTES), None, None),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, res.ies_view.handle()),
+            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, res.cookie_view.handle()),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), res.light_sampler.handle(), None),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "primitives_group")
         self.staging = List[Float32]()
