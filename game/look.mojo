@@ -35,6 +35,7 @@ from app.lights import (
 )
 from app.photometry import Exposure, IesProfile, LightUnit, MAX_IES_PROFILES
 from game.env_map import EnvMap, env_levels
+from game.ktx2 import Ktx2, TextureFormat
 from game.particles import ParticleSystem
 from geometry.vec import Real, Vec3
 
@@ -194,13 +195,27 @@ struct PostLook(Copyable, ImplicitlyCopyable, Movable):
 
 struct TextureLayer(Copyable, Movable):
     var layer: Int
-    var levels: List[List[UInt8]]
+    var levels: List[List[UInt8]]  # RGBA8; empty when `packed` holds the picture
+    var packed: Optional[Ktx2]
     var rev: Int
 
     def __init__(out self, layer: Int, var levels: List[List[UInt8]], rev: Int):
         self.layer = layer
         self.levels = levels^
+        self.packed = None
         self.rev = rev
+
+    def __init__(out self, layer: Int, var packed: Ktx2, rev: Int):
+        self.layer = layer
+        self.levels = List[List[UInt8]]()
+        self.packed = packed^
+        self.rev = rev
+
+    def levels_as(self, format: TextureFormat) raises -> List[List[UInt8]]:
+        """The nine levels in the format the renderer's array has (`Look.texture_format`)."""
+        if self.packed:
+            return self.packed.value().levels_as(format)
+        return self.levels.copy()
 
 
 struct CookieLayer(Copyable, Movable):
@@ -529,12 +544,39 @@ struct Look(Movable):
             var s = 256 >> k
             if len(levels[k]) != s * s * 4:
                 raise Error("look: texture level " + String(k) + " has " + String(s * s * 4) + " bytes, got " + String(len(levels[k])))
-        var rev = self._next()
+        self._put_texture(TextureLayer(layer, levels^, self._next()))
+
+    def set_texture(mut self, layer: Int, var packed: Ktx2) raises:
+        """The same for a `.ktx2` file (game/ktx2.mojo parse_ktx2): 256 x 256 with all nine levels (`basisu -ktx2 -uastc -mipmap`).
+        While every texture of the look is one, they stay compressed on the GPU, in a quarter of the memory, where the device
+        can (ASTC, BC7 or ETC2, whichever it samples); beside an RGBA8 texture, or on a device that samples none, they become
+        RGBA8."""
+        if layer < 1 or layer >= LOOK_TEXTURE_LAYERS:
+            raise Error("look: a texture layer is 1 .. " + String(LOOK_TEXTURE_LAYERS - 1) + ", got " + String(layer))
+        if packed.width != 256 or packed.height != 256 or packed.level_count() != TEXTURE_LEVELS:
+            raise Error("look: a .ktx2 texture is 256 x 256 with nine levels (basisu -mipmap), got " + String(packed.width) + " x "
+                        + String(packed.height) + " with " + String(packed.level_count()))
+        self._put_texture(TextureLayer(layer, packed^, self._next()))
+
+    def _put_texture(mut self, var t: TextureLayer):
         for i in range(len(self.textures)):
-            if self.textures[i].layer == layer:
-                self.textures[i] = TextureLayer(layer, levels^, rev)
+            if self.textures[i].layer == t.layer:
+                self.textures[i] = t^
                 return
-        self.textures.append(TextureLayer(layer, levels^, rev))
+        self.textures.append(t^)
+
+    def texture_format(self, offers: TextureFormat) raises -> TextureFormat:
+        """What the renderer's texture array is made in on a device that samples `offers` compressed (`rgba8`: none)."""
+        var keep = offers != TextureFormat.rgba8 and len(self.textures) > 0
+        for t in self.textures:
+            keep = keep and Bool(t.packed) and t.packed.value().gives(offers)
+        if keep:
+            return offers
+        for t in self.textures:
+            if t.packed and not t.packed.value().converts():
+                raise Error("look: texture layer " + String(t.layer) + " holds " + t.packed.value().format.word()
+                            + " blocks, which this device or the other textures do not allow; a UASTC or ETC1S .ktx2 works everywhere")
+        return TextureFormat.rgba8
 
     def texture_layers(self) -> Int:
         """The layers the renderer needs: two of its own, or up to the highest one set."""

@@ -11,6 +11,7 @@ from app.render_res import RenderCaps
 from game.look import Cascades, ContactShadow, Look, PostLook
 from geometry.vec import Real, Vec3
 from game.camera_view import View
+from game.ktx2 import TextureFormat
 
 
 def look_caps(look: Look) -> RenderCaps:
@@ -19,10 +20,11 @@ def look_caps(look: Look) -> RenderCaps:
     return caps
 
 
-def look_fits[P: RenderPass, F: PostEffect, A: AuxTarget](r: SceneRendererOf[P, F, A], look: Look, held: LookApplied) -> Bool:
-    """False: the renderer was built with fewer texture layers or another sample count, or holds something the look no longer
-    has and that only a new renderer is without (a sky, a LUT). It must be built again."""
-    if r.samples != look.samples or Int(r.textures.layers) < look.texture_layers():
+def look_fits[P: RenderPass, F: PostEffect, A: AuxTarget](r: SceneRendererOf[P, F, A], look: Look, held: LookApplied, offers: TextureFormat = TextureFormat.rgba8) raises -> Bool:
+    """False: the renderer was built with fewer texture layers or another sample count or texture format (`offers`: the
+    compressed one the device samples), or holds something the look no longer has and that only a new renderer is without (a sky, a
+    LUT). It must be built again."""
+    if r.samples != look.samples or Int(r.textures.layers) < look.texture_layers() or r.textures.format != look.texture_format(offers):
         return False
     return not (
         (held.atmosphere and not look.atmosphere) or (held.environment and not look.environment) or (held.lut and look.lut_size == 0)
@@ -78,7 +80,7 @@ struct LookApplied(Movable):
         if look.rev > self.rev:
             for t in look.textures:
                 if t.rev > self.rev:
-                    r.textures.load_layer(device, UInt32(t.layer), t.levels)
+                    r.textures.load_layer(device, UInt32(t.layer), t.levels_as(r.textures.format))
                     self.uploads += 1
             for c in look.cookies:
                 if c.rev > self.rev:

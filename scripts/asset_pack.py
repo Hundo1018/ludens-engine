@@ -10,7 +10,7 @@ A project keeps its source assets in `assets/` (`assets = "..."` in ludens.toml)
 database, `editor/assets.mojo`) and one `<artifact sha256>.<kind>` file per artifact (`.lmesh` for glTF, `.lsound` for
 WAV, `.mp3` / `.flac` kept compressed, `.cap` physics captures checked and kept, simulation caches (`.ldpc` point caches
 kept, `.vdb` one float grid kept, `.abc` from any tool baked to world space; editor/importer_simcache.mojo), a game's
-`.ltexture`, `.latlas`, `.ltilemap`, `.lcharacter`, `.lsound` and `.bin` files kept, `.lenv` for a `.hdr` panorama; the importers are `editor/importers.mojo`). The import runs in the editor core,
+`.ltexture`, `.ktx2`, `.latlas`, `.ltilemap`, `.lcharacter`, `.lsound` and `.bin` files kept, `.lenv` for a `.hdr` panorama; the importers are `editor/importers.mojo`). The import runs in the editor core,
 through the importer registration point of #18, so the CLI and a future asset browser panel import the same way. An
 asset whose source and settings are unchanged is not imported again.
 
@@ -76,7 +76,7 @@ def kind_of(path: str) -> str:
         return "cap"
     if p.endswith(".hdr"):
         return "lenv"
-    if p.endswith((".ldpc", ".vdb", ".abc", ".ltexture", ".latlas", ".ltilemap", ".lcharacter", ".lsound")):
+    if p.endswith((".ldpc", ".vdb", ".abc", ".ltexture", ".ktx2", ".latlas", ".ltilemap", ".lcharacter", ".lsound")):
         return p.rsplit(".", 1)[1]
     return "bin"
 
