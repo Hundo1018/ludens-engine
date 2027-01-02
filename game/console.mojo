@@ -109,6 +109,18 @@ def split_words(line: String) -> List[String]:
     return out^
 
 
+def check_args(spec: CommandSpec, args: List[String]) raises:
+    """Raise with the reason when `args` do not fit `spec`: their number, or a cvar's value. A cvar needs its value here."""
+    if len(args) < (1 if spec.kind != SPEC_COMMAND else spec.min_args) or len(args) > spec.max_args:
+        raise Error(spec.name + ": usage `" + spec.name + (" " + spec.usage if spec.usage.byte_length() > 0 else String("")) + "`")
+    if spec.kind != SPEC_COMMAND:
+        var v = ConsoleLine(spec.name, args.copy(), 0, False).number(0)
+        if spec.kind == SPEC_CVAR_INT and Float64(Int(v)) != v:
+            raise Error(spec.name + ": `" + args[0] + "` is not a whole number")
+        if v < spec.lo or v > spec.hi:
+            raise Error(spec.name + ": " + args[0] + " is outside " + String(spec.lo) + " .. " + String(spec.hi))
+
+
 struct Console(Movable):
     var specs: List[CommandSpec]
     var open: Bool
@@ -187,16 +199,9 @@ struct Console(Movable):
                     out += (" " if out.byte_length() > 0 else "") + s.name + ("*" if s.cheat else "")
                 return out^
             ref spec = self.specs[i]
-            if len(args) < spec.min_args or len(args) > spec.max_args:
-                raise Error(name + ": usage `" + name + (" " + spec.usage if spec.usage.byte_length() > 0 else String("")) + "`")
-            if spec.kind != SPEC_COMMAND:
-                if len(args) == 0:
-                    return name + " = " + String(spec.value)
-                var v = ConsoleLine(name, args.copy(), frame, False).number(0)
-                if spec.kind == SPEC_CVAR_INT and Float64(Int(v)) != v:
-                    raise Error(name + ": `" + args[0] + "` is not a whole number")
-                if v < spec.lo or v > spec.hi:
-                    raise Error(name + ": " + args[0] + " is outside " + String(spec.lo) + " .. " + String(spec.hi))
+            if spec.kind != SPEC_COMMAND and len(args) == 0:
+                return name + " = " + String(spec.value)
+            check_args(spec, args)
             if len(self.log_lines) >= CONSOLE_LOG_LIMIT:
                 raise Error("console: the log is full (" + String(CONSOLE_LOG_LIMIT) + " lines)")
             var cl = ConsoleLine(name, args^, frame, spec.cheat)

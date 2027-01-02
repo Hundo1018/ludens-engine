@@ -27,6 +27,8 @@ MUTATIONS = [
     ("M10", STORE, "                done.extend(self._fail_pending_loads())", "                pass", "platform_save", "a load over max_payload waits for ever"),
     ("M11", STORE, "        ev.needs_migration = files[best].version < current", "        ev.needs_migration = False", "platform_save", "the migration need is not reported"),
     ("M12", DEMO, "        scratch.load(blob)  # raises on a damaged blob, before the running game is touched\n        _ = self.reset(seed, name)", "        _ = self.reset(seed, name)", "game_save", "a damaged world blob is found only after the game was reset"),
+    ("M13", STORE, "        ev.extra = files[best].extra.copy()", "        pass", "platform_save", "the host data beside the payload (the mods' variables) is not given back"),
+    ("M14", STORE, "    put_uint(out, UInt64(SAVE_FORMAT if len(extra) > 0 else 1), 2)", "    put_uint(out, UInt64(SAVE_FORMAT), 2)", "platform_save", "a save without host data is no longer written as format 1"),
     ("M7", DEMO, "        put_uint(out, UInt64(self.tick), 8)", "        put_uint(out, UInt64(0), 8)", "game_save", "the tick counter is not saved"),
     ("M8", DEMO, "        self.world.load(blob)\n", "", "game_save", "the world blob is not loaded"),
 ]

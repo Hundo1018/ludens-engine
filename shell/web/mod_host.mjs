@@ -16,9 +16,12 @@
 // from the module), so a mod cannot keep state the snapshot misses. What a mod asks of the game goes out as command
 // lines (`command`), which the page hands to the game's console seam (`GameMode.run_command`) at the next tick.
 //
-// Failure. A trap (an out-of-bounds access, unreachable, a stack overflow) or a call that runs past `fuel` imports
+// Failure. A trap (an out-of-bounds access, unreachable, a stack overflow), a call that runs past `fuel` imports, or one
+// that runs past `steps` of its own code (shell/web/mod_meter.mjs puts the count into the module when it is loaded)
 // disables that mod, drops everything it did during that call (variables and commands are committed only when the call
 // returns), and is reported through `onReport`. The engine and the other mods carry on.
+
+import { STEPS_EXPORT, meterModule } from "./mod_meter.mjs";
 
 export const MOD_API_VERSION = 1;
 
@@ -36,6 +39,10 @@ export const MOD_API = {
 const MAX_COMMAND_BYTES = 256;
 const MAX_COMMANDS_PER_TICK = 16;
 const MAX_VARS = 4096;
+export const DEFAULT_STEPS = 4000000;
+const MAX_LOG_BYTES = 1024;
+const MAX_LOGS_PER_TICK = 16;
+const MAX_WASM_BYTES = 8 << 20;
 
 function checkManifest(m) {
   if (!m || typeof m !== "object") return "mod.json: not an object";
@@ -91,10 +98,12 @@ export function importSignatures(bytes) {
   return out;
 }
 
-/** Check a manifest and a module's bytes; returns { mod } or { error }. The import list is checked before anything runs. */
-export function loadMod(manifest, wasmBytes) {
+/** Check a manifest and a module's bytes; returns { mod } or { error }. The import list is checked before anything runs.
+ *  `steps`: how much of its own code one call may run, in about bytes of code (shell/web/mod_meter.mjs). */
+export function loadMod(manifest, wasmBytes, { steps = DEFAULT_STEPS } = {}) {
   const bad = checkManifest(manifest);
   if (bad) return { error: bad };
+  if (wasmBytes.length > MAX_WASM_BYTES) return { error: `${manifest.name}: the module has ${wasmBytes.length} bytes, at most ${MAX_WASM_BYTES} are allowed` };
   let module;
   try {
     module = new WebAssembly.Module(wasmBytes);
@@ -113,7 +122,14 @@ export function loadMod(manifest, wasmBytes) {
   const exports = Object.fromEntries(WebAssembly.Module.exports(module).map((e) => [e.name, e.kind]));
   if (exports.on_tick !== "function") return { error: `${manifest.name}: exports no on_tick function` };
   if (WebAssembly.Module.imports(module).length !== importSignatures(wasmBytes).length) return { error: `${manifest.name}: import section not read whole` };
-  return { mod: { manifest, module, hasLoad: exports.on_load === "function" } };
+  if (STEPS_EXPORT in exports) return { error: `${manifest.name}: exports ${STEPS_EXPORT}, a name the host uses` };
+  let metered;
+  try {
+    metered = new WebAssembly.Module(meterModule(wasmBytes, steps));
+  } catch (e) {
+    return { error: `${manifest.name}: ${e.message}` };
+  }
+  return { mod: { manifest, module: metered, steps, hasLoad: exports.on_load === "function" } };
 }
 
 export class ModRuntime {
@@ -122,13 +138,27 @@ export class ModRuntime {
     this.onReport = onReport;
     this.fuel = fuel;
     this.reports = [];
+    this.changed = false; // a variable or a mod's state differs since the caller last set this to false
+    this.absent = []; // what a save held of mods that are not installed now: kept for the next save
   }
 
   add(loaded) {
     const m = { ...loaded, enabled: true, vars: new Map() };
     this.mods.push(m);
+    this.changed = true;
     if (m.hasLoad) this._call(m, "on_load", [], 0n, []);
     return m;
+  }
+
+  /** Every mod as it was when it was added: no variables, enabled, `on_load` run again. */
+  reset() {
+    this.absent = [];
+    this.changed = true;
+    for (const m of this.mods) {
+      m.enabled = true;
+      m.vars = new Map();
+      if (m.hasLoad) this._call(m, "on_load", [], 0n, []);
+    }
   }
 
   /** Run every enabled mod for this tick with the game's events ({kind, values: bigint[]}). Returns the command lines. */
@@ -143,6 +173,8 @@ export class ModRuntime {
     const cmds = [];
     let fuel = this.fuel;
     let memory = null;
+    let logs = 0;
+    let inst = null;
     const spend = () => {
       if (--fuel < 0) throw new Error("ran out of fuel (too many API calls in one tick)");
     };
@@ -152,7 +184,12 @@ export class ModRuntime {
     };
     const imports = {
       ludens: {
-        log: (ptr, len) => { spend(); console.log(`[mod ${m.manifest.name}] ${new TextDecoder().decode(bytes(ptr, len))}`); },
+        log: (ptr, len) => {
+          spend();
+          if (++logs > MAX_LOGS_PER_TICK) return;
+          len = Math.min(len, MAX_LOG_BYTES);
+          console.log(`[mod ${m.manifest.name}] ${new TextDecoder().decode(bytes(ptr, len))}`);
+        },
         get_var: (key) => { spend(); return staged.get(key) ?? 0n; },
         set_var: (key, value) => {
           spend();
@@ -171,16 +208,19 @@ export class ModRuntime {
       },
     };
     try {
-      const inst = new WebAssembly.Instance(m.module, imports); // a fresh instance: memory and globals from the module
+      inst = new WebAssembly.Instance(m.module, imports); // a fresh instance: memory and globals from the module
       memory = inst.exports.memory ?? new WebAssembly.Memory({ initial: 0 });
       inst.exports[fn](...args);
     } catch (e) {
       m.enabled = false;
-      const report = { mod: m.manifest.name, version: m.manifest.version, tick: Number(tick), call: fn, error: String(e.message ?? e) };
+      this.changed = true;
+      const report = { mod: m.manifest.name, version: m.manifest.version, tick: Number(tick), call: fn, error: inst && inst.exports[STEPS_EXPORT].value < 0
+        ? `ran past its step limit (${m.steps}): an endless loop, or too much work for one tick` : String(e.message ?? e) };
       this.reports.push(report);
       this.onReport(report);
       return;
     }
+    if (!this.changed) for (const [k, v] of staged) if (m.vars.get(k) !== v) { this.changed = true; break; }
     m.vars = staged;
     for (const c of cmds) out.push({ mod: m.manifest.name, line: c });
   }
@@ -190,17 +230,20 @@ export class ModRuntime {
     const parts = [];
     for (const m of this.mods) {
       const keys = [...m.vars.keys()].sort((a, b) => a - b);
-      parts.push({ name: m.manifest.name, enabled: m.enabled, vars: keys.map((k) => [k, m.vars.get(k).toString()]) });
+      parts.push({ name: m.manifest.name, version: m.manifest.version, enabled: m.enabled, vars: keys.map((k) => [k, m.vars.get(k).toString()]) });
     }
-    return new TextEncoder().encode(JSON.stringify(parts));
+    return new TextEncoder().encode(JSON.stringify([...parts, ...this.absent]));
   }
 
+  /** Put the mods where a snapshot had them. A mod it does not name starts over; one it had disabled stays so until the
+   *  mod's version changes; what it holds of a mod that is not installed goes into the next snapshot as it is. */
   restore(bytes) {
     const parts = JSON.parse(new TextDecoder().decode(bytes));
+    this.reset();
     for (const p of parts) {
       const m = this.mods.find((x) => x.manifest.name === p.name);
-      if (!m) continue; // a mod in the save that is not installed now: its state waits in the save
-      m.enabled = p.enabled;
+      if (!m) { this.absent.push(p); continue; }
+      m.enabled = p.enabled || p.version !== m.manifest.version;
       m.vars = new Map(p.vars.map(([k, v]) => [k, BigInt(v)]));
     }
   }

@@ -305,6 +305,9 @@ def cmd_build(a) -> int:
         if rc:
             return rc
         print(f"build: packed {len(index)} asset(s) of {project}")
+        if a.target == "web" and (project / "mods").is_dir():
+            import build_mod
+            print(f"build: {len(build_mod.pack(project / 'mods', out / 'mods'))} mod(s) of {project}")
         if a.offline:  # the worker's file list and version must cover the packed assets too
             sys.path.insert(0, str(ROOT / "scripts"))
             import offline_sw

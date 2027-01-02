@@ -561,6 +561,7 @@ def _keep_vars[M: GameMode](mut vars: List[ConsoleLine], game: M, lines: List[Co
     if len(lines) == 0:
         return
     var specs = game.console_commands()
+    specs.extend(game.mod_commands())
     for line in lines:
         for s in specs:
             if s.name == line.name and s.kind != SPEC_COMMAND and len(line.args) > 0:

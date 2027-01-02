@@ -14,6 +14,7 @@ from game.draw_item import DrawItem
 from game.lines import DebugWhat, LineList
 from game.lmesh import LMesh
 from game.look import Look
+from game.mod_host import ModEvent
 from game.scene2d import Scene2D
 from game.sound_out import SoundOut
 from game.sprite_atlas import SpriteAtlas
@@ -356,6 +357,16 @@ trait GameMode(Movable, Deinitable):
         place). Returns what the console prints; raises for a line the game refuses. A cvar arrives as its name and the
         new value, already checked against its type and bounds."""
         raise Error("this game has no console commands")
+
+    def mod_commands(self) -> List[CommandSpec]:
+        """The commands and cvars a player-made mod may use (docs/mods.md); `run_command` runs them, as it runs typed ones, in
+        release builds too. Name only what a mod may do: nothing else reaches the game from it. The default is none."""
+        return List[CommandSpec]()
+
+    def mod_events(mut self) -> List[ModEvent]:
+        """What happened since the last frame that mods may hear of (`ludens_event_*` in shell/web/mod_api.h); the host takes the
+        list after every frame, mods or not, so clear it here. The game numbers the kinds. The default is none."""
+        return List[ModEvent]()
 
     def cheated(self) -> Bool:
         """True once the run used a cheat (and for a game loaded from a save that did). The host then refuses

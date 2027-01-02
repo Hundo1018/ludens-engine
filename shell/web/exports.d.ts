@@ -121,6 +121,11 @@ export interface AppExports {
   app_telemetry(app: bigint, op: number): number;
   app_telemetry_info(app: bigint): number;
   app_console_replay(app: bigint, ptr: bigint, length: bigint): number;
+  app_mods_on(app: bigint): void;
+  app_mods_poll(app: bigint): number;
+  app_mods_command(app: bigint, ptr: bigint, length: bigint): number;
+  app_mods_put(app: bigint, ptr: bigint, length: bigint): number;
+  app_mods_state(app: bigint): number;
   app_cheated(app: bigint): number;
   app_photo(app: bigint, on: number): number;
   app_photo_set(app: bigint, which: number, value: number): number;
