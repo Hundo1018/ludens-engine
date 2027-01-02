@@ -71,13 +71,13 @@ struct RemoteConfig(Copyable, Movable):
             if case .some(eq) = line.find("="):
                 var key = String(String(line[byte=0:eq]).strip())
                 var value = String(String(line[byte = eq + 1 :]).strip())
-                var parts = key.split(".")
+                var parts = List(key.split("."))
                 if len(parts) != 3 or value.byte_length() == 0:
                     c.errors.append("config:" + String(n) + ": want `table.entry.field = value`, got `" + line + "`")
                     continue
                 c.overrides.append(Override(String(parts[0]), String(parts[1]), String(parts[2]), value, n))
                 continue
-            var words = line.split(" ")
+            var words = List(line.split(" "))
             var w = List[String]()
             for x in words:
                 if String(x).byte_length() > 0:

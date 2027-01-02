@@ -248,7 +248,7 @@ def turning(mut c: Check) raises:
     r.frames(20)
     var after = body_record(r.mode.ed.world, h).rot.rotate(Vec3(1.0, 0.0, 0.0, 0.0))
     c.ok(r.last().startswith("turn_selection y ") and r.lines() == n + 1, "the y ring: " + r.last())
-    var words = r.last().split(" ")
+    var words = List(r.last().split(" "))
     var deg = Float64(String(words[len(words) - 1]))
     c.ok(deg >= 85 and deg <= 105, "a quarter of the ring is a quarter turn: " + String(deg))
     c.ok(dot(before, after) < 0.35, "and the box did turn")

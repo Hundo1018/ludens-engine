@@ -129,7 +129,7 @@ def test_paths(mut c: Check) raises:
     var names = ["shop_ink.1", "shop_ink.2", "shop_ink.3", "shop_yarn.1", "shop_yarn.2", "shop_yarn.3", "gate_twee.1", "gate_twee.2", "gate_twee.3", "vault_twee.1", "vault_twee.2", "vault_twee.3", "vault_twee.4"]
     for n in names:
         var path = open("tests/data/dialogue/" + n + ".path", "r").read()
-        var stem = String(n.split(".")[0])
+        var stem = String(List(n.split("."))[0])
         var src = open("tests/data/dialogue/" + stem + ".ldlg", "r").read()
         var lines = List[String]()
         for l in path.split("\n"):

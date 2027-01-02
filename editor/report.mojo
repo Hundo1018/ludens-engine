@@ -102,7 +102,7 @@ def _put_lines(mut out: List[UInt8], ed: Editor):
     for t in ed.play_cells:
         if t.frame <= 0 or t.frame > ed.play_frame:
             continue
-        var next = t.sheet.split("\n")
+        var next = List(t.sheet.split("\n"))
         for i in range(min(len(now), len(next))):
             if now[i] == next[i]:
                 continue
@@ -169,8 +169,8 @@ def _cells(data: List[UInt8], mut at: Int, frames: Int, sheet: String) raises ->
 
 def _only_numbers(a: String, b: String) -> Bool:
     """Whether two sheet lines are the same words, but for numbers."""
-    var x = a.split()
-    var y = b.split()
+    var x = List(a.split())
+    var y = List(b.split())
     if len(x) != len(y):
         return False
     for i in range(len(x)):

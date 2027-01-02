@@ -407,7 +407,7 @@ def _rows(text: String, file: String, header: String, mut errors: List[String]) 
     """Split a file into rows `[line, key, value]` (as text). Checks the header and duplicate keys; comments and blank
     lines go. The header words after `header` are returned as the row `["0", "", "<rest>"]` first."""
     var out = List[List[String]]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     var seen = Dict[String, Int]()
     var have_header = False
     for i in range(len(lines)):
