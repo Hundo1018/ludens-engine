@@ -263,7 +263,7 @@ jobs:
         run: pixi run -e wasm release-selftest
       - name: "Asset streaming (#154): order, budgets, eviction, a 4 096-tile flight; the web loader under node"
         if: matrix.group == '3'
-        run: pixi run -e wasm test-streaming
+        run: pixi run -e wasm test-streaming && pixi run -e wasm test-asset-worker
       - name: "Localization (#158): PO tool selftest; demo strings translated, not stale, inside their boxes with the real font"
         if: matrix.group == '3'
         run: pixi run -e wasm test-loc

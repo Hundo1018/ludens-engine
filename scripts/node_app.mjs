@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export async function bootApp({ wasm, hostMjs, wgpuDir, maDir, storage, clipboard = null, device, sourceMap = null }) {
+export async function bootApp({ wasm, hostMjs, wgpuDir, maDir, storage, clipboard = null, device, sourceMap = null, pack = null }) {
   // No DOM and no WebGPU under node: a stand-in canvas so surface creation has something to bind.
   globalThis.document ??= { querySelector: () => ({ width: 640, height: 480, getContext: () => ({}) }) };
   const load = (p) => import(pathToFileURL(p));
@@ -28,7 +28,7 @@ export async function bootApp({ wasm, hostMjs, wgpuDir, maDir, storage, clipboar
   const wrt = new Runtime(json(`${wgpuDir}/web/webgpu_layout.json`), json(`${wgpuDir}/scripts/webgpu_enum_strings.json`));
   let os;
   const rt = await instantiate(readFileSync(wasm), {
-    libs: [() => ({ env: createImports(wrt) }), ma, net, (r) => (os = createOsImports(r, { clipboard, sourceMap, ...(storage ? { storage } : {}), ...(device ? { device } : {}) }))],
+    libs: [() => ({ env: createImports(wrt) }), ma, net, (r) => (os = createOsImports(r, { clipboard, sourceMap, ...(storage ? { storage } : {}), ...(device ? { device } : {}), ...(pack ? { pack } : {}) }))],
   });
   wrt.attach(rt);
   return { rt, wrt, os };

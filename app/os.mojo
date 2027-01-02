@@ -21,6 +21,11 @@ def os_file_read_request(id: Int32, path_ptr: UInt64, path_len: UInt64) -> Int32
     return external_call["os_file_read_request", Int32](id, path_ptr, path_len)
 
 
+def os_asset_request(id: Int32, name_ptr: UInt64, name_len: UInt64) -> Int32:
+    """Read a packed file (`<name>.<kind>` of assets/index.txt) in the background; the result is a kind 7 packet. -1: no such file."""
+    return external_call["os_asset_request", Int32](id, name_ptr, name_len)
+
+
 def os_dir_list_request(id: Int32, path_ptr: UInt64, path_len: UInt64) -> Int32:
     """The names in a directory of the app's storage ("" = its root); the result is a kind 3 packet."""
     return external_call["os_dir_list_request", Int32](id, path_ptr, path_len)

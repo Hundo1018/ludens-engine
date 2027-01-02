@@ -314,6 +314,10 @@ test-bug-report = "rm -rf build/playtest && mkdir -p build/playtest && python3 s
 test-bug-report-app = { cmd = "python3 scripts/test_bug_report_app.py", depends-on = ["build-wasm"] }
 test-bug-report-web = "python3 scripts/bug_report_web_check.py"
 test-streaming = "python3 scripts/test_native.py streaming && node --no-warnings tests/test_stream_host.mjs"
+# #154: the native shells' reader threads under the address, undefined-behaviour and thread sanitizers (gcc)
+test-asset-worker = "python3 scripts/test_asset_worker.py"
+# #154: the streaming example (app/shell_stream) drawn by the Linux shell and headless Chrome: load times, frame times, pictures
+stream-scene = "python3 scripts/stream_scene.py"
 # #118: the colour-blind stage, the flash limiter and the reduce-motion flag on lavapipe, pixel by pixel against the CPU model
 test-access-gpu = "python3 scripts/test_native.py access_native"
 # #198: HUD text on lavapipe (plain, outline, shadow, kerning and tabular digits) against the CPU model of ui/sdf_font.mojo, pixel by pixel

@@ -107,7 +107,7 @@ or commit them.
 | Debug tools: trace, physics overlay, capture and replay, sessions, attach to a game running in a browser, code hot swap | `docs/debug-tools.md` | `scripts/ludens.py` (`trace`, `overlay`, `serve`, `attach`, `relay`, `hotswap`), `shell/web/attach.mjs`, `scripts/attach_relay.py` |
 | Lines in the world with a width in pixels; seeing colliders, contacts, joints, rays, paths and light volumes in the running game | `docs/debug-tools.md` "Debug drawing in the game" | `GameMode.lines`, `game/lines.mojo` (`LineList`), `game/debug_draw.mojo` (`draw_world`), console `debug shapes` |
 | Frame budgets and profiling | `docs/frame-budgets.md` | `app/frame_stats.mojo` |
-| Streaming assets at run time: priorities, byte budgets, placeholders, memory cap | `docs/streaming.md` | `game/streaming.mojo` (`StreamSet`), `shell/web/stream_host.mjs` |
+| Streaming assets at run time: priorities, byte budgets, placeholders, memory cap | `docs/streaming.md` | `GameMode.on_listed` / `asset_requests` / `asset_result` (`game/asset_files.mojo`), `game/streaming.mojo` (`StreamSet.add_files`), `shell/web/stream_host.mjs`, `shell/native/asset_worker.h`; example `app/shell_stream/` |
 | Display settings: window mode, render scale, vsync, fps cap | `docs/display.md` | `game/display.mojo` (`DisplaySettings`, `FrameCap`), `app_display_set` |
 | App icons, start screen, Steam Deck text size check | `docs/display.md` | `scripts/assets/make_icons.py`, `ui/legibility.mojo` (`legibility`) |
 | Screen transitions: fade, cross-fade, wipe | `docs/transitions.md` | `game/transition.mojo`, `app/transition_post.mojo` (`TransitionPost`), `GameMode.transition` |

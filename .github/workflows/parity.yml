@@ -223,6 +223,9 @@ jobs:
       - name: "A game's look and sound (#321) through the whole shell: picture, photo mode, music, streams, headless Chrome"
         if: matrix.group == 'c'
         run: pixi run -e wasm test-look-web
+      - name: "Streaming while the game runs (#154): 4 096 tiles drawn in headless Chrome, late and missing files, the same game hash"
+        if: matrix.group == 'c'
+        run: pixi run -e wasm stream-scene --web --frames 300
 
       - name: window.game, ?seed / ?scene / ?manual in headless Chrome, hash equal to node (#115)
         if: matrix.group == 'b'
