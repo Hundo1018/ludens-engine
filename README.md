@@ -356,7 +356,8 @@ is back as it was. Redo gives the world hash of the step again.
 
 `ludens-core` is built for `--target-cpu x86-64` (`scripts/build_core.py` `REFERENCE_CPU`), the target the wasm64 module
 is built like: built for the host CPU, `rotate_body`'s normalization contracted to FMA and the page and the command line
-parted after that line (page `07023df15ea587bf`, native `020df19fc79faa0f`). With it, `ludens run 300` on the demo
+parted after that line (page `07023df15ea587bf`, native `020df19fc79faa0f`). Every native build now also passes
+`--fp-mode contract=off`, which stops that on any CPU. `ludens run 300` on the demo
 scene gives `742dd2f916bf0ed5` on any x86-64 machine (`tests/test_build.py`).
 
 Measured (2026-12-13): `tests/editor_journal.mojo` 38 checks (each of 7 steps undone and redone to its scene and world

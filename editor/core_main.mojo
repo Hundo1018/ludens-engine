@@ -76,13 +76,7 @@ from std.ffi import external_call
 
 
 def hex16(v: UInt64) -> String:
-    var digits = String("0123456789abcdef")
-    var out = String()
-    for i in range(16):
-        var shift = UInt64(60 - 4 * i)
-        var d = Int((v >> shift) & 15)
-        out += String(digits[byte=d : d + 1])
-    return out^
+    return hex(v, prefix="").ascii_rjust(16, "0")
 
 
 def read_file(path: String) raises -> String:

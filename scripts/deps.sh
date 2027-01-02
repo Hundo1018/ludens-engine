@@ -16,6 +16,3 @@ while read -r name path rev; do
   echo "$rev" > "$dst/.rev"
   echo "deps: $name @ $rev"
 done < deps.lock
-# wgpu-mojo's manifest may still list its own runtime shim, which duplicates ludens-wasm-rt's runtime and
-# breaks the combined link. Drop it from the exported copy. Remove once wgpu-mojo's manifest is clean.
-if grep -q 'wasm_rt\.c' build/deps/wgpu-mojo/wasm.toml; then sed -i '/^c_sources/d' build/deps/wgpu-mojo/wasm.toml; fi

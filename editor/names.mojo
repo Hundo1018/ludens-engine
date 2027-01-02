@@ -51,9 +51,6 @@ struct NameTable(Copyable, Movable, Equatable):
         self.names = Dict[Int64, String]()
         self.groups = Dict[Int64, String]()
 
-    def __eq__(self, other: Self) -> Bool:
-        return _same(self.names, other.names) and _same(self.groups, other.groups)
-
     def change(self, body: Int64, group: Bool, var after: String) -> NameChange:
         """What gives `body` the name (or the group) `after`."""
         var before = self.groups.get(body) if group else self.names.get(body)
@@ -101,15 +98,6 @@ struct NameTable(Copyable, Movable, Equatable):
                 out.append(SceneField(String(GROUP_PREFIX) + String(i), group.value()))
         return out^
 
-
-def _same(a: Dict[Int64, String], b: Dict[Int64, String]) -> Bool:
-    if len(a) != len(b):
-        return False
-    for e in a.items():
-        var o = b.get(e.key)
-        if not o or o.value() != e.value:
-            return False
-    return True
 
 
 def _put(mut d: Dict[Int64, String], body: Int64, var text: String):

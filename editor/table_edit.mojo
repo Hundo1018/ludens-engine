@@ -391,19 +391,10 @@ def slid_step(f: Field, num: Float64, up: Bool) -> String:
     return number_text(f, min(max(num + (step if up else -step), ends[0]), ends[1]))
 
 
-def _lower(s: String) -> String:
-    var b = s.as_bytes()
-    var out = List[UInt8]()
-    for i in range(len(b)):
-        var c = b[i]
-        out.append(c + 32 if c >= 65 and c <= 90 else c)
-    return String(unsafe_from_utf8=out)
-
-
 def table_order(view: TableView, query: String, field: Int, desc: Bool, bad_only: Bool) -> List[Int]:
     """The entries to list: those matching `query` (empty: all) and, with `bad_only`, having an error cell; sorted by
     `field` (-1: file order), stable."""
-    var q = _lower(String(query.strip()))
+    var q = String(query.strip()).lower()
     var nf = view.fields()
     var keep = List[Int]()
     for e in range(len(view.ids)):
@@ -415,52 +406,25 @@ def table_order(view: TableView, query: String, field: Int, desc: Bool, bad_only
             if not bad:
                 continue
         if q.byte_length() > 0:
-            var hit = q in _lower(view.ids[e])
+            var hit = q in view.ids[e].lower()
             for f in range(nf):
-                if not hit and q in _lower(view.cells[e * nf + f].text):
+                if not hit and q in view.cells[e * nf + f].text.lower():
                     hit = True
             if not hit:
                 continue
         keep.append(e)
     if field < 0 or field >= nf:
         return keep^
-    # merge sort: stable, n log n for 600 x 14 and for 100 000 rows
-    var a = keep^
-    var tmp = List[Int](length=len(a), fill=0)
-    var width = 1
-    while width < len(a):
-        var lo = 0
-        while lo < len(a):
-            var mid = min(lo + width, len(a))
-            var hi = min(lo + 2 * width, len(a))
-            var i = lo
-            var j = mid
-            var k = lo
-            while i < mid and j < hi:
-                if _before(view, a[j], a[i], field, desc):
-                    tmp[k] = a[j]
-                    j += 1
-                else:
-                    tmp[k] = a[i]
-                    i += 1
-                k += 1
-            while i < mid:
-                tmp[k] = a[i]
-                i += 1
-                k += 1
-            while j < hi:
-                tmp[k] = a[j]
-                j += 1
-                k += 1
-            lo += 2 * width
-        for x in range(len(a)):
-            a[x] = tmp[x]
-        width *= 2
-    return a^
+
+    def before(a: Int, b: Int) {imm} -> Bool:
+        return _before(view, a, b, field, desc)
+
+    sort[stable=True](keep, before)
+    return keep^
 
 
 def _before(view: TableView, x: Int, y: Int, f: Int, desc: Bool) -> Bool:
-    """Strictly before (ties: False, so the merge keeps file order). Cells without a number go last either way."""
+    """Strictly before (ties: False, so a stable sort keeps file order). Cells without a number go last either way."""
     var nf = view.fields()
     ref cx = view.cells[x * nf + f]
     ref cy = view.cells[y * nf + f]

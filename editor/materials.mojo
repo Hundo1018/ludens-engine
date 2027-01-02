@@ -96,12 +96,6 @@ struct MaterialDef(Copyable, Movable, Equatable):
     def default(name: String, kind: Int) -> Self:
         return Self(name, kind, 0.8, 0.8, 0.8, 0.5, 0.0, 1)
 
-    def __eq__(self, other: Self) -> Bool:
-        return (
-            self.name == other.name and self.kind == other.kind and self.r == other.r and self.g == other.g and self.b == other.b
-            and self.roughness == other.roughness and self.metallic == other.metallic and self.layer == other.layer
-        )
-
     def set(mut self, field: String, values: List[String]) raises:
         """Set one field from command words: `kind <k>`, `color <r> <g> <b>`, `roughness <x>`, `metallic <x>`, `layer <n>`."""
         var want = 3 if field == "color" else 1
@@ -139,18 +133,6 @@ struct MaterialTable(Copyable, Movable, Equatable):
     def __init__(out self):
         self.defs = List[MaterialDef]()
         self.uses = Dict[Int64, String]()
-
-    def __eq__(self, other: Self) -> Bool:
-        if len(self.defs) != len(other.defs) or len(self.uses) != len(other.uses):
-            return False
-        for i in range(len(self.defs)):
-            if not (self.defs[i] == other.defs[i]):
-                return False
-        for e in self.uses.items():
-            var o = other.uses.get(e.key)
-            if not o or o.value() != e.value:
-                return False
-        return True
 
     def find(self, name: String) -> Int:
         for i in range(len(self.defs)):

@@ -10,8 +10,8 @@ LUDENS_ENGINE is still read, as its old name. (LUDENS_CORE is something else: th
 
 `ludens-core` is built for `--target-cpu x86-64` (REFERENCE_CPU): no FMA, the target the wasm64 module is built like
 (ludens-wasm-rt, ludens-core's flag policy), so a scene edited and run by the command line ends on the same world hash
-as the editor module in a page (scripts/editor_web_check.py) on any machine. Built for the host CPU, a quaternion's
-normalization contracts to FMA and the hashes part after one `rotate_body`."""
+as the editor module in a page (scripts/editor_web_check.py) on any machine. Every build passes FP_MODE: without it a
+build for a host CPU with FMA merges a quaternion's normalization and the hashes part after one `rotate_body`."""
 import os
 import subprocess
 import sys
@@ -46,6 +46,8 @@ def native_sources(entry: str, engine: bool = True) -> list:
 
 
 REFERENCE_CPU = "x86-64"
+# No implicit fused multiply-add: a build gives the same bits whatever CPU it is for (ludens-core ROADMAP 17.96).
+FP_MODE = ["--fp-mode", "contract=off"]
 
 
 def build_native(entry: str, out: Path, *, asserts: bool = False, force: bool = False, engine: bool = True, defines: tuple = (),
@@ -61,12 +63,12 @@ def build_native(entry: str, out: Path, *, asserts: bool = False, force: bool = 
         includes = ["-I", str(engine_dir()), "-I", str(ROOT / "build/deps/wgpu-mojo"), "-I", "app", "-I", "."]
     sources = native_sources(entry, engine)
     flags = out.with_name(out.name + ".flags")  # a binary built with other flags is built again
-    want = " ".join(["cpu=" + (cpu or "host"), *defines, "asserts" if asserts else ""]).strip()
+    want = " ".join(["cpu=" + (cpu or "host"), *FP_MODE, *defines, "asserts" if asserts else ""]).strip()
     if not force and out.exists() and out.stat().st_mtime >= newest(sources) and flags.exists() and flags.read_text() == want:
         return out
     out.parent.mkdir(exist_ok=True)
     mojo = Path(os.environ["CONDA_PREFIX"]) / "bin/mojo"
-    cmd = [str(mojo), "build", *(["--target-cpu", cpu] if cpu else []), *(["-D", "ASSERT=all"] if asserts else []),
+    cmd = [str(mojo), "build", *(["--target-cpu", cpu] if cpu else []), *FP_MODE, *(["-D", "ASSERT=all"] if asserts else []),
            *[x for d in defines for x in ("-D", d)], *includes, entry, "-o", str(out)]
     proc = subprocess.run(cmd, cwd=ROOT, env=native_libs.native_env(), capture_output=True, text=True, check=False)
     if proc.returncode:
