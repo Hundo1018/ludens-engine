@@ -1,6 +1,7 @@
 """The native archives the shell's [native] section links (see wasm.toml): musl sinf/cosf and miniaudio's shim."""
 import os
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -52,6 +53,30 @@ def build_shim() -> None:
     if not archive.exists() or archive.stat().st_mtime < max(o.stat().st_mtime for o in objs):
         archive.unlink(missing_ok=True)
         subprocess.run(["ar", "rcs", str(archive), *map(str, objs)], check=True, env=native_env())
+
+
+FBX = ROOT / "third_party/fbx"
+FBX_LIB = ROOT / "build/libfbx.a"
+
+
+def build_fbx() -> Path:
+    """build/libfbx.a: the FBX reader of the importers (editor/importer_fbx.mojo), from the sources of third_party/fbx/wasm.toml.
+    Linked by every native build of this repo's code; a program that imports no importer takes nothing from it."""
+    sources = [*sorted(FBX.glob("*.c")), FBX / "ufbx/ufbx.c"]
+    newest = max(p.stat().st_mtime for p in [*sources, *FBX.rglob("*.h"), Path(__file__)])
+    if FBX_LIB.exists() and FBX_LIB.stat().st_mtime >= newest:
+        return FBX_LIB
+    FBX_LIB.parent.mkdir(exist_ok=True)
+    flags = ["-O2", "-fPIC", "-ffp-contract=off", '-DUFBX_CONFIG_HEADER="fbx_config.h"', f"-I{FBX}", f"-I{FBX / 'ufbx'}"]
+    with tempfile.TemporaryDirectory(dir=FBX_LIB.parent) as d:
+        objs = [Path(d) / (p.stem + ".o") for p in sources]
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(lambda job: subprocess.run(["cc", *flags, "-c", str(job[0]), "-o", str(job[1])], check=True, env=native_env()),
+                          zip(sources, objs, strict=True)))
+        made = Path(d) / FBX_LIB.name
+        subprocess.run(["ar", "rcs", str(made), *map(str, objs)], check=True, env=native_env())
+        made.replace(FBX_LIB)  # whole or not at all: two builds may run at once
+    return FBX_LIB
 
 
 def build_all() -> None:

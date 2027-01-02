@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Convert a skinned glTF 2.0 binary (.glb) into the engine's flat character format (.lcharacter; read by app/assets.mojo).
+"""Convert a skinned glTF 2.0 binary (.glb) or FBX (.fbx) into the engine's flat character format (.lcharacter; read by app/assets.mojo).
 
 Usage:
-  python3 scripts/assets/convert_glb.py <in.glb> <out.lcharacter> [--fps 30]
+  python3 scripts/assets/convert_glb.py <in.glb|in.fbx> <out.lcharacter> [--fps 30]
   python3 scripts/assets/convert_glb.py --selftest <in.glb>
 
 Reads only what the game needs: the first mesh's POSITION, NORMAL, TEXCOORD_0, JOINTS_0, WEIGHTS_0 and indices
 (all primitives of that mesh are concatenated), the skin's joint list and inverse bind matrices, and every animation
 sampled at a fixed rate (linear for translation and scale, normalised linear for rotation). Stdlib only.
 
-A file compressed with Draco or meshopt (KHR_draco_mesh_compression, EXT_ / KHR_meshopt_compression) is expanded first by
+An .fbx, and a file compressed with Draco or meshopt (KHR_draco_mesh_compression, EXT_ / KHR_meshopt_compression) is turned into a plain .glb first by
 `ludens-core gltf-expand` (editor/importer_gltf.mojo; scripts/build_core.py builds it when it is missing). Whole-number
 vertices (KHR_mesh_quantization, what gltfpack writes) come out in the units of the skeleton: their scale is moved from the
 inverse bind matrices, and for uv from the material's KHR_texture_transform, into the numbers.
@@ -44,10 +44,11 @@ NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read_glb(path: pathlib.Path):
-    """(JSON document, binary chunk) of a .glb, without its geometry compression."""
-    gltf, binchunk = _chunks(path, path.read_bytes())
-    if COMPRESSED.isdisjoint(gltf.get("extensionsUsed", [])):
-        return gltf, binchunk
+    """(JSON document, binary chunk) of a .glb without its geometry compression, or of an .fbx as the same kind of document."""
+    if path.suffix.lower() != ".fbx":
+        gltf, binchunk = _chunks(path, path.read_bytes())
+        if COMPRESSED.isdisjoint(gltf.get("extensionsUsed", [])):
+            return gltf, binchunk
     sys.path.insert(0, str(ROOT / "scripts"))
     import build_core
     with tempfile.TemporaryDirectory() as d:
@@ -168,8 +169,14 @@ def _interp(times, vals, ncomp, t, interp):
 
 
 def convert(src: pathlib.Path, fps: int):
-    gltf, binchunk = read_glb(src)
+    return convert_doc(*read_glb(src), fps)
+
+
+def convert_doc(gltf: dict, binchunk: bytes, fps: int):
+    """The character of a document: the first mesh, or in a file whose first mesh has no joints the first one a skin moves."""
     mesh = gltf["meshes"][0]
+    if "JOINTS_0" not in mesh["primitives"][0]["attributes"]:
+        mesh = next((gltf["meshes"][n["mesh"]] for n in gltf["nodes"] if "mesh" in n and "skin" in n), mesh)
     rows = {"positions": [], "normals": [], "uv": [], "joints": [], "weights": [], "indices": []}
     base = 0
     for prim in mesh["primitives"]:

@@ -288,6 +288,12 @@ target-parity = "python3 scripts/target_parity.py"
 test-import = "python3 tests/test_import.py"
 # #312: compressed glTF against the official decoders' results, damaged files, whole-number meshes, characters
 test-gltf-codecs = "python3 tests/test_gltf_codecs.py"
+# #153: .fbx against the .glb of the same Blender scene, hand-written transforms, text form, damaged files, sanitizers
+test-fbx = "python3 tests/test_fbx.py"
+fbx-same = "python3 scripts/fbx_same.py"
+# #153: the Blender add-on as a .zip to install, and its test (needs `--blender <python with bpy>`)
+build-blender-addon = "python3 scripts/blender/build_addon.py"
+test-blender-export = "python3 tests/test_blender_export.py"
 import-bench = "python3 scripts/import_bench.py"
 # #115 (E21): window.game under node, divergence trace, `ludens sim` batch runner (docs/automation.md); builds build/app.wasm first.
 test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["build-wasm"] }

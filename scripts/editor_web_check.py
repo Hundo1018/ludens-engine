@@ -52,7 +52,8 @@ def replay(journal: Path, scene_file: Path | None = None) -> tuple[str, str]:
         else:
             shutil.copyfile(scene_file, scene)
         (Path(d) / "assets").mkdir()
-        shutil.copyfile(HERO, Path(d) / "assets/hero.glb")  # the file the page picked (`asset_import` reads it from here)
+        shutil.copyfile(HERO, Path(d) / "assets/hero.glb")  # the files the page picked (`asset_import` reads them from here)
+        shutil.copyfile(MODEL_FBX, Path(d) / "assets/model.fbx")
         (Path(d) / "data").mkdir()
         for name in ("weapons.table", "weapons.schema"):  # the data table pair the page picked (`table_open`)
             picked = journal.parent / f"{journal.name.removesuffix('_journal.txt')}_{name}"
@@ -67,20 +68,21 @@ def replay(journal: Path, scene_file: Path | None = None) -> tuple[str, str]:
 
 
 TOUCH_SCRIPT = ROOT / "tests/data/touch/editor_gestures.txt"
+MODEL_FBX = ROOT / "tests/data/fbx/tri_cm.fbx"  # and this one as assets/model.fbx (#153)
 HERO = ROOT / "assets/starter/src/humanoid.glb"  # scripts/editor_web_check.mjs picks it as assets/hero.glb
 
 
-def cli_artifact(settings: str) -> str:
-    """The artifact SHA-256 `ludens-core import` writes for HERO as assets/hero.glb with this .import text."""
+def cli_artifact(settings: str, source: Path = HERO, name: str = "hero.glb") -> str:
+    """The artifact SHA-256 `ludens-core import` writes for `source` as assets/<name> with this .import text."""
     core = build_core.core()
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "assets").mkdir()
-        shutil.copyfile(HERO, Path(d) / "assets/hero.glb")
+        shutil.copyfile(source, Path(d) / "assets" / name)
         if settings:
-            (Path(d) / "assets/hero.glb.import").write_text(settings)
+            (Path(d) / f"assets/{name}.import").write_text(settings)
         out = Path(d) / "out"
         out.mkdir()
-        r = subprocess.run([str(core), "import", str(out), d, "assets/hero.glb"], capture_output=True, text=True, check=False)
+        r = subprocess.run([str(core), "import", str(out), d, f"assets/{name}"], capture_output=True, text=True, check=False)
         if r.returncode:
             sys.exit(f"editor_web_check: ludens-core import failed: {r.stderr.strip()}")
         return (out / "assets.manifest").read_text().split()[2]
@@ -152,7 +154,10 @@ def main(argv: list[str]) -> int:
     same_assets = pa["imported"]["artifact"] == cli0 and pa["tuned"]["artifact"] == cli1
     print(f"editor_web_check: hero.glb imported in the page {pa['imported']['artifact'][:16]}, by ludens-core import {cli0[:16]}; "
           f"with simplify_tris = 90 {pa['tuned']['artifact'][:16]} and {cli1[:16]}: {'same' if same_assets else 'DIFFERENT'}")
-    return 0 if same and same_text and same_touch and same_assets else 1
+    fbx = cli_artifact("", MODEL_FBX, "model.fbx")
+    same_fbx = pa["fbx"]["artifact"] == fbx
+    print(f"editor_web_check: model.fbx imported in the page {pa['fbx']['artifact'][:16]}, by ludens-core import {fbx[:16]}: {'same' if same_fbx else 'DIFFERENT'}")
+    return 0 if same and same_text and same_touch and same_assets and same_fbx else 1
 
 
 if __name__ == "__main__":

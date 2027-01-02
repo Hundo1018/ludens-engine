@@ -11,7 +11,7 @@ An extension in `extensionsRequired` that this reader does not know is an error 
 textures and lights are let through, since only the geometry is read.
 
 `gltf_meshes` concatenates every triangle primitive of every mesh. Float positions stay in the mesh's own coordinates
-(node transforms are not applied). Whole-number positions (`KHR_mesh_quantization`, what gltfpack writes) have their
+(node transforms are not applied) unless the caller asks for `place`. Whole-number positions (`KHR_mesh_quantization`, what gltfpack writes) have their
 scale in the nodes, so those meshes are placed by them: one copy for each node that shows the mesh, in the coordinates of
 the scene; a skinned one is placed by its joints at rest.
 
@@ -185,12 +185,12 @@ def _uri_bytes(uri: String, i: Int) raises -> List[UInt8]:
     return base64_decode(String(uri[byte = comma + 1 :]))
 
 
-def parse_glb(data: List[UInt8]) raises -> MeshData:
-    return gltf_meshes(read_glb(data))
+def parse_glb(data: List[UInt8], place: Bool = False) raises -> MeshData:
+    return gltf_meshes(read_glb(data), place)
 
 
-def parse_gltf(data: List[UInt8]) raises -> MeshData:
-    return gltf_meshes(read_gltf(data))
+def parse_gltf(data: List[UInt8], place: Bool = False) raises -> MeshData:
+    return gltf_meshes(read_gltf(data), place)
 
 
 def write_glb(f: GltfFile) raises -> List[UInt8]:
@@ -683,9 +683,9 @@ def _place_by_joints(f: GltfFile, world: List[_Matrix], skin_i: Int, attrs: Int,
         _place(m, one, up, md)
 
 
-def gltf_meshes(f: GltfFile) raises -> MeshData:
+def gltf_meshes(f: GltfFile, place: Bool = False) raises -> MeshData:
     """Every triangle primitive (mode 4, or no mode) of every mesh, concatenated. Normals are kept only when every
-    primitive has them."""
+    primitive has them. `place`: float positions too are moved by the nodes that show the mesh, one copy for each."""
     ref doc = f.doc
     var md = MeshData(List[Float32](), List[Float32](), List[Int]())
     var all_normals = True
@@ -713,7 +713,7 @@ def gltf_meshes(f: GltfFile) raises -> MeshData:
                     raise Error("mesh " + String(m) + " primitive " + String(p) + " has more or fewer normals than vertices")
             else:
                 all_normals = False
-            if doc.int_of(doc.at(doc.get(0, "accessors"), pos_i), "componentType", 0) == 5126:
+            if doc.int_of(doc.at(doc.get(0, "accessors"), pos_i), "componentType", 0) == 5126 and not place:
                 var base = len(md.pos) // 3
                 md.pos.extend(pos^)
                 if len(nrm) > 0 and doc.int_of(doc.at(doc.get(0, "accessors"), nrm_i), "componentType", 0) != 5126:
@@ -723,7 +723,7 @@ def gltf_meshes(f: GltfFile) raises -> MeshData:
                     md.nrm.extend(nrm^)
                 _triangles(f, prim, m, p, base, n, False, md)
                 continue
-            # whole-number positions: one copy for each node that shows the mesh
+            # one copy for each node that shows the mesh
             if len(world) == 0:
                 world = _world_matrices(doc)
             var shown = 0

@@ -63,7 +63,7 @@ ASSET_FIELDS = ("built", "what", "source", "license", "copyright", "license_file
 # entries without it as not recorded.
 GENERATED = ("none", "pre", "live")
 ASSET_EXT = {".lfont", ".lsound", ".music", ".ltexture", ".ktx2", ".latlas", ".ltilemap", ".lcharacter", ".lsprite", ".lmesh", ".png", ".jpg", ".jpeg",
-             ".webp", ".ico", ".gif", ".wav", ".ogg", ".mp3", ".flac", ".ttf", ".otf", ".woff", ".woff2", ".glb", ".gltf", ".hdr", ".lenv"}
+             ".webp", ".ico", ".gif", ".wav", ".ogg", ".mp3", ".flac", ".ttf", ".otf", ".woff", ".woff2", ".glb", ".gltf", ".fbx", ".hdr", ".lenv"}
 
 # Components of every build, in the order they are listed. `files` are read relative to ROOT; the first that exists is
 # used. A component whose license is Apache-2.0 gets the license text once, at the end of the notices.
@@ -98,6 +98,8 @@ EDITOR = [
      "what": "reading KHR_draco_mesh_compression when a glTF is imported"},
     {"name": "meshoptimizer (buffer decoder, ported to Mojo)", "license": "MIT", "url": "https://github.com/zeux/meshoptimizer",
      "files": ["assets/licenses/meshoptimizer-MIT.txt"], "what": "reading EXT_meshopt_compression when a glTF is imported"},
+    {"name": "ufbx 0.25.0", "license": "MIT OR Unlicense (used under MIT)", "url": "https://github.com/ufbx/ufbx",
+     "files": ["third_party/fbx/ufbx/LICENSE"], "what": "reading .fbx files when they are imported"},
 ]
 ANDROID = [
     {"name": "WABT wasm2c runtime (wasm-rt-impl.c, wasm-rt-mem-impl.c, wasm-rt.h)", "license": "Apache-2.0",

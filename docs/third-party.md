@@ -51,6 +51,7 @@ an entry lacks the field; `release.py check` prints it too and fails on a missin
 | SIMDe headers | MIT | APK native code | copyright and license text |
 | Draco mesh decoder, ported (`editor/importer_draco.mojo`) | Apache-2.0 | editor module (`build/editor.wasm`), `ludens-core`; no game | license text |
 | meshoptimizer buffer decoder, ported (`editor/importer_meshopt.mojo`) | MIT | the same | copyright and license text |
+| ufbx 0.25.0, unchanged C (`third_party/fbx/ufbx/`) | MIT or public domain (used under MIT) | the same | copyright and license text |
 | webgpu.h | BSD-3-Clause | APK native code | copyright, conditions and disclaimer |
 | NDK libc++ (`c++_static`), compiler-rt | Apache-2.0 with LLVM exception | APK native code | nothing for compiled code; credited |
 | wgpu-native 29.0.1.1 and 61 Rust crates | MIT / Apache-2.0 / Zlib / BSD / ISC / CC0 / Unicode-3.0 | `libwgpu_native.so` | each crate's license file: `shell/android/licenses/wgpu-native.txt` |

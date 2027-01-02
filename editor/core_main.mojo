@@ -11,7 +11,7 @@
     ludens-core commands                  (the command names `cmd` and `script` accept, one per line)
     ludens-core registry                  (`<point> <name> <package>` for every registered command and graph type)
     ludens-core tables <schema> <table> [<schema> <table> ...]     validate data tables (#119); every error on stderr
-    ludens-core gltf-expand <in.glb> <out.glb>                     a Draco / meshopt compressed .glb as a plain one (#312)
+    ludens-core gltf-expand <in.glb|in.fbx> <out.glb>              a Draco / meshopt compressed .glb (#312) or an .fbx (#153) as a plain .glb
     ludens-core tune   <schema> <table> <entry>.<field> <value> [...]   edit rows of a table in place, checked by the schema
     ludens-core import <out-dir> <root> <file> [...]   import asset files (paths relative to root) into out-dir (#12)
     ludens-core importers                 (the file extensions `import` accepts, one per line)
@@ -38,6 +38,7 @@ layer and `cmd` through the CLI entry, so a test can compare the two across proc
 
 Exit code: 0 ok, 1 error (message on stderr)."""
 from std.sys import argv, exit, stderr
+from editor.importer_fbx import read_fbx
 from editor.importer_gltf import read_glb, write_glb
 from editor.command import Standard, StandardGraphs
 from editor.checks import Severity, SceneIssue, error_count, scene_issues, table_views
@@ -64,7 +65,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.capture import CaptureReader, verify
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK
-from editor.importers import AtlasImporter, BuiltinImporters, CaptureImporter, CharacterImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, HdrImporter, Ktx2Importer, Mp3Importer, SoundImporter, TextureImporter, TilemapImporter, WavImporter, artifact_kind
+from editor.importers import AtlasImporter, BuiltinImporters, CaptureImporter, CharacterImporter, DataImporter, FbxImporter, FlacImporter, GlbImporter, GltfImporter, HdrImporter, Ktx2Importer, Mp3Importer, SoundImporter, TextureImporter, TilemapImporter, WavImporter, artifact_kind
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter, sim_preview
 from platform.png import encode_png
 from editor.cvar import CVarKind, CVarSet
@@ -291,7 +292,7 @@ def import_assets(args: List[String]) raises:
             pass
         sources.append(SourceFile(args[i], data^, settings^, List[String]()))
     var log = db.build[
-        GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, Ktx2Importer, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
+        GlbImporter, GltfImporter, FbxImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, Ktx2Importer, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
     ](sources^)
     var failed = 0
     for path in log:
@@ -570,10 +571,11 @@ def run_command(args: List[String]) raises:
         var sh = Sheet.parse(read_file(args[1]))
         print("sheet ok:", len(sh.events), "events")
     elif sub == "gltf-expand":
-        # a compressed .glb as a plain one, for scripts/assets/convert_glb.py (#312)
+        # a compressed .glb (#312) or an .fbx (#153) as a plain .glb, for scripts/assets/convert_glb.py and validate.py
         if len(args) != 3:
-            raise Error("usage: gltf-expand <in.glb> <out.glb>")
-        write_bytes(args[2], write_glb(read_glb(read_bytes(args[1]))))
+            raise Error("usage: gltf-expand <in.glb|in.fbx> <out.glb>")
+        var source = read_bytes(args[1])
+        write_bytes(args[2], write_glb(read_fbx(source) if args[1].lower().endswith(".fbx") else read_glb(source)))
     elif sub == "tables":
         # data tables (#119): every error names the file, the line and the column
         if len(args) < 3 or len(args) % 2 != 1:

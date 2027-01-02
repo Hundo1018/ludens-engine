@@ -20,7 +20,7 @@ NAMES = ("gui hash", "cli hash", "control hash (1e-7 away)", "gui hash, 120 tick
 
 
 def build(eng: Path, *extra: str) -> None:
-    cmd = [sys.executable, "-m", "ludens_wasm_rt.build_wasm", "--lib", str(eng), "--lib", ".", "-I", str(eng), "-I", ".",
+    cmd = [sys.executable, "-m", "ludens_wasm_rt.build_wasm", "--lib", str(eng), "--lib", "third_party/fbx", "--lib", ".", "-I", str(eng), "-I", ".",
            "app/editor_parity.mojo", *extra]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     if proc.returncode:
@@ -31,6 +31,7 @@ def main() -> int:
     subprocess.run(["bash", "scripts/deps.sh"], cwd=ROOT, check=True)
     import native_libs
     native_libs.build_all()
+    native_libs.build_fbx()
     (ROOT / "build").mkdir(exist_ok=True)
     build(serial_engine(), "--target", "native", "-o", "build/editor_parity")
     build(D / "ludens-core", "--target", "wasm64", "-o", "build/editor_parity.wasm", "--export", "editor_parity_*")

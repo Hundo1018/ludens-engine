@@ -64,7 +64,7 @@ def read_manifest(project: Path) -> dict[str, tuple[str, str]]:
 
 def kind_of(path: str) -> str:
     p = path.lower()
-    if p.endswith((".glb", ".gltf")):
+    if p.endswith((".glb", ".gltf", ".fbx")):
         return "lmesh"
     if p.endswith(".wav"):
         return "lsound"

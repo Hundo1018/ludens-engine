@@ -243,7 +243,7 @@ def main() -> int:
         for text, why in (("simplify_tris = lots\n", "settings line 1: `simplify_tris` must be a number, got `lots`"),
                           ("simplify_tris = 10.5\n", "`simplify_tris` must be a whole number"),
                           ("# ok\nactive_angle_deg = 200\n", "settings line 2: `active_angle_deg` = 200 is outside"),
-                          ("weld = 1\n", "unknown key `weld` (mesh settings: weld_tol, simplify_tris, simplify_error, active_angle_deg)"),
+                          ("weld = 1\n", "unknown key `weld` (mesh settings: weld_tol, simplify_tris, simplify_error, active_angle_deg, nodes)"),
                           ("simplify_tris = 5\nsimplify_tris = 6\n", "settings line 2: `simplify_tris` again (first on line 1)"),
                           ("simplify_tris\n", "settings line 1: expected `key = value`")):
             (p / "assets/rock.glb.import").write_text(text, encoding="utf-8")

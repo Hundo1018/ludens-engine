@@ -1,11 +1,12 @@
-"""The built-in asset importers (ludens-engine #12): glTF meshes and WAV sounds, registered through `editor.ext.Importer`.
+"""The built-in asset importers (ludens-engine #12): glTF and FBX meshes and WAV sounds, registered through `editor.ext.Importer`.
 
 They are the first users of the importer registration point (#18): `ludens import` (#11) runs `BuiltinImporters`
 through `editor.assets.AssetDb`, so a third-party importer is one more type in that list and nothing else changes.
 
 `GlbImporter` (`.glb`) and `GltfImporter` (`.gltf`, buffers embedded as base64 `data:` URIs; an external `.bin` is an
 error that names it) read every triangle primitive of every mesh, in mesh and primitive order, in the mesh's own
-coordinates (node transforms are not applied). The artifact is an `.lmesh`: the draw mesh as read, plus a collision
+coordinates (node transforms are not applied, unless the settings say `nodes = apply`). `FbxImporter` (`.fbx`, binary or
+text, editor/importer_fbx.mojo) reads the same out of an FBX scene, always placed by its nodes. The artifact is an `.lmesh`: the draw mesh as read, plus a collision
 mesh baked by ludens-core's `geometry.mesh_bake.bake_collision_mesh` (17.45: weld at 1e-5 of the bounding box
 diagonal, repair, active edges; no simplification by default), so a level mesh is welded and repaired once at import and
 not at every load.
@@ -17,8 +18,10 @@ Import settings (`MeshSettings`, from the asset's `<source>.import` sidecar; `lu
                                 # pinned, so an open mesh can stop above it); default: no simplification
     simplify_error = 0.05       # largest collapse error in length units while simplifying; default: no limit
     active_angle_deg = 5        # crease angle above which an edge is active
+    nodes = apply               # .glb / .gltf: every mesh where the scene has it, one copy for each node that shows it;
+                                # default: ignore (an .fbx is always placed)
 
-The settings change the collision mesh only; the draw mesh is the file's.
+`nodes` decides where the draw mesh stands; the other settings change the collision mesh only.
 
 `.lmesh`, little-endian: `LMSH`, u32 version = 1, u32 draw vertex count, u32 draw triangle count, u32 has-normals (0 or
 1), u32 collision vertex count, u32 collision triangle count, u32[6] bake report (welded, degenerate removed, duplicate
@@ -56,7 +59,8 @@ from std.math import floor, sqrt
 from std.math import pi
 from editor.ext import Importer, ImporterRegistry
 from editor.json_lite import JsonDoc, JsonKind, json_parse
-from editor.importer_gltf import MAX_TRIANGLES, MeshData, _u16_at, _u32_at, parse_glb, parse_gltf
+from editor.importer_fbx import read_fbx
+from editor.importer_gltf import MAX_TRIANGLES, MeshData, _u16_at, _u32_at, gltf_meshes, parse_glb, parse_gltf
 from editor.importer_settings import Setting, no_settings, parse_settings, setting_number
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter
 from physics.capture import CaptureReader
@@ -98,12 +102,14 @@ struct MeshSettings(Copyable, Movable):
     var simplify_tris: Int  # < 0: no simplification
     var simplify_error: Float64
     var active_angle_deg: Float64
+    var nodes: String  # apply, ignore, or empty: the importer's own way
 
     def __init__(out self):
         self.weld_tol = -1.0
         self.simplify_tris = -1
         self.simplify_error = 1e30
         self.active_angle_deg = 5.0
+        self.nodes = String()
 
     @staticmethod
     def parse(text: String) raises -> MeshSettings:
@@ -120,8 +126,12 @@ struct MeshSettings(Copyable, Movable):
                 m.simplify_error = setting_number(st, 0.0, 1e30)
             elif st.key == "active_angle_deg":
                 m.active_angle_deg = setting_number(st, 0.0, 180.0)
+            elif st.key == "nodes":
+                if st.value != "apply" and st.value != "ignore":
+                    raise Error("settings line " + String(st.line) + ": `nodes` must be `apply` or `ignore`, got `" + st.value + "`")
+                m.nodes = st.value
             else:
-                raise Error("settings line " + String(st.line) + ": unknown key `" + st.key + "` (mesh settings: weld_tol, simplify_tris, simplify_error, active_angle_deg)")
+                raise Error("settings line " + String(st.line) + ": unknown key `" + st.key + "` (mesh settings: weld_tol, simplify_tris, simplify_error, active_angle_deg, nodes)")
         return m^
 
 
@@ -186,7 +196,8 @@ struct GlbImporter(Importer):
         return "glb"
 
     def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
-        return lmesh_from(parse_glb(data), MeshSettings.parse(settings))
+        var m = MeshSettings.parse(settings)
+        return lmesh_from(parse_glb(data, m.nodes == "apply"), m)
 
 
 struct GltfImporter(Importer):
@@ -198,7 +209,25 @@ struct GltfImporter(Importer):
         return "gltf"
 
     def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
-        return lmesh_from(parse_gltf(data), MeshSettings.parse(settings))
+        var m = MeshSettings.parse(settings)
+        return lmesh_from(parse_gltf(data, m.nodes == "apply"), m)
+
+
+struct FbxImporter(Importer):
+    """`.fbx` (#153), placed by its nodes: that is where the file's unit and axes are turned into metres and Y up."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "fbx"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        var m = MeshSettings.parse(settings)
+        if m.nodes == "ignore":
+            raise Error("`nodes = ignore` is for glTF: an .fbx has its unit and axes in the nodes")
+        return lmesh_from(gltf_meshes(read_fbx(data), place=True), m)
 
 
 # -------------------------------------------------------------------- WAV
@@ -710,7 +739,7 @@ struct DataImporter(Importer):
 
 
 comptime BuiltinImporters = ImporterRegistry[
-    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, Ktx2Importer, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
+    GlbImporter, GltfImporter, FbxImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, Ktx2Importer, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
 ]
 """The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
 
@@ -718,7 +747,7 @@ comptime BuiltinImporters = ImporterRegistry[
 def artifact_kind(path: String) -> String:
     """The file extension an artifact of `path` gets in the import directory and in a build."""
     var p = path.lower()
-    if p.endswith(".glb") or p.endswith(".gltf"):
+    if p.endswith(".glb") or p.endswith(".gltf") or p.endswith(".fbx"):
         return "lmesh"
     if p.endswith(".wav"):
         return "lsound"

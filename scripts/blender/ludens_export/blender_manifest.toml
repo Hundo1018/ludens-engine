@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+id = "ludens_export"
+version = "1.0.0"
+name = "Ludens Exporter"
+tagline = "Export to a Ludens project, checked by its asset rules"
+maintainer = "Hundo1018"
+type = "add-on"
+website = "https://github.com/Hundo1018/ludens-engine"
+tags = ["Import-Export", "Game Engine"]
+blender_version_min = "4.2.0"
+license = ["SPDX:MIT"]
+copyright = ["2026 Hundo1018"]
+
+[permissions]
+files = "Write the exported models to the folder you choose"

@@ -280,10 +280,14 @@ median of 3 `ludens import` processes; gltfpack with `-cc`, Draco at speed 0):
 | Draco | 112,768 | 0.49 |
 | gltfpack | 257,464 | 0.45 |
 
+`.fbx` files, binary or text, import the same way ([docs/blender-export.md](docs/blender-export.md), which also has the Blender
+add-on): ufbx (`third_party/fbx`) reads them, in the editor module and the command line only.
+
 Import settings are a `<file>.import` beside the source (`assets/level.glb.import`), `key = value` lines passed to the
 importer (`Importer.import_file(data, settings)`, #18). Meshes take `weld_tol`, `simplify_tris` (a collision triangle
 target: quadric edge collapse, boundary vertices pinned), `simplify_error` and `active_angle_deg`
-(`editor/importers.mojo`); the other importers take none, and an unknown key or a bad value fails naming the asset and
+(`editor/importers.mojo`), and `nodes = apply` places every mesh of a glTF as its scene does (default: each in its own
+coordinates; an `.fbx` is always placed); the other importers take none, and an unknown key or a bad value fails naming the asset and
 the line. The settings are part of the asset's key, so `ludens bake` (an import, then one line per mesh with its
 collision bake) imports again only the assets whose bytes or settings changed. A 100,000-triangle grid (the whole
 `ludens bake` process, best of 3, 4 shared cores):
@@ -511,7 +515,7 @@ Chrome with stand-in pickers: 2371 bytes saved, a cancel, the file loaded again 
 into each other, 下一個錯誤, the saved frame's hash, and 停止 gives the hash before.
 
 Step 6a, imported assets in the editor (ludens-engine #12's asset browser; `editor/shelf.mojo`,
-`editor/builtin_assets.mojo`, `editor/asset_view.mojo`). The strip's 匯入 opens the file dialog (`.glb .gltf .wav .mp3
+`editor/builtin_assets.mojo`, `editor/asset_view.mojo`). The strip's 匯入 opens the file dialog (`.glb .gltf .fbx .wav .mp3
 .flac .cap .ldpc .vdb .abc .ltexture .ktx2 .latlas .ltilemap .lcharacter .lsound .hdr .bin`, at most 64 MB, the host's limit); the file goes to `assets/<name>` (other bytes in the name
 become `_`) and the panel's 素材 tab lists every source with its kind (網格, 音效, 模擬快取), size and a failure's reason. A
 row opens the asset's page: what the importer made (triangles and vertices drawn and for collision, welded / degenerate

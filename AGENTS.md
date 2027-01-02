@@ -98,6 +98,7 @@ or commit them.
 | Networking | `docs/platform.md` (Transport) | `platform/transport*.mojo` |
 | Mods: wasm32 modules in their own checked instances, a versioned import list | `docs/mods.md` | `shell/web/mod_host.mjs`, `shell/web/mod_api.h`, `scripts/build_mod.py` |
 | Live operations: signed remote config, A/B buckets, content packs, server check of a submitted run | `docs/live-ops.md` | `platform/live_ops.mojo`, `game/remote_config.mojo`, `game/score_check.mojo`, `shell/web/live_host.mjs`, `scripts/live_ops.py` |
+| Models from Blender, FBX import | `docs/blender-export.md` | `scripts/blender/ludens_export/` (the add-on: File > Export > Ludens, checked by the project's rules), `editor/importer_fbx.mojo` |
 | Asset import rules (triangles, bones, texture size, names) and per-platform variants | `docs/asset-rules.md` | `scripts/assets/validate.py`, `asset_rules.toml` in the game |
 | Licenses of what a build ships (THIRD_PARTY_NOTICES.txt), the in-game licenses screen, Spine / DragonBones data | `docs/third-party.md` | `scripts/third_party.py`, `ui/licenses.mojo` (`LicensesView`), `GameMode.licenses_request`, `app_load_notices` |
 | Telemetry, crash reports, the consent screen | `docs/telemetry.md` | `GameMode.telemetry` (`game/telemetry_out.mojo`), `game/telemetry_host.mojo`, `ui/consent.mojo`, `platform/telemetry.mojo`, `platform/crash_report.mojo`, `scripts/telemetry_read.py` |
