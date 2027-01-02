@@ -27,11 +27,12 @@ struct AccessHost(Movable):
         self.frame_dt = Float32(1.0 / 60.0)
 
     def step(mut self, mut mixer: Mixer, dt: Float64):
-        """One game frame: the player's volumes and mono go to the mixer, captions age, the shake decays."""
+        """One game frame: the player's volumes, mono and headphones go to the mixer, captions age, the shake decays."""
         self.frame_dt = Float32(dt)
         for b in range(BUS_COUNT):
             mixer.set_user_volume(b, self.access.volume_gain(b))
         mixer.set_mono(self.access.mono)
+        mixer.set_headphones(self.access.headphones)
         self.captions.update(Float32(dt * 1000.0))
         self.shake.step(Float32(dt))
 

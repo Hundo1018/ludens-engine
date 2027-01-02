@@ -234,6 +234,7 @@ audio-stream-same = "python3 scripts/audio_stream_same.py"
 test-stream-fixtures = "python3 scripts/assets/gen_stream_fixtures.py --check"
 # #137: occlusion behind a wall from a core ray query, reverb zones, decay, unchanged bytes without either, mixing cost.
 test-spatial-audio = "python3 scripts/test_audio.py spatial_audio"
+test-headphones = "python3 scripts/test_audio.py headphones"
 test-audio-assets = "python3 scripts/check_audio_asset.py"
 test-audio-app = "python3 scripts/audio_app_check.py"
 audio-bench = "python3 scripts/audio_bench.py"
