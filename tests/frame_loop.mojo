@@ -521,15 +521,16 @@ def main() raises:
     # with its own ticks_due loop) and recorded again when deps.lock moved to ludens-core 9380b32 (#326: core 17.100 and
     # 17.19 change simulation results) past core #296 (17.46: the variational spin step)
     # and past core #352 (contacts of the shapes at their real size); step and advance were equal
-    # at every rate before and after.
-    c.ok(demo_by_step(60) == UInt64(4908545759733626299), "demo hash unchanged via step, 60 Hz frames")
+    # at every rate before and after. Recorded once more when every build got `--fp-mode contract=off`: the older values
+    # held only on a CPU with fused multiply-add, these are the same on every CPU.
+    c.ok(demo_by_step(60) == UInt64(6936528113776231230), "demo hash unchanged via step, 60 Hz frames")
     var want = List[UInt64]()
-    want.append(4908545759733626299)
-    want.append(768860043267509173)
-    want.append(11120184232080860483)
-    want.append(10201685355885584272)
-    want.append(17144231633092149168)
-    want.append(1218992078317168131)
+    want.append(6936528113776231230)
+    want.append(10378868617521033845)
+    want.append(7743917278809833657)
+    want.append(4736202368633404239)
+    want.append(16544555511770996278)
+    want.append(17980279887686872078)
     var rates = [60, 120, 144, 165, 240, 30]
     for i in range(len(rates)):
         var by_step = demo_by_step(rates[i])
@@ -539,7 +540,7 @@ def main() raises:
     var g = DemoMode()
     for f in range(240):
         g.step(Intent(0, 1, 0, 0, f == 10, False, False), 1.0 / 60.0)
-    c.ok(g.hash() == UInt64(9608449060593709671), "the game_same run (app/game_parity.mojo) hash unchanged: " + String(g.hash()))
+    c.ok(g.hash() == UInt64(219682089638451376), "the game_same run (app/game_parity.mojo) hash unchanged: " + String(g.hash()))
 
     # 2. a jump pressed in a frame with 0 ticks (144 Hz display, 60 Hz step) is seen by the next tick, once
     var m = Mover()
