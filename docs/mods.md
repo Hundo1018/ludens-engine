@@ -110,7 +110,8 @@ recurse before the browser reports a stack overflow.
 - **Bug reports:** the commands mods gave are recorded, so a report replays without the mods. A mod that brings meshes
   which the game gives a body (`GameMode.on_mesh`) still has to be installed for that.
 
-Cost after each frame under node: 0.2 us without mods, 84 us with two.
+Cost after each frame under node: 0.2 us without mods, 84 us with two. The release module grows by 128,797 bytes
+(10,203,210 to 10,332,007, 1.3 %).
 
 ## Tests
 
