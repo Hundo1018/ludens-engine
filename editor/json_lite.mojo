@@ -168,7 +168,10 @@ struct _Parser:
                 _utf8(out, cp)
             else:
                 raise self.err("bad escape")
-        return String(unsafe_from_utf8=out)
+        try:
+            return String(from_utf8=out)
+        except:
+            raise self.err("text that is not UTF-8")
 
     def number(mut self) raises -> Float64:
         var start = self.i

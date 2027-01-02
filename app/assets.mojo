@@ -191,6 +191,51 @@ def parse_character(b: List[UInt8], clip_kind: Int) raises -> Character:
     )
 
 
+def check_lcharacter(b: List[UInt8]) raises:
+    """Raises unless every blob lies inside the file, the vertex blobs agree, and indices and joints name what exists.
+    `ludens import` runs it once (editor/importers.mojo); the parsers below trust the file."""
+    _ = _has_blob(b, 1)  # the magic and the directory
+    var count = Int(_u32(b, 8))
+    for i in range(count):
+        var at = 12 + 12 * i
+        var off = Int(_u32(b, at + 4))
+        var size = Int(_u32(b, at + 8))
+        if off % 4 != 0 or off + size > len(b):
+            raise Error("lcharacter: the blob of kind " + String(_u32(b, at)) + " (" + String(size) + " bytes at " + String(off) + ") is not inside the file")
+    var head = 12 + 12 * count
+    if head + 4 > len(b) or head + 4 + Int(_u32(b, head)) > len(b):
+        raise Error("lcharacter: the header runs past the end of the file")
+    _ = _fps(b)
+    var nv = _blob(b, 1)[1] // 12
+    var joints = _blob(b, 7)[1] // 64
+    if nv == 0 or joints == 0:
+        raise Error("lcharacter: no vertices or no joints")
+    for want in [(1, 12 * nv), (2, 12 * nv), (3, 8 * nv), (4, 8 * nv), (5, 16 * nv), (7, 64 * joints), (8, 40 * joints), (9, 4 * joints), (10, 64)]:
+        if _blob(b, want[0])[1] != want[1]:
+            raise Error("lcharacter: the blob of kind " + String(want[0]) + " has " + String(_blob(b, want[0])[1]) + " bytes, " + String(want[1]) + " fit "
+                        + String(nv) + " vertices and " + String(joints) + " joints")
+    var ib = _blob(b, 6)
+    for i in range(ib[1] // 4):
+        if Int(_u32(b, ib[0] + 4 * i)) >= nv:
+            raise Error("lcharacter: index " + String(_u32(b, ib[0] + 4 * i)) + " past " + String(nv) + " vertices")
+    var pb = _blob(b, 9)[0]
+    for i in range(joints):
+        var parent = Int(_u32(b, pb + 4 * i))  # -1 is 2^32 - 1 here
+        if parent >= i and parent != 4294967295:
+            raise Error("lcharacter: joint " + String(i) + " comes before its parent " + String(parent))
+    var jb = _blob(b, 4)[0]
+    for i in range(4 * nv):
+        var j = Int(b[jb + 2 * i]) | (Int(b[jb + 2 * i + 1]) << 8)
+        if j >= joints:
+            raise Error("lcharacter: a vertex on joint " + String(j) + " of " + String(joints))
+    var kind = 100
+    while _has_blob(b, kind):
+        var size = _blob(b, kind)[1]
+        if size == 0 or size % (40 * joints) != 0:
+            raise Error("lcharacter: the clip of kind " + String(kind) + " is not a whole number of frames")
+        kind += 1
+
+
 def parse_static_mesh(b: List[UInt8]) raises -> MeshData:
     """The triangles of an .lcharacter as a static mesh for `MeshRegistry.add_static`: positions, normals, uv and indices
     in the bind pose; the skin, rest pose and clips are not read. For one-joint files such as the starter pack's props

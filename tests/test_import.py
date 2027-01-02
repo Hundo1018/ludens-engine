@@ -81,7 +81,7 @@ def manifest(project: Path) -> dict:
 
 
 def artifact(project: Path, src: str) -> bytes:
-    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc", ".ltexture", ".latlas", ".bin")) else "lenv" if src.endswith(".hdr") else "lsound"
+    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc", ".ltexture", ".latlas", ".ltilemap", ".lcharacter", ".bin")) else "lenv" if src.endswith(".hdr") else "lsound"
     return (project / ".ludens/import" / f"{manifest(project)[src][1]}.{kind}").read_bytes()
 
 
@@ -429,6 +429,22 @@ def main() -> int:
             r = ludens(bad, "import", str(tmp / file))
             check(r.returncode == 1 and f"assets/{file}" in r.stderr, f"{label} is refused: {r.stderr.strip().splitlines()[-1][:110] if r.stderr.strip() else r.returncode}")
             (bad / "assets" / file).unlink(missing_ok=True)
+
+        # the whole starter pack (#155) through import and pack: a game gets every file as it is in assets/starter/
+        sp = tmp / "starter"
+        ludens(tmp, "new", str(sp))
+        pack_files = sorted(p for p in (ROOT / "assets/starter").iterdir() if p.suffix.startswith(".l"))
+        r = ludens(sp, "import", *map(str, pack_files))
+        kept = [p.name for p in pack_files if r.returncode == 0 and artifact(sp, f"assets/{p.name}") == p.read_bytes()]
+        check(len(pack_files) == 20 and len(kept) == 20, f"the starter pack's {len(pack_files)} files import, {len(kept)} byte for byte" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        add_rows(sp, "".join(f"asset.{p.stem} = assets/{p.name}\n" for p in pack_files))
+        r = ludens(sp, "pack", "-o", str(tmp / "starter_out"))
+        idx = {ln.split()[0]: ln.split()[1] for ln in (tmp / "starter_out/assets/index.txt").read_text(encoding="utf-8").splitlines()} if r.returncode == 0 else {}
+        same = [p.name for p in pack_files if idx.get(p.stem, "").endswith(p.suffix) and (tmp / "starter_out/assets" / idx[p.stem]).read_bytes() == p.read_bytes()]
+        check(len(same) == 20, f"and pack under their names: {len(same)} of {len(pack_files)}" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        meshes = sorted((ROOT / "assets/starter/src").glob("*.glb"))
+        r = ludens(sp, "import", *map(str, meshes))
+        check(r.returncode == 0 and all(artifact(sp, f"assets/{p.name}")[:4] == b"LMSH" for p in meshes), f"its {len(meshes)} .glb sources import as meshes")
 
         # a photo of the surroundings (#313): one cube of the picture and its blurred levels, by its settings
         sky = (ROOT / "tests/data/look_sky.hdr").read_bytes()
