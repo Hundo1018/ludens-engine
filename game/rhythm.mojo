@@ -1,5 +1,5 @@
 """Rhythm game timing (ludens-engine #217): the audio clock the game reads, beat and bar events, latency offsets with a tap
-calibration, and a chart format. Standard library only.
+calibration, and a chart format.
 
 **Audio clock.** A game that matches presses to music must count time in what has been heard, not in frames. Each frame the
 web shell passes how many frames the audio worklet has played and the output latency the browser reports
@@ -36,6 +36,7 @@ fifth).
 `Chart.parse(text)` raises with the line number on a bad row; the notes come sorted by time, with times and hold lengths
 in ms computed from the chart's grid."""
 from std.math import floor
+from diag.bytes import FNV_OFFSET, fnv1a
 
 
 enum NoteKind(Equatable, ImplicitlyCopyable, Writable):
@@ -347,14 +348,12 @@ struct Chart(Copyable, Movable):
 def beat_probe(bpm_milli: Int, beats_per_bar: Int, offset_ms: Int, step_us: Int, steps: Int) -> UInt64:
     """FNV-1a over every beat event of `steps` frames of `step_us` (the native and the wasm64 build must agree)."""
     var grid = BeatGrid(Float64(bpm_milli) / 1000.0, beats_per_bar, Float64(offset_ms))
-    var h: UInt64 = 0xCBF29CE484222325
+    var h: UInt64 = FNV_OFFSET
     var prev = -1
     for i in range(steps):
         var now = i * step_us
         for e in grid.events(prev, now):
             for v in [e.beat, e.bar, e.in_bar, e.at_us, i]:
-                var u = UInt64(v & 0xFFFFFFFFFFFF)
-                for k in range(8):
-                    h = (h ^ ((u >> UInt64(8 * k)) & 0xFF)) * 0x100000001B3
+                h = fnv1a(Span(Int64(v & 0xFFFFFFFFFFFF).as_bytes[endian=.little]()), h)
         prev = now
     return h

@@ -33,6 +33,7 @@ Binary file: `.ltilemap` v1, written by `scripts/assets/convert_tilemap.py` from
 from embed.world import EmbedWorld
 from geometry.vec import Real, Vec3
 from std.math import floor
+from diag.bytes import take
 
 from game.sprite_atlas import SpriteAtlas
 from game.sprites import Blend, DrawLayers, Sprite, SpriteBatch, SpriteMeshes, draw_order, snap
@@ -355,14 +356,13 @@ def add_to_world(mut world: EmbedWorld, rects: List[TileRect], depth: Float64, c
 # ------------------------------------------------------------------ .ltilemap
 
 def _u32(b: List[UInt8], off: Int) raises -> Int:
-    if off + 4 > len(b):
-        raise Error("ltilemap: read past the end")
-    return Int(UInt32(b[off]) | (UInt32(b[off + 1]) << 8) | (UInt32(b[off + 2]) << 16) | (UInt32(b[off + 3]) << 24))
+    var at = off
+    return Int(take[DType.uint32](b, at, "ltilemap: read past the end"))
 
 
 def _i32(b: List[UInt8], off: Int) raises -> Int:
-    var u = _u32(b, off)
-    return u - 4294967296 if u >= 2147483648 else u
+    var at = off
+    return Int(take[DType.int32](b, at, "ltilemap: read past the end"))
 
 
 def _name(b: List[UInt8], mut pos: Int) raises -> String:

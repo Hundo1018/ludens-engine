@@ -37,6 +37,7 @@ than in one save slot.
 
 `step` and `press` return `ViewStep.next` when the game should advance the graph; the view marks the line read and adds it
 to the backlog when it is left. Standard library and game/rich_text.mojo."""
+from diag.bytes import peek, put
 from game.rich_text import RichText
 
 
@@ -279,16 +280,11 @@ struct BacklogEntry(Copyable, ImplicitlyCopyable, Movable):
 
 
 def _put32(mut out: List[Byte], v: Int):
-    var u = v & 0xFFFFFFFF
-    for k in range(4):
-        out.append(Byte((u >> (8 * k)) & 0xFF))
+    put(out, Int32(v))
 
 
 def _get32(b: Span[Byte, _], at: Int) -> Int:
-    var u = 0
-    for k in range(4):
-        u |= Int(b[at + k]) << (8 * k)
-    return u - (1 << 32) if u >= (1 << 31) else u
+    return Int(peek[DType.int32](b, at).value())
 
 
 struct Backlog(Copyable, Movable, Sized):

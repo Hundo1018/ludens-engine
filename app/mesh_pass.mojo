@@ -13,6 +13,7 @@ from game.draw_item import DrawItem
 from game.camera_view import View
 from geometry.vec import Real, Vec3
 from std.math import sin, cos
+from diag.bytes import FNV_OFFSET, fnv1a
 from app.textures import TextureArray, TRI_WGSL, ATMO_WGSL
 from app.wgsl import CAM_WGSL, SHADOW_UBO_WGSL, PCF_WGSL, SCREEN_MASK_WGSL, POINT_LIGHTS_WGSL, LOCAL_SHADOW_WGSL, LIGHT_TEX_WGSL, ENV_WGSL, PROBES_WGSL
 from app.render_res import RenderResources, SHADOW_UBO_BYTES, LIGHTS_BYTES, PROBE_BYTES, SHADOW_MAP_SIZE, AO_MAX_CELLS, RenderCaps, MAX_MESH_INSTANCES, DEFAULT_PRIMITIVE_INSTANCES, DEFAULT_PALETTE_MATRICES
@@ -184,11 +185,7 @@ def vertex_normals(positions: List[Float32], indices: List[UInt32]) -> List[Floa
 
 def _fnv_word(mut h: UInt64, v: Int):
     """FNV-1a over the eight little-endian bytes of v, v >= 0."""
-    var x = UInt64(v)
-    for _ in range(8):
-        h = h ^ (x & 0xFF)
-        h = h * 1099511628211
-        x = x >> 8
+    h = fnv1a(Span(Int64(v).as_bytes[endian=.little]()), h)
 
 
 def _round4(v: Float64) -> Int:
@@ -201,7 +198,7 @@ def _round4(v: Float64) -> Int:
 def mesh_draw_hash(items: List[DrawItem], registry: MeshRegistry) -> UInt64:
     """FNV-1a over the mesh draw list, in draw order: per mesh group, mesh_id, instance count, index count, and the
     first instance's position rounded to 1e-4. Items with mesh_id < 0 are not part of this list."""
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     var seen = List[Int]()
     for it in items:
         if it.mesh_id < 0 or it.mesh_id in seen:

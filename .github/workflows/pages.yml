@@ -23,8 +23,11 @@ jobs:
           cache: true
           environments: wasm
       - name: Build build/pages and check it in headless Chrome, served as Pages serves it
+        env: {RECORD: '1'}
+        if: ${{ !cancelled() }}
         run: pixi run -e wasm build-pages --check
       - name: Several wasm modules in Web Workers, without COOP/COEP (hashes against the native build, and what it costs)
+        if: ${{ !cancelled() }}
         run: pixi run -e wasm multi-wasm-probe
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -11,6 +11,7 @@ the bone's start are weighted half on the parent bone, and draws with `push_skel
 vertices, 60 000 triangle vertices per tick, two influences of each mesh moved by a deform timeline in every animation; its
 stream holds every mesh vertex as well as the sprites."""
 from std.time import perf_counter_ns
+from diag.bytes import FNV_OFFSET, fold
 
 from game.skeleton2d import (
     Attachment2D, Bone2D, CURVE_BEZIER, Mesh2D, CURVE_LINEAR, CURVE_STEP, Key2D, Pose2D, Root2D, SkelAnim, SkelPlayer,
@@ -27,7 +28,7 @@ comptime TICKS = 120
 
 
 def _fnv(h: UInt64, x: UInt64) -> UInt64:
-    return (h ^ x) * UInt64(0x100000001B3)
+    return fold(h, x)
 
 
 def key(t: Int, curve: Int, v0: Float64, v1: Float64 = 0.0) -> Key2D:
@@ -132,7 +133,7 @@ def run(mut ns: Int, mesh: Bool = False) raises -> List[UInt64]:
     var sb = setup_pose(d)
     var w = World2D()
     var sprites = List[Sprite](capacity=SKELETONS * BONES)
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     var floats = ParityStream()
     ns = 0
     for t in range(TICKS):

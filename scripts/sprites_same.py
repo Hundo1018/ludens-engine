@@ -30,7 +30,7 @@ def values(out: str, label: str) -> list[int]:
 
 
 def build(*args: str) -> None:
-    proc = subprocess.run([sys.executable, "-m", "ludens_wasm_rt.build_wasm", "-I", ".", *args],
+    proc = subprocess.run([sys.executable, "-m", "ludens_wasm_rt.build_wasm", "-I", "build/deps/ludens-core", "-I", ".", *args],
                           cwd=ROOT, capture_output=True, text=True, check=False)
     if proc.returncode:
         sys.exit(proc.stdout + proc.stderr)

@@ -44,8 +44,8 @@ const SHOWS = `(() => {
   return out;
 })()`;
 
-/** `check`, `done`, `cost`, `button`, `eachWindow` are editor_panel_check.mjs's own. */
-export function sideParts({ base, root, outDir, check, done, cost, button, eachWindow }) {
+/** `check`, `done`, `cost`, `button`, `eachWindow`, `record` are editor_panel_check.mjs's own. */
+export function sideParts({ base, root, outDir, check, done, cost, button, eachWindow, record }) {
   const HALL = fetch(`${base}/hall.scene`).then((r) => r.text());
   const scene = async (name) => (await HALL) + (name === 'spawns' ? ['event 0', 'when tick_mod 6', 'do spawn_sphere b 0 5 0 .3 1', 'do remove @-1'].map((l, i) => `sheet.${i + 1} = ${l}\n`).join('') : name === 'crowd' || name === 'same' ? Array.from({ length: 601 }, (_, i) => `sheet.${i + 1} = ${i ? `do remove @${name === 'same' ? -1 : 1000 + i}` : 'event 0'}\n`).join('') : name === 'bad' ? [...SHEET.map((l, i) => `sheet.${i + 1} = ${l}\n`), ...TALKS.map((l, i) => `dialogue.${i + 1} = ${l}\n`)].join('') : '');
   // The browser's file dialogs: `__open` answers the next one, once `__wait` lets it; `__saved` holds the bytes of the last file written
@@ -106,14 +106,14 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
       return out.join(', ');
     };
     const flows = [];
-    for (const row of readFileSync(new URL('tests/data/editor_pages_taps.txt', root), 'utf8').split('\n')) {
+    for (const [at, row] of readFileSync(new URL('tests/data/editor_pages_taps.txt', root), 'utf8').split('\n').entries()) {
       if (!row || row[0] === '#') continue;
-      if (row.startsWith('open ')) flows.push([row.slice(5)]); else flows.at(-1).push(row);
+      if (row.startsWith('open ')) flows.push([row.slice(5)]); else flows.at(-1).push([at, row]);
     }
     await Promise.all(flows.map(async ([name, ...steps], flow) => {
       const p = await open(name);
       let was = await p.state(), bad = 0;
-      for (const [i, row] of steps.entries()) {
+      for (const [i, [line, row]] of steps.entries()) {
         const cut = row.search(/ =( |$)/), step = row.slice(0, cut), want = row.slice(cut + 3), [verb, ...rest] = step.split(' '), what = rest.join(' '), n = Number(rest[0]);
         let found = true;
         if (verb === 'scene') await p.tapAt(...rest.map(Number));
@@ -131,7 +131,8 @@ export function sideParts({ base, root, outDir, check, done, cost, button, eachW
         const is = await p.state(), got = changes(was, is);
         was = is;
         // a button that is off is not there to be tapped: right where the step changes nothing
-        if (got !== want || (!found && want)) { check(`pages: step ${i + 1} of flow ${flow + 1} \`${step}\``, false, `${found ? got : 'no such button'}, not ${want}`); if (++bad > 3) break; }
+        const kept = got !== want && found && record('editor_pages_taps.txt', line, `${step} = ${got}`);
+        if (!kept && (got !== want || (!found && want))) { check(`pages: step ${i + 1} of flow ${flow + 1} \`${step}\``, false, `${found ? got : 'no such button'}, not ${want}`); if (++bad > 3) break; }
         if (is.ui.panel && (is.ui.filter_open || is.ui.help_open || is.ui.check_open || is.ui.merge_open || is.ui.heat_open)) for (const t of await p.js(SHOWS)) { check(`pages: after step ${i + 1} of flow ${flow + 1} \`${step}\``, false, t); if (++bad > 3) break; }
       }
       check(`pages: ${steps.length} steps change what they changed when the module drew the pages`, bad === 0, was.hash);

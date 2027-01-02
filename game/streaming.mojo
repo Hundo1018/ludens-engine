@@ -18,9 +18,9 @@ full asset arrives, per-tick byte budgets, a memory cap with eviction, and resul
 
 `level(id)` is what the renderer draws (0 = nothing yet). Nothing here is read by the simulation, so streaming timing
 cannot change the game's numbers; with `LatencyLoader` the whole sequence is reproducible and `hash()` covers it.
-`stats` holds the measurements: request to visible in ticks, bytes applied per tick, resident bytes, evictions.
+`stats` holds the measurements: request to visible in ticks, bytes applied per tick, resident bytes, evictions."""
 
-Standard library only."""
+from diag.bytes import FNV_OFFSET, fold
 
 
 enum StreamLevel(Equatable, ImplicitlyCopyable, Writable):
@@ -342,11 +342,11 @@ struct StreamSet(Movable):
             self.stats.over_cap_ticks += 1
 
     def hash(self) -> UInt64:
-        var h = UInt64(0xCBF29CE484222325)
+        var h = FNV_OFFSET
         for i in range(len(self.assets)):
-            h = (h ^ UInt64(self.assets[i].level.code() * 4 + self.assets[i].pending.code())) * 0x100000001B3
-        h = (h ^ UInt64(self.resident)) * 0x100000001B3
-        h = (h ^ UInt64(self.seq)) * 0x100000001B3
+            h = fold(h, UInt64(self.assets[i].level.code() * 4 + self.assets[i].pending.code()))
+        h = fold(h, UInt64(self.resident))
+        h = fold(h, UInt64(self.seq))
         return h
 
 

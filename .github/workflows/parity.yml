@@ -59,6 +59,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Install Mesa lavapipe (software Vulkan)
+        if: ${{ !cancelled() }}
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers vulkan-tools libvulkan1
@@ -73,6 +74,7 @@ jobs:
           environments: wasm
 
       - name: Native wgpu runtime (libwgpu_native, callback bridge)
+        if: ${{ !cancelled() }}
         run: |
           # setup-native.sh downloads wgpu-native with curl; a 503 failed the job once
           printf 'retry = 6\nretry-connrefused\n' >> ~/.curlrc
@@ -80,58 +82,58 @@ jobs:
           pixi run -e wasm bash -c 'CONDA_PREFIX="$CONDA_PREFIX" bash build/deps/wgpu-mojo/scripts/setup-native.sh'
 
       - name: Skinning parity (B1 CPU and GPU, B2 GPU against CPU) on lavapipe
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: pixi run -e wasm test-skinning
 
       - name: Centre probe on native wgpu (rigid and skinned, lavapipe)
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: pixi run -e wasm test-scene-probe
       - name: Whole scene frame, every pass and option on (#90), on lavapipe
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: pixi run -e wasm test-scene-frame
       - name: "Shadow pass and skinned pass with different skin blends refused at compile time (#90)"
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: pixi run -e wasm test-pass-list-refusal
 
       - name: Render pipelines (a user-defined one, the 53 style pipelines, their listing) on lavapipe
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: |
           pixi run -e wasm python3 scripts/test_native.py style_own custom_pipeline_native
           pixi run -e wasm style-gallery --doc --check
       - name: Lights (colour temperature, photometric units, IES, cookies), camera (orthographic, culling, viewports) and lens stages on lavapipe
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: pixi run -e wasm test-lights-camera
 
       - name: "GPU ray trace without blocking: RtJob, AO grid GPU against CPU, on lavapipe"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-rt
 
       - name: Particle pass (#121) on lavapipe
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-particles-native
       - name: HUD images and nine-slice panels (#210) on lavapipe
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-hud-images
       - name: Sprite pass (#191) on lavapipe
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-2d-native
       - name: Frame ring, counters and GPU timestamp timer (#123), on lavapipe
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: |
           pixi run -e wasm test-frame-stats
           pixi run -e wasm test-frame-counters
       - name: Packed mesh at run time (#12) - the .lmesh reader, and a frame drawn on lavapipe with and without the pack
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: |
           pixi run -e wasm test-lmesh
           pixi run -e wasm pack-frame
       - name: Frame budgets (#123), the scripted scene native and wasm64 against budgets.toml; the gate's own test
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: |
           pixi run -e wasm perf-gate --runs 3
           pixi run -e wasm test-perf-gate
       - name: Frame trace of the scripted scene
-        if: always() && matrix.group == 'b'
+        if: ${{ !cancelled() && (always() && matrix.group == 'b') }}
         uses: actions/upload-artifact@v4
         with:
           name: perf-gate-trace
@@ -139,69 +141,69 @@ jobs:
           if-no-files-found: ignore
 
       - name: FXAA, bloom, colour-grading LUT and MSAA (#139) on lavapipe
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: pixi run -e wasm test-post-fx
 
       - name: "Photo mode (#146): pipeline, exposure, depth of field, bloom, capture PNG on lavapipe"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-photo
 
       - name: "Terrain, decals, trails (#140): CPU, lavapipe, native against wasm64"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: |
           pixi run -e wasm test-tier2
           pixi run -e wasm test-tier2-native
           pixi run -e wasm tier2-same
       - name: "Line segments and debug drawing (#314): CPU and lavapipe"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-lines
       - name: "A game's look (#321): refused values, every item on lavapipe, a renderer built again"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-look
       - name: Mesh LOD, volumetric fog and irradiance probes (#141) on lavapipe
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: pixi run -e wasm test-tier3
 
       - name: "Screen-space effects and lens shapes: bokeh, anamorphic streak, reflections, ambient occlusion, on lavapipe"
-        if: matrix.group == 'a'
+        if: ${{ !cancelled() && (matrix.group == 'a') }}
         run: pixi run -e wasm test-tier4
 
       - name: "Accessibility stages (#118): colour-blind, flash limiter, reduce motion, on lavapipe"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-access-gpu
 
       - name: "HUD text (#198): outline, shadow, kerning and tabular digits on lavapipe against the CPU model"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-text-gpu
 
       - name: "Screen transitions (#212): fades, cross-fade, wipes, circle on lavapipe against the CPU model"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-transition-gpu
 
       - name: Texture checks (mip levels and triplanar, exact texels) on lavapipe
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-texture
 
       - name: Triplanar box face (C3) on lavapipe
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-texture-c3
 
       - name: Web check
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: |
           export GECKODRIVER="${GECKOWEBDRIVER:+$GECKOWEBDRIVER/geckodriver}"
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm web-check
       - name: "Packed mesh in headless Chrome (#12): the frame with the pack, again, and without it; nightly only (2026-12-20)"
-        if: matrix.group == 'c' && github.event_name != 'pull_request'
+        if: ${{ !cancelled() && (matrix.group == 'c' && github.event_name != 'pull_request') }}
         run: |
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm pack-frame --web
       - name: "Tier 3 frames (#141): native against each browser, per scene, edge and flat pixels"
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm tier3-web
       - name: Tier 3 pictures (native, browsers, differences)
-        if: matrix.group == 'c' && always()
+        if: ${{ !cancelled() && (matrix.group == 'c' && always()) }}
         uses: actions/upload-artifact@v4
         with:
           name: tier3-web
@@ -209,43 +211,43 @@ jobs:
           if-no-files-found: ignore
 
       - name: Demo game in headless Chrome (software WebGPU), frames checked
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm game-shot
       - name: "Offline build (#204): service worker cache, reload with the server down, the next build replaces it, headless Chrome"
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm test-offline
       - name: HUD text at 100 and 200 %, en and zh-TW, pseudo-localized, safe area (#116), headless Chrome
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm text-shot --no-build
       - name: "Debug drawing (#314): the game's hash and the frame's bytes with and without it, headless Chrome"
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm test-debug-draw-web --no-build
       - name: "A game's look and sound (#321) through the whole shell: picture, photo mode, music, streams, headless Chrome"
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm test-look-web
 
       - name: window.game, ?seed / ?scene / ?manual in headless Chrome, hash equal to node (#115)
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm hook-web
       - name: A really hidden tab stops the game loop, no catch-up burst when it comes back (#126), headless Chrome
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm test-hidden-web --no-build
       - name: "Bug reports (#156): written with F10 or the button, opened again at the same frame and hash, node and headless Chrome"
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm python3 scripts/test_bug_report_app.py && pixi run -e wasm test-bug-report-web --no-build
 
       - name: Remote attach to the page in headless Chrome (?attach=, ludens relay), hash equal to node (#13)
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: pixi run -e wasm attach-web
 
       - name: Device seams in headless Chrome (synthetic camera and microphone, sensor overrides, user activation), camera copy time (#135)
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         run: |
           export CHROME="$(command -v google-chrome)"
           pixi run -e wasm device-web
 
       - name: os_* imports in headless Chrome (clipboard, OPFS files and directory lists, open / save dialogs, IME composition) (#8)
-        if: matrix.group == 'b'
+        if: ${{ !cancelled() && (matrix.group == 'b') }}
         # DOWNLOAD_ROUNDS (#427): more saves, each read as before the fix (when the name shows up) and after it (when
         # Browser.downloadProgress says completed); the second must be right every time
         env:
@@ -259,17 +261,17 @@ jobs:
           DOWNLOAD_ROUNDS=20 pixi run -e wasm os-web -- --slow-rename-ms 300
 
       - name: Live tuning panel in headless Chrome (F2, a slider drag, Export)
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm tuning-web
 
       - name: Frame-time overlay (F3) and frame counters in headless Chrome (#123)
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm perf-overlay-web
 
       - name: "Licenses screen in headless Chrome (#370): L opens it, keys and wheel scroll it, Escape closes it, a 2 MB notices file stays under the HUD's glyph limit"
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm licenses-web -- --no-build
 
       - name: "Telemetry and crash reports in headless Chrome (#147): consent screen, opt in, batches, the console's crash, the report sent on reload and mapped by a source map, withdrawal"
-        if: matrix.group == 'c'
+        if: ${{ !cancelled() && (matrix.group == 'c') }}
         run: pixi run -e wasm telemetry-web -- --map

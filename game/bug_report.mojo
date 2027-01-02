@@ -36,6 +36,7 @@ pointer position and audio are written when they change; the rest when it is not
 every byte before it. A format 1 file (intents without frame times) is refused, unless it holds no input.
 
 Standard library, game/mode.mojo, game/loop.mojo, game/game_input.mojo and platform/save_store.mojo."""
+from diag.bytes import put
 from game.action_map import ActionKind
 from game.console import SPEC_COMMAND, ConsoleLine, split_words
 from game.game_input import ActionState, GameInput, PointerState
@@ -68,8 +69,7 @@ comptime FR_TOUCH_MS = 256
 
 def _put_bytes(mut out: List[UInt8], b: List[UInt8]):
     put_uint(out, UInt64(len(b)), 4)
-    for x in b:
-        out.append(x)
+    out.extend(b.copy())
 
 
 def _put_str(mut out: List[UInt8], s: String):
@@ -185,7 +185,7 @@ struct _Carry(Copyable, Movable):
 
 
 def _put_f64(mut out: List[UInt8], x: Float64):
-    put_uint(out, UInt64(x.to_bits()), 8)
+    put(out, x)
 
 
 def _put_lines(mut out: List[UInt8], lines: List[ConsoleLine]):

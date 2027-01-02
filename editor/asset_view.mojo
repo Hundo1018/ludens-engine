@@ -8,26 +8,24 @@ them, for a top and a front view drawn as dots.
 
 `AssetPage` is that page as the browser gets it (editor/web/asset.mjs): the lines, the points, and what its buttons can do
 now. `tris_line`, `angle_line` and `defaults_line` are the commands behind them."""
+from diag.bytes import peek
 from editor.assets import AssetEntry, STATUS_OK
 from editor.importer_simcache import sim_preview
 from editor.importers import check_capture, check_flac, check_mp3
 from editor.json_out import json_bool, json_text
 from editor.reasons import import_reason
 from editor.shelf import AssetKind, Shelf, asset_kind
-from std.memory import bitcast
 
 comptime MAX_VIEW_DOTS = 1200
 comptime DEFAULT_ANGLE = 5  # degrees, the importer's own `active_angle_deg`
 
 
 def _u32(b: List[UInt8], o: Int) -> Int:
-    if o + 4 > len(b):
-        return 0
-    return Int(b[o]) | (Int(b[o + 1]) << 8) | (Int(b[o + 2]) << 16) | (Int(b[o + 3]) << 24)
+    return Int(peek[DType.uint32](b, o).or_else(0))
 
 
 def _f32(b: List[UInt8], o: Int) -> Float64:
-    return Float64(bitcast[DType.float32](UInt32(_u32(b, o))))
+    return Float64(peek[DType.float32](b, o).or_else(0))
 
 
 def size_text(n: Int) -> String:

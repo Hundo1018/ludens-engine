@@ -57,6 +57,7 @@ height, buttons centred both ways and the focus ring only while keys move the fo
 its own fill, text size and weight. `text_in` places one line of text in a rectangle, cut with … where it does not fit.
 
 Images (#210): `image`, `image_button` and `progress_bar` draw from the host's ImageAtlas (ui/image.mojo) by image id."""
+from ui.hash import FNV_OFFSET, fnv1a
 from std.math import sqrt
 from ui.draw import Color, DrawList, TextStyle
 from ui.focus import Dir, focus_next
@@ -147,15 +148,10 @@ enum DragMode(Equatable, ImplicitlyCopyable, Writable):
     case pointer
     case keys  # picked up with Enter, carried by moving focus
 
-comptime _ROOT_SCOPE = UInt64(0xCBF29CE484222325)
+comptime _ROOT_SCOPE = FNV_OFFSET
 def _mix_key(scope: UInt64, key: UInt64) -> UInt64:
     """FNV-1a over the 16 bytes of (scope, key)."""
-    var h = scope
-    for i in range(8):
-        h = (h ^ ((key >> UInt64(8 * i)) & 0xFF)) * UInt64(0x100000001B3)
-    for i in range(8):
-        h = (h ^ ((scope >> UInt64(8 * i)) & 0xFF)) * UInt64(0x100000001B3)
-    return h
+    return fnv1a(Span(scope.as_bytes[endian=.little]()), fnv1a(Span(key.as_bytes[endian=.little]()), scope))
 def keyed_id(scope: UInt64, index: Int) -> Int:
     """The widget id of the `index`-th widget under a key scope: 2^61 or more, so it never meets a call-order id."""
     return Int((_mix_key(scope, UInt64(index)) >> 3) | (UInt64(1) << 61))

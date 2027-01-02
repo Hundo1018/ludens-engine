@@ -25,12 +25,14 @@
 //   mouse   the same page on a computer: what it lights, what counts as a click, the scroll bar, the shell's own screens over
 //           the panel (console, photo mode, licences, consent), what a screen reader is told, forced colours
 //   broken  a script or style sheet of the panel that does not load: the page says so
+// A ludens-core whose physics changed gives other hashes while playing: RECORD=1 PARTS=menus,pages writes what those steps
+// change now into their files in tests/data, for a person to read as a diff, instead of failing.
 // 物件 and 素材: lists, rows, typing, held, told and fits, in editor_panel_lists.mjs
 // 更多, the menus of the scene, 保留 / 捨棄 and the timeline: menus, held_menus, menu_windows, full_menus and told_menus, in editor_panel_menus.mjs
 // 路徑 and 節點圖: graph_taps, plot, many_nodes, told_graph and graph_windows, in editor_panel_graph.mjs
 // what lies on what, and behind a menu: clear and behind, in editor_panel_look.mjs
 // 顯示與鎖定, 問題, 合併, 效能 and 說明: pages, many, rests, heat, told_pages and side_windows, in editor_panel_side.mjs
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { openPage } from './editor_page.mjs';
 import { TOUCHED, listParts } from './editor_panel_lists.mjs';
 import { sheetParts } from './editor_panel_sheets.mjs';
@@ -45,6 +47,16 @@ if (outDir) mkdirSync(outDir, { recursive: true });
 const root = new URL('..', import.meta.url);
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${name}${detail !== '' ? ` (${detail})` : ''}`); };
+
+/** With RECORD=1, puts `text` in line `line` of tests/data/`name` and returns true. */
+function record(name, line, text) {
+  if (!process.env.RECORD) return false;
+  const file = new URL(`tests/data/${name}`, root), rows = readFileSync(file, 'utf8').split('\n');
+  console.log(`  [RECORD] ${name}:${line + 1}: ${rows[line]}  ->  ${text}`);
+  rows[line] = text.trimEnd();
+  writeFileSync(file, rows.join('\n'));
+  return true;
+}
 
 // a control's name in the table and in the messages below -> where it is
 const CELLS = ['x', 'y', 'z', '質量', '摩擦', '彈性', '重力', '線性阻尼', '角阻尼', '紅', '綠', '藍', '粗糙度', '金屬度', '貼圖層'];
@@ -1251,7 +1263,7 @@ async function handles() {
 
 const parts = { taps, names, colour, numbers, handles, bars, sizes, hands, tools, frames, glide, mouse, mouse_scene, broken, ...listParts({ base, root, outDir, open, check, done, cost, changes, button, eachWindow }),
   ...sheetParts({ base, root, outDir, check, done, cost, stopwatch, PACE, PACE_MS, button, eachWindow }), ...tableParts({ base, root, outDir, check, done, cost, button, eachWindow }),
-  ...graphParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...lookParts({ base, root, outDir, check, done }), ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow }) };
+  ...graphParts({ base, root, outDir, check, done, cost, button, eachWindow }), ...lookParts({ base, root, outDir, check, done }), ...sideParts({ base, root, outDir, check, done, cost, button, eachWindow, record }), ...menuParts({ base, root, outDir, check, done, cost, button, eachWindow, record }) };
 const todo = Object.entries(parts).filter(([name]) => !process.env.PARTS || process.env.PARTS.split(',').includes(name)), took = [];
 await Promise.all(Array.from({ length: 6 }, async () => { // so many at a time: each has a Chrome or more, and with all at once 16 GB are not enough
   for (let one = todo.shift(); one; one = todo.shift()) {

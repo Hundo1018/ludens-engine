@@ -6,6 +6,7 @@ differently on wasm64 moves a body to a different place.
 
 `main` prints the numbers for the native build; `editor_parity_run` is exported for wasm64 (scripts/editor_same.py
 compares them)."""
+from diag.bytes import FNV_OFFSET, fnv1a
 from editor.builtin import MoveBody
 from editor.entry import cli_run, gui_move_body
 from editor.state import Editor
@@ -31,17 +32,11 @@ def _ticks(mut w: EmbedWorld, n: Int) raises:
 
 
 def _fnv(h: UInt64, v: UInt64) -> UInt64:
-    var x = h
-    for k in range(8):
-        x = (x ^ ((v >> UInt64(8 * k)) & 0xFF)) * 0x100000001B3
-    return x
+    return fnv1a(Span(v.as_bytes[endian=.little]()), h)
 
 
 def _fnv_text(h: UInt64, s: String) -> UInt64:
-    var x = h
-    for b in s.as_bytes():
-        x = (x ^ UInt64(b)) * 0x100000001B3
-    return _fnv(x, UInt64(s.byte_length()))
+    return _fnv(fnv1a(s.as_bytes(), h), UInt64(s.byte_length()))
 
 
 def _bits(v: Float64) -> UInt64:
@@ -93,7 +88,7 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
         -1.7976931348623157e308, 0.1, 0.2, 0.1 + 0.2, 1.0 / 3.0, 2.0 / 7.0, 123456789.123456789, 9007199254740993.0, 1e23,
         8.98846567431158e307, 3.4028234663852886e38, 1.401298464324817e-45, -1e-7, 4.9406564584124654e-324, 1e-310,
         Float64(Real(0.7)), Float64(Real(1.0 / 3.0)), 6.02214076e23, 299792458.0, -273.15]
-    var fh: UInt64 = 0xCBF29CE484222325
+    var fh: UInt64 = FNV_OFFSET
     var mismatches: UInt64 = 0
     for v in values:
         var s = String(v)
@@ -114,7 +109,7 @@ def run(res: Pointer[UInt64, MutAnyOrigin]) raises:
         zeros += "0"
     texts.append("1" + zeros)  # 1e400 written out: past the largest double
     texts.append("0." + zeros + "1")  # 1e-401 written out: below the smallest subnormal
-    var ph: UInt64 = 0xCBF29CE484222325
+    var ph: UInt64 = FNV_OFFSET
     var refused: UInt64 = 0
     for t in texts:
         try:

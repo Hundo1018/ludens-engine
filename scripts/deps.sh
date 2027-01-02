@@ -8,10 +8,11 @@ while read -r name path rev; do
   dst="build/deps/$name"
   if [ -f "$dst/.rev" ] && [ "$(cat "$dst/.rev")" = "$rev" ]; then continue; fi
   rm -rf "$dst"; mkdir -p "$dst"
+  # -m: the files are as new as this export, not as old as the commit, so that a build made with the old rev is redone
   if git -C "$path" cat-file -e "$rev^{commit}" 2>/dev/null; then
-    git -C "$path" archive "$rev" | tar -x -C "$dst"
+    git -C "$path" archive "$rev" | tar -xm -C "$dst"
   else
-    git clone -q "https://github.com/Hundo1018/$name" "$dst.git" && git -C "$dst.git" archive "$rev" | tar -x -C "$dst" && rm -rf "$dst.git"
+    git clone -q "https://github.com/Hundo1018/$name" "$dst.git" && git -C "$dst.git" archive "$rev" | tar -xm -C "$dst" && rm -rf "$dst.git"
   fi
   echo "$rev" > "$dst/.rev"
   echo "deps: $name @ $rev"

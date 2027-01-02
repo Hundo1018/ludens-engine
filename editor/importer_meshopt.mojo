@@ -16,6 +16,7 @@ compared with that decoder byte for byte by scripts/gltf_codec_check.mjs. Every 
 compressed bytes, and the output grows block by block, so a damaged or invented count ends in an error and not in a
 large allocation."""
 from std.math import floor, sqrt
+from diag.bytes import peek, put_at
 
 
 comptime MAX_DECODED_BYTES = 1 << 31  # of one bufferView
@@ -31,13 +32,11 @@ def _round(x: Float64) -> Int:
 
 
 def _i16(b: List[UInt8], o: Int) -> Int:
-    var v = Int(b[o]) | (Int(b[o + 1]) << 8)
-    return v - 65536 if v >= 32768 else v
+    return Int(peek[DType.int16](b, o).value())
 
 
 def _put16(mut b: List[UInt8], o: Int, v: Int):
-    b[o] = UInt8(v & 255)
-    b[o + 1] = UInt8((v >> 8) & 255)
+    put_at(b, o, UInt16(v & 0xFFFF))
 
 
 struct _Reader(Movable):
@@ -331,11 +330,7 @@ def _filter(mut b: List[UInt8], count: Int, stride: Int, filter: String) raises:
             var m = Int(b[o]) | (Int(b[o + 1]) << 8) | (Int(b[o + 2]) << 16)
             m = m - (1 << 24) if m >= 1 << 23 else m
             # 2^exp as its bits; outside -126 .. 127 the sign and exponent wrap, as they do in the reference
-            var bits = UInt32(((exp + 127) << 23) & 0xFFFFFFFF)
-            var f = Pointer(to=bits).unsafe_bitcast[Float32]()[] * Float32(m)
-            var u = Int(Pointer(to=f).unsafe_bitcast[UInt32]()[])
-            for k in range(4):
-                b[o + k] = UInt8((u >> (8 * k)) & 255)
+            put_at(b, o, Float32(from_bits=UInt32(((exp + 127) << 23) & 0xFFFFFFFF)) * Float32(m))
         return
     var wide = stride == 8
     if not wide and (stride != 4 or filter == "QUATERNION"):

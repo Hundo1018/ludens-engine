@@ -13,6 +13,7 @@ None follows an existing look. Each is one more type in a list: a pass (app/rend
 (app/material.mojo) or a stage (app/post.mojo).
 """
 from std.math import sqrt
+from diag.bytes import FNV_OFFSET, fold
 from wgpu.device import Device
 from wgpu.render_pass import FrameRenderPass
 from game.draw_item import DrawItem, MAT_COLOR, MAT_SKY
@@ -138,21 +139,21 @@ fn style(uv : vec2<f32>, px : vec2<f32>) -> vec3<f32> {
 
 def item_hash(it: DrawItem) -> UInt64:
     """FNV-1a over the bits of the item's position, rotation and extents."""
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     for k in range(3):
-        h = (h ^ UInt64(it.pos[k].to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(it.half[k].to_bits())) * UInt64(0x100000001B3)
+        h = fold(h, UInt64(it.pos[k].to_bits()))
+        h = fold(h, UInt64(it.half[k].to_bits()))
     for q in [it.qx, it.qy, it.qz, it.qw]:
-        h = (h ^ UInt64(q.to_bits())) * UInt64(0x100000001B3)
+        h = fold(h, UInt64(q.to_bits()))
     return h
 
 
 def frame_hash(items: List[DrawItem]) -> UInt64:
     """The hash of a frame: the item hashes folded in list order (the sky excluded, as in FingerprintPass)."""
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     for i in range(len(items)):
         if items[i].material != MAT_SKY:
-            h = (h ^ item_hash(items[i])) * UInt64(0x100000001B3)
+            h = fold(h, item_hash(items[i]))
     return h
 
 

@@ -21,6 +21,7 @@ glyphs (for optical centring), `baseline` the distance from a run's top to its f
 
 Standard library only; the file's bytes come from the caller (a file natively, the page in wasm).
 """
+from ui.hash import fnv1a
 from std.memory import bitcast
 from ui.draw import Color, TextStyle
 from ui.geom import Rect
@@ -542,7 +543,4 @@ def render_text(
 
 
 def hash_bytes(b: List[UInt8]) -> UInt64:
-    var h = UInt64(0xCBF29CE484222325)
-    for i in range(len(b)):
-        h = (h ^ UInt64(b[i])) * UInt64(0x100000001B3)
-    return h
+    return fnv1a(b)

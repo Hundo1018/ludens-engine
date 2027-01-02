@@ -16,8 +16,9 @@ ROOT = Path(__file__).resolve().parent.parent
 def build() -> Path:
     out = ROOT / "build/services_probe.wasm"
     out.parent.mkdir(exist_ok=True)
-    cmd = [sys.executable, "-m", "ludens_wasm_rt.build_wasm", "--lib", ".", "-I", "app", "-I", ".", "app/services_probe.mojo",
-           "--target", "wasm64", "-o", str(out), "--export", "p_*"]
+    subprocess.run(["bash", "scripts/deps.sh"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    cmd = [sys.executable, "-m", "ludens_wasm_rt.build_wasm", "--lib", ".", "-I", "build/deps/ludens-core", "-I", "app", "-I", ".",
+           "app/services_probe.mojo", "--target", "wasm64", "-o", str(out), "--export", "p_*"]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     if proc.returncode:
         sys.exit(proc.stdout + proc.stderr)

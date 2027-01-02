@@ -16,6 +16,7 @@ The history keeps the last `history_cap` entries (oldest dropped first, counted 
 integers: `to_bytes` / `load` go into `GameMode.save_state`; the same calls give the same `hash()`.
 
 Standard library, game/narrative_cond.mojo and ludens-core's `Flags`."""
+from diag.bytes import FNV_OFFSET
 from gameplay.flow import FlagKind, Flags
 from game.narrative_cond import fnv, fnv_str, get_int, get_str, put_int, put_str
 
@@ -236,7 +237,7 @@ struct Standing(Movable):
         self.events = List[TierEvent]()
 
     def hash(self) -> UInt64:
-        var h = fnv(UInt64(0xCBF29CE484222325), UInt64(self.now))
+        var h = fnv(FNV_OFFSET, UInt64(self.now))
         for i in range(len(self.subjects)):
             h = fnv_str(h, self.subjects[i].name)
             h = fnv(h, UInt64(self.subjects[i].value))

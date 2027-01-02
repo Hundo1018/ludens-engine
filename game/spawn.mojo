@@ -19,6 +19,7 @@ kept: a despawned copy's body is removed, and core's body set reuses its slot (m
 A spawn with a rotation other than identity costs one `teleport`, which is linear in the world's body count.
 
 Standard library, game/draw_item.mojo, game/cue.mojo and ludens-core's `embed/world.mojo`."""
+from diag.bytes import FNV_OFFSET, fold
 from embed.world import EmbedWorld
 from game.cue import SoundCue
 from game.draw_item import DrawItem, MAT_COLOR
@@ -282,14 +283,14 @@ struct Spawner(Movable):
 
     def hash(self) -> UInt64:
         """Over every slot's state and the counters (bodies are in the world's own hash)."""
-        var h = UInt64(0xCBF29CE484222325)
+        var h = FNV_OFFSET
         for p in range(len(self.pools)):
             for i in range(len(self.pools[p].slots)):
                 ref sl = self.pools[p].slots[i]
-                h = (h ^ UInt64(1 if sl.alive else 0)) * UInt64(0x100000001B3)
-                h = (h ^ UInt64(sl.gen)) * UInt64(0x100000001B3)
-                h = (h ^ UInt64(sl.body)) * UInt64(0x100000001B3)
-                h = (h ^ UInt64(sl.left)) * UInt64(0x100000001B3)
+                h = fold(h, UInt64(1 if sl.alive else 0))
+                h = fold(h, UInt64(sl.gen))
+                h = fold(h, UInt64(sl.body))
+                h = fold(h, UInt64(sl.left))
         for v in [self.dropped, self.spawned, self.despawned]:
-            h = (h ^ UInt64(v)) * UInt64(0x100000001B3)
+            h = fold(h, UInt64(v))
         return h

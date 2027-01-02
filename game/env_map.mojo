@@ -10,6 +10,7 @@ around the texel's direction with the view along the normal (the split sum of Ka
 read from a box-filtered copy as large as the part of the sphere it stands for, so that a sun a few texels across does not
 come out as dots. Texels are RGB9E5: three 9-bit mantissas and one exponent, 4 bytes, up to 65408."""
 from std.math import cos, floor, isfinite, log2, pi, sin, sqrt, atan2
+from diag.bytes import peek, put
 from app.lights import Environment, sh_basis
 from game.hdr_image import HdrImage
 
@@ -35,14 +36,14 @@ struct EnvMap(Copyable, Movable):
     def bytes(self) -> List[UInt8]:
         """LENV v1: magic, version, size, levels, 27 harmonics and the 9 reflection colours as f32, then the levels."""
         var out: List[UInt8] = [76, 69, 78, 86]
-        _put(out, UInt32(LENV_VERSION))
-        _put(out, UInt32(self.size))
-        _put(out, UInt32(len(self.levels)))
+        put(out, UInt32(LENV_VERSION))
+        put(out, UInt32(self.size))
+        put(out, UInt32(len(self.levels)))
         for v in self.env.sh:
-            _putf(out, v)
+            put(out, v)
         for c in [self.env.top, self.env.horizon, self.env.ground]:
             for k in range(3):
-                _putf(out, Float32(c[k]))
+                put(out, Float32(c[k]))
         for l in self.levels:
             out.extend(l.copy())
         return out^
@@ -57,23 +58,12 @@ def env_levels(size: Int) -> Int:
     return n
 
 
-def _put(mut out: List[UInt8], v: UInt32):
-    for k in range(4):
-        out.append(UInt8((v >> UInt32(8 * k)) & 255))
-
-
-def _putf(mut out: List[UInt8], v: Float32):
-    var x = v
-    _put(out, Pointer(to=x).unsafe_bitcast[UInt32]()[])
-
-
 def _get(b: List[UInt8], at: Int) -> UInt32:
-    return UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24
+    return peek[DType.uint32](b, at).value()
 
 
 def _getf(b: List[UInt8], at: Int) raises -> Float32:
-    var u = _get(b, at)
-    var f = Pointer(to=u).unsafe_bitcast[Float32]()[]
+    var f = peek[DType.float32](b, at).value()
     if not isfinite(f):
         raise Error("lenv: a number that is not finite")
     return f
@@ -292,7 +282,7 @@ def _cross(a: Vec3, b: Vec3) -> Vec3:
 def _pack(texels: List[Vec3]) -> List[UInt8]:
     var out = List[UInt8](capacity=4 * len(texels))
     for t in texels:
-        _put(out, rgb9e5(t))
+        put(out, rgb9e5(t))
     return out^
 
 

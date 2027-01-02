@@ -43,8 +43,8 @@ const FITS = `(() => {
   return [...new Set(out)];
 })()`;
 
-/** `check`, `done`, `cost`, `eachWindow` are editor_panel_check.mjs's own. `record`: gets each step with what it changed instead (a new file). */
-export function menuParts({ base, root, outDir, check, done, cost, eachWindow, record = null }) {
+/** `check`, `done`, `cost`, `eachWindow`, `record` are editor_panel_check.mjs's own. */
+export function menuParts({ base, root, outDir, check, done, cost, eachWindow, record }) {
   const PICKERS = `(() => { window.__saved = null; window.__open = null;
     window.showSaveFilePicker = async ({ suggestedName }) => ({ name: suggestedName, createWritable: async () => { const parts = []; return { write: async (b) => { parts.push(b); }, close: async () => { window.__saved = [...new Uint8Array(await new Blob(parts).arrayBuffer())]; } }; } });
     window.showOpenFilePicker = async () => { if (!window.__open) throw new DOMException('no', 'AbortError'); const f = new File([new Uint8Array(window.__open)], 'play.ludensbug'); return [{ name: f.name, getFile: async () => f }]; }; })()`;
@@ -73,14 +73,14 @@ export function menuParts({ base, root, outDir, check, done, cost, eachWindow, r
   };
   async function menus() {
     const flows = [];
-    for (const row of readFileSync(new URL('tests/data/editor_menus_taps.txt', root), 'utf8').split('\n')) {
-      if (!row || row[0] === '#') { if (flows.length) flows.at(-1).push(row); } else if (row === 'open') flows.push([]); else flows.at(-1).push(row);
+    for (const [at, row] of readFileSync(new URL('tests/data/editor_menus_taps.txt', root), 'utf8').split('\n').entries()) {
+      if (!row || row[0] === '#') continue;
+      if (row === 'open') flows.push([]); else flows.at(-1).push([at, row]);
     }
     await Promise.all(flows.map(async (steps, flow) => {
       const p = await open();
       let was = await p.state(), bad = 0, n = 0;
-      for (const row of steps) {
-        if (!row || row[0] === '#') { record?.(flow, row); continue; }
+      for (const [line, row] of steps) {
         n++;
         const cut = row.search(/ =( |$)/), step = cut < 0 ? row : row.slice(0, cut), want = row.slice(cut + 3), [verb, ...rest] = step.split(' '), what = rest.join(' ');
         let at = null, found = true;
@@ -104,10 +104,10 @@ export function menuParts({ base, root, outDir, check, done, cost, eachWindow, r
         await p.step(3);
         const is = await p.state(), got = changes(was, is);
         was = is;
-        if (record) record(flow, `${step} = ${found ? got : 'NO SUCH ITEM'}`);
-        else if (got !== want || (!found && want)) { check(`menus: step ${n} of flow ${flow + 1} \`${step}\``, false, `${found ? got : 'no such item'}, not ${want}`); if (++bad > 3) break; }
+        if (got !== want && found && record('editor_menus_taps.txt', line, `${step} = ${got}`)) continue;
+        if (got !== want || (!found && want)) { check(`menus: step ${n} of flow ${flow + 1} \`${step}\``, false, `${found ? got : 'no such item'}, not ${want}`); if (++bad > 3) break; }
       }
-      if (!record) check(`menus: ${n} steps change what they changed when the module drew the menus and the timeline`, bad === 0, was.hash);
+      check(`menus: ${n} steps change what they changed when the module drew the menus and the timeline`, bad === 0, was.hash);
       done('menus', p);
     }));
   }

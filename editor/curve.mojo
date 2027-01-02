@@ -4,10 +4,12 @@ The data model is a list of `Vec3` control points through which `geometry.spline
 passes. This file has what is not a command: the byte format of a curve asset (little-endian, a count then 3 x f32
 per point, "LDCV" magic, FNV-1a 64 checksum) and sampling, which calls the engine's own evaluation so a preview is
 the engine's curve and not a copy of it."""
+from diag.bytes import fnv1a, peek, put, take
 from geometry.spline import CatmullRom
 from geometry.vec import Real, Vec3
 
 comptime CURVE_MAGIC = 0x5643444C  # "LDCV"
+comptime _TRUNCATED: StaticString = "curve: truncated"
 
 
 enum CurveOp(Equatable, ImplicitlyCopyable, Writable):
@@ -29,51 +31,33 @@ struct CurveStep(Copyable, Movable):
     var key: Int
 
 
-def _put(mut out: List[UInt8], v: UInt64, n: Int):
-    for k in range(n):
-        out.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
-
-
-def _fnv(data: List[UInt8], n: Int) -> UInt64:
-    var h = UInt64(0xCBF29CE484222325)
-    for i in range(n):
-        h = (h ^ UInt64(data[i])) * UInt64(0x100000001B3)
-    return h
-
-
 def curve_to_bytes(points: List[Vec3]) -> List[UInt8]:
     var out = List[UInt8]()
-    _put(out, UInt64(CURVE_MAGIC), 4)
-    _put(out, UInt64(len(points)), 4)
+    put(out, UInt32(CURVE_MAGIC))
+    put(out, UInt32(len(points)))
     for p in points:
         for c in range(3):
-            _put(out, UInt64(Float32(p[c]).to_bits()), 4)
-    _put(out, _fnv(out, len(out)), 8)
+            put(out, Float32(p[c]))
+    put(out, fnv1a(out))
     return out^
-
-
-def _get(data: List[UInt8], at: Int, n: Int) -> UInt64:
-    var v = UInt64(0)
-    for k in range(n):
-        v |= UInt64(data[at + k]) << UInt64(8 * k)
-    return v
 
 
 def curve_from_bytes(data: List[UInt8]) raises -> List[Vec3]:
     if len(data) < 16:
-        raise Error("curve: truncated")
-    if Int(_get(data, 0, 4)) != CURVE_MAGIC:
+        raise Error(_TRUNCATED)
+    var at = 0
+    if Int(take[DType.uint32](data, at, _TRUNCATED)) != CURVE_MAGIC:
         raise Error("curve: not a curve asset")
-    var n = Int(_get(data, 4, 4))
+    var n = Int(take[DType.uint32](data, at, _TRUNCATED))
     if n < 0 or len(data) != 8 + 12 * n + 8:
         raise Error("curve: length does not match the point count")
-    if _fnv(data, len(data) - 8) != _get(data, len(data) - 8, 8):
+    if peek[DType.uint64](data, len(data) - 8).value() != fnv1a(Span(data)[: len(data) - 8]):
         raise Error("curve: checksum mismatch")
     var out = List[Vec3]()
     for i in range(n):
         var comps = List[Real]()
-        for c in range(3):
-            comps.append(Real(Float32(from_bits=UInt32(_get(data, 8 + 12 * i + 4 * c, 4)))))
+        for _ in range(3):
+            comps.append(Real(take[DType.float32](data, at, _TRUNCATED)))
         out.append(Vec3(comps[0], comps[1], comps[2], 0))
     return out^
 

@@ -24,12 +24,13 @@ with `platform/telemetry.mojo` and `platform/crash_report.mojo`, in one place a 
   player has opted in and deleted otherwise (`upload_state()`).
 
 Standard library, platform/ and ludens-core `gameplay/blackbox`."""
+from diag.bytes import put
 from gameplay.blackbox import BlackBox, pack
 from game.intent import Intent
 from platform.cloud_save import CloudSave
 from platform.crash_report import UploadState, CrashReporter, CrashUpload
 from platform.packets import KIND_SAVE_READ, PACKET_HEADER, STATUS_OK
-from platform.save_store import get_uint, put_uint
+from platform.save_store import get_uint
 from platform.telemetry import Consent, CONSENT_SLOT, Recorded, TelEvent, Telemetry
 from platform.transport import NET_OK, Transport
 
@@ -45,18 +46,14 @@ comptime MAX_INPUT_FRAMES = 1200
 comptime COUNTER_NAMES = "frames,events_queued,events_dropped,events_refused,batches_sent,flush_failures,arms,log_lines"
 
 
-def _f64_bits(x: Float64) -> UInt64:
-    return Pointer(to=x).unsafe_bitcast[UInt64]()[]
-
-
 def put_input(mut out: List[UInt8], dt_ms: Float64, t: Intent):
     """One frame of the black box's input record."""
-    put_uint(out, _f64_bits(dt_ms), 8)
-    put_uint(out, _f64_bits(Float64(t.forward)), 8)
-    put_uint(out, _f64_bits(Float64(t.right)), 8)
-    put_uint(out, _f64_bits(Float64(t.look_dx)), 8)
-    put_uint(out, _f64_bits(Float64(t.look_dy)), 8)
-    put_uint(out, _f64_bits(Float64(t.jump_buffer_ms)), 8)
+    put(out, dt_ms)
+    put(out, Float64(t.forward))
+    put(out, Float64(t.right))
+    put(out, Float64(t.look_dx))
+    put(out, Float64(t.look_dy))
+    put(out, Float64(t.jump_buffer_ms))
     out.append(UInt8((1 if t.jump else 0) | (2 if t.pause else 0) | (4 if t.restart else 0)))
 
 

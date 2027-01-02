@@ -103,8 +103,7 @@ struct _Bytes(Movable):
         return _wrap32(self.le(4))
 
     def f32(mut self) raises -> Float32:
-        var u = UInt32(self.le(4))
-        return Pointer(to=u).unsafe_bitcast[Float32]()[]
+        return Float32(from_bits=UInt32(self.le(4)))
 
     def varint(mut self) raises -> Int:
         """A 32 bit number, 7 bits a byte."""

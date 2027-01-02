@@ -12,6 +12,7 @@ from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
 from std.ffi import external_call
 from std.sys import get_defined_bool
 from std.time import perf_counter_ns
+from diag.bytes import FNV_OFFSET, fold
 
 comptime WASM_POOL = get_defined_bool["LUDENS_WASM_POOL", False]()
 
@@ -71,12 +72,12 @@ def run(n: Int, frames: Int, mode: Int, workers: Int) raises -> Tuple[UInt64, UI
             w.physics_tick()
         if f >= 2:
             physics.append(UInt64(perf_counter_ns() - t0))
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     for i in range(len(handles)):
         var st = w.state(handles[i])
         for v in [Float32(st.pos[0]), Float32(st.pos[1]), Float32(st.pos[2]), Float32(st.rot.x), Float32(st.rot.y),
                   Float32(st.rot.z), Float32(st.rot.w)]:
-            h = (h ^ UInt64(v.to_bits())) * UInt64(0x100000001B3)
+            h = fold(h, UInt64(v.to_bits()))
     return (_median(physics), h)
 
 

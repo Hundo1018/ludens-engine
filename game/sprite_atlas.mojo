@@ -17,6 +17,8 @@ Format (little-endian, no padding except before the page):
 Frame names: an image packed alone is named after its file stem; a cell of a sprite sheet is `<stem>/<index>`, row by
 row. A frame's duration is the time it shows in a flipbook (`game/flipbook.mojo`)."""
 
+from diag.bytes import take
+
 
 enum AnimMode(Equatable, ImplicitlyCopyable, Writable):
     """How a flipbook runs through its frames; `code()` is the number in a .latlas file."""
@@ -126,14 +128,13 @@ struct SpriteAtlas(Copyable, Movable):
 
 
 def _u32(b: List[UInt8], off: Int) raises -> Int:
-    if off + 4 > len(b):
-        raise Error("latlas: read past the end")
-    return Int(UInt32(b[off]) | (UInt32(b[off + 1]) << 8) | (UInt32(b[off + 2]) << 16) | (UInt32(b[off + 3]) << 24))
+    var at = off
+    return Int(take[DType.uint32](b, at, "latlas: read past the end"))
 
 
 def _i32(b: List[UInt8], off: Int) raises -> Int:
-    var u = _u32(b, off)
-    return u - 4294967296 if u >= 2147483648 else u
+    var at = off
+    return Int(take[DType.int32](b, at, "latlas: read past the end"))
 
 
 def _name(b: List[UInt8], mut pos: Int) raises -> String:

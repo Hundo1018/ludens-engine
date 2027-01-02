@@ -95,6 +95,7 @@ from editor.checks import (
 from embed.scene_io import SceneBody, body_record
 from game.console import CommandSpec, ConsoleLine
 from std.time import perf_counter_ns
+from diag.bytes import FNV_OFFSET, fold
 from game.camera_view import View
 from game.draw_item import DrawItem
 from game.files import FILE_CANCELLED, FILE_OK, FILE_OPEN, FILE_SAVE, FileRequest, FileResult
@@ -413,9 +414,9 @@ def seg_label(i: Int) -> String:
 
 def _fnv(v: List[Int]) -> UInt64:
     """FNV-1a over a run's drops: the Chrome check compares it with the native number in tests/editor_table_sim.mojo."""
-    var h = UInt64(14695981039346656037)
+    var h = FNV_OFFSET
     for x in v:
-        h = (h ^ UInt64(x)) * 1099511628211
+        h = fold(h, UInt64(x))
     return h
 
 

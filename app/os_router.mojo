@@ -34,6 +34,7 @@ from platform.packets import (
     PACKET_HEADER,
     PacketQueue,
 )
+from platform.save_meta import get_uint
 
 comptime PROFILE_READ_ID: Int32 = 117  # the request id the input profile read is made with (app/profile.mojo)
 comptime TELEMETRY_READ_FIRST = 118  # game/telemetry_host.mojo CONSENT_READ_ID; CRASH_READ_ID is 119
@@ -109,7 +110,7 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
                 self._p[].foreign += 1
                 continue
             var kind = Int(self._p[].rx[0])
-            var id = Int(self._p[].rx[1]) | (Int(self._p[].rx[2]) << 8) | (Int(self._p[].rx[3]) << 16) | (Int(self._p[].rx[4]) << 24)
+            var id = Int(get_uint(self._p[].rx, 1, 4))
             var bytes = List[UInt8](length=n, fill=0)
             for i in range(n):
                 bytes[i] = self._p[].rx[i]

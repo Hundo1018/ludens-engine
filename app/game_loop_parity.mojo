@@ -2,11 +2,12 @@
 (about 1/240 .. 1/30 s) at a 60 Hz step with a pause, a step_once, slow motion and a max_steps clamp, plus a 2D history
 sampled every frame. Returns the hash of every frame's tick count, alpha bits and drawn x bits, the tick count and the
 debt count. `main` prints for native, `game_loop_parity_run` is exported for wasm64; scripts/loop_same.py compares."""
+from diag.bytes import FNV_OFFSET, fold
 from game.game_loop import GameLoop, History2D, PAUSE_MENU
 
 
 def _fnv(h: UInt64, x: UInt64) -> UInt64:
-    return (h ^ x) * UInt64(0x100000001B3)
+    return fold(h, x)
 
 
 def run() raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
@@ -14,7 +15,7 @@ def run() raises -> Tuple[UInt64, UInt64, UInt64, UInt64]:
     var hist = History2D()
     var x = 0.0
     hist.capture(0, x, 0.0)
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     var s = UInt64(99)
     for f in range(5000):
         s = s * UInt64(6364136223846793005) + UInt64(1442695040888963407)

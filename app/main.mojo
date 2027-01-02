@@ -36,6 +36,7 @@ from game.game_input import GameInput
 from game.touch import TouchQueue
 from game.photo_camera import PhotoMode
 from std.math import isfinite, sqrt
+from diag.bytes import FNV_OFFSET, fnv1a, peek
 from photo import PhotoCapture, PhotoOf, apply_photo
 from platform.achievements import CheatGuard, LocalAchievements
 from ui.draw import Color, DrawList
@@ -416,9 +417,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.lic_wheel = 0
         self.ui_press = False
         var sid = random_bytes(8)
-        var session = UInt64(0)
-        for i in range(len(sid)):
-            session |= UInt64(sid[i]) << UInt64(8 * i)
+        var session = peek[DType.uint64](sid, 0).or_else(0)
         var coll = collector_name()
         self.telem = TelemetryHost[OsCloudSave, CollectorTransport](
             OsCloudSave(self.os_router, telemetry=True), CollectorTransport(), "unknown", session, coll.byte_length() > 0
@@ -1259,12 +1258,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if choice == ConsentChoice.send and self.telem.state() != Consent.granted:
             var r = random_bytes(16)
             if len(r) == 16:
-                var a = UInt64(0)
-                var b = UInt64(0)
-                for i in range(8):
-                    a |= UInt64(r[i]) << UInt64(8 * i)
-                    b |= UInt64(r[8 + i]) << UInt64(8 * i)
-                _ = self.telem.grant(install_id_from(a, b))
+                _ = self.telem.grant(install_id_from(peek[DType.uint64](r, 0).value(), peek[DType.uint64](r, 8).value()))
         elif choice == ConsentChoice.dont_send:
             self.telem.withdraw()
             _ = os_crash_arm(0, 0)
@@ -2594,10 +2588,9 @@ def app_mesh_scene_hash(app: UInt64) abi("C") -> UInt64:
         var a = _app(app)
         if not a[].game:
             return 0
-        var h = UInt64(0xCBF29CE484222325)
+        var h = FNV_OFFSET
         for k in range(len(a[].meshes_in)):
-            for c in a[].mesh_names[k].as_bytes():
-                h = (h ^ UInt64(c)) * 0x100000001B3
+            h = fnv1a(a[].mesh_names[k].as_bytes(), h)
             h = _fnv_u64(h, UInt64(LOADED_MESH_BASE + k))
             h = _fnv_u64(h, a[].meshes_in[k].content_hash())
         var m = a[].game.take()
@@ -2623,11 +2616,8 @@ def app_mesh_scene_hash(app: UInt64) abi("C") -> UInt64:
         return 0
 
 
-def _fnv_u64(h0: UInt64, w: UInt64) -> UInt64:
-    var h = h0
-    for k in range(8):
-        h = (h ^ ((w >> UInt64(8 * k)) & 0xFF)) * 0x100000001B3
-    return h
+def _fnv_u64(h: UInt64, w: UInt64) -> UInt64:
+    return fnv1a(Span(w.as_bytes[endian=.little]()), h)
 
 
 @export

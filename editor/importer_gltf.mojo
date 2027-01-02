@@ -18,6 +18,7 @@ the scene; a skinned one is placed by its joints at rest.
 `write_glb` writes the plain file again, for a converter outside this program: `core gltf-expand <in> <out.glb>`, which
 scripts/assets/convert_glb.py runs on a compressed character."""
 from std.math import sqrt
+from diag.bytes import peek, put
 from editor.importer_draco import DT_FLOAT32, DracoAttribute, draco_decode
 from editor.importer_meshopt import meshopt_decode
 from editor.json_lite import JsonDoc, JsonKind, json_parse, json_write
@@ -31,16 +32,15 @@ comptime CHUNK_BIN = 0x004E4942
 def _u32_at(b: List[UInt8], off: Int) raises -> Int:
     if off < 0 or off + 4 > len(b):
         raise Error("read past the end (offset " + String(off) + ", " + String(len(b)) + " bytes)")
-    return Int(b[off]) | (Int(b[off + 1]) << 8) | (Int(b[off + 2]) << 16) | (Int(b[off + 3]) << 24)
+    return Int(peek[DType.uint32](b, off).value())
 
 
 def _u16_at(b: List[UInt8], off: Int) -> Int:
-    return Int(b[off]) | (Int(b[off + 1]) << 8)
+    return Int(peek[DType.uint16](b, off).value())
 
 
 def _f32_at(b: List[UInt8], off: Int) -> Float32:
-    var u = UInt32(b[off]) | (UInt32(b[off + 1]) << 8) | (UInt32(b[off + 2]) << 16) | (UInt32(b[off + 3]) << 24)
-    return Pointer(to=u).unsafe_bitcast[Float32]()[]
+    return peek[DType.float32](b, off).value()
 
 
 def _b64_val(c: UInt8) -> Int:
@@ -221,17 +221,12 @@ def write_glb(f: GltfFile) raises -> List[UInt8]:
         json.append(32)
     var out = List[UInt8](capacity=len(bin) + len(json) + 28)
     for v in [GLB_MAGIC, 2, 28 + len(json) + len(bin), len(json), CHUNK_JSON]:
-        _le32(out, v)
+        put(out, UInt32(v))
     out.extend(json^)
-    _le32(out, len(bin))
-    _le32(out, CHUNK_BIN)
+    put(out, UInt32(len(bin)))
+    put(out, UInt32(CHUNK_BIN))
     out.extend(bin^)
     return out^
-
-
-def _le32(mut out: List[UInt8], v: Int):
-    for k in range(4):
-        out.append(UInt8((v >> (8 * k)) & 255))
 
 
 # ------------------------------------------------------ compression
@@ -343,7 +338,7 @@ def _expand_primitive(mut f: GltfFile, prim: Int, ext: Int) raises:
     var mesh = draco_decode(bytes^, count // 3, points)
     var ib = List[UInt8](capacity=4 * count)
     for v in mesh.index:
-        _le32(ib, Int(v))
+        put(ib, UInt32(v))
     f.doc.set_int(index, "bufferView", _new_view(f, ib^))
     f.doc.set_int(index, "componentType", 5125)
     f.doc.drop(index, "byteOffset")
@@ -369,14 +364,14 @@ def _attribute_bytes(a: DracoAttribute, points: Int, component: Int, comps: Int,
     for p in range(points):
         var e = Int(a.entry_of[p]) * comps
         for k in range(comps):
-            var bits: Int
             if component == 5126:
-                var x = a.floats[e + k]
-                bits = Int(Pointer(to=x).unsafe_bitcast[UInt32]()[])
+                put(out, a.floats[e + k])
+            elif size == 4:
+                put(out, UInt32(a.ints[e + k]))
+            elif size == 2:
+                put(out, UInt16(a.ints[e + k]))
             else:
-                bits = Int(a.ints[e + k])
-            for b in range(size):
-                out.append(UInt8((bits >> (8 * b)) & 255))
+                put(out, UInt8(a.ints[e + k]))
     return out^
 
 

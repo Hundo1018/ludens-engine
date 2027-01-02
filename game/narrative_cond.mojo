@@ -6,6 +6,7 @@ conditions holds when every one holds; an empty list always holds. Saving: littl
 length-prefixed UTF-8 strings, read back with a position that moves on, raising on a truncated buffer.
 
 Standard library and ludens-core's `Flags`."""
+from diag.bytes import fnv1a, fold, put, take
 from gameplay.flow import Flags
 
 
@@ -73,26 +74,17 @@ def all_hold(conds: List[Cond], flags: Flags) -> Bool:
 
 
 def put_int(mut b: List[UInt8], v: Int):
-    var u = UInt64(v)
-    for k in range(8):
-        b.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
+    put(b, v)
 
 
 def get_int(b: List[UInt8], mut at: Int) raises -> Int:
-    if at + 8 > len(b):
-        raise Error("narrative: truncated save")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(b[at + k]) << UInt64(8 * k)
-    at += 8
-    return Int(u)
+    return Int(take[DType.int](b, at, "narrative: truncated save"))
 
 
 def put_str(mut b: List[UInt8], s: String):
     var bytes = s.as_bytes()
     put_int(b, len(bytes))
-    for c in bytes:
-        b.append(c)
+    b.extend(bytes)
 
 
 def get_str(b: List[UInt8], mut at: Int) raises -> String:
@@ -107,11 +99,8 @@ def get_str(b: List[UInt8], mut at: Int) raises -> String:
 
 
 def fnv(h: UInt64, v: UInt64) -> UInt64:
-    return (h ^ v) * UInt64(0x100000001B3)
+    return fold(h, v)
 
 
 def fnv_str(h: UInt64, s: String) -> UInt64:
-    var x = h
-    for c in s.as_bytes():
-        x = fnv(x, UInt64(c))
-    return fnv(x, UInt64(len(s.as_bytes())))
+    return fnv(fnv1a(s.as_bytes(), h), UInt64(s.byte_length()))

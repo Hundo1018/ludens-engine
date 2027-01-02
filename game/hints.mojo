@@ -10,6 +10,7 @@ What was shown is saved by key (`to_bytes` / `load`), so a hint the player saw i
 (and in a new game when the game copies the bytes into its profile). The same flags and ticks give the same hints.
 
 Standard library and game/narrative_cond.mojo."""
+from diag.bytes import FNV_OFFSET
 from gameplay.flow import Flags
 from game.narrative_cond import Cond, all_hold, fnv, fnv_str, get_int, get_str, put_int, put_str
 
@@ -115,7 +116,7 @@ struct HintBook(Movable):
         self.last = -1
 
     def hash(self) -> UInt64:
-        var h = fnv(UInt64(0xCBF29CE484222325), UInt64(self.last))
+        var h = fnv(FNV_OFFSET, UInt64(self.last))
         h = fnv(h, UInt64(1 if self.disabled else 0))
         for x in self.hints:
             h = fnv_str(h, x.key)
