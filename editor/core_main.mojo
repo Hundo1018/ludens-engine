@@ -11,6 +11,7 @@
     ludens-core commands                  (the command names `cmd` and `script` accept, one per line)
     ludens-core registry                  (`<point> <name> <package>` for every registered command and graph type)
     ludens-core tables <schema> <table> [<schema> <table> ...]     validate data tables (#119); every error on stderr
+    ludens-core gltf-expand <in.glb> <out.glb>                     a Draco / meshopt compressed .glb as a plain one (#312)
     ludens-core tune   <schema> <table> <entry>.<field> <value> [...]   edit rows of a table in place, checked by the schema
     ludens-core import <out-dir> <root> <file> [...]   import asset files (paths relative to root) into out-dir (#12)
     ludens-core importers                 (the file extensions `import` accepts, one per line)
@@ -37,6 +38,7 @@ layer and `cmd` through the CLI entry, so a test can compare the two across proc
 
 Exit code: 0 ok, 1 error (message on stderr)."""
 from std.sys import argv, exit, stderr
+from editor.importer_gltf import read_glb, write_glb
 from editor.command import Standard, StandardGraphs
 from editor.checks import Severity, SceneIssue, error_count, scene_issues, table_views
 from editor.graph import graph_from_text, graph_to_text
@@ -567,6 +569,11 @@ def run_command(args: List[String]) raises:
             raise Error("usage: sheet <file>")
         var sh = Sheet.parse(read_file(args[1]))
         print("sheet ok:", len(sh.events), "events")
+    elif sub == "gltf-expand":
+        # a compressed .glb as a plain one, for scripts/assets/convert_glb.py (#312)
+        if len(args) != 3:
+            raise Error("usage: gltf-expand <in.glb> <out.glb>")
+        write_bytes(args[2], write_glb(read_glb(read_bytes(args[1]))))
     elif sub == "tables":
         # data tables (#119): every error names the file, the line and the column
         if len(args) < 3 or len(args) % 2 != 1:

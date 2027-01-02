@@ -286,6 +286,8 @@ test-build-native = "python3 tests/test_build_native.py"
 # #15: the packed game on web (headless Chrome, Firefox), native and node: the same hash after 240 and 300 ticks, the same asset bytes; --android adds the bundle (scripts/target_parity.py)
 target-parity = "python3 scripts/target_parity.py"
 test-import = "python3 tests/test_import.py"
+# #312: compressed glTF against the official decoders' results, damaged files, whole-number meshes, characters
+test-gltf-codecs = "python3 tests/test_gltf_codecs.py"
 import-bench = "python3 scripts/import_bench.py"
 # #115 (E21): window.game under node, divergence trace, `ludens sim` batch runner (docs/automation.md); builds build/app.wasm first.
 test-automation = { cmd = "python3 tests/test_automation.py", depends-on = ["build-wasm"] }

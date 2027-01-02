@@ -227,6 +227,7 @@ pixi run -e wasm test-cli                # this section, end to end
 pixi run -e wasm test-session            # sessions: remote == local, cvar and reload at a tick boundary, watch
 pixi run -e wasm test-hotswap            # code hot swap: swap at tick 60 == switch at tick 60; failures keep the old module
 pixi run -e wasm test-import             # import, settings, bake, pack and check on assets, end to end; 30 meshes past every limit, 200 damaged captures
+pixi run -e wasm test-gltf-codecs        # Draco, meshopt and whole-number glTF against the official decoders, 700 damaged files
 pixi run -e wasm test-cli-help           # every subcommand answers --help and -h
 pixi run -e wasm test-build-native       # ludens build --target native: packed, 300 frames with node's hashes
 pixi run -e wasm target-parity           # web (Chrome, Firefox), native and node: the same hashes and asset bytes
@@ -240,7 +241,7 @@ Assets (#12, `scripts/asset_pack.py`): a project's source files live in `assets/
 artifact in `.ludens/import/`, named by its SHA-256, with `assets.manifest` listing `path key artifact` per asset. The
 import runs in `ludens-core` through the importer registration point (`editor.ext.Importer`, #18;
 `editor/importers.mojo`): `.glb` and `.gltf` (embedded base64 buffers) become `.lmesh` (the triangles as read plus a
-collision mesh welded and repaired by ludens-core's 17.45 bake), `.wav` becomes `.lsound` (the samples of
+collision mesh welded and repaired by ludens-core's 17.45 bake), compressed with Draco or meshopt or not (below), `.wav` becomes `.lsound` (the samples of
 `scripts/assets/convert_wav.py`), `.mp3` and `.flac` are checked (every MP3 frame header; FLAC's marker, STREAMINFO,
 metadata chain and first frame sync) and kept compressed for `app/audio_stream.mojo`, and `.cap` physics captures
 (`ludens capture`, a simulation cache) are kept byte for byte after every frame length, keyframe and count in them is
@@ -263,6 +264,21 @@ size by triangle count (`pixi run -e wasm import-bench`, best of 3, 1 run for 1e
 | 1,000 | 36,524 | 55,604 | 14 |
 | 100,000 | 3,600,540 | 5,505,464 | 260 |
 | 1,000,000 | 36,000,548 | 55,017,164 | 4,626 |
+
+Compressed glTF (#312, `editor/importer_gltf.mojo`): `KHR_draco_mesh_compression`, `EXT_meshopt_compression`,
+`KHR_meshopt_compression` and `KHR_mesh_quantization` are read by `ludens import` and by `scripts/assets/convert_glb.py`
+(characters), and the decoded bytes are the official decoders' (`scripts/gltf_codec_check.mjs`, a developer tool; CI
+compares the small files of `tests/data/gltf`). Meshes with whole-number positions are placed by their nodes, since that
+is where the file keeps their scale; float ones stay in their own coordinates. A file that requires an extension the
+reader does not know is refused by name. gltfpack drops the names of joints unless it is told `-kn`, and a game finds
+joints by name. Compressed textures (KTX2) are not read yet. `gen_mesh.py --normals --tris 130000` (one core, 2027-01-02,
+median of 3 `ludens import` processes; gltfpack with `-cc`, Draco at speed 0):
+
+| file | bytes | import s |
+|---|---:|---:|
+| plain | 7,800,676 | 0.59 |
+| Draco | 112,768 | 0.49 |
+| gltfpack | 257,464 | 0.45 |
 
 Import settings are a `<file>.import` beside the source (`assets/level.glb.import`), `key = value` lines passed to the
 importer (`Importer.import_file(data, settings)`, #18). Meshes take `weld_tol`, `simplify_tris` (a collision triangle
