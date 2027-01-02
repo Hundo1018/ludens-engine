@@ -17,7 +17,7 @@ What lasts:
 - `points`, `spots`, `dirs`, `areas` and `particles_dt` are empty (0) at the start of every frame.
 - everything else keeps its value until the game changes it, through a resize, a renderer built again and photo mode.
 - a restart (`GameMode.reset`) or an opened bug report begins with an empty `Look` whose `fresh` is True; only the textures
-  stay after a restart, because the files they came from are handed over once. `fresh` is what a game asks before it sets
+  and the environment photo stay after a restart, because the files they came from are handed over once. `fresh` is what a game asks before it sets
   what lasts.
 - a game that never writes to it is drawn exactly as without it.
 
@@ -34,6 +34,7 @@ from app.lights import (
     PointLight, SpotLight,
 )
 from app.photometry import Exposure, IesProfile, LightUnit, MAX_IES_PROFILES
+from game.env_map import EnvMap, env_levels
 from game.particles import ParticleSystem
 from geometry.vec import Real, Vec3
 
@@ -292,6 +293,7 @@ struct Look(Movable):
     var atmosphere: Optional[Atmosphere]
     var environment: Optional[Environment]
     var environment_rev: Int
+    var env_map: Optional[EnvMap]  # the photo `environment` came from (set_env_map); None: colours only
     var shadow: SunShadow
     var shadow_atlas: Int  # texels across; 0: the renderer's own
     var lut: List[UInt8]
@@ -325,6 +327,7 @@ struct Look(Movable):
         self.atmosphere = None
         self.environment = None
         self.environment_rev = 0
+        self.env_map = None
         self.shadow = SunShadow()
         self.shadow_atlas = 0
         self.lut = List[UInt8]()
@@ -344,10 +347,14 @@ struct Look(Movable):
         self.dropped = 0
 
     def restart(mut self):
-        """The game starts over: as a new `Look`, but for the textures."""
+        """The game starts over: as a new `Look`, but for the textures and the environment photo."""
         var next = Look()
         next.rev = self.rev
         swap(next.textures, self.textures)
+        if self.env_map:
+            swap(next.env_map, self.env_map)
+            swap(next.environment, self.environment)
+            next.environment_rev = self.environment_rev
         self = next^
 
     def after(mut self, rev: Int):
@@ -398,7 +405,21 @@ struct Look(Movable):
         if not _fin(env.top) or not _fin(env.horizon) or not _fin(env.ground):
             raise Error("look: an environment's colours must be finite")
         self.environment = env^
+        self.env_map = None
         self.environment_rev = self._next()
+
+    def set_env_map(mut self, var map: EnvMap) raises:
+        """A photo of the surroundings (game/env_map.mojo `parse_lenv` of what `ludens import` makes from a `.hdr`): the sky behind
+        MAT_SKY items, the ambient light, and what smooth and rough surfaces reflect. It needs the linear workflow
+        (`set_atmosphere`, whose `exposure` is the photo's too) to be more than a picture cut at white. Replaces
+        `set_environment` and is replaced by it; a restart keeps it, as the textures."""
+        if len(map.levels) != env_levels(map.size):
+            raise Error("look: an environment map of " + String(map.size) + " texels has " + String(env_levels(map.size)) + " levels, got " + String(len(map.levels)))
+        for m in range(len(map.levels)):
+            if len(map.levels[m]) != 24 * (map.size >> m) * (map.size >> m):
+                raise Error("look: level " + String(m) + " of the environment map has " + String(len(map.levels[m])) + " bytes")
+        self.set_environment(map.env.copy())
+        self.env_map = map^
 
     # ---- shadows ---------------------------------------------------------------------------------------------------
 

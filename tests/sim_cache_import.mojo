@@ -221,13 +221,13 @@ def main() raises:
     c.ok(len(objs) == 6, "alembic: scene.abc gives 6 objects (" + String(len(objs)) + ")")
     var monkey_art = imp("fx/monkey.abc", load("monkey.abc"))
     var monkey = abc_read(monkey_art)
-    var lines = text("reference.txt").split("\n")
+    var lines = List(text("reference.txt").split("\n"))
     var compared = 0
     var verts = 0
     var worst = 0.0
     var mismatch = String()
     for raw in lines:
-        var w = String(raw).split(" ")
+        var w = List(String(raw).split(" "))
         if len(w) < 6:
             continue
         var file = String(w[0])
@@ -308,10 +308,10 @@ def main() raises:
     c.ok(len(vf.grids) == 3 and vf.grids[0].name == "velocity" and vf.grids[0].gtype == "Tree_vec3s_5_4_3", "vdb: smoke.vdb lists velocity (a vector grid) first, then density and temperature")
     var den = vdb_grid(imp("fx/smoke.vdb", smoke))
     var tem = vdb_grid(imp("fx/smoke.vdb", smoke, "grid = temperature"))
-    var refs = text("vdb_reference.txt").split("\n")
+    var refs = List(text("vdb_reference.txt").split("\n"))
     var vref = 0
     for r in refs:
-        var w = String(r).split(" ")
+        var w = List(String(r).split(" "))
         if len(w) < 9:
             continue
         var count = Int(String(w[2]))

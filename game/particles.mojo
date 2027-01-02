@@ -521,7 +521,7 @@ def particles_component(rows: String, file: String = "particles component") rais
     var table_text = String("ludens-table 1 schema 1\n")
     var seed = UInt64(1)
     var playing = True
-    var lines = rows.split("\n")
+    var lines = List(rows.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):

@@ -8,7 +8,7 @@
     r.ssr_max_roughness = 0.6    # rougher surfaces keep the environment only
 
 The colour the passes hand over already holds MatPbr's reflection of the environment (the EnvProbe cube map, or the
-environment's gradient): `env_reflect(r, rough) * env_brdf(f0, rough, n.v)`. A post stage cannot tell that part from
+environment's gradient): `env_reflect(r, n, rough) * env_brdf(f0, rough, n.v)`. A post stage cannot tell that part from
 the rest of the colour, so the aux target carries it (`SurfacePasses`, drawn by the renderer's aux pass):
 
     r  e / (1 + e), e the luminance of that reflection (fogged as the colour is), in the passes' linear units
@@ -64,7 +64,7 @@ struct MatSurfPbr(Material):
   let f0 = mix(vec3<f32>(0.04), atmo_lin(s.base), s.metal);
   let fr = env_brdf(f0, s.rough, ndv);
   var e = vec3<f32>(0.0);
-  if ambient_set() { e = env_reflect(reflect(-v, n), s.rough) * fr; }
+  if ambient_set() { e = env_reflect(reflect(-v, n), n, s.rough) * fr; }
   var keep = 1.0;   // the part atmo_fog leaves of the surface's own colour
   if shadow.atmo.x > 0.5 { keep = exp(-length(s.wpos - cam.eye.xyz) * shadow.atmo.y); }
   let w = vec3<f32>(0.299, 0.587, 0.114);

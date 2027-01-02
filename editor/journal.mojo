@@ -29,7 +29,7 @@ comptime MAX_LINE_BYTES = 4096  # a longer line is refused before it is split (a
 
 def words(line: String) -> List[String]:
     var out = List[String]()
-    var parts = line.split()
+    var parts = List(line.split())
     for i in range(len(parts)):
         out.append(String(parts[i]))
     return out^

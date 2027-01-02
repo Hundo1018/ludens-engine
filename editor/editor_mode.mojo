@@ -808,7 +808,8 @@ struct EditorMode(GameMode):
                     self.ed.request("delete_body selection")
                     self._log_click("key delete " + String(len(self.ed.selection)))
             elif sc == EditorAction.copy_bodies:
-                for h in self.ed.selection:
+                for selected in self.ed.selection:
+                    var h = selected  # a copy: `copy_bodies` may change the editor, and with it the list
                     if self.ed.world.is_alive(h):
                         self.copy_bodies(h)
                         self._log_click("key copy " + String(h))
@@ -1144,10 +1145,7 @@ struct EditorMode(GameMode):
             if was < 0:
                 news = True
             elif theirs:
-                var same = len(k.paths) == len(self.merge.conflicts[was].paths)
-                for p in k.paths:
-                    same = same and now.ours.get(p, "\0") == self.merge.ours.get(p, "\0")
-                if not same:
+                if len(k.paths) != len(self.merge.conflicts[was].paths) or not now.same_ours(self.merge, k.paths):
                     theirs = False
                     news = True
             take.append(theirs)
@@ -2821,7 +2819,7 @@ struct EditorMode(GameMode):
             else:
                 self.entities.search(String(line[byte = 7 :]))
         elif line.startswith("view "):
-            var w = line.split(" ")
+            var w = List(line.split(" "))
             var names = ["entities", "assets", "blocks", "lines", "cells", "drops", "check", "merge"]
             if len(w) != 4 or String(w[1]) not in names:
                 raise Error("view <entities|assets|blocks|lines|cells|drops|check|merge> <first> <rows>")
@@ -2857,7 +2855,7 @@ struct EditorMode(GameMode):
             self.journal.run_requests[Standard](self.ed)  # the colour that was set comes first: no frame shows the old one
             self.tint = None
         elif line.startswith("tint "):
-            var w = line.split(" ")
+            var w = List(line.split(" "))
             if len(w) != 4:
                 raise Error("tint <r> <g> <b>")
             var at = self._selected_material()

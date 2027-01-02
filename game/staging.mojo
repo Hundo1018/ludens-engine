@@ -89,7 +89,7 @@ def parse_scenes(text: String) raises -> List[Scene]:
         var l = String(String(raw).strip())
         if not l.startswith("#@"):
             continue
-        var w = String(l[byte=2:]).split()
+        var w = List(String(l[byte=2:]).split())
         if len(w) == 0:
             raise Error("staging:" + String(line_no) + ": empty cue")
         var k = String(w[0])

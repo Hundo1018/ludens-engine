@@ -13,7 +13,7 @@ struct Setting(Copyable, Movable):
 def parse_settings(text: String) raises -> List[Setting]:
     """`key = value` lines; `#` starts a comment, blank lines are ignored, a key appears once. An error names its line."""
     var out = List[Setting]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var raw = String(lines[i])
         var cut = String(raw[byte = : raw.find("#").or_else(raw.byte_length())])

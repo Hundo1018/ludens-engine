@@ -55,7 +55,7 @@ struct Storylet(Copyable, Movable):
 
 
 def _parse_cond(s: String, mut flags: Flags, line_no: Int) raises -> Cond:
-    var parts = s.split()
+    var parts = List(s.split())
     var op = Cmp.parse(String(parts[1])) if len(parts) == 3 else Optional[Cmp](None)
     guard case .some(cmp) = op else:
         raise Error("storylets:" + String(line_no) + ": a condition is `flag op number`, got `" + s + "`")
@@ -80,7 +80,7 @@ def parse_storylets(text: String, mut flags: Flags) raises -> List[Storylet]:
         var l = String(String(raw).strip())
         if not l.startswith("# @storylet "):
             continue
-        var fields = String(l[byte=12:]).split("|")
+        var fields = List(String(l[byte=12:]).split("|"))
         var head = String(String(fields[0]).strip())
         var q = head.find("?")
         var name = String(String(head[byte = : q.or_else(head.byte_length())]).strip())
@@ -94,7 +94,7 @@ def parse_storylets(text: String, mut flags: Flags) raises -> List[Storylet]:
                     conds.append(_parse_cond(t, flags, line_no))
         var st = Storylet(name, conds^)
         for i in range(1, len(fields)):
-            var kv = String(String(fields[i]).strip()).split()
+            var kv = List(String(String(fields[i]).strip()).split())
             if len(kv) != 2:
                 raise Error("storylets:" + String(line_no) + ": expected `weight N`, `cooldown N` or `max N`, got `" + String(fields[i]) + "`")
             var v: Int

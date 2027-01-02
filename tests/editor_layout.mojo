@@ -2142,7 +2142,7 @@ def assets_module(mut c: Check) raises:
     var imp = center(r.mode.layout.strip_buttons[5])
     r.tap(imp[0], imp[1])
     var reqs = r.mode.file_requests()
-    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == ".glb,.gltf,.wav,.mp3,.flac,.cap,.ldpc,.vdb,.abc,.ltexture,.latlas,.bin" and r.mode.import_id == reqs[0].id,
+    c.ok(len(reqs) == 1 and reqs[0].kind == FILE_OPEN and reqs[0].accept == ".glb,.gltf,.wav,.mp3,.flac,.cap,.ldpc,.vdb,.abc,.ltexture,.latlas,.ltilemap,.lcharacter,.lsound,.hdr,.bin" and r.mode.import_id == reqs[0].id,
          "匯入 on the strip: one open dialog for what ludens import takes (" + (reqs[0].accept if len(reqs) == 1 else String()) + ")")
     r.tap(imp[0], imp[1])
     c.ok(len(r.mode.file_requests()) == 0, "while the dialog is open 匯入 is off")

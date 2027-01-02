@@ -414,7 +414,7 @@ struct ReadSet(Copyable, Movable, Sized):
         var bad = 0
         for line in text.split("\n"):
             var ln = String(String(line).strip())
-            var parts = ln.split(" ")
+            var parts = List(ln.split(" "))
             if len(parts) == 0 or String(parts[0]) != "read":
                 continue
             for k in range(1, len(parts)):

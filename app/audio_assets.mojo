@@ -48,7 +48,7 @@ struct TrackSpec(Copyable, Movable):
 
 def parse_music(text: String) raises -> List[TrackSpec]:
     var out = List[TrackSpec]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for n in range(len(lines)):
         var raw = String(lines[n])
         var body = String(raw[byte = : raw.find("#").or_else(raw.byte_length())])

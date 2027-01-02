@@ -229,7 +229,7 @@ struct Theme(Copyable, Movable):
         applied, so a bad edit leaves the running theme as it was."""
         var out = base.copy()
         var names = Theme.names()
-        var lines = text.split("\n")
+        var lines = List(text.split("\n"))
         for li in range(len(lines)):
             var line = String(lines[li].strip())
             if line.byte_length() == 0 or line.startswith("#"):

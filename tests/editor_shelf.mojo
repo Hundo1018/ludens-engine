@@ -14,7 +14,7 @@ from editor.command import Standard
 from editor.demo_scene import demo
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter
 from editor.importers import (
-    AtlasImporter, CaptureImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, TextureImporter, WavImporter,
+    AtlasImporter, CaptureImporter, CharacterImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, HdrImporter, Mp3Importer, SoundImporter, TextureImporter, TilemapImporter, WavImporter,
 )
 from editor.journal import Journal, run_line
 from editor.scene_file import scene_hash
@@ -112,7 +112,7 @@ def direct(names: List[String], datas: List[List[UInt8]], settings: List[String]
     var srcs = List[SourceFile]()
     for i in range(len(names)):
         srcs.append(SourceFile(names[i], datas[i].copy(), settings[i], List[String]()))
-    _ = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, DataImporter](srcs^)
+    _ = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter](srcs^)
     return db.manifest()
 
 
@@ -133,7 +133,7 @@ def main() raises:
     var datas = List[List[UInt8]]()
     var sets = List[String]()
     for f in files:
-        names.append("assets/" + String(f.split("/")[len(f.split("/")) - 1]))
+        names.append("assets/" + String(f[byte = f.rfind("/").value() + 1 :]))
         datas.append(read(f))
         sets.append(String())
     names.append("assets/beep.wav")

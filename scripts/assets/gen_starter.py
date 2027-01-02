@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the starter asset pack in assets/starter/ (ludens-engine #155): prototype meshes, a rigged humanoid with idle,
-walk, run and jump clips, grid and checker textures, and a few sound effects (docs/starter-pack.md).
+walk, run and jump clips, grid and checker textures, a 2D tileset with a room (starter_tiles.py), and a few sound effects
+(docs/starter-pack.md).
 
     pixi run -e wasm python3 scripts/assets/gen_starter.py            # write assets/starter/
     pixi run -e wasm python3 scripts/assets/gen_starter.py --check    # compare the committed files with a fresh build
@@ -9,7 +10,7 @@ Everything is computed here: boxes, wedges and steps from their corner numbers, 
 number (gen_audio.py's Taylor-series sine, so no libm is involved), the textures from integer pixel rules and the
 sounds from sines and a linear congruential noise. No third-party file goes in. Each mesh is written twice: as a glTF
 binary under `src/` (the source a person opens in Blender) and as the engine's file, made by the same converters a
-game's own assets go through (convert_glb.py, convert_texture.py, gen_audio.lsound), so the pack loads like any other
+game's own assets go through (convert_glb.py, convert_texture.py, convert_tilemap.py, gen_audio.lsound), so the pack loads like any other
 content and app/assets.mojo reads it.
 
 Every mesh is skinned, because convert_glb.py reads skinned glTF only: a prop has one joint `root` (and the door a
@@ -29,6 +30,8 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import convert_glb  # noqa: E402
 import convert_texture  # noqa: E402
+import convert_tilemap  # noqa: E402
+import starter_tiles  # noqa: E402
 from gen_audio import RATE, TAU, lsound, sin  # noqa: E402
 
 OUT = ROOT / "assets/starter"
@@ -473,6 +476,15 @@ def files() -> dict[str, bytes]:
         out[f"{name}.ltexture"] = ltexture(png, 128)
     for name, s in sounds().items():
         out[f"{name}.lsound"] = lsound(s, name)
+    tiles = starter_tiles.files()
+    for name, data in tiles.items():
+        out[f"src/{name}"] = data
+    with tempfile.TemporaryDirectory() as d:
+        for name, data in tiles.items():
+            (Path(d) / name).write_bytes(data)
+        convert_tilemap.write(Path(d) / "room.tmj", Path(d) / "room.ltilemap", Path(d) / "tiles.latlas")
+        for name in ("room.ltilemap", "tiles.latlas"):
+            out[name] = (Path(d) / name).read_bytes()
     return out
 
 

@@ -128,7 +128,7 @@ struct VoiceBank(Movable):
             var l = String(String(raw).strip())
             if l.byte_length() == 0 or l.startswith("#"):
                 continue
-            var w = l.split()
+            var w = List(l.split())
             if not seen_header:
                 if l != "ludens-vo 1":
                     raise Error("voice:" + String(line_no) + ": the first row must be `ludens-vo 1`")

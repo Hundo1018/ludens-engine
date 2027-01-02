@@ -111,7 +111,7 @@ def names_from_text(text: String, bodies: List[Int64]) raises -> NameTable:
     """The names and groups in a scene's text; `bodies` are the loaded scene's handles (`body.<i>` order). An error names
     the line (1-based)."""
     var t = NameTable()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         var group = line.startswith(GROUP_PREFIX)

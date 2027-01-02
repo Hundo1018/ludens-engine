@@ -573,7 +573,8 @@ struct MeshPassOf[*Ms: Material](RenderPass):
         self.batches = MeshBatches[False]()
 
     def _rebind(mut self, device: Device, res: RenderResources) raises:
-        """Bind the renderer's shadow map and atlas again after either was made anew (RenderResources.gen)."""
+        """Bind the renderer's shadow map, atlas, screen mask and environment cube again after one was made anew
+        (RenderResources.gen)."""
         if self.gen == res.gen:
             return
         for k in range(len(self.entries)):
@@ -583,6 +584,8 @@ struct MeshPassOf[*Ms: Material](RenderPass):
                 self.entries[k].texture_view = res.atlas_view.handle().raw
             elif self.entries[k].binding == 15:
                 self.entries[k].texture_view = res.screen_mask_view.handle().raw
+            elif self.entries[k].binding == 10:
+                self.entries[k].texture_view = res.env_view.handle().raw
         self.group = device.create_bind_group(self.bgl, self.entries, "mesh_group")
         self.gen = res.gen
 

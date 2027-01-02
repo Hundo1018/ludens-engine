@@ -257,7 +257,7 @@ def table_view(name: String, schema_text: String, table_text: String, gone: List
     var edited = Dict[String, Bool]()
     for k in keys:
         edited[k] = True
-        var parts = k.split(".")
+        var parts = List(k.split("."))
         if len(parts) > 2:  # an element of a list: its cell
             edited[String(parts[0]) + "." + String(parts[1])] = True
     for e in range(len(tbl.entries)):
