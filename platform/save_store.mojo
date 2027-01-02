@@ -6,8 +6,10 @@ File format (all integers little-endian), HEADER_BYTES = 30 bytes and then the p
 
     magic u32 "LSVE" | format u16 | version u32 | generation u64 | payload_length u32 | checksum u64 | payload
 
-`format` is this container's layout (SAVE_FORMAT = 1). Every format version keeps the magic, `format`, payload length and
+`format` is this container's layout (1 or SAVE_FORMAT = 2). Every format version keeps the magic, `format`, payload length and
 checksum at these offsets, with the same checksum coverage, so an older build can verify a newer file before it reads `format`. `version` is the game's own payload version, 1 or more.
+`format` 2 is written only for a save that carries host data beside the game's payload (`extra`: the mods' variables,
+game/mod_host.mojo): the bytes after the header are then extra_length u32 | extra | payload, and payload_length counts them all.
 `generation` counts the writes to the slot. `checksum` is FNV-1a 64 over the first 22 header bytes and the payload.
 
 A slot is two files, `<key>.0` and `<key>.1`. os_file_* has write and read but no rename, so a write goes to the file that
@@ -33,7 +35,7 @@ from platform.save_meta import FNV_BASIS, SlotMeta, decode_meta, decode_thumb, e
 from platform.packets import KIND_SAVE_READ, KIND_SAVE_WRITE, PACKET_HEADER, REQ_QUEUED, STATUS_NOT_FOUND, STATUS_OK, text_bytes
 
 comptime SAVE_MAGIC = 0x4556534C  # "LSVE" read as bytes 4C 53 56 45
-comptime SAVE_FORMAT: Int = 1
+comptime SAVE_FORMAT: Int = 2
 comptime HEADER_BYTES: Int = 30
 comptime CHECKED_HEADER: Int = 22
 
@@ -80,17 +82,22 @@ enum SavePart(Equatable, ImplicitlyCopyable, Writable):
 comptime _IDS_PER_OP: Int = 8
 
 
-def encode_save(version: Int, generation: Int, payload: List[UInt8]) -> List[UInt8]:
-    var out = List[UInt8](capacity=HEADER_BYTES + len(payload))
+def encode_save(version: Int, generation: Int, payload: List[UInt8], extra: List[UInt8] = List[UInt8]()) -> List[UInt8]:
+    var body = List[UInt8]()
+    if len(extra) > 0:
+        put_uint(body, UInt64(len(extra)), 4)
+        body.extend(extra.copy())
+    body.extend(payload.copy())
+    var out = List[UInt8](capacity=HEADER_BYTES + len(body))
     put_uint(out, UInt64(SAVE_MAGIC), 4)
-    put_uint(out, UInt64(SAVE_FORMAT), 2)
+    put_uint(out, UInt64(SAVE_FORMAT if len(extra) > 0 else 1), 2)
     put_uint(out, UInt64(version), 4)
     put_uint(out, UInt64(generation), 8)
-    put_uint(out, UInt64(len(payload)), 4)
+    put_uint(out, UInt64(len(body)), 4)
     var h = fnv1a64(out, 0, CHECKED_HEADER, FNV_BASIS)
-    h = fnv1a64(payload, 0, len(payload), h)
+    h = fnv1a64(body, 0, len(body), h)
     put_uint(out, h, 8)
-    out.extend(payload.copy())
+    out.extend(body^)
     return out^
 
 
@@ -109,6 +116,7 @@ struct DecodedFile(Copyable, Movable):
     var version: Int
     var generation: Int
     var payload: List[UInt8]
+    var extra: List[UInt8]  # the host's data beside it, empty in a format 1 file
 
     def __init__(out self, state: FileState, reason: String = String()):
         self.state = state
@@ -116,6 +124,7 @@ struct DecodedFile(Copyable, Movable):
         self.version = 0
         self.generation = 0
         self.payload = List[UInt8]()
+        self.extra = List[UInt8]()
 
 
 def decode_save(data: List[UInt8]) -> DecodedFile:
@@ -138,7 +147,16 @@ def decode_save(data: List[UInt8]) -> DecodedFile:
     var d = DecodedFile(FileState.valid)
     d.version = Int(get_uint(data, 6, 4))
     d.generation = Int(get_uint(data, 10, 8))
-    for i in range(HEADER_BYTES, len(data)):
+    var at = HEADER_BYTES
+    if fmt >= 2:
+        var ne = Int(get_uint(data, at, 4)) if n >= 4 else n
+        if n < 4 or ne > n - 4:
+            return DecodedFile(FileState.corrupt, String("the host data runs past the end"))
+        at += 4
+        for i in range(at, at + ne):
+            d.extra.append(data[i])
+        at += ne
+    for i in range(at, len(data)):
         d.payload.append(data[i])
     return d^
 
@@ -175,6 +193,7 @@ struct SaveEvent(Copyable, Movable):
     var generation: Int
     var needs_migration: Bool  # the payload's version is older than the build's, whatever the status (a backup can be older too)
     var payload: List[UInt8]
+    var extra: List[UInt8]  # the host's data beside it (`autosave_with_meta` `extra`)
     var what: SavePart
     var meta: SlotMeta  # SavePart.meta / SavePart.thumb
 
@@ -188,6 +207,7 @@ struct SaveEvent(Copyable, Movable):
         self.generation = 0
         self.needs_migration = False
         self.payload = List[UInt8]()
+        self.extra = List[UInt8]()
         self.what = .slot
         self.meta = SlotMeta()
 
@@ -318,12 +338,12 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         var no_meta = SlotMeta()
         return self._begin_save(key, version, payload, no_meta, List[UInt8](), 0, 0)
 
-    def _begin_save(mut self, key: String, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8], tw: Int, th: Int) -> Optional[Int]:
+    def _begin_save(mut self, key: String, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8], tw: Int, th: Int, extra: List[UInt8] = List[UInt8]()) -> Optional[Int]:
         if version < 1 or version > 0x7FFFFFFF:
             self.last_error = String("save version must be 1 or more")
             return None
-        if len(payload) > self.max_payload:
-            self.last_error = String("payload of ") + String(len(payload)) + String(" bytes is over the limit of ") + String(self.max_payload)
+        if len(payload) + len(extra) > self.max_payload:
+            self.last_error = String("payload of ") + String(len(payload) + len(extra)) + String(" bytes is over the limit of ") + String(self.max_payload)
             return None
         var s = self._slot(key)
         if not self._slots[s].known:
@@ -353,7 +373,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
         op.write_version = version
         op.write_generation = self._slots[s].generation + 1
         op.write_target = self._slots[s].target
-        var bytes = encode_save(version, op.write_generation, payload)
+        var bytes = encode_save(version, op.write_generation, payload, extra)
         var both = self._slots[s].repair_both
         var base = id * _IDS_PER_OP
         var accepted = self.cloud.write_request(base, self._file(key, op.write_target), UInt64(Int(bytes.unsafe_ptr())), len(bytes))
@@ -412,8 +432,9 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
             return None
         return self._begin_save(String("run/") + slot, version, payload, meta, thumb, thumb_w, thumb_h)
 
-    def autosave_with_meta(mut self, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8] = List[UInt8](), thumb_w: Int = 0, thumb_h: Int = 0) -> Optional[Int]:
-        return self._begin_save(String("run/") + String(AUTOSAVE_SLOT), version, payload, meta, thumb, thumb_w, thumb_h)
+    def autosave_with_meta(mut self, version: Int, payload: List[UInt8], meta: SlotMeta, thumb: List[UInt8] = List[UInt8](), thumb_w: Int = 0, thumb_h: Int = 0, extra: List[UInt8] = List[UInt8]()) -> Optional[Int]:
+        """`extra`: what the host keeps beside the game's payload; the load's event gives it back as `extra`."""
+        return self._begin_save(String("run/") + String(AUTOSAVE_SLOT), version, payload, meta, thumb, thumb_w, thumb_h, extra)
 
     def begin_load_meta(mut self, slot: String) -> Optional[Int]:
         """Read only the metadata of run slot `slot` (two small files, no save and no pixels). The event has `what`
@@ -591,6 +612,7 @@ struct SaveStore[C: CloudSave & Deinitable](Movable):
             self._slots[s].known = False
             return ev^
         ev.payload = files[best].payload.copy()
+        ev.extra = files[best].extra.copy()
         ev.needs_migration = files[best].version < current
         ev.status = .needs_migration if ev.needs_migration else .ok
         self._slots[s].known = True

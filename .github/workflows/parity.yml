@@ -233,6 +233,9 @@ jobs:
       - name: "Bug reports (#156): written with F10 or the button, opened again at the same frame and hash, node and headless Chrome"
         if: matrix.group == 'b'
         run: pixi run -e wasm python3 scripts/test_bug_report_app.py && pixi run -e wasm test-bug-report-web --no-build
+      - name: "Mods on the page (#148): commands, save and load, an endless loop switched off while frames go on, headless Chrome"
+        if: matrix.group == 'b'
+        run: pixi run -e wasm test-mods-web --no-build
 
       - name: Remote attach to the page in headless Chrome (?attach=, ludens relay), hash equal to node (#13)
         if: matrix.group == 'b'

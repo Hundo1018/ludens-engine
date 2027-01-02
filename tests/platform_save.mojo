@@ -7,6 +7,7 @@ from std.os.path import exists
 from platform.cloud_save import CloudSave, MemoryCloudSave
 from platform.file_cloud_save import FileCloudSave, valid_path
 from platform.packets import KIND_SAVE_READ, PACKET_HEADER, STATUS_OK
+from platform.save_meta import SlotMeta
 from platform.save_store import (
     AUTOSAVE_SLOT, HEADER_BYTES, Migrator, SaveStatus, SaveEvent, SaveStore, FileState, FileState, decode_save, fnv1a64, FNV_BASIS,
     put_uint, encode_save, migrate_payload,
@@ -402,6 +403,27 @@ def main() raises:
     var enc = encode_save(3, 7, bytes_of([1, 2]))
     var dec = decode_save(enc)
     c.check(len(enc) == HEADER_BYTES + 2 and dec.version == 3 and dec.generation == 7 and same(dec.payload, bytes_of([1, 2])), "encode / decode round trip: version 3, generation 7, 30 + 2 bytes")
+    c.check(enc[4] == 1, "a save without host data stays in format 1, so an older build reads it")
+
+    # Host data beside the payload (the mods' variables, #148): format 2
+    var both = encode_save(3, 7, bytes_of([1, 2]), bytes_of([9, 8, 7]))
+    var two = decode_save(both)
+    c.check(both[4] == 2 and len(both) == HEADER_BYTES + 4 + 3 + 2 and two.state == FileState.valid and same(two.payload, bytes_of([1, 2])) and same(two.extra, bytes_of([9, 8, 7])), "host data: format 2, payload and host data come back apart")
+    var none_left = decode_save(encode_save(3, 7, List[UInt8](), bytes_of([9])))
+    c.check(none_left.state == FileState.valid and len(none_left.payload) == 0 and same(none_left.extra, bytes_of([9])), "host data beside an empty payload")
+    var bad_bytes = 0
+    for i in range(len(both)):
+        var d = both.copy()
+        d[i] ^= 1
+        bad_bytes += 1 if decode_save(d).state == FileState.corrupt else 0
+    c.check(bad_bytes == len(both), "one flipped bit anywhere in a format 2 file is corruption: " + String(bad_bytes) + " of " + String(len(both)))
+    var hs = SaveStore[FaultyCloudSave](FaultyCloudSave())
+    _ = load(hs, "auto", 3)
+    _ = hs.autosave_with_meta(3, bytes_of([1, 2]), SlotMeta(5, 6, "x"), extra=bytes_of([4, 4]))
+    _ = hs.poll()
+    hs.forget()
+    var he = load(hs, "auto", 3)
+    c.check(he.status == SaveStatus.ok and same(he.payload, bytes_of([1, 2])) and same(he.extra, bytes_of([4, 4])), "an autosave gives its host data back in the load's event")
 
     # The same store over real files (the native backend)
     var root = String("build/save_test_files")

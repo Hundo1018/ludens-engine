@@ -153,7 +153,7 @@ jobs:
         run: pixi run -e wasm test-telemetry
       - name: "Mods (#148): import list, traps and fuel, save and restore, node"
         if: matrix.group == '1'
-        run: pixi run -e wasm test-mods
+        run: pixi run -e wasm test-mods && pixi run -e wasm test-mods-native
       - name: "Live operations (#149): signed remote config, A/B buckets, content packs, run check; native and node"
         if: matrix.group == '1'
         run: pixi run -e wasm test-live-ops
@@ -185,6 +185,9 @@ jobs:
       - name: "In-game console (#146): wasm64 under node, replay, photo pause, release module"
         if: matrix.group == '2'
         run: pixi run -e wasm test-console-web
+      - name: "Mods in the app (#148): save and load, bug report, display rates, an endless loop; wasm64 under node, debug and release"
+        if: matrix.group == '2'
+        run: pixi run -e wasm test-mods-app
       - name: "Remote attach to a running game (#13): session lines through ludens relay over WebSocket == the local run"
         if: matrix.group == '2'
         run: pixi run -e wasm test-attach

@@ -49,6 +49,11 @@ def _same_payload(a: DecodedFile, b: DecodedFile) -> Bool:
     for i in range(len(a.payload)):
         if a.payload[i] != b.payload[i]:
             return False
+    if len(a.extra) != len(b.extra):
+        return False
+    for i in range(len(a.extra)):
+        if a.extra[i] != b.extra[i]:
+            return False
     return True
 
 
