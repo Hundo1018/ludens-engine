@@ -19,6 +19,7 @@ env.net_send  # send a packet
 env.net_poll  # take a received packet
 
 # Platform services (#8, #135, #147, docs/platform.md, docs/store-ads.md)
+env.os_asset_request  # a file of the pack the build shipped, by its name in the pack's index; nothing else can be named (#154)
 env.os_clipboard_read_request  # the clipboard: text only
 env.os_clipboard_write  # the clipboard: text only
 env.os_crash_arm  # where the crash report goes (the app's storage)

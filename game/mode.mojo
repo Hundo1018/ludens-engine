@@ -3,6 +3,7 @@
 A host (`app/`) is generic over a `GameMode` (`app/main.mojo` `AppOf[M, P]`), so the call to the game is resolved when the
 program is built and nothing is looked up at run time. A game conforms by wrapping its state in a struct that implements
 these methods; see `game/demo_mode.mojo`. The game's own rules never import this file."""
+from game.asset_files import AssetRequest, AssetResult
 from game.console import CommandSpec, ConsoleLine
 from game.cue import SoundCue
 from game.files import FileRequest, FileResult
@@ -190,6 +191,21 @@ trait GameMode(Movable, Deinitable):
     def on_asset(mut self, name: String, data: List[UInt8]) raises:
         """A file `wants_asset` said yes to, whole. It can arrive after the first frames. Raise when it does not parse: the
         error is logged and the game goes on without it. The default ignores it."""
+        pass
+
+    def on_listed(mut self, name: String, size: Int) raises:
+        """A packed file `wants_asset` said no to, `size` bytes long: nothing is loaded, and the game may ask for it while it
+        runs (`asset_requests`). Called once per file, in `assets/index.txt` order. The default ignores it."""
+        pass
+
+    def asset_requests(mut self) -> List[AssetRequest]:
+        """The packed files to read in the background, asked after each `step` (game/asset_files.mojo; game/streaming.mojo
+        `StreamSet.plan_files` decides which). The default asks for none."""
+        return List[AssetRequest]()
+
+    def asset_result(mut self, var result: AssetResult) raises:
+        """A file `asset_requests` asked for, before a later frame's `step`. When it arrives depends on the machine: what the
+        ticks compute must not depend on it. The default ignores it."""
         pass
 
     def transition(mut self, reduce_motion: Bool) -> SIMD[DType.float32, 8]:

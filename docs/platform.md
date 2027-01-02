@@ -331,6 +331,7 @@ and `OsRouter` (`app/os_router.mojo`) like every other seam; JS never calls into
 |---|---|---|---|
 | `os_clipboard_write`, `os_clipboard_read_request` | kind 1 | `navigator.clipboard` | Linux: refused (-1); Android: `ClipboardManager` |
 | `os_file_write`, `os_file_read_request` | kind 2 | origin-private file system (`opfsStorage`) | in memory, or files under `g_files_root` (Android: the app's private directory) |
+| `os_asset_request(id, name)` | kind 7: the file; status 1 gone, 2 not read whole or over 4 MiB - 16 (`docs/streaming.md`) | a file of the pack, by `fetch` (`stream_host.mjs`) | a file of the pack, read by one of two threads (`asset_worker.h`; Android: the APK's assets) |
 | `os_dir_list_request(id, path)` | kind 3: names joined by `\n`, a directory ends in `/`; status 1 not found | the same storage; `""` is its root | the same storage; a left-over `<name>.tmp` is not listed |
 | `os_file_open_dialog(id, accept)` | kind 4: `[name length u16][name][bytes]`; status 3 cancelled | `showOpenFilePicker`, else `<input type=file>` (`browserDialogs`) | the shell's `OsDialogs` (`g_dialogs`; none: -1). Android: `ACTION_OPEN_DOCUMENT` (`Pickers.java`) |
 | `os_file_save_dialog(id, name, bytes)` | kind 5: the name it was saved as; status 3 cancelled | `showSaveFilePicker`, else a download | Android: `ACTION_CREATE_DOCUMENT`, one picker at a time (a second request: -1) |

@@ -167,7 +167,7 @@ def build(wasm: Path, range_check: bool, host_c: Path = HOST_C, out: Path = OUT,
         sh([*base, "-c", str(src), "-o", str(objs[-1])])
     exe = out / "app_native"
     libs = [f"-L{wabt / 'lib'}", "-lwgpu_native", f"-Wl,-rpath,{wabt / 'lib'}"] if gpu else []
-    sh([clang, *map(str, objs), *libs, "-lm", "-ldl", "-o", str(exe)])
+    sh([clang, *map(str, objs), *libs, "-lm", "-ldl", "-lpthread", "-o", str(exe)])
     return {"wasm_bytes": wasm.stat().st_size, "c_bytes": c.stat().st_size, "c_lines": c.read_text().count("\n"),
             "wasm2c_s": w2c_s, "clang_module_s": cc_s, "object_bytes": (out / "app.o").stat().st_size,
             "exe_bytes": exe.stat().st_size, "fixed_decls": fixed, "stubbed_imports": stubbed,
@@ -383,7 +383,7 @@ def os_probe() -> dict:
     sh([*cc, "-c", str(osp), "-o", str(out / "osp.o")])
     sh([*cc, "-c", str(ROOT / "shell/native/w2c_os_probe_main.c"), "-o", str(out / "main.o")])
     exe = out / "os_probe"
-    sh([*cc, str(out / "osp.o"), str(out / "main.o"), *map(str, need), "-lm", "-ldl", "-o", str(exe)])
+    sh([*cc, str(out / "osp.o"), str(out / "main.o"), *map(str, need), "-lm", "-ldl", "-lpthread", "-o", str(exe)])
     files = out / "files"
     shutil.rmtree(files, ignore_errors=True)
     files.mkdir()
@@ -428,7 +428,7 @@ def os_input() -> dict:
     sh([*cc, "-c", str(out / "oip.c"), "-o", str(out / "oip.o")])
     sh([*cc, "-c", str(ROOT / "shell/native/w2c_os_input_main.c"), "-o", str(out / "main.o")])
     exe = out / "os_input"
-    sh([*cc, str(out / "oip.o"), str(out / "main.o"), *map(str, need), "-lm", "-ldl", "-o", str(exe)])
+    sh([*cc, str(out / "oip.o"), str(out / "main.o"), *map(str, need), "-lm", "-ldl", "-lpthread", "-o", str(exe)])
     files = out / "files"
     shutil.rmtree(files, ignore_errors=True)
     files.mkdir()

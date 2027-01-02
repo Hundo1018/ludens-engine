@@ -80,6 +80,7 @@ export interface AppExports {
   app_load_audio(app: bigint, name_ptr: bigint, name_len: bigint, ptr: bigint, length: bigint): number;
   app_wants_asset(app: bigint, name_ptr: bigint, name_len: bigint): number;
   app_load_asset(app: bigint, name_ptr: bigint, name_len: bigint, ptr: bigint, length: bigint): number;
+  app_list_asset(app: bigint, name_ptr: bigint, name_len: bigint, size: bigint): number;
   app_load_mesh(app: bigint, name_ptr: bigint, name_len: bigint, ptr: bigint, length: bigint): number;
   app_mesh_scene_hash(app: bigint): bigint;
   app_audio_waiting(app: bigint): number;

@@ -1,8 +1,10 @@
-"""A module with the input profile, the save seam and the clipboard all reading results through one `OsRouter`, so a test can have
+"""A module with the input profile, the save seam, the clipboard and the packed files a game asks for all reading results through one `OsRouter`, so a test can have
 their requests in flight together (tests/test_os_router.mjs)."""
 from std.memory import Layout, alloc
 from game.action_map import ActionMap, InputDevice, Slot
+from game.asset_files import AssetRequest
 from game.demo_actions import DEMO_ACTIONS_TEXT
+from game_assets import GameAssetHost
 from os import os_clipboard_read_request
 from os_cloud_save import OsCloudSave
 from os_router import OsRouter
@@ -13,12 +15,14 @@ struct Bundle(Movable):
     var router: OsRouter
     var profile: ProfileStore
     var saves: OsCloudSave
+    var assets: GameAssetHost
     var actions: ActionMap
 
     def __init__(out self) raises:
         self.router = OsRouter()
         self.profile = ProfileStore(self.router)
         self.saves = OsCloudSave(self.router)
+        self.assets = GameAssetHost(self.router)
         self.actions = ActionMap.parse(DEMO_ACTIONS_TEXT)
 
 
@@ -84,3 +88,37 @@ def p_jump_key_is_j(h: UInt64) abi("C") -> Int32:
 @export
 def p_foreign(h: UInt64) abi("C") -> Int32:
     return Int32(_b(h)[].router.foreign())
+
+
+@export
+def p_asset_ask(h: UInt64, first: Int32, n: Int32) abi("C"):
+    """Ask for the files `a<k>.bin`, k from `first`, `n` of them; the game's id of each is k."""
+    var reqs = List[AssetRequest]()
+    for k in range(Int(first), Int(first) + Int(n)):
+        reqs.append(AssetRequest(k, "a" + String(k) + ".bin"))
+    _b(h)[].assets.send_all(reqs^)
+
+
+@export
+def p_asset_forget(h: UInt64) abi("C"):
+    _b(h)[].assets.forget()
+
+
+@export
+def p_asset_collect(h: UInt64, buf: UInt64) abi("C") -> Int32:
+    """One frame: writes [id, status, bytes, sum of the bytes] as i32 per result and returns how many there were."""
+    var out = Pointer[Int32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
+    var n = 0
+    try:
+        for r in _b(h)[].assets.collect():
+            var sum = Int32(0)
+            for b in r.bytes:
+                sum += Int32(b)
+            out.unsafe_offset(4 * n)[] = Int32(r.id)
+            out.unsafe_offset(4 * n + 1)[] = Int32(r.status)
+            out.unsafe_offset(4 * n + 2)[] = Int32(len(r.bytes))
+            out.unsafe_offset(4 * n + 3)[] = sum
+            n += 1
+    except:
+        return -1
+    return Int32(n)

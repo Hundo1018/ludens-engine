@@ -8,8 +8,10 @@ full asset arrives, per-tick byte budgets, a memory cap with eviction, and resul
    lower id first on a tie; at most `inflight_cap` bytes in flight (one request may exceed it when nothing is in
    flight, so a large asset is not starved), and only what fits `memory_cap` beside the assets wanted this tick and
    those on their way (a full level that does not fit is skipped; the placeholder stays).
-2. The loader fetches in the background: on the web the page's `shell/web/stream_host.mjs` (fetch, a fixed number at a
-   time), in tests `LatencyLoader` (a fixed bandwidth and latency, deterministic). Either calls `deliver(id, level, data)`.
+2. The loader fetches in the background. In a game that is the host: `plan_files()` gives the plan as the requests of
+   `GameMode.asset_requests`, and `deliver_file(result)` takes what `GameMode.asset_result` brings (game/asset_files.mojo). In
+   tests it is `LatencyLoader` (a fixed bandwidth and latency, deterministic), which calls `deliver`. A level that could not be
+   read (`fail`) is asked for again after 1 s, then 2, 4, up to 64 s; one the pack does not have, never.
 3. `apply(tick)` moves delivered data into the set at the tick boundary, in request order, up to `apply_cap` bytes a
    tick (the upload budget: what spreads frame-time spikes); the rest waits for the next tick.
 4. When the resident bytes exceed `memory_cap`, assets not wanted this frame are evicted, the least recently wanted
@@ -20,7 +22,11 @@ full asset arrives, per-tick byte budgets, a memory cap with eviction, and resul
 cannot change the game's numbers; with `LatencyLoader` the whole sequence is reproducible and `hash()` covers it.
 `stats` holds the measurements: request to visible in ticks, bytes applied per tick, resident bytes, evictions.
 
-Standard library only."""
+Standard library and game/asset_files.mojo only."""
+from std.collections import Dict
+from game.asset_files import ASSET_FAILED, ASSET_MISSING, ASSET_OK, MAX_ASSET_BYTES, AssetRequest, AssetResult
+
+comptime RETRY_TICKS = 60  # before a failed level is asked for again; doubled with every failure in a row, 64 times this at most
 
 
 enum StreamLevel(Equatable, ImplicitlyCopyable, Writable):
@@ -75,6 +81,12 @@ struct _Asset(Copyable, Movable):
     var distance: Int  # from the last `want`
     var visible: Bool
     var full_within: Int  # load the full level within this distance
+    var low_file: String  # the packed files of `add_files`
+    var full_file: String
+    var fails: Int  # failures in a row
+    var retry_at: Int  # not asked for before this tick
+    var no_low: Bool  # the pack has no such file: never asked for again
+    var no_full: Bool
 
     def __init__(out self, name: String, low_bytes: Int, full_bytes: Int, full_within: Int):
         self.name = name
@@ -90,6 +102,16 @@ struct _Asset(Copyable, Movable):
         self.distance = 0
         self.visible = False
         self.full_within = full_within
+        self.low_file = String()
+        self.full_file = String()
+        self.fails = 0
+        self.retry_at = 0
+        self.no_low = False
+        self.no_full = False
+
+    def drop_full(mut self):
+        self.full_data = List[UInt8]()
+        self.level = .low if len(self.low_data) > 0 else .none
 
 
 struct _Delivery(Copyable, Movable):
@@ -97,12 +119,14 @@ struct _Delivery(Copyable, Movable):
     var id: Int
     var level: StreamLevel
     var data: List[UInt8]
+    var status: Int  # ASSET_OK, or why there is no data
 
-    def __init__(out self, seq: Int, id: Int, level: StreamLevel, var data: List[UInt8]):
+    def __init__(out self, seq: Int, id: Int, level: StreamLevel, var data: List[UInt8], status: Int = ASSET_OK):
         self.seq = seq
         self.id = id
         self.level = level
         self.data = data^
+        self.status = status
 
 
 struct StreamStats(Copyable, Movable):
@@ -117,6 +141,7 @@ struct StreamStats(Copyable, Movable):
     var latency_full: List[Int]
     var dropped: Int  # deliveries for a request that is no longer pending (evicted or replaced)
     var skipped_memory: Int  # requests `plan` held back because they would not fit the memory cap
+    var failed: Int  # requests that brought nothing (`fail`)
 
     def __init__(out self):
         self.requests = 0
@@ -130,6 +155,7 @@ struct StreamStats(Copyable, Movable):
         self.latency_full = List[Int]()
         self.dropped = 0
         self.skipped_memory = 0
+        self.failed = 0
 
 
 def _key(visible: Bool, level: StreamLevel, distance: Int) -> Int:
@@ -186,6 +212,7 @@ struct StreamSet(Movable):
     var inflight: Int
     var resident: Int
     var queue: List[_Delivery]
+    var asked: Dict[Int, Int]  # `plan_files`: request -> asset
     var stats: StreamStats
 
     def __init__(out self, inflight_cap: Int, apply_cap: Int, memory_cap: Int):
@@ -198,6 +225,7 @@ struct StreamSet(Movable):
         self.inflight = 0
         self.resident = 0
         self.queue = List[_Delivery]()
+        self.asked = Dict[Int, Int]()
         self.stats = StreamStats()
 
     def add(mut self, name: String, low_bytes: Int, full_bytes: Int, full_within: Int) raises -> Int:
@@ -206,6 +234,16 @@ struct StreamSet(Movable):
             raise Error("StreamSet.add " + name + ": need 0 < low_bytes <= full_bytes")
         self.assets.append(_Asset(name, low_bytes, full_bytes, full_within))
         return len(self.assets) - 1
+
+    def add_files(mut self, low_file: String, low_bytes: Int, full_file: String, full_bytes: Int, full_within: Int) raises -> Int:
+        """`add` for an asset whose levels are two packed files, as `GameMode.on_listed` named them, with their sizes.
+        Raises for a file over MAX_ASSET_BYTES: no host would bring it."""
+        if max(low_bytes, full_bytes) > MAX_ASSET_BYTES:
+            raise Error("StreamSet: " + (full_file if full_bytes > MAX_ASSET_BYTES else low_file) + " is over " + String(MAX_ASSET_BYTES) + " bytes")
+        var id = self.add(full_file, low_bytes, full_bytes, full_within)
+        self.assets[id].low_file = low_file
+        self.assets[id].full_file = full_file
+        return id
 
     def want(mut self, id: Int, distance: Int, visible: Bool):
         """The game would draw `id` this tick, `distance` away (any integer unit, the same as `full_within`)."""
@@ -218,7 +256,7 @@ struct StreamSet(Movable):
         return self.assets[id].level
 
     def data(self, id: Int) -> List[UInt8]:
-        """The bytes of the level `level(id)` shows."""
+        """A copy of the bytes of the level `level(id)` shows."""
         ref a = self.assets[id]
         return a.full_data.copy() if a.level == .full else a.low_data.copy()
 
@@ -233,10 +271,10 @@ struct StreamSet(Movable):
         for i in range(len(self.assets)):
             ref a = self.assets[i]
             var want_level = StreamLevel.none
-            if a.wanted_tick == self.tick_now and a.pending == .none:
-                if a.level == .none:
+            if a.wanted_tick == self.tick_now and a.pending == .none and self.tick_now >= a.retry_at:
+                if a.level == .none and not a.no_low:
                     want_level = .low
-                elif a.level == .low and a.distance <= a.full_within:
+                elif a.level != .full and a.distance <= a.full_within and not a.no_full:
                     want_level = .full
             lv.append(want_level)
             if want_level != .none:
@@ -272,6 +310,30 @@ struct StreamSet(Movable):
             self.stats.requests += 1
         return out^
 
+    def plan_files(mut self) -> List[AssetRequest]:
+        """`plan()` as the requests `GameMode.asset_requests` returns, for assets made with `add_files`."""
+        var out = List[AssetRequest]()
+        for r in self.plan():
+            ref a = self.assets[r.id]
+            self.asked[r.seq] = r.id
+            out.append(AssetRequest(r.seq, a.low_file if r.level == .low else a.full_file))
+        return out^
+
+    def deliver_file(mut self, var result: AssetResult) raises:
+        """What `GameMode.asset_result` brought for a request of `plan_files`; applied at the next `apply`."""
+        if result.id not in self.asked:
+            raise Error("StreamSet: no request " + String(result.id))
+        var id = self.asked.pop(result.id)
+        var level = self.assets[id].pending
+        if result.status == ASSET_OK:
+            self.deliver(result.id, id, level, result.take())
+        else:
+            self.fail(result.id, id, level, missing=result.status == ASSET_MISSING)
+
+    def fail(mut self, seq: Int, id: Int, level: StreamLevel, missing: Bool = False):
+        """Request `seq` brought nothing: the asset stays at the level it has, and is asked for again later unless `missing`."""
+        self.queue.append(_Delivery(seq, id, level, List[UInt8](), ASSET_MISSING if missing else ASSET_FAILED))
+
     def deliver(mut self, seq: Int, id: Int, level: StreamLevel, var data: List[UInt8]):
         """The loader has the bytes of request `seq`; they are applied at the next `apply`. Call it from the thread
         that runs the ticks (the page's event loop, between ticks), never from a worker."""
@@ -296,23 +358,40 @@ struct StreamSet(Movable):
             if a.pending != d.level or a.pending_seq != d.seq:
                 self.stats.dropped += 1
                 continue
+            if d.status != ASSET_OK:
+                self.inflight -= a.low_bytes if d.level == .low else a.full_bytes
+                a.pending = .none
+                a.pending_seq = -1
+                self.stats.failed += 1
+                if d.status == ASSET_MISSING:
+                    if d.level == .low:
+                        a.no_low = True
+                    else:
+                        a.no_full = True
+                else:
+                    a.retry_at = tick + (RETRY_TICKS << min(a.fails, 6))
+                    a.fails += 1
+                continue
             var n = len(d.data)
             if stop or (used + n > self.apply_cap and used > 0):
                 stop = True
-                keep.append(_Delivery(d.seq, d.id, d.level, d.data.copy()))
+                var later = _Delivery(d.seq, d.id, d.level, List[UInt8]())
+                swap(later.data, d.data)
+                keep.append(later^)
                 continue
             used += n
             self.inflight -= a.low_bytes if d.level == .low else a.full_bytes
             if d.level == .low:
-                a.low_data = d.data.copy()
+                swap(a.low_data, d.data)
                 self.stats.latency_low.append(tick - a.requested_tick)
             else:
-                a.full_data = d.data.copy()
+                swap(a.full_data, d.data)
                 self.stats.latency_full.append(tick - a.requested_tick)
             self.resident += n
             a.level = d.level
             a.pending = .none
             a.pending_seq = -1
+            a.fails = 0
             self.stats.applied += 1
         self.queue = keep^
         self.stats.max_applied_per_tick = max(self.stats.max_applied_per_tick, used)
@@ -341,8 +420,7 @@ struct StreamSet(Movable):
                     continue
                 if pass_level == .full:
                     self.resident -= len(a.full_data)
-                    a.full_data = List[UInt8]()
-                    a.level = .low
+                    a.drop_full()
                     self.stats.evicted_full += 1
                 else:
                     self.resident -= len(a.low_data)
@@ -365,8 +443,7 @@ struct StreamSet(Movable):
                 return
             ref a = self.assets[i]
             self.resident -= len(a.full_data)
-            a.full_data = List[UInt8]()
-            a.level = .low
+            a.drop_full()
             self.stats.evicted_full += 1
         if self.resident > self.memory_cap:
             self.stats.over_cap_ticks += 1

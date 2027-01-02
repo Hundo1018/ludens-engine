@@ -11,6 +11,7 @@
   the same hash.
 `pixi run -e wasm test-streaming`."""
 from std.time import perf_counter_ns
+from game.asset_files import ASSET_FAILED, ASSET_MISSING, ASSET_OK, MAX_ASSET_BYTES, AssetRequest, AssetResult
 from game.streaming import StreamLevel, LatencyLoader, StreamRequest, StreamSet
 
 
@@ -178,11 +179,104 @@ def _scene(mut c: Check, report: Bool) raises -> UInt64:
     return s.hash()
 
 
+def _answer(mut s: StreamSet, reqs: List[AssetRequest], status: Int, size: Int) raises:
+    for r in reqs:
+        s.deliver_file(AssetResult(r.id, status, List[UInt8](length=size if status == ASSET_OK else 0, fill=7)))
+
+
+def _step(mut s: StreamSet, t: Int) raises -> List[AssetRequest]:
+    s.apply(t)
+    s.want(0, 0, True)
+    return s.plan_files()
+
+
+def _one() raises -> StreamSet:
+    var s = StreamSet(inflight_cap=1000, apply_cap=1000, memory_cap=1000)
+    _ = s.add_files("a_s.bin", 10, "a.bin", 100, full_within=5)
+    return s^
+
+
+def test_files(mut c: Check) raises:
+    """Assets that are files of the pack: names, and what happens when a file is gone, broken or comes late."""
+    var s = _one()
+    var r = _step(s, 0)
+    c.ok(len(r) == 1 and r[0].name == "a_s.bin", "the stand-in is asked for first")
+    _answer(s, r, ASSET_OK, 10)
+    r = _step(s, 1)
+    c.ok(s.level(0) == .low and len(r) == 1 and r[0].name == "a.bin", "then the full file")
+    _answer(s, r, ASSET_OK, 100)
+    r = _step(s, 2)
+    c.ok(s.level(0) == .full and len(r) == 0 and s.inflight == 0 and s.resident == 110, "both held, nothing more asked")
+    # a read that fails: asked again after 60 ticks, then 120, 240 ... 3840 at most, and no more often
+    s = _one()
+    var at = List[Int]()
+    for t in range(20000):
+        r = _step(s, t)
+        if len(r) > 0:
+            at.append(t)
+        _answer(s, r, ASSET_FAILED, 0)
+    var gaps = List[Int]()
+    for i in range(1, len(at)):
+        gaps.append(at[i] - at[i - 1])
+    var want: List[Int] = [61, 121, 241, 481, 961, 1921, 3841, 3841, 3841, 3841]
+    c.ok(gaps == want, "a failing read backs off, got " + String(gaps))
+    c.ok(s.inflight == 0 and s.stats.failed == len(at) and s.level(0) == .none, "nothing stays in flight")
+    _answer(s, _step(s, 30000), ASSET_OK, 10)
+    s.apply(30001)
+    c.ok(s.level(0) == .low and s.assets[0].fails == 0, "and recovers when the file can be read again")
+    # a file that is gone is not asked for again: the other level serves alone
+    s = _one()
+    _answer(s, _step(s, 0), ASSET_MISSING, 0)
+    r = _step(s, 1)
+    c.ok(len(r) == 1 and r[0].name == "a.bin", "no stand-in in the pack: the full file at once")
+    _answer(s, r, ASSET_OK, 100)
+    r = _step(s, 2)
+    c.ok(s.level(0) == .full and len(r) == 0, "shown without a stand-in")
+    for t in range(3, 6):  # unwanted and over the cap: dropped to nothing, not to a stand-in that is not there
+        s.memory_cap = 50
+        s.apply(t)
+    c.ok(s.level(0) == .none and s.resident == 0, "evicted to nothing, resident " + String(s.resident))
+    s = _one()
+    _answer(s, _step(s, 0), ASSET_OK, 10)
+    _answer(s, _step(s, 1), ASSET_MISSING, 0)
+    var more = 0
+    for t in range(2, 500):
+        more += len(_step(s, t))
+    c.ok(more == 0 and s.level(0) == .low, "no full file: the stand-in stays, asked " + String(more) + " times more")
+    # both gone
+    s = _one()
+    _answer(s, _step(s, 0), ASSET_MISSING, 0)
+    _answer(s, _step(s, 1), ASSET_MISSING, 0)
+    more = 0
+    for t in range(2, 500):
+        more += len(_step(s, t))
+    c.ok(more == 0 and s.level(0) == .none and s.inflight == 0, "neither file: nothing is asked for again")
+    # an answer nobody asked for, and the same answer twice
+    s = _one()
+    r = _step(s, 0)
+    _answer(s, r, ASSET_OK, 10)
+    var raised = 0
+    for id in [r[0].id, 999, -1]:
+        try:
+            s.deliver_file(AssetResult(id, ASSET_OK, List[UInt8](length=10, fill=0)))
+        except:
+            raised += 1
+    c.ok(raised == 3, "an answer without a request raises")
+    raised = 0
+    try:
+        _ = s.add_files("b_s.bin", 10, "b.bin", MAX_ASSET_BYTES + 1, full_within=1)
+    except:
+        raised = 1
+    _ = s.add_files("c_s.bin", 10, "c.bin", MAX_ASSET_BYTES, full_within=1)
+    c.ok(raised == 1, "a file no host can bring is refused when it is added")
+
+
 def main() raises:
     var c = Check()
     test_order(c)
     test_budgets(c)
     test_evict(c)
+    test_files(c)
     var h1 = _scene(c, True)
     var h2 = _scene(c, False)
     c.ok(h1 == h2, "the same flight twice hashes the same")
