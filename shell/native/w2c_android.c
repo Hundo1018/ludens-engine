@@ -510,12 +510,12 @@ static u64 read_pack_asset(void* ctx, const char* name, u64* len) {
 }
 
 /* On a worker thread: an AAssetManager may be shared between threads, an AAsset may not, so each read opens its own. */
-static int read_pack_later(void* ctx, const char* file, u8* dst, u64 n) {
+static int read_pack_later(void* ctx, const char* file, u64 size, u64 from, u8* dst, u64 n) {
   char path[300];
   snprintf(path, sizeof path, "pack/%s", file);
-  AAsset* as = AAssetManager_open((AAssetManager*)ctx, path, AASSET_MODE_STREAMING);
+  AAsset* as = AAssetManager_open((AAssetManager*)ctx, path, n == size ? AASSET_MODE_STREAMING : AASSET_MODE_RANDOM);
   if (!as) return ASSET_NOT_FOUND;
-  int ok = (u64)AAsset_getLength64(as) == n;
+  int ok = (u64)AAsset_getLength64(as) == size && (from == 0 || AAsset_seek64(as, (off64_t)from, SEEK_SET) == (off64_t)from);
   for (u64 got = 0; ok && got < n;) {
     int r = AAsset_read(as, dst + got, (size_t)(n - got));
     if (r <= 0) ok = 0;

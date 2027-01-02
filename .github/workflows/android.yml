@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/play_policy.py", "shell/imports.allow", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "deps.lock", "app/**", "game/**", "ui/gesture.mojo", "editor/editor_mode.mojo", "tests/data/touch/**"]
   pull_request:
-    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/target_parity.py", "scripts/ludens.py", "scripts/asset_pack.py", "scripts/play_policy.py", "shell/imports.allow", "scripts/stream_scene.py", "app/shell_stream/**", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "ui/gesture.mojo", "game/touch.mojo", "editor/editor_mode.mojo", "tests/data/touch/**", "scripts/touch_node.mjs"]
+    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/target_parity.py", "scripts/ludens.py", "scripts/asset_pack.py", "scripts/play_policy.py", "shell/imports.allow", "scripts/stream_scene.py", "scripts/music_stream.py", "scripts/music_stream.mjs", "scripts/music_drive.mjs", "app/shell_stream/**", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "ui/gesture.mojo", "game/touch.mojo", "editor/editor_mode.mojo", "tests/data/touch/**", "scripts/touch_node.mjs"]
   workflow_dispatch:
 
 # The native shell probe (docs/native-shell.md) on the targets of the Android shell: the same app.wasm, wasm2c, then
@@ -37,6 +37,8 @@ jobs:
         run: pixi run -e wasm play-policy imports build/app.wasm
       - name: wasm2c on x86-64 against node, NDK r30 executables (arm64-v8a, x86_64)
         run: pixi run -e wasm w2c-host -- --frames 600 --reps 1 --android
+      - name: "Long MP3 / FLAC read in pieces while they play (#142), the Linux shell: the whole file's bits, bytes held"
+        run: pixi run -e wasm music-stream --native --no-wasm --exe build/w2c/app_native
       - name: Files on disk and the crash report, two processes (app/os_probe.mojo)
         run: pixi run -e wasm w2c-host -- --os-probe
       - name: Directory list, open / save dialogs, text input and IME (app/os_input_probe.mojo, #8)

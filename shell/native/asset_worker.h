@@ -12,8 +12,9 @@
 enum { ASSET_MAX = (4 << 20) - 16, /* bytes of one file: MAX_ASSET_BYTES, game/asset_files.mojo */
        ASSET_WORKERS = 2, ASSET_OK = 0, ASSET_NOT_FOUND = 1, ASSET_ERROR = 2 };
 
-/* Read the whole pack file `file`, `n` bytes, into `dst`. Runs on a worker. ASSET_OK, or why not. */
-typedef int (*AssetRead)(void* ctx, const char* file, uint8_t* dst, uint64_t n);
+/* Read `n` bytes from byte `at` of the pack file `file`, which is `size` bytes long, into `dst`. Runs on a worker. ASSET_OK, or
+ * why not (ASSET_ERROR too when the file is not that long). */
+typedef int (*AssetRead)(void* ctx, const char* file, uint64_t size, uint64_t at, uint8_t* dst, uint64_t n);
 
 typedef struct {
   char* name; /* <asset name>.<kind>, what the game asks for */
@@ -26,7 +27,7 @@ typedef struct AssetJob {
   uint32_t id;
   const AssetEntry* entry;
   uint8_t* bytes; /* `head` free bytes, then the file */
-  uint64_t head, n;
+  uint64_t head, at, n; /* n: the bytes wanted, then the bytes read */
   int status;
 } AssetJob;
 
@@ -40,7 +41,7 @@ typedef struct {
   int running;
   pthread_mutex_t lock;
   pthread_cond_t wake;
-  AssetJob *todo, *todo_end, *done, *done_end; /* under `lock`, as is `stop` */
+  AssetJob *parts, *parts_end, *todo, *todo_end, *done, *done_end; /* under `lock`, as is `stop`; `parts` go before `todo` */
   int stop;
 } AssetWorker;
 
@@ -76,13 +77,14 @@ static void* asset_thread(void* arg) {
   AssetWorker* w = arg;
   pthread_mutex_lock(&w->lock);
   for (;;) {
-    while (!w->stop && !w->todo) pthread_cond_wait(&w->wake, &w->lock);
+    while (!w->stop && !w->parts && !w->todo) pthread_cond_wait(&w->wake, &w->lock);
     if (w->stop) break;
-    AssetJob* j = asset_pop(&w->todo, &w->todo_end);
+    AssetJob* j = asset_pop(&w->parts, &w->parts_end);
+    if (!j) j = asset_pop(&w->todo, &w->todo_end);
     pthread_mutex_unlock(&w->lock);
-    j->bytes = j->entry->bytes > ASSET_MAX ? NULL : malloc((size_t)(j->head + j->entry->bytes + 1));
-    j->status = j->bytes ? w->read(w->ctx, j->entry->file, j->bytes + j->head, j->entry->bytes) : ASSET_ERROR;
-    j->n = j->status == ASSET_OK ? j->entry->bytes : 0;
+    j->bytes = j->n > ASSET_MAX ? NULL : malloc((size_t)(j->head + j->n + 1));
+    j->status = j->bytes ? w->read(w->ctx, j->entry->file, j->entry->bytes, j->at, j->bytes + j->head, j->n) : ASSET_ERROR;
+    if (j->status != ASSET_OK) j->n = 0;
     pthread_mutex_lock(&w->lock);
     asset_push(&w->done, &w->done_end, j);
   }
@@ -90,13 +92,14 @@ static void* asset_thread(void* arg) {
   return NULL;
 }
 
-/* Ask for `name`; `head` bytes are left free before the file's. 0 = queued, -1 = the pack has no such file, or no thread. */
-static int asset_request(AssetWorker* w, uint32_t id, const char* name, uint64_t head) {
+/* Ask for `name`, whole when `n` is 0, else for `n` bytes from byte `at` (music that plays: read before the whole files that wait);
+ * `head` bytes are left free before them. 0 = queued, -1 = the pack has no such file or it no such bytes, or no thread. */
+static int asset_request(AssetWorker* w, uint32_t id, const char* name, uint64_t head, uint64_t at, uint64_t n) {
   if (!w->read || w->n == 0) return -1;
   if (!w->sorted) qsort(w->list, (size_t)w->n, sizeof *w->list, asset_cmp), w->sorted = 1;
   AssetEntry key = {(char*)name, NULL, 0};
   const AssetEntry* e = bsearch(&key, w->list, (size_t)w->n, sizeof *w->list, asset_cmp);
-  if (!e) return -1;
+  if (!e || at > e->bytes || n > e->bytes - at || (!n && at)) return -1;
   if (!w->running) {
     pthread_mutex_init(&w->lock, NULL);
     pthread_cond_init(&w->wake, NULL);
@@ -105,9 +108,10 @@ static int asset_request(AssetWorker* w, uint32_t id, const char* name, uint64_t
     if (!w->running) return -1;
   }
   AssetJob* j = calloc(1, sizeof *j);
-  j->id = id, j->entry = e, j->head = head;
+  j->id = id, j->entry = e, j->head = head, j->at = at, j->n = n ? n : e->bytes;
   pthread_mutex_lock(&w->lock);
-  asset_push(&w->todo, &w->todo_end, j);
+  if (n) asset_push(&w->parts, &w->parts_end, j);
+  else asset_push(&w->todo, &w->todo_end, j);
   pthread_cond_signal(&w->wake);
   pthread_mutex_unlock(&w->lock);
   return 0;
@@ -133,6 +137,7 @@ static void asset_stop(AssetWorker* w) {
     pthread_mutex_destroy(&w->lock);
     pthread_cond_destroy(&w->wake);
   }
+  for (AssetJob* j; (j = asset_pop(&w->parts, &w->parts_end));) free(j);
   for (AssetJob* j; (j = asset_pop(&w->todo, &w->todo_end));) free(j);
   for (AssetJob* j; (j = asset_pop(&w->done, &w->done_end));) free(j->bytes), free(j);
   for (int i = 0; i < w->n; i++) free(w->list[i].name), free(w->list[i].file);

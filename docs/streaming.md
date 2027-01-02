@@ -68,7 +68,8 @@ data is applied in request order, not arrival order, so the same requests and de
 | Linux, Android | `shell/native/asset_worker.h` | two threads that only read files (Android: the APK's assets); the thread that runs the game never waits for the disk |
 
 All three answer `os_asset_request` with packet kind 7 (`docs/platform.md`). `app/game_assets.mojo` keeps at most 256 requests with
-the host. Meshes (`.lmesh`) and sounds (`.lsound`) of the pack are still loaded whole at the start.
+the host, beside the pieces of long music (`docs/audio-streaming.md`), which go ahead of whole files. Meshes (`.lmesh`) and
+sounds (`.lsound`) of the pack are still loaded whole at the start.
 
 ## Measured without a picture
 

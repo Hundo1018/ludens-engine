@@ -49,7 +49,7 @@ for (const order of ["save,profile,clip", "profile,save,clip", "clip,save,profil
 {
   const MOST = (4 << 20) - 16; // MAX_ASSET_BYTES, game/asset_files.mojo
   const held = []; // { id, done }: asked of the pack, not answered
-  const pack = { request(name, done) { const id = Number(name.slice(1, -4)); if (id >= 9000) return false; held.push({ id, done }); return true; } };
+  const pack = { request(name, done, offset, length) { const id = Number(name.slice(1, -4)); if (id >= 9000) return false; held.push({ id, done, offset, length }); return true; } };
   const storage = memoryStorage();
   await storage.write("saves/s", Uint8Array.of(9, 8, 7));
   const rt = await instantiate(readFileSync(wasm), { libs: [(r) => createOsImports(r, { clipboard: null, storage, pack })] });
@@ -100,6 +100,26 @@ for (const order of ["save,profile,clip", "profile,save,clip", "clip,save,profil
   for (const q of held.splice(0)) answer(q, 0, 1, 3);
   const own = collect();
   check(own.length === 10 && own.every((r, i) => r[0] === i && r[3] === 3), "assets: and answered");
+
+  // parts of files for the music (#142), beside the game's files
+  const parts = (first, n) => { const c = rt.call("p_asset_parts", h, first, n, buf), v = new DataView(rt.bytes(buf, 16 * Math.max(c, 0)).slice().buffer);
+    return Array.from({ length: c }, (_, i) => [0, 4, 8, 12].map((o) => v.getInt32(16 * i + o, true))); };
+  rt.call("p_asset_ask", h, 20, 3);
+  check(parts(40, 4).length === 0 && held.length === 7, `parts: four asked at once beside three files, ${held.length}`);
+  check(held.filter((q) => q.length).every((q) => q.offset === 10 * q.id && q.length === 10) && held.filter((q) => !q.length).length === 3, "parts: each with its place and length, the files without");
+  for (const q of held.splice(0).reverse()) answer(q, q.id === 42 ? 2 : 0, 10, q.id);
+  const came = parts(0, 0), files = collect();
+  check(came.length === 4 && came.every(([k, ok, n, sum]) => (k === 42 ? ok === 0 && n === 0 : ok === 1 && n === 10 && sum === 10 * k)), `parts: each its own bytes, one unreadable, ${came}`);
+  check(files.length === 3 && files.every((r) => r[0] >= 20 && r[0] < 23), "parts: the files reach the game, not the music");
+  const gone = parts(9000, 1);
+  check(gone.length === 1 && gone[0][0] === 9000 && gone[0][1] === 0, "parts: a file the pack does not have is answered in the same frame");
+  rt.call("p_asset_ask", h, 100, 256);
+  collect();
+  parts(50, 1);
+  check(held.length === 257 && held[256].id === 50, "parts: 256 files on the way do not hold one up");
+  rt.call("p_asset_forget", h);
+  for (const q of held.splice(0)) answer(q, 0, 1, 3);
+  check(parts(0, 0).length === 1 && collect().length === 0, "parts: a game that goes does not take the music's pieces along");
 }
 
 console.log(`os_router: ${passed} / ${passed + failed} checks`);

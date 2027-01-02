@@ -176,9 +176,9 @@ static void queue_packet(Packet p) {
 
 static AssetWorker g_pack; /* the packed files, read on background threads (asset_worker.h) */
 
-/* os_asset_request(id, name_ptr, name_len) -> 0 queued, -1 the pack has no such file. KIND_ASSET: status 0 with the file's
+/* os_asset_request(id, name_ptr, name_len, offset, length) -> 0 queued, -1 the pack has no such file. KIND_ASSET: status 0 with the file's
  * bytes, 1 it is gone, 2 it could not be read whole. `name` is looked up in the pack's index, so it can reach nothing else. */
-u32 w2c_env_os_asset_request(struct w2c_env* env, u32 id, u64 np, u64 nl) {
+u32 w2c_env_os_asset_request(struct w2c_env* env, u32 id, u64 np, u64 nl, u64 offset, u64 length) {
   (void)env;
   char name[300];
   if (!in_bounds(np, nl) || nl == 0 || nl >= sizeof name || memchr(at(np), 0, nl)) {
@@ -187,7 +187,7 @@ u32 w2c_env_os_asset_request(struct w2c_env* env, u32 id, u64 np, u64 nl) {
   }
   memcpy(name, at(np), nl);
   name[nl] = 0;
-  return asset_request(&g_pack, id, name, 6) == 0 ? 0 : (u32)-1;
+  return asset_request(&g_pack, id, name, 6, offset, length) == 0 ? 0 : (u32)-1;
 }
 
 static void deliver_pending(void) {
@@ -1044,6 +1044,15 @@ static int load_pack(u64 app, void* ctx, PackRead read, AssetRead later, PackCou
       w2c_app_mw_free(&g_app, np);
       continue;
     }
+    if (strcmp(kind, "mp3") == 0 || strcmp(kind, "flac") == 0) { /* a long one is read in pieces while it plays (#142) */
+      int how = (int32_t)w2c_app_app_list_stream(&g_app, app, np, strlen(label), want);
+      if (how <= 0) {
+        if (how == 0) asset_add(&g_pack, label, file, want), c->sounds++;
+        else c->failed++;
+        w2c_app_mw_free(&g_app, np);
+        continue;
+      }
+    }
     u64 dn, dp = read(ctx, file, &dn);
     if (!dp || dn != want) {
       c->failed++;
@@ -1219,16 +1228,16 @@ __attribute__((noinline)) static int telemetry_main(u64 app, const char* phase) 
 
 static int asset_delay_us; /* LUDENS_ASSET_DELAY_MS: every background read takes this much longer, for the tests */
 
-static int read_pack_later(void* ctx, const char* file, u8* dst, u64 n) {
+static int read_pack_later(void* ctx, const char* file, u64 size, u64 from, u8* dst, u64 n) {
   char path[8192];
   snprintf(path, sizeof path, "%s/%s", (const char*)ctx, file);
   if (asset_delay_us) usleep((useconds_t)asset_delay_us);
   int fd = open(path, O_RDONLY);
   if (fd < 0) return errno == ENOENT ? ASSET_NOT_FOUND : ASSET_ERROR;
   struct stat st;
-  int ok = fstat(fd, &st) == 0 && (u64)st.st_size == n;
+  int ok = fstat(fd, &st) == 0 && (u64)st.st_size == size;
   for (u64 got = 0; ok && got < n;) {
-    ssize_t r = read(fd, dst + got, (size_t)(n - got));
+    ssize_t r = pread(fd, dst + got, (size_t)(n - got), (off_t)(from + got));
     if (r < 0 && errno == EINTR) continue;
     if (r <= 0) ok = 0;
     else got += (u64)r;
@@ -1266,6 +1275,48 @@ static int capture_ppm(u64 app, const char* path, u32* colours, u32* format, u32
   }
   w2c_app_app_capture_release(&g_app, app);
   return f;
+}
+
+/* LUDENS_MUSIC_RUN="<track> <loop start, -1 once> <frames of sound> <us between frames>": a packed track on the ambience bus,
+ * 1600 frames of sound to a display frame, which hashes every sample that was heard (scripts/music_stream.py compares it with the
+ * page's and with the file held whole). */
+static int music_main(u64 app, const char* how) {
+  char name[128];
+  long long loop = -1, frames = 0;
+  int pause = 0;
+  if (sscanf(how, "%127s %lld %lld %d", name, &loop, &frames, &pause) != 4) return 1;
+  enum { N = 1600 };
+  u64 buf = w2c_app_mw_alloc(&g_app, N * 2 * 4, 16), sp = str_in(name);
+  if ((int32_t)w2c_app_app_stream(&g_app, app, sp, strlen(name), 3, 1.0f, loop >= 0, loop >= 0 ? (u64)loop : 0) != 0) return 1;
+  for (u32 bus = 1; bus <= 5; bus++) w2c_app_app_set_bus(&g_app, app, bus, 0, bus != 3); /* only the track is heard */
+  u32 hash = 2166136261u;
+  long long heard = 0;
+  int silent = 0;
+  u64 t0 = mono_ns();
+  double start_ms = -1, worst = 0;
+  while (heard < frames && silent < 20000) {
+    frame(app, 1.0 / 60);
+    u64 a = mono_ns();
+    if (w2c_app_app_audio_render(&g_app, app, buf, N) != 0) return 1;
+    double ms = (double)(mono_ns() - a) / 1e6;
+    worst = ms > worst ? ms : worst;
+    const u32* w = (const u32*)at(buf);
+    int any = 0;
+    for (int i = 0; i < 2 * N && !any; i++) any = (w[i] << 1) != 0;
+    if (any || heard) {
+      if (!heard) start_ms = (double)(a - t0) / 1e6;
+      for (int i = 0; i < 2 * N; i++) hash = (hash ^ w[i]) * 16777619u, hash ^= hash >> 15;
+      heard += N;
+    } else {
+      silent++;
+    }
+    if (pause) usleep((useconds_t)pause);
+  }
+  u32 n = w2c_app_app_stream_report(&g_app, app);
+  printf("LUDENS_MUSIC {\"hash\":%u,\"heard\":%lld,\"startMs\":%.2f,\"worstMs\":%.3f,\"streams\":%.*s}\n", hash, heard, start_ms, worst, (int)n,
+         (const char*)at(w2c_app_app_text_ptr(&g_app, app)));
+  asset_stop(&g_pack);
+  return 0;
 }
 
 static int stream_main(u64 app, int frames) {
@@ -1343,6 +1394,7 @@ int main(int argc, char** argv) {
   if (getenv("LUDENS_ASSET_DELAY_MS")) asset_delay_us = 1000 * atoi(getenv("LUDENS_ASSET_DELAY_MS"));
   int has_pack = load_pack(app, pack_dir, read_pack_file, read_pack_later, &packed);
   if (getenv("LUDENS_STREAM_RUN")) return stream_main(app, atoi(getenv("LUDENS_STREAM_RUN")));
+  if (getenv("LUDENS_MUSIC_RUN")) return music_main(app, getenv("LUDENS_MUSIC_RUN"));
   if (getenv("LUDENS_TOUCH_SCRIPT")) return touch_main(app, getenv("LUDENS_TOUCH_SCRIPT"));
   if (getenv("LUDENS_TEL_PHASE")) return telemetry_main(app, getenv("LUDENS_TEL_PHASE"));
   const u32 KEY = 1, DOWN = 1, UP = 0;

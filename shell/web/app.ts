@@ -188,6 +188,13 @@ async function boot(canvas: HTMLCanvasElement) {
         const mesh = kind === "lmesh", sound = kind === "lsound" || kind === "mp3" || kind === "flac";
         if (!mesh && !sound) { others.push({ name: name + "." + kind, file, bytes: Number(bytes) }); continue; }
         try {
+          if (kind === "mp3" || kind === "flac") { // a long one is read in pieces while it plays (#142)
+            const n = new TextEncoder().encode(name + "." + kind), np = toWasm(n);
+            const how = x.app_list_stream(app, np, BigInt(n.length), BigInt(bytes));
+            rt.free(np);
+            if (how < 0) throw new Error("app_list_stream returned " + how);
+            if (how === 0) { later.add(name + "." + kind, file, Number(bytes)); packed.sounds++; continue; }
+          }
           const data = await fetchPacked(file, Number(bytes));
           if (mesh) {
             const n = new TextEncoder().encode(name), np = toWasm(n), dp = toWasm(data);

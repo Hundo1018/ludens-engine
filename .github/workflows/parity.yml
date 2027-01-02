@@ -226,6 +226,9 @@ jobs:
       - name: "Streaming while the game runs (#154): 4 096 tiles drawn in headless Chrome, late and missing files, the same game hash"
         if: matrix.group == 'c'
         run: pixi run -e wasm stream-scene --web --frames 300
+      - name: "Long MP3 / FLAC read in byte ranges while they play (#142), headless Chrome: the whole file's bits, bytes held"
+        if: matrix.group == 'c'
+        run: pixi run -e wasm music-stream --web --no-wasm
 
       - name: window.game, ?seed / ?scene / ?manual in headless Chrome, hash equal to node (#115)
         if: matrix.group == 'b'

@@ -89,6 +89,14 @@ struct Voice(Copyable, Movable):
         self.vz = 0.0
 
 
+@fieldwise_init
+struct StreamPiece(Copyable, ImplicitlyCopyable, Movable):
+    """Bytes [index * PIECE, ...) of a stream's file (app/audio_stream.mojo)."""
+
+    var stream: Int
+    var index: Int
+
+
 struct Mixer(Movable):
     var lib: ArcPointer[MaLib]
     var rate: Int
@@ -274,6 +282,33 @@ struct Mixer(Movable):
         self.streams.append(AudioStream(self.lib, name, data^, self.rate))
         return len(self.streams) - 1
 
+    def add_stream_file(mut self, name: String, file_name: String, size: Int) raises -> Int:
+        """Register the packed MP3 or FLAC `file_name`, `size` bytes, to be read in pieces while it plays; returns the stream
+        id. The host brings what `stream_asks` names."""
+        self.streams.append(AudioStream(self.lib, name, file_name, size, self.rate))
+        return len(self.streams) - 1
+
+    def stream_asks(mut self) -> List[StreamPiece]:
+        """The file pieces the playing streams need, each named once; every one is answered with `stream_piece`."""
+        var out = List[StreamPiece]()
+        for i in range(len(self.streams)):
+            for k in self.streams[i].asks():
+                out.append(StreamPiece(i, k))
+        return out^
+
+    def stream_piece(mut self, piece: StreamPiece, ok: Bool, var bytes: List[UInt8]):
+        """The bytes of a piece, or not `ok`: it could not be read, and its stream stops."""
+        self.streams[piece.stream].deliver(piece.index, ok, bytes^)
+
+    def take_stream_errors(mut self) -> List[String]:
+        """Why streams stopped since the last call, one line each."""
+        var out = List[String]()
+        for i in range(len(self.streams)):
+            if self.streams[i].error:
+                out.append("audio stream `" + self.streams[i].name + "` stopped: " + self.streams[i].error)
+                self.streams[i].error = String()
+        return out^
+
     def stream_id(self, name: String) -> Optional[Int]:
         for i in range(len(self.streams)):
             if self.streams[i].name == name:
@@ -291,11 +326,19 @@ struct Mixer(Movable):
     def stop_stream(mut self, id: Int):
         if id >= 0 and id < len(self.streams):
             self.streams[id].stop()
+
     def clip_bytes(self) -> Int:
         """Bytes of every registered clip (interleaved stereo f32)."""
         var n = 0
         for c in self.clips:
             n += len(c) * 4
+        return n
+
+    def stream_bytes(self) -> Int:
+        """Bytes of the streams' files in memory now: a whole file, or the pieces a playing one is read in."""
+        var n = 0
+        for i in range(len(self.streams)):
+            n += self.streams[i].held_bytes()
         return n
 
     def clip_id(self, name: String) -> Optional[Int]:

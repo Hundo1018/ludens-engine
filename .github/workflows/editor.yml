@@ -346,6 +346,9 @@ jobs:
       - name: Audio mixer inside the app, under node (#120)
         if: matrix.group == '3'
         run: pixi run -e wasm test-audio-app
+      - name: "Long MP3 / FLAC read in pieces while they play (#142), under node: the whole file's bits, late and lost files"
+        if: matrix.group == '3'
+        run: pixi run -e wasm music-stream --node --no-wasm
       - name: "Audio mixing cost for N voices (#120, a report: CI timing has no threshold)"
         if: matrix.group == '3'
         run: pixi run -e wasm audio-bench

@@ -11,7 +11,8 @@ import { browserServices, createWebServices, SVC_SHARE, SVC_LOCATION } from "./w
 //   os_poll(buf, cap)                       -> bytes of the next result copied to buf, 0 if none, -1 if the next one was larger
 //                                              than cap (it is dropped and counted in status.dropped; poll again for the next)
 //   os_dir_list_request(id, path_ptr, path_len)          -> 0 queued, -1 invalid path ("" is the storage's root)
-//   os_asset_request(id, name_ptr, name_len)             -> 0 queued, -1 the pack has no such file (`pack`: stream_host.mjs)
+//   os_asset_request(id, name_ptr, name_len, offset, length) -> 0 queued, -1 the pack has no such file (`pack`: stream_host.mjs);
+//                                              length 0: the whole file, else that many bytes from offset
 //   os_file_open_dialog(id, accept_ptr, accept_len)      -> 0 queued, -1 no dialog here / bad accept list (".png,.txt", or "")
 //   os_file_save_dialog(id, name_ptr, name_len, data_ptr, data_len) -> 0 queued, -1 no dialog here / bad name / too large
 //   os_text_input_start(x, y, w, h) / os_text_input_rect(x, y, w, h) / os_text_input_end()  -> 0, -1 no text input here
@@ -332,9 +333,9 @@ export function createOsImports(rt, {
         );
         return 0;
       },
-      os_asset_request(id, np, nl) {
+      os_asset_request(id, np, nl, offset, length) {
         const rid = Number(id);
-        if (pack?.request(rt.str(np, nl), (st, data) => inbox.push(packet(KIND_ASSET, rid, st, data)))) return 0;
+        if (pack?.request(rt.str(np, nl), (st, data) => inbox.push(packet(KIND_ASSET, rid, st, data)), Number(offset), Number(length))) return 0;
         status.refused++;
         return -1;
       },

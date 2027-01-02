@@ -4,7 +4,7 @@ from std.memory import Layout, alloc
 from game.action_map import ActionMap, InputDevice, Slot
 from game.asset_files import AssetRequest
 from game.demo_actions import DEMO_ACTIONS_TEXT
-from game_assets import GameAssetHost
+from game_assets import GameAssetHost, PartAsk
 from os import os_clipboard_read_request
 from os_cloud_save import OsCloudSave
 from os_router import OsRouter
@@ -105,11 +105,37 @@ def p_asset_forget(h: UInt64) abi("C"):
 
 
 @export
+def p_asset_parts(h: UInt64, first: Int32, n: Int32, buf: UInt64) abi("C") -> Int32:
+    """One frame of the music's reads (#142): asks for bytes [10 k, 10 k + 10) of `a<k>.bin`, k from `first`, `n` of them, and
+    writes [k, ok, bytes, sum of the bytes] as i32 per part that arrived; returns how many did."""
+    var parts = List[PartAsk]()
+    for k in range(Int(first), Int(first) + Int(n)):
+        parts.append(PartAsk(k, 2 * k, "a" + String(k) + ".bin", 10 * k, 10))
+    var out = Pointer[Int32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
+    var at = 0
+    try:
+        var came = _b(h)[].assets.pump(parts)
+        for i in range(len(came)):
+            var sum = Int32(0)
+            for b in came[i].bytes:
+                sum += Int32(b)
+            out.unsafe_offset(at)[] = Int32(came[i].stream if came[i].index == 2 * came[i].stream else -1)
+            out.unsafe_offset(at + 1)[] = 1 if came[i].ok else 0
+            out.unsafe_offset(at + 2)[] = Int32(len(came[i].bytes))
+            out.unsafe_offset(at + 3)[] = sum
+            at += 4
+    except:
+        return -1
+    return Int32(at // 4)
+
+
+@export
 def p_asset_collect(h: UInt64, buf: UInt64) abi("C") -> Int32:
     """One frame: writes [id, status, bytes, sum of the bytes] as i32 per result and returns how many there were."""
     var out = Pointer[Int32, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(buf))
     var n = 0
     try:
+        _ = _b(h)[].assets.pump(List[PartAsk]())
         for r in _b(h)[].assets.collect():
             var sum = Int32(0)
             for b in r.bytes:

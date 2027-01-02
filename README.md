@@ -283,7 +283,7 @@ collision bake) imports again only the assets whose bytes or settings changed. A
 (#12): the web shell (`shell/web/app.ts`), the native probe (`shell/native/w2c_host.c` `load_pack`, from `assets/` beside the
 executable or `LUDENS_ASSETS`), Android (`assets/pack/`) and node (`scripts/game_node.mjs` with `LUDENS_ASSETS`) read
 `assets/index.txt` and hand each `.lmesh` to `app_load_mesh` and each `.lsound` / `.mp3` / `.flac` to `app_load_audio` as
-`<name>.<kind>`. `app_load_mesh` reads and checks the file (`game/lmesh.mojo`), registers the draw mesh with the game's
+`<name>.<kind>` (an `.mp3` / `.flac` over 256 KB is only listed, `app_list_stream`, and read while it plays: `docs/audio-streaming.md`). `app_load_mesh` reads and checks the file (`game/lmesh.mojo`), registers the draw mesh with the game's
 renderers as mesh_id 2 + n, and calls `GameMode.on_mesh(name, mesh_id, mesh)`: the game draws it with a `DrawItem`'s
 `mesh_id` and gives `mesh.col_pos` / `col_idx` (the baked collision mesh) to its physics world; the demo game stands each
 mesh behind the crates as a static triangle mesh. `app_mesh_scene_hash` hashes the meshes and their draw items, and

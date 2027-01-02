@@ -73,6 +73,16 @@ try {
   check((await frames()) > 10, "and the game runs from the cache");
   const prompt = await page.evaluate(() => window.game.prompt("jump", "keyboard"));
   check(prompt === "J", `the profile is read back offline: jump shows ${JSON.stringify(prompt)}`);
+  const part = await page.evaluate(async () => { // music is read in byte ranges while it plays (#142)
+    const whole = new Uint8Array(await (await fetch("./app.wasm")).arrayBuffer()), n = whole.length, out = [];
+    for (const [from, to] of [[0, 9], [65536, 131071], [n - 5, n - 1], [n - 5, n + 99]]) {
+      const res = await fetch("./app.wasm", { headers: { Range: `bytes=${from}-${to}` } }), got = new Uint8Array(await res.arrayBuffer());
+      const last = Math.min(to, n - 1);
+      out.push(res.status === 206 && res.headers.get("Content-Range") === `bytes ${from}-${last}/${n}` && got.length === last - from + 1 && got.every((b, i) => b === whole[from + i]));
+    }
+    return out;
+  });
+  check(part.length === 4 && part.every(Boolean), `offline, byte ranges of a cached file are its bytes: ${JSON.stringify(part)}`);
 
   await ctl("serve/2");
   await load();

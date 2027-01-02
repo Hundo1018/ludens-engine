@@ -13,6 +13,18 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+/** A `fetch` for createPackReader that reads the files of `dir`, byte ranges included. */
+export function folderFetch(dir) {
+  return async (file, { headers = {} } = {}) => {
+    const range = /^bytes=(\d+)-(\d+)$/.exec(headers.Range ?? "");
+    let data;
+    try { data = readFileSync(`${dir}/${file}`); } catch { return new Response(null, { status: 404 }); }
+    if (!range) return new Response(data);
+    const from = Number(range[1]), part = data.subarray(from, Number(range[2]) + 1);
+    return new Response(part, { status: 206, headers: { "Content-Range": `bytes ${from}-${from + part.length - 1}/${data.length}` } });
+  };
+}
+
 export async function bootApp({ wasm, hostMjs, wgpuDir, maDir, storage, clipboard = null, device, sourceMap = null, pack = null }) {
   // No DOM and no WebGPU under node: a stand-in canvas so surface creation has something to bind.
   globalThis.document ??= { querySelector: () => ({ width: 640, height: 480, getContext: () => ({}) }) };

@@ -7,7 +7,11 @@
 
 const [wasm, hostMjs, wgpuDir, maDir, statsFrames] = process.argv.slice(2);
 const { bootApp } = await import(new URL("./node_app.mjs", import.meta.url));
-const { rt } = await bootApp({ wasm, hostMjs, wgpuDir, maDir });
+// long music is read in pieces while it plays (#142), by the page's own reader with a fetch that reads the folder
+const { createPackReader } = await import(new URL("../shell/web/stream_host.mjs", import.meta.url));
+const { folderFetch } = await import(new URL("./node_app.mjs", import.meta.url));
+const later = process.env.LUDENS_ASSETS ? createPackReader({ base: "", fetch: folderFetch(process.env.LUDENS_ASSETS) }) : null;
+const { rt } = await bootApp({ wasm, hostMjs, wgpuDir, maDir, pack: later });
 
 const [ptr, len] = rt.str_in("#canvas");
 const app = rt.call("app_init", ptr, len, 640, 480);
@@ -27,6 +31,11 @@ if (process.env.LUDENS_ASSETS) {
       const mesh = kind === "lmesh", sound = kind === "lsound" || kind === "mp3" || kind === "flac";
       const label = new TextEncoder().encode(mesh ? name : `${name}.${kind}`), np = put(label);
       if (!mesh && !sound && rt.call("app_wants_asset", app, np, BigInt(label.length)) !== 1) { packed.skipped++; continue; }
+      if (kind === "mp3" || kind === "flac") {
+        const how = rt.call("app_list_stream", app, np, BigInt(label.length), BigInt(bytes));
+        if (how === 0) { later.add(`${name}.${kind}`, file, Number(bytes)); packed.sounds++; continue; }
+        if (how < 0) { packed.failed++; continue; }
+      }
       let data = null;
       try { data = new Uint8Array(readFileSync(`${dir}/${file}`)); } catch { /* missing: failed below */ }
       if (!data || data.length !== Number(bytes)) { packed.failed++; continue; }
