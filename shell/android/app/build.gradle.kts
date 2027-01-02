@@ -91,6 +91,8 @@ android {
     sourceSets["main"].manifest.srcFile(generatedManifest) // src/main/AndroidManifest.xml plus ludens.permissions
     sourceSets["main"].jniLibs.directories.add(prop("ludens.wgpuLibs"))
     sourceSets["main"].assets.directories.add(prop("ludens.assets")) // font and sounds, staged by android_apk.py
+    // long music is read in pieces while it plays (#142): a compressed entry would be unpacked from its start for each
+    androidResources.noCompress += listOf("mp3", "flac")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

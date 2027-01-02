@@ -509,6 +509,22 @@ static u64 read_pack_asset(void* ctx, const char* name, u64* len) {
   return asset_in((AAssetManager*)ctx, path, len);
 }
 
+/* On a worker thread: an AAssetManager may be shared between threads, an AAsset may not, so each read opens its own. */
+static int read_pack_later(void* ctx, const char* file, u64 size, u64 from, u8* dst, u64 n) {
+  char path[300];
+  snprintf(path, sizeof path, "pack/%s", file);
+  AAsset* as = AAssetManager_open((AAssetManager*)ctx, path, n == size ? AASSET_MODE_STREAMING : AASSET_MODE_RANDOM);
+  if (!as) return ASSET_NOT_FOUND;
+  int ok = (u64)AAsset_getLength64(as) == size && (from == 0 || AAsset_seek64(as, (off64_t)from, SEEK_SET) == (off64_t)from);
+  for (u64 got = 0; ok && got < n;) {
+    int r = AAsset_read(as, dst + got, (size_t)(n - got));
+    if (r <= 0) ok = 0;
+    else got += (u64)r;
+  }
+  AAsset_close(as);
+  return ok ? ASSET_OK : ASSET_ERROR;
+}
+
 static void load_assets(struct android_app* a) {
   AAssetManager* m = a->activity->assetManager;
   u64 n, p = asset_in(m, "font.lfont", &n);
@@ -543,7 +559,7 @@ static void load_assets(struct android_app* a) {
   }
   /* #12: the scene's packed assets (ludens build --target android puts them in assets/pack/, android_apk.py --pack) */
   PackCount packed = {0};
-  if (load_pack(g_id, m, read_pack_asset, &packed))
+  if (load_pack(g_id, m, read_pack_asset, read_pack_later, &packed))
     LOG("pack: %d meshes, %d sounds, %d assets, %d skipped, %d failed; mesh scene hash %llu", packed.meshes, packed.sounds,
         packed.assets, packed.skipped, packed.failed, (unsigned long long)w2c_app_app_mesh_scene_hash(&g_app, g_id));
   /* #370: the licenses screen (ui/licenses.mojo) shows the notices the APK carries (android_apk.py stage_assets) */
@@ -958,5 +974,6 @@ void android_main(struct android_app* a) {
     if (g_id && a->window && !g_paused) step(a);
   }
   audio_close();
+  asset_stop(&g_pack); /* the workers read through this activity's asset manager */
   (*a->activity->vm)->DetachCurrentThread(a->activity->vm);
 }

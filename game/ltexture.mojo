@@ -24,9 +24,8 @@ def parse_ltexture(b: List[UInt8]) raises -> List[List[UInt8]]:
         var nbytes = max(w >> level, 1) * max(h >> level, 1) * 4
         if pos + nbytes > len(b):
             raise Error("ltexture: a level runs past the end")
-        var lvl = List[UInt8](length=nbytes, fill=0)
-        for i in range(nbytes):
-            lvl[i] = b[pos + i]
+        var lvl = List[UInt8](capacity=nbytes)
+        lvl.extend(Span(b)[pos : pos + nbytes])
         levels.append(lvl^)
         pos += nbytes
     return levels^

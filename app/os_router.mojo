@@ -8,6 +8,7 @@ owner, chosen by what the packet is:
     kind 1 (clipboard text)                     -> the clipboard consumer
     kinds 3 to 5 (directory list, open / save dialog) -> the dialog consumer (`take_dialog`)
     kind 6 (text input: commit, composition)    -> the text input consumer (`take_text`, app/os_text.mojo)
+    kind 7 (a packed file, #154)                -> the asset consumer (`take_asset`, app/game_assets.mojo)
     kind 32 (device permission result, #135)    -> one queue per device (the packet's first payload byte)
     kinds 33 to 39 (other device results)       -> one queue per kind: the device seams (app/os_device.mojo)
     kinds 16 to 20 (sign in, achievements, saved games), 25 to 31 (store and ads), 40 to 43 (review, share,
@@ -45,6 +46,7 @@ comptime KIND_DIR = 3
 comptime KIND_OPEN = 4
 comptime KIND_SAVE_AS = 5
 comptime KIND_TEXT = 6
+comptime KIND_ASSET = 7
 comptime _PER_PUMP = 256
 comptime _SERVICE_KINDS = KIND_LOCATION + 1  # the service queues are indexed by kind; only service_kind() kinds are used
 
@@ -61,6 +63,7 @@ struct _Inbox(Movable):
     var clipboard: PacketQueue
     var dialogs: PacketQueue
     var text: PacketQueue
+    var assets: PacketQueue
     var devices: List[PacketQueue]
     var permissions: List[PacketQueue]
     var services: List[PacketQueue]
@@ -75,6 +78,7 @@ struct _Inbox(Movable):
         self.clipboard = PacketQueue()
         self.dialogs = PacketQueue()
         self.text = PacketQueue()
+        self.assets = PacketQueue()
         self.devices = List[PacketQueue]()
         self.permissions = List[PacketQueue]()
         for _ in range(DEV_KIND_COUNT):
@@ -110,9 +114,8 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
                 continue
             var kind = Int(self._p[].rx[0])
             var id = Int(self._p[].rx[1]) | (Int(self._p[].rx[2]) << 8) | (Int(self._p[].rx[3]) << 16) | (Int(self._p[].rx[4]) << 24)
-            var bytes = List[UInt8](length=n, fill=0)
-            for i in range(n):
-                bytes[i] = self._p[].rx[i]
+            var bytes = List[UInt8](capacity=Int(n))
+            bytes.extend(Span(self._p[].rx)[:n])
             if kind == _KIND_FILE and id == Int(PROFILE_READ_ID):
                 _ = self._p[].profile.push(bytes^)
             elif kind == _KIND_FILE and id >= TELEMETRY_READ_FIRST and id <= TELEMETRY_READ_LAST:
@@ -125,6 +128,8 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
                 _ = self._p[].dialogs.push(bytes^)
             elif kind == KIND_TEXT:
                 _ = self._p[].text.push(bytes^)
+            elif kind == KIND_ASSET:
+                _ = self._p[].assets.push(bytes^)
             elif kind == KIND_DEV_PERMISSION and n > PACKET_HEADER and Int(self._p[].rx[PACKET_HEADER]) < DEV_KIND_COUNT:
                 _ = self._p[].permissions[Int(self._p[].rx[PACKET_HEADER])].push(bytes^)
             elif kind > KIND_DEV_PERMISSION and kind < DEV_KIND_FIRST + DEV_KIND_COUNT:
@@ -161,6 +166,11 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
         """The next text input event (kind 6)."""
         self.pump()
         return self._p[].text.poll(buf, cap)
+
+    def take_asset(self) -> List[UInt8]:
+        """The next packed file's packet (kind 7), empty when none waits."""
+        self.pump()
+        return self._p[].assets.take()
 
     def take_device(self, kind: Int, buf: UInt64, cap: Int) -> Int:
         """The next result of a device seam, by packet kind (KIND_DEV_*). Same return values as `take_file`."""

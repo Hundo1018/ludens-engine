@@ -39,6 +39,11 @@ self.addEventListener("fetch", (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(req, { ignoreSearch: true });
+    const range = /^bytes=(\\d+)-(\\d+)$/.exec(req.headers.get("Range") ?? "");
+    if (hit && range) { // music read while it plays (stream_host.mjs): a slice of the cached file
+      const file = await hit.blob(), from = Number(range[1]), part = file.slice(from, Number(range[2]) + 1);
+      return new Response(part, { status: 206, headers: { "Content-Range": `bytes ${from}-${from + part.size - 1}/${file.size}`, "Content-Length": String(part.size) } });
+    }
     if (hit) return hit;
     try {
       return await fetch(req);

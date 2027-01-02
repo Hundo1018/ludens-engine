@@ -130,7 +130,7 @@ for large binary files (LFS policy, asset locking) was considered and left off.
 | #151 | assets | animation retargeting between skeletons (`game/retarget.mojo`, `docs/retargeting.md`; no blend-out after a planted run yet) |
 | #152 | assets | material graph editor, compiling to the existing material interface |
 | #153 | assets | FBX import and DCC exporters, import validation rules, per-platform variants (rules and variants: `scripts/assets/validate.py`, `docs/asset-rules.md`; FBX import and the Blender exporter not yet) |
-| #154 | assets | asynchronous streaming of meshes, textures and audio at run time: scheduler, budgets, placeholders, eviction and the web loader built (`docs/streaming.md`); a native loader thread and a measurement in a rendered scene not yet |
+| #154 | assets | asynchronous streaming of packed files at run time: scheduler, budgets, placeholders, eviction, background reading on the web, Linux and Android, measured in a drawn scene (`docs/streaming.md`); not on a real GPU, and the pack's meshes and sounds still load at the start |
 | #155 | assets | starter asset pack for prototyping (CC0 or own work); `assets/starter/`, `docs/starter-pack.md` (no 2D tileset until #191) |
 | #156 | flow | one-key bug report with replay and state; playtest analytics and heatmaps: report bundle, replay to the same hash, F10 or a button in the web shell, position and feedback telemetry, heatmap tool built (`docs/playtest.md`); heatmaps drawn in the editor (#10) not yet |
 | #157 | flow | level blockout (greybox) tools |

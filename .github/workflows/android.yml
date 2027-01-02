@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/play_policy.py", "shell/imports.allow", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "deps.lock", "app/**", "game/**", "ui/gesture.mojo", "editor/editor_mode.mojo", "tests/data/touch/**"]
   pull_request:
-    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/target_parity.py", "scripts/ludens.py", "scripts/asset_pack.py", "scripts/play_policy.py", "shell/imports.allow", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "ui/gesture.mojo", "game/touch.mojo", "editor/editor_mode.mojo", "tests/data/touch/**", "scripts/touch_node.mjs"]
+    paths: ["scripts/w2c_host.py", "scripts/android_apk.py", "scripts/target_parity.py", "scripts/ludens.py", "scripts/asset_pack.py", "scripts/play_policy.py", "shell/imports.allow", "scripts/stream_scene.py", "scripts/music_stream.py", "scripts/music_stream.mjs", "scripts/music_drive.mjs", "app/shell_stream/**", "scripts/test_os.py", "shell/native/**", "shell/android/**", ".github/workflows/android.yml", "ui/gesture.mojo", "game/touch.mojo", "editor/editor_mode.mojo", "tests/data/touch/**", "scripts/touch_node.mjs"]
   workflow_dispatch:
 
 # The native shell probe (docs/native-shell.md) on the targets of the Android shell: the same app.wasm, wasm2c, then
@@ -37,6 +37,8 @@ jobs:
         run: pixi run -e wasm play-policy imports build/app.wasm
       - name: wasm2c on x86-64 against node, NDK r30 executables (arm64-v8a, x86_64)
         run: pixi run -e wasm w2c-host -- --frames 600 --reps 1 --android
+      - name: "Long MP3 / FLAC read in pieces while they play (#142), the Linux shell: the whole file's bits, bytes held"
+        run: pixi run -e wasm music-stream --native --no-wasm --exe build/w2c/app_native
       - name: Files on disk and the crash report, two processes (app/os_probe.mojo)
         run: pixi run -e wasm w2c-host -- --os-probe
       - name: Directory list, open / save dialogs, text input and IME (app/os_input_probe.mojo, #8)
@@ -51,6 +53,24 @@ jobs:
             build/w2c/report.json
             build/w2c/telemetry/report.json
             build/w2c/android/*/app_native
+
+  stream:
+    name: Files of the pack read while the game runs (#154), the Linux shell on lavapipe
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          cache: true
+          environments: wasm
+      - name: Install Mesa lavapipe (software Vulkan)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools libvulkan1
+          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
+      - name: 4 096 tiles, a slow disk, missing files, the same game hash
+        run: pixi run -e wasm stream-scene --native --frames 500
 
   arm64-linux:
     name: wasm2c on arm64 Linux, hashes against node

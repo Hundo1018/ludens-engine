@@ -39,6 +39,7 @@
 #include <unistd.h>
 
 #include "app.h"
+#include "asset_worker.h"
 #include "wasm-rt-impl.h"
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -102,7 +103,7 @@ u64 w2c_env_net_poll(struct w2c_env* env, u64 buf, u64 cap) {
  * shell sets the app's private files directory): each os path is a file under it, written to `<path>.tmp`, flushed
  * and renamed over the old one, so a kill mid-write leaves the previous version. */
 
-enum { KIND_CLIPBOARD = 1, KIND_FILE = 2, MAX_FILES = 64, MAX_PACKETS = 256, MAX_FILE_BYTES = 64 << 20 };
+enum { KIND_CLIPBOARD = 1, KIND_FILE = 2, KIND_ASSET = 7, MAX_FILES = 64, MAX_PACKETS = 256, MAX_FILE_BYTES = 64 << 20 };
 
 typedef struct {
   char path[257];
@@ -173,6 +174,22 @@ static void queue_packet(Packet p) {
   pending[npending++] = p;
 }
 
+static AssetWorker g_pack; /* the packed files, read on background threads (asset_worker.h) */
+
+/* os_asset_request(id, name_ptr, name_len, offset, length) -> 0 queued, -1 the pack has no such file. KIND_ASSET: status 0 with the file's
+ * bytes, 1 it is gone, 2 it could not be read whole. `name` is looked up in the pack's index, so it can reach nothing else. */
+u32 w2c_env_os_asset_request(struct w2c_env* env, u32 id, u64 np, u64 nl, u64 offset, u64 length) {
+  (void)env;
+  char name[300];
+  if (!in_bounds(np, nl) || nl == 0 || nl >= sizeof name || memchr(at(np), 0, nl)) {
+    refused++;
+    return (u32)-1;
+  }
+  memcpy(name, at(np), nl);
+  name[nl] = 0;
+  return asset_request(&g_pack, id, name, 6, offset, length) == 0 ? 0 : (u32)-1;
+}
+
 static void deliver_pending(void) {
   if (inbox_head == ninbox) inbox_head = ninbox = 0;
   for (int i = 0; i < npending; i++) {
@@ -184,6 +201,14 @@ static void deliver_pending(void) {
     }
   }
   npending = 0;
+  /* the rest of the finished files waits for the next frame, nothing is dropped; some room is left for other results */
+  for (AssetJob* j; ninbox < MAX_PACKETS - 32 && (j = asset_take(&g_pack)); free(j)) {
+    if (!j->bytes) j->bytes = malloc(6);
+    j->bytes[0] = KIND_ASSET;
+    memcpy(j->bytes + 1, &j->id, 4); /* little-endian host */
+    j->bytes[5] = (u8)j->status;
+    inbox[ninbox++] = (Packet){j->bytes, 6 + j->n};
+  }
 }
 
 /* `root/path` into out; 0 when it does not fit. */
@@ -981,12 +1006,16 @@ static u64 str_in(const char* s) {
  * `<name> <file> <bytes>` line per asset; a `.lmesh` goes through app_load_mesh, a `.lsound` / `.mp3` / `.flac` through
  * app_load_audio as `<name>.<kind>` (a clip or stream named after the asset); another kind goes to
  * app_load_asset under the same name when the game wants it (GameMode.wants_asset) and is else counted as skipped.
+ * The game hears of a file it does not want at the start (app_list_asset) and may ask for it later (os_asset_request); `later`
+ * reads it then, on a worker thread (asset_worker.h).
  * `read` returns the file as a module buffer (mw_alloc, freed here) or 0. A file whose size is not the line's, or that the
  * module refuses, counts as failed. Returns 0 when there is no index. */
 typedef u64 (*PackRead)(void* ctx, const char* path, u64* len);
 typedef struct { int meshes, sounds, assets, skipped, failed; } PackCount;
 
-static int load_pack(u64 app, void* ctx, PackRead read, PackCount* c) {
+static int load_pack(u64 app, void* ctx, PackRead read, AssetRead later, PackCount* c) {
+  asset_stop(&g_pack); /* a second activity of the same process */
+  g_pack.read = later, g_pack.ctx = ctx;
   u64 ln, lp = read(ctx, "index.txt", &ln);
   if (!lp) return 0;
   char* list = malloc(ln + 1);
@@ -1010,8 +1039,19 @@ static int load_pack(u64 app, void* ctx, PackRead read, PackCount* c) {
     u64 np = str_in(label);
     if (!mesh && !sound && (int32_t)w2c_app_app_wants_asset(&g_app, app, np, strlen(label)) != 1) {
       c->skipped++;
+      asset_add(&g_pack, label, file, want);
+      w2c_app_app_list_asset(&g_app, app, np, strlen(label), want);
       w2c_app_mw_free(&g_app, np);
       continue;
+    }
+    if (strcmp(kind, "mp3") == 0 || strcmp(kind, "flac") == 0) { /* a long one is read in pieces while it plays (#142) */
+      int how = (int32_t)w2c_app_app_list_stream(&g_app, app, np, strlen(label), want);
+      if (how <= 0) {
+        if (how == 0) asset_add(&g_pack, label, file, want), c->sounds++;
+        else c->failed++;
+        w2c_app_mw_free(&g_app, np);
+        continue;
+      }
     }
     u64 dn, dp = read(ctx, file, &dn);
     if (!dp || dn != want) {
@@ -1186,6 +1226,135 @@ __attribute__((noinline)) static int telemetry_main(u64 app, const char* phase) 
   return 2;
 }
 
+static int asset_delay_us; /* LUDENS_ASSET_DELAY_MS: every background read takes this much longer, for the tests */
+
+static int read_pack_later(void* ctx, const char* file, u64 size, u64 from, u8* dst, u64 n) {
+  char path[8192];
+  snprintf(path, sizeof path, "%s/%s", (const char*)ctx, file);
+  if (asset_delay_us) usleep((useconds_t)asset_delay_us);
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return errno == ENOENT ? ASSET_NOT_FOUND : ASSET_ERROR;
+  struct stat st;
+  int ok = fstat(fd, &st) == 0 && (u64)st.st_size == size;
+  for (u64 got = 0; ok && got < n;) {
+    ssize_t r = pread(fd, dst + got, (size_t)(n - got), (off_t)(from + got));
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) ok = 0;
+    else got += (u64)r;
+  }
+  close(fd);
+  return ok ? ASSET_OK : ASSET_ERROR;
+}
+
+/* LUDENS_STREAM_RUN=<frames>: app/shell_stream (or any module) paced at 60 frames a second, no input: prints each frame's start
+ * and length in microseconds and the game's state() (scripts/stream_scene.py turns it into the numbers of docs/streaming.md). */
+/* Run frames until the next one is captured and write it as a binary PPM; the frames that took, and how many 15-bit colours. */
+static int capture_ppm(u64 app, const char* path, u32* colours, u32* format, u32* pitch_out) {
+  w2c_app_app_request_capture(&g_app, app);
+  int f = 0;
+  for (; f < 600 && w2c_app_app_capture_ptr(&g_app, app) == 0; f++) frame(app, 1.0 / 60);
+  u64 cp = w2c_app_app_capture_ptr(&g_app, app);
+  *colours = 0;
+  if (!cp) return f;
+  u32 pitch = *pitch_out = w2c_app_app_capture_pitch(&g_app, app), fmt = *format = w2c_app_app_format(&g_app, app);
+  int bgr = fmt == 27 || fmt == 28; /* BGRA8Unorm(Srgb) */
+  FILE* o = fopen(path, "wb");
+  if (o) {
+    fprintf(o, "P6\n640 480\n255\n");
+    static u8 seen[1 << 15];
+    memset(seen, 0, sizeof seen);
+    for (int y = 0; y < 480; y++)
+      for (int x = 0; x < 640; x++) {
+        u8* px = at(cp + (u64)y * pitch + (u64)x * 4);
+        u8 rgb[3] = {px[bgr ? 2 : 0], px[1], px[bgr ? 0 : 2]};
+        fwrite(rgb, 1, 3, o);
+        u32 k = (rgb[0] >> 3) << 10 | (rgb[1] >> 3) << 5 | rgb[2] >> 3;
+        if (!seen[k]) seen[k] = 1, ++*colours;
+      }
+    fclose(o);
+  }
+  w2c_app_app_capture_release(&g_app, app);
+  return f;
+}
+
+/* LUDENS_MUSIC_RUN="<track> <loop start, -1 once> <frames of sound> <us between frames>": a packed track on the ambience bus,
+ * 1600 frames of sound to a display frame, which hashes every sample that was heard (scripts/music_stream.py compares it with the
+ * page's and with the file held whole). */
+static int music_main(u64 app, const char* how) {
+  char name[128];
+  long long loop = -1, frames = 0;
+  int pause = 0;
+  if (sscanf(how, "%127s %lld %lld %d", name, &loop, &frames, &pause) != 4) return 1;
+  enum { N = 1600 };
+  u64 buf = w2c_app_mw_alloc(&g_app, N * 2 * 4, 16), sp = str_in(name);
+  if ((int32_t)w2c_app_app_stream(&g_app, app, sp, strlen(name), 3, 1.0f, loop >= 0, loop >= 0 ? (u64)loop : 0) != 0) return 1;
+  for (u32 bus = 1; bus <= 5; bus++) w2c_app_app_set_bus(&g_app, app, bus, 0, bus != 3); /* only the track is heard */
+  u32 hash = 2166136261u;
+  long long heard = 0;
+  int silent = 0;
+  u64 t0 = mono_ns();
+  double start_ms = -1, worst = 0;
+  while (heard < frames && silent < 20000) {
+    frame(app, 1.0 / 60);
+    u64 a = mono_ns();
+    if (w2c_app_app_audio_render(&g_app, app, buf, N) != 0) return 1;
+    double ms = (double)(mono_ns() - a) / 1e6;
+    worst = ms > worst ? ms : worst;
+    const u32* w = (const u32*)at(buf);
+    int any = 0;
+    for (int i = 0; i < 2 * N && !any; i++) any = (w[i] << 1) != 0;
+    if (any || heard) {
+      if (!heard) start_ms = (double)(a - t0) / 1e6;
+      for (int i = 0; i < 2 * N; i++) hash = (hash ^ w[i]) * 16777619u, hash ^= hash >> 15;
+      heard += N;
+    } else {
+      silent++;
+    }
+    if (pause) usleep((useconds_t)pause);
+  }
+  u32 n = w2c_app_app_stream_report(&g_app, app);
+  printf("LUDENS_MUSIC {\"hash\":%u,\"heard\":%lld,\"startMs\":%.2f,\"worstMs\":%.3f,\"streams\":%.*s}\n", hash, heard, start_ms, worst, (int)n,
+         (const char*)at(w2c_app_app_text_ptr(&g_app, app)));
+  asset_stop(&g_pack);
+  return 0;
+}
+
+static int stream_main(u64 app, int frames) {
+  const char* scene = getenv("LUDENS_STREAM_SCENE");
+  for (int pass = 0; scene && pass < 2; pass++) { /* first the scene that loads nothing, until the GPU has every pipeline */
+    if (pass == 1)
+      for (int f = 0; f < 60; f++) frame(app, 1.0 / 60);
+    const char* name = pass == 0 ? "flat" : scene;
+    u64 sp = str_in(name);
+    if ((int32_t)w2c_app_app_configure(&g_app, app, 0, sp, strlen(name)) != 0) {
+      fprintf(stderr, "app_configure(%s) failed\n", name);
+      return 1;
+    }
+    w2c_app_mw_free(&g_app, sp);
+  }
+  u64* t = calloc((size_t)frames * 2, sizeof *t);
+  u64 t0 = mono_ns(), due = t0;
+  for (int f = 0; f < frames; f++) {
+    u64 a = mono_ns();
+    if (a < due) usleep((useconds_t)((due - a) / 1000));
+    a = mono_ns();
+    due = (a > due + 16666667u ? a : due) + 16666667u; /* a late frame is not caught up with a burst, as on a screen */
+    frame(app, 1.0 / 60);
+    t[2 * f] = a - t0, t[2 * f + 1] = mono_ns() - a;
+  }
+  printf("LUDENS_STREAM {\"frames\":[");
+  for (int f = 0; f < frames; f++)
+    printf("%s[%llu,%llu]", f ? "," : "", (unsigned long long)(t[2 * f] / 1000), (unsigned long long)(t[2 * f + 1] / 1000));
+  free(t);
+  u32 n = w2c_app_app_state(&g_app, app);
+  printf("],\"hash\":\"%llu\",\"state\":%.*s}\n", (unsigned long long)w2c_app_app_game_hash(&g_app, app), (int)n,
+         (const char*)at(w2c_app_app_text_ptr(&g_app, app)));
+  u32 colours, format, pitch;
+  if (getenv("LUDENS_STREAM_PPM")) capture_ppm(app, getenv("LUDENS_STREAM_PPM"), &colours, &format, &pitch);
+  asset_stop(&g_pack);
+  return 0;
+}
+
 int main(int argc, char** argv) {
   int stats_frames = argc > 1 ? atoi(argv[1]) : 0;
   fault_handlers_save_system();
@@ -1222,7 +1391,10 @@ int main(int argc, char** argv) {
     else snprintf(pack_dir, sizeof pack_dir, "assets");
   }
   PackCount packed = {0};
-  int has_pack = load_pack(app, pack_dir, read_pack_file, &packed);
+  if (getenv("LUDENS_ASSET_DELAY_MS")) asset_delay_us = 1000 * atoi(getenv("LUDENS_ASSET_DELAY_MS"));
+  int has_pack = load_pack(app, pack_dir, read_pack_file, read_pack_later, &packed);
+  if (getenv("LUDENS_STREAM_RUN")) return stream_main(app, atoi(getenv("LUDENS_STREAM_RUN")));
+  if (getenv("LUDENS_MUSIC_RUN")) return music_main(app, getenv("LUDENS_MUSIC_RUN"));
   if (getenv("LUDENS_TOUCH_SCRIPT")) return touch_main(app, getenv("LUDENS_TOUCH_SCRIPT"));
   if (getenv("LUDENS_TEL_PHASE")) return telemetry_main(app, getenv("LUDENS_TEL_PHASE"));
   const u32 KEY = 1, DOWN = 1, UP = 0;
@@ -1294,30 +1466,10 @@ int main(int argc, char** argv) {
       for (int f = 0; f < 2; f++) frame(app, 1.0 / 60);
     }
     u64 t3 = mono_ns();
-    w2c_app_app_request_capture(&g_app, app);
-    int f = 0;
-    for (; f < 600 && w2c_app_app_capture_ptr(&g_app, app) == 0; f++) frame(app, 1.0 / 60);
-    u64 cp = w2c_app_app_capture_ptr(&g_app, app);
+    u32 distinct, fmt, pitch;
+    int f = capture_ppm(app, argv[2], &distinct, &fmt, &pitch);
     printf(",\"captureFrames\":%d,\"captureNs\":%llu", f, (unsigned long long)(mono_ns() - t3));
-    if (cp) {
-      u32 pitch = w2c_app_app_capture_pitch(&g_app, app), fmt = w2c_app_app_format(&g_app, app);
-      int bgr = fmt == 27 || fmt == 28; /* BGRA8Unorm(Srgb) */
-      FILE* o = fopen(argv[2], "wb");
-      fprintf(o, "P6\n640 480\n255\n");
-      u32 distinct = 0;
-      static u8 seen[1 << 15];
-      for (int y = 0; y < 480; y++)
-        for (int x = 0; x < 640; x++) {
-          u8* px = at(cp + (u64)y * pitch + (u64)x * 4);
-          u8 rgb[3] = {px[bgr ? 2 : 0], px[1], px[bgr ? 0 : 2]};
-          fwrite(rgb, 1, 3, o);
-          u32 k = (rgb[0] >> 3) << 10 | (rgb[1] >> 3) << 5 | rgb[2] >> 3;
-          if (!seen[k]) seen[k] = 1, distinct++;
-        }
-      fclose(o);
-      printf(",\"captureFormat\":%u,\"capturePitch\":%u,\"captureColours15\":%u", fmt, pitch, distinct);
-      w2c_app_app_capture_release(&g_app, app);
-    }
+    if (distinct) printf(",\"captureFormat\":%u,\"capturePitch\":%u,\"captureColours15\":%u", fmt, pitch, distinct);
   }
   printf(",\"instantiateNs\":%llu,\"scriptNs\":%llu,\"fileWrites\":%d,\"fileReads\":%d,\"refused\":%d,\"dropped\":%d}\n",
          (unsigned long long)t_inst, (unsigned long long)t_script, file_writes, file_reads, refused, dropped);

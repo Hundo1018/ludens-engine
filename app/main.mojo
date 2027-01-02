@@ -10,7 +10,8 @@ ludens, wgpu and miniaudio are called Mojo to Mojo; none of it goes through lude
 from audio_assets import load_music, lsound_to_mono
 from access_host import AccessHost
 from audio_event import BUS_MUSIC, parse_events
-from mixer import map_cue_events
+from audio_stream import PIECE, STREAM_WHOLE_BYTES
+from mixer import StreamPiece, map_cue_events
 from audio_math import Rng
 from controls import (
     KEY_BACKSPACE, KEY_E, KEY_ENTER, KEY_F2, KEY_F3, KEY_F8, KEY_F9, KEY_GRAVE, KEY_Q, KEY_X, KEY_Z, MOUSE_LEFT, InputTimes, pointer_state, read_frame,
@@ -52,6 +53,7 @@ from bug_host import BugHost
 from game.bug_report import decode_report, last_frame, reproduce, resumed, run_line, suspended, vars_after
 from os_router import OsRouter
 from game_services import GameServiceHost
+from game_assets import GameAssetHost, PartAsk
 from game_files import GameFileHost
 from game_text import GameTextHost
 from os_device import WebHaptics
@@ -262,6 +264,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var meshes_told: Int  # how many of them the game has heard of (GameMode.on_mesh)
     var assets_in: List[List[UInt8]]  # the files the game reads itself (GameMode.wants_asset), kept for a game an opened report makes
     var asset_names: List[String]
+    var listed: List[Tuple[String, Int]]  # the packed files it does not (GameMode.on_listed), for the same
+    var assets: GameAssetHost  # the packed files the game asks for while it runs (GameMode.asset_requests, #154)
     var licenses: LicensesView  # the third-party licenses screen (ui/licenses.mojo, #370): the host loads the notices (app_load_notices)
     var lic_nav: Optional[NoticeNav]  # the step of this frame's keys and buttons, taken in the step and used when the screen is drawn
     var lic_dt_ms: Float32
@@ -346,6 +350,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.haptics_played = 0
         self.services = GameServiceHost(self.os_router)
         self.files = GameFileHost(self.os_router)
+        self.assets = GameAssetHost(self.os_router)
+        self.listed = List[Tuple[String, Int]]()
         self.texts = GameTextHost(self.os_router)
         self.profile = ProfileStore(self.os_router)
         self.saves = SaveStore[OsCloudSave](OsCloudSave(self.os_router))
@@ -537,6 +543,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.particles_due = move.particles_due
         self.assets_in = move.assets_in^
         self.asset_names = move.asset_names^
+        self.listed = move.listed^
+        self.assets = move.assets^
         self.lines = move.lines^
         self.debug = move.debug
         self.hud = move.hud^
@@ -608,6 +616,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.prefs_set and not self.prefs_done and self.profile.loaded:
             self._apply_prefs()
         self._poll_saves()
+        self._feed_streams()
         for _ in range(NET_PER_FRAME):
             var n = self.net.poll(UInt64(Int(self.net_rx.unsafe_ptr())), NET_CAP)
             if n == NET_DROPPED:
@@ -676,6 +685,22 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 self.acc.access.set_line("text_scale " + String(min(max(self.pref_text_scale, 100), 200)))
         except e:
             print("system preferences:", e)
+
+    def _feed_streams(mut self):
+        """Bring the playing music files the pieces they need next (app/audio_stream.mojo), and the game's files (#154)."""
+        var parts = List[PartAsk]()
+        for p in self.sim.mixer.stream_asks():
+            ref s = self.sim.mixer.streams[p.stream]
+            parts.append(PartAsk(p.stream, p.index, s.file_name, p.index * PIECE, s.file[].piece_bytes(p.index)))
+        try:
+            var came = self.assets.pump(parts)
+            while len(came) > 0:
+                var r = came.pop(0)
+                self.sim.mixer.stream_piece(StreamPiece(r.stream, r.index), r.ok, r.bytes.copy())
+        except e:
+            print("packed files:", e)
+        for why in self.sim.mixer.take_stream_errors():
+            print(why)
 
     def _poll_saves(mut self):
         """Take the save store's results; a load of the autosave asked for by app_load_autosave goes into the game."""
@@ -868,6 +893,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             m.on_mesh(self.mesh_names[k], LOADED_MESH_BASE + k, self.meshes_in[k])
         for k in range(len(self.assets_in)):
             m.on_asset(self.asset_names[k], self.assets_in[k].copy())
+        for l in self.listed:
+            m.on_listed(l[0], l[1])
         m.set_ui_env(self.acc.ui_env(self.ui_env))
         var loop = FrameLoop()
         var got = reproduce(m, loop, report)
@@ -878,6 +905,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         _ = m.haptics()
         _ = m.service_requests()
         _ = m.file_requests()
+        self.assets.forget()  # the files are still to come: the replay had none
+        self.assets.send_all(m.asset_requests())
         var asked = SoundOut()  # what is still to come of its music and levels is kept, a stream that was played is not
         m.sound(asked)
         asked.fresh = False
@@ -1067,6 +1096,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.service_results(self.services.status(), self.services.collect())
         for r in self.files.collect():
             m.file_result(r)
+        var arrived = self.assets.collect()
+        while len(arrived) > 0:
+            m.asset_result(arrived.pop(0))
         self.texts.deliver(m)
         # the screen and the player's settings before the step too, not only before drawing: a game that lays out its
         # controls in step_input (the editor) gets them in a shell that does not draw (node, the touch checks)
@@ -1085,6 +1117,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         _ = self.loop.advance_input(m, input, step_dt)
         self.services.send_all(m.service_requests())
         self.files.send_all(m.file_requests())
+        self.assets.send_all(m.asset_requests())
         self.texts.sync(m)
         if m.licenses_request():
             self.licenses.open()
@@ -1325,7 +1358,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def _count_memory(mut self):
         """The asset categories of `memory` from where the data is kept."""
         self.memory.font_bytes = len(self.font_data)
-        self.memory.audio_bytes = self.sim.mixer.clip_bytes()
+        self.memory.audio_bytes = self.sim.mixer.clip_bytes() + self.sim.mixer.stream_bytes()
         var mesh = 0
         for m in self.meshes_in:
             # the .lmesh arrays, then the draw arrays (positions, normals, uv, u32 indices) per renderer that holds them
@@ -2511,6 +2544,39 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
 
 
 @export
+def app_list_stream(app: UInt64, name_ptr: UInt64, name_len: UInt64, size: UInt64) abi("C") -> Int32:
+    """A packed `<name>.mp3` / `<name>.flac` of `size` bytes. 0 = registered: it is read in pieces while it plays
+    (`os_asset_request`), so the host needs only to know the file; 1 = it is small, hand it over whole (`app_load_audio`); -1 = refused (the error is printed)."""
+    try:
+        if Int(size) <= STREAM_WHOLE_BYTES:
+            return 1
+        var name = _text_of(name_ptr, name_len)
+        if not name.endswith(".flac") and not name.endswith(".mp3"):
+            raise Error("not a .mp3 or .flac: " + name)
+        var dot = name.byte_length() - (5 if name.endswith(".flac") else 4)
+        _ = _app(app)[].sim.mixer.add_stream_file(String(name[byte=0:dot]), name, Int(size))
+        return 0
+    except e:
+        print("app_list_stream:", e)
+        return -1
+
+
+@export
+def app_stream_report(app: UInt64) abi("C") -> Int32:
+    """The streams as JSON in the text buffer (app_text_ptr; returns its byte length): what each played, how often and how long it
+    was silent for want of its file, and the bytes of the file in memory now and at most (app/audio_stream.mojo)."""
+    var a = _app(app)
+    var out = String("[")
+    for i in range(len(a[].sim.mixer.streams)):
+        ref s = a[].sim.mixer.streams[i]
+        out += String("," if i else "") + '{"name":"' + s.name + '","bytes":' + String(s.compressed_bytes) + ',"playing":' + ("true" if s.playing else "false")
+        out += ',"frames":' + String(s.frames_out) + ',"loops":' + String(s.loops) + ',"waits":' + String(s.waits) + ',"late":' + String(s.late_frames)
+        out += ',"held":' + String(s.held_bytes()) + ',"peak":' + String(s.peak_bytes) + "}"
+    a[].out_text = out + "]"
+    return Int32(a[].out_text.byte_length())
+
+
+@export
 def app_wants_asset(app: UInt64, name_ptr: UInt64, name_len: UInt64) abi("C") -> Int32:
     """Whether the game reads the packed file `<name>.<kind>` itself (`GameMode.wants_asset`): 1 = download it and call
     `app_load_asset`, 0 = skip it. Without a game yet, 0."""
@@ -2539,6 +2605,23 @@ def app_load_asset(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
         return -1
     a[].asset_names.append(name)
     a[].assets_in.append(bytes^)
+    return 0
+
+
+@export
+def app_list_asset(app: UInt64, name_ptr: UInt64, name_len: UInt64, size: UInt64) abi("C") -> Int32:
+    """Tell the game of a packed file it did not want at the start (`GameMode.on_listed`), `size` bytes long; it may ask for it
+    while it runs (`os_asset_request`). 0 = told, -1 = the game refused it (the error is printed), -2 = no game."""
+    var a = _app(app)
+    if not a[].game:
+        return -2
+    var name = _text_of(name_ptr, name_len)
+    try:
+        a[].game.value().on_listed(name, Int(size))
+    except e:
+        print("app_list_asset(" + name + "):", e)
+        return -1
+    a[].listed.append((name, Int(size)))
     return 0
 
 

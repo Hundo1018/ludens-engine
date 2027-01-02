@@ -11,6 +11,8 @@ import { browserServices, createWebServices, SVC_SHARE, SVC_LOCATION } from "./w
 //   os_poll(buf, cap)                       -> bytes of the next result copied to buf, 0 if none, -1 if the next one was larger
 //                                              than cap (it is dropped and counted in status.dropped; poll again for the next)
 //   os_dir_list_request(id, path_ptr, path_len)          -> 0 queued, -1 invalid path ("" is the storage's root)
+//   os_asset_request(id, name_ptr, name_len, offset, length) -> 0 queued, -1 the pack has no such file (`pack`: stream_host.mjs);
+//                                              length 0: the whole file, else that many bytes from offset
 //   os_file_open_dialog(id, accept_ptr, accept_len)      -> 0 queued, -1 no dialog here / bad accept list (".png,.txt", or "")
 //   os_file_save_dialog(id, name_ptr, name_len, data_ptr, data_len) -> 0 queued, -1 no dialog here / bad name / too large
 //   os_text_input_start(x, y, w, h) / os_text_input_rect(x, y, w, h) / os_text_input_end()  -> 0, -1 no text input here
@@ -21,7 +23,8 @@ import { browserServices, createWebServices, SVC_SHARE, SVC_LOCATION } from "./w
 // 0: payload [name length u16 LE][name UTF-8][file bytes]; 3 cancelled; 2 error or larger than MAX_FILE_BYTES), kind 5 =
 // save dialog (status 0: payload the name it was saved as; 3 cancelled; 2 error), kind 6 = text input (id 0; status
 // 0 commit: payload the committed UTF-8; 1 composition: payload [cursor u32 LE, in code points][the composition UTF-8];
-// 2 composition cancelled, no payload). The dialogs only ever touch the one file the user picked: a game gets its bytes
+// 2 composition cancelled, no payload), kind 7 = a packed file (status 0: the payload is the file; 1 gone; 2 not read whole).
+// The dialogs only ever touch the one file the user picked: a game gets its bytes
 // or hands over bytes to save, never a path. Asynchronous work never calls back into wasm: its result
 // is queued and the game takes it with os_poll inside a frame (ludens-wasm-rt's re-entry rule).
 // os_crash_arm(ptr, len) and `crash.capture(error)` (#147) are in crash_host.mjs; the report goes to the same storage.
@@ -42,6 +45,7 @@ export const KIND_DIR = 3;
 export const KIND_OPEN = 4;
 export const KIND_SAVE_AS = 5;
 export const KIND_TEXT = 6;
+export const KIND_ASSET = 7;
 export const TEXT_COMMIT = 0, TEXT_COMPOSE = 1, TEXT_CANCEL = 2;
 export const STATUS_CANCELLED = 3;
 
@@ -230,7 +234,7 @@ export function browserTextInput({ doc = globalThis.document, canvas = null } = 
 export function createOsImports(rt, {
   clipboard = globalThis.navigator?.clipboard, storage = memoryStorage(), device = browserDevice(), sourceMap = null,
   dialogs = globalThis.document ? browserDialogs() : null, textInput = globalThis.document ? browserTextInput() : null,
-  services = null, webServices = undefined, collector = null,
+  services = null, webServices = undefined, collector = null, pack = null,
 } = {}) {
   const inbox = [];
   // Storage calls run one after another in the order the game made them: a read or list queued after a write sees that
@@ -328,6 +332,12 @@ export function createOsImports(rt, {
           () => inbox.push(packet(KIND_FILE, rid, 2, new Uint8Array(0))),
         );
         return 0;
+      },
+      os_asset_request(id, np, nl, offset, length) {
+        const rid = Number(id);
+        if (pack?.request(rt.str(np, nl), (st, data) => inbox.push(packet(KIND_ASSET, rid, st, data)), Number(offset), Number(length))) return 0;
+        status.refused++;
+        return -1;
       },
       os_dir_list_request(id, pp, pl) {
         const path = rt.str(pp, pl);

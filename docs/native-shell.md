@@ -111,6 +111,7 @@ screen, a key, Home and back to the game, a second screenshot, and the counts of
 | Web shell (`shell/web/app.ts`) | Android (`shell/native/w2c_android.c`, `shell/android/.../MainActivity.java`) |
 |---|---|
 | `font.lfont`, `audio/*.lsound`, music `calm` fetched and loaded | the same files in the APK's assets (`android_apk.py` stages them with their licences), read with AAssetManager |
+| packed files the game asks for while it runs (`stream_host.mjs`, #154) | two reader threads (`asset_worker.h`), each file through an `AAsset` of its own; the Linux probe reads them from its `assets` directory (`docs/streaming.md`) |
 | AudioWorklet reading a ring that the page fills with `app_audio_render` | AAudio stream, 48 kHz float stereo, low latency, usage game; the data callback reads a lock-free ring of 16384 frames that the game thread keeps at least 6144 frames full (the web's 128 ms) in blocks of 128, more when frames are slow (1.5 frame lengths plus 2048 frames). Headphones out: the stream is reopened |
 | on-screen pad (`vpad.ts`, `DEFAULT_PAD`) | `VirtualPad.java` + `PadView.java`: same stick, buttons, dead zone, key codes (460 + n) and AXIS events; a drag on no control turns the camera. Hidden while a gamepad or keyboard is in use, back on the next touch |
 | gamepads (`pad.ts`, standard mapping) | GameActivity key and motion events mapped to the standard layout (A=0 ... Start=9, D-pad 12-15, triggers and hat as buttons), axes 0-3, the right stick turns the camera at 900 px/s, three gamepads |

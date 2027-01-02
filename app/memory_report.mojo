@@ -6,7 +6,7 @@ The shell reads the module's memory size once a frame (`memory.buffer.byteLength
 calls counts once: the size is read between frames). The asset categories are counted where the data is kept:
 
 - `font`: the `.lfont` bytes the HUD holds (`app_load_font`).
-- `audio`: the mixer's clips, interleaved stereo f32 (a mono `.lsound` of n samples is 8 n bytes).
+- `audio`: the mixer's clips, interleaved stereo f32 (a mono `.lsound` of n samples is 8 n bytes), and what is held of the streams' files.
 - `mesh`: the packed meshes the shell loaded (`app_load_mesh`, #12), as the module keeps them: the `.lmesh` arrays (4 bytes
   per float, 8 per index, 1 per active-edge flag) and, per renderer that holds them, the draw arrays (positions, normals,
   uv, u32 indices).

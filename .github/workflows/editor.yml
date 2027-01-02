@@ -263,7 +263,7 @@ jobs:
         run: pixi run -e wasm release-selftest
       - name: "Asset streaming (#154): order, budgets, eviction, a 4 096-tile flight; the web loader under node"
         if: matrix.group == '3'
-        run: pixi run -e wasm test-streaming
+        run: pixi run -e wasm test-streaming && pixi run -e wasm test-asset-worker
       - name: "Localization (#158): PO tool selftest; demo strings translated, not stale, inside their boxes with the real font"
         if: matrix.group == '3'
         run: pixi run -e wasm test-loc
@@ -346,6 +346,9 @@ jobs:
       - name: Audio mixer inside the app, under node (#120)
         if: matrix.group == '3'
         run: pixi run -e wasm test-audio-app
+      - name: "Long MP3 / FLAC read in pieces while they play (#142), under node: the whole file's bits, late and lost files"
+        if: matrix.group == '3'
+        run: pixi run -e wasm music-stream --node --no-wasm
       - name: "Audio mixing cost for N voices (#120, a report: CI timing has no threshold)"
         if: matrix.group == '3'
         run: pixi run -e wasm audio-bench

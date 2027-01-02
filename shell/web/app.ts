@@ -8,6 +8,7 @@ import * as net from "./net_host.mjs";
 import { createGameHook } from "./game_hook.mjs";
 import { attach, createSession } from "./attach.mjs";
 import { browserTextInput, createOsImports, opfsStorage } from "./os_host.mjs";
+import { createPackReader } from "./stream_host.mjs";
 import { createFakeServices, domAdOverlay } from "./services_fake.mjs";
 import { withViewRefs } from "./view_refs.mjs";
 import { record } from "./record.js";
@@ -99,7 +100,8 @@ async function boot(canvas: HTMLCanvasElement) {
   // #147: a throw out of app_frame is written as a crash report (shell/web/crash_host.mjs) when the module has armed one.
   let osHost = undefined as { crash: { capture(e: unknown): Promise<Uint8Array | null> }; telemetry: object } | undefined;
   // wgpu's createImports returns the flat env table; the shared host wants {namespace: table}.
-  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }), services: fakeServices, collector: collectorUrl || null }))] });
+  const later = createPackReader(); // the packed files the game asks for while it runs (#154)
+  const rt = await instantiate(bytes, { libs: [() => ({ env: countImports(withViewRefs(wgpuImports(wrt))) }), miniaudio, net, (r) => (osHost = createOsImports(r, { storage: opfsStorage(), textInput: browserTextInput({ canvas }), services: fakeServices, collector: collectorUrl || null, pack: later }))] });
   wrt.attach(rt);
   const x = rt.exports as unknown as AppExports;
   const [sel, len] = rt.str_in("#" + canvas.id);
@@ -186,6 +188,13 @@ async function boot(canvas: HTMLCanvasElement) {
         const mesh = kind === "lmesh", sound = kind === "lsound" || kind === "mp3" || kind === "flac";
         if (!mesh && !sound) { others.push({ name: name + "." + kind, file, bytes: Number(bytes) }); continue; }
         try {
+          if (kind === "mp3" || kind === "flac") { // a long one is read in pieces while it plays (#142)
+            const n = new TextEncoder().encode(name + "." + kind), np = toWasm(n);
+            const how = x.app_list_stream(app, np, BigInt(n.length), BigInt(bytes));
+            rt.free(np);
+            if (how < 0) throw new Error("app_list_stream returned " + how);
+            if (how === 0) { later.add(name + "." + kind, file, Number(bytes)); packed.sounds++; continue; }
+          }
           const data = await fetchPacked(file, Number(bytes));
           if (mesh) {
             const n = new TextEncoder().encode(name), np = toWasm(n), dp = toWasm(data);
@@ -290,8 +299,11 @@ async function boot(canvas: HTMLCanvasElement) {
   // the packed files the game reads itself (a .ltexture, its own data): only those it wants are downloaded
   for (const o of others) {
     const n = new TextEncoder().encode(o.name), np = toWasm(n);
-    if (x.app_wants_asset(app, np, BigInt(n.length)) !== 1) packed.skipped++;
-    else {
+    if (x.app_wants_asset(app, np, BigInt(n.length)) !== 1) {
+      packed.skipped++;
+      later.add(o.name, o.file, o.bytes);
+      x.app_list_asset(app, np, BigInt(n.length), BigInt(o.bytes));
+    } else {
       try {
         const data = await fetchPacked(o.file, o.bytes), dp = toWasm(data);
         const rc = x.app_load_asset(app, np, BigInt(n.length), dp, BigInt(data.length));

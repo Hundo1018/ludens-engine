@@ -103,6 +103,18 @@ struct PacketQueue(Copyable, Movable):
             self._head = 0
         return n
 
+    def take(mut self) -> List[UInt8]:
+        """The next packet itself, without a copy, whatever its size; empty when nothing waits."""
+        var out = List[UInt8]()
+        if self._head >= len(self._items):
+            return out^
+        swap(out, self._items[self._head])
+        self._head += 1
+        if self._head == len(self._items):
+            self._items.clear()
+            self._head = 0
+        return out^
+
     def dropped(self) -> Int:
         return self._dropped
 

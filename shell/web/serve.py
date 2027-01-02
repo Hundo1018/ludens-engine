@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Static server with COOP/COEP so SharedArrayBuffer (audio ring) works.
+"""Static server with COOP/COEP so SharedArrayBuffer (audio ring) works, and byte ranges (`Range: bytes=a-b`), which music read
+while it plays asks for (stream_host.mjs).
 
     serve.py [port] [root] [plain]     `plain` leaves the two headers out: what a static host such as GitHub Pages does."""
+import io
+import re
 import sys
 from functools import partial
 from pathlib import Path
@@ -24,6 +27,29 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def send_head(self):
+        """One byte range of a file as 206, as static hosts do; everything else as the base class sends it."""
+        m = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+        path = Path(self.translate_path(self.path))
+        if not m or not path.is_file():
+            return super().send_head()
+        size, first, last = path.stat().st_size, int(m[1]), int(m[2])
+        if first >= size or last < first:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        with open(path, "rb") as f:
+            f.seek(first)
+            data = f.read(min(last, size - 1) - first + 1)
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(str(path)))
+        self.send_header("Content-Range", f"bytes {first}-{first + len(data) - 1}/{size}")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        return io.BytesIO(data)
 
     isolate = True
 
