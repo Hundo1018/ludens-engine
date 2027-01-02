@@ -185,7 +185,7 @@ def _split_marker(mut text: String) -> Int:
 def _conditions(s: String, mut flags: Flags, line_no: Int) raises -> List[Cond]:
     var out = List[Cond]()
     for part in s.split(" and "):
-        var w = String(part).split()
+        var w = List(String(part).split())
         if len(w) != 3:
             raise _err(line_no, "expected 'fail if flag op n', joined by 'and'")
         var op = Cmp.parse(String(w[1]))
@@ -325,7 +325,7 @@ def parse_quests(text: String, prefix: String, mut flags: Flags, mut events: Eve
             var body = String(l[byte=2:])
             guard case .some(colon) = body.find(":") else:
                 raise _err(line_no, "expected '* event n: text'")
-            var w = String(body[byte=0:colon]).split()
+            var w = List(String(body[byte=0:colon]).split())
             var count = _number(String(w[1])) if len(w) == 2 else Optional[Int](1)
             if len(w) < 1 or len(w) > 2 or not count or count.value() < 1:
                 raise _err(line_no, "expected '* event n: text' with n >= 1")
