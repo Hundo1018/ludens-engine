@@ -33,7 +33,9 @@ not move. While nothing goes over the ceiling the gain is exactly 1 and the outp
 it. `limiter_gain()` / `limiter_min_gain()` (and `limiter_reduction_db()` / `limiter_max_reduction_db()`) read the gain reduction; `set_limiter(False)` turns
 it off.
 
-Not here: HRTF (#137)."""
+Headphones (#137, app/hrtf.mojo): `set_headphones(True)` with a measured head loaded (`set_head`) replaces the panning of
+the positioned voices by that head's filters, so that ahead, behind, above and below sound different. Distance,
+Doppler shift, occlusion and the buses are as without. Mono output turns it off, since the sum of the two ears would only colour the sound."""
 from std.math import log10, sqrt
 from std.memory import ArcPointer
 
@@ -41,6 +43,7 @@ from audio_stream import AudioStream
 from audio_event import AudioEvent, BUS_AMBIENCE, BUS_COUNT, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_VOICE
 from audio_space import Occlusion, Reverb, ReverbParams, ReverbZone, zone_params
 from audio_math import Rng, db_to_gain
+from hrtf import Ears, Facing, HeadSet
 from loudness import LoudnessMeter
 from miniaudio import MaLib
 from miniaudio.sound import AttenuationModel
@@ -126,6 +129,10 @@ struct Mixer(Movable):
     var scratch: List[List[Float32]]  # one stereo buffer per bus
     var streams: List[AudioStream]  # compressed music and ambience, decoded per block (#142)
     var occl: List[Occlusion]  # one per voice slot (#137)
+    var head: Optional[HeadSet]  # a measured head (#137), if its file was loaded
+    var headphones: Bool  # the player listens with headphones
+    var ears: List[Ears]  # one per voice slot
+    var facing: Facing  # the listener's axes
     var reverb: Reverb
     var zones: List[ReverbZone]
     var reverb_send: List[Float32]  # per bus: how much of the bus feeds the reverb (Sfx, Ambience, Voice: 1)
@@ -185,6 +192,12 @@ struct Mixer(Movable):
         self.occl = List[Occlusion]()
         for _ in range(MAX_VOICES):
             self.occl.append(Occlusion())
+        self.head = None
+        self.headphones = False
+        self.ears = List[Ears]()
+        for _ in range(MAX_VOICES):
+            self.ears.append(Ears())
+        self.facing = Facing()
         self.reverb = Reverb(rate)
         self.zones = List[ReverbZone]()
         self.reverb_send = List[Float32](length=BUS_COUNT, fill=0.0)
@@ -238,6 +251,10 @@ struct Mixer(Movable):
         self.scratch = move.scratch^
         self.streams = move.streams^
         self.occl = move.occl^
+        self.head = move.head^
+        self.headphones = move.headphones
+        self.ears = move.ears^
+        self.facing = move.facing
         self.reverb = move.reverb^
         self.zones = move.zones^
         self.reverb_send = move.reverb_send^
@@ -446,8 +463,25 @@ struct Mixer(Movable):
         self.listener_z = z
         self.listener.set_direction(fx, fy, fz)
         self.listener.set_world_up(ux, uy, uz)
+        self.facing.look(fx, fy, fz, ux, uy, uz)
         if len(self.zones) > 0:
             self.reverb.set(zone_params(self.zones, x, y, z))
+
+    def set_head(mut self, var head: HeadSet) raises:
+        """The measured head that `set_headphones` uses."""
+        if head.rate != self.rate:
+            raise Error("the head's filters are for " + String(head.rate) + " Hz, the mixer runs at " + String(self.rate))
+        for i in range(len(self.ears)):
+            self.ears[i] = Ears()
+        self.head = head^
+
+    def set_headphones(mut self, on: Bool):
+        """Place sounds all around the head instead of only left and right; on speakers it only colours them. Without a loaded
+        head (`set_head`) it does nothing yet."""
+        self.headphones = on
+
+    def _through_head(self) -> Bool:
+        return self.headphones and not self.mono and Bool(self.head)
 
     def set_reverb_zones(mut self, var zones: List[ReverbZone]):
         """Replace the reverb zones; the listener's position picks the reverb from the next `set_listener` on."""
@@ -542,6 +576,7 @@ struct Mixer(Movable):
         v.vz = vz
         self.voices[slot] = v^
         self.occl[slot] = Occlusion()
+        self.ears[slot] = Ears()
         return self.plays
 
     def move_voice(mut self, id: Int, x: Float32, y: Float32, z: Float32, vx: Float32 = 0.0, vy: Float32 = 0.0, vz: Float32 = 0.0) raises:
@@ -611,17 +646,48 @@ struct Mixer(Movable):
             var mono = List[Float32](capacity=frames)
             for i in range(frames):
                 mono.append((left[i] + right[i]) * 0.5)
+            var through = self._through_head()
+            var was = self.ears[slot].started
+            if through != was:  # the head's filters take the place of the panning: the spatializer then gives both channels the distance's gain
+                self.spats[slot].set_directional_attenuation_factor(Float32(0.0) if through else Float32(1.0))
             var heard = self.spats[slot].process(self.listener, mono)
-            for i in range(frames):
-                buf[2 * i] += heard[2 * i] * gain
-                buf[2 * i + 1] += heard[2 * i + 1] * gain
+            if not through and not was:
+                for i in range(frames):
+                    buf[2 * i] += heard[2 * i] * gain
+                    buf[2 * i + 1] += heard[2 * i + 1] * gain
+            else:
+                for i in range(frames):
+                    mono[i] = heard[2 * i]
+                var d = self.facing.local(
+                    self.voices[slot].x - self.listener_x, self.voices[slot].y - self.listener_y, self.voices[slot].z - self.listener_z
+                )
+                self.ears[slot].process(self.head.value(), mono, d[0], d[1], d[2], left, right)
+                # switched while the voice plays: fade from one to the other over this block
+                var fade = through != was and self.voices[slot].pos > 0
+                var step = Float32(1.0) / Float32(frames)
+                for i in range(frames):
+                    var l = left[i]
+                    var r = right[i]
+                    if fade:
+                        var w = Float32(i + 1) * step
+                        if not through:
+                            w = Float32(1.0) - w
+                        l = heard[2 * i] + (l - heard[2 * i]) * w
+                        r = heard[2 * i + 1] + (r - heard[2 * i + 1]) * w
+                    buf[2 * i] += l * gain
+                    buf[2 * i + 1] += r * gain
+                if not through:
+                    self.ears[slot] = Ears()
         else:
             for i in range(frames):
                 buf[2 * i] += left[i] * gain
                 buf[2 * i + 1] += right[i] * gain
         self.voices[slot].pos = pos
         if done or (pos >> 16) >= n:
-            self.voices[slot].active = False
+            if self.ears[slot].started and self.ears[slot].rest > 0:  # the head's filters still give a few samples
+                self.ears[slot].rest -= frames
+            else:
+                self.voices[slot].active = False
 
     def render(mut self, mut out: List[Float32], frames: Int) raises:
         """Mix `frames` stereo frames into `out` (resized to 2 * frames)."""

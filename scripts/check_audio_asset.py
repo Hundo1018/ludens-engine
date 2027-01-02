@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIR = ROOT / "assets/audio"
 COPYRIGHT = "Copyright (c) 2026 Hundo1018"
-SHIPPED = ("calm_pad.lsound", "calm_perc.lsound", "tense_pad.lsound", "music.music")
+SHIPPED = ("calm_pad.lsound", "calm_perc.lsound", "tense_pad.lsound", "head.lhrtf", "music.music")
 
 
 def copy_to_build(out: Path) -> None:
