@@ -1,7 +1,7 @@
 # Spatial audio (issue #137, a sub-issue of #120)
 
-Phases 1 to 3 are built (phase 1 in #120, `docs/audio.md`; occlusion and reverb zones below); phase 4, HRTF, is not. Decided 2026-11-23: on the roadmap now, built later. This note records what each layer already offers,
-what the engine lacks, and the phases.
+All four phases are built: positioned sounds (#120, `docs/audio.md`), occlusion, reverb zones and headphone placement (below).
+"What exists" and "What is missing" are the state of 2026-11-23, before phase 1.
 
 #120 (E26, `docs/capability-gaps.md`) already asks for the basic 3D part: a listener on the camera and positioned
 emitters with attenuation and panning through the spatializer. Phase 1 below is that item. #137 adds occlusion,
@@ -53,11 +53,7 @@ reverb zones, HRTF and impact sounds at core's contact positions.
      zones it is in, and the wet level fades out at the faces.
    - Outside every zone the reverb is not run. A game with no zones and no occlusion gets the same bytes as before:
      the first six `audio-same` values did not change.
-4. **HRTF**, for headphones. Two options:
-   - our own convolution in wasm with a public HRTF set (SOFA format);
-   - a binding to Steam Audio or Resonance Audio (both Apache-2.0 C libraries that can be built to wasm).
-
-   Measure CPU cost against the number of voices.
+4. **HRTF**, for headphones. Built in `app/hrtf.mojo`: see "Headphones".
 
 ## Acceptance
 
@@ -68,6 +64,55 @@ reverb zones, HRTF and impact sounds at core's contact positions.
 - **Every phase:**
   - the audio output is bit-identical between the native and wasm builds for the same input;
   - the per-frame mixing cost is reported for N voices.
+
+## Headphones
+
+With the player's setting `headphones on` (`game/access.mojo`, saved in the profile; off by default) a positioned sound goes
+through the filters of a measured head instead of left / right panning, so that ahead, behind, above and below sound
+different. It is for headphones: on speakers each ear hears both channels and the filters only colour the sound. A game
+does nothing for it except offer the setting; `Mixer.set_headphones` is the call underneath.
+
+| What | How |
+|---|---|
+| The head | `assets/audio/head.lhrtf` (37 594 bytes): subject D1, a Neumann KU100 dummy head, of the SADIE II database (Apache-2.0). `assets/audio/README.md` has the source and the command that makes the file |
+| Loading | it is in `audio/index.txt`, so the page and the Android shell hand it to `app_load_audio` with the music. A game with its own page copies it and does the same (`scripts/check_audio_asset.py` `copy_to_build`). Without it the setting changes nothing |
+| Another head | `python3 scripts/assets/convert_hrtf.py <file>.sofa <name>.lhrtf`, any SOFA file of impulse responses at 48 kHz |
+| Direction to filter | 17 x 17 directions on an octahedron unfolded to a square; the 4 around a direction are blended. Only + - * /, so native and wasm64 agree |
+| One ear | a minimum-phase filter of 64 samples after a whole-sample delay (0 to 33 samples); the right ear is the left one mirrored |
+| A source or head that moves | a block with a new direction is filtered with the old and the new filters and crossfaded |
+| Distance, Doppler, occlusion, buses, reverb | as without the setting |
+| Level | the mean power over all directions equals panning's |
+| `mono on` | turns it off: the sum of the two ears would only colour the sound |
+
+Left out: individual heads (a stranger's ears place sounds less well than one's own, above and below most of all), and a change of
+the filters for sources closer than about 1 m.
+
+Why our own filters and not Steam Audio or Resonance Audio: what is needed is one table and one loop (about 250 lines);
+their builds bring their own scene, threads and FFT, and would have to be built for wasm64 and checked against native.
+
+### Measured
+
+`pixi run -e wasm test-headphones` (20 checks), `scripts/assets/convert_hrtf.py` and `pixi run -e wasm audio-bench`:
+
+- **Against the head's own 8802 measured directions** (third octaves from 200 Hz to 16 kHz, root mean square per direction): 0.96 dB off on
+  average, 1.9 dB at the 95th percentile, 4.9 dB at worst. Part of that is the averaging of the two ears. Time between the
+  ears: 10 us off on average, 51 us at worst, of up to 685 us.
+- **Size.** 13 x 13 directions: 1.06 dB, 22 KB. 25 x 25: 0.83 dB, 81 KB. 128 samples instead of 64: 0.94 dB, 75 KB.
+- **Ahead, behind, above, below:** identical samples with panning; at least 3.8 dB apart from each other with the head.
+- **Level:** 0.07 dB below panning over 60 directions.
+- **Clicks**, as the largest step between two samples of a 300 Hz tone: 0.016 at rest, 0.017 when the source jumps to another place every
+  block, 0.015 when the head turns 10 times a second, 0.018 when the setting is switched. Without the crossfade: 0.27.
+- **Native == wasm64:** the last value of `audio-same`, equal bits.
+- **Cost per 128-frame block** (2.667 ms of audio), wasm64 under node, on a shared 4-core container:
+
+  | Voices | Panning | Headphones, at rest | Headphones, the listener turning |
+  |---|---|---|---|
+  | 1 | 0.017 ms | 0.022 ms | 0.023 ms |
+  | 8 | 0.037 ms | 0.039 ms | 0.056 ms |
+  | 16 | 0.034 ms | 0.071 ms | 0.105 ms |
+  | 24 | 0.046 ms (1.7 %) | 0.100 ms (3.7 %) | 0.151 ms (5.7 %) |
+
+Nobody has judged by ear how well it places sounds; the checks above compare it with measurements only.
 
 ## Measured (phases 2 and 3)
 

@@ -337,6 +337,9 @@ jobs:
       - name: "Spatial audio (#137): occlusion behind a wall, reverb zones, decay, cost"
         if: matrix.group == '3'
         run: pixi run -e wasm test-spatial-audio
+      - name: "Headphones (#137): the mixer's output against a measured head, clicks, odd directions, damaged files"
+        if: matrix.group == '3'
+        run: pixi run -e wasm test-headphones
       - name: Audio mixer, native == wasm64 byte for byte (#120)
         if: matrix.group == '3'
         run: pixi run -e wasm audio-same

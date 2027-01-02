@@ -70,4 +70,20 @@ out.streamCode = stream("calm", 3, 1, 1);
 out.rmsStream = rms(render(app2, 48000));
 out.stopCode = stream("calm", -1, 1, 0);
 out.rmsStopped = rms(render(app2, 4800));
+// 6. #137: the same jump with the player's headphones setting on, on with no measured head loaded, and off
+const jumpWith = (line, head) => {
+  const a = newApp();
+  for (const n of list) if (head || !n.endsWith(".lhrtf")) send(a, n, readFileSync(`${audioDir}/${n}`));
+  const b = new TextEncoder().encode(line);
+  if (rt.call("app_access_set", a, put(b), BigInt(b.length)) !== 0) throw new Error("refused: " + line);
+  for (let f = 0; f < 5; f++) rt.call("app_frame", a, 1 / 60);
+  render(a, 12000);
+  rt.call("app_input", a, KEY, 32, DOWN, 0, 0, 0);
+  rt.call("app_frame", a, 1 / 60);
+  return render(a, 4800);
+};
+const apart = (p, q) => rms(p.map((x, i) => x.map((v, k) => v - q[i][k])));
+const plain = jumpWith("headphones off", true);
+out.headphones = apart(jumpWith("headphones on", true), plain);
+out.headphonesNoHead = apart(jumpWith("headphones on", false), plain);
 console.log(JSON.stringify(out));

@@ -14,6 +14,7 @@ the UI from it. Standard library only; no file is read or written here.
 | `colorblind_strength` | 0 .. 100 (percent) | how far the filter is applied |
 | `volume.<bus>` | 0 .. 100 (percent of amplitude) | `Mixer.set_user_volume`; bus = master music sfx ambience ui voice |
 | `mono` | on, off | `Mixer.mono`: left and right become their mean |
+| `headphones` | on, off | `Mixer.headphones`: positioned sounds are heard ahead, behind, above and below; `mono` turns it off |
 | `captions` | on, off | `Captions.draw` (game/captions.mojo) |
 | `caption_size` | 50 .. 200 (percent) | caption font size, times the text scale |
 | `caption_background` | 0 .. 100 (percent opacity) | the box behind a caption |
@@ -87,6 +88,7 @@ struct Access(Copyable, Movable):
     var colorblind_strength: Int  # percent
     var volume: List[Int]  # percent of amplitude, by bus
     var mono: Bool
+    var headphones: Bool
     var captions: Bool
     var caption_size: Int  # percent
     var caption_background: Int  # percent opacity
@@ -105,6 +107,7 @@ struct Access(Copyable, Movable):
         for _ in range(ACCESS_BUSES):
             self.volume.append(100)
         self.mono = False
+        self.headphones = False
         self.captions = False
         self.caption_size = 100
         self.caption_background = 75
@@ -177,6 +180,8 @@ struct Access(Copyable, Movable):
             self.colorblind_strength = _parse_int(value, 0, 100, key)
         elif key == "mono":
             self.mono = _parse_bool(value, key)
+        elif key == "headphones":
+            self.headphones = _parse_bool(value, key)
         elif key == "captions":
             self.captions = _parse_bool(value, key)
         elif key == "caption_size":
@@ -230,6 +235,8 @@ struct Access(Copyable, Movable):
                 out += "access " + _bus_key(b) + " " + String(self.volume[b]) + "\n"
         if self.mono != d.mono:
             out += "access mono " + _on_off(self.mono) + "\n"
+        if self.headphones != d.headphones:
+            out += "access headphones " + _on_off(self.headphones) + "\n"
         if self.captions != d.captions:
             out += "access captions " + _on_off(self.captions) + "\n"
         if self.caption_size != d.caption_size:

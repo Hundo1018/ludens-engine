@@ -8,6 +8,7 @@ the C-ABI below exports that instance.
 
 ludens, wgpu and miniaudio are called Mojo to Mojo; none of it goes through ludens' C-ABI."""
 from audio_assets import load_music, lsound_to_mono
+from hrtf import HeadSet
 from access_host import AccessHost
 from audio_event import BUS_MUSIC, parse_events
 from mixer import map_cue_events
@@ -2511,7 +2512,8 @@ def app_page_line(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
 def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
     """Hand over an audio file by name: `<clip>.lsound` registers a clip, `<name>.audio` adds the events of an event asset,
     `<name>.music` adds the tracks of a track list (its layers must be loaded already), `<name>.flac` / `<name>.mp3` registers a
-    stream played with `app_stream` (#142; kept compressed, decoded per block). The bytes are copied. 0 = ok, -1 = the file
+    stream played with `app_stream` (#142; kept compressed, decoded per block), `<name>.lhrtf` is the measured head of the player's
+    `headphones` setting (#137). The bytes are copied. 0 = ok, -1 = the file
     does not parse or names something unknown (the error is printed)."""
     try:
         var a = _app(app)
@@ -2533,6 +2535,8 @@ def app_load_audio(app: UInt64, name_ptr: UInt64, name_len: UInt64, ptr: UInt64,
                 _ = a[].sim.mixer.add_event(ev.copy())
         elif name.endswith(".music"):
             _ = load_music(a[].sim.mixer, String(unsafe_from_utf8=Span(bytes)))
+        elif name.endswith(".lhrtf"):
+            a[].sim.mixer.set_head(HeadSet(bytes))
         elif name.endswith(".flac") or name.endswith(".mp3"):
             var dot = name.byte_length() - (5 if name.endswith(".flac") else 4)
             _ = a[].sim.mixer.add_stream(String(name[byte=0:dot]), bytes^)

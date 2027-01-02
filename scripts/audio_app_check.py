@@ -28,7 +28,7 @@ def main() -> int:
     r = json.loads(run.stdout.strip().splitlines()[-1])
     print(json.dumps(r, indent=1))
     checks = {
-        "all four files load": r["files"] == 4 and r["loadCodes"] == [0, 0, 0, 0],
+        "all five files load": r["files"] == 5 and r["loadCodes"] == [0] * 5,
         "a file that is not an .lsound is refused": r["garbage"] == -1,
         "an unknown file type is refused": r["unknownType"] == -1,
         "an unknown track is refused": r["noTrack"] == -1,
@@ -45,6 +45,8 @@ def main() -> int:
         "an unknown stream is refused": r["noStream"] == -1,
         "the stream plays on the ambience bus (rms 0.005 .. 0.5)": r["streamCode"] == 0 and 0.005 < r["rmsStream"] < 0.5,
         "a negative bus stops it: silent": r["stopCode"] == 0 and r["rmsStopped"] == 0.0,
+        "headphones on: the jump sounds different (#137)": r["headphones"] > 0.0005,
+        "headphones on without a measured head: the same samples as off": r["headphonesNoHead"] == 0.0,
     }
     for label, ok in checks.items():
         print("  [PASS]" if ok else "  [FAIL]", label)
