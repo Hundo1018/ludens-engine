@@ -260,11 +260,23 @@ def reveal_leashes(adb: str) -> set[str]:
     return set(re.findall(r"Surface\(name=([^()]*)\)/@\w+ - animation-leash of starting_reveal", dump))
 
 
+def keep_dumps(adb: str, stem: str) -> None:
+    """The screen and what Android's input, window and drawing services hold now, as build/android/<stem>_*: what a
+    touch that did not reach the game is looked into with (#439)."""
+    png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
+    (BUILD / f"{stem}.png").write_bytes(png)
+    for name, args in (("input", ["input"]), ("window", ["window"]), ("sf", ["SurfaceFlinger"]),
+                       ("front", ["SurfaceFlinger", "--frontend"])):
+        dump = subprocess.run([adb, "shell", "dumpsys", *args], capture_output=True, text=True, errors="replace",
+                              check=False).stdout
+        (BUILD / f"{stem}_{name}.txt").write_text(dump)
+
+
 def own_focus(adb: str, why: str, notes: list[str], secs: int = 20, at: tuple[int, int] | None = None) -> bool:
     """Before a tap or key: no other app's error dialog on screen, the game's window focused, and a touch at `at` (None:
     the game's centre) reaching the game by the input dispatcher's own window list, which can lag or differ from the
     window manager's focus (#439). An error dialog of this app is the app's own failure: noted, left on screen. Each
-    dialog closed and each wait that ran out is a line in notes."""
+    dialog closed and each wait that ran out is a line in notes; the second also leaves build/android/no_focus_<why>_*."""
     if not FOCUS_FIX:
         return True
     t0, waits = time.time(), []
@@ -289,6 +301,7 @@ def own_focus(adb: str, why: str, notes: list[str], secs: int = 20, at: tuple[in
         if time.time() - t0 > secs:
             notes.append(f"{why}: after {secs} s the focus is {focus!r} and a touch reaches {target or 'no game window'!r}")
             print(f"  focus: {notes[-1]}", flush=True)
+            keep_dumps(adb, f"no_focus_{re.sub(r'[^A-Za-z0-9]+', '_', why).strip('_')}")
             return False
         time.sleep(0 if dialogs else 1)
 
@@ -966,16 +979,7 @@ def anr_probe(rounds: int) -> dict:
                             "focusAfter": current_focus(adb), "dialogsAfter": error_dialogs(adb), "tapAt": tap_at})
                 stem = f"anr_fail_{'nofix_' if not FOCUS_FIX else ''}{i}"
 
-                def keep(step: str, stem=stem) -> None:
-                    png = subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True, check=False).stdout
-                    (BUILD / f"{stem}_{step}.png").write_bytes(png)
-                    for name, args in (("input", ["input"]), ("window", ["window"]), ("sf", ["SurfaceFlinger"]),
-                                       ("front", ["SurfaceFlinger", "--frontend"])):
-                        dump = subprocess.run([adb, "shell", "dumpsys", *args], capture_output=True, text=True, errors="replace",
-                                              check=False).stdout
-                        (BUILD / f"{stem}_{step}_{name}.txt").write_text(dump)
-
-                keep("a")
+                keep_dumps(adb, f"{stem}_a")
                 sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
                 row["secondTap"] = bool(tel(lambda d: d["state"] == 1, 12))
                 if not row["secondTap"]:  # home and back: does the window come back?
@@ -983,7 +987,7 @@ def anr_probe(rounds: int) -> dict:
                     time.sleep(2)
                     sh([adb, "shell", "monkey", "-p", APP_ID, "-c", "android.intent.category.LAUNCHER", "1"])
                     time.sleep(4)
-                    keep("b_home_and_back")
+                    keep_dumps(adb, f"{stem}_b_home_and_back")
                     sh([adb, "shell", "input", "tap", str(x + bw // 2), str(y + bh // 2)])
                     row["tapAfterHome"] = bool(tel(lambda d: d["state"] == 1, 12))
                 (BUILD / f"{stem}.txt").write_text(dump_logcat(adb))
