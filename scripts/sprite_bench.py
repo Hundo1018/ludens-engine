@@ -35,7 +35,7 @@ NAMES = ["10k sprites, 1 atlas", "10k sprites, 2 atlases interleaved", "256x256 
 def native(frames: int) -> list[dict]:
     native_libs.build_all()
     if not native_libs.wgpu_native_present():
-        sys.exit("libwgpu_native.so / libwgpu_mojo_cb.so are missing from .pixi/envs/wasm/lib")
+        sys.exit("libwgpu_native.so is missing from .pixi/envs/wasm/lib")
     ma, wg, eng = D / "miniaudio-mojo", D / "wgpu-mojo", serial_engine()
     entry_build("app/sprite_bench_main.mojo", [eng, wg, ma, Path(".")], [eng, wg, ma, ma / "examples/web", ROOT / "app", ROOT],
                 "--target", "native", "-o", "build/sprite_bench")
