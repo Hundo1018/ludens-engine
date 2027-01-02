@@ -9,7 +9,7 @@ How it is made: each texel of level 0 averages the picture over its own square; 
 around the texel's direction with the view along the normal (the split sum of Karis, Unreal Engine 4, 2013), each sample
 read from a box-filtered copy as large as the part of the sphere it stands for, so that a sun a few texels across does not
 come out as dots. Texels are RGB9E5: three 9-bit mantissas and one exponent, 4 bytes, up to 65408."""
-from std.math import cos, floor, isfinite, log2, pi, sin, sqrt, atan2, acos
+from std.math import cos, floor, isfinite, log2, pi, sin, sqrt, atan2
 from app.lights import Environment, sh_basis
 from game.hdr_image import HdrImage
 
@@ -226,10 +226,9 @@ struct _Pyramid(Movable):
 
 def _picture(im: HdrImage, d: Vec3, spin: Float64) -> Vec3:
     """The panorama along d, bilinear; its middle column is -z (what the default camera looks at) turned by `spin`."""
-    var l = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
     var u = (atan2(Float64(d[0]), Float64(-d[2])) + spin) / (2.0 * pi) + 0.5
     u -= floor(u)
-    var v = acos(min(max(Float64(d[1] / l), -1.0), 1.0)) / pi
+    var v = atan2(sqrt(Float64(d[0] * d[0] + d[2] * d[2])), Float64(d[1])) / pi  # the wasm runtime has no acos
     var x = u * Float64(im.width) - 0.5
     var y = min(max(v * Float64(im.height) - 0.5, 0.0), Float64(im.height - 1))
     var xf = floor(x)
