@@ -9,6 +9,11 @@ Reads only what the game needs: the first mesh's POSITION, NORMAL, TEXCOORD_0, J
 (all primitives of that mesh are concatenated), the skin's joint list and inverse bind matrices, and every animation
 sampled at a fixed rate (linear for translation and scale, normalised linear for rotation). Stdlib only.
 
+A file compressed with Draco or meshopt (KHR_draco_mesh_compression, EXT_ / KHR_meshopt_compression) is expanded first by
+`ludens-core gltf-expand` (editor/importer_gltf.mojo; scripts/build_core.py builds it when it is missing). Whole-number
+vertices (KHR_mesh_quantization, what gltfpack writes) come out in the units of the skeleton: their scale is moved from the
+inverse bind matrices, and for uv from the material's KHR_texture_transform, into the numbers.
+
 Format (little-endian):
   magic b"LCHR", u32 version=1, u32 header_len, JSON header (utf-8), then the blobs named in the header, in order.
   Blobs: float32 positions (n*3), normals (n*3), uv (n*2), uint16 joints (n*4), float32 weights (n*4),
@@ -21,6 +26,9 @@ import json
 import math
 import pathlib
 import struct
+import subprocess
+import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent  # scripts/assets/<file> -> the repo
 MAGIC_GLTF = 0x46546C67  # "glTF"
@@ -30,11 +38,27 @@ MAGIC_OUT = b"LCHR"
 VERSION = 2
 
 COMPONENT = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
+NORMALIZED = {5120: 127.0, 5121: 255.0, 5122: 32767.0, 5123: 65535.0}
+COMPRESSED = {"KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression"}
 NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read_glb(path: pathlib.Path):
-    data = path.read_bytes()
+    """(JSON document, binary chunk) of a .glb, without its geometry compression."""
+    gltf, binchunk = _chunks(path, path.read_bytes())
+    if COMPRESSED.isdisjoint(gltf.get("extensionsUsed", [])):
+        return gltf, binchunk
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_core
+    with tempfile.TemporaryDirectory() as d:
+        plain = pathlib.Path(d) / "plain.glb"
+        r = subprocess.run([str(build_core.core()), "gltf-expand", str(path), str(plain)], capture_output=True, text=True, check=False)
+        if r.returncode != 0:
+            raise SystemExit(f"{path}: {(r.stderr or r.stdout).strip()}")
+        return _chunks(path, plain.read_bytes())
+
+
+def _chunks(path: pathlib.Path, data: bytes):
     magic, version, length = struct.unpack_from("<III", data, 0)
     if magic != MAGIC_GLTF or version != 2:
         raise SystemExit(f"{path}: not a glTF 2.0 binary")
@@ -67,9 +91,9 @@ def accessor_values(gltf, binchunk, index: int):
     for i in range(count):
         o = base + i * stride
         vals = struct.unpack_from("<" + fmt * ncomp, binchunk, o)
-        if acc.get("normalized") and acc["componentType"] in (5121, 5123):
-            scale = 255.0 if acc["componentType"] == 5121 else 65535.0
-            vals = tuple(v / scale for v in vals)
+        if acc.get("normalized") and acc["componentType"] in NORMALIZED:
+            scale = NORMALIZED[acc["componentType"]]
+            vals = tuple(max(v / scale, -1.0) for v in vals)
         out.extend(vals)
     return out, count, ncomp
 
@@ -154,7 +178,7 @@ def convert(src: pathlib.Path, fps: int):
         rows["positions"].extend(p)
         count = len(p) // 3
         rows["normals"].extend(accessor_values(gltf, binchunk, attrs["NORMAL"])[0] if "NORMAL" in attrs else [0.0, 1.0, 0.0] * count)
-        rows["uv"].extend(accessor_values(gltf, binchunk, attrs["TEXCOORD_0"])[0] if "TEXCOORD_0" in attrs else [0.0, 0.0] * count)
+        rows["uv"].extend(_uv(gltf, binchunk, prim) if "TEXCOORD_0" in attrs else [0.0, 0.0] * count)
         rows["joints"].extend(int(v) for v in accessor_values(gltf, binchunk, attrs["JOINTS_0"])[0])
         rows["weights"].extend(accessor_values(gltf, binchunk, attrs["WEIGHTS_0"])[0])
         if "indices" in prim:
@@ -169,6 +193,8 @@ def convert(src: pathlib.Path, fps: int):
     ibm = accessor_values(gltf, binchunk, skin["inverseBindMatrices"])[0] if "inverseBindMatrices" in skin else []
     rest_by_node = {i: node_rest(n) for i, n in enumerate(gltf["nodes"])}
     rest = [v for node in joint_nodes for v in rest_by_node[node]]
+    if any(gltf["accessors"][p["attributes"]["POSITION"]]["componentType"] != 5126 for p in mesh["primitives"]):
+        ibm = _into_skeleton_units(gltf, joint_nodes, ibm, rest, rows)
     clips = []
     for anim in gltf.get("animations", []):
         frames, values = sample_clip(gltf, binchunk, anim, joint_nodes, rest_by_node, fps)
@@ -186,6 +212,61 @@ def convert(src: pathlib.Path, fps: int):
         "fps": fps,
         "root_transform": root_transform_of(gltf, joint_nodes)[0],
     }
+
+
+def _uv(gltf, binchunk, prim):
+    """TEXCOORD_0 of a primitive. Whole-number uv carry their scale in the KHR_texture_transform of the base colour texture;
+    it goes into the numbers. A transform on float uv is the artist's own and stays out, as before."""
+    index = prim["attributes"]["TEXCOORD_0"]
+    uv = accessor_values(gltf, binchunk, index)[0]
+    if gltf["accessors"][index]["componentType"] == 5126 or "material" not in prim:
+        return uv
+    tex = gltf["materials"][prim["material"]].get("pbrMetallicRoughness", {}).get("baseColorTexture", {})
+    move = tex.get("extensions", {}).get("KHR_texture_transform")
+    if move is None:
+        return uv
+    (ou, ov), (su, sv), turn = move.get("offset", [0.0, 0.0]), move.get("scale", [1.0, 1.0]), move.get("rotation", 0.0)
+    c, s = math.cos(turn), math.sin(turn)
+    out = []
+    for u, v in zip(uv[0::2], uv[1::2], strict=True):
+        u, v = u * su, v * sv
+        out += [c * u + s * v + ou, -s * u + c * v + ov]
+    return out
+
+
+def _into_skeleton_units(gltf, joint_nodes, ibm, rest, rows):
+    """Whole-number positions have their scale in the inverse bind matrices. Move it into the positions: with D the matrix
+    that takes the first joint's vertices to their rest place below the root transform, p becomes D p and each inverse
+    bind matrix B becomes B inverse(D), so every skinned vertex stays where it was. Returns the new matrices."""
+    root = root_transform_of(gltf, joint_nodes)
+    if not ibm:
+        ibm = _IDENTITY * len(joint_nodes)
+    first = rest_palette(gltf, joint_nodes, ibm, rest, *root)[0]
+    d = _mat_mul(_affine_inverse(root[0]), first)
+    back = _affine_inverse(d)
+    pos, nrm = rows["positions"], rows["normals"]
+    for i in range(0, len(pos), 3):
+        pos[i:i + 3] = _mat_vec(d, [*pos[i:i + 3], 1.0])[:3]
+        n = [sum(back[r * 4 + k] * nrm[i + k] for k in range(3)) for r in range(3)]  # the inverse transpose
+        length = math.sqrt(sum(x * x for x in n)) or 1.0
+        nrm[i:i + 3] = [x / length for x in n]
+    return [v for j in range(len(joint_nodes)) for v in _mat_mul(ibm[16 * j:16 * j + 16], back)]
+
+
+def _affine_inverse(m):
+    """Inverse of a column-major matrix whose last row is 0 0 0 1."""
+    a = [[m[4 * c + r] for c in range(3)] for r in range(3)]
+    co = [[a[(r + 1) % 3][(c + 1) % 3] * a[(r + 2) % 3][(c + 2) % 3] - a[(r + 1) % 3][(c + 2) % 3] * a[(r + 2) % 3][(c + 1) % 3] for c in range(3)] for r in range(3)]
+    det = sum(a[0][c] * co[0][c] for c in range(3))
+    if det == 0.0:
+        raise SystemExit("a matrix of the skeleton flattens the mesh; it cannot be undone")
+    out = list(_IDENTITY)
+    for r in range(3):
+        for c in range(3):
+            out[4 * c + r] = co[c][r] / det
+    for r in range(3):
+        out[12 + r] = -sum(out[4 * k + r] * m[12 + k] for k in range(3))
+    return out
 
 
 def _parents(gltf, joint_nodes):
