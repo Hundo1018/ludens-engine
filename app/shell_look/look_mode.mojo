@@ -2,7 +2,8 @@
 docs/game-look.md and what scripts/look_check.py runs in a browser through the engine's own shell
 (`LUDENS_SHELL_GAME=app/shell_look`). A hall at dusk: a sphere on a round trip between six pillars, lamps, a painted wall.
 
-The scene name leaves things out, for the checks: `all` (the default), `none`, or `-sun,-lut` (all but those two). The
+The scene name leaves things out, for the checks: `all` (the default), `none`, or `-sun,-lut` (all but those two); `+ktx2` takes
+the wall from `wall.ktx2`, a compressed texture, instead of `wall.ltexture`. The
 console says the same while it runs: `without sun`, `with sun`, and plays: `music tense`, `layer 1 0`, `horn`, `quiet`."""
 from std.math import cos, sin
 from app.assets import parse_ltexture
@@ -13,7 +14,9 @@ from app.photometry import IesProfile
 from app.post_fx import graded_lut
 from game.console import CommandSpec, ConsoleLine
 from game.draw_item import DrawItem, MAT_PBR, MAT_SKY, MAT_UV
+from game.env_map import EnvMap, parse_lenv
 from game.intent import Intent
+from game.ktx2 import Ktx2, parse_ktx2
 from game.look import Atmosphere, ContactShadow, Look
 from game.mode import GameMode
 from game.particles_table import ParticlesBlend, ParticlesRow, particles_default_table, particles_row
@@ -22,7 +25,7 @@ from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose, look_rotation
 from ui.draw import DrawList
 
-comptime ITEMS = "sun,atmosphere,environment,box,cascades,contact,atlas,point,spot,dir,area,cookie,ies,lut,bloom,fog,user,texture,particles,samples"
+comptime ITEMS = "sun,atmosphere,environment,photo,box,cascades,contact,atlas,point,spot,dir,area,cookie,ies,lut,bloom,fog,user,texture,particles,samples"
 comptime WALL = 2  # the texture layer of wall.ltexture
 comptime CUBE = 0  # the meshes every renderer starts with: a cube and a ball, 1 across
 comptime BALL = 1
@@ -77,6 +80,10 @@ struct LookMode(GameMode):
     var out_of: List[String]  # the items left out
     var since_look: Float64  # seconds stepped since the last drawn frame
     var wall: List[List[UInt8]]  # wall.ltexture's levels, until `look` has taken them
+    var packed: Optional[Ktx2]  # wall.ktx2, likewise
+    var use_packed: Bool  # `+ktx2`
+    var sky: Optional[EnvMap]  # sky.lenv, a photo of the surroundings
+    var sky_new: Bool  # it arrived after the last `look`
     var asks: List[ConsoleLine]  # console lines for `sound`
     var horn_heard: Bool
     var dropped: Int
@@ -91,6 +98,10 @@ struct LookMode(GameMode):
         self.out_of = List[String]()
         self.since_look = 0.0
         self.wall = List[List[UInt8]]()
+        self.packed = None
+        self.use_packed = False
+        self.sky = None
+        self.sky_new = False
         self.asks = List[ConsoleLine]()
         self.horn_heard = False
         self.dropped = 0
@@ -121,6 +132,9 @@ struct LookMode(GameMode):
                 out.set_atmosphere(Atmosphere(v3(0.3, 0.35, 0.6), v3(0.8, 0.5, 0.4), 0.02, 0.8))
             if self.has("environment"):
                 out.set_environment(sky_environment(v3(0.1, 0.14, 0.3), v3(0.35, 0.2, 0.18), v3(0.06, 0.05, 0.05)))
+            else:
+                out.environment = None  # a restart keeps the photo
+                out.env_map = None
             if self.has("lut"):
                 out.set_lut(16, graded_lut(16, 0.4, 1.15, 1.2))
             if self.has("atlas"):
@@ -133,7 +147,13 @@ struct LookMode(GameMode):
                 out.set_ies(0, IesProfile.parse(LAMP))
             if self.has("particles"):
                 _ = out.particles.add(embers(), -2.5, 0.1, -1.0, 11)
-        if len(self.wall) > 0 and self.has("texture"):
+        if self.sky and self.has("photo") and (out.fresh or self.sky_new):
+            out.set_env_map(self.sky.value().copy())  # sky, ambient light and reflections in place of `environment`
+        self.sky_new = False
+        if self.use_packed:
+            if self.packed:
+                out.set_texture(WALL, self.packed.take())
+        elif len(self.wall) > 0 and self.has("texture"):
             var levels = List[List[UInt8]]()
             swap(levels, self.wall)
             out.set_texture(WALL, levels^)
@@ -183,11 +203,16 @@ struct LookMode(GameMode):
         return CameraPose(eye, look_rotation(v3(0, 0.8, -2.5) - eye, v3(0, 1, 0)), 1.0, 1.78, 0.1, 200.0)
 
     def wants_asset(self, name: String) -> Bool:
-        return name.endswith(".ltexture")
+        return name.endswith(".ltexture") or name.endswith(".ktx2") or name.endswith(".lenv")
 
     def on_asset(mut self, name: String, data: List[UInt8]) raises:
         if name == "wall.ltexture":
             self.wall = parse_ltexture(data)
+        elif name == "wall.ktx2":
+            self.packed = parse_ktx2(data)
+        elif name == "sky.lenv":
+            self.sky = parse_lenv(data)
+            self.sky_new = True
 
     # ---- what it sounds like ----------------------------------------------------------------------------------------
 
@@ -254,6 +279,7 @@ struct LookMode(GameMode):
         self.turn = Float64(seed) * 0.1
         self.out_of.clear()
         self.asks.clear()
+        self.use_packed = False
         if scene == "" or scene == "all":
             return True
         if scene == "none":
@@ -261,11 +287,14 @@ struct LookMode(GameMode):
             return True
         for part in scene.split(","):
             var name = String(part)
+            if name == "+ktx2":
+                self.use_packed = True
+                continue
             var known = False
             for item in ITEMS.split(","):
                 known = known or name == "-" + String(item)
             if not known:
-                raise Error("look: a scene is all, none or -item,-item of " + ITEMS)
+                raise Error("look: a scene is all, none or -item,-item or +ktx2, of the items " + ITEMS)
             self.out_of.append(String(name[byte=1:]))
         return True
 

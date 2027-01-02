@@ -5,7 +5,6 @@
 
 host_now_ns  # ludens-wasm-rt's clock import, which std.time reaches in wasm64; not code of this repo
 editor/ext.mojo:TypeSchema  # ludens-core's ecs/schema.mojo type (core ROADMAP 17.11)
-docs/audit-2026-11-response.md:c_defines  # ludens-wasm-rt build option the audit finding is about
 docs/audit-2026-11-response.md:bench_contact_model  # ludens-core benchmark cited
 docs/audit-2026-11-response.md:OwnedDLHandle.call  # Mojo standard library API, quoted from the audit reports
 docs/audit-2026-11-response.md:Runtime._tick  # ludens-core gameplay/runtime.mojo method named by a deferred finding
@@ -21,3 +20,4 @@ app.c  # wasm2c's output file, build/w2c/app.c
 docs/live-ops.md:SnapshotServer  # ludens-core gameplay/netcode.mojo
 docs/live-ops.md:InputValidator  # ludens-core gameplay/netcode.mojo
 docs/live-ops.md:motion_plausible  # ludens-core gameplay/netcode.mojo
+docs/starter-pack.md:World2.set_one_way  # ludens-core physics2d/world2d.mojo

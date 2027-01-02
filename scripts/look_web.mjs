@@ -34,10 +34,10 @@ const js = async (expression) => {
   if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
   return r?.result?.value;
 };
-// LOOK_ALL=1: every item, 5 minutes; otherwise four, one per kind of path (a uniform, a
-// table, a file, the particles). tests/look_native.mojo judges each of them on the renderer alone.
-const EVERY = 'sun,atmosphere,environment,box,contact,atlas,point,spot,dir,area,cookie,ies,lut,bloom,fog,user,texture,particles,samples'.split(',');
-const ITEMS = process.env.LOOK_ALL ? EVERY : ['sun', 'lut', 'texture', 'particles'];
+// LOOK_ALL=1: every item, 5 minutes; otherwise five, one per kind of path (a uniform, a
+// photo, a table, a file, the particles). tests/look_native.mojo judges each of them on the renderer alone.
+const EVERY = 'sun,atmosphere,environment,photo,box,contact,atlas,point,spot,dir,area,cookie,ies,lut,bloom,fog,user,texture,particles,samples'.split(',');
+const ITEMS = process.env.LOOK_ALL ? EVERY : ['sun', 'photo', 'lut', 'texture', 'particles'];
 await send('Runtime.enable');
 await send('Log.enable');
 await send('Page.enable');
@@ -106,13 +106,35 @@ need(all.hash === '10147181573180664063', `the page's hash after 61 steps is the
 need(differ(all.px, again.px, 0) === 0 && all.hash === again.hash, `the example twice: hash ${all.hash}, the same bytes`);
 const none = await play('none', 'none');
 need(differ(all.px, none.px) > all.px.length / 8 && none.hash === all.hash, `without all of it: another picture, the same game hash`);
+const dusk = ITEMS.includes('environment') ? await play('-photo') : all;  // the photo, when it is there, is the environment
 for (const item of ITEMS) {
-  const r = await play('-' + item);
-  const n = differ(all.px, r.px);
+  const r = await play((item === 'environment' ? '-photo,-' : '-') + item);
+  const n = differ((item === 'environment' ? dusk : all).px, r.px);
   need(n > 40 && r.hash === all.hash, `without ${item}: ${n} of ${all.px.length / 4} pixels change, the game's hash does not`);
 }
 const casc = await play('-box'), flat = await play('-box,-cascades');
 need(differ(casc.px, flat.px) > 40, `without cascades (and the box): ${differ(casc.px, flat.px)} pixels change`);
+
+// ---- a compressed texture (#312): the wall from wall.ktx2, on a device that samples only one of the formats, then on one with none.
+// The page's own WebGPU is asked as on such a device: a request for a feature it lacks is refused, as the standard says.
+const only = (feature) => `(() => {
+  const P = GPUAdapter.prototype, ask = P.requestDevice, make = GPUDevice.prototype.createTexture; window.sceneTextures = [];
+  P.requestDevice = function (d = {}) { const bad = [...(d.requiredFeatures ?? [])].filter((f) => f !== '${feature}'); return bad.length ? Promise.reject(new TypeError('no ' + bad)) : ask.call(this, d); };
+  GPUDevice.prototype.createTexture = function (d) { if (d.label === 'scene_textures') window.sceneTextures.push(d.format); return make.call(this, d); };
+})()`;
+const walls = {};
+for (const [name, want] of [['none', 'rgba8unorm'], ['texture-compression-astc', 'astc-4x4-unorm'], ['texture-compression-bc', 'bc7-rgba-unorm'], ['texture-compression-etc2', 'etc2-rgba8unorm']]) {
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: only(name) });
+  const r = walls[name] = await play('%2Bktx2', `ktx2_${want}`);
+  const made = await js('sceneTextures.at(-1)');
+  need(made === want && r.hash === all.hash, `a .ktx2 wall on a device with ${name}: the textures are ${made}`);
+  let sum = 0; for (let i = 0; i < r.px.length; i++) sum += (r.px[i] - walls.none.px[i]) ** 2;
+  if (name !== 'none') need(sum > 0 && 10 * Math.log10(65025 * r.px.length / sum) > 38, `drawn from ${want}: PSNR ${(10 * Math.log10(65025 * r.px.length / sum)).toFixed(1)} dB against RGBA8`);
+  // the white and the checker the renderer makes itself are converted too: the sparks are drawn with the white one
+  need(differ(r.px, walls.none.px, 60) < 40, `${differ(r.px, walls.none.px, 60)} pixels are more than 60 of 255 off (125 are sparks; ETC2 has 5 at the hard edges of the picture)`);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+}
+need(differ(walls.none.px, all.px) > 2000, 'and it is not the .ltexture wall');
 
 // ---- photo mode and what is changed while it runs
 await play('all');

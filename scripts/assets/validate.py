@@ -25,7 +25,7 @@ runs. A broken rule names the file, the rule and the value:
 `[variant.<target>]` tables say how a target's copy differs: `texture_scale` (0.5 halves each side, never below
 `texture_min`), `max_lods` (LOD levels kept, a `_lodN` suffix in the file name; higher ones are left out). `variants`
 writes the copies for one target and a `variants.json` listing, per source, the file each target uses; packing for a
-target (#15) reads it. Needs Pillow for images (pinned in pixi.toml)."""
+target (#15) reads it. An .fbx is checked as the meshes it imports to (#153). Needs Pillow for images (pinned in pixi.toml)."""
 import argparse
 import json
 import re
@@ -36,6 +36,9 @@ import tempfile
 import tomllib
 from io import BytesIO
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import convert_glb  # noqa: E402
 
 DEFAULTS = {
     "mesh": {"max_triangles": 100000, "max_bones": 128, "max_materials": 8},
@@ -78,27 +81,33 @@ def _image_size(data: bytes) -> tuple[int, int]:
         return im.size
 
 
+def _image_facts(data: bytes, max_colors: int) -> tuple[str, bool, int, int]:
+    """(pixel format, has an alpha channel, lowest alpha 0..255, distinct RGBA colours: counted whole only past max_colors)."""
+    from PIL import Image
+    with Image.open(BytesIO(data)) as im:
+        has_alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
+        rgba = im.convert("RGBA")
+        colors = 0
+        if max_colors > 0:
+            found = rgba.getcolors(maxcolors=max_colors)
+            colors = len(rgba.getcolors(maxcolors=rgba.width * rgba.height) or []) if found is None else len(found)
+        return im.mode, has_alpha, rgba.getchannel("A").getextrema()[0], colors
+
+
 def check_pixels(label: str, data: bytes, rules: dict) -> list[str]:
     """The rules that read pixels (#310): require_alpha and max_colors. Opens the image only when one of them is on."""
     t = rules["texture"]
     need_alpha, max_colors = bool(t.get("require_alpha")), int(t.get("max_colors") or 0)
     if not need_alpha and max_colors <= 0:
         return []
-    from PIL import Image
+    mode, has_alpha, lowest, colors = _image_facts(data, max_colors)
     out = []
-    with Image.open(BytesIO(data)) as im:
-        has_alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
-        rgba = im.convert("RGBA")
-        if need_alpha:
-            if not has_alpha:
-                out.append(f"{label} has no alpha channel ({im.mode}), rule texture.require_alpha = true")
-            elif rgba.getchannel("A").getextrema()[0] == 255:
-                out.append(f"{label} is opaque in every pixel, rule texture.require_alpha = true")
-        if max_colors > 0:
-            colors = rgba.getcolors(maxcolors=max_colors)
-            if colors is None:
-                n = len(rgba.getcolors(maxcolors=rgba.width * rgba.height) or [])
-                out.append(f"{label} has {n} colours, rule texture.max_colors = {max_colors}")
+    if need_alpha and not has_alpha:
+        out.append(f"{label} has no alpha channel ({mode}), rule texture.require_alpha = true")
+    elif need_alpha and lowest == 255:
+        out.append(f"{label} is opaque in every pixel, rule texture.require_alpha = true")
+    if max_colors > 0 and colors > max_colors:
+        out.append(f"{label} has {colors} colours, rule texture.max_colors = {max_colors}")
     return out
 
 
@@ -125,7 +134,10 @@ def check_name(label: str, name: str, rules: dict) -> list[str]:
 
 
 def check_glb(path: Path, rules: dict) -> list[str]:
-    gltf, binchunk = read_glb(path.read_bytes())
+    if path.suffix.lower() == ".fbx":  # the importer's own reading of it, so the counts are those of the imported mesh
+        gltf, binchunk = convert_glb.read_glb(path)
+    else:
+        gltf, binchunk = read_glb(path.read_bytes())
     out = []
     m = rules["mesh"]
     for i, mesh in enumerate(gltf.get("meshes", [])):
@@ -163,7 +175,7 @@ def check_glb(path: Path, rules: dict) -> list[str]:
 def check_file(path: Path, rules: dict) -> list[str]:
     out = check_name(f"{path.name}: file", path.stem, rules)
     suffix = path.suffix.lower()
-    if suffix == ".glb":
+    if suffix in (".glb", ".fbx"):
         out += check_glb(path, rules)
     elif suffix in (".png", ".jpg", ".jpeg"):
         data = path.read_bytes()

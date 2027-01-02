@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
+const MODEL_FBX = 'tests/data/fbx/tri_cm.fbx'; // picked as model.fbx after it (#153)
 const HERO = 'assets/starter/src/humanoid.glb'; // picked as hero.glb by the step 6a block
 
 const [chrome, url, prefix, timeoutS = '180', touchScript = '', touchExpect = ''] = process.argv.slice(2);
@@ -436,12 +437,25 @@ if (touchScript) {
   const tuned = c.ui.assets[0] ?? {};
   if (tuned.settings !== 'simplify_tris = 90\n' || !tuned.ok || tuned.artifact === imported.artifact) problems.push(`assets: - on 碰撞面數: ${JSON.stringify(tuned)}`);
   const pageView = c.ui.view;
-  writeFileSync(`${prefix}_assets.json`, JSON.stringify({ imported, tuned, view: pageView }, null, 1));
   c = await press('[aria-label="移除"]');
   await settle(`window.game.state().ui.assets.length === 0`);
   c = await state();
   if (c.ui.assets.length || c.journal[c.journal.length - 1] !== 'asset_remove assets/hero.glb') problems.push(`assets: 移除: ${JSON.stringify(c.ui.assets)}, last line ${c.journal.slice(-1)}`);
   console.log(`assets: hero.glb imported (${imported.bytes} bytes), collision budget 90 (${tuned.bytes} bytes), removed; page: ${JSON.stringify(pageView)}`);
+  // the same with an .fbx (#153): only this module has the C that reads it
+  await js(`(() => { window.__open = Uint8Array.from(atob('${readFileSync(MODEL_FBX).toString('base64')}'), (ch) => ch.charCodeAt(0)); window.__openName = 'model.fbx'; return 1; })()`);
+  c = await state();
+  if (c.ui.panel) c = await tap(...mid(c.ui.rects.close));
+  c = await tap(...mid(c.ui.rects.strip[5])); // 匯入
+  if (!(await settle(`window.game.state().ui.assets.length === 1 && document.querySelector('.asset:not([hidden]) h2')?.textContent === 'model.fbx'`))) problems.push('assets: 匯入 of model.fbx imported nothing or its page is not up');
+  c = await state();
+  const fbx = c.ui.assets[0] ?? {};
+  if (fbx.path !== 'assets/model.fbx' || !fbx.ok) problems.push(`assets: model.fbx: ${JSON.stringify(c.ui.assets)}`);
+  await shot('assets_fbx');
+  c = await press('[aria-label="移除"]');
+  await settle(`window.game.state().ui.assets.length === 0`);
+  console.log(`assets: model.fbx imported (${fbx.bytes} bytes), removed; page: ${JSON.stringify(c.ui.view)}`);
+  writeFileSync(`${prefix}_assets.json`, JSON.stringify({ imported, tuned, fbx, view: pageView }, null, 1));
   // step 6b: a draw material for the selected box from the 屬性 tab's 材質 group (新增, then 紅 +), kept: the scene text the
   // page saves at the end has its `draw_material.mat1.*` rows, and editor_web_check.py compares that text with the one
   // `ludens-core script` writes after the same journal.

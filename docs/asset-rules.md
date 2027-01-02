@@ -77,9 +77,7 @@ checks: a file within the rules has no line; a broken file names each of the fiv
 512 x 256 texture becomes 256 x 128, a 64 x 64 one stays 64 x 64, and of the four files rock_lod0 .. rock_lod3 only the first two
 are kept.
 
-## Not done
+## FBX and Blender
 
-- FBX import. The converters in `scripts/assets/` read glTF; FBX goes through Blender or `FBX2glTF` first.
-- A Blender exporter add-on that writes the engine's formats and runs these rules on export.
-
-The issue stays open for those two.
+An `.fbx` is checked as the meshes it imports to, and the Blender add-on runs the same rules before it writes a file:
+[blender-export.md](blender-export.md).

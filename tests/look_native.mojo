@@ -19,6 +19,7 @@ from app.shell_look.look_mode import ITEMS, LookMode, v3
 from app.shell_look.shell_game import ShellPasses, ShellPost
 from app.textures import box_levels
 from game.camera_view import View
+from game.env_map import EnvMap, parse_lenv
 from game.intent import Intent
 from game.look import ContactShadow, Look
 from game.sound_out import SoundOut
@@ -39,6 +40,10 @@ def wall() raises -> List[List[UInt8]]:
             for c in [UInt8(190) if on else UInt8(50), UInt8(170) if on else UInt8(80), UInt8(130) if on else UInt8(120), UInt8(255)]:
                 base.append(c)
     return box_levels(base)
+
+
+def sky() raises -> EnvMap:
+    return parse_lenv(open("tests/data/look_sky.lenv", "r").read_bytes())
 
 
 struct Rig(Movable):
@@ -91,6 +96,7 @@ struct Rig(Movable):
         var m = LookMode.create()
         _ = m.reset(0, scene)
         m.wall = wall()
+        m.sky = sky()
         var look = Look()
         for _ in range(frames):
             m.step(Intent.idle(), 1.0 / 60.0)
@@ -136,6 +142,8 @@ def test_items(mut s: Suite, mut rig: Rig) raises:
         var n: Int
         if item == "cascades":  # the box, when it is there, is what the sun's shadow uses
             n = differ(rig.play("-box"), rig.play("-box,-cascades"))
+        elif item == "environment":  # the photo, when it is there, is the environment
+            n = differ(rig.play("-photo"), rig.play("-photo,-environment"))
         else:
             n = differ(full, rig.play("-" + item))
         s.check(n > 20, "without " + item + ": " + String(n) + " of 57600 pixels change")

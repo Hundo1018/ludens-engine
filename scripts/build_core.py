@@ -54,20 +54,22 @@ def build_native(entry: str, out: Path, *, asserts: bool = False, force: bool = 
 
     `engine=False` builds with the standard library only (the `ui/` tests: that directory must stand alone)."""
     includes = ["-I", "."]
+    link = []
     if engine:
         if "LUDENS_CORE_SRC" not in os.environ and "LUDENS_ENGINE" not in os.environ:
             subprocess.run(["bash", "scripts/deps.sh"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
         # app/ too, with wgpu-mojo: a test can drive the shell's own device code (InputState -> InputFrame) natively.
+        link = ["-Xlinker", str(native_libs.build_fbx())]  # editor/importer_fbx.mojo
         includes = ["-I", str(engine_dir()), "-I", str(ROOT / "build/deps/wgpu-mojo"), "-I", "app", "-I", "."]
     sources = native_sources(entry, engine)
     flags = out.with_name(out.name + ".flags")  # a binary built with other flags is built again
     want = " ".join(["cpu=" + (cpu or "host"), *defines, "asserts" if asserts else ""]).strip()
-    if not force and out.exists() and out.stat().st_mtime >= newest(sources) and flags.exists() and flags.read_text() == want:
+    if not force and out.exists() and out.stat().st_mtime >= newest(sources + [Path(x) for x in link[1:]]) and flags.exists() and flags.read_text() == want:
         return out
     out.parent.mkdir(exist_ok=True)
     mojo = Path(os.environ["CONDA_PREFIX"]) / "bin/mojo"
     cmd = [str(mojo), "build", *(["--target-cpu", cpu] if cpu else []), *(["-D", "ASSERT=all"] if asserts else []),
-           *[x for d in defines for x in ("-D", d)], *includes, entry, "-o", str(out)]
+           *[x for d in defines for x in ("-D", d)], *includes, *link, entry, "-o", str(out)]
     proc = subprocess.run(cmd, cwd=ROOT, env=native_libs.native_env(), capture_output=True, text=True, check=False)
     if proc.returncode:
         sys.exit(proc.stdout + proc.stderr)

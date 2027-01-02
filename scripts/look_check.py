@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The example game of docs/game-look.md (app/shell_look) in a real page (ludens-engine #321): scripts/look_web.mjs in headless
-Chrome, against build/look_web: the engine's page around build/look.wasm, with a packed texture and a packed stream.
+Chrome, against build/look_web: the engine's page around build/look.wasm, with a packed texture, a packed photo of the sky and a packed stream.
 
     pixi run -e wasm test-look-web              # builds build/look.wasm and the page first; --no-build uses build/look_web
 
@@ -23,7 +23,7 @@ def site() -> None:
     build_web.build(SITE, ROOT / "build/look.wasm", music=True, offline=False)
     pack = SITE / "assets"
     pack.mkdir(exist_ok=True)
-    files = {"wall wall.ltexture": "assets/starter/grid_orange.ltexture", "horn horn.flac": "tests/data/look_tone.flac"}
+    files = {"wall wall.ltexture": "assets/starter/grid_orange.ltexture", "wall wall.ktx2": "tests/data/ktx2/paint_u.ktx2", "sky sky.lenv": "tests/data/look_sky.lenv", "horn horn.flac": "tests/data/look_tone.flac"}
     for line, src in files.items():
         shutil.copy(ROOT / src, pack / line.split()[1])
     (pack / "unread.lcharacter").write_bytes(b"not wanted")

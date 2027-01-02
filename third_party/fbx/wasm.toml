@@ -1,0 +1,10 @@
+# The FBX reader of the editor module (editor/importer_fbx.mojo): ufbx and its shim. A library of its own, so that only a
+# build that names it (`--lib third_party/fbx`: scripts/build_wasm.sh for editor/shell, the checks that import the importers)
+# compiles the C; a game's module has none of it. Natively scripts/native_libs.py builds the same files into build/libfbx.a.
+[lib]
+name = "ludens-fbx"
+c_sources = ["*.c", "ufbx/ufbx.c"]
+c_defines = ["UFBX_CONFIG_HEADER=\"fbx_config.h\""]
+
+[native]
+static_libs = ["../../build/libfbx.a"]

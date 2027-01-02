@@ -163,6 +163,27 @@ jobs:
       - name: ludens import / bake / pack / check on glTF, WAV, MP3 and FLAC assets, import settings (#12, #15)
         if: matrix.group == '1'
         run: pixi run -e wasm test-import
+      - name: Draco, meshopt and quantized glTF against the official decoders' results, damaged files, characters (#312)
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-gltf-codecs
+      - name: FBX against the glTF of the same Blender scene, transforms, text form, damaged files, sanitizers; native == wasm64 (#153)
+        if: matrix.group == '1'
+        run: pixi run -e wasm test-fbx && pixi run -e wasm fbx-same
+      - name: Python 3.13 for Blender as a module
+        id: blender_python
+        if: matrix.group == '3'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          update-environment: false
+      - name: The Blender add-on, installed in Blender 5.3.1 and its files compared with Blender's own (#153)
+        if: matrix.group == '3'
+        timeout-minutes: 20  # a 430 MB wheel
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1
+          "${{ steps.blender_python.outputs.python-path }}" -m venv "$RUNNER_TEMP/bpy"
+          "$RUNNER_TEMP/bpy/bin/python" -m pip install --quiet --no-cache-dir bpy==5.3.1
+          pixi run -e wasm test-blender-export --blender "$RUNNER_TEMP/bpy/bin/python"
       - name: "ludens build --target native: packed assets, 300 frames with node's hashes (#15)"
         if: matrix.group == '2'
         run: pixi run -e wasm test-build-native

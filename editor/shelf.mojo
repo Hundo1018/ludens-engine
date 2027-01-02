@@ -16,7 +16,7 @@ from editor.scene_text import scene_asset_rows
 from editor.assets import AssetDb, AssetEntry, SourceFile, STATUS_OK, sha256, source_key
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter
 from editor.importers import (
-    AtlasImporter, CaptureImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, Mp3Importer, TextureImporter, WavImporter, artifact_kind,
+    AtlasImporter, CaptureImporter, CharacterImporter, DataImporter, FbxImporter, FlacImporter, GlbImporter, GltfImporter, HdrImporter, Ktx2Importer, Mp3Importer, SoundImporter, TextureImporter, TilemapImporter, WavImporter, artifact_kind,
 )
 
 comptime MAX_SHELF_SOURCES = 1024  # sources one scene can import
@@ -59,7 +59,7 @@ enum AssetKind(Equatable, ImplicitlyCopyable, Writable):
 
 
 def asset_kind(path: String) -> AssetKind:
-    """Which list an asset belongs to: `mesh` (glTF), `sound` (WAV, MP3, FLAC), `sim` (simulation caches)."""
+    """Which list an asset belongs to: `mesh` (glTF, FBX), `sound` (WAV, MP3, FLAC), `sim` (simulation caches)."""
     var k = artifact_kind(path)
     if k == "lmesh":
         return AssetKind.mesh
@@ -75,6 +75,7 @@ def import_extensions() -> List[String]:
     var out = List[String]()
     out.append(GlbImporter.extension())
     out.append(GltfImporter.extension())
+    out.append(FbxImporter.extension())
     out.append(WavImporter.extension())
     out.append(Mp3Importer.extension())
     out.append(FlacImporter.extension())
@@ -83,7 +84,12 @@ def import_extensions() -> List[String]:
     out.append(VdbImporter.extension())
     out.append(AbcImporter.extension())
     out.append(TextureImporter.extension())
+    out.append(Ktx2Importer.extension())
     out.append(AtlasImporter.extension())
+    out.append(TilemapImporter.extension())
+    out.append(CharacterImporter.extension())
+    out.append(SoundImporter.extension())
+    out.append(HdrImporter.extension())
     out.append(DataImporter.extension())
     return out^
 
@@ -267,7 +273,7 @@ struct Shelf(Movable):
             keys.append(self._key(b, s.settings))
             srcs.append(SourceFile(s.path, self.blobs[b].data.copy(), s.settings, List[String]()))
         self.last_log = self.db.build[
-            GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, DataImporter
+            GlbImporter, GltfImporter, FbxImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, Ktx2Importer, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
         ](srcs^, False, keys)
 
     def _key(mut self, b: Int, settings: String) -> String:

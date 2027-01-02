@@ -17,7 +17,7 @@ What lasts:
 - `points`, `spots`, `dirs`, `areas` and `particles_dt` are empty (0) at the start of every frame.
 - everything else keeps its value until the game changes it, through a resize, a renderer built again and photo mode.
 - a restart (`GameMode.reset`) or an opened bug report begins with an empty `Look` whose `fresh` is True; only the textures
-  stay after a restart, because the files they came from are handed over once. `fresh` is what a game asks before it sets
+  and the environment photo stay after a restart, because the files they came from are handed over once. `fresh` is what a game asks before it sets
   what lasts.
 - a game that never writes to it is drawn exactly as without it.
 
@@ -34,6 +34,8 @@ from app.lights import (
     PointLight, SpotLight,
 )
 from app.photometry import Exposure, IesProfile, LightUnit, MAX_IES_PROFILES
+from game.env_map import EnvMap, env_levels
+from game.ktx2 import Ktx2, TextureFormat
 from game.particles import ParticleSystem
 from geometry.vec import Real, Vec3
 
@@ -193,13 +195,27 @@ struct PostLook(Copyable, ImplicitlyCopyable, Movable):
 
 struct TextureLayer(Copyable, Movable):
     var layer: Int
-    var levels: List[List[UInt8]]
+    var levels: List[List[UInt8]]  # RGBA8; empty when `packed` holds the picture
+    var packed: Optional[Ktx2]
     var rev: Int
 
     def __init__(out self, layer: Int, var levels: List[List[UInt8]], rev: Int):
         self.layer = layer
         self.levels = levels^
+        self.packed = None
         self.rev = rev
+
+    def __init__(out self, layer: Int, var packed: Ktx2, rev: Int):
+        self.layer = layer
+        self.levels = List[List[UInt8]]()
+        self.packed = packed^
+        self.rev = rev
+
+    def levels_as(self, format: TextureFormat) raises -> List[List[UInt8]]:
+        """The nine levels in the format the renderer's array has (`Look.texture_format`)."""
+        if self.packed:
+            return self.packed.value().levels_as(format)
+        return self.levels.copy()
 
 
 struct CookieLayer(Copyable, Movable):
@@ -292,6 +308,7 @@ struct Look(Movable):
     var atmosphere: Optional[Atmosphere]
     var environment: Optional[Environment]
     var environment_rev: Int
+    var env_map: Optional[EnvMap]  # the photo `environment` came from (set_env_map); None: colours only
     var shadow: SunShadow
     var shadow_atlas: Int  # texels across; 0: the renderer's own
     var lut: List[UInt8]
@@ -325,6 +342,7 @@ struct Look(Movable):
         self.atmosphere = None
         self.environment = None
         self.environment_rev = 0
+        self.env_map = None
         self.shadow = SunShadow()
         self.shadow_atlas = 0
         self.lut = List[UInt8]()
@@ -344,10 +362,14 @@ struct Look(Movable):
         self.dropped = 0
 
     def restart(mut self):
-        """The game starts over: as a new `Look`, but for the textures."""
+        """The game starts over: as a new `Look`, but for the textures and the environment photo."""
         var next = Look()
         next.rev = self.rev
         swap(next.textures, self.textures)
+        if self.env_map:
+            swap(next.env_map, self.env_map)
+            swap(next.environment, self.environment)
+            next.environment_rev = self.environment_rev
         self = next^
 
     def after(mut self, rev: Int):
@@ -398,7 +420,21 @@ struct Look(Movable):
         if not _fin(env.top) or not _fin(env.horizon) or not _fin(env.ground):
             raise Error("look: an environment's colours must be finite")
         self.environment = env^
+        self.env_map = None
         self.environment_rev = self._next()
+
+    def set_env_map(mut self, var map: EnvMap) raises:
+        """A photo of the surroundings (game/env_map.mojo `parse_lenv` of what `ludens import` makes from a `.hdr`): the sky behind
+        MAT_SKY items, the ambient light, and what smooth and rough surfaces reflect. It needs the linear workflow
+        (`set_atmosphere`, whose `exposure` is the photo's too) to be more than a picture cut at white. Replaces
+        `set_environment` and is replaced by it; a restart keeps it, as the textures."""
+        if len(map.levels) != env_levels(map.size):
+            raise Error("look: an environment map of " + String(map.size) + " texels has " + String(env_levels(map.size)) + " levels, got " + String(len(map.levels)))
+        for m in range(len(map.levels)):
+            if len(map.levels[m]) != 24 * (map.size >> m) * (map.size >> m):
+                raise Error("look: level " + String(m) + " of the environment map has " + String(len(map.levels[m])) + " bytes")
+        self.set_environment(map.env.copy())
+        self.env_map = map^
 
     # ---- shadows ---------------------------------------------------------------------------------------------------
 
@@ -508,12 +544,39 @@ struct Look(Movable):
             var s = 256 >> k
             if len(levels[k]) != s * s * 4:
                 raise Error("look: texture level " + String(k) + " has " + String(s * s * 4) + " bytes, got " + String(len(levels[k])))
-        var rev = self._next()
+        self._put_texture(TextureLayer(layer, levels^, self._next()))
+
+    def set_texture(mut self, layer: Int, var packed: Ktx2) raises:
+        """The same for a `.ktx2` file (game/ktx2.mojo parse_ktx2): 256 x 256 with all nine levels (`basisu -ktx2 -uastc -mipmap`).
+        While every texture of the look is one, they stay compressed on the GPU, in a quarter of the memory, where the device
+        can (ASTC, BC7 or ETC2, whichever it samples); beside an RGBA8 texture, or on a device that samples none, they become
+        RGBA8."""
+        if layer < 1 or layer >= LOOK_TEXTURE_LAYERS:
+            raise Error("look: a texture layer is 1 .. " + String(LOOK_TEXTURE_LAYERS - 1) + ", got " + String(layer))
+        if packed.width != 256 or packed.height != 256 or packed.level_count() != TEXTURE_LEVELS:
+            raise Error("look: a .ktx2 texture is 256 x 256 with nine levels (basisu -mipmap), got " + String(packed.width) + " x "
+                        + String(packed.height) + " with " + String(packed.level_count()))
+        self._put_texture(TextureLayer(layer, packed^, self._next()))
+
+    def _put_texture(mut self, var t: TextureLayer):
         for i in range(len(self.textures)):
-            if self.textures[i].layer == layer:
-                self.textures[i] = TextureLayer(layer, levels^, rev)
+            if self.textures[i].layer == t.layer:
+                self.textures[i] = t^
                 return
-        self.textures.append(TextureLayer(layer, levels^, rev))
+        self.textures.append(t^)
+
+    def texture_format(self, offers: TextureFormat) raises -> TextureFormat:
+        """What the renderer's texture array is made in on a device that samples `offers` compressed (`rgba8`: none)."""
+        var keep = offers != TextureFormat.rgba8 and len(self.textures) > 0
+        for t in self.textures:
+            keep = keep and Bool(t.packed) and t.packed.value().gives(offers)
+        if keep:
+            return offers
+        for t in self.textures:
+            if t.packed and not t.packed.value().converts():
+                raise Error("look: texture layer " + String(t.layer) + " holds " + t.packed.value().format.word()
+                            + " blocks, which this device or the other textures do not allow; a UASTC or ETC1S .ktx2 works everywhere")
+        return TextureFormat.rgba8
 
     def texture_layers(self) -> Int:
         """The layers the renderer needs: two of its own, or up to the highest one set."""
