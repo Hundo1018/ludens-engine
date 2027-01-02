@@ -76,8 +76,8 @@ struct PostFxFrame[F: PostEffect, SAMPLES: Int](Movable):
         self.renderer.push(DrawItem(0, _v(-1.5, 1.0, 0), 0.0, 0.0, 0.0, 1.0, _v(1.2, 2.0, 1.2), _v(0.85, 0.3, 0.25), self.renderer.cube, -1, MAT_COLOR))
         self.renderer.push(DrawItem(1, _v(1.4, 0.7, 0.5), 0.0, 0.0, 0.0, 1.0, _v(0.7, 0.7, 0.7), _v(1.0, 0.95, 0.8), self.renderer.sphere, -1, MAT_COLOR))
         self.renderer.push(DrawItem(1, _v(0, 3, 9), 0.0, 0.0, 0.0, 1.0, _v(190, 190, 190), _v(1, 1, 1), self.renderer.sphere, -1, MAT_SKY))
-        self.renderer.draw(device, self.target.handle().raw, POST_FX_W, POST_FX_H, self.hud)
-        self.req = self.capture.capture(device, self.target.handle().raw)
+        self.renderer.draw(device, self.target.handle(), POST_FX_W, POST_FX_H, self.hud)
+        self.req = self.capture.capture(device, self.target.handle())
 
     def poll(mut self) raises -> UInt64:
         """Address of the mapped pixels once the read-back finished, else 0."""

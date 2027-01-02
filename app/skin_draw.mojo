@@ -171,7 +171,7 @@ def _build_skin_pipeline(
     vb.unsafe_offset(4)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(8), UInt(1), aj)
     vb.unsafe_offset(5)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(16), UInt(1), aw)
     var vertex_state = WGPUVertexState(
-        None, shader.handle().raw, str_to_sv(vs_name),
+        None, shader.handle(), str_to_sv(vs_name),
         UInt(0), None,
         UInt(6), vb,
     )
@@ -179,7 +179,7 @@ def _build_skin_pipeline(
     target_p.unsafe_offset(0)[] = WGPUColorTargetState(None, color_format, None, UInt64(0xF))
     var fragment_p = raw_alloc[WGPUFragmentState](1)
     fragment_p.unsafe_offset(0)[] = WGPUFragmentState(
-        None, shader.handle().raw, str_to_sv(fs_name),
+        None, shader.handle(), str_to_sv(fs_name),
         UInt(0), None,
         UInt(1), target_p,
     )
@@ -192,7 +192,7 @@ def _build_skin_pipeline(
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
     var desc = WGPURenderPipelineDescriptor(
-        None, str_to_sv(label_name), layout.handle().raw,
+        None, str_to_sv(label_name), layout.handle(),
         vertex_state, primitive, dp, multisample, fragment_p,
     )
     var result = device.create_render_pipeline(desc^)
@@ -361,23 +361,23 @@ struct SkinnedPassOf[B: SkinBlend, *Ms: Material](RenderPass):
             label="skin_instances",
         )
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, res.camera.handle().raw, 0, UInt64(64), None, None),
+            WGPUBindGroupEntry(None, 0, res.camera.handle(), 0, UInt64(64), None, None),
             WGPUBindGroupEntry(
-                None, 1, self.palette.handle().raw, 0, UInt64(caps.palette_matrices * 64), None, None,
+                None, 1, self.palette.handle(), 0, UInt64(caps.palette_matrices * 64), None, None,
             ),
-            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, textures.view.handle().raw),
-            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), textures.main_sampler.handle().raw, None),
-            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, res.shadow_view.handle().raw),
-            WGPUBindGroupEntry(None, 5, None, 0, UInt64(0), res.shadow_sampler.handle().raw, None),
-            WGPUBindGroupEntry(None, 6, res.shadow_ubo.handle().raw, 0, UInt64(SHADOW_UBO_BYTES), None, None),
-            WGPUBindGroupEntry(None, 7, res.lights.handle().raw, 0, UInt64(LIGHTS_BYTES), None, None),
-            WGPUBindGroupEntry(None, 8, None, 0, UInt64(0), None, res.atlas_view.handle().raw),
-            WGPUBindGroupEntry(None, 9, None, 0, UInt64(0), None, res.env_view.handle().raw),
-            WGPUBindGroupEntry(None, 10, res.probes.handle().raw, 0, UInt64(PROBE_BYTES), None, None),
-            WGPUBindGroupEntry(None, 11, None, 0, UInt64(0), None, res.ies_view.handle().raw),
-            WGPUBindGroupEntry(None, 12, None, 0, UInt64(0), None, res.cookie_view.handle().raw),
-            WGPUBindGroupEntry(None, 13, None, 0, UInt64(0), res.light_sampler.handle().raw, None),
-            WGPUBindGroupEntry(None, 14, None, 0, UInt64(0), None, res.screen_mask_view.handle().raw),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, textures.view.handle()),
+            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), textures.main_sampler.handle(), None),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, res.shadow_view.handle()),
+            WGPUBindGroupEntry(None, 5, None, 0, UInt64(0), res.shadow_sampler.handle(), None),
+            WGPUBindGroupEntry(None, 6, res.shadow_ubo.handle(), 0, UInt64(SHADOW_UBO_BYTES), None, None),
+            WGPUBindGroupEntry(None, 7, res.lights.handle(), 0, UInt64(LIGHTS_BYTES), None, None),
+            WGPUBindGroupEntry(None, 8, None, 0, UInt64(0), None, res.atlas_view.handle()),
+            WGPUBindGroupEntry(None, 9, None, 0, UInt64(0), None, res.env_view.handle()),
+            WGPUBindGroupEntry(None, 10, res.probes.handle(), 0, UInt64(PROBE_BYTES), None, None),
+            WGPUBindGroupEntry(None, 11, None, 0, UInt64(0), None, res.ies_view.handle()),
+            WGPUBindGroupEntry(None, 12, None, 0, UInt64(0), None, res.cookie_view.handle()),
+            WGPUBindGroupEntry(None, 13, None, 0, UInt64(0), res.light_sampler.handle(), None),
+            WGPUBindGroupEntry(None, 14, None, 0, UInt64(0), None, res.screen_mask_view.handle()),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "skin_group")
         self.bgl = bgl^
@@ -392,13 +392,13 @@ struct SkinnedPassOf[B: SkinBlend, *Ms: Material](RenderPass):
             return
         for k in range(len(self.entries)):
             if self.entries[k].binding == 4:
-                self.entries[k].texture_view = res.shadow_view.handle().raw
+                self.entries[k].texture_view = res.shadow_view.handle()
             elif self.entries[k].binding == 8:
-                self.entries[k].texture_view = res.atlas_view.handle().raw
+                self.entries[k].texture_view = res.atlas_view.handle()
             elif self.entries[k].binding == 14:
-                self.entries[k].texture_view = res.screen_mask_view.handle().raw
+                self.entries[k].texture_view = res.screen_mask_view.handle()
             elif self.entries[k].binding == 9:
-                self.entries[k].texture_view = res.env_view.handle().raw
+                self.entries[k].texture_view = res.env_view.handle()
         self.group = device.create_bind_group(self.bgl, self.entries, "skin_group")
         self.gen = res.gen
 

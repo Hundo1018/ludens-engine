@@ -116,7 +116,7 @@ def _storage(binding: UInt32, readonly: Bool) -> WGPUBindGroupLayoutEntry:
 
 
 def _entry(binding: UInt32, buffer: Buffer, bytes: UInt64) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(None, binding, buffer.handle().raw, UInt64(0), bytes, None, None)
+    return WGPUBindGroupEntry(None, binding, buffer.handle(), UInt64(0), bytes, None, None)
 
 
 def flatten_bvh(bvh: BVH[3]) raises -> List[Float32]:

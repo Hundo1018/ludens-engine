@@ -114,8 +114,8 @@ def game_post(mut s: Suite, device: Device, format: UInt32, target: Texture, hud
     g.post_user = game_user
     g.begin(view.copy())
     scene(g)
-    g.draw(device, target.handle().raw, W, H, hud)
-    var paused = read(device, cap, target.handle().raw)  # what the game shows when paused at this view
+    g.draw(device, target.handle(), W, H, hud)
+    var paused = read(device, cap, target.handle())  # what the game shows when paused at this view
     var tinted = diff(base, paused)
     print("the game's tint stage changes", tinted, "of", Int(W) * Int(H), "pixels against no stage")
     s.check(tinted > 100000, "the game's stage shows: " + String(tinted) + " pixels differ from the frame without it")
@@ -125,8 +125,8 @@ def game_post(mut s: Suite, device: Device, format: UInt32, target: Texture, hud
     apply_photo(r, photo, game_user)
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var same = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var same = read(device, cap, target.handle())
     print("photo at its defaults with the game's stage: pixels that differ from the paused frame:", diff(paused, same))
     s.eqi(diff(paused, same), 0, "photo at its defaults = the paused frame, the game's stage included")
 
@@ -134,8 +134,8 @@ def game_post(mut s: Suite, device: Device, format: UInt32, target: Texture, hud
     apply_photo(r, photo, game_user)
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var full = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var full = read(device, cap, target.handle())
     var green = 0
     var rb_off = 0
     for i in range(0, len(full), 4):
@@ -150,15 +150,15 @@ def game_post(mut s: Suite, device: Device, format: UInt32, target: Texture, hud
     apply_photo(r, photo, game_user)
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    s.eqi(diff(paused, read(device, cap, target.handle().raw)), 0, "NaN gives the number back to the game: the paused frame again")
+    r.draw(device, target.handle(), W, H, hud)
+    s.eqi(diff(paused, read(device, cap, target.handle())), 0, "NaN gives the number back to the game: the paused frame again")
 
     _ = photo.set_exposure(1.0)
     apply_photo(r, photo, game_user)
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var bright = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var bright = read(device, cap, target.handle())
     var checked = 0
     var worst = 0
     for i in range(0, len(base), 4):
@@ -188,12 +188,12 @@ def game_post(mut s: Suite, device: Device, format: UInt32, target: Texture, hud
     apply_photo(b, fresh)
     a.begin(view.copy())
     scene(a)
-    a.draw(device, target.handle().raw, W, H, hud)
-    var fa = read(device, cap, target.handle().raw)
+    a.draw(device, target.handle(), W, H, hud)
+    var fa = read(device, cap, target.handle())
     b.begin(view.copy())
     scene(b)
-    b.draw(device, target.handle().raw, W, H, hud)
-    var fb = read(device, cap, target.handle().raw)
+    b.draw(device, target.handle(), W, H, hud)
+    var fb = read(device, cap, target.handle())
     s.eqi(diff(fa, fb), 0, "PhotoOf[NoPost] draws what PhotoPost draws")
     s.eqi(b.tex_bytes, a.tex_bytes, "PhotoOf[NoPost] holds no texture more than PhotoPost: " + String(b.tex_bytes))
     s.check(r.tex_bytes > a.tex_bytes, "with the game's stage the photo renderer holds one target more")
@@ -216,8 +216,8 @@ def main() raises:
     var plain = SceneRendererOf[DefaultPasses](device, format, view)
     plain.begin(view.copy())
     scene(plain)
-    plain.draw(device, target.handle().raw, W, H, hud)
-    var base = read(device, cap, target.handle().raw)
+    plain.draw(device, target.handle(), W, H, hud)
+    var base = read(device, cap, target.handle())
 
     var r = SceneRendererOf[DefaultPasses, PhotoPost](device, format, view)
     r.lens_sensor = 0.15  # a large sensor, so the blur discs are many pixels at this size (as in tests/lens_native.mojo)
@@ -225,8 +225,8 @@ def main() raises:
     apply_photo(r, photo)
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var neutral = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var neutral = read(device, cap, target.handle())
     print("photo pipeline at its defaults (pinhole, bloom 0, 0 EV): pixels that differ from the plain pipeline:", diff(base, neutral))
     s.eqi(diff(base, neutral), 0, "at its defaults the photo pipeline gives the plain frame back")
 
@@ -234,8 +234,8 @@ def main() raises:
     apply_photo(r, photo)
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var bright = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var bright = read(device, cap, target.handle())
     var checked = 0
     var worst = 0
     for i in range(0, len(base), 4):
@@ -253,8 +253,8 @@ def main() raises:
     apply_photo(r, photo)
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var dof = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var dof = read(device, cap, target.handle())
     var row = Int(H) // 2
     var col = column_of(view, _v(-2.1, 0, -3.0))  # the near box's left edge
     var w0 = edge_width(base, col - 30, col + 30, row)
@@ -268,8 +268,8 @@ def main() raises:
     r.bloom_threshold = 0.5
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var bloomed = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var bloomed = read(device, cap, target.handle())
     print("bloom 1.0 at threshold 0.5: frame sum", total(bloomed), "against", total(base))
     s.check(total(bloomed) > total(base) * 1.01, "bloom brightens the frame")
     _ = photo.set_bloom(0.0)

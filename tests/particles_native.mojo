@@ -123,7 +123,7 @@ def scene(mut r: SceneRendererOf[Passes]) raises:
 
 
 def read_back(device: Device, mut cap: FrameCapture, target: Texture) raises -> List[UInt8]:
-    var req = cap.capture(device, target.handle().raw)
+    var req = cap.capture(device, target.handle())
     req.wait()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
@@ -141,7 +141,7 @@ def frame(device: Device, mut cap: FrameCapture, target: Texture, hud: Hud, scen
     for _ in range(steps):
         r.passes.second.advance(1.0 / 60.0, view())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     return read_back(device, cap, target)
 
 
@@ -284,7 +284,7 @@ def main() raises:
         for _ in range(5):
             scene(r)
             var t0 = perf_counter_ns()
-            r.draw(device, target.handle().raw, W, H, hud)
+            r.draw(device, target.handle(), W, H, hud)
             _ = read_back(device, cap, target)
             times.append(Float64(perf_counter_ns() - t0) / 1e6)
         var t_pack = List[Float64]()

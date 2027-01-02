@@ -145,7 +145,7 @@ struct WirePassOf[K: WireKind](RenderPass):
             UInt64((5 + 4 * caps.primitive_instances) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="wire",
         )
         var bg: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.group = device.create_bind_group(bgl, bg, "wire_group")
         self.staging = List[Float32]()

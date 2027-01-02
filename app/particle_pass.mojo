@@ -156,9 +156,9 @@ struct ParticlePass(RenderPass):
             UInt64((5 + 3 * PARTICLE_RECORDS) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="particles",
         )
         var bg: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
-            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, textures.view.handle().raw),
-            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), textures.main_sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, textures.view.handle()),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), textures.main_sampler.handle(), None),
         ]
         self.group = device.create_bind_group(bgl, bg, "particles_group")
         self.system = ParticleSystem(PARTICLE_CAP)

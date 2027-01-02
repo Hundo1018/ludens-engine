@@ -263,12 +263,12 @@ struct Clouds(PostEffect):
         return Self(device, color_format)
 
     def bind(mut self, device: Device, color_format: UInt32, width: UInt32, height: UInt32, inp: PostInputs) raises:
-        var lights = inp.lights if inp.lights.raw else self.spare_lights.handle()
+        var lights = inp.lights if inp.lights else self.spare_lights.handle()
         var g: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(FRAME_BYTES), None, None),
-            WGPUBindGroupEntry(None, 1, lights.raw, 0, UInt64(LIGHTS_BYTES), None, None),
-            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, inp.src.handle().raw),
-            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, inp.depth.handle().raw),
+            WGPUBindGroupEntry(None, 0, self.ubo.handle(), 0, UInt64(FRAME_BYTES), None, None),
+            WGPUBindGroupEntry(None, 1, lights, 0, UInt64(LIGHTS_BYTES), None, None),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), None, inp.src.handle()),
+            WGPUBindGroupEntry(None, 3, None, 0, UInt64(0), None, inp.depth.handle()),
         ]
         self.group = device.create_bind_group(self.layout, g, "clouds")
 

@@ -252,11 +252,11 @@ def _store_entry(binding: UInt32) -> WGPUBindGroupLayoutEntry:
 
 
 def _buf(binding: UInt32, h: BufferHandle, size: Int) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(None, binding, h.raw, 0, UInt64(size), None, None)
+    return WGPUBindGroupEntry(None, binding, h, 0, UInt64(size), None, None)
 
 
 def _view(binding: UInt32, v: TextureView) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, v.handle().raw)
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, v.handle())
 
 
 def volume_bytes() raises -> Int:
@@ -364,8 +364,8 @@ struct VolumetricFog(PostEffect):
         return volume_bytes()
 
     def bind(mut self, device: Device, color_format: UInt32, width: UInt32, height: UInt32, inp: PostInputs) raises:
-        var lights = inp.lights if inp.lights.raw else self.spare_lights.handle()
-        var shadow = inp.shadow_ubo if inp.shadow_ubo.raw else self.spare_shadow.handle()
+        var lights = inp.lights if inp.lights else self.spare_lights.handle()
+        var shadow = inp.shadow_ubo if inp.shadow_ubo else self.spare_shadow.handle()
         var g1: List[WGPUBindGroupEntry] = [
             _buf(UInt32(0), self.ubo.handle(), FRAME_BYTES),
             _buf(UInt32(1), lights, LIGHTS_BYTES),
@@ -373,7 +373,7 @@ struct VolumetricFog(PostEffect):
             _view(UInt32(3), inp.shadow),
             _view(UInt32(4), self.cells_view),
             _view(UInt32(5), inp.atlas),
-            WGPUBindGroupEntry(None, 6, None, 0, UInt64(0), self.cmp_sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 6, None, 0, UInt64(0), self.cmp_sampler.handle(), None),
         ]
         self.inject_group = device.create_bind_group(self.inject_layout, g1, "vol_inject")
         var g2: List[WGPUBindGroupEntry] = [
@@ -387,7 +387,7 @@ struct VolumetricFog(PostEffect):
             _view(UInt32(1), inp.src),
             _view(UInt32(2), inp.depth),
             _view(UInt32(3), self.sums_view),
-            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), self.sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), self.sampler.handle(), None),
         ]
         self.composite_group = device.create_bind_group(self.composite_layout, g3, "vol_composite")
 

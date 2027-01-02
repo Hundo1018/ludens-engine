@@ -123,8 +123,8 @@ def main() raises:
     var plain = SceneRendererOf[DefaultPasses](device, format, view)
     plain.begin(view.copy())
     scene(plain)
-    plain.draw(device, target.handle().raw, W, H, hud)
-    var sharp = read(device, cap, target.handle().raw)
+    plain.draw(device, target.handle(), W, H, hud)
+    var sharp = read(device, cap, target.handle())
     var r = SceneRendererOf[DefaultPasses, Stage[DepthOfField]](device, format, view)
     r.lens_sensor = sensor
     r.lens_focus = 8.0
@@ -132,15 +132,15 @@ def main() raises:
     r.lens_fstop = 0.0
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var pin = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var pin = read(device, cap, target.handle())
     print("pinhole: pixels that differ from the frame without the stage:", diff(sharp, pin))
     s.eqi(diff(sharp, pin), 0, "a pinhole lens gives the frame back, pixel for pixel")
     r.lens_fstop = fstop
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var dof = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var dof = read(device, cap, target.handle())
     var row = Int(H) // 2
     # each box's left edge: front face x = centre - half width, z = centre + half depth
     var edges = [(_v(-2.1, 0, -3.0), 3.0), (_v(-0.2, 0, -8.0), 8.0), (_v(9.0, 0, -25.0), 25.0)]
@@ -159,8 +159,8 @@ def main() raises:
     r.lens_fstop = fstop * 2.0
     r.begin(view.copy())
     scene(r)
-    r.draw(device, target.handle().raw, W, H, hud)
-    var dof2 = read(device, cap, target.handle().raw)
+    r.draw(device, target.handle(), W, H, hud)
+    var dof2 = read(device, cap, target.handle())
     var col0 = column_of(view, edges[0][0])
     var wa = edge_width(dof, col0 - 30, col0 + 30, row)
     var wb = edge_width(dof2, col0 - 30, col0 + 30, row)
@@ -174,11 +174,11 @@ def main() raises:
     # frame 1 from the turned camera, frame 2 from `view`: the picture moved by tan(0.05) * sx * W / 2 at the centre
     m.begin(turned.copy())
     scene(m)
-    m.draw(device, target.handle().raw, W, H, hud)
+    m.draw(device, target.handle(), W, H, hud)
     m.begin(view.copy())
     scene(m)
-    m.draw(device, target.handle().raw, W, H, hud)
-    var blurred = read(device, cap, target.handle().raw)
+    m.draw(device, target.handle(), W, H, hud)
+    var blurred = read(device, cap, target.handle())
     var colm = column_of(view, edges[1][0])
     var moved = abs(column_of(turned, edges[1][0]) - colm)
     var wv = edge_width(blurred, colm - 40, colm + 40, row)
@@ -192,18 +192,18 @@ def main() raises:
     # a third frame from the same camera: nothing moved
     m.begin(view.copy())
     scene(m)
-    m.draw(device, target.handle().raw, W, H, hud)
-    var still = read(device, cap, target.handle().raw)
+    m.draw(device, target.handle(), W, H, hud)
+    var still = read(device, cap, target.handle())
     print("camera still: pixels that differ from the frame without the stage:", diff(sharp, still))
     s.eqi(diff(sharp, still), 0, "with the camera still the frame is unchanged")
     m.shutter = 0.5
     m.begin(turned.copy())
     scene(m)
-    m.draw(device, target.handle().raw, W, H, hud)
+    m.draw(device, target.handle(), W, H, hud)
     m.begin(view.copy())
     scene(m)
-    m.draw(device, target.handle().raw, W, H, hud)
-    var half = read(device, cap, target.handle().raw)
+    m.draw(device, target.handle(), W, H, hud)
+    var half = read(device, cap, target.handle())
     var wv2 = edge_width(half, colm - 40, colm + 40, row)
     print("shutter 0.5: the vertical edge is", wv2, "px wide")
     s.check(Float64(wv2) > 0.35 * Float64(wv) and Float64(wv2) < 0.7 * Float64(wv), "half the shutter: about half the smear")
@@ -211,8 +211,8 @@ def main() raises:
     var both = SceneRendererOf[DefaultPasses, ThenPost[Stage[MotionBlur], Stage[DepthOfField]]](device, format, view)
     both.begin(view.copy())
     scene(both)
-    both.draw(device, target.handle().raw, W, H, hud)
-    var last = read(device, cap, target.handle().raw)
+    both.draw(device, target.handle(), W, H, hud)
+    var last = read(device, cap, target.handle())
     s.eqi(diff(sharp, last), 0, "both stages, pinhole and closed shutter: the frame unchanged")
     s.check(target.handle().raw == target.handle().raw, "the target is alive until here")  # its last use: not before the read
     s.finish()

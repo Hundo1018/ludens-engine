@@ -1618,7 +1618,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                     WGPUTextureUsage.RENDER_ATTACHMENT | WGPUTextureUsage.COPY_SRC,
                     label="capture_target",
                 )
-            var target = self.capture_target.value().handle().raw
+            var target = self.capture_target.value().handle()
             self._draw_scene(target, format)
             self.capture_req = self.capture.value().capture(self.boot.device(), target)
             self.want_capture = False
@@ -1680,7 +1680,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             return 1
         if not self.configured:
             self.surface.configure(
-                self.boot.adapter().handle(), self.boot.device().handle().raw,
+                self.boot.adapter().handle(), self.boot.device().handle(),
                 self.width, self.height,
             )
             self.configured = True

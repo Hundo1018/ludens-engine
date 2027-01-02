@@ -40,12 +40,12 @@ def sampler_entry(binding: UInt32, visibility: UInt64) -> WGPUBindGroupLayoutEnt
 
 
 def buffer_bind(binding: UInt32, buffer: Buffer) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(None, binding, buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None)
+    return WGPUBindGroupEntry(None, binding, buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None)
 
 
 def view_bind(binding: UInt32, view: TextureView) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, view.handle().raw)
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, view.handle())
 
 
 def sampler_bind(binding: UInt32, sampler: Sampler) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), sampler.handle().raw, None)
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), sampler.handle(), None)
