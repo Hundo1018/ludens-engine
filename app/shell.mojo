@@ -3,7 +3,6 @@
 The real shell (window, input, net_*) lands around this; the gate stays the same: build this
 entry with `--target native` and `--target wasm64` from wasm.toml and compare the results."""
 from std.ffi import external_call
-from diag.bytes import FNV_OFFSET, fold
 
 
 # One source, both targets: wasm64 gets these from ludens-wasm-rt's runtime, native links
@@ -19,11 +18,11 @@ def _cos(x: Float32) -> Float32:
 @export
 def shell_step(ticks: Int32) abi("C") -> UInt64:
     """FNV-1a over the bit patterns of a sin/cos orbit: any libm or float difference changes it."""
-    var h = FNV_OFFSET
+    var h = UInt64(0xCBF29CE484222325)
     var x = Float32(0.25)
     for i in range(Int(ticks)):
         x = _sin(x) * Float32(1.5) + _cos(x + Float32(i)) * Float32(0.5)
-        h = fold(h, UInt64(x.to_bits()))
+        h = (h ^ UInt64(x.to_bits())) * UInt64(0x100000001B3)
     return h
 
 

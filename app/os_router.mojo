@@ -22,7 +22,6 @@ its owner asks. A packet larger than `cap` given to `OsRouter(cap)` (default 4 M
 
 An `OsRouter` is a handle: a copy shares the queues, so the app gives the same router to every consumer."""
 from std.memory import Layout, alloc
-from diag.bytes import peek
 from os import os_poll
 from platform.device import Device, DEV_KIND_COUNT, DEV_KIND_FIRST, KIND_DEV_PERMISSION
 from platform.packets import (
@@ -35,6 +34,7 @@ from platform.packets import (
     PACKET_HEADER,
     PacketQueue,
 )
+from platform.save_meta import get_uint
 
 comptime PROFILE_READ_ID: Int32 = 117  # the request id the input profile read is made with (app/profile.mojo)
 comptime TELEMETRY_READ_FIRST = 118  # game/telemetry_host.mojo CONSENT_READ_ID; CRASH_READ_ID is 119
@@ -110,7 +110,7 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
                 self._p[].foreign += 1
                 continue
             var kind = Int(self._p[].rx[0])
-            var id = Int(peek[DType.uint32](self._p[].rx, 1).value())
+            var id = Int(get_uint(self._p[].rx, 1, 4))
             var bytes = List[UInt8](length=n, fill=0)
             for i in range(n):
                 bytes[i] = self._p[].rx[i]
