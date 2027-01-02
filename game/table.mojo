@@ -652,13 +652,13 @@ struct Table(Copyable, Movable):
 
 
 def _list_order(idx: List[String], nums: List[Float64]) -> List[Int]:
-    """Positions of the list elements sorted by the numeric value of their index (insertion sort: lists are short)."""
-    var order = List[Int]()
-    for i in range(len(idx)):
-        var at = len(order)
-        while at > 0 and nums[order[at - 1]] > nums[i]:
-            at -= 1
-        order.insert(at, i)
+    """Positions of the list elements sorted by the numeric value of their index."""
+    var order = [i for i in range(len(idx))]
+
+    def before(a: Int, b: Int) {imm} -> Bool:
+        return nums[a] < nums[b]
+
+    sort[stable=True](order, before)
     return order^
 
 

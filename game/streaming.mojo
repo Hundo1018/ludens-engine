@@ -137,43 +137,13 @@ def _key(visible: Bool, level: StreamLevel, distance: Int) -> Int:
     return (0 if level == .low else 2) * (1 << 50) + (0 if visible else 1) * (1 << 49) + max(0, distance)
 
 
-def _before(keys: List[Int], a: Int, b: Int) -> Bool:
-    return keys[a] < keys[b] or (keys[a] == keys[b] and a < b)
-
-
 def _sort_by_key(mut idx: List[Int], keys: List[Int]):
-    """Sort `idx` by (keys[i], i): a bottom-up merge sort, the same order everywhere, O(n log n)."""
-    var n = len(idx)
-    var tmp = List[Int](length=n, fill=0)
-    var width = 1
-    while width < n:
-        var lo = 0
-        while lo < n:
-            var mid = min(lo + width, n)
-            var hi = min(lo + 2 * width, n)
-            var i = lo
-            var j = mid
-            var k = lo
-            while i < mid and j < hi:
-                if _before(keys, idx[j], idx[i]):
-                    tmp[k] = idx[j]
-                    j += 1
-                else:
-                    tmp[k] = idx[i]
-                    i += 1
-                k += 1
-            while i < mid:
-                tmp[k] = idx[i]
-                i += 1
-                k += 1
-            while j < hi:
-                tmp[k] = idx[j]
-                j += 1
-                k += 1
-            lo = hi
-        for x in range(n):
-            idx[x] = tmp[x]
-        width *= 2
+    """Sort `idx` by (keys[i], i)."""
+
+    def before(a: Int, b: Int) {imm} -> Bool:
+        return keys[a] < keys[b] or (keys[a] == keys[b] and a < b)
+
+    sort(idx, before)
 
 
 struct StreamSet(Movable):

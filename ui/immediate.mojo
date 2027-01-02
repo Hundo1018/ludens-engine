@@ -131,8 +131,7 @@ def _color_from_hex(t: String) raises -> Color:
 def _hex2(v: Float32) -> String:
     var n = Int(v * 255 + 0.5)
     n = 0 if n < 0 else (255 if n > 255 else n)
-    var d = String("0123456789abcdef")
-    return String(d[byte = n // 16 : n // 16 + 1]) + String(d[byte = n % 16 : n % 16 + 1])
+    return hex(n, prefix="").ascii_rjust(2, "0")
 
 
 def _color_to_hex(c: Color) -> String:

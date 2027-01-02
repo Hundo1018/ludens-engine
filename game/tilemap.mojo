@@ -500,6 +500,19 @@ def push_tiles(
             )
 
 
+@fieldwise_init
+struct _DrawnLayer(Copyable, ImplicitlyCopyable, Movable):
+    """A visible tile layer in draw order: `key` is its draw layer, then its order in it."""
+
+    var key: Int
+    var map: Int
+    var layer: Int
+
+
+def _under(a: _DrawnLayer, b: _DrawnLayer) -> Bool:
+    return a.key < b.key
+
+
 def build_scene(
     mut batch: SpriteBatch, sprites: List[Sprite], maps: List[TileMap], layers: DrawLayers, atlases: List[SpriteAtlas],
     cam_x: Float64, cam_y: Float64, ppu: Float64, snap_pixels: Bool = False, half_w: Float64 = 0.0, half_h: Float64 = 0.0,
@@ -512,36 +525,23 @@ def build_scene(
     batch.order = draw_order(sprites, layers, batch.order)
     var cx = snap(cam_x, ppu) if snap_pixels else cam_x
     var cy = snap(cam_y, ppu) if snap_pixels else cam_y
-    # the visible tile layers as (key, map, layer), sorted by key with an insertion sort (a handful of layers)
-    var tkey = List[Int]()
-    var tmap = List[Int]()
-    var tlay = List[Int]()
+    # the visible tile layers, by key; layers with the same key keep the order of the maps
+    var tiles = List[_DrawnLayer]()
     for m in range(len(maps)):
         for li in range(len(maps[m].layers)):
             ref l = maps[m].layers[li]
             if not l.visible or l.layer < 0 or l.layer >= layers.count() or not layers.visible[l.layer]:
                 continue
-            var key = l.layer * 4294967296 + (l.order + 2147483648)
-            var at = len(tkey)
-            tkey.append(key)
-            tmap.append(m)
-            tlay.append(li)
-            while at > 0 and tkey[at - 1] > key:
-                tkey[at] = tkey[at - 1]
-                tmap[at] = tmap[at - 1]
-                tlay[at] = tlay[at - 1]
-                tkey[at - 1] = key
-                tmap[at - 1] = m
-                tlay[at - 1] = li
-                at -= 1
+            tiles.append(_DrawnLayer(l.layer * 4294967296 + (l.order + 2147483648), m, li))
+    sort[stable=True](tiles, _under)
     var t = 0
     for k in range(len(batch.order)):
         ref s = sprites[batch.order[k]]
         var skey = s.layer * 4294967296 + (s.order + 2147483648)
-        while t < len(tkey) and tkey[t] <= skey:
-            push_tiles(batch, maps[tmap[t]], tlay[t], layers, atlases, cx, cy, ppu, snap_pixels, half_w, half_h)
+        while t < len(tiles) and tiles[t].key <= skey:
+            push_tiles(batch, maps[tiles[t].map], tiles[t].layer, layers, atlases, cx, cy, ppu, snap_pixels, half_w, half_h)
             t += 1
         batch.push_sprite(s, layers, atlases, cx, cy, ppu, snap_pixels, meshes)
-    while t < len(tkey):
-        push_tiles(batch, maps[tmap[t]], tlay[t], layers, atlases, cx, cy, ppu, snap_pixels, half_w, half_h)
+    while t < len(tiles):
+        push_tiles(batch, maps[tiles[t].map], tiles[t].layer, layers, atlases, cx, cy, ppu, snap_pixels, half_w, half_h)
         t += 1

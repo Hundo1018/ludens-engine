@@ -220,13 +220,7 @@ struct TapCalibration(Copyable, Movable):
         if n < 5:
             return 0
         var d = self.diffs.copy()
-        for i in range(1, n):  # insertion sort: a few dozen taps
-            var v = d[i]
-            var j = i - 1
-            while j >= 0 and d[j] > v:
-                d[j + 1] = d[j]
-                j -= 1
-            d[j + 1] = v
+        sort(d)
         var cut = n // 5
         var total = 0.0
         for i in range(cut, n - cut):
@@ -289,13 +283,11 @@ struct Chart(Copyable, Movable):
                 raise Error("chart line " + String(n) + ": " + String(e))
         if not header:
             raise Error("chart: empty")
-        for i in range(1, len(c.notes)):  # stable insertion sort by time
-            var v = c.notes[i]
-            var j = i - 1
-            while j >= 0 and c.notes[j].ms > v.ms:
-                c.notes[j + 1] = c.notes[j]
-                j -= 1
-            c.notes[j + 1] = v
+
+        def earlier(a: ChartNote, b: ChartNote) -> Bool:
+            return a.ms < b.ms
+
+        sort[stable=True](c.notes, earlier)
         return c^
 
     @staticmethod

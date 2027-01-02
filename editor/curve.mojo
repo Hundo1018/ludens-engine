@@ -29,11 +29,6 @@ struct CurveStep(Copyable, Movable):
     var key: Int
 
 
-def _bits_f32(u: UInt32) -> Float32:
-    var x = u
-    return Pointer(to=x).unsafe_bitcast[Float32]()[]
-
-
 def _put(mut out: List[UInt8], v: UInt64, n: Int):
     for k in range(n):
         out.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
@@ -78,7 +73,7 @@ def curve_from_bytes(data: List[UInt8]) raises -> List[Vec3]:
     for i in range(n):
         var comps = List[Real]()
         for c in range(3):
-            comps.append(Real(_bits_f32(UInt32(_get(data, 8 + 12 * i + 4 * c, 4)))))
+            comps.append(Real(Float32(from_bits=UInt32(_get(data, 8 + 12 * i + 4 * c, 4)))))
         out.append(Vec3(comps[0], comps[1], comps[2], 0))
     return out^
 
