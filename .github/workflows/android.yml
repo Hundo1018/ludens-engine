@@ -173,6 +173,7 @@ jobs:
             build/android/logcat_release.txt
             build/android/report.json
             build/android/play_policy.json
+            build/android/no_focus_*
           if-no-files-found: ignore
 
   apk-telemetry:
@@ -241,6 +242,7 @@ jobs:
             build/android/report_telemetry.json
             build/android/report_anr*.json
             build/android/anr_fail_*
+            build/android/no_focus_*
           if-no-files-found: ignore
 
   apk-editor:
@@ -298,4 +300,5 @@ jobs:
             build/android/touch.png
             build/android/logcat_touch.txt
             build/w2c/touch/report.json
+            build/android/no_focus_*
           if-no-files-found: ignore
