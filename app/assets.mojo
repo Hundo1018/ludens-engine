@@ -10,6 +10,7 @@ Blob kinds (scripts/assets/convert_glb.py): 1 positions f32x3, 2 normals f32x3, 
 6 indices u32, 7 inverse bind f32x16 (column-major), 8 rest f32x10 (T3 R4 S3, quaternion x y z w), 9 parents i32,
 10 root transform f32x16 (column-major), 100 + k clip k (f32x10 per joint per frame)."""
 from std.math import sqrt
+from diag.bytes import take
 from geometry.mat import Mat4
 from geometry.quat import Quat
 from geometry.vec import Real
@@ -40,9 +41,8 @@ struct Character(Copyable, Movable):
 
 
 def _u32(b: List[UInt8], off: Int) raises -> UInt32:
-    if off + 4 > len(b):
-        raise Error("asset: read past the end")
-    return UInt32(b[off]) | (UInt32(b[off + 1]) << 8) | (UInt32(b[off + 2]) << 16) | (UInt32(b[off + 3]) << 24)
+    var at = off
+    return take[DType.uint32](b, at, "asset: read past the end")
 
 
 def _floats(b: List[UInt8], off: Int, n: Int) raises -> List[Float32]:

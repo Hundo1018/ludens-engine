@@ -20,6 +20,7 @@ covers the values and the log, so a run whose choices differ does not hash the s
 
 Standard library and game/table.mojo."""
 from std.math import sqrt
+from diag.bytes import FNV_OFFSET
 from geometry.trig import cos
 from game.narrative_cond import fnv, fnv_str, get_int, get_str, put_int, put_str
 from game.table import Table
@@ -239,7 +240,7 @@ struct Difficulty(Movable):
                     self.set_profile(log[i].profile, tick)
 
     def hash(self) -> UInt64:
-        var h = fnv(UInt64(0xCBF29CE484222325), UInt64(self.profile))
+        var h = fnv(FNV_OFFSET, UInt64(self.profile))
         for v in self.current:
             h = fnv(h, UInt64(v))
         for v in self.overrides:

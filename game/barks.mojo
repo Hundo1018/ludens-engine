@@ -16,6 +16,7 @@ Everything is decided by the calls and the seed: the same seed and calls give th
 random state. `to_bytes` / `load` save the cooldowns, counts and random state.
 
 Standard library, game/narrative_cond.mojo, game/cue.mojo and ludens-core's `Flags`."""
+from diag.bytes import FNV_OFFSET
 from gameplay.flow import Flags
 from game.cue import SoundCue
 from game.narrative_cond import Cond, all_hold, fnv, get_int, put_int
@@ -215,7 +216,7 @@ struct BarkDirector(Movable):
         self.out = List[Bark]()
 
     def hash(self) -> UInt64:
-        var h = fnv(UInt64(0xCBF29CE484222325), self.rng)
+        var h = fnv(FNV_OFFSET, self.rng)
         h = fnv(h, UInt64(self.played))
         h = fnv(h, UInt64(self.blocked))
         for i in range(len(self.lines)):

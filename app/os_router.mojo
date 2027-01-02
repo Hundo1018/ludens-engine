@@ -22,6 +22,7 @@ its owner asks. A packet larger than `cap` given to `OsRouter(cap)` (default 4 M
 
 An `OsRouter` is a handle: a copy shares the queues, so the app gives the same router to every consumer."""
 from std.memory import Layout, alloc
+from diag.bytes import peek
 from os import os_poll
 from platform.device import Device, DEV_KIND_COUNT, DEV_KIND_FIRST, KIND_DEV_PERMISSION
 from platform.packets import (
@@ -109,7 +110,7 @@ struct OsRouter(Copyable, ImplicitlyCopyable, Movable):
                 self._p[].foreign += 1
                 continue
             var kind = Int(self._p[].rx[0])
-            var id = Int(self._p[].rx[1]) | (Int(self._p[].rx[2]) << 8) | (Int(self._p[].rx[3]) << 16) | (Int(self._p[].rx[4]) << 24)
+            var id = Int(peek[DType.uint32](self._p[].rx, 1).value())
             var bytes = List[UInt8](length=n, fill=0)
             for i in range(n):
                 bytes[i] = self._p[].rx[i]

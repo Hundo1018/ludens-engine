@@ -23,6 +23,7 @@ game/narrative_walk.mojo) satisfies, and `missing_sections` those whose section 
 
 Standard library, ludens-core's `scheduler/rng.mojo`, `gameplay/flow.mojo`, game/narrative_cond.mojo and
 game/narrative_walk.mojo."""
+from diag.bytes import FNV_OFFSET
 from gameplay.flow import FlagKind, Flags
 from scheduler.rng import SplitMix64
 from game.narrative_cond import (
@@ -167,7 +168,7 @@ struct StoryDirector(Movable):
         return self.storylets[id].name
 
     def hash(self) -> UInt64:
-        var h = fnv(UInt64(0xCBF29CE484222325), self.rng.state)
+        var h = fnv(FNV_OFFSET, self.rng.state)
         for s in self.storylets:
             h = fnv_str(h, s.name)
             h = fnv(h, UInt64(s.plays))

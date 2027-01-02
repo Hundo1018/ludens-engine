@@ -17,6 +17,7 @@ Each frame, before the UI:
     _ = ti.sync(ui.wants_text(), ui.text_input_rect())  # open, move or close the host's text input
 
 `sync` calls the imports only when something changed, so a frame with a steady caret makes no call."""
+from diag.bytes import peek
 from os import os_text_input_end, os_text_input_rect, os_text_input_start
 from os_router import OsRouter
 from ui.geom import Rect
@@ -66,7 +67,7 @@ struct OsTextInput(Movable):
                 self.preedit = String()
                 self.preedit_cursor = 0
             elif status == TEXT_COMPOSE and n >= _HEADER + 4:
-                self.preedit_cursor = Int(self._buf[6]) | (Int(self._buf[7]) << 8) | (Int(self._buf[8]) << 16) | (Int(self._buf[9]) << 24)
+                self.preedit_cursor = Int(peek[DType.uint32](self._buf, 6).value())
                 self.preedit = String(unsafe_from_utf8=Span(self._buf)[_HEADER + 4 : n])
             elif status == TEXT_CANCEL:
                 self.preedit = String()

@@ -41,6 +41,7 @@ drawn as lines, points and active voxels as dots. `ludens preview <asset>` write
 core's `preview` command)."""
 from std.collections import Dict
 from std.math import cos, isfinite, log, sin, sqrt
+from diag.bytes import put
 from editor.ext import Importer
 from editor.importer_settings import no_settings, parse_settings
 from geometry.abc_file import AbcKind, AbcArchive, abc_read
@@ -67,23 +68,11 @@ def _le(d: List[UInt8], at: Int, n: Int) raises -> UInt64:
 
 
 def _f32(d: List[UInt8], at: Int) raises -> Float32:
-    var u = UInt32(_le(d, at, 4))
-    return Pointer(to=u).unsafe_bitcast[Float32]()[]
+    return Float32(from_bits=UInt32(_le(d, at, 4)))
 
 
 def _f64(d: List[UInt8], at: Int) raises -> Float64:
-    var u = _le(d, at, 8)
-    return Pointer(to=u).unsafe_bitcast[Float64]()[]
-
-
-def _put_u32(mut b: List[UInt8], v: Int):
-    for k in range(4):
-        b.append(UInt8((v >> (8 * k)) & 0xFF))
-
-
-def _put_u64(mut b: List[UInt8], v: Int):
-    for k in range(8):
-        b.append(UInt8((v >> (8 * k)) & 0xFF))
+    return Float64(from_bits=_le(d, at, 8))
 
 
 def _text(d: List[UInt8], at: Int, n: Int) raises -> String:
@@ -380,14 +369,14 @@ def vdb_pick(d: List[UInt8], settings: String) raises -> List[UInt8]:
     var out = List[UInt8](capacity=vf.count_at + 64 + g.end_pos - g.grid_pos)
     for k in range(vf.count_at):
         out.append(d[k])
-    _put_u32(out, 1)
+    put(out, UInt32(1))
     var desc_end = g.grid_pos - 24
     for k in range(g.desc_at, desc_end):
         out.append(d[k])
     var shift = len(out) + 24 - g.grid_pos
-    _put_u64(out, g.grid_pos + shift)
-    _put_u64(out, g.block_pos + shift)
-    _put_u64(out, g.end_pos + shift)
+    put(out, g.grid_pos + shift)
+    put(out, g.block_pos + shift)
+    put(out, g.end_pos + shift)
     for k in range(g.grid_pos, g.end_pos):
         out.append(d[k])
     return out^

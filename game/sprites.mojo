@@ -30,6 +30,7 @@ Record layout, 4 x vec4<f32> per sprite:
     [3] quad centre minus pivot x, y (world, before rotation), rotation (radians, counter-clockwise), atlas slot
 """
 from std.math import floor
+from diag.bytes import FNV_OFFSET, fold
 
 from game.sprite_atlas import SpriteAtlas
 
@@ -502,7 +503,7 @@ struct SpriteBatch(Movable):
 
 def ids_hash(ids: List[Int]) -> UInt64:
     """FNV-1a over the ids, for comparing a draw order across targets."""
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     for i in range(len(ids)):
-        h = (h ^ UInt64(ids[i])) * UInt64(0x100000001B3)
+        h = fold(h, UInt64(ids[i]))
     return h

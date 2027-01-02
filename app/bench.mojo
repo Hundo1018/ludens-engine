@@ -7,6 +7,7 @@ from geometry.vec import Real, Vec3
 from scheduler.build_opts import SERIAL_ONLY
 from std.math import sqrt
 from std.time import perf_counter_ns
+from diag.bytes import FNV_OFFSET, fold
 
 
 def _build(n: Int) raises -> EmbedWorld:
@@ -53,9 +54,9 @@ def run(n: Int, frames: Int) raises -> Tuple[UInt64, UInt64, UInt64]:
         if f >= 2:
             physics.append(UInt64(t1 - t0))
             gather.append(UInt64(t2 - t1))
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     for i in range(len(staging)):
-        h = (h ^ UInt64(staging[i].to_bits())) * UInt64(0x100000001B3)
+        h = fold(h, UInt64(staging[i].to_bits()))
     return (_median(physics), _median(gather), h)
 
 
@@ -75,11 +76,11 @@ def stack(boxes: Int, ticks: Int) raises -> Tuple[UInt64, UInt64]:
             var p = w.state(h).pos
             var d = sqrt(Float64(p[0]) * Float64(p[0]) + Float64(p[2]) * Float64(p[2]))
             worst = max(worst, d)
-    var hash = UInt64(0xCBF29CE484222325)
+    var hash = FNV_OFFSET
     for h in hs:
         var p = w.state(h).pos
         for k in range(3):
-            hash = (hash ^ UInt64(Float32(p[k]).to_bits())) * UInt64(0x100000001B3)
+            hash = fold(hash, UInt64(Float32(p[k]).to_bits()))
     return (UInt64(Int(worst * 1e6 + 0.5)), hash)
 
 

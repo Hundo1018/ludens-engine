@@ -17,7 +17,8 @@ from geometry.abc_file import AbcKind, abc_read
 from geometry.vdb_file import vdb_grid
 from geometry.vec import Real, Vec3
 from physics.cloth import MeshCloth, grid_mesh
-from physics.sim_cache import PointCacheWriter, PointCacheReader, fnv1a64
+from diag.bytes import fnv1a
+from physics.sim_cache import PointCacheWriter, PointCacheReader
 
 comptime DIR = "tests/data/simcache/"
 
@@ -359,14 +360,14 @@ def main() raises:
     huge[at + 3] = 0
     huge[at + 4] = 0x80
     var end = len(huge) - 8
-    var h = fnv1a64(huge, end)
+    var h = fnv1a(Span(huge)[:end])
     for k in range(8):
         huge[end + k] = UInt8((h >> UInt64(8 * k)) & 0xFF)
     c.ok("more than its" in fails("fx/huge.ldpc", huge), "ldpc: a keyframe of 2^31 points with a valid checksum is refused before decoding")
     var nan = caches[0].copy()
     for k in range(8):
         nan[16 + k] = 0xFF
-    var h2 = fnv1a64(nan, len(nan) - 8)
+    var h2 = fnv1a(Span(nan)[: len(nan) - 8])
     for k in range(8):
         nan[len(nan) - 8 + k] = UInt8((h2 >> UInt64(8 * k)) & 0xFF)
     c.ok("error bound" in fails("fx/nan.ldpc", nan), "ldpc: an error bound of NaN is refused")

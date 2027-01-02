@@ -5,6 +5,7 @@ host's image atlas (#210, ui/image.mojo), a line at any angle, push / pop a clip
 and no font, so the widgets can be tested without a device and the same list can be drawn by wgpu, by a software
 rasterizer or compared as a hash. `DrawList.hash()` is over every field of every command in order: two frames that
 draw the same thing hash the same, and any change (a colour, a position, a character) changes it."""
+from ui.hash import FNV_OFFSET, fold
 from ui.geom import Insets, Rect
 
 
@@ -165,25 +166,21 @@ union DrawCmd(Copyable, Movable):
                 return 0
 
 
-def _mix(h: UInt64, v: UInt64) -> UInt64:
-    return (h ^ v) * UInt64(0x100000001B3)
-
-
 def _mix_rect(h: UInt64, r: Rect) -> UInt64:
-    return _mix(_mix(_mix(_mix(h, UInt64(r.x.to_bits())), UInt64(r.y.to_bits())), UInt64(r.w.to_bits())), UInt64(r.h.to_bits()))
+    return fold(fold(fold(fold(h, UInt64(r.x.to_bits())), UInt64(r.y.to_bits())), UInt64(r.w.to_bits())), UInt64(r.h.to_bits()))
 
 
 def _mix_color(h: UInt64, c: Color) -> UInt64:
-    return _mix(_mix(_mix(_mix(h, UInt64(c.r.to_bits())), UInt64(c.g.to_bits())), UInt64(c.b.to_bits())), UInt64(c.a.to_bits()))
+    return fold(fold(fold(fold(h, UInt64(c.r.to_bits())), UInt64(c.g.to_bits())), UInt64(c.b.to_bits())), UInt64(c.a.to_bits()))
 
 
 def _mix_insets(h: UInt64, i: Insets) -> UInt64:
-    return _mix(_mix(_mix(_mix(h, UInt64(i.left.to_bits())), UInt64(i.top.to_bits())), UInt64(i.right.to_bits())), UInt64(i.bottom.to_bits()))
+    return fold(fold(fold(fold(h, UInt64(i.left.to_bits())), UInt64(i.top.to_bits())), UInt64(i.right.to_bits())), UInt64(i.bottom.to_bits()))
 
 
 def _mix_head(h: UInt64, kind: UInt64, r: Rect, c: Color, value: Float32) -> UInt64:
     """The fields every kind hashes: kind, rectangle, colour, stroke width, length of the text."""
-    return _mix(_mix(_mix_color(_mix_rect(_mix(h, kind), r), c), UInt64(value.to_bits())), 0)
+    return fold(fold(_mix_color(_mix_rect(fold(h, kind), r), c), UInt64(value.to_bits())), 0)
 
 
 struct DrawList(Movable):
@@ -278,7 +275,7 @@ struct DrawList(Movable):
     def hash(self) -> UInt64:
         """Every field of every command in order. The kinds count as the numbers 0..8 and a kind without a text hashes an
         empty one, so a list keeps the hash it had when a command was one struct with every field."""
-        var h = UInt64(0xCBF29CE484222325)
+        var h = FNV_OFFSET
         for i in range(len(self.cmds)):
             match self.cmds[i]:
                 case .fill(r, c):
@@ -286,31 +283,31 @@ struct DrawList(Movable):
                 case .stroke(r, c, width):
                     h = _mix_head(h, 1, r, c, width)
                 case .text(r, c, size, s, st):
-                    h = _mix(_mix_color(_mix_rect(_mix(h, 2), r), c), UInt64(size.to_bits()))
+                    h = fold(_mix_color(_mix_rect(fold(h, 2), r), c), UInt64(size.to_bits()))
                     var bytes = s.as_bytes()
                     for k in range(len(bytes)):
-                        h = _mix(h, UInt64(bytes[k]))
-                    h = _mix(h, UInt64(len(bytes)))
+                        h = fold(h, UInt64(bytes[k]))
+                    h = fold(h, UInt64(len(bytes)))
                     if not st.is_plain():  # a plain run hashes as it did before TextStyle existed
-                        h = _mix(h, UInt64(st.flags()))
-                        h = _mix(h, UInt64(st.outline_px.to_bits()))
+                        h = fold(h, UInt64(st.flags()))
+                        h = fold(h, UInt64(st.outline_px.to_bits()))
                         h = _mix_color(h, st.outline_color)
-                        h = _mix(h, UInt64(st.shadow_dx.to_bits()))
-                        h = _mix(h, UInt64(st.shadow_dy.to_bits()))
+                        h = fold(h, UInt64(st.shadow_dx.to_bits()))
+                        h = fold(h, UInt64(st.shadow_dy.to_bits()))
                         h = _mix_color(h, st.shadow_color)
                 case .clip_push(r):
                     h = _mix_head(h, 3, r, Color(0, 0, 0, 0), 0)
                 case .clip_pop():
                     h = _mix_head(h, 4, Rect(0, 0, 0, 0), Color(0, 0, 0, 0), 0)
                 case .image(r, c, id, src):
-                    h = _mix(_mix_head(h, 5, r, c, 0), UInt64(id))
-                    h = _mix(_mix_insets(_mix_rect(h, src), Insets(0, 0, 0, 0)), 0)
+                    h = fold(_mix_head(h, 5, r, c, 0), UInt64(id))
+                    h = fold(_mix_insets(_mix_rect(h, src), Insets(0, 0, 0, 0)), 0)
                 case .nine(r, c, id, insets, mode):
-                    h = _mix(_mix_head(h, 6, r, c, 0), UInt64(id))
-                    h = _mix(_mix_insets(_mix_rect(h, Rect(0, 0, 1, 1)), insets), UInt64(1) if mode == NineFill.tile else UInt64(0))
+                    h = fold(_mix_head(h, 6, r, c, 0), UInt64(id))
+                    h = fold(_mix_insets(_mix_rect(h, Rect(0, 0, 1, 1)), insets), UInt64(1) if mode == NineFill.tile else UInt64(0))
                 case .layer():
                     h = _mix_head(h, 7, Rect(0, 0, 0, 0), Color(0, 0, 0, 0), 0)
                 case .line(r, c, width, id):
-                    h = _mix(_mix_head(h, 8, r, c, width), UInt64(id))
-                    h = _mix(_mix_insets(_mix_rect(h, Rect(0, 0, 1, 1)), Insets(0, 0, 0, 0)), 0)
+                    h = fold(_mix_head(h, 8, r, c, width), UInt64(id))
+                    h = fold(_mix_insets(_mix_rect(h, Rect(0, 0, 1, 1)), Insets(0, 0, 0, 0)), 0)
         return h

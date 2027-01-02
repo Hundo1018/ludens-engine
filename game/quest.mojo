@@ -21,6 +21,7 @@ objectives with progress and marker, and the keys of the stages already passed. 
 string tables (ui/loc.mojo); this module stores keys only.
 
 Standard library, game/narrative_cond.mojo and ludens-core's `Flags`."""
+from diag.bytes import FNV_OFFSET
 from gameplay.flow import Flags
 from game.narrative_cond import Cond, all_hold, fnv, fnv_str, get_int, get_str, put_int, put_str
 
@@ -446,7 +447,7 @@ struct QuestLog(Movable):
             self.states[q] = s^
 
     def hash(self) -> UInt64:
-        var h = UInt64(0xCBF29CE484222325)
+        var h = FNV_OFFSET
         for q in range(len(self.defs)):
             ref s = self.states[q]
             h = fnv_str(h, self.defs[q].name)

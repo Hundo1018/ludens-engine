@@ -46,6 +46,7 @@ What a game reads itself in `GameMode.on_asset` (docs/game-look.md): `TextureImp
 (`.latlas`), which the asset scripts have written already, and `DataImporter` (`.bin`, any bytes) are kept byte for byte."""
 from std.math import floor, sqrt
 from std.math import pi
+from diag.bytes import peek, put
 from editor.ext import Importer, ImporterRegistry
 from editor.json_lite import JsonKind, JsonDoc, json_parse
 from editor.importer_settings import Setting, no_settings, parse_settings, setting_number
@@ -65,32 +66,15 @@ comptime MAX_TRIANGLES = 50_000_000
 def _u32_at(b: List[UInt8], off: Int) raises -> Int:
     if off < 0 or off + 4 > len(b):
         raise Error("read past the end (offset " + String(off) + ", " + String(len(b)) + " bytes)")
-    return Int(b[off]) | (Int(b[off + 1]) << 8) | (Int(b[off + 2]) << 16) | (Int(b[off + 3]) << 24)
+    return Int(peek[DType.uint32](b, off).value())
 
 
 def _u16_at(b: List[UInt8], off: Int) -> Int:
-    return Int(b[off]) | (Int(b[off + 1]) << 8)
+    return Int(peek[DType.uint16](b, off).value())
 
 
 def _f32_at(b: List[UInt8], off: Int) -> Float32:
-    var u = UInt32(b[off]) | (UInt32(b[off + 1]) << 8) | (UInt32(b[off + 2]) << 16) | (UInt32(b[off + 3]) << 24)
-    return Pointer(to=u).unsafe_bitcast[Float32]()[]
-
-
-def _put_u32(mut out: List[UInt8], v: Int):
-    out.append(UInt8(v & 0xFF))
-    out.append(UInt8((v >> 8) & 0xFF))
-    out.append(UInt8((v >> 16) & 0xFF))
-    out.append(UInt8((v >> 24) & 0xFF))
-
-
-def _put_f32(mut out: List[UInt8], f: Float32):
-    _put_u32(out, Int(_f32_bits(f)))
-
-
-def _f32_bits(f: Float32) -> UInt32:
-    var x = f
-    return Pointer(to=x).unsafe_bitcast[UInt32]()[]
+    return peek[DType.float32](b, off).value()
 
 
 def _b64_val(c: UInt8) -> Int:
@@ -391,29 +375,29 @@ def lmesh_from(md: MeshData, settings: MeshSettings = MeshSettings()) raises -> 
     var out = List[UInt8]()
     for c in "LMSH".as_bytes():
         out.append(c)
-    _put_u32(out, LMESH_VERSION)
-    _put_u32(out, nv)
-    _put_u32(out, len(md.idx) // 3)
-    _put_u32(out, 1 if len(md.nrm) > 0 else 0)
-    _put_u32(out, len(baked.verts) // 3)
-    _put_u32(out, baked.ntri())
+    put(out, UInt32(LMESH_VERSION))
+    put(out, UInt32(nv))
+    put(out, UInt32(len(md.idx) // 3))
+    put(out, UInt32(1 if len(md.nrm) > 0 else 0))
+    put(out, UInt32(len(baked.verts) // 3))
+    put(out, UInt32(baked.ntri()))
     ref r = baked.report
-    _put_u32(out, r.welded)
-    _put_u32(out, r.degenerate_removed)
-    _put_u32(out, r.duplicate_removed)
-    _put_u32(out, r.flipped)
-    _put_u32(out, r.open_edges)
-    _put_u32(out, r.nonmanifold_edges)
+    put(out, UInt32(r.welded))
+    put(out, UInt32(r.degenerate_removed))
+    put(out, UInt32(r.duplicate_removed))
+    put(out, UInt32(r.flipped))
+    put(out, UInt32(r.open_edges))
+    put(out, UInt32(r.nonmanifold_edges))
     for f in md.pos:
-        _put_f32(out, f)
+        put(out, f)
     for f in md.nrm:
-        _put_f32(out, f)
+        put(out, f)
     for i in md.idx:
-        _put_u32(out, i)
+        put(out, UInt32(i))
     for v in baked.verts:
-        _put_f32(out, Float32(v))
+        put(out, Float32(v))
     for i in baked.idx:
-        _put_u32(out, i)
+        put(out, UInt32(i))
     for a in baked.active:
         out.append(a)
     return out^
@@ -502,14 +486,12 @@ def wav_to_lsound(data: List[UInt8]) raises -> List[UInt8]:
             if width == 1:
                 v = (Float64(Int(data[o])) - 128.0) / 128.0
             elif width == 2:
-                var u = _u16_at(data, o)
-                v = Float64(u - 65536 if u >= 32768 else u) / 32768.0
+                v = Float64(peek[DType.int16](data, o).value()) / 32768.0
             elif width == 3:
                 var u = Int(data[o]) | (Int(data[o + 1]) << 8) | (Int(data[o + 2]) << 16)
                 v = Float64(u - 16777216 if u >= 8388608 else u) / 8388608.0
             else:
-                var u = _u32_at(data, o)
-                v = Float64(u - 4294967296 if u >= 2147483648 else u) / 2147483648.0
+                v = Float64(peek[DType.int32](data, o).value()) / 2147483648.0
             s = s + v if c > 0 else v
         vals.append(s / Float64(ch) if ch > 1 else s)
     var peak = 0.0
@@ -538,8 +520,8 @@ def wav_to_lsound(data: List[UInt8]) raises -> List[UInt8]:
     var out = List[UInt8]()
     for c in "LSND".as_bytes():
         out.append(c)
-    _put_u32(out, 1)
-    _put_u32(out, header.byte_length())
+    put(out, UInt32(1))
+    put(out, UInt32(header.byte_length()))
     for c in header.as_bytes():
         out.append(c)
     for v in res:
@@ -709,10 +691,7 @@ def _u64_at(b: List[UInt8], off: Int) raises -> Int:
     """8 bytes little endian as an Int; a value of 2^63 or more comes out negative, which every caller refuses."""
     if off < 0 or off > len(b) - 8:
         raise Error("read past the end (offset " + String(off) + ", " + String(len(b)) + " bytes)")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(b[off + k]) << UInt64(8 * k)
-    return Int(u)
+    return Int(peek[DType.int64](b, off).value())
 
 
 @fieldwise_init

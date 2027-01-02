@@ -26,6 +26,7 @@ its events in order, and the requests with no answer (`manage_subscription`, `hi
 `ServiceStatus` says per service whether the platform has it (`Availability` of platform/device.mojo). It is Availability.unsupported
 for a service until the game's first request to it, so a game that sells nothing never starts Play Billing or the ad
 SDK. Standard library and platform/ only."""
+from diag.bytes import peek
 from platform.ads import AdFormat, unit_ok
 from platform.achievements import MAX_NAME
 from platform.device import Availability
@@ -116,11 +117,9 @@ struct ServiceResult(Copyable, Movable):
     def from_packet(buf: UInt64, n: Int) -> ServiceResult:
         """The packet of length `n` at `buf` (`[kind u8][id u32 LE][status u8][payload]`)."""
         var p = Pointer[UInt8, MutAnyOrigin](unsafe_from_address=Int(buf))
-        var id = Int(p.unsafe_offset(1)[]) | (Int(p.unsafe_offset(2)[]) << 8) | (Int(p.unsafe_offset(3)[]) << 16) | (Int(p.unsafe_offset(4)[]) << 24)
-        var data = List[UInt8](capacity=max(n - PACKET_HEADER, 0))
-        for i in range(PACKET_HEADER, n):
-            data.append(p.unsafe_offset(i)[])
-        return ServiceResult(Int(p.unsafe_offset(0)[]), id, Int(p.unsafe_offset(5)[]), data^)
+        var packet = Span(unsafe_ptr=p, length=max(n, PACKET_HEADER))
+        var id = Int(peek[DType.uint32](packet, 1).value())
+        return ServiceResult(Int(packet[0]), id, Int(packet[5]), List(packet[PACKET_HEADER:]))
 
     def service(self) -> Optional[Service]:
         return kind_service(self.kind)

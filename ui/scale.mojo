@@ -10,6 +10,7 @@ The safe area is a set of insets in window pixels that the shell reports (a notc
 `env(safe-area-inset-*)` on the web). `safe_rect` is the window minus those insets; HUD elements anchor to it.
 
 Standard library only."""
+from ui.hash import FNV_OFFSET, fold
 from ui.geom import Insets, Rect
 
 comptime MIN_TEXT_SCALE = Float32(0.5)
@@ -51,14 +52,14 @@ struct UiScale(Copyable, ImplicitlyCopyable, Movable):
 
     def key(self, width: Float32, height: Float32) -> UInt64:
         """A value that changes whenever anything `px` / `font_px` / `safe_rect` read changes (for a HUD cache key)."""
-        var h = UInt64(0xCBF29CE484222325)
-        h = (h ^ UInt64(width.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(height.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.text_scale.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.insets.left.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.insets.top.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.insets.right.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.insets.bottom.to_bits())) * UInt64(0x100000001B3)
+        var h = FNV_OFFSET
+        h = fold(h, UInt64(width.to_bits()))
+        h = fold(h, UInt64(height.to_bits()))
+        h = fold(h, UInt64(self.text_scale.to_bits()))
+        h = fold(h, UInt64(self.insets.left.to_bits()))
+        h = fold(h, UInt64(self.insets.top.to_bits()))
+        h = fold(h, UInt64(self.insets.right.to_bits()))
+        h = fold(h, UInt64(self.insets.bottom.to_bits()))
         return h
 
 
@@ -93,16 +94,16 @@ struct UiEnv(Copyable, ImplicitlyCopyable, Movable):
         return Self(1.0, Insets.none(), 0, False)
 
     def key(self) -> UInt64:
-        var h = UInt64(0xCBF29CE484222325)
-        h = (h ^ UInt64(self.text_scale.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.insets.left.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.insets.top.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.insets.right.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.insets.bottom.to_bits())) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.locale)) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(1 if self.pseudo else 0)) * UInt64(0x100000001B3)
+        var h = FNV_OFFSET
+        h = fold(h, UInt64(self.text_scale.to_bits()))
+        h = fold(h, UInt64(self.insets.left.to_bits()))
+        h = fold(h, UInt64(self.insets.top.to_bits()))
+        h = fold(h, UInt64(self.insets.right.to_bits()))
+        h = fold(h, UInt64(self.insets.bottom.to_bits()))
+        h = fold(h, UInt64(self.locale))
+        h = fold(h, UInt64(1 if self.pseudo else 0))
         if self.high_contrast:  # folded in only when set, so the key of every other environment is what it was
-            h = (h ^ UInt64(0x48434F4E)) * UInt64(0x100000001B3)
+            h = fold(h, UInt64(0x48434F4E))
         if self.px_per_dp != 1:  # the same: only a density other than 1 changes the key
-            h = (h ^ UInt64(self.px_per_dp.to_bits())) * UInt64(0x100000001B3)
+            h = fold(h, UInt64(self.px_per_dp.to_bits()))
         return h

@@ -9,6 +9,7 @@ Track list format (`assets/audio/music.music`), `#` starts a comment:
       bpm 120
       beats 4                # beats per bar
       layers calm_pad calm_perc"""
+from diag.bytes import peek
 from audio_event import AudioEvent
 from mixer import Mixer
 from music import MusicTrack
@@ -18,7 +19,7 @@ def lsound_to_mono(bytes: List[UInt8]) raises -> List[Float32]:
     """Samples of a `.lsound` (magic LSND, u32 version, u32 header length, JSON header, int16 mono frames at 48000 Hz) in -1..1."""
     if len(bytes) < 12 or bytes[0] != 0x4C or bytes[1] != 0x53 or bytes[2] != 0x4E or bytes[3] != 0x44:
         raise Error("not an .lsound file")
-    var header_len = Int(bytes[8]) | (Int(bytes[9]) << 8) | (Int(bytes[10]) << 16) | (Int(bytes[11]) << 24)
+    var header_len = Int(peek[DType.uint32](bytes, 8).value())
     var off = 12 + header_len
     if off > len(bytes):
         raise Error(".lsound header is longer than the file")
@@ -28,10 +29,7 @@ def lsound_to_mono(bytes: List[UInt8]) raises -> List[Float32]:
     var n = (len(bytes) - off) // 2
     var out = List[Float32](capacity=n)
     for i in range(n):
-        var raw = Int(bytes[off + 2 * i]) | (Int(bytes[off + 2 * i + 1]) << 8)
-        if raw >= 32768:
-            raw -= 65536
-        out.append(Float32(raw) / 32768.0)
+        out.append(Float32(peek[DType.int16](bytes, off + 2 * i).value()) / 32768.0)
     return out^
 
 

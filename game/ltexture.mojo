@@ -1,11 +1,13 @@
 """A texture file with its mip levels (`.ltexture`, written by `scripts/assets/convert_texture.py`): the reader that the shell, a
 game's `on_asset` and `ludens import` share."""
 
+from diag.bytes import peek
+
 comptime MAX_TEXTURE_SIDE = 16384
 
 
 def _u32(b: List[UInt8], off: Int) -> Int:
-    return Int(b[off]) | (Int(b[off + 1]) << 8) | (Int(b[off + 2]) << 16) | (Int(b[off + 3]) << 24)
+    return Int(peek[DType.uint32](b, off).value())
 
 
 def parse_ltexture(b: List[UInt8]) raises -> List[List[UInt8]]:

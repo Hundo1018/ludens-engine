@@ -18,7 +18,7 @@ allocation), an index outside its vertex range, a non-finite position, a has-nor
 empty draw mesh. `draw_arrays` gives the renderer's arrays: the file's normals, or area-weighted vertex normals when it
 has none, and a zero uv (an `.lmesh` has none; `MAT_TRIPLANAR` textures it)."""
 from std.math import sqrt
-from std.memory import bitcast
+from diag.bytes import FNV_OFFSET, fnv1a, peek
 
 comptime LMESH_VERSION = 1
 comptime LMESH_HEADER = 52
@@ -26,11 +26,11 @@ comptime LMESH_MAX_BYTES = 1 << 40  # larger than any wasm64 memory a browser gi
 
 
 def _u32(b: Span[UInt8, _], off: Int) -> Int:
-    return Int(b[off]) | (Int(b[off + 1]) << 8) | (Int(b[off + 2]) << 16) | (Int(b[off + 3]) << 24)
+    return Int(peek[DType.uint32](b, off).value())
 
 
 def _f32(b: Span[UInt8, _], off: Int) -> Float32:
-    return bitcast[DType.float32](UInt32(_u32(b, off)))
+    return peek[DType.float32](b, off).value()
 
 
 struct LMesh(Copyable, Movable):
@@ -103,31 +103,22 @@ struct LMesh(Copyable, Movable):
     def content_hash(self) -> UInt64:
         """FNV-1a 64 over the draw and collision arrays' bits, in file order: two loads of the same file agree on every
         target (the bytes are copied, not computed)."""
-        var h = UInt64(0xCBF29CE484222325)
+        var h = FNV_OFFSET
         for v in self.pos:
-            h = _fnv32(h, UInt32(_f32_u(v)))
+            h = _fnv32(h, v)
         for v in self.nrm:
-            h = _fnv32(h, UInt32(_f32_u(v)))
+            h = _fnv32(h, v)
         for i in self.idx:
             h = _fnv32(h, UInt32(i))
         for v in self.col_pos:
-            h = _fnv32(h, UInt32(_f32_u(v)))
+            h = _fnv32(h, v)
         for i in self.col_idx:
             h = _fnv32(h, UInt32(i))
-        for a in self.active:
-            h = (h ^ UInt64(a)) * 0x100000001B3
-        return h
+        return fnv1a(self.active, h)
 
 
-def _f32_u(v: Float32) -> UInt32:
-    return bitcast[DType.uint32](v)
-
-
-def _fnv32(h0: UInt64, w: UInt32) -> UInt64:
-    var h = h0
-    for k in range(4):
-        h = (h ^ UInt64((w >> UInt32(8 * k)) & 0xFF)) * 0x100000001B3
-    return h
+def _fnv32[T: DType, //](h: UInt64, v: Scalar[T]) -> UInt64:
+    return fnv1a(Span(v.as_bytes[endian=.little]()), h)
 
 
 def read_lmesh(b: List[UInt8]) raises -> LMesh:

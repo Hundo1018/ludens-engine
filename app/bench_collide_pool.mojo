@@ -21,6 +21,7 @@ from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
 from std.ffi import external_call
 from std.sys import get_defined_bool
 from std.time import perf_counter_ns
+from diag.bytes import FNV_OFFSET, fold
 
 comptime WASM_POOL = get_defined_bool["LUDENS_WASM_POOL", False]()
 comptime DT: Real = 1.0 / 60.0
@@ -138,12 +139,12 @@ def run(scene: Int, n: Int, steps: Int, mode: Int, workers: Int) raises -> Tuple
         sc.step(DT, G, cfg)
         t.append(UInt64(perf_counter_ns() - t0))
         stage.append(_stage_ns(sc))
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     for i in range(len(sc.bset.bodies)):
         var b = sc.bset.bodies[i]
         for v in [Float32(b.pos[0]), Float32(b.pos[1]), Float32(b.pos[2]), Float32(b.q.x), Float32(b.q.y),
                   Float32(b.q.z), Float32(b.q.w)]:
-            h = (h ^ UInt64(v.to_bits())) * UInt64(0x100000001B3)
+            h = fold(h, UInt64(v.to_bits()))
     return (_median(t), h, len(sc.cache), _median(stage))
 
 

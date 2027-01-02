@@ -26,6 +26,7 @@ from geometry.vec import Real, Vec3
 from procedural.camera_math import CameraPose
 from scheduler.rng import SplitMix64
 from std.time import perf_counter_ns
+from diag.bytes import FNV_OFFSET, fold
 from game.demo_strings import demo_localizer
 from ui.draw import Color, DrawList
 from ui.geom import Rect
@@ -428,13 +429,11 @@ struct DemoMode(GameMode):
         pos += n
         if name != "arena" and name != "bare":
             raise Error("demo save: unknown scene `" + name + "`")
-        var yaw_bits = get_uint(data, pos, 8)
-        var yaw = Pointer(to=yaw_bits).unsafe_bitcast[Float64]()[]
+        var yaw = Float64(from_bits=get_uint(data, pos, 8))
         var tick = Int(get_uint(data, pos + 8, 8))
         var jumps = Int(get_uint(data, pos + 16, 8))
         var paused = data[pos + 24] != 0
-        var left_bits = get_uint(data, pos + 25, 8)
-        var left_ms = Pointer(to=left_bits).unsafe_bitcast[Float64]()[]
+        var left_ms = Float64(from_bits=get_uint(data, pos + 25, 8))
         var fresh = data[pos + 33] != 0
         var cheats = CheatMark.from_bits(data[pos + 34])
         var spawned = Int(data[pos + 35])
@@ -722,12 +721,12 @@ struct DemoMode(GameMode):
     def hud_key(self, width: Float32, height: Float32) -> Int64:
         """The HUD shows the jump count, the pause banner and a fixed hint, laid out for the size, the safe area, the text
         scale and the locale: those are the key (frame_ms is not drawn)."""
-        var h = UInt64(14695981039346656037)
-        h = (h ^ UInt64(self.jumps)) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(1 if self.paused else 0)) * UInt64(0x100000001B3)
-        h = (h ^ self.ui.key(width, height)) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.loc.version)) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(1 if self.metrics else 0)) * UInt64(0x100000001B3)
+        var h = FNV_OFFSET
+        h = fold(h, UInt64(self.jumps))
+        h = fold(h, UInt64(1 if self.paused else 0))
+        h = fold(h, self.ui.key(width, height))
+        h = fold(h, UInt64(self.loc.version))
+        h = fold(h, UInt64(1 if self.metrics else 0))
         return Int64(h >> 1)
 
     def physics_ns(self) -> Int64:
@@ -740,13 +739,13 @@ struct DemoMode(GameMode):
 
     def hash(self) -> UInt64:
         var h = self.world.hash()
-        h = (h ^ UInt64(self.tick)) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(self.jumps)) * UInt64(0x100000001B3)
-        h = (h ^ UInt64(1 if self.paused else 0)) * UInt64(0x100000001B3)
+        h = fold(h, UInt64(self.tick))
+        h = fold(h, UInt64(self.jumps))
+        h = fold(h, UInt64(1 if self.paused else 0))
         if self.jump_buffer.left_ms > 0.0:  # a press still pending is part of what the next ticks do
-            h = (h ^ UInt64(Int(self.jump_buffer.left_ms * 1000.0))) * UInt64(0x100000001B3)
+            h = fold(h, UInt64(Int(self.jump_buffer.left_ms * 1000.0)))
         if self.cheats.bits() != 0:  # a run with no cheat hashes as it did before #146
-            h = (h ^ (UInt64(self.cheats.bits()) << 32)) * UInt64(0x100000001B3)
+            h = fold(h, UInt64(self.cheats.bits()) << 32)
         return h
 
 

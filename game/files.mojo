@@ -10,9 +10,9 @@ so a game asks in the frame of the tap that wants it.
                other, so no "-"), or "" for any. Result: FILE_OK with `name` and `bytes`, FILE_CANCELLED, or FILE_ERROR
                (the host refused, or the file is larger than the host takes: 64 MiB on the web).
     FILE_SAVE: `name` is the suggested file name, `bytes` what to write. Result: FILE_OK with the name it was saved as
-               (a download reports FILE_OK at once), FILE_CANCELLED or FILE_ERROR.
+               (a download reports FILE_OK at once), FILE_CANCELLED or FILE_ERROR."""
 
-Standard library only."""
+from diag.bytes import peek
 
 comptime FILE_OPEN = 4  # the packet kinds of os_host.mjs: KIND_OPEN
 comptime FILE_SAVE = 5  # KIND_SAVE_AS
@@ -66,7 +66,7 @@ def parse_dialog_packet(data: List[UInt8]) -> FileResult:
     if len(data) < 6:
         return FileResult(0, 0, FILE_ERROR, String(), List[UInt8]())
     var kind = Int(data[0])
-    var id = Int(data[1]) | (Int(data[2]) << 8) | (Int(data[3]) << 16) | (Int(data[4]) << 24)
+    var id = Int(peek[DType.uint32](data, 1).value())
     var status = Int(data[5])
     if status != FILE_OK:
         return FileResult(kind, id, status, String(), List[UInt8]())
@@ -77,7 +77,7 @@ def parse_dialog_packet(data: List[UInt8]) -> FileResult:
         return FileResult(kind, id, FILE_OK, String(unsafe_from_utf8=name), List[UInt8]())
     if len(data) < 8:
         return FileResult(kind, id, FILE_ERROR, String(), List[UInt8]())
-    var n = Int(data[6]) | (Int(data[7]) << 8)
+    var n = Int(peek[DType.uint16](data, 6).value())
     if 8 + n > len(data):
         return FileResult(kind, id, FILE_ERROR, String(), List[UInt8]())
     var name = List[UInt8]()

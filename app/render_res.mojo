@@ -19,6 +19,7 @@ from geometry.vec import Real, Vec3
 from app.gpu_mesh import cam_floats
 from app.gpu_bytes import texture_bytes
 from std.math import tan, sqrt
+from diag.bytes import put
 from app.lights import (
     PointLight, SpotLight, DirLight, AreaLight, Environment, unit, spun, spot_vp, point_face_vp, dir_vp, area_vp, area_size,
     ATLAS_SIZE, MAX_TILES, MAX_SPOT_LIGHTS, MAX_DIR_LIGHTS, MAX_AREA_LIGHTS, LIGHTS_FLOATS, MAX_CASCADES, TILE_MIN,
@@ -52,12 +53,7 @@ def _f32_bytes(v: List[Float32]) -> List[UInt8]:
     """Little-endian bytes of floats, for a float texture's upload."""
     var out = List[UInt8](capacity=len(v) * 4)
     for x in v:
-        var f = x
-        var bits = Pointer(to=f).unsafe_bitcast[UInt32]()[]
-        out.append(UInt8(bits & 255))
-        out.append(UInt8((bits >> 8) & 255))
-        out.append(UInt8((bits >> 16) & 255))
-        out.append(UInt8((bits >> 24) & 255))
+        put(out, x)
     return out^
 
 

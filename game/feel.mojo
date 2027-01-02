@@ -24,6 +24,7 @@ starts when the freeze ends whatever the time scale. `strength_pct` scales every
 
 Screen shake is `game/camera_shake.mojo`: step it once per real tick with the tick's `dt` and it is the same for the same
 seed. Standard library and platform/haptics.mojo limits only."""
+from diag.bytes import FNV_OFFSET, fold
 from platform.haptics import MAX_PATTERN, MAX_VIBRATE_MS
 
 comptime MAX_SCALE = 8  # at most 8 simulation ticks per real tick
@@ -119,11 +120,11 @@ struct TimeControl(Copyable, Movable):
         return 1.0 if a > 1.0 else (0.0 if a < 0.0 else a)
 
     def hash(self) -> UInt64:
-        var h = UInt64(0xCBF29CE484222325)
+        var h = FNV_OFFSET
         for v in [self.num, self.den, self.base_num, self.base_den, self.acc, self.hold, self.timed]:
-            h = (h ^ UInt64(v)) * UInt64(0x100000001B3)
-        h = (h ^ self.real_ticks) * UInt64(0x100000001B3)
-        return (h ^ self.sim_ticks) * UInt64(0x100000001B3)
+            h = fold(h, UInt64(v))
+        h = fold(h, self.real_ticks)
+        return fold(h, self.sim_ticks)
 
 
 @fieldwise_init

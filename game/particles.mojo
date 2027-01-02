@@ -17,6 +17,7 @@ Euler: velocity += gravity * dt, velocity /= 1 + drag * dt, position += velocity
 in that same step. A particle whose age reaches its life is removed by swapping the last particle into its place.
 """
 from std.math import sqrt
+from diag.bytes import FNV_OFFSET, fold
 from game.particles_table import ParticlesRow, ParticlesBlend, PARTICLES_SCHEMA_TEXT, particles_row
 from game.table import table_load
 
@@ -278,7 +279,7 @@ struct Emitter(Movable):
 
 
 def _fnv(h: UInt64, bits: UInt64) -> UInt64:
-    return (h ^ bits) * UInt64(0x100000001B3)
+    return fold(h, bits)
 
 
 comptime RADIX_FROM = 256  # keys; measured: the merge sort is faster at 100, the radix sort at 300 (docs/particles.md)
@@ -421,7 +422,7 @@ struct ParticleSystem(Movable):
 
     def state_hash(self) -> UInt64:
         """FNV-1a over the bit patterns of every particle's position, velocity and age, emitters in order."""
-        var h = UInt64(0xCBF29CE484222325)
+        var h = FNV_OFFSET
         for e in range(len(self.emitters)):
             ref em = self.emitters[e]
             h = _fnv(h, UInt64(len(em.px)))
@@ -493,7 +494,7 @@ struct ParticleSystem(Movable):
 
 def float_hash(v: List[Float32]) -> UInt64:
     """FNV-1a over the bit patterns of a float list: the bytes the particle pass uploads."""
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     for i in range(len(v)):
         h = _fnv(h, UInt64(v[i].to_bits()))
     return h

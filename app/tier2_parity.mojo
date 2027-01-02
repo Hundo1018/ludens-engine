@@ -5,6 +5,7 @@ the float parts as three `ParityStream`s (presentation output: bit for bit or wi
 the line segments of a falling pile drawn by `draw_world` (#314): their number exactly, their ends as a stream. The
 heights are a polynomial of the corner indices, so only this repository's code is compared. `main` prints for native,
 `tier2_parity_run` is exported for wasm64 (scripts/tier2_same.py)."""
+from diag.bytes import FNV_OFFSET, fold
 from game.terrain import TerrainField
 from game.decals import Decal, DecalMesh
 from game.debug_draw import draw_world
@@ -19,7 +20,7 @@ comptime TIER2_VALUES = 2 + 4 * STREAM_VALUES
 
 
 def _fnv(h: UInt64, bits: UInt64) -> UInt64:
-    return (h ^ bits) * UInt64(0x100000001B3)
+    return fold(h, bits)
 
 
 def field() raises -> TerrainField:
@@ -36,7 +37,7 @@ def field() raises -> TerrainField:
 def run() raises -> List[UInt64]:
     """[terrain grid hash, terrain height stream (6), decal stream (6), trail stream (6), line count, line stream (6)]."""
     var f = field()
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     var heights = ParityStream()
     var by_distance = f.levels(-2.0, 9.0, 12.0)
     var mixed = List[Int]()

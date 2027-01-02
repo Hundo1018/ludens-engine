@@ -17,6 +17,7 @@ and dead states: the quest is active and no explored path leads to it being done
 `coverage_text(...)` prints a report per file for CI. The same input gives the same report.
 
 Standard library, ludens-core's `gameplay/dialogue.mojo`, `gameplay/flow.mojo`, and game/quest.mojo."""
+from diag.bytes import FNV_OFFSET, fnv1a
 from gameplay.dialogue import DialogueGraph, DialogueState
 from gameplay.flow import Flags
 from game.quest import QuestStatus, QuestLog
@@ -29,14 +30,11 @@ struct FlagRange(Copyable, Movable):
 
 
 def _fnv(h: UInt64, v: UInt64) -> UInt64:
-    var x = h
-    for k in range(8):
-        x = (x ^ ((v >> UInt64(8 * k)) & 0xFF)) * 0x100000001B3
-    return x
+    return fnv1a(Span(v.as_bytes[endian=.little]()), h)
 
 
 def _state_hash(node: Int, values: List[Int]) -> UInt64:
-    var h = _fnv(UInt64(0xCBF29CE484222325), UInt64(node + 1))
+    var h = _fnv(FNV_OFFSET, UInt64(node + 1))
     for v in values:
         h = _fnv(h, UInt64(v))
     return h

@@ -35,6 +35,7 @@ a skip equal those after playing the scene through (tests/staging.mojo checks ev
 scene drives bodies refuses both.
 
 Standard library, ludens-core's `procedural/sequence.mojo`, `gameplay/flow.mojo`, `gameplay/sequence_player.mojo`."""
+from diag.bytes import fnv1a, fold
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from collision.broadphase import BroadPhase
@@ -230,17 +231,13 @@ struct Stage(Movable):
                 self.rot[b.prop] = cur.quat(self.seqs[s].seq, b.rot_track)
 
     def hash(self) -> UInt64:
-        var h = UInt64(0xCBF29CE484222325)
-        for c in self.shot.as_bytes():
-            h = (h ^ UInt64(c)) * 0x100000001B3
+        var h = fnv1a(self.shot.as_bytes())
         for i in range(len(self.actors)):
-            for c in self.clips[i].as_bytes():
-                h = (h ^ UInt64(c)) * 0x100000001B3
-            h = (h ^ UInt64(self.frames[i])) * 0x100000001B3
+            h = fnv1a(self.clips[i].as_bytes(), h)
+            h = fold(h, UInt64(self.frames[i]))
         for i in range(len(self.props)):
             for v in [self.pos[i][0], self.pos[i][1], self.pos[i][2], self.rot[i].x, self.rot[i].y, self.rot[i].z, self.rot[i].w]:
-                var f = Float64(v)
-                h = (h ^ Pointer(to=f).unsafe_bitcast[UInt64]()[]) * 0x100000001B3
+                h = fold(h, UInt64(Float64(v).to_bits()))
         return h
 
 

@@ -34,7 +34,8 @@ mirrors positions, negates angles and flips every part's image.
 Determinism: sin and cos come from ludens-core geometry/trig.mojo (no libm), the Bezier is solved by 30 bisection
 steps, everything else is + - * /; the same calls give the same sprites on native and wasm64
 (`pixi run -e wasm sprites-same`)."""
-from std.memory import bitcast
+from std.sys import size_of
+from diag.bytes import take
 
 from geometry.trig import cos as tcos, sin as tsin
 from game.sprite_atlas import SpriteAtlas
@@ -702,34 +703,27 @@ struct _Reader:
         if self.pos + n > len(b):
             raise Error("lskel: read past the end at byte " + String(self.pos))
 
+    def num[T: DType](mut self, b: List[UInt8]) raises -> Scalar[T]:
+        self.need(b, size_of[Scalar[T]]())
+        return take[T](b, self.pos, "lskel: read past the end")
+
     def u8(mut self, b: List[UInt8]) raises -> Int:
-        self.need(b, 1)
-        self.pos += 1
-        return Int(b[self.pos - 1])
+        return Int(self.num[DType.uint8](b))
 
     def u32(mut self, b: List[UInt8]) raises -> Int:
-        self.need(b, 4)
-        var o = self.pos
-        self.pos += 4
-        return Int(UInt32(b[o]) | (UInt32(b[o + 1]) << 8) | (UInt32(b[o + 2]) << 16) | (UInt32(b[o + 3]) << 24))
+        return Int(self.num[DType.uint32](b))
 
     def i32(mut self, b: List[UInt8]) raises -> Int:
-        var u = self.u32(b)
-        return u - 4294967296 if u >= 2147483648 else u
+        return Int(self.num[DType.int32](b))
 
     def u64(mut self, b: List[UInt8]) raises -> UInt64:
-        self.need(b, 8)
-        var v = UInt64(0)
-        for i in range(8):
-            v |= UInt64(b[self.pos + i]) << UInt64(8 * i)
-        self.pos += 8
-        return v
+        return self.num[DType.uint64](b)
 
     def f64(mut self, b: List[UInt8]) raises -> Float64:
-        return bitcast[DType.float64](self.u64(b))
+        return self.num[DType.float64](b)
 
     def f32(mut self, b: List[UInt8]) raises -> Float32:
-        return bitcast[DType.float32](UInt32(self.u32(b)))
+        return self.num[DType.float32](b)
 
     def name(mut self, b: List[UInt8]) raises -> String:
         var n = self.u32(b)
