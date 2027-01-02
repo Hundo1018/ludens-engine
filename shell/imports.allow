@@ -19,6 +19,12 @@ env.net_send  # send a packet
 env.net_poll  # take a received packet
 
 # Platform services (#8, #135, #147, docs/platform.md, docs/store-ads.md)
+env.os_video_open  # the host's video decoder (#142): compressed VP8 / VP9 pictures in, decoded ones out; it reads no file
+env.os_video_decode
+env.os_video_flush
+env.os_video_ready
+env.os_video_take
+env.os_video_close
 env.os_asset_request  # a file of the pack the build shipped, by its name in the pack's index; nothing else can be named (#154)
 env.os_clipboard_read_request  # the clipboard: text only
 env.os_clipboard_write  # the clipboard: text only

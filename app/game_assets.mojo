@@ -1,6 +1,6 @@
-"""The host side of `GameMode.asset_requests` / `asset_result` (game/asset_files.mojo, #154) and of the music files read while
-they play (app/audio_stream.mojo, #142): asks for packed files, or pieces of them, with `os_asset_request` and collects the
-answers (packet kind 7) from the router. The music's pieces go ahead of the game's files, and `pump` takes them every frame,
+"""The host side of `GameMode.asset_requests` / `asset_result` (game/asset_files.mojo, #154) and of the music and video files read while
+they play (app/audio_stream.mojo, app/video_player.mojo, #142): asks for packed files, or pieces of them, with `os_asset_request` and collects the
+answers (packet kind 7) from the router. Their pieces go ahead of the game's files, and `pump` takes them every frame,
 also in those where the game collects nothing (photo mode).
 
 At most MAX_ASKED requests are with the host at a time, so the router's queue cannot overflow however long the game does not
@@ -15,10 +15,18 @@ from platform.packets import PACKET_HEADER
 comptime MAX_ASKED = 256
 
 
+enum PartOwner(Equatable, ImplicitlyCopyable, Writable):
+    """Who asked for a part of a file."""
+
+    case music  # `stream` is the mixer's stream
+    case video  # `stream` is the video's serial number (app/video_player.mojo)
+
+
 @fieldwise_init
 struct PartAsk(Copyable, Movable):
-    """`length` bytes from `offset` of a packed file, for piece `index` of the mixer's stream `stream`."""
+    """`length` bytes from `offset` of a packed file, piece `index` of what `stream` names to its owner."""
 
+    var owner: PartOwner
     var stream: Int
     var index: Int
     var name: String
@@ -28,6 +36,7 @@ struct PartAsk(Copyable, Movable):
 
 @fieldwise_init
 struct PartResult(Movable):
+    var owner: PartOwner
     var stream: Int
     var index: Int
     var ok: Bool
@@ -39,7 +48,7 @@ struct GameAssetHost(Movable):
     var _waiting: List[AssetRequest]
     var _head: Int  # the first of `_waiting` not sent yet
     var _asked: Dict[Int, Int]  # the host's id -> the game's
-    var _pieces: Dict[Int, Tuple[Int, Int]]  # the host's id -> the music's piece it is for (stream, index)
+    var _pieces: Dict[Int, Tuple[PartOwner, Int, Int]]  # the host's id -> the piece it is for (owner, stream, index)
     var _ready: List[AssetResult]  # what came for the game and was not collected yet
     var _next: Int
     var _stale: Int  # requests of an earlier game still with the host
@@ -50,7 +59,7 @@ struct GameAssetHost(Movable):
         self._waiting = List[AssetRequest]()
         self._head = 0
         self._asked = Dict[Int, Int]()
-        self._pieces = Dict[Int, Tuple[Int, Int]]()
+        self._pieces = Dict[Int, Tuple[PartOwner, Int, Int]]()
         self._ready = List[AssetResult]()
         self._next = 1
         self._stale = 0
@@ -76,7 +85,7 @@ struct GameAssetHost(Movable):
         return out^
 
     def pump(mut self, parts: List[PartAsk]) raises -> List[PartResult]:
-        """Once a frame: take what arrived, ask for the music's `parts` and the game's next files. Returns the music's parts that
+        """Once a frame: take what arrived, ask for the music's and videos' `parts` and the game's next files. Returns the parts that
         arrived, or that the pack does not have. Costs a few comparisons when nothing is asked for."""
         var out = List[PartResult]()
         while len(self._asked) + len(self._pieces) + self._stale > 0:
@@ -95,16 +104,16 @@ struct GameAssetHost(Movable):
                 body.extend(Span(p)[PACKET_HEADER:])  # a block copy; the constructor from a span goes byte by byte
             if piece:
                 _ = self._pieces.pop(id)
-                out.append(PartResult(piece.value()[0], piece.value()[1], status == ASSET_OK, body^))
+                out.append(PartResult(piece.value()[0], piece.value()[1], piece.value()[2], status == ASSET_OK, body^))
                 continue
             self._ready.append(AssetResult(self._asked.pop(id), status if status <= ASSET_FAILED else ASSET_FAILED, body^))
         for a in parts:
             if os_asset_request(
                 Int32(self._next), UInt64(Int(a.name.unsafe_ptr())), UInt64(a.name.byte_length()), UInt64(a.offset), UInt64(a.length)
             ) == 0:
-                self._pieces[self._next] = (a.stream, a.index)
+                self._pieces[self._next] = (a.owner, a.stream, a.index)
             else:
-                out.append(PartResult(a.stream, a.index, False, List[UInt8]()))
+                out.append(PartResult(a.owner, a.stream, a.index, False, List[UInt8]()))
             self._next += 1
         while self._head < len(self._waiting) and len(self._asked) + self._stale < MAX_ASKED:
             ref r = self._waiting[self._head]

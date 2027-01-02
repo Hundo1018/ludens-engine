@@ -24,6 +24,7 @@ from wgpu.bind_group import BindGroup
 from wgpu import WGPUTextureFormat, WGPUTextureUsage, WGPUOrigin3D, WGPUTextureAspect
 from wgpu.texture import Texture, TextureView
 from hud import Hud
+from std.memory import ArcPointer
 from app.mesh_pass import MeshPass, MeshRegistry, add_unit_cube, add_unit_cylinder, add_unit_sphere, unit_cube_arrays, RenderCaps
 from app.skin_draw import SkinnedPass
 from app.primitive_pass import PrimitivePass
@@ -39,6 +40,8 @@ from app.shadow_pass import begin_depth_pass, record_atlas
 from app.gpu_mesh import GpuMeshCache, cam_floats
 from app.render_res import RenderResources, PointLight
 from app.line_pass import LinePass
+from app.video_pass import VideoPass, VideoTextures
+from game.video_out import VideoScreen
 from game.lines import LineList
 from app.contact_shadows import ContactShadows
 from app.ssao import Ssao
@@ -171,6 +174,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var depth_resolve: Optional[DepthResolve]  # samples > 1 with stages: sample 0 of the depth, for the stages
     var res_gen: Int  # the RenderResources.gen the stages were bound for (a new shadow map or atlas binds them again)
     var contact: ContactShadows  # the contact-shadow compute pass (app/contact_shadows.mojo), run while an effect reads the mask
+    var videos: Optional[VideoPass]  # the videos shown (app/video_pass.mojo), made on the first frame that shows one
     var lines: Optional[LinePass]  # the line segments of the frame (app/line_pass.mojo), made on the first frame that has one
     var ssao: Ssao  # the ambient occlusion's compute passes (app/ssao.mojo), run while ao_intensity > 0
 
@@ -311,6 +315,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.contact = ContactShadows(device)
         self.ssao = Ssao(device)
         self.lines = None
+        self.videos = None
         self.floor = List[DrawItem]()
         self.items = List[DrawItem]()
         self.depth = None
@@ -424,6 +429,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.contact = move.contact^
         self.ssao = move.ssao^
         self.lines = move.lines^
+        self.videos = move.videos^
         self.floor = move.floor^
         self.items = move.items^
         self.depth = move.depth^
@@ -523,13 +529,31 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
             self.lines = LinePass(device, self.color_format, DEPTH_FORMAT, UInt32(self.samples))
         self.lines.value().set(device, list, flat^)
 
+    def set_videos(mut self, device: Device, screens: List[VideoScreen], videos: List[ArcPointer[VideoTextures]], aspect: Float32) raises:
+        """The videos drawn in the scene and over it, until the next call. `aspect`: the shape of the frame, for the full ones."""
+        if not self.videos:
+            if len(screens) == 0:
+                return
+            self.videos = VideoPass(device, self.color_format, DEPTH_FORMAT, UInt32(self.samples))
+        self.videos.value().set(screens, videos, aspect)
+
+    def _record_hud(self, mut rpass: FrameRenderPass, hud: Hud):
+        """What lies on the finished picture: a full-screen video, then the HUD."""
+        if self.videos:
+            self.videos.value().record_over(rpass)
+        hud.record(rpass)
+
     def _record_scene(self, mut rpass: FrameRenderPass):
-        """The scene's colour: the passes, then the lines on top."""
+        """The scene's colour: the passes, the videos' screens, then the lines on top."""
         self.passes.record_color(rpass, self.meshes, self.gpu)
+        if self.videos:
+            self.videos.value().record_world(rpass)
         if self.lines:
             self.lines.value().record(rpass)
 
-    def _prepare_lines(mut self, device: Device, view: View, width: UInt32, height: UInt32) raises:
+    def _prepare_overlays(mut self, device: Device, view: View, width: UInt32, height: UInt32) raises:
+        if self.videos:
+            self.videos.value().prepare(device, view)
         if self.lines:
             comptime if Self.F.SCENE_W > 0:
                 self.lines.value().prepare(device, view, UInt32(Self.F.SCENE_W), UInt32(Self.F.SCENE_H))
@@ -858,7 +882,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
             self.res.write_camera(device, vr)
             self.res.frame_shadows(device, vr)
             self.passes.prepare(device, self.items, self.meshes, self.gpu, self.skin_palette, vr, self.res)
-            self._prepare_lines(device, vr, width, height)
+            self._prepare_overlays(device, vr, width, height)
             var renc = device.create_command_encoder("right_eye")
             comptime if Self.P.SHADOW:
                 if self.res.shadow_on:
@@ -877,7 +901,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.res.write_camera(device, v)
         self.res.frame_shadows(device, v)
         self.passes.prepare(device, self.items, self.meshes, self.gpu, self.skin_palette, v, self.res)
-        self._prepare_lines(device, v, width, height)
+        self._prepare_overlays(device, v, width, height)
         comptime if Self.P.SHADOW and Self.F.VIEWS != 2:
             if self.res.screen_users != 0 and self.res.scene_depth_view:
                 var ao_on = self.ao_intensity > 0.0
@@ -888,6 +912,8 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
         self.counts = self.passes.counts(self.meshes) + DrawCounts(hud.draws(), hud.triangles())
         if self.lines:
             self.counts = self.counts + self.lines.value().counts()
+        if self.videos:
+            self.counts = self.counts + self.videos.value().counts()
         comptime if Self.F.ON:
             var pf = self._post_frame(v, width, height)
             self.post.update(device, pf)
@@ -946,7 +972,7 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
                 self.post.record(enc, device.create_texture_view(target))
             # the HUD on top of the finished frame, not through the stages
             var hpass = begin_load_pass(device, enc, device.create_texture_view(target), self.hud_depth_view.value())
-            hud.record(hpass)
+            self._record_hud(hpass, hud)
             hpass^.end()
             self._mark(enc)
         else:
@@ -958,12 +984,12 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
                 self._record_scene(mpass)
                 mpass^.end()
                 var hpass = begin_load_pass(device, enc, device.create_texture_view(target), self.depth_view.value())
-                hud.record(hpass)
+                self._record_hud(hpass, hud)
                 hpass^.end()
             else:
                 var rpass = enc.begin_surface_clear_pass_depth(target, self.depth_view.value(), CLEAR, 1.0, "scene_pass")
                 self._record_scene(rpass)
-                hud.record(rpass)
+                self._record_hud(rpass, hud)
                 rpass^.end()
             self._mark(enc)  # after the last pass
         if self.gpu_timer:

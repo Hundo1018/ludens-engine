@@ -330,11 +330,12 @@ struct AudioStream(Movable):
     var length: Int  # frames at the output rate; -1: not known (a file read in pieces)
     var compressed_bytes: Int
     var playing: Bool
+    var paused: Bool  # silent, and where it was when it goes on
     var loop: Bool
     var loop_start: Int  # output-rate frame the loop goes back to
     var gain: Float32
     var bus: Int
-    var frames_out: Int  # frames rendered since `play`
+    var frames_out: Int  # frames rendered since `play`, or since the file's start when played from `at`
     var pass_frames: Int  # frames rendered since `play` or the last loop
     var loops: Int  # how many times the end was reached and the stream went back to `loop_start`
     var waiting: Bool  # silent until more of the file is here
@@ -370,6 +371,7 @@ struct AudioStream(Movable):
         self.file = file
         self.length = -1
         self.playing = False
+        self.paused = False
         self.loop = False
         self.loop_start = 0
         self.gain = 1.0
@@ -392,21 +394,23 @@ struct AudioStream(Movable):
         """Bytes of the file in memory now."""
         return self.file[].held_bytes()
 
-    def play(mut self, bus: Int, gain: Float32 = 1.0, loop: Bool = False, loop_start: Int = 0) raises:
-        """Start from the first frame (of a file read in pieces: once its first pieces are here)."""
+    def play(mut self, bus: Int, gain: Float32 = 1.0, loop: Bool = False, loop_start: Int = 0, at: Int = 0) raises:
+        """Start from the first frame (of a file read in pieces: once its first pieces are here), or from output frame `at`, which
+        decodes and drops what is before it in the first block."""
         if loop_start < 0:
             raise Error("audio stream `" + self.name + "`: loop_start must be >= 0")
-        self.cur = Cursor(self.file)
+        self.cur = Cursor(self.file, skip=at)
         self.next = None
         if loop:
             self.next = Cursor(self.file, skip=loop_start)
         self.playing = True
+        self.paused = False
         self.loop = loop
         self.loop_start = loop_start
         self.gain = gain
         self.bus = bus
-        self.frames_out = 0
-        self.pass_frames = 0
+        self.frames_out = at
+        self.pass_frames = at
         self.loops = 0
         self.waiting = False
         self.waits = 0
@@ -460,7 +464,7 @@ struct AudioStream(Movable):
 
     def render(mut self, mut out: List[Float32], frames: Int):
         """Add `frames` stereo frames of the stream, times `gain`, to `out` (interleaved, already sized, not cleared)."""
-        if not self.playing:
+        if not self.playing or self.paused:
             return
         try:
             var done = self._render(out, frames)

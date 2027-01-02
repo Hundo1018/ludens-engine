@@ -132,6 +132,7 @@ struct Mixer(Movable):
     var track_names: List[String]  # the name of each music track, by id
     var meter: LoudnessMeter
     var scratch: List[List[Float32]]  # one stereo buffer per bus
+    var rendered: Int  # stereo frames since the mixer was made
     var streams: List[AudioStream]  # compressed music and ambience, decoded per block (#142)
     var occl: List[Occlusion]  # one per voice slot (#137)
     var reverb: Reverb
@@ -189,6 +190,7 @@ struct Mixer(Movable):
         self.music = Music(rate)
         self.track_names = List[String]()
         self.meter = LoudnessMeter()
+        self.rendered = 0
         self.streams = List[AudioStream]()
         self.occl = List[Occlusion]()
         for _ in range(MAX_VOICES):
@@ -244,6 +246,7 @@ struct Mixer(Movable):
         self.track_names = move.track_names^
         self.meter = move.meter^
         self.scratch = move.scratch^
+        self.rendered = move.rendered
         self.streams = move.streams^
         self.occl = move.occl^
         self.reverb = move.reverb^
@@ -315,13 +318,13 @@ struct Mixer(Movable):
                 return i
         return None
 
-    def play_stream(mut self, id: Int, bus: Int = BUS_MUSIC, gain: Float32 = 1.0, loop: Bool = False, loop_start: Int = 0) raises:
-        """Start stream `id` from its first frame on `bus`; `loop_start` is the output-rate frame a loop goes back to."""
+    def play_stream(mut self, id: Int, bus: Int = BUS_MUSIC, gain: Float32 = 1.0, loop: Bool = False, loop_start: Int = 0, at: Int = 0) raises:
+        """Start stream `id` on `bus` from output-rate frame `at`; `loop_start` is the frame a loop goes back to."""
         if id < 0 or id >= len(self.streams):
             raise Error("no audio stream " + String(id))
         if bus <= BUS_MASTER or bus >= BUS_COUNT:
             raise Error("audio stream bus must be a bus other than master")
-        self.streams[id].play(bus, gain, loop, loop_start)
+        self.streams[id].play(bus, gain, loop, loop_start, at)
 
     def stop_stream(mut self, id: Int):
         if id >= 0 and id < len(self.streams):
@@ -668,6 +671,7 @@ struct Mixer(Movable):
 
     def render(mut self, mut out: List[Float32], frames: Int) raises:
         """Mix `frames` stereo frames into `out` (resized to 2 * frames)."""
+        self.rendered += frames
         for b in range(BUS_COUNT):
             self.scratch[b].resize(2 * frames, 0.0)
             for i in range(2 * frames):

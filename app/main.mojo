@@ -65,9 +65,13 @@ from platform.save_store import AUTOSAVE_SLOT, SaveStatus, SavePart, SaveStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf
 from app.look_apply import LookApplied, look_caps, look_fits, step_particles
+from app.os_video import OsVideoDecoder
+from app.video_pass import VideoTextures
+from app.video_player import VideoDecoding, VideoPlayer
 from app.sound_apply import MixerWas, apply_sound, give_back, hear_streams
 from game.look import Look
 from game.sound_out import SoundOut
+from game.video_out import VideoOut, VideoScreen
 from app.render_pass import RenderPass, AuxTarget, NoAux
 from app.post import PostEffect, NoPost, scene_aspect
 from app.mesh_pass import mesh_probe_hash
@@ -119,6 +123,35 @@ comptime MODE_GAME = 1  # the game (App.M)
 comptime LOADED_MESH_BASE = 2
 comptime CONSOLE_TEXT = Float32(15)  # the console's letters and its lines, in pixels
 comptime CONSOLE_LINE = CONSOLE_TEXT * 1.4
+
+
+def show_videos[D: VideoDecoding, P: RenderPass, F: PostEffect, A: AuxTarget](
+    mut r: SceneRendererOf[P, F, A], device: Device, player: VideoPlayer[D], screens: List[VideoScreen],
+    mut textures: List[ArcPointer[VideoTextures]], aspect: Float32, full: Bool,
+) raises:
+    """Upload the new pictures of the videos that are shown, and hand the renderer their screens (without the full-screen ones when
+    not `full`). The textures of a video that was stopped are freed."""
+    var kept = List[ArcPointer[VideoTextures]]()
+    for t in textures:
+        if player.serial_of(t[].name) == t[].serial:
+            kept.append(t.copy())
+    textures = kept^
+    var wanted = List[VideoScreen]()
+    for s in screens:
+        var i = player.find(s.name)
+        if i < 0 or (s.full and not full):
+            continue
+        ref p = player.plays[i]
+        var at = -1
+        for k in range(len(textures)):
+            if textures[k][].name == s.name:
+                at = k
+        if at < 0:
+            textures.append(ArcPointer(VideoTextures(s.name, p.serial)))
+            at = len(textures) - 1
+        textures[at][].set(device, p.picture, p.bt709, p.full_range)
+        wanted.append(s.copy())
+    r.set_videos(device, wanted, textures, aspect)
 
 
 def register_meshes[P: RenderPass, F: PostEffect, A: AuxTarget](mut r: SceneRendererOf[P, F, A], meshes: List[LMesh]) raises:
@@ -265,6 +298,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var assets_in: List[List[UInt8]]  # the files the game reads itself (GameMode.wants_asset), kept for a game an opened report makes
     var asset_names: List[String]
     var listed: List[Tuple[String, Int]]  # the packed files it does not (GameMode.on_listed), for the same
+    var videos: VideoPlayer[OsVideoDecoder]  # the videos that play (#142)
+    var video_out: VideoOut  # what the game asked of them (GameMode.video)
+    var video_textures: List[ArcPointer[VideoTextures]]
     var assets: GameAssetHost  # the packed files the game asks for while it runs (GameMode.asset_requests, #154)
     var licenses: LicensesView  # the third-party licenses screen (ui/licenses.mojo, #370): the host loads the notices (app_load_notices)
     var lic_nav: Optional[NoticeNav]  # the step of this frame's keys and buttons, taken in the step and used when the screen is drawn
@@ -384,6 +420,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.look_game = LookApplied()
         self.look_photo = LookApplied()
         self.sound = SoundOut()
+        self.videos = VideoPlayer[OsVideoDecoder]()
+        self.video_out = VideoOut()
+        self.video_textures = List[ArcPointer[VideoTextures]]()
         self.mixer_was = MixerWas()
         self.particles_due = False
         self.assets_in = List[List[UInt8]]()
@@ -539,6 +578,9 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.look_game = move.look_game^
         self.look_photo = move.look_photo^
         self.sound = move.sound^
+        self.videos = move.videos^
+        self.video_out = move.video_out^
+        self.video_textures = move.video_textures^
         self.mixer_was = move.mixer_was^
         self.particles_due = move.particles_due
         self.assets_in = move.assets_in^
@@ -605,7 +647,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.export_file = String()
         return Int32(n)
 
-    def _net(mut self):
+    def _net(mut self, dt: Float64):
         """Take every packet the host has queued; the newest stays readable through app_net_last_*. The saved input profile
         is asked for on the first frame and applied when it arrives."""
         _ = self.profile.request()
@@ -616,7 +658,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.prefs_set and not self.prefs_done and self.profile.loaded:
             self._apply_prefs()
         self._poll_saves()
-        self._feed_streams()
+        self._feed_streams(dt)
         for _ in range(NET_PER_FRAME):
             var n = self.net.poll(UInt64(Int(self.net_rx.unsafe_ptr())), NET_CAP)
             if n == NET_DROPPED:
@@ -686,20 +728,28 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         except e:
             print("system preferences:", e)
 
-    def _feed_streams(mut self):
-        """Bring the playing music files the pieces they need next (app/audio_stream.mojo), and the game's files (#154)."""
-        var parts = List[PartAsk]()
+    def _feed_streams(mut self, dt: Float64):
+        """Bring the playing music and videos the pieces of their files they need next (app/audio_stream.mojo,
+        app/video_player.mojo), and the game its files (#154); then the videos play on by `dt`."""
+        var parts = self.videos.asks()
         for p in self.sim.mixer.stream_asks():
             ref s = self.sim.mixer.streams[p.stream]
-            parts.append(PartAsk(p.stream, p.index, s.file_name, p.index * PIECE, s.file[].piece_bytes(p.index)))
+            parts.append(PartAsk(.music, p.stream, p.index, s.file_name, p.index * PIECE, s.file[].piece_bytes(p.index)))
         try:
             var came = self.assets.pump(parts)
             while len(came) > 0:
                 var r = came.pop(0)
-                self.sim.mixer.stream_piece(StreamPiece(r.stream, r.index), r.ok, r.bytes.copy())
+                if r.owner == .video:
+                    self.videos.deliver(r.stream, r.index, r.ok, r.bytes.copy(), self.sim.mixer)
+                else:
+                    self.sim.mixer.stream_piece(StreamPiece(r.stream, r.index), r.ok, r.bytes.copy())
         except e:
             print("packed files:", e)
         for why in self.sim.mixer.take_stream_errors():
+            print(why)
+        if self.loop.background:
+            return
+        for why in self.videos.step(min(dt, 0.25), self.sim.mixer, self.audio_clock):
             print(why)
 
     def _poll_saves(mut self):
@@ -851,7 +901,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     def step_only(mut self, dt: Float64) raises:
         """A frame with no drawing and no presenting (`window.game.step(n, false)`): the packets are read, the game steps, and the
         key edges of this frame end. The GPU is not touched, so it works before the device is ready and under node."""
-        self._net()
+        self._net(dt)
         self._advance(dt)
         self._end_input()
 
@@ -873,6 +923,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if not self.game.value().reset(seed, scene):
             return -1
         give_back(self.sim.mixer, self.sound, self.mixer_was)
+        self.videos.stop_all(self.sim.mixer)
+        self.video_out = VideoOut()
         self.look.restart()
         self.bug.restarted(seed, scene)
         return 0
@@ -911,12 +963,18 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.sound(asked)
         asked.fresh = False
         asked.drop_past()
+        var films = VideoOut()
+        m.video(films)
+        films.fresh = False
+        films.drop_past()
         self.start_game()
         loop.background = self.loop.background
         self.game = m^
         self.meshes_told = len(self.meshes_in)
         give_back(self.sim.mixer, self.sound, self.mixer_was)
         self.sound = asked^
+        self.videos.stop_all(self.sim.mixer)
+        self.video_out = films^
         self.look = Look()  # the new game sets its own; the renderers are built again without the old one's
         self.game_renderer = None
         self.photo_renderer = None
@@ -1156,6 +1214,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         m.sound(self.sound)
         self.sound.fresh = False
         apply_sound(self.sim.mixer, self.sound, self.mixer_was)
+        self.videos.tell(self.video_out)
+        self.video_out.screens.clear()
+        m.video(self.video_out)
+        self.video_out.fresh = False
+        self.videos.apply(self.video_out, self.sim.mixer)
         self.particles_due = True
         for w in m.haptics():
             self._buzz(w)
@@ -1371,6 +1434,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             gpu += self.photo_renderer.value().tex_bytes
         if self.hud:
             gpu += self.hud.value().image_bytes
+        for t in self.video_textures:
+            gpu += t[].gpu_bytes()
         self.memory.texture_gpu_bytes = gpu
 
     def _draw_photo(mut self, mut m: Self.M, target: WGPUTextureHandle, format: UInt32, aspect: Float32) raises:
@@ -1401,6 +1466,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.debug.lights and not self.lines.flat:
             draw_lights(self.lines, self.photo_renderer.value().res)
         self.photo_renderer.value().set_lines(self.boot.device(), self.lines, flat^)
+        show_videos(self.photo_renderer.value(), self.boot.device(), self.videos, self.video_out.screens, self.video_textures, aspect, False)
         if self.photo_want and not self.photo_capture:
             self.photo_want = False
             var size = self.photo.capture_size(Int(self.width), Int(self.height))
@@ -1544,6 +1610,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if self.debug.lights and not self.lines.flat:
             draw_lights(self.lines, self.game_renderer.value().res)
         self.game_renderer.value().set_lines(self.boot.device(), self.lines, flat.copy())
+        show_videos(self.game_renderer.value(), self.boot.device(), self.videos, self.video_out.screens, self.video_textures, aspect, True)
         t = self.stats.lap(SEG_PUSH, t)
         var f2 = self.input.is_key_pressed(KEY_F2)  # the edge is taken here, so a draw that skips frames cannot miss a tap
         # a cancelled press is let go off the canvas, so the overlay's widget sees no release over itself and makes no click
@@ -1697,7 +1764,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
 
     def _frame(mut self, dt: Float64) raises -> Int32:
         var t = now_ns()
-        self._net()
+        self._net(dt)
         t = self.stats.lap(SEG_NET, t)
         self._advance(dt)
         _ = self.stats.lap(SEG_STEP, t)
@@ -2573,6 +2640,27 @@ def app_stream_report(app: UInt64) abi("C") -> Int32:
         out += ',"frames":' + String(s.frames_out) + ',"loops":' + String(s.loops) + ',"waits":' + String(s.waits) + ',"late":' + String(s.late_frames)
         out += ',"held":' + String(s.held_bytes()) + ',"peak":' + String(s.peak_bytes) + "}"
     a[].out_text = out + "]"
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_list_video(app: UInt64, name_ptr: UInt64, name_len: UInt64, size: UInt64) abi("C") -> Int32:
+    """A packed `<name>.webm` of `size` bytes: read in pieces while it plays (`os_asset_request`), so the host needs only to know the
+    file. 0 = registered, -1 = refused (the error is printed)."""
+    var name = _text_of(name_ptr, name_len)
+    if not name.endswith(".webm") or name.byte_length() == 5 or Int(size) <= 0:
+        print("app_list_video: not a .webm with something in it:", name)
+        return -1
+    _app(app)[].videos.files[String(name[byte=0 : name.byte_length() - 5])] = Int(size)
+    return 0
+
+
+@export
+def app_video_report(app: UInt64) abi("C") -> Int32:
+    """The videos that play as JSON in the text buffer (app_text_ptr; returns its byte length): where each is, where its sound is,
+    the pictures shown and left out, and the bytes of the file in memory now and at most (app/video_player.mojo)."""
+    var a = _app(app)
+    a[].out_text = a[].videos.report(a[].sim.mixer, a[].audio_clock)
     return Int32(a[].out_text.byte_length())
 
 

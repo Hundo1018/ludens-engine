@@ -17,6 +17,7 @@ from game.lmesh import LMesh
 from game.look import Look
 from game.scene2d import Scene2D
 from game.sound_out import SoundOut
+from game.video_out import VideoOut
 from game.sprite_atlas import SpriteAtlas
 from game.telemetry_out import TelemetryOut
 from procedural.camera_math import CameraPose
@@ -174,6 +175,11 @@ trait GameMode(Movable, Deinitable):
     def sound(mut self, mut out: SoundOut) raises:
         """Music, streams, bus levels, ducking and reverb (game/sound_out.mojo), asked after each `step` beside `cues`. What it
         asks for lasts until it asks for something else. The default asks for nothing: the host's own levels stay."""
+        pass
+
+    def video(mut self, mut out: VideoOut) raises:
+        """Videos to play, over the whole screen or on screens in the world (game/video_out.mojo), asked after each `step` beside
+        `sound`. What the ticks read must not depend on them. The default shows none."""
         pass
 
     def look(mut self, mut out: Look) raises:
