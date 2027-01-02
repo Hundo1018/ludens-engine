@@ -249,8 +249,8 @@ checked against the file's size (a damaged count of 2^62 is an error, not an all
 tools (`editor/importer_simcache.mojo`): `.ldpc` point caches are kept after every frame is decoded, a `.vdb` file keeps
 one float grid (the first, or `grid = <name>` in its `.import`; a smoke cache's `velocity` grid comes first and is a
 vector grid) as a file of its own that ludens-core's `vdb_grid` reads, and an `.abc` Alembic archive from Blender, Houdini
-or Maya has its meshes, points and linear curves baked to world space per frame into ludens-core's `AbcArchive` (read by
-`abc_read`; normals, UVs and other geometry parameters are not kept). `ludens preview <file> [-o out.png] [--frame N]`
+or Maya has its meshes, points, curves and cameras baked to world space per frame, with normals, UVs, velocities and one
+colour, for `read_geometry_cache` (docs/geometry-cache.md; `curve_samples` in its `.import` sets the points per curve segment). `ludens preview <file> [-o out.png] [--frame N]`
 prints a cache's frames, counts and bounds and draws one frame from the top and the front; tests/sim_cache_import.mojo
 compares Blender's and OpenVDB's own readers on files they wrote (tests/data/simcache/make.py). An unchanged source is not imported again; a source that fails is reported by name
 and the others still import. `.ltexture` and `.ktx2` textures, `.latlas` atlases, `.ltilemap` maps, `.lcharacter` characters and `.lsound` sounds are read once and kept byte for byte, a game's own `.bin` is
