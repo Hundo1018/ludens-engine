@@ -76,12 +76,7 @@ def source_choices(g: Graph, t: GraphType, id: Int, port: String) -> List[Source
     var ids = List[Int]()
     for n in g.nodes:
         ids.append(n.id)
-    for a in range(len(ids)):  # ids ascending, a small insertion sort (a graph has tens of nodes)
-        for b in range(a + 1, len(ids)):
-            if ids[b] < ids[a]:
-                var tmp = ids[a]
-                ids[a] = ids[b]
-                ids[b] = tmp
+    sort(ids)
     for sid in ids:
         if reaches(g, id, sid):  # the node itself and its downstream: connecting from them would make a cycle
             continue

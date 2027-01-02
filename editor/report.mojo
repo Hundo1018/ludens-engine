@@ -40,16 +40,6 @@ comptime MAX_CHANGED_SHEETS = 64 << 20  # bytes of event sheet a report's table 
 comptime MAX_REPORT_FRAMES = 60 * 60 * 60  # an hour of play
 
 
-def _bits(x: Float64) -> UInt64:
-    var v = x
-    return Pointer(to=v).unsafe_bitcast[UInt64]()[]
-
-
-def _float(b: UInt64) -> Float64:
-    var v = b
-    return Pointer(to=v).unsafe_bitcast[Float64]()[]
-
-
 def make_report(ed: Editor, note: String = String()) raises -> List[UInt8]:
     """The play so far (frames 0 .. play_frame) as a report file."""
     if not ed.playing:
@@ -76,7 +66,7 @@ def make_report(ed: Editor, note: String = String()) raises -> List[UInt8]:
         tunes.append(UInt8(len(name)))
         for c in name:
             tunes.append(c)
-        put_uint(tunes, _bits(t.value), 8)
+        put_uint(tunes, UInt64(t.value.to_bits()), 8)
     if ed.play_sheet_on:
         var text = ed.play_sheet_text.as_bytes()
         put_uint(tunes, UInt64(len(text)), 4)
@@ -102,7 +92,7 @@ def _put_lines(mut out: List[UInt8], ed: Editor):
     for t in ed.play_cells:
         if t.frame <= 0 or t.frame > ed.play_frame:
             continue
-        var next = t.sheet.split("\n")
+        var next = List(t.sheet.split("\n"))
         for i in range(min(len(now), len(next))):
             if now[i] == next[i]:
                 continue
@@ -169,8 +159,8 @@ def _cells(data: List[UInt8], mut at: Int, frames: Int, sheet: String) raises ->
 
 def _only_numbers(a: String, b: String) -> Bool:
     """Whether two sheet lines are the same words, but for numbers."""
-    var x = a.split()
-    var y = b.split()
+    var x = List(a.split())
+    var y = List(b.split())
     if len(x) != len(y):
         return False
     for i in range(len(x)):
@@ -184,10 +174,7 @@ def _only_numbers(a: String, b: String) -> Bool:
 
 
 def _joined(lines: List[String]) -> String:
-    var out = String()
-    for i in range(len(lines)):
-        out += ("\n" if i > 0 else "") + lines[i]
-    return out^
+    return "\n".join(lines)
 
 
 def _field_ok(name: String) -> Bool:
@@ -220,7 +207,7 @@ def _tunes(data: List[UInt8], frames: Int, mut sheet: String, mut cells: List[Ta
             name.append(data[at + i])
         var field = String(unsafe_from_utf8=name)
         at += k
-        var value = _float(get_uint(data, at, 8))
+        var value = Float64(from_bits=get_uint(data, at, 8))
         at += 8
         if frame < 1 or frame > frames or frame < last:
             raise Error("report: a change at frame " + String(frame) + " (frames 1.." + String(frames) + ", in order)")

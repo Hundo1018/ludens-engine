@@ -82,7 +82,7 @@ def parse_rows(text: String) raises -> List[Row]:
     """Every `path = value` row, in order (comments and blank lines skipped). An error names its line (1-based)."""
     var out = List[Row]()
     var seen = Dict[String, Int]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
@@ -188,7 +188,7 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
     if not String(raw[byte=pos:nl]).startswith("lineage"):
         raise Error("the draft has no lineage line")
     var lineage = List[UInt64]()
-    var parts = String(raw[byte=pos:nl]).split()
+    var parts = List(String(raw[byte=pos:nl]).split())
     for i in range(1, len(parts)):
         var v = UInt64(0)
         var ok = parts[i].byte_length() > 0 and parts[i].byte_length() <= 20
@@ -226,7 +226,7 @@ def read_payload(payload: List[UInt8]) raises -> Draft:
         at[rows[i].path] = i
     var gone = Dict[String, Bool]()
     var added = List[Row]()
-    var lines = String(raw[byte = nl + 1 :]).split("\n")
+    var lines = List(String(raw[byte = nl + 1 :]).split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0:
@@ -295,6 +295,13 @@ struct Merged(Movable):
         self.conflicts = List[Conflict]()
         self.from_theirs = 0
         self.kept_ours = 0
+
+    def same_ours(self, other: Self, paths: List[String]) -> Bool:
+        """Whether our side has the same value at each of `paths` as in `other` (a path neither has counts as the same)."""
+        for p in paths:
+            if self.ours.get(p) != other.ours.get(p):
+                return False
+        return True
 
 
 def _segment(path: String, n: Int) -> String:

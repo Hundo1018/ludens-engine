@@ -77,7 +77,7 @@ def build(OUT: Path, module: Path, *, music: bool, offline: bool) -> None:  # no
                    ("vpad.ts", "vpad.js"), ("vpad_view.ts", "vpad_view.js"), ("bug_view.ts", "bug_view.js")):
         subprocess.run(["node", "--input-type=module", "-e", STRIP, str(ROOT / "shell/web" / ts), str(OUT / js)], check=True)
     import third_party
-    third_party.write("web", OUT)  # licenses of everything compiled or copied into the site (docs/third-party.md)
+    third_party.write("editor" if module.name == "editor.wasm" else "web", OUT)  # licenses of everything compiled or copied into the site (docs/third-party.md)
     problems = check_font_asset.check_built(OUT) + (check_audio_asset.check_built(OUT) if music else []) + third_party.check_built(OUT) + third_party.check_assets(OUT)
     if problems:
         sys.exit("build_web: " + "; ".join(problems))

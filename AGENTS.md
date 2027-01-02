@@ -60,8 +60,8 @@ or commit them.
 | Input: actions, rebinding, gamepad, touch, input buffer; raw fingers and gestures for a game that wants them | `docs/input.md` | `game/action_map.mojo`, `game/controls.mojo`, `shell/web/vpad.ts`; `GameMode.touch_input`, `game/touch.mojo`, `ui/gesture.mojo` (`GestureRecognizer.touch`) |
 | Character movement: walk, jump, coyote time, double jump, swim, ladders | core `gameplay/movement.mojo` docstring | core `gameplay/movement.mojo` (`Mover`), `gameplay/character.mojo` (`CharacterController`) |
 | Sound effects and music | `docs/audio.md`, `docs/spatial-audio.md`, `docs/audio-streaming.md` | `GameMode.sounds` / `cues` / `positioned_cues`; WAV to `.lsound`: `python3 scripts/assets/convert_wav.py in.wav out.lsound`; MP3 / FLAC music: `Mixer.add_stream`, `app_stream` |
-| Meshes from glTF at run time: import with a baked collision mesh, pack with the scene, load on every target, draw and collide | README "Assets" | `ludens import` / `pack` (`scripts/asset_pack.py`, `editor/importers.mojo`), `game/lmesh.mojo` (`LMesh`, `read_lmesh`), `GameMode.on_mesh`, `app_load_mesh`; the demo's use: `game/demo_mode.mojo` `on_mesh` |
-| Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`) |
+| Meshes from glTF (Draco, meshopt or plain) at run time: import with a baked collision mesh, pack with the scene, load on every target, draw and collide | README "Assets" | `ludens import` / `pack` (`scripts/asset_pack.py`, `editor/importers.mojo`), `game/lmesh.mojo` (`LMesh`, `read_lmesh`), `GameMode.on_mesh`, `app_load_mesh`; the demo's use: `game/demo_mode.mojo` `on_mesh` |
+| Prototype assets: blocks, ramp, stairs, door, a rigged humanoid (idle, walk, run, jump), grid textures, sound effects, a 2D tileset with an example room | `docs/starter-pack.md` | `assets/starter/`, `app/assets.mojo` (`parse_static_mesh`, `parse_character`), `game/tilemap.mojo` (`parse_ltilemap`) |
 | Animation retargeting: bone maps across naming schemes, clips onto another skeleton, foot contacts | `docs/retargeting.md` | `game/retarget.mojo` (`auto_map`, `retarget`, `plant_feet`), `app/assets.mojo` (`joint_names`) |
 | Rhythm games: audio clock, beat events, latency offsets and calibration, charts | `docs/rhythm.md` | `game/rhythm.mojo` (`BeatGrid`, `SongClock`, `TapCalibration`, `Chart`), `GameInput.audio` |
 | Open and save dialogs from a game (the bytes of one file the user picks, never a path) | `docs/platform.md` (Files, dialogs and text input) | `GameMode.file_requests` / `file_result`, `game/files.mojo`, `app/game_files.mojo` |
@@ -150,6 +150,9 @@ change that adds the feature.
 - Many PRs in one evening: merge them as one train with one CI run (`docs/merging.md`, `scripts/merge_train.py`);
   label the lower PRs of a stack `stacked` so only the top runs every job. Land with `--watch-main` and report what
   stays red on main (`scripts/main_ci.py`; `main-watch.yml` opens an issue labelled `main-red`).
+- Mojo's next version: every Sunday `.github/workflows/mojo-dev.yml` runs part of the checks on Mojo's development version
+  and keeps the result (errors, deprecations) in the issue labelled `mojo-dev`; it blocks nothing. ludens-core,
+  ludens-wasm-rt and wgpu-mojo call this repository's `mojo-dev-run.yml` with their own commands (`scripts/mojo_dev.py`).
 - Before a commit: `pixi run -e wasm lint` (about 5 s: code rules, stale names in docs, ruff, shellcheck, generated
   tables, the feature index) and `pixi run -e wasm check-layout`. `pixi run -e wasm install-hooks` makes git run them.
 - Directory rules (`README.md` "Rules", `scripts/check_layout.py`): `ui/` and `platform/` stand alone, the renderer

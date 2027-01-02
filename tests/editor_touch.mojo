@@ -71,7 +71,7 @@ def gestures(r: Run) -> String:
 def kinds(r: Run) -> String:
     var s = String()
     for g in r.mode.gesture_log:
-        var name = String(g.split(" ")[0])
+        var name = String(List(g.split(" "))[0])
         if (name != "drag" and name != "pinch") or not s.endswith(name + " "):  # a run of drag or pinch lines is one
             s += name + " "
     return s

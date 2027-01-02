@@ -1,0 +1,22 @@
+name: mojo-dev
+
+# Weekly: part of this repository's checks on Mojo's development version. Blocks nothing; the result is the issue labelled
+# mojo-dev. The commands cover the packages the other checks build on: editor, ui, platform, and native against wasm64.
+on:
+  schedule:
+    - cron: "23 20 * * 6"  # Sunday 04:23 Asia/Taipei
+  workflow_dispatch:
+
+jobs:
+  mojo-dev:
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/mojo-dev-run.yml
+    with:
+      commands: |
+        bash scripts/deps.sh
+        pixi run -e wasm test-editor
+        pixi run -e wasm test-ui
+        pixi run -e wasm test-transport
+        pixi run -e wasm parity

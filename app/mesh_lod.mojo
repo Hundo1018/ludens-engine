@@ -101,7 +101,7 @@ def _q_eval(q: List[Float64], a: Int, b: Int, p: _P) -> Float64:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# a deterministic heap sort of edge records (cost, a, b, keep), by cost, then a, then b
+# edge records, ordered by cost, then a, then b: no two are equal, so any sort gives the same order
 
 
 @fieldwise_init
@@ -119,36 +119,6 @@ def _less(x: _Edge, y: _Edge) -> Bool:
     return x.b < y.b
 
 
-def _sift(mut e: List[_Edge], start: Int, end: Int):
-    var root = start
-    while 2 * root + 1 < end:
-        var child = 2 * root + 1
-        if child + 1 < end and _less(e[child], e[child + 1]):
-            child += 1
-        if _less(e[root], e[child]):
-            var t = e[root]
-            e[root] = e[child]
-            e[child] = t
-            root = child
-        else:
-            return
-
-
-def _sort_edges(mut e: List[_Edge]):
-    var n = len(e)
-    var i = n // 2 - 1
-    while i >= 0:
-        _sift(e, i, n)
-        i -= 1
-    var end = n - 1
-    while end > 0:
-        var t = e[0]
-        e[0] = e[end]
-        e[end] = t
-        _sift(e, 0, end)
-        end -= 1
-
-
 # ---------------------------------------------------------------------------------------------------------------------
 # simplification
 
@@ -159,21 +129,6 @@ def _key_less(q: List[Int], a: Int, b: Int) -> Bool:
         if q[3 * a + k] != q[3 * b + k]:
             return q[3 * a + k] < q[3 * b + k]
     return a < b
-
-
-def _sift_idx(mut e: List[Int], q: List[Int], start: Int, end: Int):
-    var root = start
-    while 2 * root + 1 < end:
-        var child = 2 * root + 1
-        if child + 1 < end and _key_less(q, e[child], e[child + 1]):
-            child += 1
-        if _key_less(q, e[root], e[child]):
-            var t = e[root]
-            e[root] = e[child]
-            e[child] = t
-            root = child
-        else:
-            return
 
 
 def weld_ids(m: MeshData) -> List[Int]:
@@ -191,17 +146,11 @@ def weld_ids(m: MeshData) -> List[Int]:
     var order = List[Int]()
     for v in range(nv):
         order.append(v)
-    var i = nv // 2 - 1
-    while i >= 0:
-        _sift_idx(order, q, i, nv)
-        i -= 1
-    var end = nv - 1
-    while end > 0:
-        var t = order[0]
-        order[0] = order[end]
-        order[end] = t
-        _sift_idx(order, q, 0, end)
-        end -= 1
+
+    def before(a: Int, b: Int) {imm} -> Bool:
+        return _key_less(q, a, b)
+
+    sort(order, before)
     var out = List[Int](length=nv, fill=0)
     var a = 0
     while a < nv:
@@ -266,7 +215,7 @@ def simplify(m: MeshData, target_triangles: Int) raises -> MeshData:
             var a = weld[tris[3 * t + k]]
             var b = weld[tris[3 * t + (k + 1) % 3]]
             halfs.append(_Edge(Float64(min(a, b)) * Float64(nv) + Float64(max(a, b)), t, k))
-    _sort_edges(halfs)
+    sort(halfs, _less)
     var i = 0
     while i < len(halfs):
         var j = i
@@ -318,7 +267,7 @@ def simplify(m: MeshData, target_triangles: Int) raises -> MeshData:
                         edges.append(_Edge(cb, b, a))
         if len(edges) == 0:
             break
-        _sort_edges(edges)
+        sort(edges, _less)
         var touched = List[Bool](length=nv, fill=False)
         var collapsed = 0
         var limit = max(1, len(edges) // 4)  # at most a quarter of the edges per pass, so costs are re-read often

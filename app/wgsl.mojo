@@ -518,8 +518,29 @@ fn area_shadow(tile1 : f32, size : f32, far : f32, wpos : vec3<f32>, nrm : vec3<
 # reads a smaller mip (each mip is the mean of four texels of the one above, not a GGX filter) and, from roughness 0.7
 # up, the environment's irradiance. The cube map is looked up by direction alone: reflections are right at the
 # probe's position and shift with distance from it (no parallax correction).
+# With a photo set (game/env_map.mojo; env_top.w is 2) the cube is linear light, each mip already GGX-filtered for its
+# roughness, and its first mip is the sky. Without the linear workflow it is shown as a camera's picture, cut at white.
 comptime ENV_WGSL = """
-fn env_reflect(r : vec3<f32>, rough : f32) -> vec3<f32> {
+fn env_photo(r : vec3<f32>, lod : f32) -> vec3<f32> {
+  let c = textureSampleLevel(env_cube, samp, r, lod).rgb;
+  return select(pow(min(c, vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2)), c, shadow.sky_top.w > 0.5);
+}
+fn env_sky(wpos : vec3<f32>) -> vec3<f32> {
+  if lights.env_top.w > 1.5 { return env_photo(wpos - cam.eye.xyz, 0.0); }
+  return atmo_sky(wpos);
+}
+// the last mip is filtered for roughness 1, whose lobe is the cosine: exactly the ambient light, where nine harmonics of a
+// small sun would light the side turned away from it
+fn env_ambient(n : vec3<f32>) -> vec3<f32> {
+  if lights.env_top.w > 1.5 { return env_photo(n, lights.env_hor.w); }
+  return sh_lit(n);
+}
+fn env_reflect(r : vec3<f32>, n : vec3<f32>, rough : f32) -> vec3<f32> {
+  if lights.env_top.w > 1.5 {
+    // a rough lobe seen at a slant leans from the mirror direction toward the normal (the mips are filtered for a view along it)
+    let q = clamp(rough, 0.0, 1.0);
+    return env_photo(mix(r, n, q * q), q * lights.env_hor.w);
+  }
   if lights.env_top.w > 0.5 {
     let c = atmo_lin(textureSampleLevel(env_cube, samp, r, clamp(rough, 0.0, 1.0) * lights.env_hor.w).rgb);
     return mix(c, sh_lit(r), smoothstep(0.7, 1.0, rough));
@@ -543,7 +564,7 @@ fn probe_irr(i : u32, n : vec3<f32>) -> vec3<f32> {
   return max(e, vec3<f32>(0.0)) / L_PI;
 }
 fn sh_lit_at(wpos : vec3<f32>, n : vec3<f32>) -> vec3<f32> {
-  if lights.probe_org.w < 0.5 { return sh_lit(n); }
+  if lights.probe_org.w < 0.5 { return env_ambient(n); }
   let dim = vec3<i32>(lights.probe_dim.xyz);
   let g = clamp((wpos - lights.probe_org.xyz) / lights.probe_cell.xyz, vec3<f32>(0.0), vec3<f32>(dim - vec3<i32>(1)));
   let lo = min(vec3<i32>(floor(g)), max(dim - vec3<i32>(2), vec3<i32>(0)));

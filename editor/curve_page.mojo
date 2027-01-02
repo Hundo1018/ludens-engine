@@ -103,7 +103,7 @@ struct CurvePage(Movable):
 
     def drag(mut self, words: String, mut ed: Editor) raises:
         """`<i> <x> <z>`: the finger has point i there; its height stays."""
-        var w = words.split(" ")
+        var w = List(words.split(" "))
         if len(w) != 3:
             raise Error("drag <point> <x> <z>")
         var i = Int(w[0])

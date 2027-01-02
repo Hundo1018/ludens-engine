@@ -149,12 +149,9 @@ def sha256(data: List[UInt8]) -> String:
         h[5] += f
         h[6] += g
         h[7] += hh
-    var hex = "0123456789abcdef"
     var out = String()
     for i in range(8):
-        for sh in range(8):
-            var nib = Int((h[i] >> UInt32(28 - 4 * sh)) & 0xF)
-            out += String(hex[byte=nib])
+        out += hex(h[i], prefix="").ascii_rjust(8, "0")
     return out^
 
 
@@ -240,15 +237,12 @@ struct AssetDb(Movable):
         if len(keys) > 0 and len(keys) != len(sources):
             raise Error("assets: " + String(len(keys)) + " keys for " + String(len(sources)) + " sources")
         self.errors = List[String]()
-        # sort sources by path (insertion sort: deterministic, the lists are small)
-        var order = List[Int]()
-        for i in range(len(sources)):
-            var j = len(order)
-            order.append(i)
-            while j > 0 and sources[order[j - 1]].path > sources[i].path:
-                order[j] = order[j - 1]
-                j -= 1
-            order[j] = i
+        var order = [i for i in range(len(sources))]
+
+        def by_path(a: Int, b: Int) {imm} -> Bool:
+            return sources[a].path < sources[b].path
+
+        sort[stable=True](order, by_path)
         for a in range(len(order)):
             for b in range(a + 1, len(order)):
                 if sources[order[a]].path == sources[order[b]].path:

@@ -716,6 +716,19 @@ def texts(mut c: Check) raises:
         if json_text(s) != '"球' + sent + '箱"' or back != s:
             wrong += String(b) + " "
     c.ok(wrong == "", "quotes, backslashes and control characters escaped, and read back as it was: " + wrong)
+    # bytes that are no text: a byte no character starts with, a cut character, one written too long, half a pair, past the last
+    var cases: List[List[UInt8]] = [[255], [0xE7, 0x90], [0xC0, 0xAF], [0xED, 0xA0, 0x80], [0xF5, 0x80, 0x80, 0x80], List[UInt8]("\\ud800".as_bytes())]
+    for bad in cases:
+        for key in [False, True]:
+            var b = List[UInt8]('{"'.as_bytes()) if key else List[UInt8]('"'.as_bytes())
+            b.extend(bad.copy())
+            b.extend(List[UInt8]('":1}'.as_bytes()) if key else List[UInt8]('"'.as_bytes()))
+            var said = String()
+            try:
+                _ = json_parse(b^)
+            except e:
+                said = String(e)
+            c.ok("not UTF-8" in said, String(len(bad)) + " bytes from " + String(bad[0]) + (" in a key" if key else " in a value") + " are refused: " + said)
 
 
 def main() raises:

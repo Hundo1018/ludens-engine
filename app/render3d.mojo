@@ -7,6 +7,7 @@ passes names its own list, e.g. `SceneRendererOf[Then[DefaultPasses, MyPass]]`.
 A Depth32Float buffer does the hidden-surface work (wgpu-mojo's `create_render_pipeline(depth_format=)` and
 `begin_surface_clear_pass_depth`). `app/render.mojo` stays as it was: the parity gates compare its pixels."""
 from game.draw_item import DrawItem, MAT_COLOR, MAT_SKY
+from game.env_map import EnvMap
 from game.camera_view import View
 from geometry.vec import Real, Vec3
 from wgpu import (
@@ -509,6 +510,10 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     def set_environment(mut self, device: Device, env: Environment) raises:
         """The ambient light and MatPbr's reflections from an environment (RenderResources.set_environment)."""
         self.res.set_environment(device, env)
+
+    def set_env_map(mut self, device: Device, map: EnvMap) raises:
+        """A photo as the sky, the ambient light and MatPbr's reflections (RenderResources.set_env_map)."""
+        self.res.set_env_map(device, map)
 
     def shadow_target(self) raises -> TextureView:
         """A view of the shadow map, for a shadow pass to render depth into."""

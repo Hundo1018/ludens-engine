@@ -51,9 +51,6 @@ struct NameTable(Copyable, Movable, Equatable):
         self.names = Dict[Int64, String]()
         self.groups = Dict[Int64, String]()
 
-    def __eq__(self, other: Self) -> Bool:
-        return _same(self.names, other.names) and _same(self.groups, other.groups)
-
     def change(self, body: Int64, group: Bool, var after: String) -> NameChange:
         """What gives `body` the name (or the group) `after`."""
         var before = self.groups.get(body) if group else self.names.get(body)
@@ -102,15 +99,6 @@ struct NameTable(Copyable, Movable, Equatable):
         return out^
 
 
-def _same(a: Dict[Int64, String], b: Dict[Int64, String]) -> Bool:
-    if len(a) != len(b):
-        return False
-    for e in a.items():
-        var o = b.get(e.key)
-        if not o or o.value() != e.value:
-            return False
-    return True
-
 
 def _put(mut d: Dict[Int64, String], body: Int64, var text: String):
     if text.byte_length() > 0:
@@ -123,7 +111,7 @@ def names_from_text(text: String, bodies: List[Int64]) raises -> NameTable:
     """The names and groups in a scene's text; `bodies` are the loaded scene's handles (`body.<i>` order). An error names
     the line (1-based)."""
     var t = NameTable()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         var group = line.startswith(GROUP_PREFIX)

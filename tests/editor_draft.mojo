@@ -155,8 +155,8 @@ def main() raises:
     var a2 = merge_scenes(base, theirs, ours)
     var r1 = text_of(a1)
     var r2 = text_of(a2)
-    var rows1 = r1.split("\n")
-    var rows2 = r2.split("\n")
+    var rows1 = List(r1.split("\n"))
+    var rows2 = List(r2.split("\n"))
     var same_rows = len(rows1) == len(rows2)
     if same_rows:
         var set2 = Dict[String, Bool]()

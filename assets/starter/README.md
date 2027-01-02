@@ -4,7 +4,7 @@ The starter pack for prototyping (#155). Optional: nothing in the engine loads i
 wants. `docs/starter-pack.md` says how to load each kind. Every file is made by `scripts/assets/gen_starter.py`
 (`pixi run -e wasm test-starter-pack` rebuilds them and compares bytes), so the licence of all of them is the
 repository's (MIT, `LICENSE.txt`). `src/` holds the glTF and PNG sources; the engine files next to them were converted
-by `convert_glb.py`, `convert_texture.py` and `gen_audio.lsound`.
+by `convert_glb.py`, `convert_texture.py`, `convert_tilemap.py` and `gen_audio.lsound`.
 
 | File | What | Source | Licence |
 |---|---|---|---|
@@ -18,6 +18,8 @@ by `convert_glb.py`, `convert_texture.py` and `gen_audio.lsound`.
 | `humanoid.lcharacter` | 1.84 m box humanoid, 14 joints, faces +z; clips rest (kind 100), idle 2 s (101), walk 1 s (102), run 0.5 s (103), jump 1 s (104), 30 fps, in place | `src/humanoid.glb`, gen_starter.py | MIT |
 | `grid_light.ltexture`, `grid_dark.ltexture`, `grid_orange.ltexture` | 128 x 128, one cell = 1 m with lines every 0.25 m (uv are metres on every prop face) | `src/grid_*.png`, gen_starter.py | MIT |
 | `checker.ltexture` | 128 x 128, 8 x 8 checker | `src/checker.png`, gen_starter.py | MIT |
+| `tiles.latlas` | 96 tiles of 16 x 16 pixels: ground (47, by the 8-neighbour rule), back wall (16), 32 things | `src/tiles.png`, `src/tiles.tsj`, gen_starter.py (`starter_tiles.py`) | MIT |
+| `room.ltilemap` | 40 x 20 room that uses the tiles, in 7 layers | `src/room.tmj`, gen_starter.py (`starter_tiles.py`) | MIT |
 | `jump.lsound` | rising sweep 220 to 660 Hz, 0.18 s | gen_starter.py | MIT |
 | `land.lsound` | 70 Hz thud with noise, 0.25 s | gen_starter.py | MIT |
 | `footstep.lsound` | low-passed noise scuff, 0.08 s | gen_starter.py | MIT |

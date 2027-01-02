@@ -39,7 +39,7 @@ def check_row[K: Equatable & ImplicitlyCopyable & Deinitable](mut c: Check, w: W
     # the two words that name a machine have no example to add: a list cannot know the sheet's machines
     var example = String(w.example) if w.example.byte_length() > 0 else word + " m idle"
     var line = start + " " + example
-    var parts = example.split(" ")
+    var parts = List(example.split(" "))
     c.ok(parts[0] == word, word + ": the example starts with the word")
     c.ok(len(parts) == w.args() + 1, word + ": the example has as many arguments as the fields")
     c.ok(parse_error(line) == "", word + ": the example parses, got: " + parse_error(line))

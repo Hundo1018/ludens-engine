@@ -166,7 +166,7 @@ def _dialogue_issues(ed: Editor, mut out: List[SceneIssue]):
                 what = "選項全都有條件，玩家可能卡住"
             elif d.kind == Issue.unknown_var:
                 sev = Severity.warning
-                var parts = d.detail.split("`")  # choice 0 tests `gold`, which nothing sets
+                var parts = List(d.detail.split("`"))  # choice 0 tests `gold`, which nothing sets
                 what = "變數 " + String(parts[1]) + " 沒有設定過" if len(parts) > 2 else d.detail.copy()
             else:
                 continue

@@ -89,11 +89,12 @@ struct MatTriplanar(Material):
 
 
 struct MatSky(Material):
-    """The sky gradient by view direction (app/textures.mojo atmo_sky); unlit."""
+    """The sky by view direction: the environment photo while one is set (RenderResources.set_env_map), else the gradient of
+    app/textures.mojo atmo_sky; unlit."""
 
     comptime ID: Int = MAT_SKY
     comptime BODY: StaticString = """
-  return atmo_out(atmo_sky(s.wpos));"""
+  return atmo_out(env_sky(s.wpos));"""
 
 
 # Cook-Torrance for one light (GGX distribution, Schlick Fresnel, Smith-Schlick geometry), shared by MatPbr. l is the
@@ -139,7 +140,7 @@ struct MatPbr(Material):
   if ambient_set() {
     // the environment: its irradiance on the diffuse part, and its reflection through the split-sum fit
     let ndv = max(dot(n, v), 1e-4);
-    c = albedo * sh_lit(n) * (1.0 - s.metal) + env_reflect(reflect(-v, n), s.rough) * env_brdf(f0, s.rough, ndv);
+    c = albedo * env_ambient(n) * (1.0 - s.metal) + env_reflect(reflect(-v, n), n, s.rough) * env_brdf(f0, s.rough, ndv);
   }
   if sun_custom() { sun = lights.sun_color.rgb * PBR_PI * sun_cookie(s.wpos); }
   c += pbr_light(n, v, sun_dir(), sun * s.sf, albedo, f0, a, s.metal);

@@ -803,7 +803,7 @@ struct SheetPage(Movable):
                 note = w[1]
                 icon = "list" if line.startswith("*") else ""
             elif machine:
-                var w = line.split()
+                var w = List(line.split())
                 words = String(w[1]) + " → " + String(w[2]) if len(w) > 2 else line
                 note = go_when(self.named(line)).replace(GAP, " ")
             else:
@@ -839,7 +839,7 @@ struct SheetPage(Movable):
         out += state + ',"board":{"chosen":' + String(chosen) + ',"states":[' + board + '],"links":['
         var seen = List[Bool](length=n * n, fill=False)
         for i in range(count):
-            var w = lines[rows[i]].split()
+            var w = List(lines[rows[i]].split())
             var a = place.get(String(w[1]), -1) if len(w) > 2 else -1
             var b = place.get(String(w[2]), -1) if len(w) > 2 else -1
             var back = a >= 0 and b >= 0 and seen[b * n + a]

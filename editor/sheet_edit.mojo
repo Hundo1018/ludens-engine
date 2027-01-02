@@ -41,7 +41,7 @@ def is_machine(line: String) -> Bool:
 
 
 def _w(line: String, i: Int) -> String:
-    var w = line.split()
+    var w = List(line.split())
     return String(w[i]) if i < len(w) else String()
 
 
@@ -124,7 +124,7 @@ def rename_state(lines: List[String], at: Int, new: String) raises -> List[Strin
     var end = head + event_span(lines, head)
     var out = lines.copy()
     for i in range(len(lines)):
-        var w = lines[i].split()
+        var w = List(lines[i].split())
         var changed = False
         var parts = List[String]()
         for x in w:
@@ -226,7 +226,7 @@ def machine_user(lines: List[String], at: Int) -> Optional[Int]:
 
 def event_id(line: String) -> Int:
     """The id of an `event <id> ...` header, -1 when there is none or it is not a whole number."""
-    var w = line.split()
+    var w = List(line.split())
     if len(w) < 2 or String(w[0]) != "event":
         return -1
     try:
