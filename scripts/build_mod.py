@@ -22,7 +22,7 @@ def build(src: Path, name: str, version: str, out: Path, assets: list[str]) -> P
         raise SystemExit("build_mod: no clang on PATH (run under `pixi run -e wasm`)")
     out.mkdir(parents=True, exist_ok=True)
     wasm = out / f"{name}.wasm"
-    cmd = [clang, "--target=wasm32", "-O2", "-nostdlib", "-I", str(ROOT / "shell/web"),
+    cmd = [clang, "--target=wasm32", "-O2", "-msimd128", "-mbulk-memory", "-nostdlib", "-I", str(ROOT / "shell/web"),
            "-Wl,--no-entry", "-Wl,--allow-undefined", "-Wl,--strip-all", "-o", str(wasm), str(src)]
     r = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if r.returncode != 0:

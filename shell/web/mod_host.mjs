@@ -16,9 +16,12 @@
 // from the module), so a mod cannot keep state the snapshot misses. What a mod asks of the game goes out as command
 // lines (`command`), which the page hands to the game's console seam (`GameMode.run_command`) at the next tick.
 //
-// Failure. A trap (an out-of-bounds access, unreachable, a stack overflow) or a call that runs past `fuel` imports
+// Failure. A trap (an out-of-bounds access, unreachable, a stack overflow), a call that runs past `fuel` imports, or one
+// that runs past `steps` of its own code (shell/web/mod_meter.mjs puts the count into the module when it is loaded)
 // disables that mod, drops everything it did during that call (variables and commands are committed only when the call
 // returns), and is reported through `onReport`. The engine and the other mods carry on.
+
+import { STEPS_EXPORT, meterModule } from "./mod_meter.mjs";
 
 export const MOD_API_VERSION = 1;
 
@@ -36,6 +39,10 @@ export const MOD_API = {
 const MAX_COMMAND_BYTES = 256;
 const MAX_COMMANDS_PER_TICK = 16;
 const MAX_VARS = 4096;
+export const DEFAULT_STEPS = 4000000;
+const MAX_LOG_BYTES = 1024;
+const MAX_LOGS_PER_TICK = 16;
+const MAX_WASM_BYTES = 8 << 20;
 
 function checkManifest(m) {
   if (!m || typeof m !== "object") return "mod.json: not an object";
@@ -91,10 +98,12 @@ export function importSignatures(bytes) {
   return out;
 }
 
-/** Check a manifest and a module's bytes; returns { mod } or { error }. The import list is checked before anything runs. */
-export function loadMod(manifest, wasmBytes) {
+/** Check a manifest and a module's bytes; returns { mod } or { error }. The import list is checked before anything runs.
+ *  `steps`: how much of its own code one call may run, in about bytes of code (shell/web/mod_meter.mjs). */
+export function loadMod(manifest, wasmBytes, { steps = DEFAULT_STEPS } = {}) {
   const bad = checkManifest(manifest);
   if (bad) return { error: bad };
+  if (wasmBytes.length > MAX_WASM_BYTES) return { error: `${manifest.name}: the module has ${wasmBytes.length} bytes, at most ${MAX_WASM_BYTES} are allowed` };
   let module;
   try {
     module = new WebAssembly.Module(wasmBytes);
@@ -113,7 +122,14 @@ export function loadMod(manifest, wasmBytes) {
   const exports = Object.fromEntries(WebAssembly.Module.exports(module).map((e) => [e.name, e.kind]));
   if (exports.on_tick !== "function") return { error: `${manifest.name}: exports no on_tick function` };
   if (WebAssembly.Module.imports(module).length !== importSignatures(wasmBytes).length) return { error: `${manifest.name}: import section not read whole` };
-  return { mod: { manifest, module, hasLoad: exports.on_load === "function" } };
+  if (STEPS_EXPORT in exports) return { error: `${manifest.name}: exports ${STEPS_EXPORT}, a name the host uses` };
+  let metered;
+  try {
+    metered = new WebAssembly.Module(meterModule(wasmBytes, steps));
+  } catch (e) {
+    return { error: `${manifest.name}: ${e.message}` };
+  }
+  return { mod: { manifest, module: metered, steps, hasLoad: exports.on_load === "function" } };
 }
 
 export class ModRuntime {
@@ -143,6 +159,8 @@ export class ModRuntime {
     const cmds = [];
     let fuel = this.fuel;
     let memory = null;
+    let logs = 0;
+    let inst = null;
     const spend = () => {
       if (--fuel < 0) throw new Error("ran out of fuel (too many API calls in one tick)");
     };
@@ -152,7 +170,12 @@ export class ModRuntime {
     };
     const imports = {
       ludens: {
-        log: (ptr, len) => { spend(); console.log(`[mod ${m.manifest.name}] ${new TextDecoder().decode(bytes(ptr, len))}`); },
+        log: (ptr, len) => {
+          spend();
+          if (++logs > MAX_LOGS_PER_TICK) return;
+          len = Math.min(len, MAX_LOG_BYTES);
+          console.log(`[mod ${m.manifest.name}] ${new TextDecoder().decode(bytes(ptr, len))}`);
+        },
         get_var: (key) => { spend(); return staged.get(key) ?? 0n; },
         set_var: (key, value) => {
           spend();
@@ -171,12 +194,13 @@ export class ModRuntime {
       },
     };
     try {
-      const inst = new WebAssembly.Instance(m.module, imports); // a fresh instance: memory and globals from the module
+      inst = new WebAssembly.Instance(m.module, imports); // a fresh instance: memory and globals from the module
       memory = inst.exports.memory ?? new WebAssembly.Memory({ initial: 0 });
       inst.exports[fn](...args);
     } catch (e) {
       m.enabled = false;
-      const report = { mod: m.manifest.name, version: m.manifest.version, tick: Number(tick), call: fn, error: String(e.message ?? e) };
+      const report = { mod: m.manifest.name, version: m.manifest.version, tick: Number(tick), call: fn, error: inst && inst.exports[STEPS_EXPORT].value < 0
+        ? `ran past its step limit (${m.steps}): an endless loop, or too much work for one tick` : String(e.message ?? e) };
       this.reports.push(report);
       this.onReport(report);
       return;
