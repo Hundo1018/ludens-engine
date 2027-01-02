@@ -684,7 +684,5 @@ def _short(v: Float64) -> String:
     var unit = 1
     for _ in range(places):
         unit *= 10
-    var rest = String(n % unit)
-    while rest.byte_length() < places:
-        rest = String("0") + rest.copy()
+    var rest = String(n % unit).ascii_rjust(places, "0")
     return String(n // unit) + ("." + rest if places > 0 else String())

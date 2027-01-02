@@ -14,13 +14,7 @@ from std.time import perf_counter_ns
 def _median(mut v: List[UInt64]) -> UInt64:
     if len(v) == 0:
         return 0
-    for i in range(1, len(v)):  # insertion sort: a few hundred values
-        var x = v[i]
-        var j = i - 1
-        while j >= 0 and v[j] > x:
-            v[j + 1] = v[j]
-            j -= 1
-        v[j + 1] = x
+    sort(v)
     return v[len(v) // 2]
 
 

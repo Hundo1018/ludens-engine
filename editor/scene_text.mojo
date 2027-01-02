@@ -49,7 +49,7 @@ def scene_rows_from_text(text: String) raises -> List[SceneField]:
     """Parse rows. An error names its line (1-based)."""
     var rows = List[SceneField]()
     var seen = Dict[String, Int]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
@@ -90,7 +90,7 @@ def numbered_rows(text: String, prefix: String) raises -> List[SceneField]:
     """The scene's `<prefix><n>` rows in the order of n, as (row name, value). An error names its line."""
     var nums = List[Int]()
     var out = List[SceneField]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
@@ -124,7 +124,7 @@ def scene_sheet_from_text(text: String) raises -> String:
 def sheet_to_rows(sheet: String) -> List[SceneField]:
     """Sheet text as scene rows, numbered from 1; blank lines and comments are dropped."""
     var out = List[SceneField]()
-    var lines = sheet.split("\n")
+    var lines = List(sheet.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
@@ -170,7 +170,7 @@ def sheet_renumber(sheet: String, before: List[Int64], after: List[Int64]) -> St
         return sheet
     var out = String()
     var changed = False
-    var lines = sheet.split("\n")
+    var lines = List(sheet.split("\n"))
     for li in range(len(lines)):
         if li > 0:
             out += "\n"
@@ -178,7 +178,7 @@ def sheet_renumber(sheet: String, before: List[Int64], after: List[Int64]) -> St
         if "@" not in line:
             out += line
             continue
-        var parts = line.split(" ")
+        var parts = List(line.split(" "))
         for k in range(len(parts)):
             var w = String(parts[k])
             if w.startswith("@"):
@@ -196,9 +196,9 @@ def sheet_with_handles(sheet: String, handles: List[Int64], missing_ok: Bool = F
     """Replace every word `@<i>` by the handle of the scene's i-th body. An error names the sheet line (1-based).
     `missing_ok`: a word naming no body becomes handle -1 instead (no body has it), so the rest of the sheet can be checked."""
     var out = String()
-    var lines = sheet.split("\n")
+    var lines = List(sheet.split("\n"))
     for i in range(len(lines)):
-        var parts = lines[i].split()
+        var parts = List(lines[i].split())
         for k in range(len(parts)):
             var w = String(parts[k])
             if w.startswith("@"):
@@ -219,7 +219,7 @@ def sheet_with_handles(sheet: String, handles: List[Int64], missing_ok: Bool = F
 def lines_to_rows(text: String, prefix: String) -> List[SceneField]:
     """Text as `<prefix><n>` rows numbered from 1; blank lines and comments are dropped."""
     var out = List[SceneField]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):
@@ -249,7 +249,7 @@ def curve_from_text(text: String) raises -> List[Vec3]:
     var rows = numbered_rows(text, CURVE_PREFIX)
     var out = List[Vec3]()
     for i in range(len(rows)):
-        var parts = rows[i].text.split()
+        var parts = List(rows[i].text.split())
         if len(parts) != 3:
             raise Error("row `" + rows[i].path + "`: expected <x> <y> <z>, got `" + rows[i].text + "`")
         var c = List[Real]()
@@ -266,7 +266,7 @@ def scene_asset_rows(text: String) raises -> List[SceneField]:
     """The scene's `asset.<name> = <path>` rows in file order. A name is letters, digits, `_` and `-`; the path is
     relative (no leading `/`, no `..`) and uses `/`. An error names its line."""
     var out = List[SceneField]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for i in range(len(lines)):
         var line = String(lines[i].strip())
         if line.byte_length() == 0 or line.startswith("#"):

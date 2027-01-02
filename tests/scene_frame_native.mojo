@@ -645,8 +645,8 @@ def main() raises:
     var distinct = 0
     var first = String()
     for t in range(min(len(want), len(lines))):
-        var a = lines[t].split(" ")
-        var b = want[t].split(" ")
+        var a = List(lines[t].split(" "))
+        var b = List(want[t].split(" "))
         for c in range(3):
             worst = max(worst, abs(Int(String(a[c])) - Int(String(b[c]))))
         if t == 0:

@@ -42,11 +42,11 @@ def resolved(ed: Editor) raises -> List[Int64]:
     """The handle each `@` word of the sheet names, in order; -1 for a word naming no body."""
     var out = List[Int64]()
     var text = sheet_with_handles(ed.sheet_text, ed.world.bodies(), True)
-    var src = ed.sheet_text.split("\n")
-    var dst = text.split("\n")
+    var src = List(ed.sheet_text.split("\n"))
+    var dst = List(text.split("\n"))
     for i in range(len(src)):
-        var a = src[i].split()
-        var b = dst[i].split()
+        var a = List(src[i].split())
+        var b = List(dst[i].split())
         for k in range(len(a)):
             if String(a[k]).startswith("@"):
                 out.append(Int64(Int(String(b[k]))))
@@ -123,7 +123,7 @@ def main() raises:
     run_line[Standard](ed, "sheet_insert 4 do remove @2")
     run_line[Standard](ed, "delete_body " + String(hs[0]))
     _ = ed.undo()
-    c.ok("@2" in ed.sheet_text and len(ed.world.bodies()) == 5 and len(ed.sheet_text.split("\n")) >= 5, "undo of the delete keeps the earlier sheet edit")
+    c.ok("@2" in ed.sheet_text and len(ed.world.bodies()) == 5 and ed.sheet_text.count("\n") >= 4, "undo of the delete keeps the earlier sheet edit")
     _ = ed.undo()
     c.ok(ed.sheet_text == before, "the next undo takes the sheet edit")
 

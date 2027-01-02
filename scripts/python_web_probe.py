@@ -29,6 +29,8 @@ import sys
 import time
 from pathlib import Path
 
+import build_core
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build/py_probe"
 CORE = ROOT / "build/deps/ludens-core"
@@ -104,7 +106,7 @@ def build(rebuild: bool) -> None:
         import native_libs
         mojo = Path(os.environ["CONDA_PREFIX"]) / "bin/mojo"
         # --target-cpu x86-64: the reference build, no FMA, the one the wasm module must hash like
-        run_cmd([str(mojo), "build", "--emit", "shared-lib", "--target-cpu", "x86-64", "-I", str(CORE), "-o", str(lib),
+        run_cmd([str(mojo), "build", "--emit", "shared-lib", "--target-cpu", "x86-64", *build_core.FP_MODE, "-I", str(CORE), "-o", str(lib),
                  str(CORE / "embed/capi.mojo")], env=native_libs.native_env())
     if not (OUT / "node_modules/pyodide/pyodide.asm.wasm").exists():
         run_cmd(["npm", "install", "--no-audit", "--no-fund", "--silent", "--prefix", str(OUT), f"pyodide@{PYODIDE}"])

@@ -87,18 +87,12 @@ def heat_report(world: EmbedWorld, limit: Int = 5) raises -> HeatReport:
         if points[i] > 0 and _find(parent, i) == i:
             roots.append(i)
             total += points[i]
-    # the `limit` roots with the most points, kept sorted (insertion: limit is small)
-    var top = List[Int]()
-    for r in roots:
-        var at = len(top)
-        while at > 0 and (points[top[at - 1]] < points[r] or (points[top[at - 1]] == points[r] and top[at - 1] > r)):
-            at -= 1
-        if at < limit:
-            top.insert(at, r)
-            if len(top) > limit:
-                _ = top.pop()
+    def busier(a: Int, b: Int) {imm} -> Bool:
+        return points[a] > points[b] or (points[a] == points[b] and a < b)
+
+    sort(roots, busier)
     var out = List[HeatGroup]()
-    for r in top:
+    for r in roots[: max(min(limit, len(roots)), 0)]:
         var hs = List[Int64]()
         var sum = Vec3(0.0, 0.0, 0.0, 0.0)
         for i in range(n):

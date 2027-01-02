@@ -179,13 +179,7 @@ struct FrameStats(Movable):
         if n == 0:
             return out^
         var sum: Int64 = 0
-        for i in range(1, n):  # insertion sort: at most FRAME_RING values, and only when the stats are read
-            var v = xs[i]
-            var j = i - 1
-            while j >= 0 and xs[j] > v:
-                xs[j + 1] = xs[j]
-                j -= 1
-            xs[j + 1] = v
+        sort(xs)
         for i in range(n):
             sum += xs[i]
         out[0] = UInt64(sum // Int64(n))

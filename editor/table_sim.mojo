@@ -68,7 +68,7 @@ struct LootSim(Copyable, Movable):
         if self.done == self.runs and len(self.sorted) == 0:
             self.mean /= Float64(self.runs)
             self.sorted = self.kills.copy()
-            _sort(self.sorted)
+            sort(self.sorted)
             var p99 = self.percentile(0.99)
             for r in range(self.runs):
                 if self.kills[r] == p99:
@@ -122,23 +122,6 @@ def _kills(cum: List[Int], seed: UInt64, target: Int) -> Int:
         if _draw(cum, rng) == target:
             return k
     return SIM_CAP + 1
-
-
-def _sort(mut v: List[Int]):
-    """Counting sort: kill counts are small integers (at most SIM_CAP + 1)."""
-    if len(v) == 0:
-        return
-    var hi = 0
-    for x in v:
-        hi = max(hi, x)
-    var count = List[Int](length=hi + 1, fill=0)
-    for x in v:
-        count[x] += 1
-    var at = 0
-    for k in range(hi + 1):
-        for _ in range(count[k]):
-            v[at] = k
-            at += 1
 
 
 def loot_sim_start(weights: List[Int], target: Int, runs: Int, seed: UInt64) raises -> LootSim:

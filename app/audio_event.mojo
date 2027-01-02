@@ -85,7 +85,7 @@ def _num(tok: String, where: String) raises -> Float32:
 def parse_events(text: String) raises -> List[AudioEvent]:
     """Parse event assets. The error names the 1-based line."""
     var out = List[AudioEvent]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     for n in range(len(lines)):
         var raw = String(lines[n])
         var text_line = String(raw[byte = : raw.find("#").or_else(raw.byte_length())])

@@ -22,6 +22,8 @@ BUG = ["python3", "scripts/test_native.py", "bug_report"]
 LINES = ["python3", "scripts/test_native.py", "lines"]
 LINES_GPU = ["python3", "scripts/test_native.py", "lines_native"]
 LOOK = ["python3", "scripts/test_native.py", "look"]
+ENV = ["python3", "scripts/test_native.py", "env_map"]
+ENV_GPU = ["python3", "scripts/test_native.py", "env_map_native"]
 LOOK_GPU = ["python3", "scripts/test_native.py", "look_native"]
 SOUND = ["python3", "scripts/test_audio.py", "sound_out"]
 BUILD = ["bash", "scripts/build_wasm.sh"]
@@ -67,6 +69,16 @@ MUTATIONS = {
     "debug-compound-turn": ("game/debug_draw.mojo", "pos + rot.rotate(cs.kid_pos[k])", "pos + cs.kid_pos[k]", LINES, "a compound's children do not turn with it"),
     "debug-atomic": ("game/lines.mojo", "        var next = self\n        var i = 0", "        self._set_all(False)\n        var next = self\n        var i = 0", LINES, "a refused line changes what is on"),
     "line-finite": ("game/lines.mojo", "ok = ok and isfinite(a[k]) and isfinite(b[k])", "ok = ok and isfinite(a[k])", LINES, "an end that is no number is kept"),
+    "env-mirror": ("game/env_map.mojo", "atan2(Float64(d[0]), Float64(-d[2]))", "atan2(Float64(-d[0]), Float64(-d[2]))", ENV, "the photo is mirrored left to right"),
+    "env-old-runs": ("game/hdr_image.mojo", "            shift += 8\n", "", ENV, "a long old run is read short"),
+    "env-exposure": ("game/hdr_image.mojo", "            exposure *= e\n", "            exposure = e\n", ENV, "only the last EXPOSURE counts"),
+    "env-blur": ("game/env_map.mojo", "    var a = rough * rough\n", "    var a = rough\n", ENV, "reflections blurrier than the lights' highlights"),
+    "env-weight": ("game/env_map.mojo", "l[3]) * l[2]", "l[3])", ENV, "the blurred levels are darker or brighter than the photo"),
+    "env-sky": ("app/wgsl.mojo", "  if lights.env_top.w > 1.5 { return env_photo(wpos - cam.eye.xyz, 0.0); }\n", "", ENV_GPU, "the sky stays a gradient"),
+    "env-dropped": ("app/render_res.mojo", "        self._drop_env_map()\n        for k in range(9):", "        for k in range(9):", ENV_GPU, "a photo taken back stays in memory"),
+    "env-restart": ("game/look.mojo", "            swap(next.env_map, self.env_map)\n", "", ENV_GPU, "a restart loses the photo"),
+    "env-lean": ("app/wgsl.mojo", "mix(r, n, q * q)", "r", ENV_GPU, "rough metal glows at its rim"),
+    "env-ambient": ("app/wgsl.mojo", "  if lights.env_top.w > 1.5 { return env_photo(n, lights.env_hor.w); }\n", "", ENV_GPU, "a small sun lights the side turned away from it"),
     "look-lights-kept": ("app/look_apply.mojo", "if len(points) + len(r.res.points) > 0:", "if len(points) > 0:", LOOK_GPU, "lamps that are gone stay lit"),
     "look-sun-kept": ("app/look_apply.mojo", "            r.res.reset_sun(device)\n", "", LOOK_GPU, "a sun taken back goes on shining"),
     "look-again": ("app/look_apply.mojo", "            self.rev = look.rev\n", "", LOOK_GPU, "every table is uploaded every frame"),

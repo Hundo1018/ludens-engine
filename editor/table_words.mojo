@@ -16,7 +16,7 @@ def cell_word(word: String) -> Optional[Tuple[String, String, String]]:
     """`$weapons.sword.damage` -> (weapons, sword, damage); None for any other word."""
     if not word.startswith("$"):
         return None
-    var parts = String(word[byte=1:]).split(".")
+    var parts = List(String(word[byte=1:]).split("."))
     if len(parts) != 3:
         return None
     for p in parts:
@@ -87,13 +87,13 @@ def sheet_with_cells(sheet: String, views: List[TableView], missing_ok: Bool = F
     if "$" not in sheet:
         return sheet
     var out = String()
-    var lines = sheet.split("\n")
+    var lines = List(sheet.split("\n"))
     for i in range(len(lines)):
         if i > 0:
             out += "\n"
         var line = String(lines[i])
         var code = line_code(line)
-        var parts = code.split()
+        var parts = List(code.split())
         var has = False
         for w in parts:
             has = has or Bool(cell_word(String(w)))
