@@ -72,9 +72,9 @@ jobs:
           cache: true
           environments: wasm
 
-      - name: Native wgpu runtime (libwgpu_native)
+      - name: Native wgpu runtime (libwgpu_native, callback bridge)
         run: |
-          # setup-native.sh downloads with a plain curl; a 503 from GitHub failed the job once
+          # setup-native.sh downloads wgpu-native with curl; a 503 failed the job once
           printf 'retry = 6\nretry-connrefused\n' >> ~/.curlrc
           bash scripts/deps.sh
           pixi run -e wasm bash -c 'CONDA_PREFIX="$CONDA_PREFIX" bash build/deps/wgpu-mojo/scripts/setup-native.sh'
