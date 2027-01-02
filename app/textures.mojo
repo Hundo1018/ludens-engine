@@ -1,7 +1,8 @@
 """Textures for the scene (step 5 PR C): a texture_2d_array, rgba8unorm (not sRGB in step 5), 256x256, 9 mip levels.
 
 Layer 0 is white and generated here. A layer is loaded one mip level at a time with queue.writeTexture, which has no
-256-byte row rule (copyBufferToTexture does). The main sampler is linear with repeat; the test sampler is nearest with
+256-byte row rule (copyBufferToTexture does). An array of a compressed format (`TextureFormat`, game/ktx2.mojo) takes the
+same levels as blocks of 4 x 4 pixels and needs a quarter of the memory; every layer of an array has the one format. The main sampler is linear with repeat; the test sampler is nearest with
 no mip filtering.
 
 Materials, read in the fragment shader (see MATERIAL_WGSL):
@@ -19,6 +20,7 @@ from wgpu.device import Device
 from wgpu.texture import Texture, TextureView
 from wgpu.sampler import Sampler
 from app.gpu_bytes import texture_bytes
+from game.ktx2 import TextureFormat, blocks, flat_blocks
 
 comptime TEX_SIZE: UInt32 = 256
 comptime TEX_LEVELS: UInt32 = 9
@@ -120,6 +122,19 @@ def box_levels(base: List[UInt8]) raises -> List[List[UInt8]]:
     return out^
 
 
+def gpu_format(format: TextureFormat) -> UInt32:
+    """Not the sRGB ones: the shaders decode the colours themselves (ATMO_WGSL), as they do for RGBA8."""
+    match format:
+        case .rgba8:
+            return WGPUTextureFormat.RGBA8Unorm
+        case .astc:
+            return WGPUTextureFormat.ASTC4x4Unorm
+        case .bc7:
+            return WGPUTextureFormat.BC7RGBAUnorm
+        case .etc2:
+            return WGPUTextureFormat.ETC2RGBA8Unorm
+
+
 struct TextureArray(Movable):
     """The scene's texture_2d_array. Built once per device; load_layer fills a layer's nine levels."""
 
@@ -128,20 +143,22 @@ struct TextureArray(Movable):
     var main_sampler: Sampler  # linear, linear mips, repeat
     var test_sampler: Sampler  # nearest, no mip filtering: the test's exact texel reads
     var layers: UInt32
+    var format: TextureFormat  # of every layer
     var loaded: List[Bool]  # per layer: filled by load_layer (layer 0, white, from the start)
 
     def bytes(self) raises -> Int:
-        """The array's size: TEX_SIZE squared, all TEX_LEVELS levels, every layer, RGBA8."""
-        return texture_bytes(Int(TEX_SIZE), Int(TEX_SIZE), Int(self.layers), Int(TEX_LEVELS), WGPUTextureFormat.RGBA8Unorm)
+        """The array's size: TEX_SIZE squared, all TEX_LEVELS levels, every layer, in its format."""
+        return texture_bytes(Int(TEX_SIZE), Int(TEX_SIZE), Int(self.layers), Int(TEX_LEVELS), gpu_format(self.format))
 
-    def __init__(out self, device: Device, layers: UInt32) raises:
+    def __init__(out self, device: Device, layers: UInt32, format: TextureFormat = TextureFormat.rgba8) raises:
         if layers == 0:
             raise Error("TextureArray: at least one layer")
         self.layers = layers
+        self.format = format
         self.loaded = List[Bool](length=Int(layers), fill=False)
         # COPY_SRC: the playground's C2 check reads the levels back to compare them with the converted files.
         self.texture = device.create_texture(
-            TEX_SIZE, TEX_SIZE, layers, WGPUTextureFormat.RGBA8Unorm,
+            TEX_SIZE, TEX_SIZE, layers, gpu_format(format),
             WGPUTextureUsage.TEXTURE_BINDING | WGPUTextureUsage.COPY_DST | WGPUTextureUsage.COPY_SRC,
             dimension=2, mip_level_count=TEX_LEVELS, label="scene_textures",
         )
@@ -159,21 +176,34 @@ struct TextureArray(Movable):
         # layer 0 is white, every level
         var white = List[UInt8](length=Int(TEX_SIZE) * Int(TEX_SIZE) * 4, fill=255)
         var levels = box_levels(white)
-        self.load_layer(device, TEX_LAYER_WHITE, levels)
+        self.load_flat(device, TEX_LAYER_WHITE, levels)
+
+    def load_flat(mut self, device: Device, layer: UInt32, levels: List[List[UInt8]]) raises:
+        """An RGBA8 picture of one colour per 4 x 4 block, in whatever format the array has (`flat_blocks`)."""
+        var own = List[List[UInt8]]()
+        for level in range(len(levels)):
+            own.append(flat_blocks(levels[level], level_size(level), self.format))
+        self.load_layer(device, layer, own)
 
     def load_layer(mut self, device: Device, layer: UInt32, levels: List[List[UInt8]]) raises:
-        """One writeTexture per level. levels[L] is the level's rgba8 bytes, size 256 >> L."""
+        """One writeTexture per level. levels[L] is the level's bytes in the array's format, size 256 >> L."""
         if layer >= self.layers:
             raise Error("TextureArray.load_layer: layer out of range")
         if len(levels) != Int(TEX_LEVELS):
             raise Error("TextureArray.load_layer: nine levels")
         for level in range(Int(TEX_LEVELS)):
             var s = level_size(level)
-            if len(levels[level]) != s * s * 4:
-                raise Error("TextureArray.load_layer: a level has the wrong size")
+            if len(levels[level]) != self.format.level_bytes(s, s):
+                raise Error("TextureArray.load_layer: a level has the wrong size for " + self.format.word())
+            var row = s * 4
+            var rows = s
+            if self.format != TextureFormat.rgba8:  # the levels of 2 x 2 and 1 x 1 are written as the whole block they are stored in
+                row = blocks(s) * 16
+                rows = blocks(s)
+                s = blocks(s) * 4
             device.queue_write_texture(
                 self.texture, UInt32(level), WGPUOrigin3D(UInt32(0), UInt32(0), layer), WGPUTextureAspect.All,
-                levels[level].copy(), UInt32(s * 4), UInt32(s), UInt32(s), UInt32(s), UInt32(1),
+                levels[level].copy(), UInt32(row), UInt32(rows), UInt32(s), UInt32(s), UInt32(1),
             )
         self.loaded[Int(layer)] = True
 

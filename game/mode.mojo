@@ -183,7 +183,7 @@ trait GameMode(Movable, Deinitable):
         pass
 
     def wants_asset(self, name: String) -> Bool:
-        """Whether the game reads the packed file `name` (`<asset name>.<kind>`: `wall.ltexture`, `level.bin`) itself. Asked for
+        """Whether the game reads the packed file `name` (`<asset name>.<kind>`: `wall.ltexture`, `wall.ktx2`, `level.bin`) itself. Asked for
         every file of `assets/index.txt` that is not a mesh or a sound, before it is downloaded. The default wants none."""
         return False
 
