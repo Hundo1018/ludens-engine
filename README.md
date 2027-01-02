@@ -188,7 +188,8 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
    `game/` only `game.draw_item` (the draw items and material IDs), `game.camera_view`, `game.scene2d` /
    `game.sprite_atlas` (the 2D scene and atlases a game hands the sprite pass, #191) and `game.lines` (the line segments of a
-   frame, #314) and `game.particles` (the particle systems a game hands the particle pass, #321) (R5).
+   frame, #314), `game.particles` (the particle systems a game hands the particle pass, #321) and `game.env_map` (its photo
+   of the surroundings, #313) (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
    `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the scripted
    runners `app/game_parity.mojo`, `app/frame_budget.mojo`, `app/sim_main.mojo` and `app/frame_pacing_demo.mojo`
@@ -252,7 +253,7 @@ or Maya has its meshes, points and linear curves baked to world space per frame 
 prints a cache's frames, counts and bounds and draws one frame from the top and the front; tests/sim_cache_import.mojo
 compares Blender's and OpenVDB's own readers on files they wrote (tests/data/simcache/make.py). An unchanged source is not imported again; a source that fails is reported by name
 and the others still import. `.ltexture` textures and `.latlas` atlases are read once and kept byte for byte, a game's own `.bin` is
-kept as it is; a game gets them in `GameMode.on_asset` (docs/game-look.md). A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
+kept as it is, and a `.hdr` panorama becomes an `.lenv`, a sky with its reflections and ambient light; a game gets them in `GameMode.on_asset` (docs/game-look.md). A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
 reports a named asset that is missing, not imported or changed since, and `ludens pack` (and `ludens build` inside a
 project) copies exactly those artifacts, by hash, with `assets/index.txt` (`<name> <file> <bytes>`). Import time and
 size by triangle count (`pixi run -e wasm import-bench`, best of 3, 1 run for 1e6; the whole process, 4 shared cores):
@@ -495,7 +496,7 @@ into each other, 下一個錯誤, the saved frame's hash, and 停止 gives the h
 
 Step 6a, imported assets in the editor (ludens-engine #12's asset browser; `editor/shelf.mojo`,
 `editor/builtin_assets.mojo`, `editor/asset_view.mojo`). The strip's 匯入 opens the file dialog (`.glb .gltf .wav .mp3
-.flac .cap .ldpc .vdb .abc .ltexture .latlas .bin`, at most 64 MB, the host's limit); the file goes to `assets/<name>` (other bytes in the name
+.flac .cap .ldpc .vdb .abc .ltexture .latlas .hdr .bin`, at most 64 MB, the host's limit); the file goes to `assets/<name>` (other bytes in the name
 become `_`) and the panel's 素材 tab lists every source with its kind (網格, 音效, 模擬快取), size and a failure's reason. A
 row opens the asset's page: what the importer made (triangles and vertices drawn and for collision, welded / degenerate
 / duplicate / flipped triangles, open and non-manifold edges; a sound's rate, channels and length; a cache's frames),

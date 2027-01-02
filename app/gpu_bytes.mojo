@@ -15,7 +15,7 @@ def bytes_per_texel(format: UInt32) raises -> Int:
         format == WGPUTextureFormat.RGBA8Unorm or format == WGPUTextureFormat.RGBA8UnormSrgb
         or format == WGPUTextureFormat.BGRA8Unorm or format == WGPUTextureFormat.BGRA8UnormSrgb
         or format == WGPUTextureFormat.R32Float or format == WGPUTextureFormat.Depth32Float
-        or format == WGPUTextureFormat.RG11B10Ufloat
+        or format == WGPUTextureFormat.RG11B10Ufloat or format == WGPUTextureFormat.RGB9E5Ufloat
     ):
         return 4
     if format == WGPUTextureFormat.RGBA16Float:

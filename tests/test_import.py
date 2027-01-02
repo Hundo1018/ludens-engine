@@ -81,7 +81,7 @@ def manifest(project: Path) -> dict:
 
 
 def artifact(project: Path, src: str) -> bytes:
-    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc", ".ltexture", ".latlas", ".bin")) else "lsound"
+    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc", ".ltexture", ".latlas", ".bin")) else "lenv" if src.endswith(".hdr") else "lsound"
     return (project / ".ludens/import" / f"{manifest(project)[src][1]}.{kind}").read_bytes()
 
 
@@ -429,6 +429,39 @@ def main() -> int:
             r = ludens(bad, "import", str(tmp / file))
             check(r.returncode == 1 and f"assets/{file}" in r.stderr, f"{label} is refused: {r.stderr.strip().splitlines()[-1][:110] if r.stderr.strip() else r.returncode}")
             (bad / "assets" / file).unlink(missing_ok=True)
+
+        # a photo of the surroundings (#313): one cube of the picture and its blurred levels, by its settings
+        sky = (ROOT / "tests/data/look_sky.hdr").read_bytes()
+        side = bad / "assets/sky.hdr.import"
+        (tmp / "sky.hdr").write_bytes(sky)
+        r = ludens(bad, "import", str(tmp / "sky.hdr"))
+        a = artifact(bad, "assets/sky.hdr") if r.returncode == 0 else b""
+        check(a[:4] == b"LENV" and struct.unpack_from("<3I", a, 4) == (1, 64, 3) and len(a) == 160 + 24 * (4096 + 1024 + 256),
+              "a 128 x 64 panorama: faces of 64 texels, three levels" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        check(a == (ROOT / "tests/data/look_sky.lenv").read_bytes(), "tests/data/look_sky.lenv is what the importer makes of look_sky.hdr")
+        side.write_text("size = 128\nturn = 90\nlimit = 2\n", encoding="utf-8")
+        r = ludens(bad, "import")
+        b = artifact(bad, "assets/sky.hdr")
+        check(r.returncode == 0 and struct.unpack_from("<I", b, 8)[0] == 128 and b != a, "its settings: size, turn, limit")
+        for text, why in (("size = 65", "power of two"), ("size = 32", "outside"), ("size = 2048", "outside"), ("limit = 0", "outside"), ("turn = x", "a number"), ("blur = 1", "unknown key")):
+            side.write_text(text + "\n", encoding="utf-8")
+            r = ludens(bad, "import")
+            check(r.returncode == 1 and why in r.stderr, f"`{text}` is refused: {r.stderr.strip().splitlines()[-1][:110] if r.stderr.strip() else r.returncode}")
+        side.unlink()
+        check(ludens(bad, "import").returncode == 0, "without settings again")
+        add_rows(bad, "asset.sky = assets/sky.hdr\n")
+        r = ludens(bad, "pack", "-o", str(tmp / "own2"))
+        check(r.returncode == 0 and any(ln.startswith("sky ") and ".lenv " in ln for ln in (tmp / "own2/assets/index.txt").read_text(encoding="utf-8").splitlines()),
+              "packed as sky.lenv" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        size = sky.index(b"-Y")
+        for data, label in [
+            (b"", "an empty photo"), (sky[:-1], "one byte short"), (sky[:size], "a header alone"), (sky[:size] + b"-Y 128 +X 64\n" + sky[size + 13:], "higher than wide"),
+            (sky[:size] + b"-Y 16384 +X 16384\n" + sky[size + 13:], "a size of 3 GB"), (b"\x89PNG" + sky[4:], "a PNG named .hdr"),
+        ]:
+            (tmp / "bad.hdr").write_bytes(data)
+            r = ludens(bad, "import", str(tmp / "bad.hdr"))
+            check(r.returncode == 1 and "assets/bad.hdr" in r.stderr, f"{label} is refused: {r.stderr.strip().splitlines()[-1][:110] if r.stderr.strip() else r.returncode}")
+            (bad / "assets/bad.hdr").unlink(missing_ok=True)
 
         # pack: exactly the assets the scene names
         add_rows(p, "asset.rock = assets/rock.glb\nasset.beep = assets/beep.wav\n")
