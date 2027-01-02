@@ -522,7 +522,7 @@ def main() raises:
     # 17.19 change simulation results) past core #296 (17.46: the variational spin step)
     # and past core #352 (contacts of the shapes at their real size); step and advance were equal
     # at every rate before and after. Recorded once more when every build got `--fp-mode contract=off`: the older values
-    # held only on a CPU with fused multiply-add, these are the same on every CPU.
+    # needed a CPU with fused multiply-add; a build for plain x86-64 gives these as well.
     c.ok(demo_by_step(60) == UInt64(6936528113776231230), "demo hash unchanged via step, 60 Hz frames")
     var want = List[UInt64]()
     want.append(6936528113776231230)
