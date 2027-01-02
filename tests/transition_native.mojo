@@ -111,30 +111,30 @@ def main() raises:
     for which in range(2):
         plain.begin(view.copy())
         scene(plain, which)
-        plain.draw(device, target.handle().raw, W, H, hud)
-        frames.append(read(device, cap, target.handle().raw))
+        plain.draw(device, target.handle(), W, H, hud)
+        frames.append(read(device, cap, target.handle()))
     s.check(diff_pixels(frames[0], frames[1]) > 3000, "scenes A and B differ (" + String(diff_pixels(frames[0], frames[1])) + " pixels)")
 
     var r = SceneRendererOf[DefaultPasses, TransitionPost](device, format, view)
     var none = SIMD[DType.float32, 8](0.0)
 
-    var a0 = show(r, 0, none, device, target.handle().raw, hud, cap, view)
+    var a0 = show(r, 0, none, device, target.handle(), hud, cap, view)
     s.eqi(diff_pixels(a0, frames[0]), 0, "kind 0: the frame is the renderer's without the stage, pixel for pixel")
 
     for k in [TransitionKind.fade_out, TransitionKind.fade_in]:
         for p in [Float32(0.25), Float32(0.75)]:
             var u = SIMD[DType.float32, 8](Float32(k.code()), p, 1, 0, 0.05, 0.1, 0.2, 0)
-            var got = show(r, 0, u, device, target.handle().raw, hud, cap, view)
+            var got = show(r, 0, u, device, target.handle(), hud, cap, view)
             compare(s, ("fade out " if k == TransitionKind.fade_out else "fade in ") + String(p), got, u, frames[0], frames[0], 0)
 
     # cross-fade A -> B over four frames, each against the model fed with the frame shown before it
-    var last = show(r, 0, none, device, target.handle().raw, hud, cap, view)
+    var last = show(r, 0, none, device, target.handle(), hud, cap, view)
     var cf = Transition()
     cf.begin(TransitionKind.cross, 4 * 1000.0 / 60.0)
     for f in range(4):
         cf.step(1000.0 / 60.0)
         var u = cf.uniforms()
-        var got = show(r, 1, u, device, target.handle().raw, hud, cap, view)
+        var got = show(r, 1, u, device, target.handle(), hud, cap, view)
         compare(s, "cross-fade frame " + String(f + 1) + " (p " + String(u[1]) + ")", got, u, frames[1], last, 0)
         last = got^
     s.eqi(diff_pixels(last, frames[1]), 0, "the cross-fade ends on scene B, pixel for pixel")
@@ -142,10 +142,10 @@ def main() raises:
     # wipes and the circle at 0.5, from A (held in prev) to B
     var angles = [Float32(0), Float32(1.5707964)]
     for i in range(3):
-        var prev = show(r, 0, none, device, target.handle().raw, hud, cap, view)
+        var prev = show(r, 0, none, device, target.handle(), hud, cap, view)
         var kind = TransitionKind.circle if i == 2 else TransitionKind.wipe
         var u = SIMD[DType.float32, 8](Float32(kind.code()), 0.5, 1, 0, 0, 0, 0, angles[i] if i < 2 else Float32(0))
-        var got = show(r, 1, u, device, target.handle().raw, hud, cap, view)
+        var got = show(r, 1, u, device, target.handle(), hud, cap, view)
         var name = "circle 0.5" if i == 2 else ("wipe left to right 0.5" if i == 0 else "wipe top to bottom 0.5")
         compare(s, name, got, u, frames[1], prev, Int(H) if i != 2 else 64)
     s.finish()

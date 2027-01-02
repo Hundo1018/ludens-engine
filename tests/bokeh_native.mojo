@@ -71,7 +71,7 @@ struct Rig(Movable):
         self.hud = move.hud^
 
     def read(mut self, device: Device) raises -> List[UInt8]:
-        var req = self.cap.capture(device, self.target.handle().raw)
+        var req = self.cap.capture(device, self.target.handle())
         req.wait()
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(self.w))
@@ -85,7 +85,7 @@ struct Rig(Movable):
     def shoot[P: RenderPass, F: PostEffect, A: AuxTarget](mut self, device: Device, mut r: SceneRendererOf[P, F, A], which: Int) raises -> List[UInt8]:
         r.begin(view_for(self.w, self.h))
         scene(r, which)
-        r.draw(device, self.target.handle().raw, self.w, self.h, self.hud)
+        r.draw(device, self.target.handle(), self.w, self.h, self.hud)
         return self.read(device)
 
 
@@ -272,8 +272,8 @@ def timed[P: RenderPass, F: PostEffect, A: AuxTarget](device: Device, mut r: Sce
     r.begin(view_for(rig.w, rig.h))
     scene(r, SCENE_LIGHTS)
     var t0 = perf_counter_ns()
-    r.draw(device, rig.target.handle().raw, rig.w, rig.h, rig.hud)
-    var req = rig.cap.capture(device, rig.target.handle().raw)
+    r.draw(device, rig.target.handle(), rig.w, rig.h, rig.hud)
+    var req = rig.cap.capture(device, rig.target.handle())
     req.wait()
     var t1 = perf_counter_ns()
     _ = req.take()

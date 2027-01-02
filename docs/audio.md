@@ -4,7 +4,7 @@
 and the master loudness meter. `Sim.render_audio` adds its output to the contact tone, and `app_audio_render` hands the
 result to the AudioWorklet. Everything on the render path is `+ - * /`, comparisons and miniaudio's spatializer (C, built
 into the same wasm module), so the web and native builds give the same bytes. Occlusion and reverb zones are in
-`app/audio_space.mojo` (#137, `docs/spatial-audio.md`); HRTF is not here.
+`app/audio_space.mojo` and the headphones setting in `app/hrtf.mojo` (#137, `docs/spatial-audio.md`).
 
 | Module | What |
 |---|---|
@@ -74,8 +74,8 @@ depend on how the output is cut into blocks (`tests/audio_mixer.mojo` renders 12
   listener is taken as still. miniaudio's standalone `Spatializer.process` computes a Doppler pitch but does not resample, and
   the wrapper does not expose it, so the mixer computes it and applies it in its own resampler, multiplied with the event's
   pitch. The velocity is also set on the voice's `Spatializer`.
-- **What it does not do.** Without HRTF a source ahead and a source behind give identical gains. This is documented in
-  `docs/spatial-audio.md` and measured in `tests/audio_mixer.mojo`.
+- **Ahead and behind.** Panning gives a source ahead and a source behind identical gains (measured in `tests/audio_mixer.mojo`).
+  The player's `headphones` setting tells them apart: `docs/spatial-audio.md`, "Headphones".
 
 The gain model, as measured (constant 0.5 input, 1 m minimum distance, listener facing -Z):
 

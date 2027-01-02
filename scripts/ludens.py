@@ -305,6 +305,9 @@ def cmd_build(a) -> int:
         if rc:
             return rc
         print(f"build: packed {len(index)} asset(s) of {project}")
+        if a.target == "web" and (project / "mods").is_dir():
+            import build_mod
+            print(f"build: {len(build_mod.pack(project / 'mods', out / 'mods'))} mod(s) of {project}")
         if a.offline:  # the worker's file list and version must cover the packed assets too
             sys.path.insert(0, str(ROOT / "scripts"))
             import offline_sw
@@ -486,7 +489,7 @@ def main() -> int:
     p.add_argument("ticks", type=int)
     p.add_argument("-o", "--output")
     p.set_defaults(f=cmd_run)
-    p = sp.add_parser("import", help="copy files into the project's assets/ and import every asset there (glTF -> .lmesh, WAV -> .lsound, MP3 / FLAC checked and kept, .ldpc / .vdb / .abc simulation caches, .hdr panorama -> .lenv, .ltexture / .latlas / .ltilemap / .lcharacter / .lsound / .bin kept for the game)")
+    p = sp.add_parser("import", help="copy files into the project's assets/ and import every asset there (glTF -> .lmesh, WAV -> .lsound, MP3 / FLAC checked and kept, .ldpc / .vdb / .abc simulation caches, .hdr panorama -> .lenv, .ltexture / .ktx2 / .latlas / .ltilemap / .lcharacter / .lsound / .bin kept for the game)")
     p.add_argument("files", nargs="*")
     p.set_defaults(f=cmd_import)
     p = sp.add_parser("preview", help="summary of a simulation cache (.ldpc, .vdb, .abc) and, with -o, a PNG of one frame")

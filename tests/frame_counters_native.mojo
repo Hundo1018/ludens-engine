@@ -64,7 +64,7 @@ def post_bytes[F: PostEffect](
     if lut_size > 0:
         r.set_lut(device, lut_size, List[UInt8](length=lut_size * lut_size * lut_size * 4, fill=128))
     r.begin(view.copy())
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     return r.tex_bytes
 
 
@@ -86,7 +86,7 @@ def loaded_textures(mut s: Suite, device: Device, format: UInt32, view: View, ta
     """#219: what a game loads (sprite atlases, the HUD image page) shows in the texture bytes by exactly its size."""
     var r = SceneRendererOf[Then[DefaultPasses, SpritePass]](device, format, view.copy())
     r.begin(view.copy())
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     var base = r.tex_bytes
     r.add_atlases(device, one_atlas(100, 60))
     s.eqi(r.tex_bytes - base, 100 * 60 * 4, "a 100 x 60 atlas page: +24000 bytes")
@@ -108,11 +108,11 @@ def loaded_textures(mut s: Suite, device: Device, format: UInt32, view: View, ta
     s.eqi(r.tex_bytes - base, 24000 + 5624 + 4 + big, "the refused page adds nothing")
     var t3 = device.create_texture(320, 200, 1, format, WGPUTextureUsage.RENDER_ATTACHMENT | WGPUTextureUsage.COPY_SRC, label="t3")
     r.begin(view.copy())
-    r.draw(device, t3.handle().raw, 320, 200, hud)
+    r.draw(device, t3.handle(), 320, 200, hud)
     s.eqi(r.tex_bytes - (base - Int(W) * Int(H) * 4 + 320 * 200 * 4), 24000 + 5624 + 4 + big, "after a resize to 320 x 200 the atlases are still counted")
     var plain = SceneRendererOf[DefaultPasses](device, format, view.copy())
     plain.begin(view.copy())
-    plain.draw(device, target.handle().raw, W, H, hud)
+    plain.draw(device, target.handle(), W, H, hud)
     var pb = plain.tex_bytes
     plain.add_atlases(device, one_atlas(64, 64))
     s.eqi(plain.tex_bytes, pb, "a renderer without a sprite pass keeps no atlas and counts none")
@@ -144,7 +144,7 @@ def main() raises:
 
     # the empty scene
     r.begin(view.copy())
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     s.eqi(r.counts.draws, 1, "an empty scene: the primitive pass still issues its one draw")
     s.eqi(r.counts.triangles, 0, "an empty scene: no triangles")
 
@@ -159,7 +159,7 @@ def main() raises:
         r.push(DrawItem(0, _v(Float64(i), 2, 0), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(0.2, 0.8, 0.2), r.cube, -1, MAT_COLOR))
     for i in range(2):
         r.push(DrawItem(0, _v(Float64(i), 4, 0), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(0.2, 0.2, 0.8), r.sphere, -1, MAT_COLOR))
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     s.eqi(r.counts.draws, 3, "3 primitives + 5 cubes + 2 spheres: 1 primitive draw + 2 mesh draws")
     s.eqi(r.counts.triangles, 3 * (VERTS_PER_INSTANCE // 3) + 5 * cube_tris + 2 * sphere_tris, "triangles: 3 * 384 + 5 * 12 + 2 * sphere")
     s.eqi(VERTS_PER_INSTANCE // 3, 384, "a primitive is 384 triangles")
@@ -172,7 +172,7 @@ def main() raises:
         dl.fill(Rect(Float32(10 + 20 * i), 10.0, 16.0, 16.0), Color(1, 1, 1, 1))
     hud.set(dl, Float32(W), Float32(H))
     r.begin(view.copy())
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     s.eqi(r.counts.draws, 2, "an empty scene with a HUD: the primitive draw + the HUD draw")
     s.eqi(r.counts.triangles, 4 * 2, "4 filled rectangles: 8 triangles")
     s.eqi(hud.draws(), 1, "the HUD reports its one draw")
@@ -183,7 +183,7 @@ def main() raises:
     s.eqi(r.tex_bytes, expect, "texture bytes: array + shadow + atlas + environment + IES table + cookies + depth = " + String(expect))
     var t2 = device.create_texture(1280, 720, 1, format, WGPUTextureUsage.RENDER_ATTACHMENT | WGPUTextureUsage.COPY_SRC, label="t2")
     r.begin(view.copy())
-    r.draw(device, t2.handle().raw, 1280, 720, hud)
+    r.draw(device, t2.handle(), 1280, 720, hud)
     s.eqi(r.tex_bytes, expect - Int(W) * Int(H) * 4 + 1280 * 720 * 4, "after a resize to 1280 x 720 only the depth part changed")
     s.eqi(base_draws, 3, "(the first scene's draw calls were 3)")
     s.eqi(base_tris, 3 * 384 + 5 * 12 + 2 * sphere_tris, "(and its triangles as computed)")

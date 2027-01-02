@@ -180,7 +180,7 @@ struct Hud(Movable):
         var bytes = UInt64((4 + MAX_VERTS * FLOATS_PER_VERTEX) * 4)
         self.buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "hud_group")
         self.staging = List[Float32]()
@@ -292,9 +292,9 @@ struct Hud(Movable):
         var bytes = UInt64((4 + MAX_IMAGE_VERTS * IMAGE_VERT_FLOATS) * 4)
         self.image_buffer = device.create_buffer(bytes, WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_image_verts")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.image_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
-            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, view.handle().raw),
-            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), samp.handle().raw, None),
+            WGPUBindGroupEntry(None, 0, self.image_buffer.value().handle(), 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, view.handle()),
+            WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), samp.handle(), None),
         ]
         self.image_group = device.create_bind_group(bgl, bg_entries, "hud_image_group")
         self.image_texture = tex^
@@ -339,8 +339,8 @@ struct Hud(Movable):
         self.atlas_buffer = device.create_buffer(UInt64(len(atlas)), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="hud_atlas")
         device.queue_write_data(self.atlas_buffer.value(), UInt64(0), atlas)
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.glyph_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
-            WGPUBindGroupEntry(None, 1, self.atlas_buffer.value().handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 0, self.glyph_buffer.value().handle(), 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 1, self.atlas_buffer.value().handle(), 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.glyph_group = device.create_bind_group(bgl, bg_entries, "hud_glyph_group")
         self.font = font^

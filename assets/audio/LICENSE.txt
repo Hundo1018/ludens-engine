@@ -13,3 +13,7 @@ in all copies or substantial portions of them.
 
 THE FILES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. See the repository's LICENSE for the full
 text.
+
+head.lhrtf is made from the SADIE II database, subject D1 (https://www.york.ac.uk/sadie-project/database.html), by
+scripts/assets/convert_hrtf.py. Copyright 2018, University of York. Licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Changed: both ears averaged, fewer directions, shorter filters.

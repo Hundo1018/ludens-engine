@@ -16,6 +16,7 @@ saved in the player profile file with the input bindings.
 | `colorblind_strength` | 0 .. 100 (percent) | 100 | blend with the unfiltered colour, in linear light | |
 | `volume.master`, `.music`, `.sfx`, `.ambience`, `.ui`, `.voice` | 0 .. 100 (percent of amplitude) | 100 | the player's gain per bus, multiplied with the game's own dB and mute | `Mixer.set_user_volume` (`app/mixer.mojo`) |
 | `mono` | on, off | off | left and right of the final mix both become their mean | `Mixer.set_mono` |
+| `headphones` | on, off | off | positioned sounds are heard ahead, behind, above and below (`docs/spatial-audio.md`); no effect while `mono` is on | `Mixer.set_headphones` |
 | `captions` | on, off | off | draw captions | `game/captions.mojo` |
 | `caption_size` | 50 .. 200 (percent) | 100 | caption font size, times the text scale | |
 | `caption_background` | 0 .. 100 (percent opacity) | 75 | the box behind a caption; 0 draws no box | |
@@ -27,8 +28,8 @@ setting keeps its value.
 ## Where each piece sits
 
 - `game/access.mojo`: `Access`, its ranges, `set(key, value)`, the profile rows, `post_user(dt)` (the numbers the post stages read).
-- `app/access_host.mojo`: `AccessHost`, the one object `AppOf` (`app/main.mojo`) owns. Once per game frame `step` sends the volumes and
-  mono to the mixer, ages the captions and decays the shake; `heard(event)` raises an event's caption; `camera(pose)` adds the shake
+- `app/access_host.mojo`: `AccessHost`, the one object `AppOf` (`app/main.mojo`) owns. Once per game frame `step` sends the volumes,
+  mono and headphones to the mixer, ages the captions and decays the shake; `heard(event)` raises an event's caption; `camera(pose)` adds the shake
   to the view's camera (the game's own camera, state and hash do not read it); `ui_env(env)` puts the player's text scale into the
   `UiEnv` the game gets.
 - `app/render3d.mojo`: `reduce_motion` makes the frame uniform carry blur circle 0 and shutter 0.

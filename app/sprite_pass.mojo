@@ -453,9 +453,9 @@ struct SpritePass(RenderPass):
             atlas.pixels.copy(), w * 4, h, w, h, UInt32(1),
         )
         var view = tex.create_view_default()
-        var samp = self.nearest_sampler.handle().raw if nearest else self.linear_sampler.handle().raw
+        var samp = self.nearest_sampler.handle() if nearest else self.linear_sampler.handle()
         var normals = atlas.has_normals()
-        var nview_raw = view.handle().raw  # no normal map: binding 4 shows the colour page, which no pipeline samples
+        var nview_raw = view.handle()  # no normal map: binding 4 shows the colour page, which no pipeline samples
         if normals:
             var ntex = device.create_texture(
                 w, h, 1, WGPUTextureFormat.RGBA8Unorm, WGPUTextureUsage.TEXTURE_BINDING | WGPUTextureUsage.COPY_DST,
@@ -466,14 +466,14 @@ struct SpritePass(RenderPass):
                 atlas.normals.copy(), w * 4, h, w, h, UInt32(1),
             )
             var nview = ntex.create_view_default()
-            nview_raw = nview.handle().raw
+            nview_raw = nview.handle()
             self.textures.append(ntex^)
             self.views.append(nview^)
         var bg: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
-            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, view.handle().raw),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), None, view.handle()),
             WGPUBindGroupEntry(None, 2, None, 0, UInt64(0), samp, None),
-            WGPUBindGroupEntry(None, 3, self.light_buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 3, self.light_buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None),
             WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), None, nview_raw),
         ]
         self.groups.append(device.create_bind_group(self.bgl, bg, "sprite_group"))

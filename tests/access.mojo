@@ -51,7 +51,7 @@ def rejects(mut a: Access, key: String, value: String) -> Bool:
 
 def test_ranges(mut c: Check) raises:
     var a = Access()
-    c.ok(a.text_scale == 100 and a.shake == 100 and not a.reduce_motion and not a.mono and not a.captions, "defaults: 100 % text, 100 % shake, everything else off")
+    c.ok(a.text_scale == 100 and a.shake == 100 and not a.reduce_motion and not a.mono and not a.headphones and not a.captions, "defaults: 100 % text, 100 % shake, everything else off")
     a.set("text_scale", "200")
     c.near(Float64(a.text_scale_f()), 2.0, 0.0, "text scale 200 -> 2.0")
     c.ok(rejects(a, "text_scale", "99") and rejects(a, "text_scale", "201"), "text scale outside 100 .. 200 is refused")
@@ -75,14 +75,15 @@ def test_profile(mut c: Check) raises:
     a.set("colorblind_mode", "simulate")
     a.set("volume.voice", "80")
     a.set("mono", "on")
+    a.set("headphones", "on")
     a.set("captions", "on")
     a.set("caption_background", "0")
     var text = a.rows()
-    var want = String("access text_scale 150\naccess colorblind deuteranopia\naccess colorblind_mode simulate\naccess volume.voice 80\naccess mono on\naccess captions on\naccess caption_background 0\n")
+    var want = String("access text_scale 150\naccess colorblind deuteranopia\naccess colorblind_mode simulate\naccess volume.voice 80\naccess mono on\naccess headphones on\naccess captions on\naccess caption_background 0\n")
     c.ok(text == want, "rows: only what differs, in table order: " + text)
     var b = Access()
     var problems = b.load_rows(text)
-    c.ok(len(problems) == 0 and b.rows() == text and b.text_scale == 150 and b.colorblind == ColorVision.deutan and b.volume[5] == 80 and b.mono and b.captions and b.caption_background == 0, "rows read back give the same settings")
+    c.ok(len(problems) == 0 and b.rows() == text and b.text_scale == 150 and b.colorblind == ColorVision.deutan and b.volume[5] == 80 and b.mono and b.headphones and b.captions and b.caption_background == 0, "rows read back give the same settings")
     # a profile file holds input rows and access rows; each loader sees only its own
     var file = join_profile(String("ludens-profile 1\nset jump.main key:KeyJ\n"), a)
     c.ok(access_rows(file) == text, "access_rows takes exactly the access rows out of the file")

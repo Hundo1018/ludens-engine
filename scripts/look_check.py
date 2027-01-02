@@ -23,7 +23,7 @@ def site() -> None:
     build_web.build(SITE, ROOT / "build/look.wasm", music=True, offline=False)
     pack = SITE / "assets"
     pack.mkdir(exist_ok=True)
-    files = {"wall wall.ltexture": "assets/starter/grid_orange.ltexture", "sky sky.lenv": "tests/data/look_sky.lenv", "horn horn.flac": "tests/data/look_tone.flac"}
+    files = {"wall wall.ltexture": "assets/starter/grid_orange.ltexture", "wall wall.ktx2": "tests/data/ktx2/paint_u.ktx2", "sky sky.lenv": "tests/data/look_sky.lenv", "horn horn.flac": "tests/data/look_tone.flac"}
     for line, src in files.items():
         shutil.copy(ROOT / src, pack / line.split()[1])
     (pack / "unread.lcharacter").write_bytes(b"not wanted")

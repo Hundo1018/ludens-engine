@@ -117,7 +117,7 @@ def _build_pipeline(
     vb.unsafe_offset(0)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
     vb.unsafe_offset(1)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(4), ai)
     var vertex_state = WGPUVertexState(
-        None, shader.handle().raw, str_to_sv("vs_main"),
+        None, shader.handle(), str_to_sv("vs_main"),
         UInt(0), None,
         UInt(2), vb,
     )
@@ -131,7 +131,7 @@ def _build_pipeline(
     )
     var label_name = String("shadow_pipeline")
     var desc = WGPURenderPipelineDescriptor(
-        None, str_to_sv(label_name), layout.handle().raw,
+        None, str_to_sv(label_name), layout.handle(),
         vertex_state, primitive, dp, multisample, None,
     )
     var result = device.create_render_pipeline(desc^)
@@ -166,7 +166,7 @@ def _build_skin_pipeline(
     vb.unsafe_offset(2)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(16), UInt(1), a2)
     vb.unsafe_offset(3)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Instance, UInt64(96), UInt(5), ai)
     var vertex_state = WGPUVertexState(
-        None, shader.handle().raw, str_to_sv("vs_skin"),
+        None, shader.handle(), str_to_sv("vs_skin"),
         UInt(0), None,
         UInt(4), vb,
     )
@@ -180,7 +180,7 @@ def _build_skin_pipeline(
     )
     var label_name = String("shadow_skin_pipeline")
     var desc = WGPURenderPipelineDescriptor(
-        None, str_to_sv(label_name), layout.handle().raw,
+        None, str_to_sv(label_name), layout.handle(),
         vertex_state, primitive, dp, multisample, None,
     )
     var result = device.create_render_pipeline(desc^)
@@ -201,7 +201,7 @@ def begin_depth_pass(enc: CommandEncoder, depth_view: TextureView) -> RenderPass
     var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
     depth_att_p.unsafe_offset(0)[] = WGPURenderPassDepthStencilAttachment(
         None,
-        depth_view.handle().raw,
+        depth_view.handle(),
         UInt32(2),  # depth load: Clear
         UInt32(1),  # depth store: Store
         Float32(1.0),
@@ -287,7 +287,7 @@ struct ShadowCasterOf[B: SkinBlend](Movable):
         self.pipeline = _build_pipeline(device, shader, pl, depth_format)
         self.light = device.create_buffer(UInt64(64), WGPUBufferUsage.UNIFORM | WGPUBufferUsage.COPY_DST, label="shadow_light")
         var bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, UInt32(0), self.light.handle().raw, UInt64(0), UInt64(64), None, None),
+            WGPUBindGroupEntry(None, UInt32(0), self.light.handle(), UInt64(0), UInt64(64), None, None),
         ]
         self.group = device.create_bind_group(bgl, bg_entries, "shadow_group")
         self.instances = device.create_buffer(
@@ -321,8 +321,8 @@ struct ShadowCasterOf[B: SkinBlend](Movable):
             UInt64(caps.palette_matrices * 64), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="shadow_palette",
         )
         var skin_bg_entries: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, UInt32(0), self.light.handle().raw, UInt64(0), UInt64(64), None, None),
-            WGPUBindGroupEntry(None, UInt32(1), self.palette_buf.handle().raw, UInt64(0), UInt64(caps.palette_matrices * 64), None, None),
+            WGPUBindGroupEntry(None, UInt32(0), self.light.handle(), UInt64(0), UInt64(64), None, None),
+            WGPUBindGroupEntry(None, UInt32(1), self.palette_buf.handle(), UInt64(0), UInt64(caps.palette_matrices * 64), None, None),
         ]
         self.skin_group = device.create_bind_group(skin_bgl, skin_bg_entries, "shadow_skin_group")
         self.skin_instances = device.create_buffer(
@@ -362,14 +362,14 @@ struct ShadowCasterOf[B: SkinBlend](Movable):
 
     def _group(self, device: Device, lb: Buffer, label: String) raises -> BindGroup:
         var te: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, UInt32(0), lb.handle().raw, UInt64(0), UInt64(64), None, None),
+            WGPUBindGroupEntry(None, UInt32(0), lb.handle(), UInt64(0), UInt64(64), None, None),
         ]
         return device.create_bind_group(self.bgl, te, label)
 
     def _skin_group(self, device: Device, lb: Buffer, label: String) raises -> BindGroup:
         var tse: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, UInt32(0), lb.handle().raw, UInt64(0), UInt64(64), None, None),
-            WGPUBindGroupEntry(None, UInt32(1), self.palette_buf.handle().raw, UInt64(0), UInt64(self.palette_bytes), None, None),
+            WGPUBindGroupEntry(None, UInt32(0), lb.handle(), UInt64(0), UInt64(64), None, None),
+            WGPUBindGroupEntry(None, UInt32(1), self.palette_buf.handle(), UInt64(0), UInt64(self.palette_bytes), None, None),
         ]
         return device.create_bind_group(self.skin_bgl, tse, label)
 

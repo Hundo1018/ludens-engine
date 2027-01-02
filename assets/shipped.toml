@@ -35,6 +35,15 @@ license_file = "assets/audio/LICENSE.txt"
 generated = "none"
 
 [[asset]]
+built = "audio/head.lhrtf"
+what = "a measured head for the headphones setting: subject D1 (Neumann KU100) of the SADIE II database, both ears averaged, resampled and shortened by scripts/assets/convert_hrtf.py"
+source = "https://www.york.ac.uk/sadie-project/database.html (Armstrong, Thresh, Murphy, Kearney 2018, https://doi.org/10.3390/app8112029)"
+license = "Apache License 2.0"
+copyright = "Copyright 2018, University of York"
+license_file = "assets/licenses/Apache-2.0.txt"
+generated = "none"
+
+[[asset]]
 built = "icons/*.png"
 what = "app icons made by scripts/assets/make_icons.py from assets/icon/icon.png (a placeholder it draws)"
 source = "ludens-engine assets/icon/"

@@ -109,8 +109,8 @@ struct PhotoCapture(Movable):
 
     def start[P: RenderPass, F: PostEffect, A: AuxTarget](mut self, device: Device, mut r: SceneRendererOf[P, F, A], hud: Hud) raises:
         """Draw the renderer's current view (after `begin` and the pushes) at the capture size and queue the readback."""
-        r.draw(device, self.target.handle().raw, self.width, self.height, hud)
-        self.req = self.capture.capture(device, self.target.handle().raw)
+        r.draw(device, self.target.handle(), self.width, self.height, hud)
+        self.req = self.capture.capture(device, self.target.handle())
 
     def poll(mut self) raises -> Bool:
         """True once the readback has arrived and `png` holds the file."""

@@ -100,7 +100,7 @@ def pulled_pipeline(
     var fs_name = String("fs_main")
     var label_name = String("pulled_pipeline")
     var vertex_state = WGPUVertexState(
-        None, shader.handle().raw, str_to_sv(vs_name), UInt(0), None,
+        None, shader.handle(), str_to_sv(vs_name), UInt(0), None,
         UInt(0), None,
     )
     var blend_p = raw_alloc[WGPUBlendState](1)
@@ -111,7 +111,7 @@ def pulled_pipeline(
     )
     var fragment_p = raw_alloc[WGPUFragmentState](1)
     fragment_p.unsafe_offset(0)[] = WGPUFragmentState(
-        None, shader.handle().raw, str_to_sv(fs_name), UInt(0), None, UInt(1), target_p,
+        None, shader.handle(), str_to_sv(fs_name), UInt(0), None, UInt(1), target_p,
     )
     var primitive = WGPUPrimitiveState(
         None, topology.wgpu(), UInt32(0), UInt32(1), cull.wgpu(), UInt32(0),
@@ -124,7 +124,7 @@ def pulled_pipeline(
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
     var desc = WGPURenderPipelineDescriptor(
-        None, str_to_sv(label_name), layout.handle().raw, vertex_state, primitive,
+        None, str_to_sv(label_name), layout.handle(), vertex_state, primitive,
         dp if depth_format != 0 else CPtr[WGPUDepthStencilState](None), multisample, fragment_p,
     )
     var result = device.create_render_pipeline(desc^)

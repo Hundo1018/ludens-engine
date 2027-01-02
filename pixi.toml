@@ -198,7 +198,7 @@ test-lines = "python3 scripts/test_native.py lines lines_native"
 # #314: `debug` in the page: the game's hash and the frame's bytes with and without it, in headless Chrome
 test-debug-draw-web = "python3 scripts/debug_draw_check.py"
 # #321: GameMode.look on the CPU and on lavapipe (every item of app/shell_look), GameMode.sound as samples, and the example in Chrome
-test-look = "python3 scripts/test_native.py look look_native env_map env_map_native"
+test-look = "python3 scripts/test_native.py look look_native env_map env_map_native ktx2 ktx2_native"
 test-sound-out = "python3 scripts/test_audio.py sound_out"
 test-look-web = "python3 scripts/look_check.py"
 game-shot = "python3 scripts/game_shot.py"
@@ -234,6 +234,7 @@ audio-stream-same = "python3 scripts/audio_stream_same.py"
 test-stream-fixtures = "python3 scripts/assets/gen_stream_fixtures.py --check"
 # #137: occlusion behind a wall from a core ray query, reverb zones, decay, unchanged bytes without either, mixing cost.
 test-spatial-audio = "python3 scripts/test_audio.py spatial_audio"
+test-headphones = "python3 scripts/test_audio.py headphones"
 test-audio-assets = "python3 scripts/check_audio_asset.py"
 test-audio-app = "python3 scripts/audio_app_check.py"
 audio-bench = "python3 scripts/audio_bench.py"
@@ -273,6 +274,9 @@ device-web = "python3 scripts/device_web_check.py"
 # by a source map from the DWARF line tables (scripts/wasm_sourcemap.py); every file read back by scripts/telemetry_read.py.
 # #148: mods. C mods built for wasm32, then the web mod host: import checks, traps, fuel, save and restore.
 test-mods = "node tests/test_mods.mjs"
+test-mods-native = "python3 scripts/test_native.py mod_host"
+test-mods-app = { cmd = "python3 scripts/test_mods_app.py", depends-on = ["build-wasm"] }
+test-mods-web = "python3 scripts/mods_web_check.py"
 # #149: live operations. Ed25519 signer (RFC 8032 vectors), A/B buckets, remote config into the demo tuner, the run check, then the web host against Python-signed files.
 test-live-ops = "python3 scripts/live_ops.py --selftest && python3 scripts/test_native.py live_ops && node tests/test_live_host.mjs"
 test-telemetry = "python3 scripts/test_native.py platform_telemetry outbox_forward telemetry_host && python3 scripts/test_crash.py"

@@ -131,14 +131,14 @@ def main() raises:
     var rv = SceneRendererOf[DefaultPasses, Stage[ShowAux], Aux[VelocityPass]](device, format, view)
     rv.begin(view.copy())
     scene(rv, 0)
-    rv.draw(device, target.handle().raw, W, H, hud)
-    var first = read(device, cap, target.handle().raw)
+    rv.draw(device, target.handle(), W, H, hud)
+    var first = read(device, cap, target.handle())
     var o_first = offset(view, _v(0, 0, -7.75))
     s.check(first[o_first] == 128 and first[o_first + 1] == 128 and first[o_first + 2] == 255, "the first frame: bodies are drawn with no move (128, 128)")
     rv.begin(view.copy())
     scene(rv, 1)
-    rv.draw(device, target.handle().raw, W, H, hud)
-    var vel = read(device, cap, target.handle().raw)
+    rv.draw(device, target.handle(), W, H, hud)
+    var vel = read(device, cap, target.handle())
     var step_uv = VELOCITY_RANGE / 127.0
     # the moving box's front face: where its middle is now and where it was
     var now_b = uv_of(view, _v(0.5, 0, -7.75))
@@ -169,15 +169,15 @@ def main() raises:
     var plain = SceneRendererOf[DefaultPasses](device, format, view)
     plain.begin(view.copy())
     scene(plain, 1)
-    plain.draw(device, target.handle().raw, W, H, hud)
-    var sharp = read(device, cap, target.handle().raw)
+    plain.draw(device, target.handle(), W, H, hud)
+    var sharp = read(device, cap, target.handle())
     var rb = SceneRendererOf[DefaultPasses, Stage[ObjectMotionBlur], Aux[VelocityPass]](device, format, view)
     rb.shutter = 1.0
     for step in range(2):
         rb.begin(view.copy())
         scene(rb, step)
-        rb.draw(device, target.handle().raw, W, H, hud)
-    var blurred = read(device, cap, target.handle().raw)
+        rb.draw(device, target.handle(), W, H, hud)
+    var blurred = read(device, cap, target.handle())
     var row = Int(H) // 2
     var move_px = (now_b[0] - was_b[0]) * Float64(W)
     var left_b = Int(uv_of(view, _v(0.5 - 0.8, 0, -7.5))[0] * Float64(W))  # the moving box's left edge, now
@@ -193,23 +193,23 @@ def main() raises:
     for step in range(2):
         rc.begin(view.copy())
         scene(rc, step)
-        rc.draw(device, target.handle().raw, W, H, hud)
-    var cam_only = read(device, cap, target.handle().raw)
+        rc.draw(device, target.handle(), W, H, hud)
+    var cam_only = read(device, cap, target.handle())
     print("MotionBlur (camera only), same two frames: pixels that differ from the frame without a stage:", diff(sharp, cam_only))
     s.eqi(diff(sharp, cam_only), 0, "MotionBlur does not blur a body moving in front of a still camera")
     # a third frame in which nothing moved
     rb.begin(view.copy())
     scene(rb, 1)
-    rb.draw(device, target.handle().raw, W, H, hud)
-    var still = read(device, cap, target.handle().raw)
+    rb.draw(device, target.handle(), W, H, hud)
+    var still = read(device, cap, target.handle())
     print("ObjectMotionBlur, nothing moved: pixels that differ from the frame without a stage:", diff(sharp, still))
     s.eqi(diff(sharp, still), 0, "when nothing moves the frame is unchanged")
     rb.shutter = 0.5
     for step in range(2):
         rb.begin(view.copy())
         scene(rb, step)
-        rb.draw(device, target.handle().raw, W, H, hud)
-    var half = read(device, cap, target.handle().raw)
+        rb.draw(device, target.handle(), W, H, hud)
+    var half = read(device, cap, target.handle())
     var wh = edge_width(half, left_b - 40, left_b + 40, row)
     print("shutter 0.5: the moving box's left edge is", wh, "px wide")
     s.check(Float64(wh) > 0.35 * Float64(wb) and Float64(wh) < 0.7 * Float64(wb), "half the shutter: about half the smear")

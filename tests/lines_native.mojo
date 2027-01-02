@@ -69,11 +69,11 @@ struct Rig(Movable):
         if cube:  # its near face is the square |x|, |y| <= 1 at z = -4
             r.push(DrawItem(0, v3(0, 0, -5), 0.0, 0.0, 0.0, 1.0, v3(1, 1, 1), v3(0.2, 0.2, 0.8)))
         r.set_lines(self.device, list, flat^)
-        r.draw(self.device, self.target.handle().raw, W, H, self.hud)
+        r.draw(self.device, self.target.handle(), W, H, self.hud)
         return self.read()
 
     def read(mut self) raises -> List[UInt8]:
-        var req = self.cap.capture(self.device, self.target.handle().raw)
+        var req = self.cap.capture(self.device, self.target.handle())
         req.wait()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(W))
@@ -158,7 +158,7 @@ def test_floor(mut s: Suite, mut rig: Rig) raises:
         r.begin(camera())
         r.push(DrawItem(0, v3(0, -102, 0), 0.0, 0.0, 0.0, 100.0, v3(1, 1, 1), v3(0.6, 0.6, 0.6)))
         r.set_lines(rig.device, l)
-        r.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
+        r.draw(rig.device, rig.target.handle(), W, H, rig.hud)
         return rig.read()
 
     var bare = floor(LineList(), rig)
@@ -254,18 +254,18 @@ def test_stages(mut s: Suite, mut rig: Rig) raises:
 
     r.begin(camera())
     r.set_lines(rig.device, l)
-    r.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
+    r.draw(rig.device, rig.target.handle(), W, H, rig.hud)
     var first = rig.read()
     var draws = r.counts.draws
     s.check(r.lines is None, "no line, no pass and no GPU resource")
     l.line(v3(-6, 0, -8), v3(6, 0, -8), RED, 6.0, LineDepth.ghost)
     r.set_lines(rig.device, l)
-    r.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
+    r.draw(rig.device, rig.target.handle(), W, H, rig.hud)
     var second = rig.read()
     s.check(red(second, first, W // 2, H // 2) and r.counts.draws == draws + 2, "through a post stage, counted as 2 draws")
     l.clear()
     r.set_lines(rig.device, l)
-    r.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
+    r.draw(rig.device, rig.target.handle(), W, H, rig.hud)
     s.check(equal(rig.read(), first) and r.counts.draws == draws, "gone again: the same bytes as before")
 
 
@@ -280,7 +280,7 @@ def test_lights(mut s: Suite, mut rig: Rig) raises:
     r.set_shadow_atlas(rig.device, 1024)
     r.set_lights(rig.device, [PointLight(v3(0, 2, -5), 8.0, v3(1, 1, 1), 1.0, True)])
     r.begin(camera())
-    r.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
+    r.draw(rig.device, rig.target.handle(), W, H, rig.hud)
     draw_lights(l, r.res)
     s.check(len(l.lines) == 12 * (3 + 6), "three cascades and a point light's six sides: " + String(len(l.lines)))
     var far = 0.0
@@ -306,7 +306,7 @@ def test_cost(mut rig: Rig) raises:
             r.begin(camera())
             r.set_lines(rig.device, l)
             var t1 = perf_counter_ns()
-            r.draw(rig.device, rig.target.handle().raw, W, H, rig.hud)
+            r.draw(rig.device, rig.target.handle(), W, H, rig.hud)
             _ = rig.read()
             best = min(best, Float64(perf_counter_ns() - t0) / 1e6)
             cpu = min(cpu, Float64(t1 - t0) / 1e6)

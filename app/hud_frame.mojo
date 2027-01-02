@@ -160,8 +160,8 @@ struct HudImageReference(Movable):
         self.renderer.push(DrawItem(0, _v(0, -0.25, 0), 0.0, 0.0, 0.0, 1.0, _v(16, 0.5, 16), _v(0.6, 0.65, 0.55), self.renderer.cube, -1, MAT_COLOR))
         self.renderer.push(DrawItem(0, _v(-1.5, 1.0, 0), 0.0, 0.0, 0.0, 1.0, _v(1.2, 2.0, 1.2), _v(0.85, 0.3, 0.25), self.renderer.cube, -1, MAT_COLOR))
         self.renderer.push(DrawItem(1, _v(0, 3, 9), 0.0, 0.0, 0.0, 1.0, _v(190, 190, 190), _v(1, 1, 1), self.renderer.sphere, -1, MAT_SKY))
-        self.renderer.draw(device, self.target.handle().raw, HUD_FRAME_W, HUD_FRAME_H, self.hud)
-        self.req = self.capture.capture(device, self.target.handle().raw)
+        self.renderer.draw(device, self.target.handle(), HUD_FRAME_W, HUD_FRAME_H, self.hud)
+        self.req = self.capture.capture(device, self.target.handle())
 
     def poll(mut self) raises -> UInt64:
         """Address of the mapped pixels once the read-back finished, else 0."""

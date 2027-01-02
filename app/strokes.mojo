@@ -106,7 +106,7 @@ def _tex(binding: UInt32, sample_type: UInt32) -> WGPUBindGroupLayoutEntry:
 
 
 def _view(binding: UInt32, v: TextureView) -> WGPUBindGroupEntry:
-    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, v.handle().raw)
+    return WGPUBindGroupEntry(None, binding, None, 0, UInt64(0), None, v.handle())
 
 
 struct Strokes[K: StrokeKind](PostEffect):
@@ -166,11 +166,11 @@ struct Strokes[K: StrokeKind](PostEffect):
 
     def bind(mut self, device: Device, color_format: UInt32, width: UInt32, height: UInt32, inp: PostInputs) raises:
         var e: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.ubo.handle().raw, 0, UInt64(FRAME_BYTES), None, None),
+            WGPUBindGroupEntry(None, 0, self.ubo.handle(), 0, UInt64(FRAME_BYTES), None, None),
             _view(1, inp.src),
             _view(2, inp.scene),
             _view(3, inp.depth),
-            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), self.sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 4, None, 0, UInt64(0), self.sampler.handle(), None),
             _view(5, inp.src2),
             _view(6, inp.aux),
             _view(7, inp.prev),

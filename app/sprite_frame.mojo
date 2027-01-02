@@ -223,8 +223,8 @@ struct SpriteReference(Movable):
         var bumpy = self.renderer.passes.add_atlas(device, sprite_frame_atlas(True))
         sprite_frame_setup(self.renderer.passes, plain, bumpy)
         self.renderer.begin(sprite_frame_view())
-        self.renderer.draw(device, self.target.handle().raw, SPRITE_FRAME_W, SPRITE_FRAME_H, self.hud)
-        self.req = self.capture.capture(device, self.target.handle().raw)
+        self.renderer.draw(device, self.target.handle(), SPRITE_FRAME_W, SPRITE_FRAME_H, self.hud)
+        self.req = self.capture.capture(device, self.target.handle())
 
     def poll(mut self) raises -> UInt64:
         """Address of the mapped pixels once the read-back finished, else 0."""

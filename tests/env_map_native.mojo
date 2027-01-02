@@ -103,8 +103,8 @@ struct Rig(Movable):
         r.push(DrawItem(1, v3(0, 0, 0), 0.0, 0.0, 0.0, 1.0, v3(80, 80, 80), v3(1, 1, 1), 1, material=MAT_SKY, layer=0))
         if ball:
             r.push(ball.value().copy())
-        r.draw(self.device, self.target.handle().raw, W, H, self.hud)
-        var req = self.cap.capture(self.device, self.target.handle().raw)
+        r.draw(self.device, self.target.handle(), W, H, self.hud)
+        var req = self.cap.capture(self.device, self.target.handle())
         req.wait()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(W))

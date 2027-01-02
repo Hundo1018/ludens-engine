@@ -170,8 +170,8 @@ struct Gallery(Movable):
             r.begin(view.copy())
             for it in items:
                 r.push(it)
-            r.draw(self.device, self.target.handle().raw, W, H, self.hud)
-        var req = self.cap.capture(self.device, self.target.handle().raw)
+            r.draw(self.device, self.target.handle(), W, H, self.hud)
+        var req = self.cap.capture(self.device, self.target.handle())
         req.wait()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(W))

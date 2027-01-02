@@ -1,18 +1,19 @@
 """A fixed audio scene for the native / wasm64 byte comparison and the mixing-cost benchmark (ludens-engine #120).
 
 Clips are made from integer arithmetic and an integer `Rng`, no sin / cos, so the input is the same on every platform.
-`parity_values` runs five scripted renders and folds every output sample into a `ParityStream`; `bench_blocks` renders blocks
+`parity_values` runs six scripted renders and folds every output sample into a `ParityStream`; `bench_blocks` renders blocks
 with `voices` voices playing, the number the cost report varies."""
 from audio_event import AudioEvent, BUS_MASTER, BUS_MUSIC, BUS_SFX, BUS_UI, BUS_VOICE
 from audio_math import Rng
 from audio_space import ReverbZone, occlusion_amount
+from hrtf import HeadSet
 from mixer import Mixer
 from music import MusicTrack
 from ui.testing import STREAM_VALUES, ParityStream
 
 comptime SCENE_RATE = 48000
 comptime SCENE_BLOCK = 128
-comptime PARITY_VALUES = 7 * STREAM_VALUES + 2
+comptime PARITY_VALUES = 8 * STREAM_VALUES + 2
 
 
 def _saw(frames: Int, period: Int, amp: Float32) -> List[Float32]:
@@ -86,7 +87,7 @@ def build_mixer(seed: UInt64) raises -> Mixer:
 def parity_values() raises -> List[UInt64]:
     """[all (stream), 3D only (stream), music + ducking only (stream), voices at the end, plays dropped, momentary LUFS
     (stream of one value), occlusion and reverb zones (stream), master limiter output (stream), limiter lowest gain (stream
-    of one value)]: PARITY_VALUES u64. The samples are presentation output
+    of one value), headphones (stream)]: PARITY_VALUES u64. The samples are presentation output
     (`ParityStream`: bit for bit or within scripts/parity_tol.py's tolerance); the voice and drop counts are exact."""
     var out = List[UInt64]()
     # 1. everything: events, positioned voices that move, the sidechain, a bar-quantized track change, a layer change
@@ -180,12 +181,48 @@ def parity_values() raises -> List[UInt64]:
     var lg = ParityStream()
     lg.add(lm.limiter_min_gain())
     lg.emit(out)
+    # 10. headphones (#137): voices at rest and moving, a turning listener, switched off and on while they play
+    var p = build_mixer(31)
+    p.set_head(made_up_head())
+    p.set_headphones(True)
+    var hp = ParityStream()
+    var near = Optional[Int]()
+    for block in range(600):
+        var t = Float32(block) / 600.0
+        p.set_listener(0.0, 0.0, 0.0, 2.0 * t - 1.0, 0.2, -1.0 + t, 0.0, 1.0, 0.0)
+        if block % 50 == 0:
+            near = p.play_event(hit, 3.0 - 6.0 * t, 1.0 - 3.0 * t, 2.0)
+        if block % 3 == 0 and near:
+            p.move_voice(near.value(), 5.0 * t, 2.0 - 4.0 * t, -3.0 + 6.0 * t)
+        if block == 220 or block == 260:
+            p.set_headphones(block == 260)
+        p.render(buf, SCENE_BLOCK)
+        hp.add_all(buf)
+    hp.emit(out)
     return out^
 
 
-def bench_blocks(voices: Int, spatial: Bool, blocks: Int) raises -> Mixer:
-    """A mixer with `voices` voices of the long music clip playing (spatial or not); rendering is the caller's."""
+def made_up_head() raises -> HeadSet:
+    """A head of the shipped one's size (17 x 17 directions of 64 samples) with filters from an integer `Rng`: this module reads no files."""
+    var b: List[UInt8] = [76, 72, 82, 84, 1, 0, 0, 0, 0x80, 0xBB, 0, 0, 17, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0x38]  # 48000 Hz, scale 2^-15
+    var r = Rng(41)
+    for _ in range(17 * 17):
+        var d = r.below(15360) - 7680  # within 30 samples
+        b.append(UInt8(d & 255))
+        b.append(UInt8((d >> 8) & 255))
+        for t in range(64):
+            var v = (r.below(40000) - 20000) // (1 + t)
+            b.append(UInt8(v & 255))
+            b.append(UInt8((v >> 8) & 255))
+    return HeadSet(b)
+
+
+def bench_blocks(voices: Int, spatial: Bool, blocks: Int, headphones: Bool = False) raises -> Mixer:
+    """A mixer with `voices` voices of the long music clip playing (spatial or not, through a head or not); rendering is the caller's."""
     var m = Mixer(SCENE_RATE, 1)
+    if headphones:
+        m.set_head(made_up_head())
+        m.set_headphones(True)
     _ = m.add_clip("long", _saw(SCENE_RATE * 20, 211, 0.1))
     var names = List[String]()
     names.append("long")

@@ -42,8 +42,8 @@ def main() raises:
         renderer.begin(view)
         for it in items:
             renderer.push(it)
-        renderer.draw(device, target.handle().raw, W, H, hud)
-        var req = cap.capture(device, target.handle().raw)
+        renderer.draw(device, target.handle(), W, H, hud)
+        var req = cap.capture(device, target.handle())
         req.wait()
         var ptr = req.take()
         var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))

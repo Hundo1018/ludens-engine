@@ -202,12 +202,12 @@ struct ProbeProjector(Movable):
         while len(self.groups) <= 2 * slot + 1:
             var k = len(self.groups) // 2
             for which in range(2):
-                var target = self.scratch.handle().raw if which == 0 else live.handle().raw
+                var target = self.scratch.handle() if which == 0 else live.handle()
                 var g: List[WGPUBindGroupEntry] = [
-                    WGPUBindGroupEntry(None, UInt32(0), self.jobs.handle().raw, UInt64(256 * k), UInt64(JOB_BYTES), None, None),
+                    WGPUBindGroupEntry(None, UInt32(0), self.jobs.handle(), UInt64(256 * k), UInt64(JOB_BYTES), None, None),
                 ]
                 for f in range(6):
-                    g.append(WGPUBindGroupEntry(None, UInt32(1 + f), None, 0, UInt64(0), None, self.views[f].handle().raw))
+                    g.append(WGPUBindGroupEntry(None, UInt32(1 + f), None, 0, UInt64(0), None, self.views[f].handle()))
                 g.append(WGPUBindGroupEntry(None, UInt32(7), target, UInt64(0), UInt64(PROBE_BYTES), None, None))
                 self.groups.append(device.create_bind_group(self.layout, g, "probe_project"))
         return 2 * slot
@@ -229,7 +229,7 @@ struct ProbeProjector(Movable):
             r.begin(face_view(p, f))
             for it in items:
                 r.push(it.copy())
-            r.draw(device, self.faces[f].handle().raw, UInt32(BAKE_FACE), UInt32(BAKE_FACE), self.hud)
+            r.draw(device, self.faces[f].handle(), UInt32(BAKE_FACE), UInt32(BAKE_FACE), self.hud)
         var job = List[UInt32]()
         job.append(UInt32(probe))
         job.append(UInt32(1) if self.linear else UInt32(0))
@@ -262,7 +262,7 @@ struct ProbeProjector(Movable):
         for i in range(grid.count()):
             self.capture(device, r, grid, items, i, i, 0.0, True)
         var enc = device.create_command_encoder("probe_bake_copy")
-        enc.copy_buffer_to_buffer(self.scratch.handle().raw, UInt64(0), r.res.probes.handle().raw, UInt64(0), UInt64(grid.count() * 9 * 16))
+        enc.copy_buffer_to_buffer(self.scratch.handle(), UInt64(0), r.res.probes.handle(), UInt64(0), UInt64(grid.count() * 9 * 16))
         var cmd = enc^.finish("probe_bake_copy")
         device.queue_submit(cmd)
         r.res.set_probe_grid(device, grid.origin, grid.cell, grid.nx, grid.ny, grid.nz)
