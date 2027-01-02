@@ -62,6 +62,7 @@ from platform.save_meta import SlotMeta, THUMB_H, THUMB_W, make_thumbnail
 from platform.save_store import AUTOSAVE_SLOT, SaveStatus, SavePart, SaveStore
 from platform.transport_web import WebSocketTransport
 from render3d import SceneRendererOf
+from app.gpu_boot import EngineBoot
 from app.look_apply import LookApplied, look_caps, look_fits, step_particles
 from app.sound_apply import MixerWas, apply_sound, give_back, hear_streams
 from game.look import Look
@@ -105,7 +106,6 @@ from wgpu.texture import Texture
 from wgpu.rendercanvas.glfw import MojoInputEvent
 from wgpu.rendercanvas.input import InputState
 from wgpu.surface import Surface, create_surface_canvas
-from wgpu.web.boot import GPUBoot
 
 comptime NetTransport = WebSocketTransport  # the Transport backend (platform/transport.mojo), chosen at build time
 comptime NET_CAP = 65536
@@ -132,7 +132,7 @@ def register_meshes[P: RenderPass, F: PostEffect, A: AuxTarget](mut r: SceneRend
 
 
 struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoAux](Movable):
-    var boot: GPUBoot
+    var boot: EngineBoot
     var surface: Surface
     var width: UInt32
     var height: UInt32
@@ -278,7 +278,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var bug: BugHost  # bug reports (app/bug_host.mojo, #156): off until app_bug_record
 
     def __init__(out self, selector: String, width: UInt32, height: UInt32) raises:
-        self.boot = GPUBoot("ludens-engine")
+        self.boot = EngineBoot("ludens-engine")
         self.surface = create_surface_canvas(
             self.boot.instance.lib(), self.boot.instance.handle(), selector
         )
@@ -1345,11 +1345,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         open); a capture asked for is drawn at the capture size into its own texture and read back."""
         var view = View(self.photo.pose(), Real(aspect))
         self._take_look(m, view)
-        if self.photo_renderer and not look_fits(self.photo_renderer.value(), self.look, self.look_photo):
+        if self.photo_renderer and not look_fits(self.photo_renderer.value(), self.look, self.look_photo, self.boot.texture_format):
             self.photo_renderer = None
         if not self.photo_renderer:
             self.photo_renderer = SceneRendererOf[Self.P, PhotoOf[Self.F], Self.A](
-                self.boot.device(), format, view, UInt32(self.look.texture_layers()), look_caps(self.look),
+                self.boot.device(), format, view, UInt32(self.look.texture_layers()), look_caps(self.look), self.look.texture_format(self.boot.texture_format),
             )
             self.look_photo = LookApplied()
             self.photo_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())
@@ -1483,11 +1483,11 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         env.high_contrast = self.high_contrast
         m.set_ui_env(env)
         self._take_look(m, view)
-        if self.game_renderer and not look_fits(self.game_renderer.value(), self.look, self.look_game):
+        if self.game_renderer and not look_fits(self.game_renderer.value(), self.look, self.look_game, self.boot.texture_format):
             self.game_renderer = None
         if not self.game_renderer:
             self.game_renderer = SceneRendererOf[Self.P, Self.F, Self.A](
-                self.boot.device(), format, view, UInt32(self.look.texture_layers()), look_caps(self.look),
+                self.boot.device(), format, view, UInt32(self.look.texture_layers()), look_caps(self.look), self.look.texture_format(self.boot.texture_format),
             )
             self.look_game = LookApplied()
             self.game_renderer.value().add_atlases(self.boot.device(), m.sprite_atlases())

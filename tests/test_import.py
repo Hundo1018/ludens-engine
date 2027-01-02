@@ -81,7 +81,7 @@ def manifest(project: Path) -> dict:
 
 
 def artifact(project: Path, src: str) -> bytes:
-    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc", ".ltexture", ".latlas", ".ltilemap", ".lcharacter", ".bin")) else "lenv" if src.endswith(".hdr") else "lsound"
+    kind = "lmesh" if src.endswith((".glb", ".gltf")) else src.rsplit(".", 1)[1] if src.endswith((".mp3", ".flac", ".cap", ".ldpc", ".vdb", ".abc", ".ltexture", ".ktx2", ".latlas", ".ltilemap", ".lcharacter", ".bin")) else "lenv" if src.endswith(".hdr") else "lsound"
     return (project / ".ludens/import" / f"{manifest(project)[src][1]}.{kind}").read_bytes()
 
 
@@ -429,6 +429,17 @@ def main() -> int:
             r = ludens(bad, "import", str(tmp / file))
             check(r.returncode == 1 and f"assets/{file}" in r.stderr, f"{label} is refused: {r.stderr.strip().splitlines()[-1][:110] if r.stderr.strip() else r.returncode}")
             (bad / "assets" / file).unlink(missing_ok=True)
+
+        # a compressed texture (#312): kept as it is too, its blocks read once
+        zipped, flat = ((ROOT / f"tests/data/ktx2/{n}.ktx2").read_bytes() for n in ("paint_u", "line_n"))
+        r = ludens(bad, "import", str(ROOT / "tests/data/ktx2/paint_u.ktx2"), str(ROOT / "tests/data/ktx2/paint_e.ktx2"))
+        check(r.returncode == 0 and artifact(bad, "assets/paint_u.ktx2") == zipped and artifact(bad, "assets/paint_e.ktx2") == (ROOT / "tests/data/ktx2/paint_e.ktx2").read_bytes(),
+              "two .ktx2 textures, UASTC and ETC1S, are kept byte for byte" + ("" if r.returncode == 0 else ": " + r.stderr[-300:]))
+        for data, label in [(zipped[:-9], "nine bytes short"), (zipped[:40], "only a header"), (grid, "a .ltexture named .ktx2"), (flat[:-16] + b"\x45" + bytes(15), "a block of no UASTC mode")]:
+            (tmp / "bad.ktx2").write_bytes(data)
+            r = ludens(bad, "import", str(tmp / "bad.ktx2"))
+            check(r.returncode == 1 and "assets/bad.ktx2" in r.stderr, f"{label} is refused: {r.stderr.strip().splitlines()[-1][:110] if r.stderr.strip() else r.returncode}")
+            (bad / "assets/bad.ktx2").unlink(missing_ok=True)
 
         # the whole starter pack (#155) through import and pack: a game gets every file as it is in assets/starter/
         sp = tmp / "starter"

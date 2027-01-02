@@ -188,8 +188,8 @@ Checked by `scripts/check_layout.py` (`pixi run -e wasm check-layout`; `--selfte
 5. **The renderer knows no game** (#90). The render modules in `app/` (`RENDER_MODULES` in `check_layout.py`) import from
    `game/` only `game.draw_item` (the draw items and material IDs), `game.camera_view`, `game.scene2d` /
    `game.sprite_atlas` (the 2D scene and atlases a game hands the sprite pass, #191) and `game.lines` (the line segments of a
-   frame, #314), `game.particles` (the particle systems a game hands the particle pass, #321) and `game.env_map` (its photo
-   of the surroundings, #313) (R5).
+   frame, #314), `game.particles` (the particle systems a game hands the particle pass, #321), `game.env_map` (its photo
+   of the surroundings, #313) and `game.ktx2` (the formats its textures come in, #312) (R5).
 6. **No concrete game outside the shell** (R7). No module in `app/`, `editor/` or `ui/` imports a concrete game (a
    `game/<name>_mode.mojo`, e.g. `game.demo_mode`) except the shell that runs one: `app/main.mojo` and the scripted
    runners `app/game_parity.mojo`, `app/frame_budget.mojo`, `app/sim_main.mojo` and `app/frame_pacing_demo.mojo`
@@ -249,11 +249,11 @@ checked against the file's size (a damaged count of 2^62 is an error, not an all
 tools (`editor/importer_simcache.mojo`): `.ldpc` point caches are kept after every frame is decoded, a `.vdb` file keeps
 one float grid (the first, or `grid = <name>` in its `.import`; a smoke cache's `velocity` grid comes first and is a
 vector grid) as a file of its own that ludens-core's `vdb_grid` reads, and an `.abc` Alembic archive from Blender, Houdini
-or Maya has its meshes, points and linear curves baked to world space per frame into ludens-core's `AbcArchive` (read by
-`abc_read`; normals, UVs and other geometry parameters are not kept). `ludens preview <file> [-o out.png] [--frame N]`
+or Maya has its meshes, points, curves and cameras baked to world space per frame, with normals, UVs, velocities and one
+colour, for `read_geometry_cache` (docs/geometry-cache.md; `curve_samples` in its `.import` sets the points per curve segment). `ludens preview <file> [-o out.png] [--frame N]`
 prints a cache's frames, counts and bounds and draws one frame from the top and the front; tests/sim_cache_import.mojo
 compares Blender's and OpenVDB's own readers on files they wrote (tests/data/simcache/make.py). An unchanged source is not imported again; a source that fails is reported by name
-and the others still import. `.ltexture` textures, `.latlas` atlases, `.ltilemap` maps, `.lcharacter` characters and `.lsound` sounds are read once and kept byte for byte, a game's own `.bin` is
+and the others still import. `.ltexture` and `.ktx2` textures, `.latlas` atlases, `.ltilemap` maps, `.lcharacter` characters and `.lsound` sounds are read once and kept byte for byte, a game's own `.bin` is
 kept as it is, and a `.hdr` panorama becomes an `.lenv`, a sky with its reflections and ambient light; a game gets them in `GameMode.on_asset` (docs/game-look.md). A scene names the assets it uses as rows `asset.<name> = assets/<file>`; `ludens check`
 reports a named asset that is missing, not imported or changed since, and `ludens pack` (and `ludens build` inside a
 project) copies exactly those artifacts, by hash, with `assets/index.txt` (`<name> <file> <bytes>`). Import time and
@@ -271,7 +271,7 @@ Compressed glTF (#312, `editor/importer_gltf.mojo`): `KHR_draco_mesh_compression
 compares the small files of `tests/data/gltf`). Meshes with whole-number positions are placed by their nodes, since that
 is where the file keeps their scale; float ones stay in their own coordinates. A file that requires an extension the
 reader does not know is refused by name. gltfpack drops the names of joints unless it is told `-kn`, and a game finds
-joints by name. Compressed textures (KTX2) are not read yet. `gen_mesh.py --normals --tris 130000` (one core, 2027-01-02,
+joints by name. Compressed textures are `.ktx2` files of their own (docs/game-look.md "Compressed textures"); the pictures inside a glTF are not read. `gen_mesh.py --normals --tris 130000` (one core, 2027-01-02,
 median of 3 `ludens import` processes; gltfpack with `-cc`, Draco at speed 0):
 
 | file | bytes | import s |
@@ -513,7 +513,7 @@ into each other, 下一個錯誤, the saved frame's hash, and 停止 gives the h
 
 Step 6a, imported assets in the editor (ludens-engine #12's asset browser; `editor/shelf.mojo`,
 `editor/builtin_assets.mojo`, `editor/asset_view.mojo`). The strip's 匯入 opens the file dialog (`.glb .gltf .wav .mp3
-.flac .cap .ldpc .vdb .abc .ltexture .latlas .ltilemap .lcharacter .lsound .hdr .bin`, at most 64 MB, the host's limit); the file goes to `assets/<name>` (other bytes in the name
+.flac .cap .ldpc .vdb .abc .ltexture .ktx2 .latlas .ltilemap .lcharacter .lsound .hdr .bin`, at most 64 MB, the host's limit); the file goes to `assets/<name>` (other bytes in the name
 become `_`) and the panel's 素材 tab lists every source with its kind (網格, 音效, 模擬快取), size and a failure's reason. A
 row opens the asset's page: what the importer made (triangles and vertices drawn and for collision, welded / degenerate
 / duplicate / flipped triangles, open and non-manifold edges; a sound's rate, channels and length; a cache's frames),
