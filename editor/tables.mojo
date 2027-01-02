@@ -163,7 +163,7 @@ def tables_from_text(text: String) raises -> List[EdTable]:
     """The tables of a scene's text, in the order of their `table.` rows. A `table_value.` or `table_gone.` row for a table the scene
     does not name, or a malformed row, is an error naming its line."""
     var out = List[EdTable]()
-    var lines = text.split("\n")
+    var lines = List(text.split("\n"))
     var values = List[Tuple[Int, String, String, Bool]]()  # (line, key after the prefix, text, a `table_gone.` row)
     for i in range(len(lines)):
         var line = String(lines[i].strip())
@@ -175,7 +175,7 @@ def tables_from_text(text: String) raises -> List[EdTable]:
         var value = String(line[byte = eq + 1 :].strip())
         if key.startswith(TABLE_PREFIX):
             var name = String(key[byte = TABLE_PREFIX.byte_length() :])
-            var w = value.split(" ")
+            var w = List(value.split(" "))
             if len(w) != 4 or not _word_ok(name, False):
                 raise Error("line " + String(i + 1) + ": `" + key + "` must be `<schema path> <sha256> <table path> <sha256>`")
             if len(out) >= MAX_TABLES:

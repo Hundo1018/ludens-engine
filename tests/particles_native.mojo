@@ -262,7 +262,7 @@ def main() raises:
         var line = String(sum[0] // n) + " " + String(sum[1] // n) + " " + String(sum[2] // n)
         lines.append(line)
         if not record and t < len(want):
-            var b = want[t].split(" ")
+            var b = List(want[t].split(" "))
             for c in range(3):
                 worst = max(worst, abs(sum[c] // n - Int(String(b[c]))))
     if record:

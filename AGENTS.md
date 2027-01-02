@@ -151,6 +151,9 @@ change that adds the feature.
 - Many PRs in one evening: merge them as one train with one CI run (`docs/merging.md`, `scripts/merge_train.py`);
   label the lower PRs of a stack `stacked` so only the top runs every job. Land with `--watch-main` and report what
   stays red on main (`scripts/main_ci.py`; `main-watch.yml` opens an issue labelled `main-red`).
+- Mojo's next version: every Sunday `.github/workflows/mojo-dev.yml` runs part of the checks on Mojo's development version
+  and keeps the result (errors, deprecations) in the issue labelled `mojo-dev`; it blocks nothing. ludens-core,
+  ludens-wasm-rt and wgpu-mojo call this repository's `mojo-dev-run.yml` with their own commands (`scripts/mojo_dev.py`).
 - Before a commit: `pixi run -e wasm lint` (about 5 s: code rules, stale names in docs, ruff, shellcheck, generated
   tables, the feature index) and `pixi run -e wasm check-layout`. `pixi run -e wasm install-hooks` makes git run them.
 - Directory rules (`README.md` "Rules", `scripts/check_layout.py`): `ui/` and `platform/` stand alone, the renderer

@@ -14,7 +14,7 @@ def _int(text: String, what: String) raises -> Int:
 
 
 def _port(text: String, what: String) raises -> Tuple[Int, String]:
-    var parts = text.split(".")
+    var parts = List(text.split("."))
     if len(parts) != 2:
         raise Error("graph: " + what + " must be <node>.<port>, got `" + text + "`")
     return (_int(String(parts[0]), what + " node"), String(parts[1]))

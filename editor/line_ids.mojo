@@ -4,8 +4,9 @@ from editor.sheet_edit import sheet_lines
 
 
 def _word(line: String) -> String:
-    var w = line.split(" ", 1)
-    return String(w[0]) if len(w) > 0 else String()
+    for w in line.split(" "):
+        return String(w)
+    return String()
 
 
 struct LineIds(Movable):

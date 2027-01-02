@@ -1,0 +1,53 @@
+name: mojo-dev-run
+
+# The weekly check on Mojo's development version, one copy for every Ludens repository: each has a mojo-dev.yml that
+# calls this one with its own commands. scripts/mojo_dev.py does the work and says what each step is for.
+on:
+  workflow_call:
+    inputs:
+      commands:
+        description: shell commands, one a line; every one runs, whether or not one before it failed
+        type: string
+        required: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      LUDENS_ALLOW_MOJO_VERSION: "1"  # build_wasm.py stops at a Mojo version it was not checked with
+      OUT: ${{ github.workspace }}/../mojo-dev.md
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        with:
+          repository: Hundo1018/ludens-engine
+          ref: ${{ job.workflow_sha }}  # the script of the same commit as this file
+          path: .mojo-dev
+          sparse-checkout: scripts/mojo_dev.py
+          sparse-checkout-cone-mode: false
+      # out of the caller's tree: its own checks read every file there
+      - run: mv .mojo-dev/scripts/mojo_dev.py "$RUNNER_TEMP/mojo_dev.py" && rm -r .mojo-dev
+      - uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          run-install: false
+      - name: Solve with the development version
+        run: python3 "$RUNNER_TEMP/mojo_dev.py" use
+      - name: Checks
+        env:
+          COMMANDS: ${{ inputs.commands }}
+        run: |
+          mapfile -t commands < <(printf '%s' "$COMMANDS" | sed '/^[[:space:]]*$/d')
+          python3 "$RUNNER_TEMP/mojo_dev.py" run "$OUT" "${commands[@]}"
+      - name: Summary
+        if: always()
+        run: cat "$OUT" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Open, rewrite or close the issue
+        if: always() && github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 "$RUNNER_TEMP/mojo_dev.py" report "$OUT" --slug "$GITHUB_REPOSITORY"
+          --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

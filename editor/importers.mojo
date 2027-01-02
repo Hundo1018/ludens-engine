@@ -206,23 +206,11 @@ struct GltfImporter(Importer):
 comptime LSOUND_RATE = 48000
 
 
-def _round_half_even(x: Float64) -> Float64:
-    var r = floor(x)
-    var d = x - r
-    if d > 0.5:
-        return r + 1.0
-    if d < 0.5:
-        return r
-    return r + 1.0 if (Int(r) % 2) != 0 else r
-
-
 def _micro_text(x: Float64) -> String:
     """x rounded to 6 decimals, written the way Python's json writes round(x, 6): `0.5`, `1.0`, `0.123457`."""
-    var micro = Int(_round_half_even(x * 1e6))
+    var micro = Int(round(x * 1e6))
     var whole = micro // 1000000
-    var frac = String(micro % 1000000)
-    while frac.byte_length() < 6:
-        frac = String("0", frac)
+    var frac = String(micro % 1000000).ascii_rjust(6, "0")
     while frac.byte_length() > 1 and frac.endswith("0"):
         var cut = String(frac[byte = : frac.byte_length() - 1])
         frac = cut^
@@ -290,7 +278,7 @@ def wav_to_lsound(data: List[UInt8]) raises -> List[UInt8]:
     if rate == LSOUND_RATE or len(vals) == 0:
         res = vals.copy()
     else:
-        var n_out = Int(_round_half_even(Float64(len(vals)) * Float64(LSOUND_RATE) / Float64(rate)))
+        var n_out = Int(round(Float64(len(vals)) * Float64(LSOUND_RATE) / Float64(rate)))
         var step = Float64(rate) / Float64(LSOUND_RATE)
         var last = len(vals) - 1
         for i in range(n_out):
@@ -314,7 +302,7 @@ def wav_to_lsound(data: List[UInt8]) raises -> List[UInt8]:
         out.append(c)
     for v in res:
         var x = max(-1.0, min(1.0, v))
-        var q = Int(_round_half_even(x * 32767.0))
+        var q = Int(round(x * 32767.0))
         var u = q + 65536 if q < 0 else q
         out.append(UInt8(u & 0xFF))
         out.append(UInt8((u >> 8) & 0xFF))

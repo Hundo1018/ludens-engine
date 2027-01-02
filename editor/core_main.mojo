@@ -78,13 +78,7 @@ from std.ffi import external_call
 
 
 def hex16(v: UInt64) -> String:
-    var digits = String("0123456789abcdef")
-    var out = String()
-    for i in range(16):
-        var shift = UInt64(60 - 4 * i)
-        var d = Int((v >> shift) & 15)
-        out += String(digits[byte=d : d + 1])
-    return out^
+    return hex(v, prefix="").ascii_rjust(16, "0")
 
 
 def read_file(path: String) raises -> String:
@@ -232,7 +226,7 @@ def out_path(args: List[String], stop: Int, default: String) -> String:
 
 def words(line: String) -> List[String]:
     var out = List[String]()
-    var parts = line.split()
+    var parts = List(line.split())
     for i in range(len(parts)):
         out.append(String(parts[i]))
     return out^
@@ -582,8 +576,8 @@ def run_command(args: List[String]) raises:
         var tables = List[Table]()
         for i in range(1, len(args), 2):
             var sch = schema_from_text(read_file(args[i]), args[i], errors)
-            var path_parts = args[i + 1].split("/")
-            var stem = String(String(path_parts[len(path_parts) - 1]).split(".")[0])
+            var path_parts = List(args[i + 1].split("/"))
+            var stem = String(List(String(path_parts[len(path_parts) - 1]).split("."))[0])
             if sch.table != stem and sch.table.byte_length() > 0:
                 errors.append(args[i] + ": the schema is for table `" + sch.table + "`, but it sits beside `" + args[i + 1] + "` (the file name is the table name)")
             tables.append(table_from_text(sch^, read_file(args[i + 1]), args[i + 1], errors))
@@ -695,7 +689,7 @@ def run_command(args: List[String]) raises:
         if len(args) < 3:
             raise Error("usage: script <scene> <file> [-o <out>]")
         var ed = load(args[1])
-        var lines = read_file(args[2]).split("\n")
+        var lines = List(read_file(args[2]).split("\n"))
         for i in range(len(lines)):
             var line = String(lines[i].strip())
             if line.byte_length() == 0 or line.startswith("#"):
@@ -712,7 +706,7 @@ def run_command(args: List[String]) raises:
         if len(args) != 3:
             raise Error("usage: session <scene> <file>")
         var s = Session(args[1])
-        var lines = read_file(args[2]).split("\n")
+        var lines = List(read_file(args[2]).split("\n"))
         for i in range(len(lines)):
             var line = String(lines[i].strip())
             if line.byte_length() == 0 or line.startswith("#"):

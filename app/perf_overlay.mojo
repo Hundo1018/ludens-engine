@@ -16,31 +16,14 @@ comptime PANEL_W: Float32 = 392.0
 def ms_text(ns: UInt64) -> String:
     """Milliseconds with three decimals from integer nanoseconds: 1234567 -> "1.235"."""
     var us = (Int(ns) + 500) // 1000
-    var frac = String(us % 1000)
-    while frac.byte_length() < 3:
-        frac = String("0", frac)
-    return String(us // 1000) + "." + frac
-
-
-def _pad(s: String, width: Int) -> String:
-    var out = s
-    while out.byte_length() < width:
-        out += " "
-    return out
-
-
-def _left(s: String, width: Int) -> String:
-    var out = s
-    while out.byte_length() < width:
-        out = String(" ", out)
-    return out
+    return String(us // 1000) + "." + String(us % 1000).ascii_rjust(3, "0")
 
 
 def overlay_lines(stats: FrameStats) -> List[String]:
     """One text line per row: a header, one per segment that ran in the ring, one per counter. GPU rows are replaced by a
     single "gpu  absent" line when no frame in the ring has GPU timing."""
     var lines = List[String]()
-    lines.append(_pad("frame ms, last " + String(stats.filled) + " of " + String(FRAME_RING), 24) + "avg    p95    p99    max")
+    lines.append(("frame ms, last " + String(stats.filled) + " of " + String(FRAME_RING)).ascii_ljust(24) + "avg    p95    p99    max")
     var gpu_seen = False
     for s in range(SEGMENTS):
         var r = stats.summary(s)
@@ -49,14 +32,14 @@ def overlay_lines(stats: FrameStats) -> List[String]:
         if r[5] == 0:
             continue
         lines.append(
-            _pad(segment_name(s), 12) + _left(ms_text(r[0]), 6) + " " + _left(ms_text(r[2]), 6) + " "
-            + _left(ms_text(r[3]), 6) + " " + _left(ms_text(r[4]), 6)
+            segment_name(s).ascii_ljust(12) + ms_text(r[0]).ascii_rjust(6) + " " + ms_text(r[2]).ascii_rjust(6) + " "
+            + ms_text(r[3]).ascii_rjust(6) + " " + ms_text(r[4]).ascii_rjust(6)
         )
     if not gpu_seen:
         lines.append("gpu         absent (no timestamp queries)")
     for c in range(COUNTERS):
         var r = stats.counter_summary(c)
-        lines.append(_pad(counter_name(c), 16) + _left(String(r[0]), 10) + "  max " + _left(String(r[2]), 10))
+        lines.append(counter_name(c).ascii_ljust(16) + String(r[0]).ascii_rjust(10) + "  max " + String(r[2]).ascii_rjust(10))
     return lines^
 
 

@@ -223,7 +223,7 @@ struct Sheet(Copyable, Movable):
         var s = Sheet()
         var cur = -1
         var mcur = -1  # the machine whose `state` and `go` lines follow, -1 inside an event
-        var lines = text.split("\n")
+        var lines = List(text.split("\n"))
         for ln in range(len(lines)):
             var raw = String(lines[ln])
             var w = _words(String(raw[byte = : raw.find("#").or_else(raw.byte_length())]))

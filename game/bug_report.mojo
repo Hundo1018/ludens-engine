@@ -66,16 +66,6 @@ comptime FR_TOUCHES = 128
 comptime FR_TOUCH_MS = 256
 
 
-def _f64_bits(x: Float64) -> UInt64:
-    var v = x
-    return Pointer(to=v).unsafe_bitcast[UInt64]()[]
-
-
-def _bits_f64(b: UInt64) -> Float64:
-    var v = b
-    return Pointer(to=v).unsafe_bitcast[Float64]()[]
-
-
 def _put_bytes(mut out: List[UInt8], b: List[UInt8]):
     put_uint(out, UInt64(len(b)), 4)
     for x in b:
@@ -195,7 +185,7 @@ struct _Carry(Copyable, Movable):
 
 
 def _put_f64(mut out: List[UInt8], x: Float64):
-    put_uint(out, _f64_bits(x), 8)
+    put_uint(out, UInt64(x.to_bits()), 8)
 
 
 def _put_lines(mut out: List[UInt8], lines: List[ConsoleLine]):
@@ -225,7 +215,7 @@ def suspended(reason: Int) -> ConsoleLine:
 
 def resumed(hidden_ms: Float64) -> ConsoleLine:
     """The line that records `GameMode.on_resume(hidden_ms)`, exact to the bit."""
-    var args: List[String] = [String(Int(_f64_bits(hidden_ms)))]
+    var args: List[String] = [String(Int(UInt64(hidden_ms.to_bits())))]
     return ConsoleLine(LINE_RESUME, args^, 0, False)
 
 
@@ -237,7 +227,7 @@ def run_line[M: GameMode](mut game: M, line: ConsoleLine) raises:
         if line.name == LINE_SUSPEND:
             _ = game.on_suspend(Int(line.args[0]))
         else:
-            game.on_resume(_bits_f64(UInt64(Int(line.args[0]))))
+            game.on_resume(Float64(from_bits=UInt64(Int(line.args[0]))))
         return
     try:
         _ = game.run_command(line)
@@ -347,7 +337,7 @@ struct FrameReader:
         var bits = Int(self._r.u(2))
         if bits >= 2 * FR_TOUCH_MS:
             raise Error("bug report: frame " + String(self.at) + " has unknown parts")
-        out.dt = _bits_f64(self._r.u(8))
+        out.dt = Float64(from_bits=self._r.u(8))
         if not (out.dt >= 0.0 and out.dt <= 3600.0):
             raise Error("bug report: frame " + String(self.at) + " has no valid time")
         var map = Int(self._r.u(4)) if bits & FR_MAP else self._carry.map
@@ -376,7 +366,7 @@ struct FrameReader:
             p.released = (f & 4) != 0
             p.cancelled = (f & 8) != 0
         for a in self._maps[map]:
-            out.input.actions.append(ActionState(a.name, _kind_of(a.kind), False, False, False, 0.0, 0.0, _bits_f64(a.buffer_bits), -1.0, False, 0))
+            out.input.actions.append(ActionState(a.name, _kind_of(a.kind), False, False, False, 0.0, 0.0, Float64(from_bits=a.buffer_bits), -1.0, False, 0))
         if bits & FR_ACTIONS:
             for _ in range(Int(self._r.u(4))):
                 var i = Int(self._r.u(4))
@@ -415,7 +405,7 @@ struct FrameReader:
     def _floats(mut self, n: Int) raises -> List[Float64]:
         var out = List[Float64]()
         for _ in range(n):
-            out.append(_bits_f64(self._r.u(8)))
+            out.append(Float64(from_bits=self._r.u(8)))
         return out^
 
 
@@ -650,12 +640,12 @@ struct BugRecorder(Movable):
                 if not same:
                     break
                 ref a = input.actions[k]
-                same = m[k].name == a.name and m[k].kind == _kind_code(a.kind) and m[k].buffer_bits == _f64_bits(a.buffer_ms)
+                same = m[k].name == a.name and m[k].kind == _kind_code(a.kind) and m[k].buffer_bits == UInt64(a.buffer_ms.to_bits())
             if same:
                 return i
         var m = List[_MapAction]()
         for a in input.actions:
-            m.append(_MapAction(a.name, _kind_code(a.kind), _f64_bits(a.buffer_ms)))
+            m.append(_MapAction(a.name, _kind_code(a.kind), UInt64(a.buffer_ms.to_bits())))
         self._maps.append(m^)
         return len(self._maps) - 1
 

@@ -151,7 +151,7 @@ struct ServiceResult(Copyable, Movable):
         """A KIND_LOCATION fix (all zero for anything else)."""
         if self.kind != KIND_LOCATION or self.status != 0:
             return Location(0, 0, 0, 0, 0)
-        var f = self.text().split("\t")
+        var f = List(self.text().split("\t"))
         if len(f) < 5:
             return Location(0, 0, 0, 0, 0)
         var t = Int64(0)
@@ -165,7 +165,7 @@ struct ServiceResult(Copyable, Movable):
         """The amount of a `reward` event, 0 otherwise."""
         if self.ad_event() != "reward":
             return 0
-        var parts = self.text().split("\t")
+        var parts = List(self.text().split("\t"))
         if len(parts) < 2:
             return 0
         try:
@@ -175,7 +175,7 @@ struct ServiceResult(Copyable, Movable):
 
 
 @fieldwise_init
-struct ServiceStatus(Copyable, ImplicitlyCopyable, Movable):
+struct ServiceStatus(Copyable, Equatable, ImplicitlyCopyable, Movable):
     """What each service answers: `unsupported` where the platform has none or the game has not asked yet, `prompt` while
     connecting or before the player was asked, `granted` when ready, `denied` when the player said no (notifications,
     location)."""
@@ -230,15 +230,6 @@ struct ServiceStatus(Copyable, ImplicitlyCopyable, Movable):
                 self.notify = avail
             case .location:
                 self.location = avail
-
-    def __eq__(self, o: Self) -> Bool:
-        return (
-            self.store == o.store and self.ads == o.ads and self.games == o.games and self.review == o.review
-            and self.share == o.share and self.notify == o.notify and self.location == o.location
-        )
-
-    def __ne__(self, o: Self) -> Bool:
-        return not self == o
 
 
 struct Services(Movable):

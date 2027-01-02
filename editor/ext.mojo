@@ -234,7 +234,7 @@ struct ImporterRegistry[*Is: Importer]:
     @staticmethod
     def import_file(path: String, data: List[UInt8], settings: String = "") raises -> List[UInt8]:
         var ext = String()
-        var parts = path.split(".")
+        var parts = List(path.split("."))
         if len(parts) > 1:
             ext = String(parts[len(parts) - 1]).lower()
         comptime for i in range(len(Self.Is)):

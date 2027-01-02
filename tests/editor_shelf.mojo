@@ -133,7 +133,7 @@ def main() raises:
     var datas = List[List[UInt8]]()
     var sets = List[String]()
     for f in files:
-        names.append("assets/" + String(f.split("/")[len(f.split("/")) - 1]))
+        names.append("assets/" + String(f[byte = f.rfind("/").value() + 1 :]))
         datas.append(read(f))
         sets.append(String())
     names.append("assets/beep.wav")

@@ -1014,7 +1014,7 @@ struct ActionMap(Copyable, Movable):
     def parse(text: String) raises -> ActionMap:
         """Parse an action map. Every error names the line: `demo.actions:7: ...` (the caller prefixes the file name)."""
         var m = ActionMap()
-        var lines = text.split("\n")
+        var lines = List(text.split("\n"))
         var first = True
         for n in range(len(lines)):
             var line = String(lines[n].strip())
@@ -1241,7 +1241,7 @@ struct ActionMap(Copyable, Movable):
         did not set wins over one it did, and of two profile rows the later loses (its slot returns to its bindings from before the
         load); the row is named in the result."""
         var problems = List[String]()
-        var lines = text.split("\n")
+        var lines = List(text.split("\n"))
         var first = True
         var before = List[List[SlotBinding]]()
         for i in range(len(self.actions)):

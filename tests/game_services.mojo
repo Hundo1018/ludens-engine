@@ -57,7 +57,7 @@ def answer_store(mut store: MemoryStore, req: ServiceRequest) raises -> Int:
             ids.append(String(p))
         return store.query(req.id, ids)
     if req.op == ServiceOp.store_finish:
-        var f = t.split("\t")
+        var f = List(t.split("\t"))
         return store.finish(req.id, String(f[1]), f[0] == "consume")
     if req.op == ServiceOp.store_subscribe:
         var f = List[String]()
