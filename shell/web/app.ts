@@ -6,6 +6,7 @@ import { Runtime } from "./webgpu_runtime.mjs";
 import * as miniaudio from "./miniaudio_host.mjs";
 import * as net from "./net_host.mjs";
 import { createGameHook } from "./game_hook.mjs";
+import { createPageMods } from "./mods_page.mjs";
 import { attach, createSession } from "./attach.mjs";
 import { browserTextInput, createOsImports, opfsStorage } from "./os_host.mjs";
 import { createFakeServices, domAdOverlay } from "./services_fake.mjs";
@@ -305,6 +306,23 @@ async function boot(canvas: HTMLCanvasElement) {
     }
     rt.free(np);
   }
+  // #148: player-made mods (docs/mods.md): mods/index.txt names their folders; ?nomods starts without them. Their assets go in
+  // as `<mod>/<path>`, so they cannot take the place of the game's own.
+  const sendModAsset = (path: string, data: Uint8Array) => {
+    const dot = path.lastIndexOf("."), kind = path.slice(dot + 1);
+    if (kind === "lsound" || kind === "mp3" || kind === "flac") { sendAudio(path, data); return; }
+    const n = new TextEncoder().encode(kind === "lmesh" ? path.slice(0, dot) : path), np = toWasm(n);
+    try {
+      if (kind !== "lmesh" && x.app_wants_asset(app, np, BigInt(n.length)) !== 1) throw new Error("the game reads no such file");
+      const dp = toWasm(data);
+      const rc = kind === "lmesh" ? x.app_load_mesh(app, np, BigInt(n.length), dp, BigInt(data.length)) : x.app_load_asset(app, np, BigInt(n.length), dp, BigInt(data.length));
+      rt.free(dp);
+      if (rc < 0) throw new Error("the game could not read it");
+    } finally { rt.free(np); }
+  };
+  const mods = createPageMods({ rt, app, sendAsset: sendModAsset });
+  if (gameMode && !params.has("nomods")) await mods.fetchAll("./mods/");
+  Object.defineProperty(stats, "mods", { value: mods, enumerable: false, configurable: true });
   // after the game exists: it says whether it fills the window
   if (x.app_fills_window(app) === 1) {
     document.documentElement.classList.add("fill");
@@ -317,6 +335,7 @@ async function boot(canvas: HTMLCanvasElement) {
   // window.game (docs/automation.md): read the state, press keys, step with or without drawing. ?seed=N and ?scene=NAME start
   // the game over with that seed and scene; ?manual stops the animation loop, so frames come only from window.game.step.
   const game = createGameHook({ rt, app, keyCode });
+  game.afterFrame = mods.afterFrame;
   if (gameMode && (params.has("seed") || params.has("scene"))) game.configure(params.get("seed") ?? "0", params.get("scene") ?? "");
   // ?scenefile=NAME: open a scene file served beside the page (the editor's `reset`); a kept autosave still comes back over it
   const sceneFile = params.get("scenefile");
@@ -366,7 +385,7 @@ async function boot(canvas: HTMLCanvasElement) {
     return { width: w, height: h, pitch, format: x.app_format(app), clear: ref, other };
   };
   for (const [k, v] of Object.entries({ app, x, rt, capturePixels })) Object.defineProperty(stats, k, { value: v, enumerable: false });
-  return { rt, x, app, panel, crash: osHost?.crash };
+  return { rt, x, app, panel, mods, crash: osHost?.crash };
 }
 
 const MANUAL = params.has("manual");
@@ -641,7 +660,7 @@ async function main() {
     showUnsupported(why);
     return;
   }
-  const { rt, x, app, panel, crash } = await boot(canvas);
+  const { rt, x, app, panel, mods, crash } = await boot(canvas);
   // #215 display settings: a browser can go fullscreen, draw the canvas at a lower resolution and skip refreshes; it has no
   // borderless window and requestAnimationFrame is always synchronised to the display (game/display.mojo DISPLAY_CAP_*)
   x.app_display_caps(app, (document.fullscreenEnabled ? 1 : 0) | 4 | 16);
@@ -767,6 +786,7 @@ async function main() {
       const r = x.app_frame(app, dt);
       inputWindowStart = now; // events from here on are the next frame's
       if (r < 0) throw new Error("app_frame returned " + r);
+      mods.afterFrame();
       panel?.poll();
       takeExport();
       takePhoto();

@@ -33,7 +33,7 @@ def build(OUT: Path, module: Path, *, music: bool, offline: bool) -> None:  # no
     OUT.mkdir(parents=True)
     shutil.copy(module, OUT / "app.wasm")  # the shell loads ./app.wasm whatever game the module holds
     for f in ("index.html", "worklet.js", "net_host.mjs", "os_host.mjs", "device_host.mjs", "crash_host.mjs", "telemetry_host.mjs", "game_hook.mjs", "attach.mjs", "view_refs.mjs",
-              "services_fake.mjs", "web_services.mjs"):
+              "services_fake.mjs", "web_services.mjs", "mods_page.mjs", "mod_host.mjs", "mod_meter.mjs"):
         shutil.copy(ROOT / "shell/web" / f, OUT / f)
     shutil.copy(ludens_wasm_rt.HOST_MJS, OUT / "host.mjs")
     for f in ("webgpu_host.mjs", "webgpu_impl.mjs", "webgpu_runtime.mjs", "webgpu_layout.json"):

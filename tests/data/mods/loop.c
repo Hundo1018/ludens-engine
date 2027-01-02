@@ -9,6 +9,7 @@ __attribute__((noinline)) static int deep(int n) { return n <= 1 ? 1 : deep(n - 
 LUDENS_EXPORT(on_tick) void on_tick(long long tick) {
     ludens_set_var(1, tick); /* dropped with the call */
     if (tick == 1) for (;;) { }
+    if (tick > 100) for (;;) sink++; /* added to a game that runs already */
     if (tick == 2) for (;;) sink++;
     if (tick == 3) for (long long i = 1; i; i++) for (int j = 0; j < 10; j++) sink += (int)(i / (j + 1));
     if (tick == 4) sink = deep(60);

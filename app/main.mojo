@@ -23,6 +23,7 @@ from frame_stats import (
 from perf_overlay import perf_overlay
 from shell_game import ShellAux, ShellGame, ShellPasses, ShellPost  # the demo game (app/shell_demo), or the editor (editor/shell): scripts/build_wasm.sh
 from game.mode import GameMode
+from game.mod_host import MAX_MOD_STATE, ModHost
 from game.transition import for_access
 from game.display import DisplaySettings, FrameCap
 from game.rhythm import AudioClock, beat_probe
@@ -275,6 +276,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
     var tel_lines: List[String]  # the shell's own crash log lines (console lines, scene loads)
     var crash_due: Bool  # the console's `crash` command: a wasm trap at the end of this frame (the crash path's own test)
     var crash_sink: Int
+    var mods: ModHost  # player-made mods: what the page's mods and the game hand each other (game/mod_host.mojo, #148)
     var bug: BugHost  # bug reports (app/bug_host.mojo, #156): off until app_bug_record
 
     def __init__(out self, selector: String, width: UInt32, height: UInt32) raises:
@@ -423,6 +425,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.telem = TelemetryHost[OsCloudSave, CollectorTransport](
             OsCloudSave(self.os_router, telemetry=True), CollectorTransport(), "unknown", session, coll.byte_length() > 0
         )
+        self.mods = ModHost()
         self.bug = BugHost()
         self.telem.start()
         self.consent = ConsentView()
@@ -578,6 +581,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         self.tel_lines = move.tel_lines^
         self.crash_due = move.crash_due
         self.crash_sink = move.crash_sink
+        self.mods = move.mods^
         self.bug = move.bug^
 
     def take_export(mut self, out_ptr: UInt64, cap: UInt64) -> Int32:
@@ -700,6 +704,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                     if self.game.value().load_state(ev.payload):
                         self.load_state = 2
                         self.bug.jumped()
+                        self.mods.load_bytes(ev.extra)
                 except e:
                     print("autosave load:", e)
 
@@ -711,7 +716,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         try:
             var meta = SlotMeta(Int(self.wall_ms), Int(self.play_ms), m.save_summary())
             var has_thumb = len(self.thumb) == THUMB_W * THUMB_H * 4
-            var op = self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta, self.thumb, THUMB_W, THUMB_H) if has_thumb else self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta)
+            var mods = self.mods.save_bytes()
+            var op = self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta, self.thumb, THUMB_W, THUMB_H, extra=mods) if has_thumb else self.saves.autosave_with_meta(m.save_version(), m.save_state(), meta, extra=mods)
             if op:
                 self.autosave_meta = meta^
                 self.autosave_meta.thumb_w = THUMB_W if has_thumb else 0
@@ -732,6 +738,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             return 0  # an opened report stays at its frame
         var m = self.game.take()
         var wrote: Int32 = 0
+        self.run_mods(m)  # what the mods asked for in the last frame belongs to the run that is saved
         self.bug.ran(suspended(reason))
         if m.on_suspend(reason) and m.save_version() > 0 and self._write_autosave(m):
             wrote = 1
@@ -813,7 +820,10 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
                 self.play_ms += dt * 1000.0
                 self._telemetry_frame(m, dt)
                 if m.autosave_due() and m.save_version() > 0:
-                    _ = self._write_autosave(m)
+                    if self.mods.active and not self.bug.loaded:
+                        self.mods.save_due = True  # the mods run this frame's ticks after it: `_step_mode` writes the save then
+                    else:
+                        _ = self._write_autosave(m)
             except e:
                 failed = String(e)
             self.game = m^
@@ -850,6 +860,7 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         give_back(self.sim.mixer, self.sound, self.mixer_was)
         self.look.restart()
         self.bug.restarted(seed, scene)
+        self.mods.reset()
         return 0
 
     def bug_freeze(mut self, error: String) raises:
@@ -966,6 +977,21 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         if m.cheated():
             self.achievements.mark_cheated()
 
+    def run_mods(mut self, mut m: Self.M):
+        """The command lines the mods queued for this frame (`app_mods_command`), run as typed ones are and recorded for a bug
+        report; a line the game refuses does nothing. An autosave that waited for the mods is written after them."""
+        for line in self.mods.take():
+            self.bug.ran(line)
+            try:
+                _ = m.run_command(line)
+            except:
+                pass  # the game's answer to a line that fits its spec but not its state (a full pool)
+        if m.cheated():
+            self.achievements.mark_cheated()
+        if self.mods.save_due:
+            self.mods.save_due = False
+            _ = self._write_autosave(m)
+
     def _photo_set(mut self, name: String, v: Float32) -> Float32:
         if name == "photo.focus":
             return self.photo.set_focus(v)
@@ -1074,6 +1100,8 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
         env.high_contrast = self.high_contrast
         m.set_ui_env(env)
         var step_dt = min(dt, 0.1)
+        if self.mods.active:
+            self.run_mods(m)
         if self.bug.next:
             var f = self.bug.next.take()
             for c in f.commands:
@@ -1083,6 +1111,12 @@ struct AppOf[M: GameMode, P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = 
             step_dt = f.dt
         self.bug.before_frame(m, self.loop, input, step_dt)
         _ = self.loop.advance_input(m, input, step_dt)
+        if self.bug.loaded:
+            _ = m.mod_events()  # the report holds what the tester's mods did
+        elif m.tick_dt() > 0:
+            self.mods.ran(self.loop.ticks, m.mod_events())
+        else:
+            self.mods.ran_for(step_dt, m.mod_events())
         self.services.send_all(m.service_requests())
         self.files.send_all(m.file_requests())
         self.texts.sync(m)
@@ -3098,6 +3132,66 @@ def app_console_replay(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int
     except e:
         a[].out_text = String(e)
         return -1
+
+
+@export
+def app_mods_on(app: UInt64) abi("C"):
+    """The page has mods to run (docs/mods.md): ticks and events are kept for `app_mods_poll` from now on."""
+    _app(app)[].mods.active = True
+
+
+@export
+def app_mods_poll(app: UInt64) abi("C") -> Int32:
+    """After a frame: what the mods have to run, as JSON in the text buffer (game/mod_host.mojo `poll`). Returns its byte
+    length."""
+    var a = _app(app)
+    a[].out_text = a[].mods.poll()
+    return Int32(a[].out_text.byte_length())
+
+
+@export
+def app_mods_command(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """Queue a mod's command line for the next frame, in release builds too. 0 = queued, -1 = refused (the reason is in the text
+    buffer: app_text_len / app_text_ptr), -2 = no game."""
+    var a = _app(app)
+    if not a[].game:
+        return -2
+    try:
+        if a[].bug.loaded:
+            raise Error("mod command: the game replays a bug report")
+        a[].mods.submit(a[].game.value().mod_commands(), _text_of(ptr, length), a[].game_frames)
+        return 0
+    except e:
+        a[].out_text = String(e)
+        return -1
+
+
+@export
+def app_mods_put(app: UInt64, ptr: UInt64, length: UInt64) abi("C") -> Int32:
+    """The mods' variables after the ticks they ran, for the next save. The bytes are copied. 0 = kept, -1 = too many (the reason
+    is in the text buffer)."""
+    var a = _app(app)
+    try:
+        if length > UInt64(MAX_MOD_STATE):
+            raise Error("mods: " + String(length) + " bytes of variables, a save takes at most " + String(MAX_MOD_STATE))
+        var src = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
+        var bytes = List[UInt8](length=Int(length), fill=0)
+        for i in range(Int(length)):
+            bytes[i] = src.unsafe_offset(i)[]
+        a[].mods.put(bytes^)
+        return 0
+    except e:
+        a[].out_text = String(e)
+        return -1
+
+
+@export
+def app_mods_state(app: UInt64) abi("C") -> Int32:
+    """The mods' variables of the save that was loaded (UTF-8 text in the text buffer), empty after a reset. Returns the byte
+    length."""
+    var a = _app(app)
+    a[].out_text = String(from_utf8_lossy=Span(a[].mods.state))
+    return Int32(a[].out_text.byte_length())
 
 
 @export

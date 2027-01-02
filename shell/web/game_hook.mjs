@@ -65,6 +65,7 @@ export function createGameHook({ rt, app, keyCode }) {
     for (let i = 0; i < n; i++) {
       const rc = rt.call(draw ? "app_frame" : "app_step", app, DT);
       if (rc < 0) throw new Error(`game: ${draw ? "app_frame" : "app_step"} failed (${rc}), see the console`);
+      hook.afterFrame?.(); // the page's mods (shell/web/mods_page.mjs), as after a frame of the animation loop
     }
   };
   const hook = {

@@ -138,13 +138,27 @@ export class ModRuntime {
     this.onReport = onReport;
     this.fuel = fuel;
     this.reports = [];
+    this.changed = false; // a variable or a mod's state differs since the caller last set this to false
+    this.absent = []; // what a save held of mods that are not installed now: kept for the next save
   }
 
   add(loaded) {
     const m = { ...loaded, enabled: true, vars: new Map() };
     this.mods.push(m);
+    this.changed = true;
     if (m.hasLoad) this._call(m, "on_load", [], 0n, []);
     return m;
+  }
+
+  /** Every mod as it was when it was added: no variables, enabled, `on_load` run again. */
+  reset() {
+    this.absent = [];
+    this.changed = true;
+    for (const m of this.mods) {
+      m.enabled = true;
+      m.vars = new Map();
+      if (m.hasLoad) this._call(m, "on_load", [], 0n, []);
+    }
   }
 
   /** Run every enabled mod for this tick with the game's events ({kind, values: bigint[]}). Returns the command lines. */
@@ -199,12 +213,14 @@ export class ModRuntime {
       inst.exports[fn](...args);
     } catch (e) {
       m.enabled = false;
+      this.changed = true;
       const report = { mod: m.manifest.name, version: m.manifest.version, tick: Number(tick), call: fn, error: inst && inst.exports[STEPS_EXPORT].value < 0
         ? `ran past its step limit (${m.steps}): an endless loop, or too much work for one tick` : String(e.message ?? e) };
       this.reports.push(report);
       this.onReport(report);
       return;
     }
+    if (!this.changed) for (const [k, v] of staged) if (m.vars.get(k) !== v) { this.changed = true; break; }
     m.vars = staged;
     for (const c of cmds) out.push({ mod: m.manifest.name, line: c });
   }
@@ -214,17 +230,20 @@ export class ModRuntime {
     const parts = [];
     for (const m of this.mods) {
       const keys = [...m.vars.keys()].sort((a, b) => a - b);
-      parts.push({ name: m.manifest.name, enabled: m.enabled, vars: keys.map((k) => [k, m.vars.get(k).toString()]) });
+      parts.push({ name: m.manifest.name, version: m.manifest.version, enabled: m.enabled, vars: keys.map((k) => [k, m.vars.get(k).toString()]) });
     }
-    return new TextEncoder().encode(JSON.stringify(parts));
+    return new TextEncoder().encode(JSON.stringify([...parts, ...this.absent]));
   }
 
+  /** Put the mods where a snapshot had them. A mod it does not name starts over; one it had disabled stays so until the
+   *  mod's version changes; what it holds of a mod that is not installed goes into the next snapshot as it is. */
   restore(bytes) {
     const parts = JSON.parse(new TextDecoder().decode(bytes));
+    this.reset();
     for (const p of parts) {
       const m = this.mods.find((x) => x.manifest.name === p.name);
-      if (!m) continue; // a mod in the save that is not installed now: its state waits in the save
-      m.enabled = p.enabled;
+      if (!m) { this.absent.push(p); continue; }
+      m.enabled = p.enabled || p.version !== m.manifest.version;
       m.vars = new Map(p.vars.map(([k, v]) => [k, BigInt(v)]));
     }
   }

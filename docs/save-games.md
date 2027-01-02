@@ -18,12 +18,16 @@ All integers little-endian. 30 header bytes, then the payload.
 | offset | size | field |
 |---:|---:|---|
 | 0 | 4 | magic `4C 53 56 45` |
-| 4 | 2 | `format`: the container layout, `SAVE_FORMAT = 1` |
+| 4 | 2 | `format`: the container layout, 1, or 2 (`SAVE_FORMAT`) when the save carries host data |
 | 6 | 4 | `version`: the game's payload version, 1 or more |
 | 10 | 8 | `generation`: counts the writes to the slot, starts at 1 |
 | 18 | 4 | payload length |
 | 22 | 8 | `checksum`: FNV-1a 64 over bytes 0-21 and the payload |
-| 30 | n | payload |
+| 30 | n | payload; in format 2: host data length (4 bytes), host data, payload |
+
+Host data is what the shell keeps beside the game's state: today the variables of player-made mods (`docs/mods.md`). A save
+without any is written in format 1, byte for byte as before, so older builds still read it; an older build refuses a format 2
+file as made by a newer build. The payload length counts everything after the header.
 
 Every `format` version keeps the magic, `format`, payload length and checksum at these offsets, with the same checksum
 coverage (bytes 0-21 and the payload). A build checks magic, length and checksum first and reads `format` only after the

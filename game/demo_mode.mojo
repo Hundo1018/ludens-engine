@@ -15,6 +15,7 @@ from game.demo_table import DemoRow, demo_default_table, demo_row, DEMO_TABLE_TE
 from game.table import table_load
 from game.action_map import InputBuffer
 from game.intent import Intent
+from game.mod_host import ModEvent
 from game.mode import GameMode, FrameCounters
 from game.loop import run_frame
 from game.tuning import Tuner
@@ -36,6 +37,8 @@ from ui.sdf_font import FontMetrics
 comptime MAX_BUZZ = 8  # vibrations kept for a host that does not take them
 comptime CUE_JUMP = 1
 comptime CUE_IMPACT = 2
+comptime MOD_EVENT_JUMP = 1  # what a mod hears of (docs/mods.md)
+comptime MOD_EVENT_IMPACT = 2
 comptime IMPACT_MIN_IMPULSE: Float32 = 0.4  # contact impulses below this make no sound
 comptime IMPACT_FULL_IMPULSE: Float32 = 8.0  # at this impulse an impact plays at its full volume
 comptime IMPACTS_PER_FRAME = 4
@@ -94,6 +97,7 @@ struct DemoMode(GameMode):
     var scene_name: String  # "arena" (pillars and crates) or "bare" (floor and ball)
     var cue_queue: List[Int]
     var impacts_this_step: Int  # impacts queued by the current step(), at most IMPACTS_PER_FRAME
+    var mod_out: List[ModEvent]  # for player-made mods, until the host takes them
     var placed_cues: List[SoundCue]  # jump and impact cues with a position, until the host takes them
     var buzz: List[List[Int]]  # vibrations (GameMode.haptics), until the host takes them; not game state
     var step_physics_ns: Int64  # time in physics_tick during the last step (not game state: not hashed)
@@ -134,6 +138,7 @@ struct DemoMode(GameMode):
         self.scene_name = String("arena")
         self.cue_queue = List[Int]()
         self.placed_cues = List[SoundCue]()
+        self.mod_out = List[ModEvent]()
         self.buzz = List[List[Int]]()
         self.impacts_this_step = 0
         self.step_physics_ns = 0
@@ -188,6 +193,7 @@ struct DemoMode(GameMode):
         self.scene_name = move.scene_name^
         self.cue_queue = move.cue_queue^
         self.placed_cues = move.placed_cues^
+        self.mod_out = move.mod_out^
         self.buzz = move.buzz^
         self.impacts_this_step = move.impacts_this_step
         self.step_physics_ns = move.step_physics_ns
@@ -326,6 +332,16 @@ struct DemoMode(GameMode):
         out.append(CommandSpec.cvar("cam.distance", False, 7.0, 2.0, 30.0))
         return out^
 
+    def mod_commands(self) -> List[CommandSpec]:
+        """A mod may move the camera back and spawn crates (which marks the run, as it does when typed)."""
+        return [CommandSpec.cvar("cam.distance", False, 7.0, 2.0, 30.0), CommandSpec("spawn", "[crate]", 0, 1, cheat=True)]
+
+    def mod_events(mut self) -> List[ModEvent]:
+        """MOD_EVENT_JUMP [jumps so far], MOD_EVENT_IMPACT [impulse x 1000]."""
+        var out = self.mod_out.copy()
+        self.mod_out.clear()
+        return out^
+
     def cheated(self) -> Bool:
         return self.cheats.marked
 
@@ -460,6 +476,7 @@ struct DemoMode(GameMode):
         self.jump_buffer.fresh = fresh
         self.cue_queue = List[Int]()
         self.placed_cues.clear()  # cues raised before the load are not replayed after it
+        self.mod_out.clear()
         self._refresh_texts()
         return True
 
@@ -472,6 +489,7 @@ struct DemoMode(GameMode):
         self.tel_out.level_start(level)
         self.snap = True
         self.world = EmbedWorld(1.0 / 60.0, self._gravity())
+        self.mod_out.clear()
         self.placed_cues.clear()
         self.props = List[Prop]()
         self.yaw = 0.0
@@ -534,6 +552,7 @@ struct DemoMode(GameMode):
             _ = self.jump_buffer.take()
             vy = Real(self.tune.jump_speed)
             self.jumps += 1
+            self.mod_out.append(ModEvent(MOD_EVENT_JUMP, [Int64(self.jumps)]))
             var at = self.world.state(self.ball).pos
             self.placed_cues.append(SoundCue(CUE_JUMP, Float32(at[0]), Float32(at[1]), Float32(at[2]), 0.0, True, Float32(v[0]), Float32(vy), Float32(v[2])))
             if len(self.buzz) < MAX_BUZZ:
@@ -625,6 +644,7 @@ struct DemoMode(GameMode):
                 level = 1.0
             self.placed_cues.append(SoundCue(CUE_IMPACT, Float32(e.point[0]), Float32(e.point[1]), Float32(e.point[2]), -30.0 + 30.0 * level))
             self.impacts_this_step += 1
+            self.mod_out.append(ModEvent(MOD_EVENT_IMPACT, [Int64(Float64(e.impulse) * 1000.0)]))
 
     def audio_events(self) -> String:
         return String(
