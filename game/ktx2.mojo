@@ -74,7 +74,7 @@ def is_ktx2(d: List[UInt8]) -> Bool:
     return True
 
 
-struct Ktx2(Movable):
+struct Ktx2(Copyable, Movable):
     var width: Int
     var height: Int
     var has_alpha: Bool  # as the file says
@@ -103,6 +103,10 @@ struct Ktx2(Movable):
         """Whether every `TextureFormat` can be made from this file (it is Basis Universal)."""
         return self._payload != _Payload.ready
 
+    def gives(self, format: TextureFormat) -> Bool:
+        """Whether `levels_as(format)` has an answer."""
+        return self.converts() or self.format == format
+
     def levels_as(self, format: TextureFormat) raises -> List[List[UInt8]]:
         """Every level, largest first, row by row."""
         if self._payload == _Payload.ready and format != self.format:
@@ -120,6 +124,52 @@ struct Ktx2(Movable):
         for level in range(len(self._levels)):
             out.append(_uastc_level(tables, self._levels[level], max(self.width >> level, 1), max(self.height >> level, 1), format))
         return out^
+
+
+def flat_blocks(rgba: List[UInt8], side: Int, format: TextureFormat) raises -> List[UInt8]:
+    """A square RGBA8 level in `format`, each 4 x 4 block in its mean colour: what the two pictures a renderer makes itself (white,
+    and a checker whose cells are 8 pixels) need, not a way to compress a texture."""
+    if format == TextureFormat.rgba8:
+        return rgba.copy()
+    var out = List[UInt8](length=format.level_bytes(side, side), fill=0)
+    var tables = Uastc()
+    for y in range(blocks(side)):
+        for x in range(blocks(side)):
+            var b = UastcBlock()
+            b.mode = SOLID
+            var wide = min(4, side - 4 * x)
+            var high = min(4, side - 4 * y)
+            for c in range(4):
+                var sum = 0
+                for i in range(high):
+                    for j in range(wide):
+                        sum += Int(rgba[4 * ((4 * y + i) * side + 4 * x + j) + c])
+                b.solid[c] = (2 * sum + wide * high) // (2 * wide * high)
+            var at = 16 * (y * blocks(side) + x)
+            if format == TextureFormat.astc:
+                tables.to_astc(b, out, at)
+            elif format == TextureFormat.bc7:
+                tables.to_bc7(b, out, at)
+            else:
+                # a UASTC file brings its ETC1 colour along; here it is looked for: a base of five bits and the step nearest to what is left
+                b.diff = 1
+                var best = 1 << 30
+                for step in range(4):
+                    var base = Array[Int, 4](fill=step)
+                    var off = 0
+                    for c in range(3):
+                        var near = 1 << 30
+                        for v in range(32):
+                            var far = (min(max(((v << 3) | (v >> 2)) + tables.etc1[step], 0), 255) - b.solid[c]) ** 2
+                            if far < near:
+                                near = far
+                                base[c + 1] = v
+                        off += near
+                    if off < best:
+                        best = off
+                        b.etc_solid = base.copy()
+                tables.to_etc2(b, tables.pixels(b), out, at)
+    return out^
 
 
 def _put_pixels(mut out: List[UInt8], px: Array[Int, 64], x: Int, y: Int, width: Int, height: Int):

@@ -49,6 +49,7 @@ from app.cull import MeshBounds, ShadowReach, visible_items
 from app.lens import coc_scale
 from app.skin_pass import build_palette, rot_y
 from app.textures import TextureArray, box_levels, checker_base
+from game.ktx2 import TextureFormat
 from app.debug_view import DebugView, debug_recolor
 from geometry.mat import Mat4
 
@@ -176,14 +177,14 @@ struct SceneRendererOf[P: RenderPass, F: PostEffect = NoPost, A: AuxTarget = NoA
     var ssao: Ssao  # the ambient occlusion's compute passes (app/ssao.mojo), run while ao_intensity > 0
 
     def __init__(out self, device: Device, color_format: UInt32, view: View, texture_layers: UInt32 = 2,
-                 caps: RenderCaps = RenderCaps.default()) raises:
+                 caps: RenderCaps = RenderCaps.default(), texture_format: TextureFormat = TextureFormat.rgba8) raises:
         caps.check()
         comptime if Self.F.VIEWS == 2:
             if caps.samples > 1:
                 raise Error("MSAA (RenderCaps.samples) is not supported with Stereo")
         # layer 0 white, layer 1 the placeholder checker; a game that loads more textures asks for more layers
-        var tex = TextureArray(device, texture_layers)
-        tex.load_layer(device, UInt32(1), box_levels(checker_base()))
+        var tex = TextureArray(device, texture_layers, texture_format)
+        tex.load_flat(device, UInt32(1), box_levels(checker_base()))
         self.res = RenderResources(device)
         self.passes = Self.P.create(device, color_format, DEPTH_FORMAT, tex, self.res, caps)  # before the move: they read the array's views
         self.post = Self.F.create(device, color_format)

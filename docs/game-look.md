@@ -8,7 +8,7 @@ nothing, called by the engine's shell (`app/main.mojo` `AppOf`) on every platfor
 | `look(mut out: Look)` | before each drawn frame, also in photo mode and in a pause, where `step` does not run | writes lights, sky, shadows, post numbers, textures, particles (`game/look.mojo`) |
 | `sound(mut out: SoundOut)` | once a game frame, after `cues` | asks for music, streams, bus levels, ducking, reverb (`game/sound_out.mojo`) |
 | `wants_asset(name)` | once per packed file that is neither a mesh nor a sound, after `create`; `name` is the scene's name for it with the file's extension (`asset.wall = assets/grid.ltexture` gives `wall.ltexture`) | True: the file is loaded and handed over |
-| `on_asset(name, data)` | for each of those | reads the bytes: `parse_ltexture` for a `.ltexture`, `parse_lenv` for a `.lenv`, anything for the game's own kinds |
+| `on_asset(name, data)` | for each of those | reads the bytes: `parse_ltexture` for a `.ltexture`, `parse_ktx2` for a `.ktx2`, `parse_lenv` for a `.lenv`, anything for the game's own kinds |
 
 The example is a whole small game that uses every item: `app/shell_look/look_mode.mojo`, and `app/shell_look/shell_game.mojo`
 for its passes and stages. Build it with `LUDENS_SHELL_GAME=app/shell_look bash scripts/build_wasm.sh build/look.wasm`.
@@ -23,7 +23,7 @@ def look(mut self, mut out: Look) raises:
     out.post.bloom_intensity = 1.2
 ```
 
-The files come from the scene's `asset.<name>` rows (README "Assets"): `ludens import` and `pack` keep `.ltexture` textures,
+The files come from the scene's `asset.<name>` rows (README "Assets"): `ludens import` and `pack` keep `.ltexture` and `.ktx2` textures,
 `.latlas` atlases, `.ltilemap` maps, `.lcharacter` characters and a game's own `.bin` files byte for byte.
 
 ## What there is
@@ -41,7 +41,7 @@ The files come from the scene's `asset.<name>` rows (README "Assets"): `ludens i
 | bloom, grading amount, fog volume, clouds, lens, ambient occlusion, reflections, .. | `out.post.<number>` (`PostLook`, the renderer's own numbers) | until changed |
 | the grading table | `set_lut` | until changed |
 | four numbers for the game's own stage | `out.post_user`; `None`: the accessibility stages have them (docs/accessibility.md), so a pipeline with those leaves it `None` | until changed |
-| textures of the game | `set_texture(layer, levels)`, drawn by `DrawItem.layer` with `MAT_UV` or `MAT_TRIPLANAR` | until changed |
+| textures of the game | `set_texture(layer, levels)`, or a compressed one (below), drawn by `DrawItem.layer` with `MAT_UV` or `MAT_TRIPLANAR` | until changed |
 | particle systems | `out.particles.add(row, x, y, z, seed)`, then `out.particles_dt` = the seconds to advance, at most 0.1 | until removed |
 | MSAA | `set_samples(4)` | until changed |
 
@@ -109,6 +109,48 @@ Known differences from the full integral:
   normal by the square of the roughness. Under a small sun, gold at roughness 0.5, 0.75 and 1 is on average 15.5, 12.1 and 10.4
   of 255 off (19.4, 23.4 and 34.2 without the turn).
 - A mirror (roughness 0) reads the sharpest level at every distance: bright windows show steps on a small ball.
+
+## Compressed textures
+
+A `.ktx2` from Basis Universal's `basisu` is one file for every device (#312): when it is loaded it becomes ASTC, BC7 or ETC2,
+whichever the player's GPU samples, and takes a quarter of the memory; on a GPU that samples none of them it becomes RGBA8.
+
+```sh
+basisu -ktx2 -linear -mipmap -uastc wall.png      # or without -uastc: ETC1S, smaller and coarser
+```
+
+```mojo
+def on_asset(mut self, name: String, data: List[UInt8]) raises:
+    self.wall = parse_ktx2(data)              # game/ktx2.mojo; asset.wall = assets/wall.ktx2 in the scene
+
+def look(mut self, mut out: Look) raises:
+    if self.wall:
+        out.set_texture(2, self.wall.take())
+```
+
+- The picture is 256 x 256 with all nine levels, as the renderer's texture array needs; another size is refused.
+- All textures of a renderer have one format. They stay compressed while every one the game set is a `.ktx2`; one
+  `.ltexture` among them makes all of them RGBA8, and the renderer is built again when that changes.
+- A `.ktx2` that already holds BC7, ETC2 RGBA or ASTC 4x4 blocks is given to the GPU as it is. Where the device does not sample
+  that format the frame ends in an error that names the layer. Other formats, cube maps, arrays and HDR are refused at import.
+- Sprite atlases (`.latlas`), the HUD's images and the textures inside a glTF stay RGBA8.
+
+One 256 x 256 picture with its levels (`tests/data/ktx2`), native on one core of a shared cloud machine, 2027-01-02:
+
+| | file | on the GPU (computed) | ready for ASTC | BC7 | ETC2 | RGBA8 |
+|---|---:|---:|---:|---:|---:|---:|
+| `.ltexture` | 349,548 (gzip 89,512) | 349,524 | | | | no conversion |
+| `.ktx2` UASTC | 43,146 | 87,408 | 3.4 ms | 3.5 ms | 5.6 ms | 3.6 ms |
+| `.ktx2` ETC1S | 9,624 | 87,408 | 2.6 ms | 2.8 ms | 1.4 ms | 1.5 ms |
+
+The times were not measured in a browser, and no real GPU was measured. A picture of few flat colours gains no download: the
+starter pack's four grids are 2.5 KB with gzip and 5.2 KB as `.ktx2`. The converter adds about 60 KB (gzip) to every game's module.
+
+How close the converted picture is to the file, against the official transcoder (v1_60), in dB of PSNR over all levels of the
+nine test pictures: UASTC is the official result bit for bit in all four formats (400,000 random blocks and 10 files; ASTC
+loses nothing, BC7 49 to 56). ETC1S has RGBA8 and, without alpha, ETC2 bit for bit; its ASTC is between 3.5 below and 2.5 above
+the official one on pictures (on a 1 x 300 gradient 61.6 against no loss), its BC7 0.8 to 22 above, and its ETC2 with alpha up to 7
+below (54 against 60, 75 against 81).
 
 ## Rules
 

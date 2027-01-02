@@ -51,7 +51,7 @@ struct _Reader(Movable):
                 raise _bad("a run length that does not end")
 
 
-struct _Codes(Movable):
+struct _Codes(Copyable, Movable):
     """A canonical Huffman code, codes of up to 16 bits."""
     var fast: List[Int]  # by the next FAST bits: symbol * 32 + length, or 0
     var first: List[Int]  # per length: the first code, and where its symbols start in `sorted`
@@ -147,7 +147,7 @@ def _codes(d: List[UInt8], mut r: _Reader) raises -> _Codes:
     return _Codes(out)
 
 
-struct Etc1sBook(Movable):
+struct Etc1sBook(Copyable, Movable):
     var colours: List[Int]  # per entry: red, green, blue (5 bits each), step table
     var patterns: List[UInt32]  # two bits to a pixel, row by row: 0 the darkest step, 3 the brightest
     var predictions: _Codes

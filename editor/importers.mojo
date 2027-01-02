@@ -42,7 +42,8 @@ Simulation caches: `CaptureImporter` (`.cap`, below) and, in editor/importer_sim
 (`.ldpc`), `VdbImporter` (`.vdb`, one float grid picked) and `AbcImporter` (`.abc` from any tool, baked to ludens-core's
 `AbcArchive`).
 
-What a game reads itself in `GameMode.on_asset` (docs/game-look.md): `TextureImporter` (`.ltexture`), `AtlasImporter`
+What a game reads itself in `GameMode.on_asset` (docs/game-look.md): `TextureImporter` (`.ltexture`), `Ktx2Importer`
+(`.ktx2`, a compressed texture that becomes what the player's device samples when it is loaded), `AtlasImporter`
 (`.latlas`), `TilemapImporter` (`.ltilemap`) and `CharacterImporter` (`.lcharacter`), which the asset scripts have written
 already, and `DataImporter` (`.bin`, any bytes) are kept byte for byte; so is a converted sound (`SoundImporter`,
 `.lsound`), which the game plays like one imported from a WAV. The starter pack (assets/starter/) is these five kinds.
@@ -64,6 +65,7 @@ from geometry.vec import Real
 from game.lmesh import LMESH_VERSION
 from game.env_map import MAX_ENV_SIZE, MIN_ENV_SIZE, RGB9E5_MAX, env_map
 from game.hdr_image import read_hdr
+from game.ktx2 import TextureFormat, parse_ktx2
 from game.ltexture import parse_ltexture
 from game.sprite_atlas import parse_latlas
 from game.tilemap import check_ltilemap
@@ -558,6 +560,24 @@ struct TextureImporter(Importer):
         return data.copy()
 
 
+struct Ktx2Importer(Importer):
+    """A compressed texture (`.ktx2`, `basisu -ktx2 -mipmap`): every block read once, kept byte for byte."""
+
+    def __init__(out self):
+        pass
+
+    @staticmethod
+    def extension() -> String:
+        return "ktx2"
+
+    def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
+        no_settings(settings, "a texture")
+        var k = parse_ktx2(data)
+        if k.converts():
+            _ = k.levels_as(TextureFormat.rgba8)
+        return data.copy()
+
+
 struct AtlasImporter(Importer):
     """A sprite atlas (`.latlas`, `scripts/assets/pack_atlas.py`): read once, kept byte for byte."""
 
@@ -690,7 +710,7 @@ struct DataImporter(Importer):
 
 
 comptime BuiltinImporters = ImporterRegistry[
-    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
+    GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, Ktx2Importer, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter
 ]
 """The importers `ludens import` runs (#12), in registration order; a project's importer is one more type here."""
 
@@ -716,6 +736,8 @@ def artifact_kind(path: String) -> String:
         return "abc"
     if p.endswith(".ltexture"):
         return "ltexture"
+    if p.endswith(".ktx2"):
+        return "ktx2"
     if p.endswith(".latlas"):
         return "latlas"
     if p.endswith(".ltilemap"):

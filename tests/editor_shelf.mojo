@@ -14,7 +14,7 @@ from editor.command import Standard
 from editor.demo_scene import demo
 from editor.importer_simcache import AbcImporter, PointCacheImporter, VdbImporter
 from editor.importers import (
-    AtlasImporter, CaptureImporter, CharacterImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, HdrImporter, Mp3Importer, SoundImporter, TextureImporter, TilemapImporter, WavImporter,
+    AtlasImporter, CaptureImporter, CharacterImporter, DataImporter, FlacImporter, GlbImporter, GltfImporter, HdrImporter, Ktx2Importer, Mp3Importer, SoundImporter, TextureImporter, TilemapImporter, WavImporter,
 )
 from editor.journal import Journal, run_line
 from editor.scene_file import scene_hash
@@ -112,7 +112,7 @@ def direct(names: List[String], datas: List[List[UInt8]], settings: List[String]
     var srcs = List[SourceFile]()
     for i in range(len(names)):
         srcs.append(SourceFile(names[i], datas[i].copy(), settings[i], List[String]()))
-    _ = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter](srcs^)
+    _ = db.build[GlbImporter, GltfImporter, WavImporter, Mp3Importer, FlacImporter, CaptureImporter, PointCacheImporter, VdbImporter, AbcImporter, TextureImporter, Ktx2Importer, AtlasImporter, TilemapImporter, CharacterImporter, SoundImporter, HdrImporter, DataImporter](srcs^)
     return db.manifest()
 
 
