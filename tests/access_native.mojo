@@ -95,8 +95,8 @@ def main() raises:
     var plain = SceneRendererOf[DefaultPasses](device, format, view)
     plain.begin(view.copy())
     color_scene(plain)
-    plain.draw(device, target.handle().raw, W, H, hud)
-    var base = read(device, cap, target.handle().raw)
+    plain.draw(device, target.handle(), W, H, hud)
+    var base = read(device, cap, target.handle())
     var cb = SceneRendererOf[DefaultPasses, Stage[ColorBlind]](device, format, view)
     var names = ["off", "protanopia", "deuteranopia", "tritanopia"]
     for kind in range(4):
@@ -107,8 +107,8 @@ def main() raises:
                 cb.post_user = SIMD[DType.float32, 4](Float32(kind), strength, Float32(mode), 0.0)
                 cb.begin(view.copy())
                 color_scene(cb)
-                cb.draw(device, target.handle().raw, W, H, hud)
-                var got = read(device, cap, target.handle().raw)
+                cb.draw(device, target.handle(), W, H, hud)
+                var got = read(device, cap, target.handle())
                 var worst = 0
                 var off_by_more_than_1 = 0
                 var changed = 0
@@ -132,8 +132,8 @@ def main() raises:
     cb.post_user = SIMD[DType.float32, 4](2.0, 0.0, 1.0, 0.0)
     cb.begin(view.copy())
     color_scene(cb)
-    cb.draw(device, target.handle().raw, W, H, hud)
-    s.eqi(diff_pixels(base, read(device, cap, target.handle().raw)), 0, "strength 0: the frame is unchanged, pixel for pixel")
+    cb.draw(device, target.handle(), W, H, hud)
+    s.eqi(diff_pixels(base, read(device, cap, target.handle())), 0, "strength 0: the frame is unchanged, pixel for pixel")
 
     # ---- flash limiter on a synthetic flashing scene
     var flash = SceneRendererOf[DefaultPasses, History[Stage[FlashLimit]]](device, format, view)
@@ -150,12 +150,12 @@ def main() raises:
         var level = 0.9 if (f // 2) % 2 == 0 else 0.03  # two frames bright, two frames dark: 15 flashes a second at 60 fps
         raw_r.begin(view.copy())
         flash_scene(raw_r, level)
-        raw_r.draw(device, target.handle().raw, W, H, hud)
-        var cur = read(device, cap, target.handle().raw)
+        raw_r.draw(device, target.handle(), W, H, hud)
+        var cur = read(device, cap, target.handle())
         flash.begin(view.copy())
         flash_scene(flash, level)
-        flash.draw(device, target.handle().raw, W, H, hud)
-        var out = read(device, cap, target.handle().raw)
+        flash.draw(device, target.handle(), W, H, hud)
+        var out = read(device, cap, target.handle())
         raw_series.append(mean_luminance(cur))
         out_series.append(mean_luminance(out))
         if f == 0:
@@ -180,12 +180,12 @@ def main() raises:
     for f in range(3):
         raw_r.begin(view.copy())
         flash_scene(raw_r, 0.9 if f % 2 == 0 else 0.03)
-        raw_r.draw(device, target.handle().raw, W, H, hud)
-        var cur = read(device, cap, target.handle().raw)
+        raw_r.draw(device, target.handle(), W, H, hud)
+        var cur = read(device, cap, target.handle())
         flash.begin(view.copy())
         flash_scene(flash, 0.9 if f % 2 == 0 else 0.03)
-        flash.draw(device, target.handle().raw, W, H, hud)
-        s.eqi(diff_pixels(cur, read(device, cap, target.handle().raw)), 0, "limit 0: frame " + String(f) + " is the unlimited frame")
+        flash.draw(device, target.handle(), W, H, hud)
+        s.eqi(diff_pixels(cur, read(device, cap, target.handle())), 0, "limit 0: frame " + String(f) + " is the unlimited frame")
 
     # ---- both stages together, everything off: the plain frame
     var both = SceneRendererOf[DefaultPasses, AccessPost](device, format, view)
@@ -193,15 +193,15 @@ def main() raises:
     both.post_user = access.post_user(1.0 / 60.0)
     both.begin(view.copy())
     color_scene(both)
-    both.draw(device, target.handle().raw, W, H, hud)
-    s.eqi(diff_pixels(base, read(device, cap, target.handle().raw)), 0, "AccessPost with every setting at its default: the frame is unchanged")
+    both.draw(device, target.handle(), W, H, hud)
+    s.eqi(diff_pixels(base, read(device, cap, target.handle())), 0, "AccessPost with every setting at its default: the frame is unchanged")
     access.set("colorblind", "protanopia")
     access.set("flash_limit", "on")
     both.post_user = access.post_user(1.0 / 60.0)
     both.begin(view.copy())
     color_scene(both)
-    both.draw(device, target.handle().raw, W, H, hud)
-    var one = read(device, cap, target.handle().raw)
+    both.draw(device, target.handle(), W, H, hud)
+    var one = read(device, cap, target.handle())
     # the previous frame was the same picture, so the limiter has nothing to limit: the result is the correction alone
     var worst_both = 0
     for i in range(Int(W) * Int(H)):
@@ -224,11 +224,11 @@ def main() raises:
         lens.reduce_motion = flag == 1
         lens.begin(turned.copy())
         color_scene(lens)
-        lens.draw(device, target.handle().raw, W, H, hud)
+        lens.draw(device, target.handle(), W, H, hud)
         lens.begin(view.copy())
         color_scene(lens)
-        lens.draw(device, target.handle().raw, W, H, hud)
-        frames.append(read(device, cap, target.handle().raw))
+        lens.draw(device, target.handle(), W, H, hud)
+        frames.append(read(device, cap, target.handle()))
     var n_blur = diff_pixels(base, frames[0])
     var n_reduced = diff_pixels(base, frames[1])
     print("camera turned between two frames, f/0.7 and an open shutter: pixels that differ from the unfiltered frame:", n_blur, "; with reduce motion:", n_reduced)

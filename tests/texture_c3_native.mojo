@@ -37,9 +37,9 @@ def main() raises:
     renderer.push(DrawItem(-1, Vec3(Real(0.0), Real(0.0), Real(0.0), Real(0.0)), 0.0, 0.0, 0.0, 1.0,
                            Vec3(Real(1.0), Real(1.0), Real(1.0), Real(0.0)), Vec3(Real(1.0), Real(1.0), Real(1.0), Real(0.0)),
                            renderer.cube, -1, 2))
-    renderer.draw(device, target.handle().raw, W, H, hud)
+    renderer.draw(device, target.handle(), W, H, hud)
     var cap = FrameCapture(device, W, H)
-    var req = cap.capture(device, target.handle().raw)
+    var req = cap.capture(device, target.handle())
     req.wait()
     var ptr = req.take()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(ptr))
@@ -49,7 +49,7 @@ def main() raises:
     var g = Int(px.unsafe_offset(off + 1)[])
     var b = Int(px.unsafe_offset(off + 2)[])
     cap.unmap()
-    _ = target.handle().raw  # keep the texture alive until the readback has finished
+    _ = target.handle()  # keep the texture alive until the readback has finished
     print("C3 centre rgb", r, g, b, "expected about 119 18 18")
     s.check(abs(r - 119) <= 2 and abs(g - 18) <= 2 and abs(b - 18) <= 2,
             "C3: the +X face's centre is the first checker cell, lit, within 2 counts")

@@ -247,7 +247,7 @@ struct Tier3Frames(Movable):
                 id = self.chain.pick(states[i], p, 1.0, v, Float64(self.h), 1.0)
             var c = 0.3 + 0.05 * Float64(i % 7)
             self.lod.push(DrawItem(1, p, 0.0, 0.0, 0.0, 1.0, _v(1.0, 1.0, 1.0), _v(c, 0.5, 0.8 - c), id, -1, MAT_COLOR))
-        self.lod.draw(device, self.target.handle().raw, self.w, self.h, self.hud)
+        self.lod.draw(device, self.target.handle(), self.w, self.h, self.hud)
 
     def _roof(self, cube: Int, block: Bool) -> List[DrawItem]:
         var items = List[DrawItem]()
@@ -277,24 +277,24 @@ struct Tier3Frames(Movable):
                     self.plain.begin(fog_view(w, h))
                     for it in items:
                         self.plain.push(it.copy())
-                    self.plain.draw(device, self.target.handle().raw, w, h, self.hud)
+                    self.plain.draw(device, self.target.handle(), w, h, self.hud)
                 elif scene == 3:
                     self.fog.begin(fog_view(w, h))
                     for it in items:
                         self.fog.push(it.copy())
-                    self.fog.draw(device, self.target.handle().raw, w, h, self.hud)
+                    self.fog.draw(device, self.target.handle(), w, h, self.hud)
                 else:
                     self.lights.begin(fog_view(w, h))
                     for it in items:
                         self.lights.push(it.copy())
-                    self.lights.draw(device, self.target.handle().raw, w, h, self.hud)
+                    self.lights.draw(device, self.target.handle(), w, h, self.hud)
         elif scene == 5:
             var items = room_items(self.gi_env.cube)
             for _ in range(frames):
                 self.gi_env.begin(room_view(w, h))
                 for it in items:
                     self.gi_env.push(it.copy())
-                self.gi_env.draw(device, self.target.handle().raw, w, h, self.hud)
+                self.gi_env.draw(device, self.target.handle(), w, h, self.hud)
         elif scene <= 7:
             var items = room_items(self.gi.cube)
             if not self.baked:
@@ -307,15 +307,15 @@ struct Tier3Frames(Movable):
                 self.gi.begin(room_view(w, h))
                 for it in items:
                     self.gi.push(it.copy())
-                self.gi.draw(device, self.target.handle().raw, w, h, self.hud)
+                self.gi.draw(device, self.target.handle(), w, h, self.hud)
         elif scene == 9:
             for _ in range(frames):
                 self.sky.begin(sky_view(w, h))
-                self.sky.draw(device, self.target.handle().raw, w, h, self.hud)
+                self.sky.draw(device, self.target.handle(), w, h, self.hud)
         elif scene == 10:
             for _ in range(frames):
                 self.clouds.begin(sky_view(w, h))
-                self.clouds.draw(device, self.target.handle().raw, w, h, self.hud)
+                self.clouds.draw(device, self.target.handle(), w, h, self.hud)
         else:
             var items = room_items(self.dyn_r.cube)
             if not self.dyn_started:
@@ -326,8 +326,8 @@ struct Tier3Frames(Movable):
                 self.dyn_r.begin(room_view(w, h))
                 for it in items:
                     self.dyn_r.push(it.copy())
-                self.dyn_r.draw(device, self.target.handle().raw, w, h, self.hud)
-        self.req = self.capture.capture(device, self.target.handle().raw)
+                self.dyn_r.draw(device, self.target.handle(), w, h, self.hud)
+        self.req = self.capture.capture(device, self.target.handle())
 
     def poll(mut self) raises -> UInt64:
         """Address of the mapped pixels once the read-back finished, else 0."""

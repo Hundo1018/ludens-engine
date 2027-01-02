@@ -84,8 +84,8 @@ struct Rig(Movable):
             self.r.push(DrawItem(0, _v(2.5, 2, 0), 0.0, 0.0, 0.0, 1.0, _v(4, 0.1, 6), _v(1, 1, 1), self.r.cube, -1, MAT_COLOR))
         if cube:
             self.r.push(DrawItem(0, _v(0, 2, 0), 0.0, 0.0, 0.0, 1.0, _v(1, 1, 1), _v(1, 1, 1), self.r.cube, -1, MAT_COLOR))
-        self.r.draw(self.device, self.target.handle().raw, W, H, self.hud)
-        var req = self.cap.capture(self.device, self.target.handle().raw)
+        self.r.draw(self.device, self.target.handle(), W, H, self.hud)
+        var req = self.cap.capture(self.device, self.target.handle())
         req.wait()
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(W))

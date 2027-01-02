@@ -77,7 +77,7 @@ def run[M: GameMode](width: UInt32, height: UInt32, frames: Int, scene: String, 
         t = stats.lap(SEG_PUSH, t)
         refresh_hud(hud, m, Float32(width), Float32(height), 0.0)
         t = stats.lap(SEG_HUD, t)
-        renderer.draw(device, target.handle().raw, width, height, hud)
+        renderer.draw(device, target.handle(), width, height, hud)
         hud.uploaded()
         _ = stats.lap(SEG_DRAW, t)
         _ = stats.lap(SEG_FRAME, t0)

@@ -70,8 +70,8 @@ struct Rig(Movable):
     def shoot[P: RenderPass, F: PostEffect, A: AuxTarget](mut self, device: Device, mut r: SceneRendererOf[P, F, A], rough: Float32 = 0.05) raises -> List[UInt8]:
         r.begin(view_for(self.w, self.h))
         scene(r, rough)
-        r.draw(device, self.target.handle().raw, self.w, self.h, self.hud)
-        var req = self.cap.capture(device, self.target.handle().raw)
+        r.draw(device, self.target.handle(), self.w, self.h, self.hud)
+        var req = self.cap.capture(device, self.target.handle())
         req.wait()
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(self.w))

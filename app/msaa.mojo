@@ -105,18 +105,18 @@ def begin_msaa_pass(
     var label = String("scene_pass_msaa")
     var color_att_p = raw_alloc[WGPURenderPassColorAttachment](1)
     color_att_p.unsafe_offset(0)[] = WGPURenderPassColorAttachment(
-        None, color_ms.handle().raw, UInt32(0xFFFFFFFF), resolve.handle().raw, UInt32(2), UInt32(2), clear,
+        None, color_ms.handle(), UInt32(0xFFFFFFFF), resolve.handle(), UInt32(2), UInt32(2), clear,
     )
     var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
     depth_att_p.unsafe_offset(0)[] = WGPURenderPassDepthStencilAttachment(
-        None, depth_ms.handle().raw, UInt32(2), UInt32(1) if keep_depth else UInt32(2), Float32(1.0), UInt32(0),
+        None, depth_ms.handle(), UInt32(2), UInt32(1) if keep_depth else UInt32(2), Float32(1.0), UInt32(0),
         UInt32(0), UInt32(0), UInt32(0), UInt32(0),
     )
     var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)
     rp_desc_p.unsafe_offset(0)[] = WGPURenderPassDescriptor(
         None, str_to_sv(label), UInt(1), color_att_p, depth_att_p, None, None,
     )
-    var result = device.lib()[].command_encoder_begin_render_pass(enc.handle().raw, rp_desc_p)
+    var result = device.lib()[].command_encoder_begin_render_pass(enc.handle(), rp_desc_p)
     _ = label.byte_length()
     color_att_p.unsafe_free()
     depth_att_p.unsafe_free()
@@ -147,12 +147,12 @@ struct DepthResolve(Movable):
         var vs_name = String("vs_main")
         var fs_name = String("fs_main")
         var vertex_state = WGPUVertexState(
-            None, shader.handle().raw, str_to_sv(vs_name), UInt(0), None,
+            None, shader.handle(), str_to_sv(vs_name), UInt(0), None,
             UInt(0), None,
         )
         var fragment_p = raw_alloc[WGPUFragmentState](1)
         fragment_p.unsafe_offset(0)[] = WGPUFragmentState(
-            None, shader.handle().raw, str_to_sv(fs_name), UInt(0), None,
+            None, shader.handle(), str_to_sv(fs_name), UInt(0), None,
             UInt(0), None,
         )
         var primitive = WGPUPrimitiveState(None, UInt32(4), UInt32(0), UInt32(1), UInt32(0), UInt32(0))
@@ -164,7 +164,7 @@ struct DepthResolve(Movable):
             Int32(0), Float32(0.0), Float32(0.0),
         )
         var desc = WGPURenderPipelineDescriptor(
-            None, str_to_sv("depth_resolve"), pl.handle().raw, vertex_state, primitive, dp, multisample, fragment_p,
+            None, str_to_sv("depth_resolve"), pl.handle(), vertex_state, primitive, dp, multisample, fragment_p,
         )
         self.pipeline = device.create_render_pipeline(desc^)
         _ = vs_name.byte_length() + fs_name.byte_length()
@@ -181,7 +181,7 @@ struct DepthResolve(Movable):
 
     def bind(mut self, device: Device, depth_ms: TextureView) raises:
         var e: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, None, 0, UInt64(0), None, depth_ms.handle().raw),
+            WGPUBindGroupEntry(None, 0, None, 0, UInt64(0), None, depth_ms.handle()),
         ]
         self.group = device.create_bind_group(self.layout, e, "depth_resolve_group")
 
@@ -190,7 +190,7 @@ struct DepthResolve(Movable):
         var label = String("depth_resolve")
         var depth_att_p = raw_alloc[WGPURenderPassDepthStencilAttachment](1)
         depth_att_p.unsafe_offset(0)[] = WGPURenderPassDepthStencilAttachment(
-            None, depth_view.handle().raw, UInt32(2), UInt32(1), Float32(1.0), UInt32(0),
+            None, depth_view.handle(), UInt32(2), UInt32(1), Float32(1.0), UInt32(0),
             UInt32(0), UInt32(0), UInt32(0), UInt32(0),
         )
         var rp_desc_p = raw_alloc[WGPURenderPassDescriptor](1)

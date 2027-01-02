@@ -107,13 +107,13 @@ def _build(device: Device, shader: ShaderModule, layout: PipelineLayout, color_f
     var vb = raw_alloc[WGPUVertexBufferLayout](1)
     vb.unsafe_offset(0)[] = WGPUVertexBufferLayout(None, WGPUVertexStepMode.Vertex, UInt64(12), UInt(1), a0)
     var vertex_state = WGPUVertexState(
-        None, shader.handle().raw, str_to_sv(vs_name), UInt(0), None, UInt(1), vb,
+        None, shader.handle(), str_to_sv(vs_name), UInt(0), None, UInt(1), vb,
     )
     var target_p = raw_alloc[WGPUColorTargetState](1)
     target_p.unsafe_offset(0)[] = WGPUColorTargetState(None, color_format, None, UInt64(0xF))
     var fragment_p = raw_alloc[WGPUFragmentState](1)
     fragment_p.unsafe_offset(0)[] = WGPUFragmentState(
-        None, shader.handle().raw, str_to_sv(fs_name), UInt(0), None, UInt(1), target_p,
+        None, shader.handle(), str_to_sv(fs_name), UInt(0), None, UInt(1), target_p,
     )
     var primitive = WGPUPrimitiveState(None, 4, UInt32(0), UInt32(1), UInt32(0), UInt32(0))
     var multisample = WGPUMultisampleState(None, UInt32(1), UInt32(0xFFFFFFFF), UInt32(0))
@@ -124,7 +124,7 @@ def _build(device: Device, shader: ShaderModule, layout: PipelineLayout, color_f
         UInt32(0xFFFFFFFF), UInt32(0xFFFFFFFF), Int32(0), Float32(0.0), Float32(0.0),
     )
     var desc = WGPURenderPipelineDescriptor(
-        None, str_to_sv(label_name), layout.handle().raw, vertex_state, primitive, dp, multisample, fragment_p,
+        None, str_to_sv(label_name), layout.handle(), vertex_state, primitive, dp, multisample, fragment_p,
     )
     var result = device.create_render_pipeline(desc^)
     _ = vs_name.byte_length() + fs_name.byte_length() + label_name.byte_length()
@@ -213,7 +213,7 @@ struct VelocityPass(RenderPass):
             UInt64((8 + 8 * caps.mesh_instances) * 16), WGPUBufferUsage.STORAGE | WGPUBufferUsage.COPY_DST, label="velocity",
         )
         var ge: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, self.buffer.handle().raw, 0, WGPU_WHOLE_SIZE, None, None),
+            WGPUBindGroupEntry(None, 0, self.buffer.handle(), 0, WGPU_WHOLE_SIZE, None, None),
         ]
         self.group = device.create_bind_group(bgl, ge, "velocity_group")
         self.batches = MeshBatches[False]()

@@ -19,7 +19,7 @@ def main() -> int:
     subprocess.run(["bash", "scripts/deps.sh"], cwd=ROOT, check=True)
     native_libs.build_all()
     if not native_libs.wgpu_native_present():
-        sys.exit("libwgpu_native.so / libwgpu_mojo_cb.so are missing from .pixi/envs/wasm/lib "
+        sys.exit("libwgpu_native.so is missing from .pixi/envs/wasm/lib "
                  "(run build/deps/wgpu-mojo/scripts/setup-native.sh with CONDA_PREFIX pointing at that env)")
     ma, wg, eng = D / "miniaudio-mojo", D / "wgpu-mojo", serial_engine()
     entry_build("app/pixels.mojo", [eng, wg, ma, Path(".")], [eng, wg, ma, ma / "examples/web", ROOT / "app"],

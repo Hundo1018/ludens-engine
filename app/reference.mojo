@@ -55,8 +55,8 @@ struct Reference(Movable):
         for _ in range(frames):
             sim.step(1.0 / 60.0)
         fill(self.renderer, sim, Float32(self.width) / Float32(self.height))
-        self.renderer.draw(device, self.target.handle().raw)
-        self.req = self.capture.capture(device, self.target.handle().raw)
+        self.renderer.draw(device, self.target.handle())
+        self.req = self.capture.capture(device, self.target.handle())
 
     def poll(mut self) raises -> UInt64:
         """Address of the mapped pixels once the read-back finished, else 0."""

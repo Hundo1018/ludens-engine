@@ -89,7 +89,7 @@ struct Game2D:
 
 
 def read_back(device: Device, mut cap: FrameCapture, target: Texture) raises -> List[UInt8]:
-    var req = cap.capture(device, target.handle().raw)
+    var req = cap.capture(device, target.handle())
     req.wait()
     var px = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
     var pitch = Int(padded_row_pitch(W))
@@ -107,7 +107,7 @@ def hooked[P: RenderPass](device: Device, mut cap: FrameCapture, target: Texture
     s.begin_frame()
     g.scene2d(s)
     r.passes.take_scene2d(s)
-    r.draw(device, target.handle().raw, W, H, hud)
+    r.draw(device, target.handle(), W, H, hud)
     return read_back(device, cap, target)
 
 
@@ -141,7 +141,7 @@ def main() raises:
     direct.passes.ppu = PPU
     direct.passes.sprites.append(Sprite(1, 0.0, 0.0, direct.passes.layers.index("world"), 0, 0))
     direct.begin(view())
-    direct.draw(device, target.handle().raw, W, H, hud)
+    direct.draw(device, target.handle(), W, H, hud)
     var want = read_back(device, cap, target)
     var clear = px(want, 10, 10)
     s.check(px(want, 240, 134) == 0xFF0000 and clear != 0xFF0000, "direct: a red 8 x 8 sprite at the centre")

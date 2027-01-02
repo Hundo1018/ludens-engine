@@ -151,8 +151,8 @@ struct Tier2Reference(Movable):
 
     def start(mut self, device: Device) raises:
         tier2_setup(self.renderer, device)
-        self.renderer.draw(device, self.target.handle().raw, TIER2_FRAME_W, TIER2_FRAME_H, self.hud)
-        self.req = self.capture.capture(device, self.target.handle().raw)
+        self.renderer.draw(device, self.target.handle(), TIER2_FRAME_W, TIER2_FRAME_H, self.hud)
+        self.req = self.capture.capture(device, self.target.handle())
 
     def poll(mut self) raises -> UInt64:
         """Address of the mapped pixels once the read-back finished, else 0."""

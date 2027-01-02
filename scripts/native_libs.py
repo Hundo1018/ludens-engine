@@ -62,5 +62,4 @@ def build_all() -> None:
 
 
 def wgpu_native_present() -> bool:
-    lib = ROOT / ".pixi/envs/wasm/lib"
-    return (lib / "libwgpu_native.so").exists() and (lib / "libwgpu_mojo_cb.so").exists()
+    return (ROOT / ".pixi/envs/wasm/lib/libwgpu_native.so").exists()

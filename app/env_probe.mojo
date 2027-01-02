@@ -173,12 +173,12 @@ struct EnvProbe(Movable):
 
     def target(self) -> WGPUTextureHandle:
         """The texture to draw a face into (ENV_SIZE x ENV_SIZE), then store()."""
-        return self.face.handle().raw
+        return self.face.handle()
 
     def _blit(self, device: Device, src: TextureView, var dst: TextureView, half: Bool = False) raises:
         var ge: List[WGPUBindGroupEntry] = [
-            WGPUBindGroupEntry(None, 0, None, 0, UInt64(0), None, src.handle().raw),
-            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), self.sampler.handle().raw, None),
+            WGPUBindGroupEntry(None, 0, None, 0, UInt64(0), None, src.handle()),
+            WGPUBindGroupEntry(None, 1, None, 0, UInt64(0), self.sampler.handle(), None),
         ]
         var group = device.create_bind_group(self.layout, ge, "env_blit_group")
         var enc = device.create_command_encoder("env_blit")
@@ -198,7 +198,7 @@ struct EnvProbe(Movable):
         if face < 0 or face > 5:
             raise Error("env probe: faces are 0 .. 5")
         self._blit(device, self.face_view, env_sub_view(res.env_tex, 2, 0, 1, face, 1))
-        var req = self.capture.capture(device, self.face.handle().raw)
+        var req = self.capture.capture(device, self.face.handle())
         req.wait()
         var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](unsafe_from_address=Int(req.take()))
         var pitch = Int(padded_row_pitch(UInt32(ENV_SIZE)))

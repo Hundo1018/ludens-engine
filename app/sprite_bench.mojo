@@ -159,7 +159,7 @@ struct SpriteBench(Movable):
         self._setup(scene)
         # one frame first, untimed: pipelines and buffers are created and the first upload is done
         self.renderer.begin(_view())
-        self.renderer.draw(device, self.target.handle().raw, SPRITE_BENCH_W, SPRITE_BENCH_H, self.hud)
+        self.renderer.draw(device, self.target.handle(), SPRITE_BENCH_W, SPRITE_BENCH_H, self.hud)
         var update_ns = 0
         var draw_ns = 0
         self.t0 = perf_counter_ns()
@@ -168,11 +168,11 @@ struct SpriteBench(Movable):
             self._update(k)
             var b = perf_counter_ns()
             self.renderer.begin(_view())
-            self.renderer.draw(device, self.target.handle().raw, SPRITE_BENCH_W, SPRITE_BENCH_H, self.hud)
+            self.renderer.draw(device, self.target.handle(), SPRITE_BENCH_W, SPRITE_BENCH_H, self.hud)
             var c = perf_counter_ns()
             update_ns += b - a
             draw_ns += c - b
-        self.req = self.capture.capture(device, self.target.handle().raw)
+        self.req = self.capture.capture(device, self.target.handle())
         self.results[0] = UInt64(self.frames)
         self.results[1] = UInt64(self.renderer.counts.draws)
         self.results[2] = UInt64(self.renderer.counts.triangles)

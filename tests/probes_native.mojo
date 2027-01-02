@@ -98,8 +98,8 @@ struct Rig(Movable):
         r.begin(v.copy())
         for it in items:
             r.push(it.copy())
-        r.draw(device, self.target.handle().raw, self.w, self.h, self.hud)
-        return read(device, self.cap, self.target.handle().raw, self.w, self.h)
+        r.draw(device, self.target.handle(), self.w, self.h, self.hud)
+        return read(device, self.cap, self.target.handle(), self.w, self.h)
 
 
 def box(pos: Vec3, size: Vec3, colour: Vec3, mesh: Int) -> DrawItem:
@@ -166,7 +166,7 @@ def read_probes(device: Device, proj: ProbeProjector, n: Int) raises -> List[Flo
     """The projector's scratch probes read back, as bake_probes returns them: 27 floats per probe."""
     var rb = device.create_buffer(UInt64(PROBE_BYTES), WGPUBufferUsage.MAP_READ | WGPUBufferUsage.COPY_DST, label="probe_rb")
     var enc = device.create_command_encoder("probe_rb")
-    enc.copy_buffer_to_buffer(proj.scratch.handle().raw, UInt64(0), rb.handle().raw, UInt64(0), UInt64(PROBE_BYTES))
+    enc.copy_buffer_to_buffer(proj.scratch.handle(), UInt64(0), rb.handle(), UInt64(0), UInt64(PROBE_BYTES))
     var cmd = enc^.finish("probe_rb")
     device.queue_submit(cmd)
     var raw = rb.read_data[Float32]()
