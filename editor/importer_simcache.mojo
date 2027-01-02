@@ -21,19 +21,38 @@ name (`vdb_grid` reads full floats only).
 `AbcImporter` (`.abc`, Alembic in the Ogawa container, as Blender, Houdini and Maya write it): the archive is walked from
 the root (time samplings, the indexed metadata table, objects, compound / scalar / array properties, the
 first-and-last-changed sample index rule), and every polygon mesh (`AbcGeom_PolyMesh_v1`, `AbcGeom_SubD_v1` as its
-control cage), point set (`AbcGeom_Points_v1`) and linear curve set (`AbcGeom_Curve_v2`) is baked to world space: its
+control cage), point set (`AbcGeom_Points_v1`) and curve set (`AbcGeom_Curve_v2`) is baked to world space: its
 transforms (`AbcGeom_Xform_v3` ops scale, translate, rotate about an axis, matrix, rotate X / Y / Z, and `inherits`) are
 applied per frame. An object's frame count is the largest sample count among its own geometry properties and the
 transforms above it, so a mesh that only moves gets one frame per transform sample. The artifact is the archive
 ludens-core's `geometry.abc_file.AbcArchive` writes, which `abc_read` reads at run time; the frame rate and start time are
-the file's uniform time sampling. An object is named after its transform when that transform holds only it (Blender
-writes `Crate/Cube` for an object `Crate`), else by its own name; a name taken twice gets the path below the root, joined
-with `_`. Kept: positions, faces, point ids, curve vertex counts. Not kept: normals, UVs, colours, widths, velocities and
-other arbitrary geometry parameters, face sets, cameras, lights and NURBS patches (the objects are listed by `preview`
-as skipped). Refused by name: cubic curves, time samplings that are not uniform (cyclic or acyclic) where an object is
-animated, two animated objects with different samplings, positions that are not finite, and any layout the walk does not
-recognise. The walk keeps every read inside the file, follows each object group once, stops at depth 64, and stops at
-50 million output values, so a damaged or hostile archive ends in an error.
+the file's uniform time sampling. An object is named
+after its transform when that transform holds only it (Blender writes `Crate/Cube` for an object `Crate`), else by its own
+name; a name taken twice gets the path below the root, joined with `_`. After that archive comes what its layout has no
+place for; `game.geometry_cache.read_geometry_cache` reads both. Kept:
+
+- positions, faces, point ids, curve vertex counts;
+- a mesh's `N` and `uv`, per vertex or per face corner (a value per face or for the whole mesh is repeated); v is turned
+  to count down, as this engine's textures do;
+- `.velocities` of any object, turned into world axes;
+- one colour: the first parameter in `.arbGeomParams` whose metadata says `interpretation=rgb` or `rgba`;
+- cameras (`AbcGeom_Camera_v1`): transform, focal length, film size and offsets, squeeze, f-stop, focus and clip distances.
+
+Cubic curves (Bezier, B-spline, Catmull-Rom) and curves of their own order (NURBS, with weights and knots) become
+polylines of `curve_samples` points per segment, at equal steps of the curve's parameter (docs/geometry-cache.md says what
+happens at the ends of an open curve):
+
+    curve_samples = 8          # 1 .. 64; default 8
+
+Not kept, and listed by `preview` when a file has them: other parameters (more UV sets and colours, `Pref`, widths,
+SubD creases), user properties, visibility that changes over time, face sets, lights and NURBS patches. A camera's overscan
+and shutter are not kept. An attribute that cannot be read (a count that fits neither the vertices nor the corners, an index
+outside its values, a number that is not finite) is left out with its reason in the preview; the mesh still imports. A mesh
+under a mirroring transform keeps its faces' winding, so its faces turn inside out while its normals point outwards.
+Refused by name: Hermite and power curves, time samplings that are not uniform (cyclic or acyclic) where an object is
+animated, two animated objects with different samplings (a camera with another sampling is skipped), positions that are not
+finite, and any layout the walk does not recognise. The walk keeps every read inside the file, follows each object group once,
+stops at depth 64, and stops at 50 million output values, so a damaged or hostile archive ends in an error.
 
 `sim_preview` gives a text summary (frames, counts, bounds; the skipped Alembic objects; a VDB file's grids) and a
 picture of one frame: a top view (X right, Z down) and a front view (X right, Y up) on one scale, mesh and curve edges
@@ -42,15 +61,18 @@ core's `preview` command)."""
 from std.collections import Dict
 from std.math import cos, isfinite, log, sin, sqrt
 from editor.ext import Importer
-from editor.importer_settings import no_settings, parse_settings
-from geometry.abc_file import AbcKind, AbcArchive, abc_read
+from editor.importer_settings import no_settings, parse_settings, setting_number
+from game.geometry_cache import GeoAttr, GeoCamera, GeoCameraFrame, GeoObject, read_geometry_cache, write_geometry_cache
+from geometry.abc_file import AbcKind, AbcArchive, AbcObject
 from geometry.vdb_file import vdb_grid
-from geometry.vec import Real
+from geometry.vec import Real, Vec3
 from physics.sim_cache import PointCacheReader
+from procedural.camera_math import look_rotation
 
 comptime _DATA_BIT = UInt64(1) << 63
 comptime ABC_MAX_DEPTH = 64
 comptime ABC_MAX_VALUES = 50_000_000
+comptime ABC_CURVE_SAMPLES = 8
 comptime VDB_FLOAT_TREE = "Tree_float_5_4_3"
 
 
@@ -476,6 +498,7 @@ struct _AbcProp(Copyable, Movable):
     var last: Int
     var ts: Int
     var group: UInt64
+    var meta: String
 
 
 struct _Abc(Movable):
@@ -551,14 +574,18 @@ def _props(d: List[UInt8], abc: _Abc, group: UInt64) raises -> List[_AbcProp]:
         var name = _text(d, at, nl)
         at += nl
         var mi = (info >> 20) & 0xFF
+        var meta = String()
         if mi == 0xFF:
             var ml = _sized(d, at, end, hint)
             if ml > end - at:
                 raise Error("alembic: property metadata runs past its block")
+            meta = _text(d, at, ml)
             at += ml
         elif mi >= len(abc.meta) + 1:
             raise Error("alembic: property " + name + " names metadata " + String(mi) + " of " + String(len(abc.meta)))
-        out.append(_AbcProp(name^, kind, pod, extent, nxt, first, last, ts, kids[len(out)]))
+        elif mi > 0:
+            meta = abc.meta[mi - 1]
+        out.append(_AbcProp(name^, kind, pod, extent, nxt, first, last, ts, kids[len(out)], meta^))
     if len(out) != len(kids) - 1:
         raise Error("alembic: " + String(len(kids) - 1) + " properties but " + String(len(out)) + " headers")
     return out^
@@ -796,22 +823,31 @@ def _world(d: List[UInt8], xfs: List[_Xf], i: Int) raises -> List[Float64]:
     return w^
 
 
-def _schema(meta: String) -> String:
-    guard case .some(at) = meta.find("schema=") else:
-        return String()
-    var rest = String(meta[byte = at + 7 :])
-    return String(rest[byte = : rest.find(";").or_else(rest.byte_length())])
+def _meta_value(meta: String, key: String) -> String:
+    """The value of `key` in Alembic metadata (`key=value;key=value`), empty when it is not there."""
+    for part in meta.split(";"):
+        if part.startswith(key + "="):
+            return String(part[byte = key.byte_length() + 1 :])
+    return String()
 
 
 @fieldwise_init
 struct _Shape(Copyable, Movable):
-    """A geometry object found by the walk: its schema kind, names, transforms above it and geometry properties."""
+    """A geometry object or camera (`camera`; its `kind` means nothing) found by the walk: its schema kind, names, transforms above it and geometry properties."""
     var kind: AbcKind
     var name: String
     var xform_name: String  # the transform holding it when it is that transform's only child, else empty
     var path: String
     var xfs: List[_Xf]
     var geom: List[_AbcProp]
+    var camera: Bool
+
+
+def _note_visibility(mut abc: _Abc, path: String, top: List[_AbcProp]):
+    """A cache that shows and hides an object keeps it shown here: say so."""
+    var v = _find(top, "visible")
+    if v >= 0 and top[v].next > 1 and not (top[v].first == 0 and top[v].last == 0):
+        abc.skipped.append(path + " visibility over time")
 
 
 def _walk(d: List[UInt8], mut abc: _Abc, group: UInt64, path: String, xfs: List[_Xf], depth: Int, mut shapes: List[_Shape]) raises:
@@ -865,13 +901,14 @@ def _walk(d: List[UInt8], mut abc: _Abc, group: UInt64, path: String, xfs: List[
             raise Error("alembic: object " + names[c] + " names metadata " + String(mi) + " of " + String(len(abc.meta)))
     for c in range(nchild):
         var cv = kids[1 + c]
-        var schema = _schema(metas[c])
+        var schema = _meta_value(metas[c], "schema")
         var cpath = names[c] if path.byte_length() == 0 else path + "_" + names[c]
         var ckids = _og_kids(d, cv)
         if len(ckids) < 1:
             raise Error("alembic: object " + names[c] + " has no property group")
         var top = _props(d, abc, ckids[0])
         if schema == "AbcGeom_Xform_v3":
+            _note_visibility(abc, cpath, top)
             var xi = _find(top, ".xform")
             var below = xfs.copy()
             if xi >= 0:
@@ -884,6 +921,7 @@ def _walk(d: List[UInt8], mut abc: _Abc, group: UInt64, path: String, xfs: List[
             if len(ckids) == 3 and len(shapes) == before + 1 and shapes[before].path == cpath + "_" + shapes[before].name:
                 shapes[before].xform_name = names[c]
             continue
+        _note_visibility(abc, cpath, top)
         var found: Optional[AbcKind] = None
         if schema == "AbcGeom_PolyMesh_v1" or schema == "AbcGeom_SubD_v1":
             found = AbcKind.mesh
@@ -891,11 +929,13 @@ def _walk(d: List[UInt8], mut abc: _Abc, group: UInt64, path: String, xfs: List[
             found = AbcKind.points
         elif schema == "AbcGeom_Curve_v2":
             found = AbcKind.curves
+        elif schema == "AbcGeom_Camera_v1" and _find(top, ".geom") >= 0:
+            found = AbcKind.points
         if case .some(kind) = found:
             var gi = _find(top, ".geom")
             if gi < 0:
                 raise Error("alembic: " + cpath + " (" + schema + ") has no .geom")
-            shapes.append(_Shape(kind, names[c], String(), cpath, xfs.copy(), _props(d, abc, top[gi].group)))
+            shapes.append(_Shape(kind, names[c], String(), cpath, xfs.copy(), _props(d, abc, top[gi].group), schema == "AbcGeom_Camera_v1"))
         else:
             abc.skipped.append(cpath + " (" + (schema if schema.byte_length() > 0 else "no schema") + ")")
         _walk(d, abc, cv, cpath, xfs, depth + 1, shapes)
@@ -919,17 +959,550 @@ def _uniform(abc: _Abc, ts: Int, what: String) raises -> _TimeSampling:
     return t^
 
 
+# ---------------------------------------------------------------- attributes
+
+struct _Param(Movable):
+    """One geometry parameter being read: a plain array, or a compound of `.vals` and `.indices`."""
+
+    var name: String
+    var scope: String  # Alembic's geoScope: vtx, var, fvr, uni, con, or empty
+    var vals: _AbcProp
+    var idx: Optional[_AbcProp]
+    var out: GeoAttr
+    var why: String  # why it is not kept, once that is known
+
+    def __init__(out self, d: List[UInt8], abc: _Abc, p: _AbcProp, width: Int) raises:
+        self.name = p.name
+        self.scope = _meta_value(p.meta, "geoScope")
+        self.vals = p.copy()
+        self.idx = None
+        self.out = GeoAttr(width)
+        self.why = String()
+        if p.kind == .compound:
+            var kids = _props(d, abc, p.group)
+            var v = _find(kids, ".vals")
+            if v < 0 or kids[v].kind == .compound:
+                raise Error("has no .vals")
+            self.vals = kids[v].copy()
+            if self.scope.byte_length() == 0:
+                self.scope = _meta_value(self.vals.meta, "geoScope")
+            var i = _find(kids, ".indices")
+            if i >= 0:
+                self.idx = kids[i].copy()
+
+
+def _half(u: UInt64) -> Float32:
+    """A 16-bit float."""
+    var sign = Float32(-1.0) if u >> 15 == 1 else Float32(1.0)
+    var e = Int((u >> 10) & 31)
+    var m = Float32(Int(u & 1023)) / 1024.0
+    if e == 31:
+        return sign * Float32.max * 2.0
+    var v = (1.0 + m) if e > 0 else m * 2.0
+    for _ in range(e, 15):
+        v *= 0.5
+    for _ in range(15, e):
+        v *= 2.0
+    return sign * v
+
+
+def _numbers(d: List[UInt8], p: _AbcProp, i: Int) raises -> List[Float32]:
+    """A sample of half, float, double or byte (0 .. 255 to 0 .. 1) numbers."""
+    if p.pod != 1 and (p.pod < 9 or p.pod > 11):
+        raise Error("holds numbers of type " + String(p.pod))
+    var s = _sample(d, p, i)
+    var w = _pod_size(p.pod)
+    var out = List[Float32](capacity=s.size // w)
+    for k in range(s.size // w):
+        var at = s.at + w * k
+        var v: Float32
+        if p.pod == 1:
+            v = Float32(Int(d[at])) / 255.0
+        elif p.pod == 9:
+            v = _half(_le(d, at, 2))
+        elif p.pod == 10:
+            v = Float32(_f32(d, at))
+        else:
+            v = Float32(_f64(d, at))
+        if not isfinite(v):
+            raise Error("has a number that is not finite")
+        out.append(v)
+    return out^
+
+
 @fieldwise_init
+struct _Faces(Copyable, Movable):
+    """What an attribute of a frame is counted against: vertices, faces, and per written corner its place in the file."""
+    var verts: Int
+    var faces: Int
+    var corner: List[Int]
+    var face: List[Int]  # the face of each written corner
+
+
+def _read_param(d: List[UInt8], mut p: _Param, f: Int, have: Int, want: Int, on: _Faces) raises:
+    """Append frame `f` of a parameter of `have` numbers per value, as `want` (r, g, b gets a = 1)."""
+    var v = _numbers(d, p.vals, f)
+    if len(v) % have != 0:
+        raise Error("is not a whole number of values")
+    var n = len(v) // have
+    var idx = List[Int]()
+    var indexed = False
+    if case .some(ip) = p.idx:
+        idx = _ints(d, ip, f)
+        indexed = True
+        for i in idx:
+            if i < 0 or i >= n:
+                raise Error("has an index outside its values")
+        n = len(idx)
+    var corners = len(on.corner)
+    # the scope the file states, when its count fits; else the one the count fits
+    var sc = p.scope
+    var fits = (sc == "fvr" and n == corners) or ((sc == "vtx" or sc == "var") and n == on.verts) or (sc == "uni" and n == on.faces) or (sc == "con" and n == 1)
+    if not fits:
+        sc = "fvr" if n == corners and corners > 0 else ("vtx" if n == on.verts else ("uni" if n == on.faces and corners > 0 else ("con" if n == 1 else "")))
+    if sc == "" or (corners == 0 and sc == "uni"):
+        raise Error("has " + String(n) + " values for " + String(on.verts) + " vertices, " + String(corners) + " corners and " + String(on.faces) + " faces")
+    var per_corner = sc == "fvr" or sc == "uni"
+    if len(p.out.samples) == 0:
+        p.out.scope = .corner if per_corner else .vertex
+    elif (p.out.scope == .corner) != per_corner:
+        raise Error("changes between vertices and face corners over time")
+    var count = corners if per_corner else on.verts
+    var o = List[Float32](capacity=want * count)
+    for k in range(count):
+        var e = on.corner[k] if sc == "fvr" else (on.face[k] if sc == "uni" else (0 if sc == "con" else k))
+        if indexed:
+            e = idx[e]
+        for q in range(want):
+            o.append(v[have * e + q] if q < have else 1.0)
+    p.out.samples.append(o^)
+
+
+def _normal_matrix(w: List[Float64]) -> List[Float64]:
+    """What turns normals when `w` (row vectors) turns positions: its cofactors, with the sign of its determinant."""
+    var m = List[Float64](length=9, fill=0.0)
+    for r in range(3):
+        for c in range(3):
+            var r1 = (r + 1) % 3
+            var r2 = (r + 2) % 3
+            var c1 = (c + 1) % 3
+            var c2 = (c + 2) % 3
+            m[3 * r + c] = w[4 * r1 + c1] * w[4 * r2 + c2] - w[4 * r1 + c2] * w[4 * r2 + c1]
+    if w[0] * m[0] + w[1] * m[1] + w[2] * m[2] < 0:
+        for k in range(9):
+            m[k] = -m[k]
+    return m^
+
+
+def _turn(mut v: List[Float32], m: List[Float64], unit: Bool):
+    """Turn 3-vectors by the 3 x 3 matrix `m` (row vectors), and make each of length 1 (`unit`) where it has a length."""
+    for k in range(len(v) // 3):
+        var x = Float64(v[3 * k])
+        var y = Float64(v[3 * k + 1])
+        var z = Float64(v[3 * k + 2])
+        var ox = x * m[0] + y * m[3] + z * m[6]
+        var oy = x * m[1] + y * m[4] + z * m[7]
+        var oz = x * m[2] + y * m[5] + z * m[8]
+        if unit:
+            var big = max(abs(ox), max(abs(oy), abs(oz)))
+            if big > 0:  # divided by the largest first, so that very small and very large numbers keep their length
+                ox /= big
+                oy /= big
+                oz /= big
+                var ln = sqrt(ox * ox + oy * oy + oz * oz)
+                ox /= ln
+                oy /= ln
+                oz /= ln
+        v[3 * k] = Float32(ox)
+        v[3 * k + 1] = Float32(oy)
+        v[3 * k + 2] = Float32(oz)
+
+
+struct _Params(Movable):
+    """The parameters of one object that are kept, and the names of those that are not."""
+
+    var normal: Optional[_Param]
+    var uv: Optional[_Param]
+    var velocity: Optional[_Param]
+    var colour: Optional[_Param]
+    var colour_width: Int
+    var dropped: List[String]
+
+    def __init__(out self, d: List[UInt8], abc: _Abc, sh: _Shape) raises:
+        self.normal = None
+        self.uv = None
+        self.velocity = None
+        self.colour = None
+        self.colour_width = 4
+        self.dropped = List[String]()
+        for p in sh.geom:
+            var mesh = sh.kind == AbcKind.mesh
+            try:
+                if p.name == "N" and mesh:
+                    self.normal = _Param(d, abc, p, 3)
+                    continue
+                if p.name == "uv" and mesh:
+                    self.uv = _Param(d, abc, p, 2)
+                    continue
+                if p.name == ".velocities":
+                    self.velocity = _Param(d, abc, p, 3)
+                    continue
+            except e:
+                self.dropped.append(p.name + " " + String(e))
+                continue
+            if p.name == ".userProperties":
+                for q in _props(d, abc, p.group):
+                    self.dropped.append("user property " + q.name)
+            elif p.name == ".arbGeomParams":
+                for q in _props(d, abc, p.group):
+                    # the first parameter that says it is a colour; the metadata of an indexed one is on the compound
+                    var what = _meta_value(q.meta, "interpretation")
+                    if (what == "rgb" or what == "rgba") and not self.colour:
+                        try:
+                            self.colour = _Param(d, abc, q, 4)
+                            self.colour_width = 3 if what == "rgb" else 4
+                        except e:
+                            self.dropped.append(q.name + " " + String(e))
+                    else:
+                        self.dropped.append(q.name)
+            elif not _structure(sh.kind, p.name):
+                self.dropped.append(p.name)
+
+    def props(self) -> List[_AbcProp]:
+        """Every property read, whose samples count as frames."""
+        var out = List[_AbcProp]()
+        _add_props(out, self.normal)
+        _add_props(out, self.uv)
+        _add_props(out, self.velocity)
+        _add_props(out, self.colour)
+        return out^
+
+
+def _add_props(mut out: List[_AbcProp], p: Optional[_Param]):
+    if p:
+        out.append(p.value().vals.copy())
+        if p.value().idx:
+            out.append(p.value().idx.value().copy())
+
+
+def _structure(kind: AbcKind, name: String) -> Bool:
+    """The properties that say what the object is, or that the archive works out again."""
+    if name == "P" or name == ".selfBnds" or name == ".childBnds":
+        return True
+    if kind == AbcKind.mesh:
+        return name == ".faceIndices" or name == ".faceCounts"
+    if kind == AbcKind.points:
+        return name == ".pointIds"
+    return name == "nVertices" or name == "curveBasisAndType" or name == "w" or name == ".orders" or name == ".knots"
+
+
+def _take(d: List[UInt8], mut p: Optional[_Param], f: Int, have: Int, on: _Faces, mut dropped: List[String]):
+    """Read frame `f` of a parameter. One that cannot be read is dropped for every frame, with the reason."""
+    if not p:
+        return
+    try:
+        _read_param(d, p.value(), f, have, p.value().out.width, on)
+    except e:
+        dropped.append(p.value().name + " " + String(e))
+        p = None
+
+
+def _settled(p: Optional[_Param], width: Int) -> GeoAttr:
+    """The attribute, with one sample when every frame has the same."""
+    if not p:
+        return GeoAttr(width)
+    var a = p.value().out.copy()
+    for i in range(1, len(a.samples)):
+        if a.samples[i] != a.samples[0]:
+            return a^
+    while len(a.samples) > 1:
+        _ = a.samples.pop()
+    return a^
+
+
+# ---------------------------------------------------------------- cubic curves
+
+struct Strand(Copyable, Movable):
+    """Where the samples of one curve come from: per sample a run of weights over vertices of the frame."""
+
+    var first: List[Int]  # per sample, where its terms start; one more at the end
+    var vert: List[Int]
+    var weight: List[Float64]
+
+    def __init__(out self):
+        self.first = [0]
+        self.vert = List[Int]()
+        self.weight = List[Float64]()
+
+    def add(mut self, vert: Int, weight: Float64):
+        self.vert.append(vert)
+        self.weight.append(weight)
+
+    def done(mut self):
+        self.first.append(len(self.vert))
+
+    def point(mut self, vert: Int):
+        self.add(vert, 1.0)
+        self.done()
+
+
+def _cubic(mut s: Strand, basis: Int, at: Int, n: Int, loop: Bool, r: Int) raises:
+    """Samples of a Bezier (1) or Catmull-Rom (3) curve of the `n` vertices from `at`: `r` per segment at equal steps of
+    the parameter, and the end. A Catmull-Rom curve passes through every vertex: past an end that vertex is used again."""
+    if basis == 1:
+        if (n % 3 != 0) if loop else (n % 3 != 1):
+            raise Error("a " + ("closed " if loop else "") + "Bezier curve of " + String(n) + " vertices")
+    var segs = (n // 3 if basis == 1 else (n if loop else n - 1))
+    for g in range(segs):
+        for i in range(r):
+            var t = Float64(i) / Float64(r)
+            var u = 1.0 - t
+            var b: List[Float64]
+            if basis == 1:
+                b = [u * u * u, 3 * t * u * u, 3 * t * t * u, t * t * t]
+            else:
+                b = [-0.5 * t * u * u, 1.0 + 0.5 * t * t * (3.0 * t - 5.0), 0.5 * t * (1.0 + t * (4.0 - 3.0 * t)), -0.5 * t * t * u]
+            for k in range(4):
+                var v = 3 * g + k if basis == 1 else g + k - 1
+                v = (v + n) % n if loop else max(0, min(v, n - 1))
+                s.add(at + v, b[k])
+            s.done()
+    s.point(at if loop else at + n - 1)
+
+
+def nurbs_samples(mut s: Strand, at: Int, n: Int, order: Int, loop: Bool, w: List[Float32], knots: List[Float32], knot_at: Int, r: Int) raises:
+    """Samples of a (rational) B-spline of any order: `r` per knot interval that has a length, and the end. Without
+    `knots` they are equally spaced. A curve of fewer vertices than its order is its control points."""
+    if order < 2 or order > 16:
+        raise Error("a curve of order " + String(order))
+    if n < order:
+        for i in range(n):
+            s.point(at + i)
+        if loop:
+            s.point(at)
+        return
+    var m = n + order - 1 if loop else n  # a closed curve goes on over its first vertices
+    var kn = List[Float64](capacity=m + order)
+    if len(knots) > 0:
+        for i in range(m + order):
+            kn.append(Float64(knots[knot_at + i]))
+            if i > 0 and kn[i] < kn[i - 1]:
+                raise Error("curve knots that go down")
+    else:
+        for i in range(m + order):
+            kn.append(Float64(i))
+    var last = -1
+    for g in range(order - 1, m):
+        if kn[g + 1] > kn[g]:
+            last = g
+    if last < 0:
+        raise Error("curve knots that are all the same")
+    for g in range(order - 1, last + 1):
+        if not kn[g + 1] > kn[g]:
+            continue
+        for i in range(r + 1 if g == last and not loop else r):
+            var t = kn[g] + (kn[g + 1] - kn[g]) * Float64(i) / Float64(r)
+            # Cox-de Boor: the `order` basis functions that are not zero in this interval
+            var b = List[Float64](length=order, fill=0.0)
+            b[0] = 1.0
+            for j in range(1, order):
+                var saved = 0.0
+                for q in range(j):
+                    var hi = kn[g + q + 1]
+                    var lo = kn[g + q + 1 - j]
+                    var x = b[q] / (hi - lo) if hi > lo else 0.0
+                    b[q] = saved + (hi - t) * x
+                    saved = (t - lo) * x
+                b[j] = saved
+            var total = 0.0
+            for q in range(order):
+                var v = at + (g - order + 1 + q) % n
+                if len(w) > 0:
+                    b[q] *= Float64(w[v])
+                total += b[q]
+            if not total > 0:
+                raise Error("curve weights that add up to nothing")
+            for q in range(order):
+                s.add(at + (g - order + 1 + q) % n, b[q] / total)
+            s.done()
+
+
+def _strands(d: List[UInt8], sh: _Shape, f: Int, nv: Int, mut counts: List[Int], r: Int, budget: Int) raises -> Optional[Strand]:
+    """How the curves of frame `f` are sampled, with `counts` changed to the samples of each; None when the vertices are
+    the curves as they are (linear and open)."""
+    var bt = _sample(d, sh.geom[_need_prop(sh, "curveBasisAndType")], f)
+    if bt.size < 2:
+        raise Error("curveBasisAndType has " + String(bt.size) + " bytes")
+    var kind = Int(d[bt.at])
+    var loop = d[bt.at + 1] != 0
+    if kind > 2:
+        raise Error("curve type " + String(kind))
+    if kind == 1 and not loop:
+        return None
+    var basis = Int(d[bt.at + 2]) if bt.size > 2 else 0
+    var orders = List[Int]()
+    var w = List[Float32]()
+    var knots = List[Float32]()
+    if kind == 0 and (basis < 1 or basis > 3):
+        raise Error("cubic curves of basis " + String(basis) + " are not read (1 Bezier, 2 B-spline and 3 Catmull-Rom are)")
+    if kind == 2:
+        var oi = _find(sh.geom, ".orders")
+        if oi < 0:
+            raise Error("curves of their own order without .orders")
+        orders = _ints(d, sh.geom[oi], f)
+        if len(orders) != len(counts) and len(orders) != 1:
+            raise Error(String(len(orders)) + " curve orders for " + String(len(counts)) + " curves")
+    if kind == 2 or basis == 2:
+        var wi = _find(sh.geom, "w")
+        if wi >= 0 and sh.geom[wi].next > 0:
+            w = _numbers(d, sh.geom[wi], f)
+            if len(w) != 0 and len(w) != nv:
+                raise Error(String(len(w)) + " curve weights for " + String(nv) + " vertices")
+        var ki = _find(sh.geom, ".knots")
+        if ki >= 0 and sh.geom[ki].next > 0:
+            knots = _numbers(d, sh.geom[ki], f)
+    var s = Strand()
+    var at = 0
+    var knot_at = 0
+    for c in range(len(counts)):
+        var n = counts[c]
+        if n < 1 or n > nv - at:
+            raise Error("curve of " + String(n) + " vertices at vertex " + String(at) + " of " + String(nv))
+        var before = len(s.first)
+        if kind == 1:
+            for j in range(n):
+                s.point(at + j)
+            s.point(at)
+        elif kind == 2 or basis == 2:
+            var order = 4 if kind == 0 else orders[c if len(orders) > 1 else 0]
+            var need = n + order + (order - 1 if loop else 0)
+            if len(knots) > 0 and need > len(knots) - knot_at:
+                raise Error(String(len(knots)) + " curve knots, curve " + String(c) + " needs " + String(need))
+            var start = len(s.first) - 1
+            nurbs_samples(s, at, n, order, loop, w, knots, knot_at, r)
+            if loop and n >= order:  # close on the first sample
+                for k in range(s.first[start], s.first[start + 1]):
+                    s.add(s.vert[k], s.weight[k])
+                s.done()
+            if len(knots) > 0:
+                knot_at += need
+        else:
+            _cubic(s, basis, at, n, loop, r)
+        if 3 * len(s.first) > budget:
+            raise Error("more than " + String(ABC_MAX_VALUES) + " position values")
+        counts[c] = len(s.first) - before
+        at += n
+    return s^
+
+
+def resample(s: Strand, v: List[Float32], width: Int) -> List[Float32]:
+    var out = List[Float32](capacity=width * (len(s.first) - 1))
+    for i in range(len(s.first) - 1):
+        for q in range(width):
+            var x = 0.0
+            for k in range(s.first[i], s.first[i + 1]):
+                x += s.weight[k] * Float64(v[width * s.vert[k] + q])
+            out.append(Float32(x))
+    return out^
+
+
+def _resample_param(mut p: Optional[_Param], s: Strand):
+    if p:
+        ref a = p.value().out
+        var i = len(a.samples) - 1
+        var moved = resample(s, a.samples[i], a.width)
+        a.samples[i] = moved^
+
+
+# ---------------------------------------------------------------- cameras
+
+def _camera(d: List[UInt8], sh: _Shape, name: String, frames: Int) raises -> GeoCamera:
+    """A camera's transform and lens per frame. Alembic gives the film in centimetres, the lens in millimetres."""
+    var out = GeoCamera(name)
+    ref core = sh.geom[_need_prop(sh, ".core")]
+    if core.pod != 11:
+        raise Error("its .core is not float64")
+    for f in range(frames):
+        var s = _sample(d, core, f)
+        if s.size != 128:
+            raise Error("its .core has " + String(s.size // 8) + " numbers, not 16")
+        var v = List[Float32](capacity=16)
+        for k in range(16):
+            v.append(Float32(_f64(d, s.at + 8 * k)))
+            if not isfinite(v[k]):
+                raise Error("its .core has a number that is not finite")
+        if not (v[0] > 0 and v[1] > 0 and v[3] > 0 and v[5] > 0):
+            raise Error("its lens or film has no size")
+        var w = _world(d, sh.xfs, f)
+        var back = Vec3(Real(w[8]), Real(w[9]), Real(w[10]), 0)
+        var up = Vec3(Real(w[4]), Real(w[5]), Real(w[6]), 0)
+        for k in range(16):
+            if not isfinite(Float32(w[k])):
+                raise Error("its transform is not finite")
+        if w[8] * w[8] + w[9] * w[9] + w[10] * w[10] < 1e-20:
+            raise Error("its transform has no direction")
+        out.frames.append(GeoCameraFrame(Vec3(Real(w[12]), Real(w[13]), Real(w[14]), 0), look_rotation(-back, up), v[0], 10 * v[1], 10 * v[3],
+                                         10 * v[2], 10 * v[4], v[5], v[10], v[11], v[14], v[15]))
+    var same = True
+    for f in range(1, len(out.frames)):
+        same = same and out.frames[f].numbers() == out.frames[0].numbers()
+    while same and len(out.frames) > 1:
+        _ = out.frames.pop()
+    return out^
+
+
 struct AbcImportInfo(Copyable, Movable):
+    """What an import wrote and left out."""
+
     var objects: List[String]  # `name kind frames` per object written
+    var cameras: List[String]  # `name frames` per camera written
     var skipped: List[String]
+    var dropped: List[String]  # `object: what` per object that lost some of its data
     var fps: Float64
     var start: Float64
 
+    def __init__(out self):
+        self.objects = List[String]()
+        self.cameras = List[String]()
+        self.skipped = List[String]()
+        self.dropped = List[String]()
+        self.fps = 0
+        self.start = 0
 
-def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
-    """Read an Alembic (Ogawa) archive written by any tool and write its meshes, points and linear curves, in world space,
-    as ludens-core's `AbcArchive`."""
+
+struct _Clock(Copyable, Movable):
+    """The one time sampling that everything animated shares."""
+    var ts: _TimeSampling
+    var known: Bool
+
+    def __init__(out self):
+        self.ts = _TimeSampling(1, 1.0 / 24.0, 0.0)
+        self.known = False
+
+    def add(mut self, abc: _Abc, p: _AbcProp, what: String, path: String) raises:
+        if p.next <= 1 or (p.first == 0 and p.last == 0):
+            return  # the same sample at every index: no time sampling to agree on
+        var t = _uniform(abc, p.ts, what)
+        if self.known and (t.tpc != self.ts.tpc or t.first != self.ts.first):
+            raise Error("alembic: " + path + " is animated on another time sampling than the objects before it")
+        self.ts = t^
+        self.known = True
+
+
+def _xform_frames(abc: _Abc, sh: _Shape, mut clock: _Clock) raises -> Int:
+    """The most samples any transform above the object has, its time samplings added to `clock`."""
+    var nf = 1
+    for ref xf in sh.xfs:
+        for p in xf.props:
+            if p.kind != .compound and p.next > 1:
+                nf = max(nf, p.next)
+                clock.add(abc, p, sh.path + " transform " + p.name, sh.path)
+    return nf
+
+
+def abc_import(d: List[UInt8], mut info: AbcImportInfo, samples: Int = ABC_CURVE_SAMPLES) raises -> List[UInt8]:
+    """Read an Alembic (Ogawa) archive written by any tool and write its meshes, points, curves (`samples` points per
+    segment of a cubic one) and cameras, in world space, as `game.geometry_cache.read_geometry_cache` reads them."""
     if len(d) < 16:
         raise Error("alembic: " + String(len(d)) + " bytes, shorter than the Ogawa header")
     if _text(d, 0, 5) != "Ogawa":
@@ -965,47 +1538,63 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
         abc.times.append(_TimeSampling(1, 1.0, 0.0))
     var shapes = List[_Shape]()
     _walk(d, abc, arch[2], String(), List[_Xf](), 0, shapes)
-    # names: the transform's name, else the object's own; a name taken twice gets its path
-    var names = List[String]()
+    # names: the transform's name, else the object's own; a name taken twice gets its path. Cameras come last, so that one
+    # never changes the name of a mesh
+    var order = List[Int]()
+    for cam in [False, True]:
+        for k in range(len(shapes)):
+            if shapes[k].camera == cam:
+                order.append(k)
+    var names = List[String](length=len(shapes), fill=String())
     var taken = Dict[String, Int]()
-    for ref sh in shapes:
+    for k in order:
+        ref sh = shapes[k]
         var nm = sh.xform_name if sh.xform_name.byte_length() > 0 else sh.name
         if nm in taken:
             nm = sh.path
         if nm in taken or nm.byte_length() == 0:
             raise Error("alembic: two objects named " + nm)
         taken[nm] = 1
-        names.append(nm)
+        names[k] = nm
     # frames per shape and the one time sampling of everything animated
-    var frames = List[Int]()
-    var have_ts = False
-    var ts = _TimeSampling(1, 1.0 / 24.0, 0.0)
-    for ref sh in shapes:
+    var frames = List[Int](length=len(shapes), fill=1)
+    var params = List[_Params]()
+    var slot = List[Int](length=len(shapes), fill=-1)
+    var clock = _Clock()
+    for k in order:
+        ref sh = shapes[k]
         var nf = 1
+        if sh.camera:
+            var mine = clock.copy()
+            try:
+                for p in sh.geom:
+                    if p.name == ".core":
+                        nf = max(nf, p.next)
+                        mine.add(abc, p, sh.path + " " + p.name, sh.path)
+                nf = max(nf, _xform_frames(abc, sh, mine))
+                clock = mine^
+                slot[k] = 0
+            except e:
+                abc.skipped.append(sh.path + " (camera: " + String(e) + ")")
+            frames[k] = nf
+            continue
         for p in sh.geom:
             if p.kind != .compound and (p.name == "P" or p.name.startswith(".face") or p.name == ".pointIds" or p.name == "nVertices"):
                 nf = max(nf, p.next)
-                if p.next > 1 and not (p.first == 0 and p.last == 0):  # changes over time
-                    var t = _uniform(abc, p.ts, sh.path + " " + p.name)
-                    if have_ts and (t.tpc != ts.tpc or t.first != ts.first):
-                        raise Error("alembic: " + sh.path + " is animated on another time sampling than the objects before it")
-                    ts = t^
-                    have_ts = True
-        for ref xf in sh.xfs:
-            for p in xf.props:
-                if p.kind != .compound and p.next > 1:
-                    nf = max(nf, p.next)
-                    if p.first == 0 and p.last == 0:
-                        continue  # the same sample at every index: no time sampling to agree on
-                    var t = _uniform(abc, p.ts, sh.path + " transform " + p.name)
-                    if have_ts and (t.tpc != ts.tpc or t.first != ts.first):
-                        raise Error("alembic: " + sh.path + " is animated on another time sampling than the objects before it")
-                    ts = t^
-                    have_ts = True
-        frames.append(nf)
-    if not have_ts:
-        for ref sh in shapes:  # nothing animated: the sampling of the first position property, when uniform
-            var pi = _find(sh.geom, "P")
+                clock.add(abc, p, sh.path + " " + p.name, sh.path)
+        nf = max(nf, _xform_frames(abc, sh, clock))
+        var pa = _Params(d, abc, sh)
+        for p in pa.props():
+            nf = max(nf, p.next)
+            clock.add(abc, p, sh.path + " " + p.name, sh.path)
+        slot[k] = len(params)
+        params.append(pa^)
+        frames[k] = nf
+    var ts = clock.ts.copy()
+    if not clock.known:
+        for k in order:  # nothing animated: the sampling of the first position property, when uniform
+            ref sh = shapes[k]
+            var pi = _find(sh.geom, ".core" if sh.camera else "P")
             if pi >= 0 and sh.geom[pi].ts > 0 and sh.geom[pi].ts < len(abc.times):
                 var t = abc.times[sh.geom[pi].ts].copy()
                 if t.per_cycle == 1 and isfinite(t.tpc) and t.tpc > 0 and isfinite(t.first):
@@ -1014,8 +1603,13 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
     var ar = AbcArchive(1.0 / ts.tpc, ts.first)
     info.fps = 1.0 / ts.tpc
     info.start = ts.first
-    for k in range(len(shapes)):
+    var geo = List[GeoObject]()
+    var extra = 0
+    for k in order:
         ref sh = shapes[k]
+        if sh.camera:
+            continue
+        ref pa = params[slot[k]]
         var obj: Int
         var pp = _need_prop(sh, "P")
         if sh.kind == AbcKind.mesh:
@@ -1030,6 +1624,7 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
             if abc.values > ABC_MAX_VALUES:
                 raise Error("alembic: more than " + String(ABC_MAX_VALUES) + " position values")
             var w = _world(d, sh.xfs, f)
+            var on = _Faces(len(p) // 3, 0, List[Int](), List[Int]())
             var pos = List[Real](capacity=len(p))
             for q in range(len(p) // 3):
                 var x = p[3 * q]
@@ -1044,6 +1639,7 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
                 pos.append(Real(wy))
                 pos.append(Real(wz))
             var nv = len(pos) // 3
+            var strands: Optional[Strand] = None
             try:
                 if sh.kind == AbcKind.mesh:
                     var counts = _ints(d, sh.geom[_need_prop(sh, ".faceCounts")], f)
@@ -1055,6 +1651,9 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
                             raise Error("face of " + String(c) + " vertices at index " + String(a) + " of " + String(len(cw)))
                         for j in range(c):
                             ccw.append(cw[a + c - 1 - j])
+                            on.corner.append(a + c - 1 - j)
+                            on.face.append(on.faces)
+                        on.faces += 1
                         a += c
                     abc.values += len(cw)
                     ar.mesh_frame(obj, pos, counts, ccw)
@@ -1069,37 +1668,80 @@ def abc_import(d: List[UInt8], mut info: AbcImportInfo) raises -> List[UInt8]:
                             ids.append(q)
                     ar.points_frame(obj, pos, ids)
                 else:
-                    var bt = _sample(d, sh.geom[_need_prop(sh, "curveBasisAndType")], f)
-                    if bt.size < 2:
-                        raise Error("curveBasisAndType has " + String(bt.size) + " bytes")
-                    if d[bt.at] != 1:
-                        raise Error("cubic curves are not read (curve type " + String(Int(d[bt.at])) + "; linear is 1)")
                     var counts = _ints(d, sh.geom[_need_prop(sh, "nVertices")], f)
-                    if d[bt.at + 1] != 0:  # periodic: close each curve by repeating its first vertex
-                        var closed = List[Real](capacity=len(pos) + 3 * len(counts))
-                        var a = 0
-                        for ci in range(len(counts)):
-                            var c = counts[ci]
-                            if c < 1 or c > nv - a:
-                                raise Error("curve of " + String(c) + " vertices at vertex " + String(a) + " of " + String(nv))
-                            for j in range(3 * c):
-                                closed.append(pos[3 * a + j])
-                            for j in range(3):
-                                closed.append(pos[3 * a + j])
-                            counts[ci] = c + 1
-                            a += c
-                        pos = closed^
+                    strands = _strands(d, sh, f, nv, counts, samples, ABC_MAX_VALUES - abc.values)
+                    if case .some(st) = strands:
+                        pos = resample(st, pos, 3)
+                        abc.values += len(pos)
                     ar.curves_frame(obj, pos, counts)
             except e:
                 raise Error("alembic: " + sh.path + " frame " + String(f) + ": " + String(e))
+            _take(d, pa.normal, f, 3, on, pa.dropped)
+            _take(d, pa.uv, f, 2, on, pa.dropped)
+            _take(d, pa.velocity, f, 3, on, pa.dropped)
+            _take(d, pa.colour, f, pa.colour_width, on, pa.dropped)
+            if pa.normal:
+                ref v = pa.normal.value().out.samples[f]
+                _turn(v, _normal_matrix(w), True)
+                extra += len(v)
+            if pa.uv:
+                ref v = pa.uv.value().out.samples[f]
+                for q in range(len(v) // 2):
+                    v[2 * q + 1] = 1.0 - v[2 * q + 1]
+                extra += len(v)
+            if pa.velocity:
+                ref v = pa.velocity.value().out.samples[f]
+                _turn(v, [w[0], w[1], w[2], w[4], w[5], w[6], w[8], w[9], w[10]], False)
+                extra += len(v)
+            if pa.colour:
+                extra += len(pa.colour.value().out.samples[f])
+            if case .some(st) = strands:
+                _resample_param(pa.velocity, st)
+                _resample_param(pa.colour, st)
+            if extra > ABC_MAX_VALUES:
+                raise Error("alembic: more than " + String(ABC_MAX_VALUES) + " normal, UV, velocity and colour values")
+        var go = GeoObject(AbcObject(names[k], sh.kind))
+        go.normals = _settled(pa.normal, 3)
+        go.uvs = _settled(pa.uv, 2)
+        go.velocities = _settled(pa.velocity, 3)
+        go.colours = _settled(pa.colour, 4)
+        geo.append(go^)
+        if len(pa.dropped) > 0:
+            info.dropped.append(names[k] + ": " + String(", ").join(pa.dropped))
         info.objects.append(names[k] + " " + ("mesh" if sh.kind == AbcKind.mesh else ("points" if sh.kind == AbcKind.points else "curves")) + " " + String(frames[k]))
+    var cams = List[GeoCamera]()
+    for k in order:
+        if not shapes[k].camera or slot[k] < 0:
+            continue
+        extra += frames[k]
+        if extra > ABC_MAX_VALUES:
+            raise Error("alembic: more than " + String(ABC_MAX_VALUES) + " camera frames")
+        try:
+            var cam = _camera(d, shapes[k], names[k], frames[k])
+            info.cameras.append(names[k] + " " + String(len(cam.frames)))
+            cams.append(cam^)
+        except e:
+            abc.skipped.append(shapes[k].path + " (camera: " + String(e) + ")")
     info.skipped = abc.skipped.copy()
-    return ar.bytes()
+    return write_geometry_cache(ar.bytes(), geo, cams)
+
+
+def curve_samples(settings: String) raises -> Int:
+    """The `.import` settings of an Alembic archive: `curve_samples`, points per curve segment."""
+    var n = ABC_CURVE_SAMPLES
+    for st in parse_settings(settings):
+        if st.key != "curve_samples":
+            raise Error("settings line " + String(st.line) + ": unknown key `" + st.key + "` for an Alembic archive (keys: curve_samples)")
+        var v = setting_number(st, 1, 64)
+        n = Int(v)
+        if Float64(n) != v:
+            raise Error("settings line " + String(st.line) + ": `curve_samples` must be a whole number, got `" + st.value + "`")
+    return n
 
 
 struct AbcImporter(Importer):
-    """An Alembic archive (`.abc`) from any tool: meshes, points and linear curves baked to world space per frame
-    (`abc_import`), stored as ludens-core's `AbcArchive` (read at run time by `abc_read`)."""
+    """An Alembic archive (`.abc`) from any tool: meshes, points, curves and cameras baked to world space per frame
+    (`abc_import`, setting `curve_samples`), read at run time by `game.geometry_cache.read_geometry_cache`."""
 
     def __init__(out self):
         pass
@@ -1109,11 +1751,10 @@ struct AbcImporter(Importer):
         return "abc"
 
     def import_file(self, data: List[UInt8], settings: String) raises -> List[UInt8]:
-        no_settings(settings, "an Alembic archive")
-        var info = AbcImportInfo(List[String](), List[String](), 0, 0)
-        var out = abc_import(data, info)
-        if len(info.objects) == 0:
-            raise Error("alembic: no mesh, points or curves (skipped: " + String(len(info.skipped)) + " objects)")
+        var info = AbcImportInfo()
+        var out = abc_import(data, info, curve_samples(settings))
+        if len(info.objects) == 0 and len(info.cameras) == 0:
+            raise Error("alembic: no mesh, points, curves or camera (skipped: " + String(len(info.skipped)) + " objects)")
         return out^
 
 
@@ -1214,6 +1855,12 @@ def _ext(path: String) -> String:
     return String(p[byte = dot + 1 :])
 
 
+def _attr_text(name: String, a: GeoAttr) -> String:
+    if not a.present():
+        return String()
+    return ", " + name + " per " + ("face corner" if a.scope == .corner else "vertex") + (" (every frame)" if len(a.samples) > 1 else "")
+
+
 def sim_preview(path: String, data: List[UInt8], settings: String, frame: Int) raises -> SimPreview:
     """A summary and a picture of frame `frame` of a simulation cache (`.ldpc`, `.vdb`, `.abc`), read the way its importer
     reads it (the same settings)."""
@@ -1266,12 +1913,13 @@ def sim_preview(path: String, data: List[UInt8], settings: String, frame: Int) r
         pv.line("kept " + vg.name + ": voxel size " + String(vg.voxel_size) + ", " + String(vg.volume.active_voxels()) + " active voxels in "
                 + String(vg.volume.leaf_count()) + " leaves, bounds " + bb.text())
     elif ext == "abc":
-        var info = AbcImportInfo(List[String](), List[String](), 0, 0)
-        var bytes = abc_import(data, info)
+        var info = AbcImportInfo()
+        var bytes = abc_import(data, info, curve_samples(settings))
         pv.line("alembic: " + String(len(info.objects)) + " objects, " + String(info.fps) + " fps from " + _num(info.start) + " s, "
                 + String(len(bytes)) + " bytes as written")
-        var objs = abc_read(bytes)
-        for ref o in objs:
+        var cache = read_geometry_cache(bytes)
+        for ref g in cache.objects:
+            ref o = g.shape
             var nf = len(o.pos)
             var f = min(frame, nf - 1)
             var bb = Bounds.empty()
@@ -1284,7 +1932,8 @@ def sim_preview(path: String, data: List[UInt8], settings: String, frame: Int) r
                 desc += ", " + String(len(o.counts[f])) + " faces"
             elif o.kind == AbcKind.curves:
                 desc += ", " + String(len(o.counts[f])) + " curves"
-            pv.line(desc + ", bounds over all frames " + bb.text())
+            pv.line(desc + ", bounds over all frames " + bb.text() + _attr_text("normals", g.normals) + _attr_text("UVs", g.uvs)
+                    + _attr_text("velocities", g.velocities) + _attr_text("colours", g.colours))
             ref p = o.pos[f]
             if o.kind == AbcKind.points:
                 for q in range(len(p) // 3):
@@ -1305,6 +1954,12 @@ def sim_preview(path: String, data: List[UInt8], settings: String, frame: Int) r
                         for k in range(3):
                             pv.segs.append(Float64(p[3 * i1 + k]))
                     a += c
+        for ref cam in cache.cameras:
+            var at = cam.at(Float64(frame))
+            pv.line(cam.name + ": camera, " + String(len(cam.frames)) + " frames, at " + _num(Float64(at.position[0])) + " " + _num(Float64(at.position[1])) + " "
+                    + _num(Float64(at.position[2])) + ", lens " + _num(Float64(at.focal_length)) + " mm, film " + _num(Float64(at.film_width)) + " x " + _num(Float64(at.film_height)) + " mm")
+        for s in info.dropped:
+            pv.line("not kept of " + s)
         for s in info.skipped:
             pv.line("skipped " + s)
     else:
